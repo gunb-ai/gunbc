@@ -1,0 +1,31 @@
+module test.claim.roadmap.worker_configuration_route_witness
+
+
+fn worker_backend() -> gunbc.harness.harness_cli.HarnessBoundBackend {
+  gunbc.harness.harness_cli.HarnessBoundBackend {
+    url: "https://worker-backend.invalid/v1",
+    model: "fixture-worker-model" as std.types.NonEmptyStr,
+    unit: gunbc.harness.harness_reasoning_wire.NemotronUltraFreeOnOpenRouter,
+    reasoning: gunbc.harness.harness_reasoning_wire.ReasoningStandard,
+    access: gunbc.harness.harness_hosted_route.BackendAdmittedBySeat,
+  }
+}
+
+fn worker_configuration() -> gunbc.harness.harness_turn.HarnessTurnConfig {
+  gunbc.harness.harness_cli.harness_dispatched_worker_config(
+    worktree: "/worker/worktree" as std.types.FilePath,
+    timeout_program: "timeout" as std.types.FilePath,
+    request_scratch_path: "/worker/scratch/request.json" as std.types.FilePath,
+    events_path: "/worker/events.jsonl" as std.types.FilePath,
+    backend: worker_backend(),
+    system_prompt: "fixture worker prompt",
+    supervision: gunbc.harness.harness_turn.Unsupervised,
+  )
+}
+
+test fn the_worker_configuration_offers_the_routed_validation_tool_in_its_contract() -> Bool {
+  let config = worker_configuration()
+  let contract = gunbc.harness.harness_turn.harness_tool_contract_wire(shape: config.wire_shape, validation: config.environment.validation)
+  contract == gunbc.harness.harness_turn.harness_tool_contract_wire(shape: config.wire_shape, validation: gunbc.harness.harness_tool.ValidationRoutedRemote)
+    && contract.contains("validate_worktree")
+}

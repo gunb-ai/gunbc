@@ -372,6 +372,27 @@ fn harness_worker_config(
   }
 }
 
+fn harness_dispatched_worker_config(
+  worktree: std.types.FilePath,
+  timeout_program: std.types.FilePath,
+  request_scratch_path: std.types.FilePath,
+  events_path: std.types.FilePath,
+  backend: HarnessBoundBackend,
+  system_prompt: String,
+  supervision: gunbc.harness.harness_turn.HarnessSupervision,
+) -> gunbc.harness.harness_turn.HarnessTurnConfig {
+  harness_worker_config(
+    validation: gunbc.harness.harness_tool.ValidationRoutedRemote,
+    worktree: worktree,
+    timeout_program: timeout_program,
+    request_scratch_path: request_scratch_path,
+    events_path: events_path,
+    backend: backend,
+    system_prompt: system_prompt,
+    supervision: supervision,
+  )
+}
+
 fn harness_worker_system_prompt_at(worktree: String) -> String {
   gunbc.harness.harness_guidance.harness_guidance_prose(rows: gunbc.harness.harness_guidance.harness_worker_guidance_at(
     worktree: worktree,
@@ -563,8 +584,7 @@ fn harness_worker_turn_cli(
       match harness_seat_pointer_refusal(write: harness_seat_pointer_persist(events_path: events_path, binding: binding)) {
         Present { value: pointer_detail } => harness_seat_pointer_refused_exit(binding: binding, detail: pointer_detail)
         Absent => {
-          let config = harness_worker_config(
-              validation: gunbc.harness.harness_tool.ValidationRoutedRemote,
+          let config = harness_dispatched_worker_config(
               worktree: worktree as std.types.FilePath,
               timeout_program: timeout_program as std.types.FilePath,
               request_scratch_path: request_scratch_path as std.types.FilePath,
