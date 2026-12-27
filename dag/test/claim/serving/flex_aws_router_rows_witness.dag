@@ -5,7 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data first_party: String = "[\{\"name\": \"srv1-vllm\", \"scheme\": \"https\", \"host\": \"127.0.0.1\", \"port\": 18000, \"sni\": \"pool-card\", \"model\": \"Qwen3.8-Flash-Next\", \"cap\": 4, \"overflow\": false, \"key\": \"k1\", \"retain\": 8, \"tier\": 0}, \{\"name\": \"ken\", \"scheme\": \"http\", \"host\": \"100.96.80.109\", \"port\": 18081, \"model\": \"qwen3.8-flash-next-iq3_s\", \"cap\": 2, \"overflow\": false, \"key\": \"k2\", \"retain\": 4, \"tier\": 1}]"
 
-data facts: gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts = gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts { model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr, max_model_len: 229376, port: 18000, sni: "pool-card" as std.types.NonEmptyStr, cap: 4, retain: 8, tier: 0 }
+data facts: gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts = gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts { model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr, variant: gunbc.serving.served_layers.ServedVariant { family: gunbc.serving.served_layers.FlashNextFamily, weights: gunbc.serving.served_layers.WeightsNvfp4, kv_cache: std.optional.Absent }, max_model_len: 229376, port: 18000, sni: "pool-card" as std.types.NonEmptyStr, cap: 4, retain: 8, tier: 0 }
 
 fn card(id: String, ip: String, body: String) -> gunbc.serving.flex_aws_router_rows.FlexAwsEnrollable {
   gunbc.serving.flex_aws_router_rows.FlexAwsEnrollable { instance_id: id as std.types.NonEmptyStr, public_ip: ip as std.types.NonEmptyStr, cert_pem: join(["-----BEGIN CERTIFICATE-----\n", body, "\n-----END CERTIFICATE-----\n"], ""), pool_key: "pk" }
@@ -98,9 +98,16 @@ fn stats(unplaceable: String) -> String {
 data ca_digest: String = "9f2c0d5e4b8a7c6d1e3f2a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d"
 
 fn reading_of(body: String, ids: std.types.List<String>) -> gunbc.serving.flex_aws_router_rows.FlexAwsRouterReading? {
-  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: body, instance_ids: map(ids, i => i as std.types.NonEmptyStr), model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr) {
+  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: body, instance_ids: map(ids, i => i as std.types.NonEmptyStr), names: gunbc.serving.flex_aws_router_rows.flex_aws_row_names(facts: facts)) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsReadOk { reading: r } => std.optional.Present { value: r }
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: _ } => none
+  }
+}
+
+test fn demand_counts_under_every_name_the_rented_row_answers_and_no_other() -> Bool {
+  match reading_of(body: "\{\"rented\": \{\"alias\": \"flash-next\", \"unplaceable_by_model\": \{\"reasoning\": 2, \"flash-next/nvfp4\": 1, \"flash-next/iq3_s\": 4, \"qwen4-35b-a3b\": 9}, \"rows\": \{}}, \"upstream_ca_sha256\": \"ab\"}", ids: []) {
+    std.optional.Present { value: r } => r.unplaceable == 3
+    std.optional.Absent => false
   }
 }
 
@@ -125,27 +132,27 @@ test fn each_card_reads_its_enrollment_turns_and_recent_conversations() -> Bool 
 }
 
 test fn stats_missing_a_field_are_refused() -> Bool {
-  (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"rented\": \{\"full\": false, \"alias\": \"flash-next\", \"waiting_by_model\": \{\"flash-next\": 3}, \"rows\": []}}", instance_ids: [], model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr) {
+  (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"rented\": \{\"full\": false, \"alias\": \"flash-next\", \"waiting_by_model\": \{\"flash-next\": 3}, \"rows\": []}}", instance_ids: [], names: ["flash-next", "Qwen3.8-Flash-Next"]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: c } => c.contains("unplaceable_by_model")
     _ => false
   })
-  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"pending\": \{\"total\": 3}}", instance_ids: [], model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr) {
+  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"pending\": \{\"total\": 3}}", instance_ids: [], names: ["flash-next", "Qwen3.8-Flash-Next"]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: c } => c.contains("rented")
     _ => false
   })
-  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"rented\": \{\"alias\": \"flash-next\", \"unplaceable_by_model\": \{}, \"rows\": []}}", instance_ids: [], model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr) {
+  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"rented\": \{\"alias\": \"flash-next\", \"unplaceable_by_model\": \{}, \"rows\": []}}", instance_ids: [], names: ["flash-next", "Qwen3.8-Flash-Next"]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: c } => c.contains("upstream_ca_sha256")
     _ => false
   })
-  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "not json", instance_ids: [], model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr) {
+  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "not json", instance_ids: [], names: ["flash-next", "Qwen3.8-Flash-Next"]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: _ } => true
     _ => false
   })
-  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"rented\": \{\"alias\": \"flash-next\", \"unplaceable_by_model\": \{}, \"rows\": [\{\"name\": \"aws-i-0a\", \"active\": 1}]}, \"upstream_ca_sha256\": \"ab\"}", instance_ids: ["i-0a" as std.types.NonEmptyStr], model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr) {
+  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"rented\": \{\"alias\": \"flash-next\", \"unplaceable_by_model\": \{}, \"rows\": [\{\"name\": \"aws-i-0a\", \"active\": 1}]}, \"upstream_ca_sha256\": \"ab\"}", instance_ids: ["i-0a" as std.types.NonEmptyStr], names: ["flash-next", "Qwen3.8-Flash-Next"]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: c } => c.contains("seen_recent")
     _ => false
   })
-  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"rented\": \{\"alias\": \"flash-next\", \"unplaceable_by_model\": \{}, \"rows\": []}, \"active:aws-i-0a\": \"two\", \"upstream_ca_sha256\": \"ab\"}", instance_ids: ["i-0a" as std.types.NonEmptyStr], model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr) {
+  && (match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: "\{\"rented\": \{\"alias\": \"flash-next\", \"unplaceable_by_model\": \{}, \"rows\": []}, \"active:aws-i-0a\": \"two\", \"upstream_ca_sha256\": \"ab\"}", instance_ids: ["i-0a" as std.types.NonEmptyStr], names: ["flash-next", "Qwen3.8-Flash-Next"]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: c } => c.contains("not a number")
     _ => false
   })

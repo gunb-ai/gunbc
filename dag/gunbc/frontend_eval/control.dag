@@ -20,12 +20,12 @@ type ClosureWalk
 type RestOfFirst { dropped: Bool, out: std.types.List<String> }
 
 fn rest_after_first(xs: std.types.List<String>) -> std.types.List<String> {
-  let r = fold_list(
+  let r = std.algebra.fold_list(
     xs: xs,
     empty: RestOfFirst { dropped: false, out: [] },
     cons: fn(acc, x) {
       if acc.dropped {
-        RestOfFirst { dropped: true, out: list_snoc_item(xs: acc.out, item: x) }
+        RestOfFirst { dropped: true, out: std.algebra.list_snoc_item(xs: acc.out, item: x) }
       } else {
         RestOfFirst { dropped: true, out: [] }
       }
@@ -57,7 +57,7 @@ fn walk_imports(grammar: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tok
                       value: true
                     ),
                     pending: std.algebra.list_append(left: rest, right: imports),
-                    paths: list_snoc_item(xs: paths, item: path)
+                    paths: std.algebra.list_snoc_item(xs: paths, item: path)
                   }
                 )
               v2.compiler.module_file_read.ModuleFileAbsent { path, established, cause } => WalkRefused {
