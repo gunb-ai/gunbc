@@ -6,34 +6,29 @@ data named: std.types.NonEmptyStr = "lionel.tailnet.test"
 data this_boot: String = "6f0c1d7e-5b1a-4c55-9a3e-2f6f0d9b7a11"
 data next_boot: String = "0a9e4c52-77d1-4f0b-8c1d-5e3b9a2f4c60"
 
-fn node_json(id: String, name: String, tags: String, expiry: String) -> String {
-  join(["{\"ID\":\"", id, "\",\"DNSName\":\"", name, ".\",\"Tags\":[", tags, "]", expiry, "}"], "")
+fn device(id: String, name: String, tags: std.types.List<String>, expiry: std.optional.Optional<String>) -> extdeps.tailscale.status_node.TailscaleStatusNode {
+  extdeps.tailscale.status_node.TailscaleStatusNode { id: id as std.types.NonEmptyStr, dns_name: name as std.types.NonEmptyStr, tags: tags, key_expiry: expiry }
 }
 
-fn status_json(own: String, peers: String) -> String {
-  join(["{\"BackendState\":\"Running\",\"Self\":", own, ",\"Peer\":{", peers, "}}"], "")
-}
-
-fn on_host(name: String, tags: String) -> extdeps.tailscale.status_node.TailscaleStatusNodes {
-  extdeps.tailscale.status_node.tailscale_status_nodes(
-    status_json: status_json(own: node_json(id: "nLIONEL", name: name, tags: tags, expiry: ",\"KeyExpiry\":\"2027-05-17T03:36:59Z\""), peers: ""),
-  )
+fn on_host(name: String, tags: std.types.List<String>) -> extdeps.tailscale.status_node.TailscaleStatusNodes {
+  extdeps.tailscale.status_node.StatusNodesRead {
+    own: device(id: "nLIONEL", name: concat(name, "."), tags: tags, expiry: Present { value: "2027-05-17T03:36:59Z" }),
+    peers: [],
+  }
 }
 
 fn on_router(id_under_the_name: String) -> extdeps.tailscale.status_node.TailscaleStatusNodes {
-  extdeps.tailscale.status_node.tailscale_status_nodes(
-    status_json: status_json(
-      own: node_json(id: "nROUTER", name: "srv1.tailnet.test", tags: "\"tag:ci\"", expiry: ""),
-      peers: join(
-        [
-          "\"nodekey:a\":", node_json(id: id_under_the_name, name: named as String, tags: "\"tag:ci\"", expiry: ""),
-          ",\"nodekey:b\":", node_json(id: "nOTHER", name: "dan.tailnet.test", tags: "\"tag:ci\"", expiry: ""),
-        ],
-        "",
-      ),
-    ),
-  )
+  extdeps.tailscale.status_node.StatusNodesRead {
+    own: device(id: "nROUTER", name: "srv1.tailnet.test.", tags: ["tag:ci"], expiry: Absent),
+    peers: [
+      device(id: id_under_the_name, name: concat(named as String, "."), tags: ["tag:ci"], expiry: Absent),
+      device(id: "nOTHER", name: "dan.tailnet.test.", tags: ["tag:ci"], expiry: Absent),
+    ],
+  }
 }
+
+data status_text_on_the_machine: String = "{\"Self\":{\"ID\":\"nLIONEL\",\"DNSName\":\"lionel.tailnet.test.\",\"Tags\":[\"tag:ci\",\"tag:serving\"],\"KeyExpiry\":\"2027-05-17T03:36:59Z\"}}"
+data status_text_on_the_router: String = "{\"Self\":{\"ID\":\"nROUTER\",\"DNSName\":\"srv1.tailnet.test.\"},\"Peer\":{\"k\":{\"ID\":\"nLIONEL\",\"DNSName\":\"lionel.tailnet.test.\"}}}"
 
 fn reading(
   key: std.optional.Optional<String>,
@@ -66,7 +61,7 @@ fn refused_for(r: gunbc.tailscale_join_converge.TailscaleJoinDeviceReading, why:
   }
 }
 
-data both_tags: String = "\"tag:ci\",\"tag:serving\""
+data both_tags: std.types.List<String> = ["tag:ci", "tag:serving"]
 
 fn the_right_device() -> gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
   reading(
@@ -85,6 +80,37 @@ test fn a_join_binds_the_device_the_boot_and_the_host_key() -> Bool {
         && d.ssh_host_key == "SHA256:lionel"
         && d.host == gunbc.fleet.fleet_host_identity.operator_host_c33c42
         && std.algebra.string_contains(s: gunbc.tailscale_join_converge.tailscale_join_device_text(device: d), pattern: "node_key_expires=2027-05-17T03:36:59Z")
+    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _ } => false
+  }
+}
+
+test fn the_status_text_of_the_machine_binds_its_device() -> Bool {
+  let r = reading(
+    key: Present { value: "SHA256:lionel" },
+    boot_now: this_boot,
+    host: extdeps.tailscale.status_node.tailscale_status_nodes(status_json: status_text_on_the_machine),
+    router: on_router(id_under_the_name: "nLIONEL"),
+  )
+  match bound(r: r) {
+    gunbc.tailscale_join_converge.JoinReadbackOk { device: d } =>
+      (d.node.id as String) == "nLIONEL"
+        && match d.node.key_expiry {
+          Present { value: at } => at == "2027-05-17T03:36:59Z"
+          Absent => false
+        }
+    gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _ } => false
+  }
+}
+
+test fn the_status_text_of_the_router_binds_the_device_it_reaches() -> Bool {
+  let r = reading(
+    key: Present { value: "SHA256:lionel" },
+    boot_now: this_boot,
+    host: on_host(name: named as String, tags: both_tags),
+    router: extdeps.tailscale.status_node.tailscale_status_nodes(status_json: status_text_on_the_router),
+  )
+  match bound(r: r) {
+    gunbc.tailscale_join_converge.JoinReadbackOk { device: d } => (d.node.id as String) == "nLIONEL"
     gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _ } => false
   }
 }
@@ -118,7 +144,7 @@ test fn a_device_without_a_tag_of_its_roles_is_refused_by_the_tag() -> Bool {
     r: reading(
       key: Present { value: "SHA256:lionel" },
       boot_now: this_boot,
-      host: on_host(name: named as String, tags: "\"tag:ci\""),
+      host: on_host(name: named as String, tags: ["tag:ci"]),
       router: on_router(id_under_the_name: "nLIONEL"),
     ),
     why: "lacks tag:serving",
