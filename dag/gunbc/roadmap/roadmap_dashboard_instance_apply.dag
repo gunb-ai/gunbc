@@ -2546,7 +2546,7 @@ fn dashboard_apply_provision_op(
   }
 }
 
-fn dashboard_legacy_writer_drift(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, fence: LegacyWriterFence, undeclared_refuses: Bool) -> String {
+fn dashboard_legacy_writer_drift(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence, undeclared_refuses: Bool) -> String {
   match fence {
     gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUndeclared =>
       if undeclared_refuses {
@@ -2557,7 +2557,7 @@ fn dashboard_legacy_writer_drift(instance: gunbc.roadmap.roadmap_dashboard_insta
     gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceConflict { instance_id: id, rows: n } =>
       join(["legacy_writer_fences declares ", to_string(value: n), " rows for instance ", id as String, "; one fence per instance, so the old writer cannot be observed excluded"], "")
     gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: ctl, units: units, rollback_store: _ } =>
-      match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion_all(exclusions: map(units, unit =>
+      match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion_all(exclusions: std.algebra.list_map(xs: units, f: unit =>
         gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: unit.name as String, reading: dashboard_legacy_writer_reading(instance: instance, systemctl: ctl, unit: unit.name))
       )) {
         gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: why } => why
