@@ -1857,7 +1857,7 @@ test fn a_written_publish_says_written_not_established() -> Bool {
   )
   let checks = !disposition.success
     && standing_sum != ""
-    && std.algebra.string_contains(s: disposition.stderr, pattern: "could not be established as the receipt this run wrote")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "this run wrote a receipt there that could not be established as its own; nothing stands there now")
     && !std.algebra.string_contains(s: disposition.stderr, pattern: "nothing of this run was written")
     && !std.algebra.string_contains(s: disposition.stderr, pattern: "the receipt this run wrote at the locus stands there unestablished")
     && !sh_ok(script: "test -e \"$1\"", arg: receipt)
@@ -2070,8 +2070,8 @@ test fn the_report_names_the_two_name_hold_as_the_slot_already_holding_this_rece
   )
   let checks = !disposition.success
     && std.algebra.string_contains(s: disposition.stderr, pattern: "the slot already held this same receipt — this run removed only its second name at the receipt locus")
-    && std.algebra.string_contains(s: disposition.stderr, pattern: "the untrusted receipt was cleared from the locus")
-    && !(std.algebra.string_contains(s: disposition.stderr, pattern: "nothing of this run was written at the receipt locus"))
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "nothing of this run was written at the receipt locus")
+    && !(std.algebra.string_contains(s: disposition.stderr, pattern: "nothing was removed from it"))
     && !(std.algebra.string_contains(s: disposition.stderr, pattern: "nothing stood in the previous-receipt slot"))
     && std.algebra.string_contains(s: disposition.stderr, pattern: "the pair was restored together")
     && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test ! -e \"$1\"", arg: slot)
@@ -2191,6 +2191,60 @@ test fn a_fifo_at_the_receipt_locus_is_refused_by_the_hold_and_left_untouched() 
       std.algebra.string_contains(s: why, pattern: "refuses to move a current pair receipt whose entry or declaration it cannot establish")
     _ => false,
   } && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test -p \"$1\"", arg: receipt)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && checks && removed.success
+  }
+}
+
+test fn the_unestablished_publish_with_an_empty_locus_blames_only_the_establishment() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-unest.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: root)
+  let build = gunbc.live_deploy.serve_binary_build.ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: gunbc.live_deploy.serve_binary_build.BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
+  let standing_bytes = "#!/bin/sh\necho the-standing-binary\n"
+  let setup = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
+    && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
+    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve_binary, content: standing_bytes).success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: serve_binary)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: slot, content: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.minted_body(revision: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.rev_a(), digest: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.rev_a_sha() as String)).success
+  let standing_sum = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sha256_first(path: serve_binary)
+  let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
+    instance: instance,
+    build: build,
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
+      slot: slot,
+      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
+      held: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_held_entry(instance: instance, slot: slot, revision: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.rev_a(), digest: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.rev_a_sha() as String),
+    },
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryUntouchedAtHold {
+      installed: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_entry_identity(instance: instance, path: serve_binary),
+      installed_content: gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: standing_sum },
+    },
+    published: gunbc.roadmap.roadmap_dashboard_instance_apply.WrittenUnestablishedAtLocus,
+    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: unestablished publish, empty locus, slot entry held" },
+  )
+  let checks = !disposition.success
+    && standing_sum != ""
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "nothing was restored from the slot, because the receipt this run wrote could not be established as its own")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "this run wrote a receipt there that could not be established as its own; nothing stands there now")
+    && !std.algebra.string_contains(s: disposition.stderr, pattern: "it stands")
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test -e \"$1\"", arg: slot)
+    && !test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test -e \"$1\"", arg: receipt)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && checks && removed.success
   }

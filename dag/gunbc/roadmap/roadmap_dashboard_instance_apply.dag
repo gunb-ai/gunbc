@@ -604,14 +604,14 @@ fn dashboard_restore_outcome_sentence(outcome: DashboardRestoreOutcome, restored
     } else {
       concat("; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together — ", restored_stale_tail)
     }
-    LinkedSlotKept { why: EntryNoLongerCarried } => "; the slot entry no longer reads as the entry this run moved aside — it is kept (fail-closed); the link at the locus is reported and both entries stand for the next run"
+    LinkedSlotKept { why: EntryNoLongerCarried } => "; the slot entry could not be read again as the entry this run moved aside, so this run did not remove it"
     LinkedSlotKept { why: RemovalFailed { detail: detail } } => concat("; RESTORING the sibling receipt FAILED: the slot entry was not removed after the link: ", detail)
     RestoredNotCredited => "; the restore is not credited: the link was made and the slot entry removed, but the readback at the receipt locus does not read as the entry this run held aside; this run removes nothing further"
     LinkRefused { detail: detail } => concat("; the held-aside receipt is left in its slot: the exclusive restore refused to displace an entry at the destination that this run does not own (", detail, ")")
     NotAttempted { reason: LocusNotOurs } => "; the receipt locus does not read as the entry this run wrote — this run removes nothing it cannot prove its own and keeps the held-aside slot entry: ownership of the locus receipt could not be established"
     NotAttempted { reason: ClearingFailed { detail: detail } } => concat("; and clearing the sibling receipt FAILED, the refused receipt is live: ", detail)
     NotAttempted { reason: BinaryNotOurs } => "; nothing was restored from the slot, because the binary at the install path isn't one this receipt can stand beside"
-    NotAttempted { reason: LocusWrittenUnestablished } => "; what stands at the receipt locus could not be established as the receipt this run wrote — it stands, this run removes nothing there and restores nothing from the slot"
+    NotAttempted { reason: LocusWrittenUnestablished } => "; nothing was restored from the slot, because the receipt this run wrote could not be established as its own"
     NotAttempted { reason: SlotNotReadableOrNotHeld } => "; the slot entry could not be read, or its identity is not the entry this run moved aside — it is reported, never restored and never removed"
     NotAttempted { reason: SlotNotAReceipt } => "; the slot entry was read and is not a valid receipt — it is reported, never restored and never removed"
     NotAttempted { reason: SlotNamesOtherBinary } => "; the slot entry was read and its own declaration does not name the entry this run held aside (revision or digest differ) — it is never restored beside that binary; it stands untouched in its slot"
@@ -1742,13 +1742,13 @@ fn dashboard_publish_pair_receipt(
               dashboard_restore_previous_after_refused_install(
                 instance: instance, build: build, held: held, binary: binary,
                 published: WrittenUnestablishedAtLocus,
-                refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the entry at the receipt locus does not read as the entry this run staged into it — it is left standing (fail-closed: the publish is not credited)" },
+                refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the entry at the receipt locus does not read as the entry this run staged into it (fail-closed: the publish is not credited)" },
               )
             } else if !gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(ran: readback).success {
               dashboard_restore_previous_after_refused_install(
                 instance: instance, build: build, held: held, binary: binary,
                 published: WrittenUnestablishedAtLocus,
-                refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the receipt written at the locus did not read back as the minted body — it is left standing (fail-closed: the swap is not credited)" },
+                refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the receipt written at the locus did not read back as the minted body (fail-closed: the swap is not credited)" },
               )
             } else {
               let gate_installed_identity = dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath)
