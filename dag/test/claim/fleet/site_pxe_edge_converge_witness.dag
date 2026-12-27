@@ -1801,6 +1801,13 @@ test fn a_live_source_with_an_unparseable_client_is_refused_before_any_producer_
   }
 }
 
+fn live_extraction_refused_before_dispatch(a: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveAdmission) -> Bool {
+  match a {
+    gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: why } => string_contains(s: why, pattern: "nothing was dispatched")
+    _ => false
+  }
+}
+
 test fn a_live_source_path_outside_its_root_is_refused_before_extraction_dispatches() -> Bool {
   match census_build() {
     Absent => false
@@ -1808,10 +1815,9 @@ test fn a_live_source_path_outside_its_root_is_refused_before_extraction_dispatc
       let mac = extdeps.network.mac.MacParsed { address: x86_mac }
       let image_at = p => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: p as std.types.NonEmptyStr, digest: live_image().digest }
       let admit = img => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: mac, architecture: extdeps.toolchain.types.Aarch64, image: img, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands }, placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace)
-      let refused = a => match a { gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: why } => string_contains(s: why, pattern: "nothing was dispatched") _ => false }
-      refused(admit(image_at("../other.iso")))
-        && refused(admit(image_at("/etc/shadow")))
-        && refused(admit(image_at("iso//a.iso")))
+      live_extraction_refused_before_dispatch(admit(image_at("../other.iso")))
+        && live_extraction_refused_before_dispatch(admit(image_at("/etc/shadow")))
+        && live_extraction_refused_before_dispatch(admit(image_at("iso//a.iso")))
     }
   }
 }
