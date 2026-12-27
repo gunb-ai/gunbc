@@ -177,17 +177,17 @@ test fn a_rebind_of_the_second_read_machine_is_admitted_on_its_own_observed_seri
     _ => ""
   }
   let swap = fixture_board_swap_evidence(
-    machine: operator_host_c7e1f9,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     endpoint: fixture_srv2_bmc_endpoint,
     swapped_serial: "fixture-srv2-new-board",
   )
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(
-    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: operator_host_c7e1f9, replacement: swap, held_receipts: [] }),
+    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, replacement: swap, held_receipts: [] }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         gunbc.fleet.machine_lifecycle.UnitRebound { machine: m, superseded: old, replacement: new, receipts_now_refused: rs } =>
-          product.host_identity.host_identity_eq(a: m, b: operator_host_c7e1f9)
+          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
             && (old.value as String) == recorded_serial
             && (old.value as String) == "NS1NF9000200179"
             && (new.value as String) == "fixture-srv2-new-board"
@@ -238,7 +238,7 @@ test fn a_participation_change_that_changes_nothing_refuses() -> Bool {
 
 test fn a_participation_change_for_a_machine_the_roster_has_no_row_for_refuses_naming_it() -> Bool {
   gunbc.fleet.machine_lifecycle.machine_is_registered(machine: gunbc.fleet.fleet_host_identity.operator_host_5b57b9)
-    && !any(fleet_enrollments, e => product.host_identity.host_identity_eq(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_5b57b9))
+    && !any(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => product.host_identity.host_identity_eq(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_5b57b9))
     && match gunbc.fleet.machine_lifecycle.admit_machine_transition(
       t: (gunbc.fleet.machine_lifecycle.ChangeParticipation { machine: gunbc.fleet.fleet_host_identity.operator_host_5b57b9, to: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation] }),
     ) {
@@ -819,7 +819,7 @@ test fn the_planned_route_legs_are_exactly_the_pinned_sites() -> Bool {
 }
 
 test fn a_route_whose_only_leg_is_an_unmodeled_gap_is_not_a_modeled_route() -> Bool {
-  let gapped = MachineTransitionRoute {
+  let gapped = gunbc.fleet.machine_lifecycle.MachineTransitionRoute {
     legs: [gunbc.fleet.machine_lifecycle.unmodeled_leg(what: "a step with no producer", standing: gunbc.fleet.machine_lifecycle.NoStepOfThisPlanOwnsIt)],
   }
   gunbc.fleet.machine_lifecycle.route_is_modeled(r: gapped) == false
@@ -851,7 +851,7 @@ test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_mode
     )
 }
 
-fn guest_route_except_reprovision_is_modeled(t: MachineTransition, guest: product.host_identity.HostIdentity) -> Bool {
+fn guest_route_except_reprovision_is_modeled(t: gunbc.fleet.machine_lifecycle.MachineTransition, guest: product.host_identity.HostIdentity) -> Bool {
   match t {
     gunbc.fleet.machine_lifecycle.Reprovision { machine: m } => gunbc.fleet.machine_lifecycle.transition_is_modeled(t: t) == false && product.host_identity.host_identity_eq(a: m, b: guest)
     _ => gunbc.fleet.machine_lifecycle.transition_is_modeled(t: t)
