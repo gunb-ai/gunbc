@@ -12,8 +12,9 @@ type FleetSshContextPreparation =
   | FleetSshContextRefused { cause: String }
 
 fn fleet_ssh_agent_socket() -> std.types.NonEmptyStr? {
-  match gunbc.environment_value.environment_value_trimmed(name: "SSH_AUTH_SOCK" as std.types.NonEmptyStr) {
-    std.optional.Present { value: raw } => std.optional.Present { value: raw as std.types.NonEmptyStr }
+  match extdeps.shell.shell.Env.Get(name: "SSH_AUTH_SOCK" as std.types.NonEmptyStr).value {
+    std.optional.Present { value: raw } =>
+      if std.algebra.trim(s: raw) == "" { none } else { std.optional.Present { value: std.algebra.trim(s: raw) as std.types.NonEmptyStr } }
     std.optional.Absent => none
   }
 }
