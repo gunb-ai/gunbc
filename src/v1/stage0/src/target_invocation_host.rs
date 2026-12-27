@@ -372,9 +372,6 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             &crate::gunbc_stage0_stage0_cargo_manifest::stage0_package_root(),
         ),
         TargetProducer::CardinalityRealization => run_cardinality_realization(),
-        TargetProducer::SharedFrontEndDifferential => {
-            run_shared_front_end_differential(&self_host_source_roots())
-        }
         TargetProducer::SelfHostBehavioralEquivalence => run_cli_wire_census(
             "self-host-behavioral-equivalence",
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
@@ -531,78 +528,6 @@ fn subject_unreached(message: String) -> InvocationOutcome {
 /// completed build whose own counters are non-zero is `ObservationDidNotHold`. Collapsing those is
 /// the absorbing answer gunbc.design_argument::fail_closed forbids, and here it would report a broken bench as a
 /// broken compiler.
-/// THE SHARED FRONT END PRODUCER: both compiler entries emitted through one front end and one
-/// reconcile (`cli_run` `run_shared_front_end_differential`), each compared byte for byte with its
-/// own solo emission. It holds only when every entry's shared emission equals its solo emission AND
-/// the same comparator, read against another entry's shared emission, reports a difference -- an
-/// equality from a comparator that cannot go red on this output is no observation.
-fn run_shared_front_end_differential(source_roots: &[String]) -> InvocationOutcome {
-    let entries = [cli_run::NATIVE_COMPILE_ENTRY, cli_run::V2_NATIVE_CLI_ENTRY];
-    let reading = match cli_run::run_shared_front_end_differential(source_roots, &entries) {
-        Ok(reading) => reading,
-        Err(cause) => return subject_unreached(format!("shared-front-end-differential: {cause}")),
-    };
-    let mut message = format!(
-        "shared-front-end-differential: entries={} union_closure={} peak_rss_bytes={}",
-        reading.entries.len(),
-        reading.union_closure,
-        reading
-            .peak_rss_bytes
-            .map(|b| b.to_string())
-            .unwrap_or_else(|| "unread".to_string()),
-    );
-    let mut held = true;
-    for entry in &reading.entries {
-        let equal = entry.shared_equals_solo();
-        let discriminates = entry.control_discriminates();
-        held &= equal && discriminates;
-        message.push_str(&format!(
-            "\nshared-front-end-differential: entry={} equal={equal} closure_solo={} closure_shared={} \
-             closure_order_equal={} files={} differing={} missing={} extra={} diagnostics_equal={} \
-             disposition_solo=\"{}\" disposition_shared=\"{}\"",
-            entry.entry,
-            entry.closure_solo.len(),
-            entry.closure_shared.len(),
-            entry.closure_solo == entry.closure_shared,
-            entry.files_solo,
-            entry.files_differing.len(),
-            entry.files_missing.len(),
-            entry.files_extra.len(),
-            entry.diagnostics_equal,
-            entry.disposition_solo,
-            entry.disposition_shared,
-        ));
-        for path in entry
-            .files_differing
-            .iter()
-            .chain(&entry.files_missing)
-            .chain(&entry.files_extra)
-        {
-            message.push_str(&format!(
-                "\nshared-front-end-differential: DIVERGENT {} {path}",
-                entry.entry
-            ));
-        }
-        message.push_str(&format!(
-            "\nshared-front-end-differential: comparator-control solo={} against_shared={} discriminates={discriminates} \
-             differing={} missing={} extra={}",
-            entry.entry,
-            entry.control_against,
-            entry.control_files_differing,
-            entry.control_files_missing,
-            entry.control_files_extra,
-        ));
-    }
-    InvocationOutcome {
-        termination: if held {
-            InvocationTermination::InvocationObservationHeld
-        } else {
-            InvocationTermination::InvocationObservationDidNotHold
-        },
-        message,
-    }
-}
-
 fn run_self_host(source_roots: &[String]) -> InvocationOutcome {
     match cli_run::run_self_host(source_roots) {
         Ok(held) => {
@@ -7711,7 +7636,6 @@ mod registry_rows_identity_tests {
             | TargetProducer::SelfHostBehavioralEquivalence
             | TargetProducer::SelfHostFrontier
             | TargetProducer::CardinalityRealization
-            | TargetProducer::SharedFrontEndDifferential
             | TargetProducer::DeclaredOperation { .. } => (None, None, None),
         };
         (format!("{kind}Producer"), entry, function, fixture)

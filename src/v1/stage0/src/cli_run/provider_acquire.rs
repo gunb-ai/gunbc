@@ -343,26 +343,6 @@ impl BatchFrontend {
         options: Rc<CompilePipelineOptions>,
         syntax: &ParsedSources,
     ) -> Rc<ResolvedPipelineResult> {
-        let reconciled = self.reconcile_acquired(sources, options.clone(), syntax);
-        let result = compile::resolved_from_reconciled(reconciled, options);
-        #[cfg(feature = "interp_test_witness")]
-        if let Some(graph) = result.graph.as_ref() {
-            super::demand_acquire::observe_graph("typed", graph);
-        }
-        result
-    }
-
-    /// The front end and reconcile of `sources` over already-parsed `syntax`, stopped before the
-    /// post-reconcile analyses, so one reconcile can be restricted to several closures
-    /// (`compile::reconciled_restricted_to`) and each restriction analysed as its own compile.
-    /// [`Self::compile_acquired`] is this followed by those analyses, so a solo compile and a
-    /// shared one compute the same thing in the same order.
-    pub(super) fn reconcile_acquired(
-        &self,
-        sources: &[Rc<SourceFile>],
-        options: Rc<CompilePipelineOptions>,
-        syntax: &ParsedSources,
-    ) -> Rc<compile::ReconciledFrontend> {
         crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
         let rows = sources.iter().map(|s| &syntax[&s.path]);
         let parsed = compile::FrontendAccum {
@@ -383,7 +363,12 @@ impl BatchFrontend {
                 super::demand_acquire::observe_items("resolved", &m.module, &m.module.children);
             }
         }
-        compile::reconcile_frontend(front, options)
+        let result = compile::compile_frontend_with_options(front, options);
+        #[cfg(feature = "interp_test_witness")]
+        if let Some(graph) = result.graph.as_ref() {
+            super::demand_acquire::observe_graph("typed", graph);
+        }
+        result
     }
 }
 

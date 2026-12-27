@@ -54,8 +54,6 @@ pub enum TargetProducer {
     },
     /// `gunbc.target_binding` `DeclaredOperationProducer { row }`: a declared operation row (gunbc.compute.declared_operation_key), realized as RunDeclared on a remote-build serving host; the row word is carried so a second declared row is a registry row, never another variant. No local-provider entry admits a declared row yet, so a request that runs here refuses typed.
     DeclaredOperation { row: &'static str },
-    /// `gunbc.target_binding` `SharedFrontEndDifferentialProducer`: both compiler entries emitted through one front end and one reconcile, each compared byte for byte with its own solo emission.
-    SharedFrontEndDifferential,
 }
 
 // THE CLAIM ROUTE'S LINE VOCABULARY, rendered from gunbc.target_invocation. The host WRITES
@@ -152,13 +150,6 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
                 target: Rc::new(TargetName { name: "cardinality-realization".to_string() }),
             }),
             TargetProducer::CardinalityRealization,
-        ),
-        (
-            Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
-                target: Rc::new(TargetName { name: "shared-front-end-differential".to_string() }),
-            }),
-            TargetProducer::SharedFrontEndDifferential,
         ),
         (
             Rc::new(Label {

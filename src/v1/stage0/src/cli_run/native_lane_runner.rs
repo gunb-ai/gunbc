@@ -78,7 +78,7 @@ const PRODUCT_REUSE_FRESH_VALUE: &str = "fresh";
 /// `compiler_pipeline_entry` is `SourceRootEvalDriver`, so the emitted crate's `main.rs` is the
 /// whole-source-root Eval driver this lane exists to route through — and, since the admission
 /// authority is now inside that closure, the binary judges its own receipt.
-pub(crate) const NATIVE_COMPILE_ENTRY: &str = "src/v2/compiler/source_root_eval.dag";
+const NATIVE_COMPILE_ENTRY: &str = "src/v2/compiler/source_root_eval.dag";
 
 /// THE V2-EXCLUSIVE CLI'S ENTRY, AND WHY IT IS A SECOND CONSTANT RATHER THAN A SECOND ROUTE.
 ///
@@ -89,7 +89,7 @@ pub(crate) const NATIVE_COMPILE_ENTRY: &str = "src/v2/compiler/source_root_eval.
 /// the crate write, the cargo invocation, the clean-build verdict -- is the same producer
 /// parameterised by it, which is why `prepare_emitted_compiler_for_entry` takes the entry rather
 /// than this file growing a second copy of that sequence.
-pub(crate) const V2_NATIVE_CLI_ENTRY: &str = "src/v2/cli/compile_cli.dag";
+const V2_NATIVE_CLI_ENTRY: &str = "src/v2/cli/compile_cli.dag";
 
 /// The malformed control: deliberately unterminating bytes any honest front-end must refuse at
 /// tokenize. THE COMMITTED CARRIER IS NOT A `.dag` FILE — the bytes are not a dag program, and

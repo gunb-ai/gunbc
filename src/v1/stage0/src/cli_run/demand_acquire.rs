@@ -433,165 +433,6 @@ pub(crate) fn demand_acquired_entry_resolved(
         .map_err(ResolveFailure::into_message)
 }
 
-/// One entry's settled compile: its closure, in order, and the resolution of exactly that closure.
-pub(crate) type SettledCompile = (Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>);
-
-/// A settle's compile together with the index it settled over.
-type IndexedSettle = (
-    Vec<Rc<SourceFile>>,
-    Rc<ResolvedPipelineResult>,
-    Rc<MultiEntryIndex>,
-);
-
-/// Several entries settled by ONE acquisition and ONE reconcile ([`settle_shared`]).
-/// The union's own result is kept beside the reconcile it was analysed from, so a caller can read
-/// what an unrestricted emission of the union would be; an entry's own compile is
-/// [`shared_entry_settle`].
-pub(crate) struct SharedSettle<'a> {
-    acquisition: &'a DemandAcquisition,
-    options: Rc<CompilePipelineOptions>,
-    pub(crate) sources: Vec<Rc<SourceFile>>,
-    pub(crate) resolved: Rc<ResolvedPipelineResult>,
-    index: Rc<MultiEntryIndex>,
-    reconciled: Rc<v1_compiler_compile::ReconciledFrontend>,
-}
-
-/// ONE SETTLE FOR SEVERAL ENTRIES. The acquisition is seeded by every entry, so the settled closure
-/// is the union of theirs and is reconciled once; the reconcile is kept, unanalysed, so each entry
-/// can be restricted to its own closure ([`shared_entry_settle`]) instead of being resolved
-/// again. The running-program closure handed in is the union's, which is why a restriction refuses
-/// a closure that realizes it (`v1.compiler.compile` `reconciled_restricted_to`).
-pub(crate) fn settle_shared<'a>(
-    acquisition: &'a DemandAcquisition,
-    entries: &[(String, Rc<SourceFile>)],
-    options: Rc<CompilePipelineOptions>,
-) -> Result<SharedSettle<'a>, ResolveFailure> {
-    let reconciled: RefCell<Option<Rc<v1_compiler_compile::ReconciledFrontend>>> =
-        RefCell::new(None);
-    let (sources, resolved, index) = acquisition.settle_with(
-        entries,
-        &options,
-        |_| {},
-        |sources, options, syntax| {
-            let round =
-                acquisition
-                    .frontend
-                    .borrow()
-                    .reconcile_acquired(sources, options.clone(), syntax);
-            *reconciled.borrow_mut() = Some(round.clone());
-            v1_compiler_compile::resolved_from_reconciled(round, options)
-        },
-    )?;
-    let reconciled = reconciled
-        .into_inner()
-        .ok_or_else(|| "a shared settle completed without a reconcile".to_string())?;
-    Ok(SharedSettle {
-        acquisition,
-        options,
-        sources,
-        resolved,
-        index,
-        reconciled,
-    })
-}
-
-/// ONE ENTRY'S COMPILE, READ FROM THE SHARED RECONCILE. The entry's closure starts where a solo
-/// settle starts -- the entry's own closure in the settled index -- and grows by the same provider
-/// fixed point a solo settle runs; each round is answered by restricting the shared reconcile to the
-/// round's sources (`v1.compiler.compile` `reconciled_restricted_to`) and analysing the restriction,
-/// rather than by a resolve. A restriction that refuses stops the entry with its typed cause. A
-/// provider the union never acquired cannot be reached from the restriction, so asking for one
-/// refuses rather than reading it here.
-pub(crate) fn shared_entry_settle(
-    shared: &SharedSettle<'_>,
-    module: &str,
-) -> Result<SettledCompile, ResolveFailure> {
-    use super::entry_resolve::provider_closure_of;
-    use super::provider_acquire::PoolAnswer;
-    let sources =
-        provider_closure_of(&shared.index, module).map_err(|e| format!("entry {module}: {e:?}"))?;
-    let refused: RefCell<Option<String>> = RefCell::new(None);
-    let restrict = |files: &[Rc<SourceFile>]| -> Rc<ResolvedPipelineResult> {
-        let modules: im::Vector<String> = files
-            .iter()
-            .filter_map(|file| extract_module_path(&file.content))
-            .collect();
-        let scope = v1_compiler_compile::closure_scope_of(
-            Rc::new(files.iter().cloned().collect()),
-            Rc::new(modules),
-        );
-        match &*v1_compiler_compile::reconciled_restricted_to(shared.reconciled.clone(), scope) {
-            v1_compiler_compile::ClosureRestriction::RestrictedToClosure { reconciled } => {
-                v1_compiler_compile::resolved_from_reconciled(
-                    reconciled.clone(),
-                    shared.options.clone(),
-                )
-            }
-            v1_compiler_compile::ClosureRestriction::RestrictionRefused { cause } => {
-                *refused.borrow_mut() = Some(cause.to_string());
-                Rc::new(ResolvedPipelineResult {
-                    declarations: None,
-                    graph: None,
-                    ..(*shared.resolved).clone()
-                })
-            }
-        }
-    };
-    let pool = |name: &str| {
-        if shared.index.source_files.contains_key(name) {
-            return PoolAnswer::Holds;
-        }
-        match shared.acquisition.read(name) {
-            Ok(Some(_)) => PoolAnswer::Holds,
-            Ok(None) => PoolAnswer::Lacks,
-            Err(_) => PoolAnswer::Unreadable,
-        }
-    };
-    let outside = |outside: &[String], _previous: &[Rc<SourceFile>]| {
-        Err(format!(
-            "SharedClosureProviderOutsideUnion: entry {module} demands generated providers \
-             {outside:?} that the shared settle never acquired; resolve this entry alone"
-        )
-        .into())
-    };
-    let settled = super::provider_acquire::compile_to_provider_fixed_point_with(
-        sources,
-        restrict,
-        |_, _| Ok(None),
-        &pool,
-        &|name| provider_closure_of(&shared.index, name),
-        &outside,
-    )?;
-    match refused.into_inner() {
-        Some(cause) => Err(format!("entry {module}: {cause}").into()),
-        None => Ok(settled),
-    }
-}
-
-/// THE SHARED ENTRY COMPILE: every entry file settled by one acquisition and one reconcile, each then
-/// read as its own compile. Entries are returned in the order given.
-pub(crate) fn demand_acquired_entries_shared(
-    source_roots: &[String],
-    entry_files: &[String],
-    duplicates: CustomRootDuplicate,
-    options: Rc<v1_compiler_compile::CompilePipelineOptions>,
-) -> Result<(SettledCompile, Vec<SettledCompile>), String> {
-    let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
-    let entries = entry_files
-        .iter()
-        .map(|file| read_entry(file).map_err(|e| e.message().to_string()))
-        .collect::<Result<Vec<_>, String>>()?;
-    let shared =
-        settle_shared(&acquisition, &entries, options).map_err(ResolveFailure::into_message)?;
-    let settled = entries
-        .iter()
-        .map(|(module, _)| {
-            shared_entry_settle(&shared, module).map_err(ResolveFailure::into_message)
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    Ok(((shared.sources.clone(), shared.resolved.clone()), settled))
-}
-
 /// Observe attempts at their call sites, including repeats and failed probes.
 /// The manifest records distinct facts and cannot reconstruct their order.
 #[cfg(feature = "interp_test_witness")]
@@ -1505,22 +1346,9 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         providers: &[String],
     ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
-        self.build_demand_acquired_index_for_entries(
-            &[(module.to_string(), source.clone())],
-            providers,
-        )
-    }
-
-    /// The acquired index for one or more entry seeds: each entry in the order given, then every
-    /// acquired provider that is not itself an entry.
-    fn build_demand_acquired_index_for_entries(
-        &self,
-        entries: &[(String, Rc<SourceFile>)],
-        providers: &[String],
-    ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
-        let mut seeds = entries.to_vec();
+        let mut seeds = vec![(module.to_string(), source.clone())];
         for provider in providers {
-            if !entries.iter().any(|(module, _)| module == provider) {
+            if provider != module {
                 let snapshot = self
                     .read(provider)?
                     .ok_or_else(|| format!("acquired provider {provider} has no layout source"))?;
@@ -1668,7 +1496,8 @@ impl DemandAcquisition {
         options: Rc<CompilePipelineOptions>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         self.settle_with(
-            &[(module.to_string(), source.clone())],
+            module,
+            source,
             &options,
             |_| {},
             |sources, options, syntax| {
@@ -1677,7 +1506,6 @@ impl DemandAcquisition {
                     .compile_acquired(sources, options, syntax)
             },
         )
-        .map(|(sources, resolved, _)| (sources, resolved))
     }
 
     /// THE RUNNING-PROGRAM CLOSURE, AS THE COMPILER SUPPLIES IT
@@ -1708,7 +1536,8 @@ impl DemandAcquisition {
 
     fn settle_with(
         &self,
-        entries: &[(String, Rc<SourceFile>)],
+        module: &str,
+        source: &Rc<SourceFile>,
         options: &Rc<CompilePipelineOptions>,
         observe_authored: impl FnOnce(&[Rc<SourceFile>]),
         resolve: impl FnMut(
@@ -1716,7 +1545,7 @@ impl DemandAcquisition {
             Rc<CompilePipelineOptions>,
             &ParsedSources,
         ) -> Rc<ResolvedPipelineResult>,
-    ) -> Result<IndexedSettle, ResolveFailure> {
+    ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         use super::entry_resolve::provider_closure_of;
         use super::provider_acquire::PoolAnswer;
         // The running-program closure handed to every round is THIS
@@ -1726,21 +1555,8 @@ impl DemandAcquisition {
         // subject row REFUSE -- the consumer then refuses by name rather than
         // evaluating an authored placeholder (P1-4 of
         // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
-        let (module, source) = match entries {
-            [(module, source), ..] => (module.as_str(), source),
-            [] => return Err("a settle names at least one entry".to_string().into()),
-        };
         let entry_path = source.path.clone();
         let roots = selected_roots(&options.declaration_scope)?;
-        if roots.is_some() && entries.len() > 1 {
-            return Err(format!(
-                "SharedSettleUnderDeclarationScope: {} entries were handed one settle, but a \
-                 declaration-scoped settle acquires declarations for one entry's roots; settle \
-                 each entry alone",
-                entries.len()
-            )
-            .into());
-        }
         let mut work = DeclarationWork::default();
         let type_lookups = work.type_lookups.clone();
         let extend = |work: &mut DeclarationWork, roots: &Members| {
@@ -1754,7 +1570,7 @@ impl DemandAcquisition {
         };
         let index = RefCell::new(match &roots {
             Some(roots) => extend(&mut work, roots)?,
-            None => self.build_demand_acquired_index_for_entries(entries, &[])?,
+            None => self.build_demand_acquired_index(module, source, &[])?,
         });
         let mut resolve = resolve;
         let mut inferred = BTreeSet::<String>::new();
@@ -1785,31 +1601,17 @@ impl DemandAcquisition {
                 run()
             }
         };
-        let entry_files =
-            |acquired: &MultiEntryIndex| -> Result<Vec<Rc<SourceFile>>, ResolveFailure> {
-                if roots.is_some() {
-                    // The queue already followed implicit as well as authored edges.
-                    // A second walk through imports would drop implicit-only providers.
-                    let mut files: Vec<_> = acquired.source_files.values().cloned().collect();
-                    files.sort_by(|a, b| a.path.cmp(&b.path));
-                    Ok(files)
-                } else {
-                    // Every entry's closure, in entry order, each path once: one entry's closure is
-                    // exactly the solo closure.
-                    let mut files: Vec<Rc<SourceFile>> = Vec::new();
-                    let mut seen: HashSet<String> = HashSet::new();
-                    for (entry, _) in entries {
-                        for file in provider_closure_of(acquired, entry)
-                            .map_err(|e| format!("entry {entry}: {e:?}"))?
-                        {
-                            if seen.insert(file.path.clone()) {
-                                files.push(file);
-                            }
-                        }
-                    }
-                    Ok(files)
-                }
-            };
+        let entry_files = |acquired: &MultiEntryIndex| {
+            if roots.is_some() {
+                // The queue already followed implicit as well as authored edges.
+                // A second walk through imports would drop implicit-only providers.
+                let mut files: Vec<_> = acquired.source_files.values().cloned().collect();
+                files.sort_by(|a, b| a.path.cmp(&b.path));
+                Ok(files)
+            } else {
+                provider_closure_of(acquired, module).map_err(|e| format!("entry {module}: {e:?}"))
+            }
+        };
         let sources = entry_files(&index.borrow())?;
         observe_authored(&sources);
         // Provider demands are already declaration references. Extend only
@@ -1966,7 +1768,7 @@ impl DemandAcquisition {
             if before == providers.len() {
                 return Err("generated provider acquisition made no progress: every requested provider is already in the index".to_string().into());
             }
-            let fresh = self.build_demand_acquired_index_for_entries(entries, &providers)?;
+            let fresh = self.build_demand_acquired_index(module, source, &providers)?;
             let mut sources = entry_files(&fresh)?;
             for name in providers.iter() {
                 let closure = provider_closure_of(&fresh, name)
@@ -1986,16 +1788,14 @@ impl DemandAcquisition {
             *index.borrow_mut() = fresh;
             Ok(sources)
         };
-        let (sources, resolved) = super::provider_acquire::compile_to_provider_fixed_point_with(
+        super::provider_acquire::compile_to_provider_fixed_point_with(
             sources,
             resolve_round,
             extend_scoped,
             &pool,
             &|name| provider_closure_of(&index.borrow(), name),
             &rebuild,
-        )?;
-        let settled_index = index.borrow().clone();
-        Ok((sources, resolved, settled_index))
+        )
     }
 
     pub(super) fn resolve(
@@ -2667,9 +2467,9 @@ mod tests {
     }
 
     use super::{
-        demand_acquired_entries_shared, demand_acquired_entry_resolved, read_derived_roster_module,
+        demand_acquired_entry_resolved, read_derived_roster_module,
         resolve_entry_graph_demand_acquired, CustomRootDuplicate, CustomRootPopulation,
-        DemandAcquisition, ResolvedPipelineResult,
+        DemandAcquisition,
     };
     use crate::source_layout_seed_projection_generated::LAYOUT_GOVERNED_ROOTS;
     use crate::v1_compiler_compile;
@@ -3487,9 +3287,10 @@ mod tests {
         let mut rounds = Vec::new();
         // Inference currently generates one conversion provider. Supply two typed demands at its
         // result boundary and let the ordinary acquisition loop judge and satisfy each one.
-        let (sources, settled, _) = session
+        let (sources, settled) = session
             .settle_with(
-                &[("probe".to_string(), source.clone())],
+                "probe",
+                &source,
                 &options,
                 |_| {},
                 |files, options, _| {
@@ -3593,106 +3394,6 @@ mod tests {
         );
         assert!(has_route(&acquired), "the provider loop must acquire it");
         assert!(acquired.len() > unseeded.len());
-    }
-
-    /// ONE SETTLE FOR TWO ENTRIES GIVES EACH ENTRY ITS OWN SOLO COMPILE. The crossing entry demands a
-    /// generated provider (dag/std/coercion.dag) its authored closure lacks; the plain entry does not.
-    /// Settled together, each entry's closure (in order), diagnostics and module set equal its solo
-    /// settle's, and the provider joins the crossing entry's closure only -- the union holds it, so an
-    /// entry closure read off the union rather than grown by the entry's own provider fixed point would
-    /// carry it into the plain entry. The plain entry's emitted Rust is compared byte for byte. CONTROL:
-    /// the union's own closure and emission differ from the plain entry's, so the equalities can go red.
-    #[test]
-    fn a_shared_settle_gives_each_entry_its_own_solo_compile() {
-        let ws = crate::cli_run::process_workspace_root();
-        let entry = |path: &str| ws.join(path).to_string_lossy().to_string();
-        let crossing = entry("dag/test/fixture/host_text_crossing_only.dag");
-        let plain = entry("dag/test/fixture/shared_front_end_plain_entry.dag");
-        let roots = vec![entry("dag"), entry("src/v2")];
-        let options = v1_compiler_compile::default_compile_pipeline_options();
-        let solo: Vec<_> = [&crossing, &plain]
-            .iter()
-            .map(|e| {
-                demand_acquired_entry_resolved(
-                    &roots,
-                    e,
-                    CustomRootDuplicate::FirstRootWins,
-                    options.clone(),
-                )
-                .expect("a solo settle")
-            })
-            .collect();
-        let ((union_sources, union_resolved), shared) = demand_acquired_entries_shared(
-            &roots,
-            &[crossing.clone(), plain.clone()],
-            CustomRootDuplicate::FirstRootWins,
-            options.clone(),
-        )
-        .expect("the shared settle");
-        let paths = |v: &[Rc<v1_compiler_compile::SourceFile>]| {
-            v.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
-        };
-        let diagnostics = |r: &ResolvedPipelineResult| {
-            let mut out: Vec<String> = r
-                .diagnostics
-                .iter()
-                .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
-                .collect();
-            out.sort();
-            out
-        };
-        let modules = |r: &ResolvedPipelineResult| {
-            let mut out: Vec<String> = r
-                .graph
-                .as_ref()
-                .expect("a settled graph")
-                .modules
-                .iter()
-                .map(|m| m.module.span.file.to_string())
-                .collect();
-            out.sort();
-            out
-        };
-        let emitted = |r: Rc<ResolvedPipelineResult>| {
-            v1_compiler_compile::emit_resolved_for_target(
-                r,
-                crate::v1_compiler_artifact::RenderTarget::Rust,
-            )
-            .files
-            .iter()
-            .map(|f| (f.path.to_string(), f.content.clone()))
-            .collect::<std::collections::BTreeMap<_, _>>()
-        };
-        for ((solo_sources, solo_resolved), (shared_sources, shared_resolved)) in
-            solo.iter().zip(&shared)
-        {
-            assert_eq!(
-                paths(solo_sources),
-                paths(shared_sources),
-                "closure, in order"
-            );
-            assert_eq!(diagnostics(solo_resolved), diagnostics(shared_resolved));
-            assert_eq!(modules(solo_resolved), modules(shared_resolved));
-        }
-        let has_route = |v: &[Rc<v1_compiler_compile::SourceFile>]| {
-            v.iter().any(|s| s.path == "dag/std/coercion.dag")
-        };
-        assert!(
-            has_route(&shared[0].0),
-            "the crossing entry acquires its provider"
-        );
-        assert!(
-            !has_route(&shared[1].0),
-            "the plain entry does not inherit it"
-        );
-        assert!(has_route(&union_sources), "the union holds it");
-        assert_eq!(emitted(solo[1].1.clone()), emitted(shared[1].1.clone()));
-        assert_ne!(paths(&union_sources), paths(&solo[1].0), "control: closure");
-        assert_ne!(
-            emitted(union_resolved),
-            emitted(solo[1].1.clone()),
-            "control: emission"
-        );
     }
 
     const QUALIFIED_PROVIDER: &str = "module qp.lib\n\ntype Color\n  = Red\n  | Green\n\ntype Pair = Pair { left: Int, right: Int }\n\ntype Config = Config { enabled: Bool }\n\ndata base: Int = 3\n\ndata config: Config = Config { enabled: true }\n\ntype Row = Row { lib: Int }\n\ndata rows: List<Row> = [Row { lib: 5 }]\n\nfn twice(x: Int) -> Int { x + x }\n";

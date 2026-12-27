@@ -1362,38 +1362,10 @@ fn compile_to_resolved_with_options(sources: List<SourceFile>, options: CompileP
   compile_frontend_with_options(frontend: frontend, options: options)
 }
 
-type ReconciledStage {
-  norm_diagnostics: List<v1.std.core.ErrorNode>
-  pass: v1.compiler.infer.ReconciledPass
-}
-
-type ReconciledFrontend {
-  frontend: FrontendResult
-  reconciled: ReconciledStage?
-}
-
 fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipelineOptions) -> ResolvedPipelineResult {
-  resolved_from_reconciled(r: reconcile_frontend(frontend: frontend, options: options), options: options)
-}
-
-fn reconcile_frontend(frontend: FrontendResult, options: CompilePipelineOptions) -> ReconciledFrontend {
   let _ = trace_mark("compile.frontend.done")
-  match frontend.graph {
-    Absent => ReconciledFrontend { frontend: frontend, reconciled: none }
-    Present { value: graph } => {
-      let norm = v1.compiler.normalize.normalize_graph(graph: graph, source_indices: frontend.source_indices)
-      let _ = trace_mark("compile.normalize.done")
-      let pass = v1.compiler.infer.reconcile_scoped(graph: norm.graph, source_indices: frontend.source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure)
-      let _ = trace_mark("compile.reconcile.done")
-      ReconciledFrontend { frontend: frontend, reconciled: Present { value: ReconciledStage { norm_diagnostics: norm.diagnostics, pass: pass } } }
-    }
-  }
-}
-
-fn resolved_from_reconciled(r: ReconciledFrontend, options: CompilePipelineOptions) -> ResolvedPipelineResult {
-  let frontend = r.frontend
   let newline_indices = frontend.newline_indices
-  match r.reconciled {
+  match frontend.graph {
     Absent =>
       ResolvedPipelineResult {
         declarations: none,
@@ -1405,11 +1377,14 @@ fn resolved_from_reconciled(r: ReconciledFrontend, options: CompilePipelineOptio
         ownership: [],
         newline_indices: newline_indices
       }
-    Present { value: stage } => {
+    Present { value: graph } => {
       let source_indices = frontend.source_indices
-      let norm_diags = stage.norm_diagnostics
-      let pass = stage.pass
+      let norm = v1.compiler.normalize.normalize_graph(graph: graph, source_indices: source_indices)
+      let _ = trace_mark("compile.normalize.done")
+      let norm_diags = norm.diagnostics
+      let pass = v1.compiler.infer.reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure)
       let typed = pass.graph
+      let _ = trace_mark("compile.reconcile.done")
       let typed_diags = typed.diagnostics
       let complexity = if options.analyze_complexity {
         run_complexity_analysis(typed: typed, source_indices: source_indices)
@@ -1441,111 +1416,6 @@ fn resolved_from_reconciled(r: ReconciledFrontend, options: CompilePipelineOptio
         complexity: complexity,
         ownership: ownership,
         newline_indices: newline_indices
-      }
-    }
-  }
-}
-
-type ClosureScope {
-  modules: Set<String>
-  files: Set<String>
-}
-
-type ClosureRestriction
-  = RestrictedToClosure { reconciled: ReconciledFrontend }
-  | RestrictionRefused { cause: String }
-
-fn closure_scope_of(sources: List<SourceFile>, modules: List<String>) -> ClosureScope {
-  ClosureScope {
-    modules: fold(modules, init: empty_set(), f: (acc, m) => set_insert(acc, m)),
-    files: fold(sources, init: empty_set(), f: (acc, f) => set_insert(acc, f.path))
-  }
-}
-
-fn diagnostic_in_scope(d: v1.std.core.ErrorNode, scope: ClosureScope) -> Bool {
-  d.module_name == "" || set_contains(scope.modules, d.module_name)
-}
-
-fn diagnostics_in_scope(ds: List<v1.std.core.ErrorNode>, scope: ClosureScope) -> List<v1.std.core.ErrorNode> {
-  filter(ds, d => diagnostic_in_scope(d: d, scope: scope))
-}
-
-fn indices_in_scope(indices: Map<String, v1.std.core.NewlineIndex>, scope: ClosureScope) -> Map<String, v1.std.core.NewlineIndex> {
-  map_keys(indices) |> fold(init: empty_map(), f: (acc, k) =>
-    if set_contains(scope.files, k) {
-      match map_get(indices, k) {
-        Present { value: v } => map_insert(acc, k, v)
-        Absent => acc
-      }
-    } else { acc }
-  )
-}
-
-fn registry_in_scope(registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: ClosureScope) -> Map<String, v1.compiler.infer_items.ItemInfo> {
-  map_keys(registry) |> fold(init: empty_map(), f: (acc, k) =>
-    match map_get(registry, k) {
-      Present { value: info } => if set_contains(scope.modules, info.module_name) { map_insert(acc, k, info) } else { acc }
-      Absent => acc
-    }
-  )
-}
-
-fn provider_demand_in_scope(d: std.generated_provider.GeneratedProviderDemand, scope: ClosureScope) -> std.generated_provider.GeneratedProviderDemand? {
-  let kept = filter(concat([d.sites.head], d.sites.tail), site => set_contains(scope.files, site.at.file as String))
-  match first(kept) {
-    Absent => none
-    Present { value: head } => Present { value: std.generated_provider.GeneratedProviderDemand { declaration: d.declaration, sites: std.algebra.FreeSemigroup { head: head, tail: skip(kept, 1) } } }
-  }
-}
-
-fn typed_module_in_scope(m: v1.compiler.infer_items.TypedModule, scope: ClosureScope) -> Bool {
-  set_contains(scope.files, m.module.span.file as String)
-}
-
-fn realized_program_closure_owner_in_scope(scope: ClosureScope) -> String? {
-  v1.compiler.infer.compiler_realization_rows()
-    |> flat_map(row => match row {
-      v1.compiler.infer.ArgumentFreeRow { key: k } => if set_contains(scope.modules, k.module_path as String) { [k.module_path as String] } else { [] }
-      _ => []
-    })
-    |> first
-}
-
-fn reconciled_restricted_to(r: ReconciledFrontend, scope: ClosureScope) -> ClosureRestriction {
-  let frontend = r.frontend
-  let restricted_frontend = FrontendResult {
-    source_indices: indices_in_scope(indices: frontend.source_indices, scope: scope),
-    graph: frontend.graph,
-    diagnostics: diagnostics_in_scope(ds: frontend.diagnostics, scope: scope),
-    newline_indices: filter(frontend.newline_indices, nl => set_contains(scope.files, nl.file)),
-    intern_table: frontend.intern_table,
-    occurrence_transport: frontend.occurrence_transport
-  }
-  match realized_program_closure_owner_in_scope(scope: scope) {
-    Present { value: owner } => RestrictionRefused { cause: concat("SharedResolveRealizesProgramClosure: ", owner, " realizes the running-program source closure, which a shared resolve hands in as the union of every entry's closure rather than this entry's own; resolve this entry alone") }
-    Absent => match r.reconciled {
-      Absent =>
-        if count(filter(restricted_frontend.diagnostics, d => v1.std.core.is_error_diagnostic(d: d.diagnostic))) == 0 {
-          RestrictionRefused { cause: "SharedFrontEndRefusedOutsideThisClosure: the shared front end produced no graph, and none of its error diagnostics belongs to this entry's closure; resolve this entry alone" }
-        } else {
-          RestrictedToClosure { reconciled: ReconciledFrontend { frontend: restricted_frontend, reconciled: none } }
-        }
-      Present { value: stage } => {
-        let graph = stage.pass.graph
-        let registry = registry_in_scope(registry: graph.item_registry, scope: scope)
-        let restricted_graph = v1.compiler.infer_items.ResolvedGraph {
-          modules: filter(graph.modules, m => typed_module_in_scope(m: m, scope: scope)),
-          item_registry: registry,
-          item_leaf_owner_modules: v1.compiler.infer_items.leaf_owner_modules_from_registry(registry: registry),
-          diagnostics: diagnostics_in_scope(ds: graph.diagnostics, scope: scope)
-        }
-        RestrictedToClosure { reconciled: ReconciledFrontend {
-          frontend: restricted_frontend,
-          reconciled: Present { value: ReconciledStage {
-            norm_diagnostics: diagnostics_in_scope(ds: stage.norm_diagnostics, scope: scope),
-            pass: v1.compiler.infer.ReconciledPass { graph: restricted_graph, provider_demands: stage.pass.provider_demands |> flat_map(d => match provider_demand_in_scope(d: d, scope: scope) { Present { value: kept } => [kept]  Absent => [] }) }
-          } }
-        } }
       }
     }
   }

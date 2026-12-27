@@ -137,8 +137,7 @@ fn seed_growth_justification_roster() -> std.types.List<gunbc.seed_growth.SeedGr
     gunbc.host.memory_cgroup_binding_seed_growth.memory_cgroup_binding_seed_growth_justification,
     gunbc.transport_shell_wall_deadline_interpreter_seed_growth.transport_shell_wall_deadline_interpreter_seed_growth_justification
     gunbc.transport_shell_wall_deadline_field_seed_growth.transport_shell_wall_deadline_field_seed_growth_justification,
-    gunbc.hermetic_refused_compile_seed_growth.hermetic_refused_compile_seed_growth_justification,
-    gunbc.shared_front_end_seed_growth.shared_front_end_seed_growth_justification
+    gunbc.hermetic_refused_compile_seed_growth.hermetic_refused_compile_seed_growth_justification
   ]
 }
 
@@ -194,13 +193,33 @@ fn seed_growth_roster_duplicate_keys() -> std.types.List<String> {
   filter(xs: keys, predicate: fn(key) { seed_growth_key_count(counts: counts, key: key) > 1 })
 }
 
-fn seed_growth_roster_has_duplicate_keys() -> Bool {
-  let keys = seed_growth_roster_declaration_keys()
-  let counts = seed_growth_key_counts(keys: keys)
-  any(
+type SeedGrowthKeyScan {
+  seen: std.types.Map<String, Bool>
+  duplicate: Bool
+}
+
+fn seed_growth_key_scan_step(acc: SeedGrowthKeyScan, key: String) -> SeedGrowthKeyScan {
+  if acc.duplicate {
+    acc
+  } else if std.algebra.map_contains_key(m: acc.seen, key: key) {
+    SeedGrowthKeyScan { seen: acc.seen, duplicate: true }
+  } else {
+    SeedGrowthKeyScan { seen: std.algebra.map_insert(m: acc.seen, key: key, value: true), duplicate: false }
+  }
+}
+
+fn seed_growth_keys_have_duplicate(keys: std.types.List<String>) -> Bool {
+  let empty: std.types.Map<String, Bool> = std.algebra.empty_map()
+  let scan = std.algebra.fold_list(
     xs: keys,
-    predicate: fn(key) { seed_growth_key_count(counts: counts, key: key) > 1 }
+    empty: SeedGrowthKeyScan { seen: empty, duplicate: false },
+    cons: fn(acc, key) { seed_growth_key_scan_step(acc: acc, key: key) }
   )
+  scan.duplicate
+}
+
+fn seed_growth_roster_has_duplicate_keys() -> Bool {
+  seed_growth_keys_have_duplicate(keys: seed_growth_roster_declaration_keys())
 }
 
 fn seed_growth_uncitable_item_keys() -> std.types.List<String> {
@@ -361,7 +380,6 @@ fn seed_growth_roster_mechanical_checks_holds() -> Bool {
       empty: true,
       cons: fn(ok, j) { ok && seed_growth_justification_well_formed(j: j) }
     )
-    && std.algebra.length(xs: seed_growth_roster_all_declarations()) > 0
     && !seed_growth_roster_has_duplicate_keys()
 }
 
