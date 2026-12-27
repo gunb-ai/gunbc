@@ -101,26 +101,13 @@ test fn the_standing_decisions_conform_or_depart_with_the_operators_words() -> B
     && departs_on(inputs: inputs, t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_16), cap: 100, rule: 150)
 }
 
-data hosts_with_no_constraint_row_yet: std.types.List<product.host_identity.HostIdentity> = [
-  gunbc.fleet.fleet_host_identity.operator_host_c7692b,
-  gunbc.fleet.fleet_host_identity.operator_host_33d28b,
-  gunbc.fleet.fleet_host_identity.operator_host_021171,
-  gunbc.fleet.fleet_host_identity.operator_host_c33c42,
-  gunbc.fleet.fleet_host_identity.operator_host_3598aa,
-]
-
 fn constraint_rows_of(host: product.host_identity.HostIdentity) -> std.nat.Nat {
   filter(gunbc.fleet.host_power_constraints.host_power_constraint_rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)).length()
 }
 
-fn constraint_rows_owed(host: product.host_identity.HostIdentity) -> std.nat.Nat {
-  if any(hosts_with_no_constraint_row_yet, x => product.host_identity.host_identity_eq(a: x, b: host)) { 0 } else { 1 }
-}
-
-test fn every_read_host_has_one_constraint_row_but_the_five_with_none_yet() -> Bool {
+test fn every_read_host_has_one_constraint_row() -> Bool {
   let hosts = gunbc.fleet.gpu_cap_policy_derivation.related_hosts_of(inputs: gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs())
-  all(hosts, h => constraint_rows_of(host: h) == constraint_rows_owed(host: h))
-    && all(hosts_with_no_constraint_row_yet, x => any(hosts, h => product.host_identity.host_identity_eq(a: h, b: x)))
+  all(hosts, h => constraint_rows_of(host: h) == 1)
     && all(gunbc.fleet.host_power_constraints.host_power_constraint_rows, r => any(hosts, h => product.host_identity.host_identity_eq(a: h, b: r.host)))
     && any(hosts, h => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))
     && !any(gunbc.fleet.gpu_cap_policy_derivation.gpu_hosts_of(inputs: gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs()), h => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))

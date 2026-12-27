@@ -1341,6 +1341,13 @@ data operator_applied_fan_tier_clock_caps_2026_12_07: DesignRuling = DesignRulin
   provenance: "Operator, 2026-12-07, relayed by the coordinating session after #17533, #17536 and #17539 merged (#17539 is cf8d6f9ab76): \"please proceed with everything\". RELAYED ACT, NOT OPERATOR WORDS: the coordinating session then applied the policy's selected caps by hand -- srv3 and srv4 lowered from the 2026-11-24 2.0 GHz to 1.5 GHz by rewriting /usr/local/sbin/cpu-freq-cap.sh in place (CAP_KHZ=1500000, one comment line amended, the old copy kept as cpu-freq-cap.sh.bak-2000000, the unit untouched, then systemctl restart), and butch (srv14) capped for the first time at 1.6 GHz with a new unit and script, enabled --now. srv1 and srv2 unchanged at 2.0 GHz (the policy selects nothing for their unrated NH-D9). Read back on every host: unit enabled and active, scaling_max_freq at the new figure on every policy (128 on srv3 and srv4, 80 on butch), and each file's sha256sum, which gunbc.fleet.cpu_freq_cap_boot_state ties to the bytes it renders. INTERPRETATION, NOT OPERATOR WORDS: this is a hand application of a modeled figure, not the convergence leg the policy's cpu_clock_cap_desired_state_frontier names; that frontier stays open. WHAT THIS DOES NOT CHANGE: the fan programs (applied separately), the BMCs, srv1 and srv2.",
 }
 
+data cpu_clock_policy_is_the_source_and_is_converged_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "cpu_clock_policy_is_the_source_and_is_converged_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_tier_policy", decl_name: "host_selected_clock_cap"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session. OPERATOR WORDS, VERBATIM, typos included: \"i think we have a policy calculating cpu clocks btw? so i'd use that and make sure its actually applied/converged - ok, understood on the t10\". RULED, in those words: the existing policy that calculates CPU clocks is the one to use, and it must really be applied and converged. INTERPRETATION, NOT OPERATOR WORDS: the policy is gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap, so a convergence leg takes its answer as the desired clock today instead of waiting for the selection of gunbc.plans.host_thermal_operating_point; this changes what the 2026-12-07 freeze text said about that one function and nothing else in that module. The figure stays derived, never copied into the leg. Where the policy gives no answer the leg leaves the host's clock as it is and reports the refusal; it neither picks a default nor lifts a ceiling. gunbc.fleet.cpu_freq_cap_boot_state stays a record of what was read. RELAYED ACT, NOT OPERATOR WORDS: the coordinating session then capped john, ken and dan by hand at 1.5 GHz, the figure the policy gave while their cooler was recorded as either of two models. WHAT THIS DOES NOT DECIDE: a fan duty, the cooler and clock-law figures the policy rests on, or a clock for srv1, srv2 and lionel, where the policy has no answer. The last clause of the quote is about T10 card clocks, not CPU clocks.",
+}
+
 data fleet_operating_envelope_intent_2026_12_07: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "fleet_operating_envelope_intent_2026_12_07"),
   decided: "2026-12-07",
@@ -1481,6 +1488,27 @@ data breaker_circuit_members_and_john_power_facts_2026_11_28: DesignRuling = Des
   provenance: "Operator, 2026-11-28, three statements relayed verbatim to the session authoring gunb-ai/gunbc#17203 by its manager session, in answer to the question of john's (host-ba61f9) supply, non-GPU draw and circuit. FIRST, verbatim: \"1000w psu, the non gpu draw - i would estimate it at 200w max for now, the circuit is 1800w 15a circuit, with srv1 and srv2 on it\". SECOND, on whether ken is on that circuit, verbatim: \"yes ken is on it, and butch i think (butch with no a2's in it, ken with three t10)\". THIRD, verbatim: \"yeah i would keep things as they are from now - i will take butch off now.\" RULED, in those words: john's supply is 1000 W; john's non-GPU draw is at most 200 W, an estimate for now; the circuit is 1800 W, 15 A, and carries srv1, srv2, john and ken; butch, which the second statement placed on it with a hedge, is taken off it by the operator on 2026-11-28. INTERPRETATION, NOT OPERATOR WORDS, each a choice the operator may overturn: (1) the 1000 W is the supply's RATED DC OUTPUT, the figure a supply is conventionally sold by; its model and 80 PLUS level were not given, so its efficiency floor stays unread; (2) the 200 W is a DECLARED POLICY BUDGET for john's non-GPU draw (gunbc.design_argument::fail_closed admits an explicit policy budget), not a measurement, and it is taken as DC at the supply's output -- the conservative reading, since the same figure as AC would leave more DC for the cards; (3) the 1800 W is an operator-stated SITE FACT and is carried in watts as the operator gave it -- the model performs no volts-times-amps fold and assumes no power factor (gunbc.fleet.fleet_power_circuit's rule), and the 15 A is recorded here only; (4) this is the circuit the corpus called breaker_srv1_ken since 2026-11-24 -- that row named srv1 and ken, which these statements keep and extend, so the identity is kept rather than renamed; (5) butch is NOT a member: the hedge of the second statement is superseded by the third, which removes it. WHAT THIS DOES NOT STATE: srv1's, srv2's or ken's non-GPU ceilings; srv2's or ken's supply; any supply's efficiency floor; and whether the circuit's breaker is listed for 100-percent continuous operation -- the continuous fraction stays extdeps.standards.nfpa_70's transcribed 80 percent until cited or ruled.",
 }
 
+data power_settings_fit_the_circuit_goal_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "power_settings_fit_the_circuit_goal_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.circuit_power_plan", decl_name: "plan_circuit_with"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session. OPERATOR WORDS, VERBATIM, in order, typos included: (1) \"yeah i think our power settings need to account for all of that in their calculations - like limiting core clock speed on cpu/gpu - let me know what you see\" (2) \"yeah lets do the power stuff now - do we have any policy? basically my goal is to get ideal performance at 80% of the circuit cap\". RULED, in those words: power settings are calculated with the circuit in view, core clocks on CPU and GPU are among the settings, and the goal is the best performance at 80 % of what the circuit may carry. INTERPRETATION, NOT OPERATOR WORDS: \"all of that\" was the shared circuit, the supplies and every machine on the breaker, which the session had just laid out. The 80 % is of the breaker rating and is a hard limit on what the machines draw at the wall; the supply is a second hard limit. Card work and CPU work are not traded against each other, because no ruling prices one in the other: cards run first and CPU work is admitted against the watts left. This starts the policy that operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28 was waiting for. WHAT THIS DOES NOT DECIDE: no live card limit moves until the operator approves the printed table; fleet_gpu_cap_default_sixty_percent_2026_11_27 still prices each card on its own; the CPU clock still comes from cpu_clock_policy_is_the_source_and_is_converged_2026_12_27.",
+}
+
+data unread_supplies_and_the_smallest_bought_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "unread_supplies_and_the_smallest_bought_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_operating_facts", decl_name: "lowest_supply_bought"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, answering which supply each machine has. OPERATOR WORDS, VERBATIM: \"regarding PSUs, it would be pretty hard to get all of them\" and \"some cases are constrained, i would focus on those first - i.e. sfx psu\". RULED, in those words: work on the machines whose supply constrains them first. The operator also pasted purchases, by product name: FSP FlexGURU Pro 500 W, two Corsair SF1000 (2024), Lian Li SP750 V2 750 W, Rosewill VMG 850 W, two Rosewill VMG 1000 W, ASRock PG-1600G. INTERPRETATION, NOT OPERATOR WORDS: the smallest supply bought is 500 W, so srv3, srv4, butch, bobo, sam and john-tok, whose estimated draw is well under that, are checked against 500 W until their labels are read. WHAT THIS DOES NOT STATE: which machine holds which supply, beyond srv1, srv2 and lionel; ken_and_dan_supplies_2026_12_27 names those two. The rest of the operator's answer, on the breakers and the strip, is surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27.",
+}
+
+data ken_and_dan_supplies_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "ken_and_dan_supplies_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_power_constraints", decl_name: "host_power_constraint_rows"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session, answering which supply ken has and whether dan has a Corsair SF1000. OPERATOR WORDS, VERBATIM: \"ken is in the case that requires the lian li - 2. yes it does\". STATED, in those words: ken holds the Lian Li and dan the Corsair SF1000. INTERPRETATION, NOT OPERATOR WORDS: one Lian Li supply was bought, the SP750 V2 750 W, and the SF1000 bought is the 2024 model, so those are the products. Ken's is identified by its case; no label was read on either.",
+}
+
 data breaker_b_members_2026_12_27: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "breaker_b_members_2026_12_27"),
   decided: "2026-12-27",
@@ -1500,6 +1528,13 @@ data dan_breaker_at_remote_location_1_2026_12_27: DesignRuling = DesignRuling {
   decided: "2026-12-27",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "breaker_remote_location_1_circuit"),
   provenance: "Operator, 2026-12-27, relayed by the session that was bringing up host-c33c42 to its worker on the fleet rows. RULED: dan (host-6ce85c) is on a 15 A breaker at remote_location_1, a remote location, so it has left the surge strip it shared with srv3 and srv4; it was on that strip for both trips of 2026-11-24. The operator ASSUMES, and has not read, that nothing else is on that breaker for now. A private detail is left out here at the operator's request. INTERPRETATION, NOT OPERATOR WORDS: the carry limit is carried as 1800 W, which is 15 A at an ASSUMED 120 V, the voltage that makes 1800 W of the 15 A the operator stated on 2026-11-28; the operator stated the amperes and no voltage. WHAT THIS DOES NOT STATE: the breaker's listing for continuous operation, dan's draw, and whether it has ever opened. No live GPU cap moves on this ruling.",
+}
+
+data surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "surge_strip"),
+  provenance: "Operator, 2026-12-27, two answers relayed to the worker on the fleet rows by the session that was bringing up host-c33c42. FIRST, asked what opened on 2026-12-23, when srv1, srv2, srv3, srv4 and butch all lost power at about 15:32 UTC and again at about 15:56 UTC, verbatim: \"it was the surge protector, not the breaker\". RULED: that outage is a trip of the surge strip and not of the 20 A breaker those five hosts share. SECOND, asked what else is plugged into the two 20 A breakers, verbatim: \"nothing, i would assume nothing for now\". RULED: for now the model assumes nothing else is on them. That is the operator's ASSUMPTION, not a reading, and gunbc.fleet.fleet_power_circuit nothing_else_on_the_breakers carries it, together with the same assumption about dan's breaker. WHAT THIS DOES NOT STATE: which of the five hosts hung on the strip at that moment, what the load was, and the strip's rating.",
 }
 
 data operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28: DesignRuling = DesignRuling {
@@ -1764,6 +1799,11 @@ data remote_compile_reuses_the_compiler_built_from_its_build_slice_2026_12_23: D
 
 fn design_rulings() -> List<DesignRuling> {
   [
+    one_bringup_workflow_with_image_location_as_policy_2026_12_26,
+    the_factory_result_is_ranked_first_and_priority_is_derived_2026_12_26,
+    the_factory_merges_and_acceptance_judges_delivery_afterwards_2026_12_26,
+    machines_are_homogeneous_with_ci_the_one_exception_2026_12_26,
+    kernel_types_are_ordinary_declarations_and_every_reference_is_a_full_path_2026_12_26,
     one_deploy_operation_for_lab_and_prod_2026_12_26,
     remote_compile_reuses_the_compiler_built_from_its_build_slice_2026_12_23,
     v1_runs_load_by_declaration_2026_12_23,
@@ -1897,13 +1937,18 @@ fn design_rulings() -> List<DesignRuling> {
     centering_is_a_periodic_check_not_a_planning_input,
     fleet_gpu_cap_default_sixty_percent_2026_11_27,
     breaker_circuit_members_and_john_power_facts_2026_11_28,
+    power_settings_fit_the_circuit_goal_2026_12_27,
+    unread_supplies_and_the_smallest_bought_2026_12_27,
+    ken_and_dan_supplies_2026_12_27,
     breaker_b_members_2026_12_27,
     breaker_a_members_and_rating_2026_12_27,
     dan_breaker_at_remote_location_1_2026_12_27,
+    surge_strip_opened_2026_12_23_and_breakers_assumed_unshared_2026_12_27,
     operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28,
     turn_admission_and_relocation_are_to_become_a_real_fabric_scheduler_2026_11_25,
     dag_invocation_is_one_conformance_pattern,
     operator_applied_fan_tier_clock_caps_2026_12_07,
+    cpu_clock_policy_is_the_source_and_is_converged_2026_12_27,
     fleet_operating_envelope_intent_2026_12_07,
     fan_control_loss_leaves_a_known_safe_state_2026_12_07,
     thermal_allowance_draw_is_rare_and_an_error_2026_12_07,
@@ -3123,6 +3168,13 @@ data the_factory_result_is_ranked_first_and_priority_is_derived_2026_12_26: Desi
   decided: "2026-12-26",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.planning.plan", decl_name: "active_results"),
   provenance: "Operator, 2026-12-26, in a Claude Code chat whose transcript the operator pasted the same day into the session that recorded this row (https://claude.ai/code/session_01DuERWFaLLRnYG4UY9DMx9h), asking it to make the plan changes; the words below are copied from that paste. The other session proposed that only two or three results be ranked by hand in gunbc.planning.plan::active_results, that a piece's priority be derived through the needs graph from the highest active result that depends on it, that a piece reaching no active result be parked, and that lab dispatch end to end be first, then the import fallout, then native 7. Operator words, verbatim: \"Agreed, basically i think you and i should work through the effective goals, how they are modeled - lab dispatch is correct for highest priority 2. OK, yes we need to figure out what else remains/not in the plan - we can't have everyone work on srv1, its unsustainable\". RULED, in those words: lab dispatch is the highest priority, and workers cannot all sit on srv1. INTERPRETATION, NOT OPERATOR WORDS: the first active result is factory-takes-a-ranked-piece-to-accepted, the lab result widened in place under the same minted identity; the second and third entries (converted-repository-rebuilds-with-v1, native-seven-typed) are the other session's proposed order, which the operator was asked to confirm and had not answered when this row was written; the derived-priority rule is the proposal the operator agreed to in general terms, and gunbc.roadmap.piece_rules::blockers already refuses a start that reaches no active root. gunbc.roadmap.piece_switch::enabled stays false in this change: it is turned on by the piece legacy-starts-are-frozen-before-the-factory-owns-starts.",
+}
+
+data one_bringup_workflow_with_image_location_as_policy_2026_12_26: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "one_bringup_workflow_with_image_location_as_policy_2026_12_26"),
+  decided: "2026-12-26",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"),
+  provenance: "Operator, 2026-12-26, in the Claude Code chat of session stern-swift-483, answering three questions about removing hand steps from machine bring-up: (1) may john be the test machine, dropping the reinstall of bobo; (2) is disk install still worth investing in, given that diskless is the default; (3) may the compute-market work be cut out, with installs run from one named host for now. Operator words, verbatim: \"1. yes john can be the test machine 2. i'd prefer diskless, but i feel they shouldn't be dramatically different paths 3. yes\" and \"Basically for diskless, i feel like where the boot image sits is like a small policy decision we can make, but the workflow should be robust so that it's not dramatically difficult to put it anywhere else\". RULED, in those words: john is the test machine; diskless is preferred; diskless and disk install are not dramatically different paths; where the boot image sits is a small policy decision that the workflow does not depend on; bring-up does not wait for the compute market. INTERPRETATION, NOT OPERATOR WORDS: one bring-up run carries both deliveries and only a disk install adds the disk checks; a host admits only the image it was authorized to boot, identified by digest, wherever the bytes came from; a diskless boot of john writes nothing to its disk, so it needs no wipe, and a wipe is asked for again if a disk install is ever run on it. This consumes gunbc.design_ruling::diskless_is_the_default_delivery_2026_12_07 and replaces the bobo answer recorded in section 9.6 of the plan. LATER THE SAME DAY, asked whether this can become the fourth active result, after the factory, the import cutover and native seven and displacing none of them, the operator answered, verbatim: \"yes it can, thanks\". RULED: a-new-machine-reaches-its-role-with-no-hand-step is the fourth entry of gunbc.planning.plan::active_results. NOT DECIDED: where the first image sits.",
 }
 
 data the_factory_merges_and_acceptance_judges_delivery_afterwards_2026_12_26: DesignRuling = DesignRuling {
