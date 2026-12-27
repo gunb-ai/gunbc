@@ -176,6 +176,10 @@ type NetworkInstallReleaseAuthority
   = ReleaseAgainstAcquisition { fence: std.durable_fence.Fence }
   | ReleaseReattachToObservedHold
 
+type NetworkInstallHoldRelease
+  = HoldReleased
+  | HoldReleaseRefused { reason: std.types.NonEmptyStr }
+
 type NetworkInstallBindingEvidence
   = BindingStagedAndReadBack { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr }
   | BindingAbsent { client: std.types.NonEmptyStr }
@@ -601,7 +605,7 @@ type NetworkInstallRunPorts {
   withdraw_binding: fn(product.host_identity.HostIdentity) -> Bool
   observe_install: fn(NetworkInstallInstallQuery) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings
   commit_completion: fn(NetworkInstallCompletion) -> Bool
-  release_hold: fn(product.host_identity.HostIdentity, std.types.NonEmptyStr, NetworkInstallReleaseAuthority) -> Bool
+  release_hold: fn(product.host_identity.HostIdentity, std.types.NonEmptyStr, NetworkInstallReleaseAuthority) -> NetworkInstallHoldRelease
 }
 
 type NetworkInstallRunOutcome
@@ -612,6 +616,13 @@ type NetworkInstallRunOutcome
 type NetworkInstallRunCarried {
   outcome: NetworkInstallRunOutcome,
   acquired_fence: std.durable_fence.Fence?,
+}
+
+fn network_install_run_release_after_answer(answer: NetworkInstallHoldRelease, outcome: NetworkInstallRunOutcome) -> NetworkInstallRunRelease {
+  match answer {
+    HoldReleased => RunHoldReleased { outcome: outcome }
+    HoldReleaseRefused { reason: reason } => RunHoldReleaseRefused { outcome: outcome, refusal: reason }
+  }
 }
 
 fn network_install_run_completed(outcome: NetworkInstallRunOutcome) -> Bool {
@@ -1109,14 +1120,17 @@ fn network_install_fold_evidence(fold: gunbc.provisioning.network_install_receip
       std.optional.Present { value: value } => concat("installed-to-disk root-disk-serial=", value)
       std.optional.Absent => concat("installed-to-disk root-created-at=", created as String)
     }
-    gunbc.provisioning.network_install_receipt.InstallNotEstablished { subject: _, gaps: gaps } => "install-not-established"
+    gunbc.provisioning.network_install_receipt.InstallNotEstablished { subject: _, gaps: gaps } => concat(
+      ["install-not-established ", gunbc.provisioning.network_install_receipt.network_install_gap_list_text(gaps: gaps) as String],
+      ""
+    ) as std.types.NonEmptyStr
   }
 }
 
 type NetworkInstallRunRelease
   = RunHoldNotHeld { outcome: NetworkInstallRunOutcome }
   | RunHoldReleased { outcome: NetworkInstallRunOutcome }
-  | RunHoldReleaseRefused { outcome: NetworkInstallRunOutcome }
+  | RunHoldReleaseRefused { outcome: NetworkInstallRunOutcome, refusal: std.types.NonEmptyStr }
 
 fn network_install_run_and_release(
   ports: NetworkInstallRunPorts,
@@ -1167,22 +1181,27 @@ fn network_install_run_and_release(
   let outcome = carried.outcome
   match carried.acquired_fence {
     std.optional.Present { value: fence } =>
-      match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseAgainstAcquisition { fence: fence }) {
-        true => RunHoldReleased { outcome: outcome }
-        false => RunHoldReleaseRefused { outcome: outcome }
-      }
+      network_install_run_release_after_answer(
+        answer: ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseAgainstAcquisition { fence: fence }),
+        outcome: outcome
+      )
     std.optional.Absent => match ports.read_hold(host: host) {
       HoldHeldBy { owner: owner } =>
         if (owner as String) == (dispatch_owner as String) {
-          match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseReattachToObservedHold) {
-            true => RunHoldReleased { outcome: outcome }
-            false => RunHoldReleaseRefused { outcome: outcome }
-          }
+          network_install_run_release_after_answer(
+            answer: ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseReattachToObservedHold),
+            outcome: outcome
+          )
         } else {
           RunHoldNotHeld { outcome: outcome }
         }
       HoldFree => RunHoldNotHeld { outcome: outcome }
-      HoldUnreadable { detail: _ } => RunHoldReleaseRefused { outcome: outcome }
+      HoldUnreadable { detail: detail } => network_install_run_release_after_answer(
+        answer: (HoldReleaseRefused {
+          reason: concat(["the hold slot could not be read: ", detail], "") as std.types.NonEmptyStr
+        }),
+        outcome: outcome
+      )
       HoldAcquired { fence: _ } => RunHoldNotHeld { outcome: outcome }
     }
   }

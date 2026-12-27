@@ -77,6 +77,148 @@ type NetworkInstallGap
   | InstallerRecordPostdatesReading { written_at: std.types.EpochMs, observed_at: std.types.EpochMs }
   | SecureBootNotMeasured { observation: gunbc.secure_boot_observation.SecureBootObservation }
 
+fn network_install_gap_text(gap: NetworkInstallGap) -> std.types.NonEmptyStr {
+  match gap {
+    ClientClassNotMeasured { why: why } => concat(["client-class-not-measured ", why as String], "") as std.types.NonEmptyStr
+    ClientClassReadForOtherClient { read: read } => concat(
+      ["client-class-read-for-other-client ", extdeps.network.mac.render_mac_address(addr: read) as String],
+      ""
+    ) as std.types.NonEmptyStr
+    ClientClassCodeUnrecognized { code: code } => concat(["client-class-code-unrecognized ", code as String], "") as std.types.NonEmptyStr
+    ClientClassNotTheChains { measured: measured, chain: chain } => concat(
+      [
+        "client-class-not-the-chains measured-code=",
+        extdeps.provisioning.dhcp_client_arch.dhcp_processor_architecture_code(a: measured) as String,
+        " chain=",
+        extdeps.toolchain.types.architecture_diagnostic_name(arch: chain) as String
+      ],
+      ""
+    ) as std.types.NonEmptyStr
+    ChainArchitectureHasNoUefiClass { chain: chain } => concat(
+      ["chain-architecture-has-no-uefi-class ", extdeps.toolchain.types.architecture_diagnostic_name(arch: chain) as String],
+      ""
+    ) as std.types.NonEmptyStr
+    MemberNotDelivered { served_path: served_path } => concat(["member-not-delivered ", served_path as String], "") as std.types.NonEmptyStr
+    SeedNotServed { path: path } => concat(["seed-not-served ", path as String], "") as std.types.NonEmptyStr
+    HostDoesNotCarryClientMac { client: client } => concat(
+      ["host-does-not-carry-client-mac ", extdeps.network.mac.render_mac_address(addr: client) as String],
+      ""
+    ) as std.types.NonEmptyStr
+    HostInterfaceMacsUnread { reason: reason } => concat(["host-interface-macs-unread ", reason as String], "") as std.types.NonEmptyStr
+    InstalledRootNotRead { why: why } => concat(["installed-root-not-read ", why as String], "") as std.types.NonEmptyStr
+    InstalledRootNotOnBlockDevice { source: source } => concat(["installed-root-not-on-block-device ", source as String], "") as std.types.NonEmptyStr
+    InstalledRootOnNonDiskDevice { device: device } => concat(
+      ["installed-root-on-non-disk-device ", network_install_root_device_text(device: device) as String],
+      ""
+    ) as std.types.NonEmptyStr
+    InstalledRootChainEndsBeforeDisk { last: last } => concat(
+      ["installed-root-chain-ends-before-disk ", network_install_root_device_text(device: last) as String],
+      ""
+    ) as std.types.NonEmptyStr
+    InstalledRootPredatesAttempt { created_at: created_at, started_at: started_at } => concat(
+      [
+        "installed-root-predates-attempt created=",
+        created_at as String,
+        " started=",
+        started_at as String
+      ],
+      ""
+    ) as std.types.NonEmptyStr
+    InstalledRootPostdatesReading { created_at: created_at, observed_at: observed_at } => concat(
+      [
+        "installed-root-postdates-reading created=",
+        created_at as String,
+        " observed=",
+        observed_at as String
+      ],
+      ""
+    ) as std.types.NonEmptyStr
+    InstallerRecordNotRead { why: why } => concat(["installer-record-not-read ", why as String], "") as std.types.NonEmptyStr
+    InstallerRecordNotOnInstalledRoot { path: path } => concat(["installer-record-not-on-installed-root ", path as String], "") as std.types.NonEmptyStr
+    InstallerRecordPredatesAttempt { written_at: written_at, started_at: started_at } => concat(
+      [
+        "installer-record-predates-attempt written=",
+        written_at as String,
+        " started=",
+        started_at as String
+      ],
+      ""
+    ) as std.types.NonEmptyStr
+    InstallerRecordPostdatesReading { written_at: written_at, observed_at: observed_at } => concat(
+      [
+        "installer-record-postdates-reading written=",
+        written_at as String,
+        " observed=",
+        observed_at as String
+      ],
+      ""
+    ) as std.types.NonEmptyStr
+    SecureBootNotMeasured { observation: observation } => concat(
+      ["secure-boot-not-measured ", network_install_secure_boot_observation_text(observation: observation) as String],
+      ""
+    ) as std.types.NonEmptyStr
+  }
+}
+
+fn network_install_gap_list_text(gaps: std.algebra.FreeSemigroup<NetworkInstallGap>) -> std.types.NonEmptyStr {
+  fold(
+    gaps.tail,
+    init: network_install_gap_text(gap: gaps.head),
+    f: fn(acc: std.types.NonEmptyStr, gap) {
+      concat([acc as String, "; ", network_install_gap_text(gap: gap) as String], "") as std.types.NonEmptyStr
+    }
+  ) as std.types.NonEmptyStr
+}
+
+fn network_install_root_device_text(device: InstalledRootDevice) -> std.types.NonEmptyStr {
+  concat(
+    [
+      device.name as String,
+      "/",
+      network_install_lsblk_device_type_text(kind: device.kind) as String
+    ],
+    ""
+  ) as std.types.NonEmptyStr
+}
+
+fn network_install_lsblk_device_type_text(kind: extdeps.tools.util_linux_lsblk.LsblkDeviceType) -> std.types.NonEmptyStr {
+  match kind {
+    extdeps.tools.util_linux_lsblk.LsblkDisk => "disk"
+    extdeps.tools.util_linux_lsblk.LsblkPart => "part"
+    extdeps.tools.util_linux_lsblk.LsblkLvm => "lvm"
+    extdeps.tools.util_linux_lsblk.LsblkCrypt => "crypt"
+    extdeps.tools.util_linux_lsblk.LsblkLoop => "loop"
+    extdeps.tools.util_linux_lsblk.LsblkRom => "rom"
+    extdeps.tools.util_linux_lsblk.LsblkOtherType { word: word } => word
+  }
+}
+
+fn network_install_secure_boot_observation_text(observation: gunbc.secure_boot_observation.SecureBootObservation) -> std.types.NonEmptyStr {
+  match observation {
+    gunbc.secure_boot_observation.SecureBootEnabled => "enabled"
+    gunbc.secure_boot_observation.SecureBootDisabled => "disabled"
+    gunbc.secure_boot_observation.SecureBootUnobserved { reason: reason } => concat(["unobserved ", reason as String], "") as std.types.NonEmptyStr
+    gunbc.secure_boot_observation.SecureBootRefused { refusal: refusal } => concat(
+      ["refused ", network_install_firmware_read_refusal_text(refusal: refusal) as String],
+      ""
+    ) as std.types.NonEmptyStr
+  }
+}
+
+fn network_install_firmware_read_refusal_text(refusal: gunbc.secure_boot_observation.FirmwareReadRefusal) -> std.types.NonEmptyStr {
+  match refusal {
+    gunbc.secure_boot_observation.VendorCommandRejected { detail: detail } => concat(["vendor-command-rejected ", detail as String], "") as std.types.NonEmptyStr
+    gunbc.secure_boot_observation.ResourceNotFound { detail: detail } => concat(["resource-not-found ", detail as String], "") as std.types.NonEmptyStr
+    gunbc.secure_boot_observation.AuthenticationRequired { detail: detail } => concat(["authentication-required ", detail as String], "") as std.types.NonEmptyStr
+    gunbc.secure_boot_observation.AuthorizationDenied { detail: detail } => concat(["authorization-denied ", detail as String], "") as std.types.NonEmptyStr
+    gunbc.secure_boot_observation.UnexpectedHttpStatus { status: status, detail: detail } => concat(
+      ["unexpected-http-status status=", status as String, " ", detail as String],
+      ""
+    ) as std.types.NonEmptyStr
+    gunbc.secure_boot_observation.ReplyShapeUnrecognized { detail: detail } => concat(["reply-shape-unrecognized ", detail as String], "") as std.types.NonEmptyStr
+  }
+}
+
 type NetworkInstallReceipt
   = InstalledToDisk {
       subject: NetworkInstallSubject

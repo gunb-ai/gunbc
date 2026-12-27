@@ -271,7 +271,7 @@ fn network_install_ci_execute(plan: NetworkInstallCiPlan) -> std.process.Process
       )
     RunHoldReleased { outcome: outcome } =>
       network_install_ci_outcome(plan: plan, verdict: "hold-released", outcome: outcome)
-    RunHoldReleaseRefused { outcome: outcome } =>
+    RunHoldReleaseRefused { outcome: outcome, refusal: _ } =>
       network_install_ci_outcome(
         plan: plan,
         verdict: "hold-release-refused (the next dispatch will refuse on this hold)",
@@ -652,7 +652,7 @@ fn network_install_ci_acquire_hold(store: gunbc.host.network_install_store.Netwo
   gunbc.host.network_install_store.network_install_store_hold_acquire(store: store, request: request, slot: network_install_ci_slot(host: request.host))
 }
 
-fn network_install_ci_release_hold(store: gunbc.host.network_install_store.NetworkInstallStore, host: product.host_identity.HostIdentity, owner: std.types.NonEmptyStr, authority: gunbc.host.network_install.NetworkInstallReleaseAuthority) -> Bool {
+fn network_install_ci_release_hold(store: gunbc.host.network_install_store.NetworkInstallStore, host: product.host_identity.HostIdentity, owner: std.types.NonEmptyStr, authority: gunbc.host.network_install.NetworkInstallReleaseAuthority) -> gunbc.host.network_install.NetworkInstallHoldRelease {
   gunbc.host.network_install_store.network_install_store_hold_release(store: store, slot: network_install_ci_slot(host: host), owner: owner, authority: authority)
 }
 

@@ -1,0 +1,344 @@
+module test.claim.host.install_refusal_reason_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data client: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 0, octet2: 37, octet3: 144, octet4: 0, octet5: 0, octet6: 1)
+
+data other_client: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 0, octet2: 37, octet3: 144, octet4: 0, octet5: 0, octet6: 2)
+
+data started: std.types.EpochMs = 1790000000000
+
+data formatted: std.types.EpochMs = 1790000600000
+
+data installed: std.types.EpochMs = 1790002400000
+
+data read_at: std.types.EpochMs = 1790003600000
+
+data ground_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.host.install_refusal_reason_witness", decl_name: "ground")
+
+data ground: gunbc.network_boot_delivery.ControlledNetworkTrustObservation = gunbc.network_boot_delivery.ControlledNetworkTrustObservation { site: "onboarding-fixture" as product.placement_supply.SiteIdentity, observation: ground_ref, observed_at: 1789999000000 }
+
+data per_mac_cfg: std.types.NonEmptyStr = "grub/install/00:25:90:00:00:01.cfg"
+
+data seed_path: std.types.NonEmptyStr = "seed/00-25-90-00-00-01/user-data"
+
+data root_serial: std.types.NonEmptyStr = "S4EWNX0R123456"
+
+data witness_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_021171
+
+data slot_owner: std.types.NonEmptyStr = "arrival/run-1"
+
+data slot_key: std.types.NonEmptyStr = "unit/ALTRAD8UD1L2T-000451"
+
+data acquired_fence: std.durable_fence.Fence = std.durable_fence.Fence {
+  counter_scope: "install-hold" as std.durable_fence.FenceScope,
+  resource: "unit/ALTRAD8UD1L2T-000451" as std.durable_fence.FenceResource,
+  generation: 7
+}
+
+fn fixture_user_data() -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: 1)),
+    extdeps.languages.yaml.types.kv(key: "ssh", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "install-server", value: extdeps.languages.yaml.types.yaml_bool(b: true)),
+      extdeps.languages.yaml.types.kv(key: "authorized-keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_string(s: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g")])),
+      extdeps.languages.yaml.types.kv(key: "allow-pw", value: extdeps.languages.yaml.types.yaml_bool(b: false)),
+    ])),
+  ]))])
+}
+
+fn amd64_chain() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain> {
+  match std.algebra.skip(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, n: 1).first() {
+    std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: c } } =>
+      if c.architecture == extdeps.toolchain.types.X86_64 { std.optional.Present { value: c } } else { std.optional.Absent }
+    std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } } => std.optional.Absent
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn subject() -> std.optional.Optional<gunbc.provisioning.network_install_receipt.NetworkInstallSubject> {
+  match amd64_chain() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: client, user_data: fixture_user_data()) {
+      gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: _ } => std.optional.Absent
+      gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: sd } => std.optional.Present {
+        value: gunbc.provisioning.network_install_receipt.NetworkInstallSubject {
+          attempt: gunbc.provisioning.provisioning_arm.AttemptBinding {
+            unit: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "fixture-unit" },
+            attempt: "attempt-1",
+          },
+          chain: c,
+          binding: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding { seed: sd, architecture: extdeps.toolchain.types.X86_64 },
+          started_at: started,
+          ground: ground,
+        }
+      }
+    }
+  }
+}
+
+fn all_fetches() -> std.types.List<gunbc.provisioning.network_install_receipt.InstallFetchReading> {
+  [
+    gunbc.provisioning.network_install_receipt.TftpDelivered { client: client, served_path: "bootx64.efi" },
+    gunbc.provisioning.network_install_receipt.TftpDelivered { client: client, served_path: "grubx64.efi" },
+    gunbc.provisioning.network_install_receipt.TftpDelivered { client: client, served_path: per_mac_cfg },
+    gunbc.provisioning.network_install_receipt.TftpDelivered { client: client, served_path: "vmlinuz" },
+    gunbc.provisioning.network_install_receipt.TftpDelivered { client: client, served_path: "initrd" },
+    gunbc.provisioning.network_install_receipt.HttpServed { path: seed_path, status: 200 },
+  ]
+}
+
+data root_partition: gunbc.provisioning.network_install_receipt.InstalledRootDevice = gunbc.provisioning.network_install_receipt.InstalledRootDevice { name: "nvme0n1p2", kind: extdeps.tools.util_linux_lsblk.LsblkPart }
+
+data root_disk: gunbc.provisioning.network_install_receipt.InstalledRootDevice = gunbc.provisioning.network_install_receipt.InstalledRootDevice { name: "nvme0n1", kind: extdeps.tools.util_linux_lsblk.LsblkDisk }
+
+fn disk_root(created_at: std.types.EpochMs) -> gunbc.provisioning.network_install_receipt.InstalledRootReading {
+  gunbc.provisioning.network_install_receipt.InstalledRootRead {
+    source: "/dev/nvme0n1p2",
+    chain: std.algebra.FreeSemigroup { head: root_partition, tail: [root_disk] },
+    disk_serial: std.optional.Present { value: root_serial },
+    created_at: created_at,
+  }
+}
+
+fn installed_host(secure_boot: gunbc.secure_boot_observation.SecureBootObservation) -> gunbc.provisioning.network_install_receipt.InstalledHostReading {
+  gunbc.provisioning.network_install_receipt.InstalledHostReading {
+    interface_macs: gunbc.provisioning.network_install_receipt.InterfaceMacsObserved { macs: [other_client, client] },
+    root: disk_root(created_at: formatted),
+    installer_record: gunbc.provisioning.network_install_receipt.InstallerRecordRead { written_at: installed },
+    secure_boot: secure_boot,
+    observed_at: read_at,
+  }
+}
+
+fn readings(
+  class: gunbc.provisioning.network_install_receipt.InstallClientClassReading,
+  fetches: std.types.List<gunbc.provisioning.network_install_receipt.InstallFetchReading>,
+  host: gunbc.provisioning.network_install_receipt.InstalledHostReading,
+) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+  gunbc.provisioning.network_install_receipt.NetworkInstallReadings { client_class: class, fetches: fetches, host: host }
+}
+
+fn good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootObservation) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+  readings(
+    class: gunbc.provisioning.network_install_receipt.ClientClassRead { client: client, code: 7 },
+    fetches: all_fetches(),
+    host: installed_host(secure_boot: secure_boot),
+  )
+}
+
+fn two_gap_readings() -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+  readings(
+    class: gunbc.provisioning.network_install_receipt.ClientClassUnread { why: "no dnsmasq log line" },
+    fetches: all_fetches(),
+    host: installed_host(secure_boot: gunbc.secure_boot_observation.SecureBootUnobserved { reason: "efivar not read" }),
+  )
+}
+
+fn run_receipt(evidence: String) -> gunbc.host.network_install.NetworkInstallRunReceipt {
+  gunbc.host.network_install.NetworkInstallRunReceipt {
+    host: witness_host,
+    serial: root_serial,
+    model: std.optional.Absent,
+    decided_at: read_at,
+    binding_path: "/srv/gunbc-site-pxe-edge/http/grub/seed/00-25-90-00-00-01/user-data",
+    boot_issued: true,
+    boot_readback: "installed",
+    install_read_back: false,
+    install_evidence: evidence,
+    binding_withdrawn: true,
+    completion_recorded: false,
+    refused: false,
+    refusal: "",
+  }
+}
+
+fn gap_renders(gap: gunbc.provisioning.network_install_receipt.NetworkInstallGap, marker: std.types.NonEmptyStr) -> Bool {
+  std.algebra.string_contains(
+    s: gunbc.provisioning.network_install_receipt.network_install_gap_text(gap: gap) as String,
+    pattern: marker as String
+  )
+}
+
+fn refusal_renders(refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal, marker: std.types.NonEmptyStr) -> Bool {
+  std.algebra.string_contains(
+    s: gunbc.host.network_install_store.network_install_store_release_refusal_text(refusal: refusal) as String,
+    pattern: marker as String
+  )
+}
+
+fn completed_outcome(evidence: String) -> gunbc.host.network_install.NetworkInstallRunOutcome {
+  gunbc.host.network_install.NetworkInstallRunCompleted { receipt: run_receipt(evidence: evidence) }
+}
+
+test fn the_fold_evidence_names_every_gap_that_withheld_the_receipt() -> Bool {
+  match subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      std.algebra.string_contains(
+        s: gunbc.host.network_install.network_install_fold_evidence(
+          fold: gunbc.provisioning.network_install_receipt.network_install_receipt(subject: s, readings: two_gap_readings())
+        ),
+        pattern: "client-class-not-measured no dnsmasq log line"
+      )
+        && std.algebra.string_contains(
+          s: gunbc.host.network_install.network_install_fold_evidence(
+            fold: gunbc.provisioning.network_install_receipt.network_install_receipt(subject: s, readings: two_gap_readings())
+          ),
+          pattern: "secure-boot-not-measured unobserved efivar not read"
+        )
+  }
+}
+
+test fn the_fold_evidence_of_an_installed_receipt_names_the_root_disk_serial() -> Bool {
+  match subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      gunbc.host.network_install.network_install_fold_evidence(
+        fold: gunbc.provisioning.network_install_receipt.network_install_receipt(subject: s, readings: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled))
+      ) == concat("installed-to-disk root-disk-serial=", root_serial)
+  }
+}
+
+test fn every_gap_kind_renders_its_own_label_and_fields() -> Bool {
+  gap_renders(gap: gunbc.provisioning.network_install_receipt.ClientClassNotMeasured { why: "class line missing" }, marker: "client-class-not-measured class line missing")
+    && gap_renders(gap: gunbc.provisioning.network_install_receipt.ClientClassReadForOtherClient { read: other_client }, marker: "client-class-read-for-other-client 00:25:90:00:00:02")
+    && gap_renders(gap: gunbc.provisioning.network_install_receipt.ClientClassCodeUnrecognized { code: 41 }, marker: "client-class-code-unrecognized 41")
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.ClientClassNotTheChains {
+        measured: extdeps.provisioning.dhcp_client_arch.UefiArm64,
+        chain: extdeps.toolchain.types.X86_64
+      },
+      marker: "client-class-not-the-chains measured-code=11 chain=X86_64"
+    )
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.ChainArchitectureHasNoUefiClass { chain: extdeps.toolchain.types.X86_64 },
+      marker: "chain-architecture-has-no-uefi-class X86_64"
+    )
+    && gap_renders(gap: gunbc.provisioning.network_install_receipt.MemberNotDelivered { served_path: "grubx64.efi" }, marker: "member-not-delivered grubx64.efi")
+    && gap_renders(gap: gunbc.provisioning.network_install_receipt.SeedNotServed { path: seed_path }, marker: "seed-not-served seed/00-25-90-00-00-01/user-data")
+    && gap_renders(gap: gunbc.provisioning.network_install_receipt.HostDoesNotCarryClientMac { client: client }, marker: "host-does-not-carry-client-mac 00:25:90:00:00:01")
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.HostInterfaceMacsUnread { reason: "ip link leg not dispatched" },
+      marker: "host-interface-macs-unread ip link leg not dispatched"
+    )
+    && gap_renders(gap: gunbc.provisioning.network_install_receipt.InstalledRootNotRead { why: "lsblk refused" }, marker: "installed-root-not-read lsblk refused")
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.InstalledRootNotOnBlockDevice { source: "overlay" },
+      marker: "installed-root-not-on-block-device overlay"
+    )
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.InstalledRootOnNonDiskDevice {
+        device: gunbc.provisioning.network_install_receipt.InstalledRootDevice { name: "loop0", kind: extdeps.tools.util_linux_lsblk.LsblkLoop }
+      },
+      marker: "installed-root-on-non-disk-device loop0/loop"
+    )
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.InstalledRootChainEndsBeforeDisk { last: root_partition },
+      marker: "installed-root-chain-ends-before-disk nvme0n1p2/part"
+    )
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.InstalledRootPredatesAttempt { created_at: started, started_at: read_at },
+      marker: "installed-root-predates-attempt created=1790000000000 started=1790003600000"
+    )
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.InstalledRootPostdatesReading { created_at: read_at, observed_at: started },
+      marker: "installed-root-postdates-reading created=1790003600000 observed=1790000000000"
+    )
+    && gap_renders(gap: gunbc.provisioning.network_install_receipt.InstallerRecordNotRead { why: "file unreadable" }, marker: "installer-record-not-read file unreadable")
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.InstallerRecordNotOnInstalledRoot { path: "/etc/subiquity/curtin-commands.json" },
+      marker: "installer-record-not-on-installed-root /etc/subiquity/curtin-commands.json"
+    )
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.InstallerRecordPredatesAttempt { written_at: started, started_at: read_at },
+      marker: "installer-record-predates-attempt written=1790000000000 started=1790003600000"
+    )
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.InstallerRecordPostdatesReading { written_at: read_at, observed_at: started },
+      marker: "installer-record-postdates-reading written=1790003600000 observed=1790000000000"
+    )
+    && gap_renders(
+      gap: gunbc.provisioning.network_install_receipt.SecureBootNotMeasured {
+        observation: gunbc.secure_boot_observation.SecureBootRefused {
+          refusal: gunbc.secure_boot_observation.UnexpectedHttpStatus { status: 404, detail: "no MokListState" }
+        }
+      },
+      marker: "secure-boot-not-measured refused unexpected-http-status status=404 no MokListState"
+    )
+}
+
+test fn every_hold_store_refusal_names_its_own_fields() -> Bool {
+  refusal_renders(refusal: std.durable_exclusive_hold.HoldReleaseSlotAbsent, marker: "the hold slot is absent")
+    && refusal_renders(
+      refusal: (std.durable_exclusive_hold.HoldReleaseAlreadyFree {
+        generation: 4,
+        released_by: "gunbc.host.network_install_store" as std.durable_exclusive_hold.DurableHoldReleaseRef,
+      }),
+      marker: "the hold slot is already free at generation 4, released by gunbc.host.network_install_store"
+    )
+    && refusal_renders(
+      refusal: (std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner {
+        generation: 9,
+        holder: "arrival/other-run" as std.durable_exclusive_hold.DurableHoldOwnerRef,
+      }),
+      marker: "the hold at generation 9 is held by arrival/other-run"
+    )
+    && refusal_renders(
+      refusal: (std.durable_exclusive_hold.HoldReleasePresentedForAnotherHold {
+        presented: "unit/a" as std.durable_fence.FenceResource,
+        current: "unit/b" as std.durable_fence.FenceResource,
+      }),
+      marker: "the presented fence unit/a belongs to another hold: unit/b"
+    )
+    && refusal_renders(
+      refusal: (std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: 7, observed: 8 }),
+      marker: "the run acquired generation 7 and the slot is at generation 8"
+    )
+    && refusal_renders(
+      refusal: (std.durable_exclusive_hold.HoldReleaseSlotUndecodable { generation: 3, detail: "payload lacked the owner tag" }),
+      marker: "the hold slot at generation 3 could not be read: payload lacked the owner tag"
+    )
+    && refusal_renders(
+      refusal: (std.durable_exclusive_hold.HoldReleaseObservationUnavailable {
+        cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "the store refused" },
+      }),
+      marker: "the hold store could not be read: read refused: the store refused"
+    )
+}
+
+test fn a_refused_hold_release_carries_the_store_reason_into_the_run_verdict() -> Bool {
+  match gunbc.host.network_install.network_install_run_release_after_answer(
+    answer: (gunbc.host.network_install.HoldReleaseRefused { reason: "the hold store refused the release: the hold slot is absent" }),
+    outcome: completed_outcome(evidence: "installed-to-disk root-disk-serial=S4EWNX0R123456"),
+  ) {
+    gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: refusal } =>
+      refusal == "the hold store refused the release: the hold slot is absent"
+    _ => false
+  }
+}
+
+test fn a_released_hold_yields_the_released_run_verdict() -> Bool {
+  match gunbc.host.network_install.network_install_run_release_after_answer(
+    answer: gunbc.host.network_install.HoldReleased,
+    outcome: completed_outcome(evidence: "installed-to-disk root-disk-serial=S4EWNX0R123456"),
+  ) {
+    gunbc.host.network_install.RunHoldReleased { outcome: _ } => true
+    _ => false
+  }
+}
+
+test fn a_release_against_the_acquired_fence_carries_that_fence_to_the_store() -> Bool {
+  match gunbc.host.network_install_store.network_install_store_release_fence(
+    store: gunbc.host.network_install_store.network_install_store_under(
+      tree: gunbc.host_state_root.isolated_host_state_tree("/tmp/install-refusal-reason-witness" as std.types.NonEmptyStr)
+    ),
+    slot: slot_key,
+    owner: slot_owner,
+    authority: (gunbc.host.network_install.ReleaseAgainstAcquisition { fence: acquired_fence }),
+  ) {
+    gunbc.host.network_install_store.ReleaseFenceReady { fence: fence } => fence == acquired_fence
+    gunbc.host.network_install_store.ReleaseFenceUnavailable { reason: _ } => false
+  }
+}
