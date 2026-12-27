@@ -86,8 +86,8 @@ fn tailscale_join_observation_of(
   status: TailscaleStatusReading,
 ) -> TailscaleJoinObservation {
   match package {
-    extdeps.package_managers.dpkg.DpkgQueryUndecidable { reason: reason } =>
-      JoinObsRefused { cause: concat("dpkg could not answer whether tailscale is installed: ", reason) }
+    extdeps.package_managers.dpkg.DpkgQueryUndecidable { reason: _ } =>
+      gunbc.tailscale_join_converge.JoinObsRefused { cause: "dpkg could not answer whether tailscale is installed" }
     extdeps.package_managers.dpkg.DpkgPackageInstalled => match status {
       StatusParsed { state: st } => JoinObsInstalled { join_state: st }
       StatusBinaryAbsent =>
@@ -285,22 +285,32 @@ fn tailscale_join_up_command(hostname: extdeps.dns.domain_name.DnsLabel) -> extd
   )
 }
 
+fn tailscale_join_pong_absent_cause(expected: std.types.NonEmptyStr, exit_code: Int) -> String {
+  join(["the router got no pong from ", expected as String, ", ping exit=", to_string(exit_code)], "")
+}
+
+fn tailscale_join_wrong_peer_cause(expected: std.types.NonEmptyStr) -> String {
+  concat("the pong named another peer than ", expected as String)
+}
+
+fn tailscale_join_codename_mismatch_refusal() -> String {
+  concat(
+    "tailscale install refused: the host's Ubuntu codename is not the pinned tailscale repository suite ",
+    extdeps.tailscale.apt_repo.tailscale_apt_repo_suite as String,
+    "; the tailscale channel is published only for the pinned suite",
+  )
+}
+
+fn tailscale_join_receipt_write_failure_body(body: String) -> String {
+  join(["tailscale_join_converge: receipt write failed\n", body], "")
+}
+
+fn tailscale_join_version_mismatch_cause(requested: String) -> String {
+  join(["key fetch: requested ", requested, " but Secret Manager answered about a different version"], "")
+}
+
 fn tailscale_join_elevated_refusal(leg: gunbc.fleet.host_credential_custody_converge.ElevatedLeg, label: String) -> String? {
-  match leg {
-    gunbc.fleet.host_credential_custody_converge.ElevatedLegRan { exit_code: code, stdout: _, stderr: err } =>
-      if code == 0 {
-        std.optional.Absent
-      } else {
-        std.optional.Present {
-          value: concat(
-            concat(concat(label, " exit="), to_string(code)),
-            if std.types.string_non_empty(value: std.algebra.trim(s: err)) { concat(": ", std.algebra.trim(s: err)) } else { "" },
-          )
-        }
-      }
-    gunbc.fleet.host_credential_custody_converge.ElevatedLegRefused { reason: reason } =>
-      std.optional.Present { value: concat(concat(label, " not run: "), reason) }
-  }
+  gunbc.fleet.apt_third_party_repo_converge.apt_repo_elevated_refusal(leg: leg, label: label)
 }
 
 type TailscaleJoinNameResolution
@@ -322,7 +332,7 @@ fn tailscale_join_name_resolved_verdict(
   } else if !std.types.string_non_empty(value: reply) {
     NameUnreadable { cause: "getent answered with an empty reply" }
   } else if !std.algebra.string_contains(s: reply, pattern: name as String) {
-    NameUnreadable { cause: concat("getent answered without the queried name: ", reply) }
+    gunbc.tailscale_join_converge.NameUnreadable { cause: "getent answered without the queried name" }
   } else {
     NameResolved { reply: reply }
   }
@@ -338,10 +348,10 @@ fn tailscale_join_observe_name_resolution(
     context: context,
     argv: extdeps.exec.command.argv_words(command: extdeps.posix.getent.getent_hosts_command(name: name)),
   ) {
-  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => NameUnreadable { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "tailscale join", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => gunbc.tailscale_join_converge.NameUnreadable { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "tailscale join", deadline: d) }
     gunbc.typed_argv_exec.TypedArgvExecRefused { reason: reason } => NameUnreadable { cause: reason }
     gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
-      tailscale_join_name_resolved_verdict(
+      gunbc.tailscale_join_converge.tailscale_join_name_resolved_verdict(
         name: name,
         exit_code: r.exit_code,
         stdout: r.stdout,
@@ -359,8 +369,8 @@ fn tailscale_ping_pong_is_expected(expected: std.types.NonEmptyStr, node_name: S
 
 type TailscaleJoinAnswer
   = JoinPeerAnswered { node_name: String, line: String }
-  | JoinPeerSilent { detail: String }
-  | JoinPeerAnsweredWrongPeer { expected: std.types.NonEmptyStr, got: String }
+  | JoinPeerSilent { exit_code: Int }
+  | JoinPeerAnsweredWrongPeer { expected: std.types.NonEmptyStr }
   | JoinAnswerUnreadable { cause: String }
 
 fn tailscale_join_observe_answer(
@@ -385,14 +395,14 @@ fn tailscale_join_observe_answer(
       gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => JoinAnswerUnreadable { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "tailscale join", deadline: d) }
         gunbc.typed_argv_exec.TypedArgvExecRefused { reason: reason } => JoinAnswerUnreadable { cause: reason }
         gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
-          match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr) {
+          match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: r.exit_code, stdout: r.stdout) {
             extdeps.tailscale.join.PingAnswered { node_name: node_name, line: line } =>
               if tailscale_ping_pong_is_expected(expected: expected_name, node_name: node_name) {
                 JoinPeerAnswered { node_name: node_name, line: line }
               } else {
-                JoinPeerAnsweredWrongPeer { expected: expected_name, got: node_name }
+                gunbc.tailscale_join_converge.JoinPeerAnsweredWrongPeer { expected: expected_name }
               }
-            extdeps.tailscale.join.PingNoAnswer { detail: detail } => JoinPeerSilent { detail: detail }
+            extdeps.tailscale.join.PingNoAnswer { exit_code: exit_code } => gunbc.tailscale_join_converge.JoinPeerSilent { exit_code: exit_code }
             extdeps.tailscale.join.PingUnreadable { cause: cause } => JoinAnswerUnreadable { cause: cause }
           }
       }
@@ -408,7 +418,9 @@ type TailscaleJoinedDevice {
 
 type TailscaleJoinReadback
   = JoinReadbackOk { device: TailscaleJoinedDevice }
-  | JoinReadbackFailed { cause: String, seen: std.optional.Optional<extdeps.tailscale.status_node.TailscaleStatusNode> }
+  | JoinReadbackFailed { cause: String, device: gunbc.tailscale_join_converge.TailscaleJoinDeviceSeen }
+
+type TailscaleJoinDeviceSeen = DeviceWasRead | DeviceWasNotRead
 
 fn tailscale_join_required_tags(host: product.host_identity.HostIdentity) -> std.types.List<String> {
   flat_map(
@@ -496,20 +508,20 @@ fn tailscale_join_bind_device(
 ) -> TailscaleJoinReadback {
   match reading.on_host {
     extdeps.tailscale.status_node.StatusNodesUnreadable { cause: cause } =>
-      JoinReadbackFailed { cause: concat("device leg on the machine: ", cause), seen: std.optional.Absent }
+      JoinReadbackFailed { cause: concat("device leg on the machine: ", cause), device: gunbc.tailscale_join_converge.DeviceWasNotRead }
     extdeps.tailscale.status_node.StatusNodesRead { own: node, peers: _, unread_peers: _ } =>
       match reading.ssh_host_key {
         std.optional.Absent =>
           JoinReadbackFailed {
             cause: "no SSH host key with a readable fingerprint is pinned for the address of this session, so the session cannot say which machine answered",
-            seen: std.optional.Present { value: node },
+            device: gunbc.tailscale_join_converge.DeviceWasRead,
           }
         std.optional.Present { value: ssh_host_key } =>
           match tailscale_join_boot_refusal(reading: reading) {
-            std.optional.Present { value: cause } => JoinReadbackFailed { cause: cause, seen: std.optional.Present { value: node } }
+            std.optional.Present { value: cause } => JoinReadbackFailed { cause: cause, device: gunbc.tailscale_join_converge.DeviceWasRead }
             std.optional.Absent =>
               match tailscale_join_node_refusal(node: node, expected: expected, required_tags: required_tags, on_router: reading.on_router) {
-                std.optional.Present { value: cause } => JoinReadbackFailed { cause: cause, seen: std.optional.Present { value: node } }
+                std.optional.Present { value: cause } => JoinReadbackFailed { cause: cause, device: gunbc.tailscale_join_converge.DeviceWasRead }
                 std.optional.Absent =>
                   JoinReadbackOk { device: TailscaleJoinedDevice { host: host, boot: reading.boot_at_start, ssh_host_key: ssh_host_key, node: node } }
               }
@@ -578,7 +590,9 @@ fn tailscale_join_tag_refusal(carried: std.types.List<String>, required_tags: st
       join(required_tags, ","),
       if count(missing) > 0 { concat("; it lacks ", join(missing, ",")) } else { "" },
       if beyond > 0 { concat("; tags it carries beyond them: ", to_string(beyond)) } else { "" },
-      "; mode tailnet_device_tags_plan shows both and mode tailnet_device_tags_apply sets the tags of its roles",
+      "; mode ",
+      gunbc.fleet.fleet_converge_mode_wires.tailnet_device_tags_apply_wire as String,
+      " sets the tags of its roles",
     ],
     "",
   )
@@ -622,13 +636,17 @@ fn tailscale_join_read_router(
         cause: concat("the resolver does not answer for ", concat(name as String, " (getent exit 2)")),
       }
     NameResolved { reply: _ } =>
-      match tailscale_join_observe_answer(router: router, context: context, expected_name: expected) {
-        JoinPeerAnswered { node_name: _, line: _ } => tailscale_join_read_nodes(target: router, context: context)
-        JoinPeerSilent { detail: detail } =>
-          extdeps.tailscale.status_node.StatusNodesUnreadable { cause: concat("no pong from ", concat(expected as String, concat(": ", detail))) }
-        JoinPeerAnsweredWrongPeer { expected: expected_peer, got: got } =>
-          extdeps.tailscale.status_node.StatusNodesUnreadable { cause: concat("the pong named ", concat(got, concat(", not ", expected_peer as String))) }
-        JoinAnswerUnreadable { cause: cause } => extdeps.tailscale.status_node.StatusNodesUnreadable { cause: concat("ping leg: ", cause) }
+      match gunbc.tailscale_join_converge.tailscale_join_observe_answer(router: router, context: context, expected_name: expected) {
+        gunbc.tailscale_join_converge.JoinPeerAnswered { node_name: _, line: _ } => gunbc.tailscale_join_converge.tailscale_join_read_nodes(target: router, context: context)
+        gunbc.tailscale_join_converge.JoinPeerSilent { exit_code: exit_code } =>
+          extdeps.tailscale.status_node.StatusNodesUnreadable {
+            cause: gunbc.tailscale_join_converge.tailscale_join_pong_absent_cause(expected: expected, exit_code: exit_code),
+          }
+        gunbc.tailscale_join_converge.JoinPeerAnsweredWrongPeer { expected: expected_peer } =>
+          extdeps.tailscale.status_node.StatusNodesUnreadable {
+            cause: gunbc.tailscale_join_converge.tailscale_join_wrong_peer_cause(expected: expected_peer),
+          }
+        gunbc.tailscale_join_converge.JoinAnswerUnreadable { cause: cause } => extdeps.tailscale.status_node.StatusNodesUnreadable { cause: concat("ping leg: ", cause) }
       }
   }
 }
@@ -644,7 +662,7 @@ type TailscaleJoinOutcome
   | JoinRefused {
       host: product.host_identity.HostIdentity,
       cause: String,
-      seen: std.optional.Optional<extdeps.tailscale.status_node.TailscaleStatusNode>,
+      device: gunbc.tailscale_join_converge.TailscaleJoinDeviceSeen,
     }
   | JoinRefusedNotFleetMember {
       host: product.host_identity.HostIdentity,
@@ -710,7 +728,7 @@ fn tailscale_join_host(
 
 fn tailscale_join_run_unreached(host: product.host_identity.HostIdentity, cause: String) -> TailscaleJoinRun {
   TailscaleJoinRun {
-    outcome: JoinRefused { host: host, cause: cause, seen: std.optional.Absent },
+    outcome: JoinRefused { host: host, cause: cause, device: gunbc.tailscale_join_converge.DeviceWasNotRead },
     key_copy: tailscale_join_key_copy_of(readings: []),
   }
 }
@@ -792,7 +810,7 @@ fn tailscale_join_act_on_plan(
   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
 ) -> TailscaleJoinOutcome {
   match plan {
-    JoinPlanRefused { host: host, cause: cause } => JoinRefused { host: host, cause: cause, seen: std.optional.Absent }
+    JoinPlanRefused { host: host, cause: cause } => JoinRefused { host: host, cause: cause, device: gunbc.tailscale_join_converge.DeviceWasNotRead }
     JoinPlanNotFleetMember {
       host: host,
       tailnet_name: tailnet_name,
@@ -808,7 +826,7 @@ fn tailscale_join_act_on_plan(
     JoinPlanNoop { host: host, tailnet_name: tailnet_name, boot: boot, reason: _ } =>
       match tailscale_join_readback(subject: subject, router: router, context: context, expected: tailnet_name, boot_at_start: boot) {
         JoinReadbackOk { device: device } => JoinConvergedNoop { tailnet_name: tailnet_name, device: device }
-        JoinReadbackFailed { cause: cause, seen: seen } => JoinRefused { host: host, cause: cause, seen: seen }
+        JoinReadbackFailed { cause: cause, device: device } => JoinRefused { host: host, cause: cause, device: device }
       }
     JoinPlanPlaceAndJoin {
       host: host,
@@ -846,7 +864,7 @@ fn tailscale_join_fetch_key() -> TailscaleJoinKeyFetch {
     gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
       JoinKeyFetchRefused { cause: "key fetch: the AccessVersion response did not decode" }
     gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: rq, resolved: _ } =>
-      JoinKeyFetchRefused { cause: join(["key fetch: requested ", rq, " but Secret Manager answered about a different version"], "") }
+      JoinKeyFetchRefused { cause: gunbc.tailscale_join_converge.tailscale_join_version_mismatch_cause(requested: rq) }
     gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: credential, resolved_version: resolved_version } =>
       if std.types.string_non_empty(value: credential as String) {
         JoinKeyFetched { material: credential, resolved_version: resolved_version }
@@ -867,10 +885,10 @@ fn tailscale_join_place_and_join(
   boot: gunbc.host.host_boot_id.HostBootId,
 ) -> TailscaleJoinOutcome {
   match tailscale_join_fetch_key() {
-    JoinKeyFetchRefused { cause: cause } => JoinRefused { host: host, cause: cause, seen: std.optional.Absent }
+    JoinKeyFetchRefused { cause: cause } => JoinRefused { host: host, cause: cause, device: gunbc.tailscale_join_converge.DeviceWasNotRead }
     JoinKeyFetched { material: material, resolved_version: resolved_version } =>
       match tailscale_join_install_leg(package_action: package_action, subject: subject, context: context) {
-        std.optional.Present { value: why } => JoinRefused { host: host, cause: why, seen: std.optional.Absent }
+        std.optional.Present { value: why } => JoinRefused { host: host, cause: why, device: gunbc.tailscale_join_converge.DeviceWasNotRead }
         std.optional.Absent =>
           match tailscale_join_place_key(
             subject: subject,
@@ -878,11 +896,11 @@ fn tailscale_join_place_and_join(
             material: material as String,
             resolved_version: resolved_version,
           ) {
-            std.optional.Absent => JoinRefused { host: host, cause: "the custody placement returned no verdict", seen: std.optional.Absent }
-            std.optional.Present { value: PlacementRefused { cause: cause } } => JoinRefused { host: host, cause: cause, seen: std.optional.Absent }
+            std.optional.Absent => JoinRefused { host: host, cause: "the custody placement returned no verdict", device: gunbc.tailscale_join_converge.DeviceWasNotRead }
+            std.optional.Present { value: PlacementRefused { cause: cause } } => JoinRefused { host: host, cause: cause, device: gunbc.tailscale_join_converge.DeviceWasNotRead }
             std.optional.Present { value: PlacementPlaced { action: action } } =>
               match tailscale_join_up_command(hostname: hostname) {
-                extdeps.tailscale.join.TailscaleUpJoinCommandRefused { cause: cause } => JoinRefused { host: host, cause: cause, seen: std.optional.Absent }
+                extdeps.tailscale.join.TailscaleUpJoinCommandRefused { cause: cause } => JoinRefused { host: host, cause: cause, device: gunbc.tailscale_join_converge.DeviceWasNotRead }
                 extdeps.tailscale.join.TailscaleUpJoinCommandBuilt { command: command } =>
                   match tailscale_join_elevated_refusal(
                     leg: gunbc.fleet.host_credential_custody_converge.run_elevated_leg(
@@ -893,10 +911,10 @@ fn tailscale_join_place_and_join(
                     ),
                     label: "tailscale up",
                   ) {
-                    std.optional.Present { value: why } => JoinRefused { host: host, cause: why, seen: std.optional.Absent }
+                    std.optional.Present { value: why } => JoinRefused { host: host, cause: why, device: gunbc.tailscale_join_converge.DeviceWasNotRead }
                     std.optional.Absent =>
                       match tailscale_join_readback(subject: subject, router: router, context: context, expected: tailnet_name, boot_at_start: boot) {
-                        JoinReadbackFailed { cause: cause, seen: seen } => JoinRefused { host: host, cause: cause, seen: seen }
+                        JoinReadbackFailed { cause: cause, device: device } => JoinRefused { host: host, cause: cause, device: device }
                         JoinReadbackOk { device: device } =>
                           JoinConverged {
                             tailnet_name: tailnet_name,
@@ -934,13 +952,7 @@ fn tailscale_join_install_leg(
             std.optional.Present { value: codename } =>
               if (codename as String) != (extdeps.tailscale.apt_repo.tailscale_apt_repo_suite as String) {
                 std.optional.Present {
-                  value: concat(
-                    "tailscale install refused: the host codename ",
-                    codename as String,
-                    " is not the pinned tailscale repository suite ",
-                    extdeps.tailscale.apt_repo.tailscale_apt_repo_suite as String,
-                    "; the tailscale channel is published only for the pinned suite",
-                  ),
+                  value: gunbc.tailscale_join_converge.tailscale_join_codename_mismatch_refusal(),
                 }
               } else {
                 gunbc.fleet.apt_third_party_repo_converge.apt_third_party_repo_install(
@@ -1095,10 +1107,10 @@ fn tailscale_join_node_text(node: extdeps.tailscale.status_node.TailscaleStatusN
   join([" node_id=", node.id as String, " node_key_expires=", tailscale_join_node_key_expiry_word(node: node)], "")
 }
 
-fn tailscale_join_seen_text(seen: std.optional.Optional<extdeps.tailscale.status_node.TailscaleStatusNode>) -> String {
-  match seen {
-    std.optional.Present { value: node } => tailscale_join_node_text(node: node)
-    std.optional.Absent => " device=not_read"
+fn tailscale_join_device_seen_text(device: gunbc.tailscale_join_converge.TailscaleJoinDeviceSeen) -> String {
+  match device {
+    gunbc.tailscale_join_converge.DeviceWasRead => "read"
+    gunbc.tailscale_join_converge.DeviceWasNotRead => "not_read"
   }
 }
 
@@ -1149,16 +1161,18 @@ fn tailscale_join_outcome_receipt(outcome: TailscaleJoinOutcome) -> String {
         ],
         "",
       )
-    JoinRefused { host: host, cause: cause, seen: seen } =>
+    JoinRefused { host: host, cause: cause, device: device } =>
       join(
         [
           "tailscale_join host=",
           host as String,
-          " outcome=refused",
-          tailscale_join_seen_text(seen: seen),
+          " outcome=refused device=",
+          gunbc.tailscale_join_converge.tailscale_join_device_seen_text(device: device),
           " cause=",
           cause,
-          "\n",
+          "; mode ",
+          gunbc.fleet.fleet_converge_mode_wires.tailnet_device_tags_plan_wire as String,
+          " shows the device that Tailscale lists under this machine's name, if there is one\n",
         ],
         "",
       )
@@ -1166,7 +1180,7 @@ fn tailscale_join_outcome_receipt(outcome: TailscaleJoinOutcome) -> String {
       host: host,
       tailnet_name: tailnet_name,
       required_tag: required_tag,
-      observed_tags: observed_tags,
+      observed_tags: _,
     } =>
       join(
         [
@@ -1176,8 +1190,6 @@ fn tailscale_join_outcome_receipt(outcome: TailscaleJoinOutcome) -> String {
           tailnet_name as String,
           " fleet_tag=",
           required_tag as String,
-          " presents_tags=",
-          tailscale_join_observed_tags_word(tags: observed_tags),
           " key=never_used",
           " REFUSED: the node is Running on the tailnet but under an identity this fleet's policy does not",
           " key on -- hand-joined, or owned by a user account -- so it sits outside every grant written",
@@ -1193,14 +1205,6 @@ fn tailscale_join_outcome_receipt(outcome: TailscaleJoinOutcome) -> String {
   }
 }
 
-fn tailscale_join_observed_tags_word(tags: std.types.List<String>) -> String {
-  match tags {
-    Empty => "none"
-    Cons { head: head, tail: Empty } => head
-    Cons { head: head, tail: tail } =>
-      concat(concat(head, ","), tailscale_join_observed_tags_word(tags: tail))
-  }
-}
 
 fn tailscale_join_bool_word(b: Bool) -> String {
   if b { "true" } else { "false" }
@@ -1210,7 +1214,7 @@ fn tailscale_join_run_settled(run: TailscaleJoinRun) -> Bool {
   tailscale_join_key_copy_is_gone(key_copy: run.key_copy) && match run.outcome {
     JoinConvergedNoop { tailnet_name: _, device: _ } => true
     JoinConverged { tailnet_name: _, installed: _, placement_action: _, device: _ } => true
-    JoinRefused { host: _, cause: _, seen: _ } => false
+    JoinRefused { host: _, cause: _, device: _ } => false
     JoinRefusedNotFleetMember {
       host: _,
       tailnet_name: _,
@@ -1231,7 +1235,7 @@ fn write_tailscale_join_receipt_then_exit(body: String, ok: Bool) -> std.process
   let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: tailscale_join_receipt_path, content: body)
   if w.success == false {
     std.process.exit_failure(
-      reason: join(["tailscale_join_converge: receipt write failed: ", w.error, "\n", body], ""),
+      reason: gunbc.tailscale_join_converge.tailscale_join_receipt_write_failure_body(body: body),
     )
   } else if ok {
     std.process.ExitSuccess

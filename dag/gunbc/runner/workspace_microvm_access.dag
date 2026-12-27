@@ -102,7 +102,7 @@ fn workspace_observe_connection(identity: gunbc.runner.runner_microvm_lifecycle.
         match gunbc.command_runner.run_shell_command_capture(command: extdeps.ssh.openssh_client_commands.ssh_keyscan_command(host: ip, key_type: "ed25519", timeout_seconds: 2), transport: extdeps.exec.command.LocalExec) {
           extdeps.shell.exec.ProcessOutputPresent { text: scanned } =>
             match gunbc.runner.runner_microvm_lifecycle_realize.bind_attempt_console(identity: identity, launch: launch) {
-              gunbc.runner.runner_microvm_lifecycle_realize.AttemptConsoleBound { unit: unit_after, systemd_invocation: after } => if unit_after != unit || after != invocation || !systemd.Systemctl.IsActive(unit: unit).active {
+              gunbc.runner.runner_microvm_lifecycle_realize.AttemptConsoleBound { unit: unit_after, systemd_invocation: after } => if unit_after != unit || after != invocation || !extdeps.systemd.systemctl.systemd.Systemctl.IsActive(unit: unit).active {
                 WorkspaceConnectionUnavailable { reason: "workspace incarnation stopped or changed during SSH observation" }
               } else {
                 workspace_connection_from_observations(identity: identity, route: route, systemd_invocation: invocation, console: log.stdout, scanned_keys: scanned)
