@@ -1,0 +1,17 @@
+module gunbc.planning.piece.repeat_boots_are_resumed_ignored_or_authorized
+
+
+data repeat_boots_are_resumed_ignored_or_authorized_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.host.bringup_repeat_boot_witness")
+
+data repeat_boots_are_resumed_ignored_or_authorized: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "repeat-boots-are-resumed-ignored-or-authorized"),
+  identity: gunbc.planning.piece.minted(s: "rn_G2S6199QM0X8BJ01SS5HKS79DJ"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A retry resumes, an unchanged redispatch writes nothing, a new boot is granted",
+  produces: [gunbc.planning.piece.changes(module_path: "gunbc.host.network_install", decl_name: "network_install_journal_and_hold_gate"), gunbc.planning.piece.creates(module_path: repeat_boots_are_resumed_ignored_or_authorized_witness_module)],
+  delivers: [],
+  needs: [gunbc.planning.piece.one_bringup_run_serves_disk_and_image.one_bringup_run_serves_disk_and_image.id, gunbc.planning.piece.install_attempt_observed_and_resumable.install_attempt_observed_and_resumable.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: repeat_boots_are_resumed_ignored_or_authorized_witness_module),
+  ],
+}

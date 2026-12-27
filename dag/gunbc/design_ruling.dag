@@ -1341,6 +1341,13 @@ data operator_applied_fan_tier_clock_caps_2026_12_07: DesignRuling = DesignRulin
   provenance: "Operator, 2026-12-07, relayed by the coordinating session after #17533, #17536 and #17539 merged (#17539 is cf8d6f9ab76): \"please proceed with everything\". RELAYED ACT, NOT OPERATOR WORDS: the coordinating session then applied the policy's selected caps by hand -- srv3 and srv4 lowered from the 2026-11-24 2.0 GHz to 1.5 GHz by rewriting /usr/local/sbin/cpu-freq-cap.sh in place (CAP_KHZ=1500000, one comment line amended, the old copy kept as cpu-freq-cap.sh.bak-2000000, the unit untouched, then systemctl restart), and butch (srv14) capped for the first time at 1.6 GHz with a new unit and script, enabled --now. srv1 and srv2 unchanged at 2.0 GHz (the policy selects nothing for their unrated NH-D9). Read back on every host: unit enabled and active, scaling_max_freq at the new figure on every policy (128 on srv3 and srv4, 80 on butch), and each file's sha256sum, which gunbc.fleet.cpu_freq_cap_boot_state ties to the bytes it renders. INTERPRETATION, NOT OPERATOR WORDS: this is a hand application of a modeled figure, not the convergence leg the policy's cpu_clock_cap_desired_state_frontier names; that frontier stays open. WHAT THIS DOES NOT CHANGE: the fan programs (applied separately), the BMCs, srv1 and srv2.",
 }
 
+data cpu_clock_policy_is_the_source_and_is_converged_2026_12_27: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "cpu_clock_policy_is_the_source_and_is_converged_2026_12_27"),
+  decided: "2026-12-27",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_tier_policy", decl_name: "host_selected_clock_cap"),
+  provenance: "Operator, 2026-12-27, relayed by the coordinating session. OPERATOR WORDS, VERBATIM, typos included: \"i think we have a policy calculating cpu clocks btw? so i'd use that and make sure its actually applied/converged - ok, understood on the t10\". RULED, in those words: the existing policy that calculates CPU clocks is the one to use, and it must really be applied and converged. INTERPRETATION, NOT OPERATOR WORDS: the policy is gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap, so a convergence leg takes its answer as the desired clock today instead of waiting for the selection of gunbc.plans.host_thermal_operating_point; this changes what the 2026-12-07 freeze text said about that one function and nothing else in that module. The figure stays derived, never copied into the leg. Where the policy gives no answer the leg leaves the host's clock as it is and reports the refusal; it neither picks a default nor lifts a ceiling. gunbc.fleet.cpu_freq_cap_boot_state stays a record of what was read. RELAYED ACT, NOT OPERATOR WORDS: the coordinating session then capped john, ken and dan by hand at 1.5 GHz, the figure the policy gave while their cooler was recorded as either of two models. WHAT THIS DOES NOT DECIDE: a fan duty, the cooler and clock-law figures the policy rests on, or a clock for srv1, srv2 and lionel, where the policy has no answer. The last clause of the quote is about T10 card clocks, not CPU clocks.",
+}
+
 data fleet_operating_envelope_intent_2026_12_07: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "fleet_operating_envelope_intent_2026_12_07"),
   decided: "2026-12-07",
@@ -1764,6 +1771,11 @@ data remote_compile_reuses_the_compiler_built_from_its_build_slice_2026_12_23: D
 
 fn design_rulings() -> List<DesignRuling> {
   [
+    one_bringup_workflow_with_image_location_as_policy_2026_12_26,
+    the_factory_result_is_ranked_first_and_priority_is_derived_2026_12_26,
+    the_factory_merges_and_acceptance_judges_delivery_afterwards_2026_12_26,
+    machines_are_homogeneous_with_ci_the_one_exception_2026_12_26,
+    kernel_types_are_ordinary_declarations_and_every_reference_is_a_full_path_2026_12_26,
     one_deploy_operation_for_lab_and_prod_2026_12_26,
     remote_compile_reuses_the_compiler_built_from_its_build_slice_2026_12_23,
     v1_runs_load_by_declaration_2026_12_23,
@@ -1902,6 +1914,7 @@ fn design_rulings() -> List<DesignRuling> {
     turn_admission_and_relocation_are_to_become_a_real_fabric_scheduler_2026_11_25,
     dag_invocation_is_one_conformance_pattern,
     operator_applied_fan_tier_clock_caps_2026_12_07,
+    cpu_clock_policy_is_the_source_and_is_converged_2026_12_27,
     fleet_operating_envelope_intent_2026_12_07,
     fan_control_loss_leaves_a_known_safe_state_2026_12_07,
     thermal_allowance_draw_is_rare_and_an_error_2026_12_07,
@@ -3107,6 +3120,13 @@ data the_factory_result_is_ranked_first_and_priority_is_derived_2026_12_26: Desi
   decided: "2026-12-26",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.planning.plan", decl_name: "active_results"),
   provenance: "Operator, 2026-12-26, in a Claude Code chat whose transcript the operator pasted the same day into the session that recorded this row (https://claude.ai/code/session_01DuERWFaLLRnYG4UY9DMx9h), asking it to make the plan changes; the words below are copied from that paste. The other session proposed that only two or three results be ranked by hand in gunbc.planning.plan::active_results, that a piece's priority be derived through the needs graph from the highest active result that depends on it, that a piece reaching no active result be parked, and that lab dispatch end to end be first, then the import fallout, then native 7. Operator words, verbatim: \"Agreed, basically i think you and i should work through the effective goals, how they are modeled - lab dispatch is correct for highest priority 2. OK, yes we need to figure out what else remains/not in the plan - we can't have everyone work on srv1, its unsustainable\". RULED, in those words: lab dispatch is the highest priority, and workers cannot all sit on srv1. INTERPRETATION, NOT OPERATOR WORDS: the first active result is factory-takes-a-ranked-piece-to-accepted, the lab result widened in place under the same minted identity; the second and third entries (converted-repository-rebuilds-with-v1, native-seven-typed) are the other session's proposed order, which the operator was asked to confirm and had not answered when this row was written; the derived-priority rule is the proposal the operator agreed to in general terms, and gunbc.roadmap.piece_rules::blockers already refuses a start that reaches no active root. gunbc.roadmap.piece_switch::enabled stays false in this change: it is turned on by the piece legacy-starts-are-frozen-before-the-factory-owns-starts.",
+}
+
+data one_bringup_workflow_with_image_location_as_policy_2026_12_26: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "one_bringup_workflow_with_image_location_as_policy_2026_12_26"),
+  decided: "2026-12-26",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"),
+  provenance: "Operator, 2026-12-26, in the Claude Code chat of session stern-swift-483, answering three questions about removing hand steps from machine bring-up: (1) may john be the test machine, dropping the reinstall of bobo; (2) is disk install still worth investing in, given that diskless is the default; (3) may the compute-market work be cut out, with installs run from one named host for now. Operator words, verbatim: \"1. yes john can be the test machine 2. i'd prefer diskless, but i feel they shouldn't be dramatically different paths 3. yes\" and \"Basically for diskless, i feel like where the boot image sits is like a small policy decision we can make, but the workflow should be robust so that it's not dramatically difficult to put it anywhere else\". RULED, in those words: john is the test machine; diskless is preferred; diskless and disk install are not dramatically different paths; where the boot image sits is a small policy decision that the workflow does not depend on; bring-up does not wait for the compute market. INTERPRETATION, NOT OPERATOR WORDS: one bring-up run carries both deliveries and only a disk install adds the disk checks; a host admits only the image it was authorized to boot, identified by digest, wherever the bytes came from; a diskless boot of john writes nothing to its disk, so it needs no wipe, and a wipe is asked for again if a disk install is ever run on it. This consumes gunbc.design_ruling::diskless_is_the_default_delivery_2026_12_07 and replaces the bobo answer recorded in section 9.6 of the plan. LATER THE SAME DAY, asked whether this can become the fourth active result, after the factory, the import cutover and native seven and displacing none of them, the operator answered, verbatim: \"yes it can, thanks\". RULED: a-new-machine-reaches-its-role-with-no-hand-step is the fourth entry of gunbc.planning.plan::active_results. NOT DECIDED: where the first image sits.",
 }
 
 data the_factory_merges_and_acceptance_judges_delivery_afterwards_2026_12_26: DesignRuling = DesignRuling {
