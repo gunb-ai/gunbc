@@ -18,9 +18,7 @@ type MergeCheckReading {
 }
 
 type MergeReviewReading
-  = MergeReviewApprovedAt { head_sha: std.types.CommitSha }
-  | MergeReviewChangesRequestedAt { head_sha: std.types.CommitSha }
-  | MergeReviewCannotJudge { reason: String }
+  = MergeReviewAt { head_sha: std.types.CommitSha, verdict: gunbc.roadmap.roadmap_review_role.HeadVerdict }
   | MergeReviewNotRecorded
 
 type MergeMergeabilityReading
@@ -86,13 +84,15 @@ fn factory_merge_base_answer(base_name: String) -> FactoryMergeStepAnswer {
 fn factory_merge_review_answer(review: MergeReviewReading, head_sha: std.types.CommitSha) -> FactoryMergeStepAnswer {
   match review {
     MergeReviewNotRecorded => StepWaits { reason: factory_merge_stale_verdict_wait_reason }
-    MergeReviewCannotJudge { reason: _ } => StepRefuses { rule: "cannot judge" }
-    MergeReviewApprovedAt { head_sha: verdict_head_sha } =>
-      if verdict_head_sha == head_sha { StepPassed }
-      else { StepWaits { reason: factory_merge_stale_verdict_wait_reason } }
-    MergeReviewChangesRequestedAt { head_sha: verdict_head_sha } =>
-      if verdict_head_sha == head_sha { StepRefuses { rule: "changes requested" } }
-      else { StepWaits { reason: factory_merge_stale_verdict_wait_reason } }
+    MergeReviewAt { head_sha: verdict_head_sha, verdict: review_verdict } =>
+      if verdict_head_sha != head_sha { StepWaits { reason: factory_merge_stale_verdict_wait_reason } }
+      else {
+        match review_verdict {
+          gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: _ } => StepPassed
+          gunbc.roadmap.roadmap_review_role.ReviewChangesRequested { reasons: _ } => StepRefuses { rule: "changes requested" }
+          gunbc.roadmap.roadmap_review_role.ReviewCannotJudge { reason: _ } => StepRefuses { rule: "cannot judge" }
+        }
+      }
   }
 }
 
@@ -185,55 +185,37 @@ fn factory_merge_guarded_step(checks: std.types.List<MergeCheckReading>, head_sh
   }
 }
 
-fn factory_merge_decision(inputs: FactoryMergeInputs) -> FactoryMergeAnswer {
-  let head_step = factory_merge_head_answer(head_sha: inputs.head_sha)
-  let base_step = match head_step {
-    StepPassed => factory_merge_base_answer(base_name: inputs.base_name)
-    StepWaits { reason: reason } => StepWaits { reason: reason }
-    StepRefuses { rule: rule } => StepRefuses { rule: rule }
+fn factory_merge_first_not_passed(acc: FactoryMergeStepAnswer?, next: FactoryMergeStepAnswer) -> FactoryMergeStepAnswer? {
+  match acc {
+    std.optional.Present { value: found } => std.optional.Present { value: found }
+    std.optional.Absent => match next {
+      StepPassed => std.optional.Absent
+      step => std.optional.Present { value: step }
+    }
   }
-  let switch_step = match base_step {
-    StepPassed => match inputs.merge_switch {
+}
+
+fn factory_merge_decision(inputs: FactoryMergeInputs) -> FactoryMergeAnswer {
+  match fold([
+    factory_merge_head_answer(head_sha: inputs.head_sha),
+    factory_merge_base_answer(base_name: inputs.base_name),
+    match inputs.merge_switch {
       MergeSwitchOff => StepRefuses { rule: "off" }
       MergeSwitchOn => StepPassed
-    }
-    StepWaits { reason: reason } => StepWaits { reason: reason }
-    StepRefuses { rule: rule } => StepRefuses { rule: rule }
-  }
-  let draft_step = match switch_step {
-    StepPassed => if inputs.draft { StepRefuses { rule: "draft" } } else { StepPassed }
-    StepWaits { reason: reason } => StepWaits { reason: reason }
-    StepRefuses { rule: rule } => StepRefuses { rule: rule }
-  }
-  let review_step = match draft_step {
-    StepPassed => factory_merge_review_answer(review: inputs.review, head_sha: inputs.head_sha)
-    StepWaits { reason: reason } => StepWaits { reason: reason }
-    StepRefuses { rule: rule } => StepRefuses { rule: rule }
-  }
-  let mergeability_step = match review_step {
-    StepPassed => factory_merge_mergeability_answer(mergeability: inputs.mergeability, head_sha: inputs.head_sha)
-    StepWaits { reason: reason } => StepWaits { reason: reason }
-    StepRefuses { rule: rule } => StepRefuses { rule: rule }
-  }
-  let changed_step = match mergeability_step {
-    StepPassed => factory_merge_changed_answer(changed: inputs.changed, head_sha: inputs.head_sha)
-    StepWaits { reason: reason } => StepWaits { reason: reason }
-    StepRefuses { rule: rule } => StepRefuses { rule: rule }
-  }
-  let required_step = match changed_step {
-    StepPassed => factory_merge_required_answer(state: factory_merge_check_state_at_head(name: factory_merge_required_check_name(), head_sha: inputs.head_sha, checks: inputs.checks))
-    StepWaits { reason: reason } => StepWaits { reason: reason }
-    StepRefuses { rule: rule } => StepRefuses { rule: rule }
-  }
-  let guarded_step = match required_step {
-    StepPassed => factory_merge_guarded_step(checks: inputs.checks, head_sha: inputs.head_sha)
-    StepWaits { reason: reason } => StepWaits { reason: reason }
-    StepRefuses { rule: rule } => StepRefuses { rule: rule }
-  }
-  match guarded_step {
-    StepPassed => MergeExactlyThisHead { head_sha: inputs.head_sha }
-    StepWaits { reason: reason } => WaitFor { reason: reason }
-    StepRefuses { rule: rule } => RefuseBecause { rule: rule }
+    },
+    if inputs.draft { StepRefuses { rule: "draft" } } else { StepPassed },
+    factory_merge_review_answer(review: inputs.review, head_sha: inputs.head_sha),
+    factory_merge_mergeability_answer(mergeability: inputs.mergeability, head_sha: inputs.head_sha),
+    factory_merge_changed_answer(changed: inputs.changed, head_sha: inputs.head_sha),
+    factory_merge_required_answer(state: factory_merge_check_state_at_head(name: factory_merge_required_check_name(), head_sha: inputs.head_sha, checks: inputs.checks)),
+    factory_merge_guarded_step(checks: inputs.checks, head_sha: inputs.head_sha)
+  ], init: none, f: fn(acc, step) {
+    factory_merge_first_not_passed(acc: acc, next: step)
+  }) {
+    std.optional.Absent => MergeExactlyThisHead { head_sha: inputs.head_sha }
+    std.optional.Present { value: StepWaits { reason: reason } } => WaitFor { reason: reason }
+    std.optional.Present { value: StepRefuses { rule: rule } } => RefuseBecause { rule: rule }
+    std.optional.Present { value: StepPassed } => MergeExactlyThisHead { head_sha: inputs.head_sha }
   }
 }
 

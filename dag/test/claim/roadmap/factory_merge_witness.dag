@@ -33,7 +33,7 @@ fn clean_checks() -> std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeChe
 }
 
 fn clean_review() -> gunbc.roadmap.roadmap_factory_merge.MergeReviewReading {
-  gunbc.roadmap.roadmap_factory_merge.MergeReviewApprovedAt { head_sha: factory_merge_witness_under_review_head }
+  gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: factory_merge_witness_under_review_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: "clean" } }
 }
 
 fn changed_file(path: String) -> gunbc.roadmap.roadmap_factory_merge.MergeChangedFile {
@@ -121,7 +121,7 @@ test fn an_empty_head_refuses() -> Bool {
       base_name: "main",
       head_sha: "",
       draft: false,
-      review: gunbc.roadmap.roadmap_factory_merge.MergeReviewApprovedAt { head_sha: "" },
+      review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: factory_merge_witness_under_review_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: "clean" } },
       checks: [
         checked(name: required_name(), head_sha: "", state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess),
         checked(name: guarded_name(), head_sha: "", state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess),
@@ -142,7 +142,7 @@ test fn a_shortened_head_refuses() -> Bool {
       base_name: "main",
       head_sha: factory_merge_witness_shortened_head,
       draft: false,
-      review: gunbc.roadmap.roadmap_factory_merge.MergeReviewApprovedAt { head_sha: factory_merge_witness_shortened_head },
+      review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: factory_merge_witness_shortened_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: "clean" } },
       checks: [
         checked(name: required_name(), head_sha: factory_merge_witness_shortened_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess),
         checked(name: guarded_name(), head_sha: factory_merge_witness_shortened_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess),
@@ -197,19 +197,23 @@ test fn a_missing_review_waits() -> Bool {
 }
 
 test fn changes_requested_at_this_head_refuses() -> Bool {
-  refused(answer: decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewChangesRequestedAt { head_sha: factory_merge_witness_under_review_head }, mergeability: clean_mergeability(), changed: clean_changed(), checks: clean_checks()), rule: "changes requested")
+  refused(answer: decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: factory_merge_witness_under_review_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewChangesRequested { reasons: [gunbc.roadmap.roadmap_review_role.ReviewReason { path: "dag/gunbc/roadmap/roadmap_factory_merge.dag", reason: "fold the steps" }] } }, mergeability: clean_mergeability(), changed: clean_changed(), checks: clean_checks()), rule: "changes requested")
 }
 
 test fn cannot_judge_refuses() -> Bool {
-  refused(answer: decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewCannotJudge { reason: "author" }, mergeability: clean_mergeability(), changed: clean_changed(), checks: clean_checks()), rule: "cannot judge")
+  refused(answer: decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: factory_merge_witness_under_review_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewCannotJudge { reason: "author" } }, mergeability: clean_mergeability(), changed: clean_changed(), checks: clean_checks()), rule: "cannot judge")
 }
 
 test fn an_approval_on_another_head_waits() -> Bool {
-  waiting(answer: decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewApprovedAt { head_sha: factory_merge_witness_older_head }, mergeability: clean_mergeability(), changed: clean_changed(), checks: clean_checks()), reason: "review not recorded at this head")
+  waiting(answer: decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: factory_merge_witness_older_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: "clean" } }, mergeability: clean_mergeability(), changed: clean_changed(), checks: clean_checks()), reason: "review not recorded at this head")
+}
+
+test fn a_cannot_judge_verdict_on_another_head_waits() -> Bool {
+  waiting(answer: decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: factory_merge_witness_older_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewCannotJudge { reason: "author" } }, mergeability: clean_mergeability(), changed: clean_changed(), checks: clean_checks()), reason: "review not recorded at this head")
 }
 
 test fn a_changes_requested_verdict_on_another_head_waits() -> Bool {
-  waiting(answer: decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewChangesRequestedAt { head_sha: factory_merge_witness_older_head }, mergeability: clean_mergeability(), changed: clean_changed(), checks: clean_checks()), reason: "review not recorded at this head")
+  waiting(answer: decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: factory_merge_witness_older_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewChangesRequested { reasons: [gunbc.roadmap.roadmap_review_role.ReviewReason { path: "dag/gunbc/roadmap/roadmap_factory_merge.dag", reason: "fold the steps" }] } }, mergeability: clean_mergeability(), changed: clean_changed(), checks: clean_checks()), reason: "review not recorded at this head")
 }
 
 test fn merge_conflict_refuses() -> Bool {
