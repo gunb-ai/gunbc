@@ -114,6 +114,9 @@ pub(super) mod resolved_program_store;
 #[cfg(test)]
 pub mod scope_rank_view;
 mod serve_budget_refusal;
+pub use emission::{
+    run_shared_front_end_differential, SharedFrontEndEntryReading, SharedFrontEndReading,
+};
 pub use emitted_crate_workspace_host::{run_emitted_crate_workspace, EmittedCrateWorkspaceHeld};
 pub use emitted_crate_workspace_host::{write_emitted_workspace, EmittedWorkspace};
 pub use native_lane_runner::{
@@ -124,6 +127,7 @@ pub use native_lane_runner::{
     NativeServeLaunches, NativeServePhases, NativeServeProgramRun, PreparationCause,
     PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
 };
+pub(crate) use native_lane_runner::{NATIVE_COMPILE_ENTRY, V2_NATIVE_CLI_ENTRY};
 pub(crate) use required_floor_runner::*;
 mod entry_resolve;
 pub mod pre_entry_phase;

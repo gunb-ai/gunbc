@@ -1536,6 +1536,61 @@ mod compiler_tests {
     }
 
     #[test]
+    fn a_shared_reconcile_restricted_to_each_entry_emits_what_each_entry_emits_alone() {
+        let result = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                use crate::v1_compiler_compile as compile;
+                let src = |path: &str, content: &str| std::rc::Rc::new(compile::SourceFile { path: path.to_string(), content: content.to_string() });
+                let names = src("fx/names.dag", "module fx.names\n\ntype Label { text: String }\n");
+                let shared = src("fx/shared.dag", "module fx.shared\n\ntype Key { n: Int }\n\ntype Note { at: fx.names.Label, key: Key }\n");
+                let entry_a = src("fx/entry_a.dag", "module fx.entry_a\n\nfn note_key(note: fx.shared.Note) -> Int {\n  note.key.n\n}\n");
+                let keyed = src("fx/keyed.dag", "module fx.keyed\n\ntype Index { by_key: Map<fx.shared.Key, Int> }\n");
+                let homonym = src("fx/homonym.dag", "module fx.homonym\n\ntype Label { n: Int }\n");
+                let entry_b = src("fx/entry_b.dag", "module fx.entry_b\n\nfn index_size(index: fx.keyed.Index, label: fx.homonym.Label, note: fx.shared.Note) -> Int {\n  label.n + note.key.n\n}\n");
+                let closure_a = vec![entry_a.clone(), shared.clone(), names.clone()];
+                let closure_b = vec![entry_b.clone(), shared.clone(), names.clone(), keyed.clone(), homonym.clone()];
+                let union = vec![entry_a.clone(), entry_b.clone(), shared.clone(), names.clone(), keyed.clone(), homonym.clone()];
+                let emitted = |resolved: std::rc::Rc<compile::ResolvedPipelineResult>| {
+                    let result = compile::emit_resolved_for_target(resolved, crate::v1_compiler_artifact::RenderTarget::Rust);
+                    let files: std::collections::BTreeMap<String, String> = result.files.iter().map(|f| (f.path.to_string(), f.content.clone())).collect();
+                    let mut diagnostics: Vec<String> = result.diagnostics.iter().map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone())).collect();
+                    diagnostics.sort();
+                    (files, diagnostics)
+                };
+                let options = compile::default_compile_pipeline_options();
+                let reconciled = compile::reconcile_frontend(compile::front_end_sources(std::rc::Rc::new(union.iter().cloned().collect())), options.clone());
+                let restricted = |closure: &[std::rc::Rc<compile::SourceFile>], modules: &[&str]| {
+                    let scope = compile::closure_scope_of(std::rc::Rc::new(closure.iter().cloned().collect()), std::rc::Rc::new(modules.iter().map(|m| m.to_string()).collect()));
+                    match &*compile::reconciled_restricted_to(reconciled.clone(), scope) {
+                        compile::ClosureRestriction::RestrictedToClosure { reconciled } => compile::resolved_from_reconciled(reconciled.clone(), options.clone()),
+                        compile::ClosureRestriction::RestrictionRefused { cause } => panic!("restriction refused: {cause}"),
+                    }
+                };
+                let solo_a = emitted(compile::compile_to_resolved(std::rc::Rc::new(closure_a.iter().cloned().collect())));
+                let solo_b = emitted(compile::compile_to_resolved(std::rc::Rc::new(closure_b.iter().cloned().collect())));
+                assert!(solo_a.0.keys().any(|p| p.contains("fx_shared")), "the fixture emits fx.shared for entry a: {:?}", solo_a.0.keys().collect::<Vec<_>>());
+                let shared_a = emitted(restricted(&closure_a, &["fx.entry_a", "fx.shared", "fx.names"]));
+                let shared_b = emitted(restricted(&closure_b, &["fx.entry_b", "fx.shared", "fx.names", "fx.keyed", "fx.homonym"]));
+                for (name, solo, shared) in [("a", &solo_a, &shared_a), ("b", &solo_b, &shared_b)] {
+                    assert_eq!(solo.0.keys().collect::<Vec<_>>(), shared.0.keys().collect::<Vec<_>>(), "entry {name}: the shared route emits the solo route's file set");
+                    for (path, content) in &solo.0 {
+                        assert_eq!(Some(content), shared.0.get(path), "entry {name}: {path} through the shared reconcile must be byte-identical to its solo emission");
+                    }
+                    assert_eq!(solo.1, shared.1, "entry {name}: the shared route reports the solo route's diagnostics");
+                }
+                let unrestricted = emitted(compile::resolved_from_reconciled(reconciled.clone(), options.clone()));
+                let shared_file = |files: &std::collections::BTreeMap<String, String>| files.iter().find(|(p, _)| p.contains("fx_shared")).map(|(_, c)| c.clone());
+                assert_ne!(shared_file(&solo_a.0), shared_file(&unrestricted.0), "the CONTROL: fx.shared emitted from the unrestricted union must differ from entry a's own emission (a keying consumer and a homonym leaf exist only in entry b), or the equalities above could not have gone red");
+                let program_closure = compile::closure_scope_of(std::rc::Rc::new(im::vector![]), std::rc::Rc::new(im::vector!["v2.lens.module_graph".to_string()]));
+                assert!(matches!(&*compile::reconciled_restricted_to(reconciled.clone(), program_closure), compile::ClosureRestriction::RestrictionRefused { .. }), "a closure realizing the running-program source closure refuses a shared reconcile, whose closure is the union's");
+            })
+            .expect("failed to spawn thread")
+            .join();
+        result.expect("a_shared_reconcile_restricted_to_each_entry_emits_what_each_entry_emits_alone panicked");
+    }
+
+    #[test]
     fn if_join_admits_a_transparent_alias_of_its_other_branch() {
         let result = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)

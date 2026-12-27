@@ -36,30 +36,18 @@ impl PreparationFailure<'_> {
     }
 }
 
-pub(super) fn prepare(
-    request: &CompileRequest,
-    residency: IndexResidency,
-) -> Result<PreparedEmission<'_>, PreparationFailure<'_>> {
+/// THE ADMISSION EVERY COMPILE REQUEST PASSES BEFORE ANYTHING IS INDEXED, one transaction for a solo
+/// and a shared preparation alike: targets, subject, the whole-root budget and root containment.
+fn admit(request: &CompileRequest) -> Result<(), (&'static str, String)> {
     let source_roots: &[String] = &request.source_roots;
-    let primary_precedence = request.primary_precedence;
-    let started = Instant::now();
-    let stopped = |phase, cause| {
-        pre_entry_phase::print_compile_transaction_receipt(&request.subject.label(), started);
-        Err(PreparationFailure {
-            subject: &request.subject,
-            started,
-            phase,
-            cause,
-        })
-    };
     if let Err(cause) = request.names_at_least_one_target() {
-        return stopped("target-admission", cause);
+        return Err(("target-admission", cause));
     }
     if let Err(cause) = request.names_each_target_at_most_once() {
-        return stopped("target-admission", cause);
+        return Err(("target-admission", cause));
     }
     if let Err(cause) = request.primary_root_agrees_with_precedence() {
-        return stopped("subject-admission", cause);
+        return Err(("subject-admission", cause));
     }
     // ADMISSION FOR A WHOLE-ROOT SUBJECT, ASKED BEFORE ANYTHING IS INDEXED. The host budget
     // was readable here and joined to nothing: a whole-tree run started a resolve it could not
@@ -73,7 +61,7 @@ pub(super) fn prepare(
         // projection. An undeclared repository cannot be joined, so it refuses here rather than
         // borrowing any identity.
         let Some(repository) = &request.root_demand.repository else {
-            return stopped(
+            return Err((
                 "admission",
                 format!(
                     "WholeCorpusCompileRepositoryUndeclared: a whole-root compile of {root} is \
@@ -81,7 +69,7 @@ pub(super) fn prepare(
                      declared, so the root has no identity to join. Remedy: pass \
                      --repository <id> with --measured-root-demands <projection>."
                 ),
-            );
+            ));
         };
         let identity = crate::memory_governor::WholeCorpusCompileRootIdentity {
             repository: repository.clone(),
@@ -97,7 +85,7 @@ pub(super) fn prepare(
         if let Some(diagnostic) =
             crate::memory_governor::whole_corpus_compile_refusal_diagnostic(&admission)
         {
-            return stopped("admission", diagnostic);
+            return Err(("admission", diagnostic));
         }
     }
     // A PRIMARY ROOT OUTSIDE THE WORKSPACE REFUSES HERE, for the same reason and by the same
@@ -117,7 +105,7 @@ pub(super) fn prepare(
             process_workspace_root().join(root)
         };
         if repo_relative_path(&root_abs).is_err() {
-            return stopped(
+            return Err((
                 "root-admission",
                 format!(
                     "primary source root is outside the workspace root: {} is not under {} \
@@ -126,7 +114,7 @@ pub(super) fn prepare(
                     root_abs.display(),
                     process_workspace_root().display()
                 ),
-            );
+            ));
         }
     }
     // A DEPENDENCY ROOT OUTSIDE THE WORKSPACE REFUSES HERE TOO. The guard above reads only the
@@ -139,7 +127,105 @@ pub(super) fn prepare(
     if let Some(cause) = source_roots.iter().find_map(|root| {
         absolute_argument_outside_workspace(&process_workspace_root(), "--source-root", root)
     }) {
-        return stopped("root-admission", cause);
+        return Err(("root-admission", cause));
+    }
+    Ok(())
+}
+
+/// AN ENTRY SUBJECT'S OWN ADMISSION, after [`admit`]: the entry file exists, lies under the
+/// workspace, and every source root is admissible. Returns the anchored entry path.
+fn admit_entry(
+    entry_path: &str,
+    source_roots: &[String],
+) -> Result<std::path::PathBuf, (&'static str, String)> {
+    // The entry is a FILE, so it is anchored against the workspace root directly rather
+    // than through `anchor_source_root`, which asserts a directory and panics on a path.
+    let entry_abs = process_workspace_root().join(entry_path);
+    if !entry_abs.is_file() {
+        return Err((
+            "entry-read",
+            format!(
+        "entry file does not exist: {entry_path} (--entry names a repo path, not a module path)"
+    ),
+        ));
+    }
+    // AN ENTRY OUTSIDE THE WORKSPACE ROOT REFUSES HERE, WHERE THE PATH IS STILL A CLI
+    // ARGUMENT, instead of panicking four frames down in module-graph keying.
+    //
+    // THE PREDICATE IS `repo_relative_path`, NOT `try_repo_relative_path_normalized`, and the
+    // difference is load-bearing (review 55344). The `try_` helper has a third arm that strips
+    // the COMPILE-TIME `workspace_root()`, which exists so sccache-embedded absolute spellings
+    // from another runner checkout still key correctly -- an internal concern about paths the
+    // compiler produced. Reused for a USER-SUPPLIED path it becomes a widening fallback: on a
+    // host where the build checkout still exists, `--entry /that/other/checkout/x.dag` would be
+    // admitted and keyed as though it belonged to THIS tree, silently mixing two trees. That is
+    // the gunbc.design_argument::fail_closed failure arm that widens instead of refusing, inside the guard added to stop a
+    // different gunbc.design_argument::fail_closed failure. `repo_relative_path` anchors against the PROCESS root only and is
+    // already fail-closed by its own contract.
+    //
+    // HAND-RUST RECEIPT: this adds NO new path predicate. It consumes the existing gate, whose
+    // authority is `gunbc.cli_run_repo_grant` `cli_run_repo_path_admissible` and whose
+    // Rust/authority equivalence is pinned by
+    // `dag/test/claim/cli_run_repo_grant_hand_rust_equivalence_witness.dag` together with
+    // this file's `cli_run_repo_grant_equivalence_tests`. Its dissolve-on is that module's:
+    // cli_run.rs Chunk F (docs/plans/cli-run-reconcile-defork.md), when the refusal becomes the
+    // located `std.access.AccessDecision::Deny` from the single grant policy. Routing a second
+    // hand-rolled containment check beside it would have been the gunbc.design_argument::single_authority fork this receipt exists
+    // to prevent.
+    //
+    // `repo_relative_path_normalized` panics for a path it cannot anchor, and that is the
+    // right shape THERE: by the time a path reaches module-index keying, being unanchorable
+    // is a broken invariant and not an input. But `--entry` is an INPUT, and an existing
+    // file outside the repository is an ordinary thing to hand it -- a scratch fixture in
+    // `/tmp` is what anyone probing this compiler writes first. The existence check above
+    // passes for such a file, so it used to reach the keying panic: `rc=101`, no phase, no
+    // located cause, and a caller reading only stdout sees an empty result indistinguishable
+    // from a clean compile (measured 2026-08-24 while validating an annotation-grain probe).
+    //
+    // A panic is loud and fabricates nothing, so this is not silent wrongness -- it is an
+    // untyped, unlocated failure where gunbc.design_argument::fail_closed asks for a typed located diagnostic. The refusal
+    // names both the path and the root, because "not under the workspace root" is unactionable
+    // without saying which root the process resolved.
+    if repo_relative_path(&entry_abs).is_err() {
+        return Err((
+            "entry-admission",
+            format!(
+                "entry file is outside the workspace root: {} is not under {} \
+         (--entry names a path inside the repository; a fixture written elsewhere, \
+         such as /tmp, cannot be keyed into the module graph -- write it under a \
+         source root and delete it afterwards)",
+                entry_abs.display(),
+                process_workspace_root().display()
+            ),
+        ));
+    }
+    if let Some(cause) = source_roots
+        .iter()
+        .find_map(|root| admit_source_root(root).err())
+    {
+        return Err(("source-discovery", cause));
+    }
+    Ok(entry_abs)
+}
+
+pub(super) fn prepare(
+    request: &CompileRequest,
+    residency: IndexResidency,
+) -> Result<PreparedEmission<'_>, PreparationFailure<'_>> {
+    let source_roots: &[String] = &request.source_roots;
+    let primary_precedence = request.primary_precedence;
+    let started = Instant::now();
+    let stopped = |phase, cause| {
+        pre_entry_phase::print_compile_transaction_receipt(&request.subject.label(), started);
+        Err(PreparationFailure {
+            subject: &request.subject,
+            started,
+            phase,
+            cause,
+        })
+    };
+    if let Err((phase, cause)) = admit(request) {
+        return stopped(phase, cause);
     }
     // THE COMPILER HANDS IN THE RUNNING-PROGRAM SOURCE CLOSURE (node
     // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
@@ -152,72 +238,10 @@ pub(super) fn prepare(
     let options = v1_compiler_compile::default_compile_pipeline_options();
     let (sources, resolved) = match &request.subject {
         CompileSubject::Entry(entry_path) => {
-            // The entry is a FILE, so it is anchored against the workspace root directly rather
-            // than through `anchor_source_root`, which asserts a directory and panics on a path.
-            let entry_abs = process_workspace_root().join(entry_path);
-            if !entry_abs.is_file() {
-                return stopped("entry-read",
-            format!(
-                "entry file does not exist: {entry_path} (--entry names a repo path, not a module path)"
-            ),
-        );
-            }
-            // AN ENTRY OUTSIDE THE WORKSPACE ROOT REFUSES HERE, WHERE THE PATH IS STILL A CLI
-            // ARGUMENT, instead of panicking four frames down in module-graph keying.
-            //
-            // THE PREDICATE IS `repo_relative_path`, NOT `try_repo_relative_path_normalized`, and the
-            // difference is load-bearing (review 55344). The `try_` helper has a third arm that strips
-            // the COMPILE-TIME `workspace_root()`, which exists so sccache-embedded absolute spellings
-            // from another runner checkout still key correctly -- an internal concern about paths the
-            // compiler produced. Reused for a USER-SUPPLIED path it becomes a widening fallback: on a
-            // host where the build checkout still exists, `--entry /that/other/checkout/x.dag` would be
-            // admitted and keyed as though it belonged to THIS tree, silently mixing two trees. That is
-            // the gunbc.design_argument::fail_closed failure arm that widens instead of refusing, inside the guard added to stop a
-            // different gunbc.design_argument::fail_closed failure. `repo_relative_path` anchors against the PROCESS root only and is
-            // already fail-closed by its own contract.
-            //
-            // HAND-RUST RECEIPT: this adds NO new path predicate. It consumes the existing gate, whose
-            // authority is `gunbc.cli_run_repo_grant` `cli_run_repo_path_admissible` and whose
-            // Rust/authority equivalence is pinned by
-            // `dag/test/claim/cli_run_repo_grant_hand_rust_equivalence_witness.dag` together with
-            // this file's `cli_run_repo_grant_equivalence_tests`. Its dissolve-on is that module's:
-            // cli_run.rs Chunk F (docs/plans/cli-run-reconcile-defork.md), when the refusal becomes the
-            // located `std.access.AccessDecision::Deny` from the single grant policy. Routing a second
-            // hand-rolled containment check beside it would have been the gunbc.design_argument::single_authority fork this receipt exists
-            // to prevent.
-            //
-            // `repo_relative_path_normalized` panics for a path it cannot anchor, and that is the
-            // right shape THERE: by the time a path reaches module-index keying, being unanchorable
-            // is a broken invariant and not an input. But `--entry` is an INPUT, and an existing
-            // file outside the repository is an ordinary thing to hand it -- a scratch fixture in
-            // `/tmp` is what anyone probing this compiler writes first. The existence check above
-            // passes for such a file, so it used to reach the keying panic: `rc=101`, no phase, no
-            // located cause, and a caller reading only stdout sees an empty result indistinguishable
-            // from a clean compile (measured 2026-08-24 while validating an annotation-grain probe).
-            //
-            // A panic is loud and fabricates nothing, so this is not silent wrongness -- it is an
-            // untyped, unlocated failure where gunbc.design_argument::fail_closed asks for a typed located diagnostic. The refusal
-            // names both the path and the root, because "not under the workspace root" is unactionable
-            // without saying which root the process resolved.
-            if repo_relative_path(&entry_abs).is_err() {
-                return stopped(
-                    "entry-admission",
-                    format!(
-                        "entry file is outside the workspace root: {} is not under {} \
-                 (--entry names a path inside the repository; a fixture written elsewhere, \
-                 such as /tmp, cannot be keyed into the module graph -- write it under a \
-                 source root and delete it afterwards)",
-                        entry_abs.display(),
-                        process_workspace_root().display()
-                    ),
-                );
-            }
-            if let Some(cause) = source_roots
-                .iter()
-                .find_map(|root| admit_source_root(root).err())
-            {
-                return stopped("source-discovery", cause);
-            }
+            let entry_abs = match admit_entry(entry_path, source_roots) {
+                Ok(entry_abs) => entry_abs,
+                Err((phase, cause)) => return stopped(phase, cause),
+            };
             let duplicates = if primary_precedence {
                 demand_acquire::CustomRootDuplicate::FirstRootWins
             } else {
@@ -270,6 +294,93 @@ pub(super) fn prepare(
         sources,
         resolved,
         started,
+    })
+}
+
+/// SEVERAL ENTRY COMPILES FROM ONE FRONT END AND ONE RECONCILE. Every request is admitted exactly as a
+/// solo [`prepare`] admits it; the entries are then settled by one demand acquisition and one reconcile
+/// over the union of their closures (`demand_acquire::demand_acquired_entries_shared`), and each
+/// preparation carries its own entry's restriction of that reconcile, so each emits what its own solo
+/// preparation emits.
+///
+/// The requests must agree on everything a settle reads -- source roots and duplicate precedence --
+/// because one acquisition answers for all of them; a request that disagrees refuses by name.
+pub(super) struct SharedPreparation<'a> {
+    pub(super) entries: Vec<PreparedEmission<'a>>,
+    pub(super) union_sources: Vec<Rc<SourceFile>>,
+}
+
+pub(super) fn prepare_shared<'a>(
+    first: &'a CompileRequest,
+    rest: &'a [CompileRequest],
+) -> Result<SharedPreparation<'a>, PreparationFailure<'a>> {
+    let started = Instant::now();
+    let stopped = |request: &'a CompileRequest, phase, cause| {
+        pre_entry_phase::print_compile_transaction_receipt(&request.subject.label(), started);
+        PreparationFailure {
+            subject: &request.subject,
+            started,
+            phase,
+            cause,
+        }
+    };
+    let requests: Vec<&'a CompileRequest> = std::iter::once(first).chain(rest).collect();
+    let mut entry_files = Vec::new();
+    for &request in &requests {
+        admit(request).map_err(|(phase, cause)| stopped(request, phase, cause))?;
+        let CompileSubject::Entry(entry_path) = &request.subject else {
+            return Err(stopped(
+                request,
+                "subject-admission",
+                format!(
+                    "a shared preparation compiles entries only; {} is not an entry subject",
+                    request.subject.label()
+                ),
+            ));
+        };
+        if request.source_roots != first.source_roots
+            || request.primary_precedence != first.primary_precedence
+        {
+            return Err(stopped(
+                request,
+                "subject-admission",
+                format!(
+                    "{} reads source roots or a duplicate precedence that {} does not, and one \
+                     acquisition answers for every entry of a shared preparation",
+                    request.subject.label(),
+                    first.subject.label()
+                ),
+            ));
+        }
+        let entry_abs = admit_entry(entry_path, &request.source_roots)
+            .map_err(|(phase, cause)| stopped(request, phase, cause))?;
+        entry_files.push(entry_abs.to_string_lossy().into_owned());
+    }
+    let duplicates = if first.primary_precedence {
+        demand_acquire::CustomRootDuplicate::FirstRootWins
+    } else {
+        demand_acquire::CustomRootDuplicate::Refuse
+    };
+    let ((union_sources, _), settled) = demand_acquire::demand_acquired_entries_shared(
+        &first.source_roots,
+        &entry_files,
+        duplicates,
+        v1_compiler_compile::default_compile_pipeline_options(),
+    )
+    .map_err(|cause| stopped(first, "demand-acquire", cause))?;
+    let entries = requests
+        .into_iter()
+        .zip(settled)
+        .map(|(request, (sources, resolved))| PreparedEmission {
+            request,
+            sources,
+            resolved,
+            started,
+        })
+        .collect();
+    Ok(SharedPreparation {
+        entries,
+        union_sources,
     })
 }
 
@@ -396,4 +507,215 @@ impl PreparedEmission<'_> {
         pre_entry_phase::print_compile_transaction_receipt(&request.subject.label(), started);
         run
     }
+}
+
+/// How one entry's emission through the shared front end compares with the same entry's solo
+/// emission, and how the same comparator reads a DIFFERENT entry's shared emission against it.
+pub struct SharedFrontEndEntryReading {
+    pub entry: String,
+    pub closure_solo: Vec<String>,
+    pub closure_shared: Vec<String>,
+    pub files_solo: usize,
+    pub files_differing: Vec<String>,
+    pub files_missing: Vec<String>,
+    pub files_extra: Vec<String>,
+    pub diagnostics_equal: bool,
+    pub disposition_solo: String,
+    pub disposition_shared: String,
+    pub control_against: String,
+    pub control_files_differing: usize,
+    pub control_files_missing: usize,
+    pub control_files_extra: usize,
+}
+
+impl SharedFrontEndEntryReading {
+    /// The shared route emitted exactly what the solo route emitted for this entry.
+    pub fn shared_equals_solo(&self) -> bool {
+        self.closure_solo == self.closure_shared
+            && self.files_differing.is_empty()
+            && self.files_missing.is_empty()
+            && self.files_extra.is_empty()
+            && self.diagnostics_equal
+            && self.disposition_solo == self.disposition_shared
+    }
+
+    /// The comparator is not inert on the real route's output: read against another entry's shared
+    /// emission, this entry's solo emission differs. This is a control on the COMPARATOR, not the
+    /// no-narrowing RED -- an unrestricted union cannot serve as that RED here, because with two
+    /// pipeline entries in one closure it refuses at emission (`v1.compiler.emit_rust`
+    /// `compiler_pipeline_entry_ambiguity_diagnostics`), so a control built on it would depend on
+    /// that refusal. The no-narrowing RED is the fold-level and host-route fixture tests, whose
+    /// fixtures make a narrowing failure change a shared module's bytes.
+    pub fn control_discriminates(&self) -> bool {
+        self.control_files_differing + self.control_files_missing + self.control_files_extra > 0
+    }
+}
+
+pub struct SharedFrontEndReading {
+    pub entries: Vec<SharedFrontEndEntryReading>,
+    pub union_closure: usize,
+    pub peak_rss_bytes: Option<u64>,
+}
+
+struct EmittedSnapshot {
+    closure: Vec<String>,
+    files: std::collections::BTreeMap<String, String>,
+    diagnostics: Vec<String>,
+    disposition: String,
+}
+
+fn emitted_snapshot(closure: Vec<String>, run: &CompileRun) -> EmittedSnapshot {
+    let mut files = std::collections::BTreeMap::new();
+    let mut diagnostics = Vec::new();
+    for emission in &run.emissions {
+        for file in emission.result.files.iter() {
+            files.insert(
+                format!("{}/{}", emission.target_name, file.path),
+                file.content.clone(),
+            );
+        }
+        diagnostics.extend(
+            emission
+                .result
+                .diagnostics
+                .iter()
+                .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone())),
+        );
+    }
+    // Diagnostic ORDER differs between two runs of one compile (gunbc#18852), so the comparison is
+    // over the multiset.
+    diagnostics.sort();
+    EmittedSnapshot {
+        closure,
+        files,
+        diagnostics,
+        disposition: match &run.disposition {
+            CompileDisposition::Completed { emitted_count } => {
+                format!("completed({emitted_count})")
+            }
+            CompileDisposition::Refused { phase, cause } => format!("refused({phase}): {cause}"),
+            CompileDisposition::NotExecuted {
+                earlier_phase,
+                cause,
+            } => format!("not-executed({earlier_phase}): {cause}"),
+        },
+    }
+}
+
+fn snapshot_differences(
+    solo: &EmittedSnapshot,
+    other: &std::collections::BTreeMap<String, String>,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let differing = solo
+        .files
+        .iter()
+        .filter(|(path, content)| other.get(*path).is_some_and(|c| c != *content))
+        .map(|(path, _)| path.clone())
+        .collect();
+    let missing = solo
+        .files
+        .keys()
+        .filter(|path| !other.contains_key(*path))
+        .cloned()
+        .collect();
+    let extra = other
+        .keys()
+        .filter(|path| !solo.files.contains_key(*path))
+        .cloned()
+        .collect();
+    (differing, missing, extra)
+}
+
+/// THE SHARED FRONT END'S DIFFERENTIAL, over the real corpus. Each entry is emitted twice: through
+/// [`prepare_shared`] over all of them, and alone, as every caller emits it today; the two must agree
+/// on the closure (in order), every emitted file's bytes, the diagnostic multiset and the
+/// disposition. Each entry's solo emission is also read against the NEXT entry's shared emission, as
+/// a control that the comparator can go red on this route's output. The shared route runs FIRST and
+/// the process peak is read when it ends, so the peak reported is the shared route's own and not a
+/// solo compile's.
+pub fn run_shared_front_end_differential(
+    source_roots: &[String],
+    entries: &[&str],
+) -> Result<SharedFrontEndReading, String> {
+    if entries.len() < 2 {
+        return Err(format!(
+            "the shared front end's differential names at least two entries, so each has another \
+             entry's emission to control against; it was given {}",
+            entries.len()
+        ));
+    }
+    let requests: Vec<CompileRequest> = entries
+        .iter()
+        .map(|entry| {
+            CompileRequest::entry(
+                source_roots,
+                entry,
+                true,
+                crate::v1_compiler_artifact::RenderTarget::Rust,
+                crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
+            )
+        })
+        .collect();
+    let (first, rest) = requests
+        .split_first()
+        .ok_or_else(|| "the differential names at least one entry".to_string())?;
+    eprintln!(
+        "shared-front-end: one front end and one reconcile for {} entries",
+        requests.len()
+    );
+    let (union_closure, shared) = {
+        let shared = prepare_shared(first, rest)
+            .map_err(|failure| format!("shared: {}: {}", failure.phase, failure.cause))?;
+        let union_closure = shared.union_sources.len();
+        let snapshots: Vec<(String, EmittedSnapshot)> = shared
+            .entries
+            .into_iter()
+            .map(|prepared| {
+                let entry = prepared.request.subject.label();
+                let closure = prepared.sources.iter().map(|s| s.path.clone()).collect();
+                let run = prepared.emit();
+                (entry, emitted_snapshot(closure, &run))
+            })
+            .collect();
+        (union_closure, snapshots)
+    };
+    let peak_rss_bytes = super::peak_rss_vhwm_bytes();
+    let mut solos = Vec::new();
+    for (request, (entry, _)) in requests.iter().zip(&shared) {
+        eprintln!("shared-front-end: solo emission of {entry}");
+        let prepared = prepare(request, IndexResidency::SharedProcessPool)
+            .map_err(|failure| format!("solo {entry}: {}: {}", failure.phase, failure.cause))?;
+        let closure = prepared.sources.iter().map(|s| s.path.clone()).collect();
+        let run = prepared.emit();
+        solos.push(emitted_snapshot(closure, &run));
+    }
+    let mut readings = Vec::new();
+    for (index, solo) in solos.iter().enumerate() {
+        let (entry, own) = &shared[index];
+        let (other_entry, other) = &shared[(index + 1) % shared.len()];
+        let (files_differing, files_missing, files_extra) = snapshot_differences(solo, &own.files);
+        let (control_differing, control_missing, control_extra) =
+            snapshot_differences(solo, &other.files);
+        readings.push(SharedFrontEndEntryReading {
+            entry: entry.clone(),
+            files_solo: solo.files.len(),
+            files_differing,
+            files_missing,
+            files_extra,
+            diagnostics_equal: solo.diagnostics == own.diagnostics,
+            disposition_shared: own.disposition.clone(),
+            closure_shared: own.closure.clone(),
+            control_against: other_entry.clone(),
+            control_files_differing: control_differing.len(),
+            control_files_missing: control_missing.len(),
+            control_files_extra: control_extra.len(),
+            disposition_solo: solo.disposition.clone(),
+            closure_solo: solo.closure.clone(),
+        });
+    }
+    Ok(SharedFrontEndReading {
+        entries: readings,
+        union_closure,
+        peak_rss_bytes,
+    })
 }

@@ -236,23 +236,32 @@ impl BatchFrontend {
         sources: &[Rc<SourceFile>],
         options: Rc<CompilePipelineOptions>,
     ) -> Rc<ResolvedPipelineResult> {
-        crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
-        for source in sources {
-            self.parse(source);
-        }
-        let rows = sources.iter().map(|s| &self.files[&s.path]);
-        let parsed = compile::FrontendAccum {
-            parse_results: Rc::new(rows.clone().map(|r| r.result.clone()).collect()),
-            module_inputs: Rc::new(rows.clone().filter_map(|r| r.module.clone()).collect()),
-            newline_indices: Rc::new(rows.map(|r| r.lines.clone()).collect()),
-            intern_table: self.symbols.clone(),
-            occurrence_allocator: self.occurrences.clone(),
-        };
-        compile::compile_frontend_with_options(
-            compile::front_end_from_parsed(Rc::new(parsed)),
-            options,
-        )
+        let reconciled = batch_reconcile(self, sources, options.clone());
+        compile::resolved_from_reconciled(reconciled, options)
     }
+}
+
+/// The front end and reconcile of `sources` through `frontend`'s parse memo, stopped before the
+/// post-reconcile analyses, so one reconcile can be restricted to several closures
+/// (`compile::reconciled_restricted_to`) and each restriction analysed as its own compile.
+pub(super) fn batch_reconcile(
+    frontend: &mut BatchFrontend,
+    sources: &[Rc<SourceFile>],
+    options: Rc<CompilePipelineOptions>,
+) -> Rc<compile::ReconciledFrontend> {
+    crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
+    for source in sources {
+        frontend.parse(source);
+    }
+    let rows = sources.iter().map(|s| &frontend.files[&s.path]);
+    let parsed = compile::FrontendAccum {
+        parse_results: Rc::new(rows.clone().map(|r| r.result.clone()).collect()),
+        module_inputs: Rc::new(rows.clone().filter_map(|r| r.module.clone()).collect()),
+        newline_indices: Rc::new(rows.map(|r| r.lines.clone()).collect()),
+        intern_table: frontend.symbols.clone(),
+        occurrence_allocator: frontend.occurrences.clone(),
+    };
+    compile::reconcile_frontend(compile::front_end_from_parsed(Rc::new(parsed)), options)
 }
 
 /// THE SAME LOOP FOR THE `.dag` COMPILE PIPELINE (emit-check, the hermetic fixture). The builder

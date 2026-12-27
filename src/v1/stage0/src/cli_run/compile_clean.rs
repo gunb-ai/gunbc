@@ -205,6 +205,10 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
             format!("{entry}: {}", refusals.iter().cloned().collect::<Vec<_>>().join("; ")), None;
         NativeIngressProgramRefused { program, reasons, .. } =>
             format!("{program}: {}", reasons.iter().cloned().collect::<Vec<_>>().join("; ")), None;
+        CompilerPipelineEntryAmbiguous { modules, .. } =>
+            modules.iter().cloned().collect::<Vec<_>>().join(", "), None;
+        CompilerPipelineEntryDriverUnrecognised { module, driver_reading, .. } =>
+            format!("{module}: {driver_reading}"), None;
         EffectSummaryIncompleteAtFunctionValue { caller, .. } => caller.clone(), None;
         EffectSummaryIncompleteAtLocalBinding { caller, .. } => caller.clone(), None;
         CallArgumentNameUnknown { argument, .. } => argument.clone(), None;

@@ -1,0 +1,30 @@
+module gunbc.shared_front_end_seed_growth
+
+
+data shared_front_end_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "SettledCompile", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "IndexedSettle", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "SharedSettle", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "settle_shared", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "shared_entry_settle", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "demand_acquired_entries_shared", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.demand_acquire.tests", decl_name: "a_shared_settle_gives_each_entry_its_own_solo_compile", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.provider_acquire", decl_name: "batch_reconcile", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "admit", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "admit_entry", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "SharedPreparation", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "prepare_shared", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "SharedFrontEndEntryReading", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "SharedFrontEndReading", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "EmittedSnapshot", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "emitted_snapshot", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "snapshot_differences", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emission", decl_name: "run_shared_front_end_differential", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.target_invocation_host", decl_name: "run_shared_front_end_differential", field: std.decl_ref.WholeDeclaration }
+  ],
+  reason: "WHY RUST: the entry compile's acquisition, its provider fixed point and its parse memo are the v1 seed's own host path (demand_acquire, provider_acquire, emission), which the v1 interpreter cannot call as a fold. The DECISION each entry's compile depends on -- what of one reconcile belongs to which closure -- is .dag: v1.compiler.compile reconciled_restricted_to restricts typed modules, the item registry (with its leaf owners recomputed from the restriction), diagnostics, indices and provider-demand sites to a closure scope, and refuses a scope that realizes the running-program source closure. The host only seeds one acquisition with several entries, keeps the union's reconcile, and answers each entry's existing provider fixed point by restriction instead of by a resolve; admit and admit_entry are the solo prepare's admission extracted so the shared preparation admits each request by the same predicate rather than a copy. WHY ADMITTED AGAINST THE v1 FREEZE: gunbc.v1.v1_maintenance_standing v1_seed_standing admits by PURPOSE, and this serves the v2 self-host program's CI: the two native compiler entries are each resolved in full today, and ci-compiler-entries-share-one-front-end makes one reconcile answer both (consumed by ci-one-step-prepares-both-compiler-entries).",
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  trigger: "Delete these declarations when native v2 entry compile through v2.compiler.module_acquisition is SUFFICIENT FOR compiling several entries from one acquisition and one typecheck, each restricted to its own closure, without the seed's demand_acquire (the same capability gunbc.compile_entry_demand_acquired_seed_growth names for the solo entry compile, widened to several entries). WHAT DOES NOT RETIRE IT: a cache keyed on the union closure; a second whole resolve per entry.",
+  current_boundary: "The impl methods DemandAcquisition::settle_with, DemandAcquisition::settle and BatchFrontend::compile are modified (settle_with takes several entry seeds and returns its settled index; compile is the batch reconcile followed by resolved_from_reconciled); std.decl_ref cannot name an impl method, so they are stated here rather than listed. build_demand_acquired_index_for_entries is a DemandAcquisition method for the same reason. Controls: a_shared_settle_gives_each_entry_its_own_solo_compile (host route, generated-provider attribution), v1.compiler.compiler_tests_rust ct_shared_reconcile_restricted_per_entry_test (fold route, derive demand and leaf homonym), gunbc test //gunbc/instruments:shared-front-end-differential (real corpus, both native entries)."
+}
