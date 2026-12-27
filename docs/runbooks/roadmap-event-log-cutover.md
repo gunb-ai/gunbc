@@ -142,8 +142,9 @@ the retirements of step 4. Appending one of them twice is not a no-op — a seco
 terminal event on that chain, and a receipt recorded twice is an audit trail that lies. The append route beneath
 this book does refuse a duplicate by identity, but it refuses DURING the write, after earlier steps of the same
 attempt have already landed, which is the worst moment to learn the migration ran before. So the book asks the
-question FIRST, read-only, through the two readers production itself uses (`roadmap_retired_identities_load`,
-`roadmap_acceptance_event_history_load`), and refuses the whole attempt if any fact it is about to add is already
+question FIRST, read-only, through the one carrier read production itself uses — `roadmap_authority_carrier_render`,
+whose retired half answers through `roadmap_retired_identities_of_read` and whose acceptance-history half answers
+through `roadmap_operator_acceptance_history_of_read` — and refuses the whole attempt if any fact it is about to add is already
 live. The decision is the model's — `gunbc.roadmap.roadmap_cutover_cli::roadmap_cutover_precheck_cli` over
 `roadmap_cutover_precheck_decide`: each reader's answer is matched by its own TYPE, a reader that cannot read is
 a refusal and never an empty log, and the shell below only forwards the exit code. A refusal writes NOTHING —
@@ -1488,10 +1489,11 @@ visible. Its URL and port belong to the deployment model (the dashboard serve ma
 `gunbc.live_deploy.spec`), not to this runbook, so the observation is taken from there and recorded beside the
 export rather than being hardcoded here.
 
-Then the same three facts entered DIRECTLY, as exits — the doors this runbook used to name as
-`roadmap_retired_identities_load`, `roadmap_acceptance_event_history_load` and
+Then the same three facts entered DIRECTLY, as exits — the doors production opens for them,
+`roadmap_authority_carrier_render` (one read, whose retired half answers through `roadmap_retired_identities_of_read`
+and whose acceptance-history half answers through `roadmap_operator_acceptance_history_of_read`) and
 `roadmap_event_standing_report`, which the runner cannot enter at all: `gunbc run` requires a `ProcessExit`
-(`src/v1/stage0/src/cli_run.rs:17584`, "function returned `X`, not ProcessExit") and those three return DATA —
+(`src/v1/stage0/src/cli_run.rs:17584`, "function returned `X`, not ProcessExit") and those return DATA —
 their return types are exactly what `gunbc.roadmap.roadmap_page`, `roadmap_forecast`, `roadmap_runtime_plan`,
 `roadmap_acceptance_inbox` and the instruments read. Narrowing a production authority to an exit shape to make
 it runnable would bend the reader to the runner, so `gunbc.roadmap.roadmap_event_cli` stands three entries
