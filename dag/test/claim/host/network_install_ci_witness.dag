@@ -650,7 +650,7 @@ test fn w_the_real_credential_route_refuses_a_pairless_unit_at_the_pair_gate() -
         lane: "network-install" as std.types.NonEmptyStr,
         host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
         stage: stage,
-        consequence: "the credential is not written and no install is dispatched" as std.types.NonEmptyStr,
+        consequence: "no install is dispatched" as std.types.NonEmptyStr,
       )
       std.algebra.string_contains(s: text, pattern: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
         && std.algebra.string_contains(s: text, pattern: "federation pair")
@@ -1036,10 +1036,14 @@ test fn w_the_entry_reading_distinguishes_skipped_failed_and_missing() -> Bool {
   let skipped = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "skipped")])
   let failed = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "failure")])
   let completed = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "success")])
+  let cancelled = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "cancelled")])
   let missing = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [])
   std.algebra.string_contains(s: skipped, pattern: "was reported as skipped by the runner")
     && std.algebra.string_contains(s: failed, pattern: "ran and died")
     && std.algebra.string_contains(s: completed, pattern: "reported success")
+    && std.algebra.string_contains(s: cancelled, pattern: "cancelled")
+    && !std.algebra.string_contains(s: cancelled, pattern: "ran and died")
+    && cancelled != failed
     && std.algebra.string_contains(s: missing, pattern: "not among the steps")
     && skipped != failed
     && failed != completed

@@ -84,6 +84,16 @@ test fn w_a_missing_dispatch_input_still_produces_the_uploaded_receipt_body() ->
     && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: body), dispatch_id: refusal_dispatch_id)
 }
 
+fn refusal_attempt_pair_committed() -> Bool {
+  let committed = refusal_committed_missing()
+  let this_run = refusal_body(missing: committed, credential: gunbc.host.network_install_ci.CiCredentialUnread)
+  let earlier = gunbc.host.network_install_ci.network_install_ci_incomplete_receipt(
+    host: refusal_host, executor: refusal_executor, dispatch_id: "network-install-2c-0012" as std.types.NonEmptyStr, missing: committed, credential: gunbc.host.network_install_ci.CiCredentialUnread)
+  gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: this_run), dispatch_id: refusal_dispatch_id)
+    && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: earlier), dispatch_id: refusal_dispatch_id)
+    && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: this_run), dispatch_id: "network-install-2c-0012" as std.types.NonEmptyStr)
+}
+
 test fn w_a_receipt_of_another_attempt_is_not_taken_for_this_run() -> Bool {
   let reason = gunbc.host.network_install_ci.network_install_ci_attempt_refusal()
   let mine = gunbc.host.network_install_ci.network_install_ci_early_receipt(reason: reason, dispatch_id: std.optional.Present { value: refusal_dispatch_id })
@@ -94,15 +104,7 @@ test fn w_a_receipt_of_another_attempt_is_not_taken_for_this_run() -> Bool {
   gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: mine), dispatch_id: refusal_dispatch_id)
     && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: other), dispatch_id: refusal_dispatch_id)
     && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: mine), dispatch_id: "network-install-2c-0012" as std.types.NonEmptyStr)
-    && {
-      let committed = refusal_committed_missing()
-      let this_run = refusal_body(missing: committed, credential: gunbc.host.network_install_ci.CiCredentialUnread)
-      let earlier = gunbc.host.network_install_ci.network_install_ci_incomplete_receipt(
-        host: refusal_host, executor: refusal_executor, dispatch_id: "network-install-2c-0012" as std.types.NonEmptyStr, missing: committed, credential: gunbc.host.network_install_ci.CiCredentialUnread)
-      gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: this_run), dispatch_id: refusal_dispatch_id)
-        && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: earlier), dispatch_id: refusal_dispatch_id)
-        && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: refusal_written(body: this_run), dispatch_id: "network-install-2c-0012" as std.types.NonEmptyStr)
-    }
+    && refusal_attempt_pair_committed()
 }
 
 fn refusal_conflation_reason() -> String {
@@ -110,6 +112,13 @@ fn refusal_conflation_reason() -> String {
     gunbc.host.network_install_ci.NetworkInstallCiConflated { refusal: r } => r
     gunbc.host.network_install_ci.NetworkInstallCiRouted { lookup: _, executor: _ } => "no conflation was found"
   }
+}
+
+fn refusal_conflation_readback() -> Bool {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.host.network_install_ci.network_install_ci_receipt_path)
+  read.success
+    && std.algebra.string_contains(s: read.content, pattern: "conflates executor and unit")
+    && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: read.content, dispatch_id: refusal_dispatch_id)
 }
 
 test fn w_a_conflated_dispatch_is_written_and_not_only_returned() -> Bool {
@@ -121,12 +130,7 @@ test fn w_a_conflated_dispatch_is_written_and_not_only_returned() -> Bool {
          std.process.ExitSuccess => false
          std.process.ExitFailure { code: _, reason: exit_reason } =>
            std.algebra.string_contains(s: exit_reason, pattern: "conflates executor and unit")
-             && {
-               let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.host.network_install_ci.network_install_ci_receipt_path)
-               read.success
-                 && std.algebra.string_contains(s: read.content, pattern: "conflates executor and unit")
-                 && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: read.content, dispatch_id: refusal_dispatch_id)
-             }
+             && refusal_conflation_readback()
        }
 }
 
@@ -186,6 +190,15 @@ test fn w_a_receipt_cut_before_its_last_line_is_replaced() -> Bool {
     dispatch_id: refusal_dispatch_id,
   )
     && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: written, dispatch_id: refusal_dispatch_id)
+}
+
+test fn w_a_complete_receipt_with_extra_bytes_is_replaced() -> Bool {
+  let written = refusal_written(body: refusal_whole_receipt())
+  gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: written, dispatch_id: refusal_dispatch_id)
+    && !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(
+      content: concat(written, "an appended fragment\n"),
+      dispatch_id: refusal_dispatch_id,
+    )
 }
 
 test fn w_a_receipt_that_starts_with_the_dispatch_line_is_replaced() -> Bool {
@@ -273,8 +286,12 @@ test fn w_a_refused_bracket_with_residue_keeps_the_refusal_and_the_residue() -> 
       cause: "the directory was not removed" as std.types.NonEmptyStr,
     },
   ) {
-    gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefusedResidue { stage: _, cause: cause } =>
-      std.algebra.string_contains(s: cause as String, pattern: "the directory was not removed")
+    gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefusedResidue { stage: stage, cause: cause } =>
+      (match stage {
+        gunbc.auth.managed_accessor_credential.BracketResidue { cause: stage_cause } =>
+          std.algebra.string_contains(s: stage_cause as String, pattern: "the directory was not removed")
+        _ => false
+      })
         && std.algebra.string_contains(s: cause as String, pattern: "cleanup is not confirmed")
     gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefused { stage: _ } => false
     gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompleted { value: _ } => false

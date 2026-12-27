@@ -281,7 +281,8 @@ fn network_install_ci_entry_reading(outcomes: std.types.List<NetworkInstallCiSte
             match entry.outcome {
               "skipped" => "the install entry was reported as skipped by the runner"
               "success" => "the install entry reported success and left no receipt"
-              _ => "the install entry ran and died without writing a receipt"
+              "failure" => "the install entry ran and died without writing a receipt"
+              _ => concat("the install entry was reported as ", concat(entry.outcome, " by the runner and left no receipt"))
             }
           std.optional.Absent => "the install entry is not among the steps the runner reported"
         }
@@ -464,7 +465,7 @@ fn network_install_ci_credential_refusal(unit: product.host_identity.HostIdentit
     lane: "network-install" as std.types.NonEmptyStr,
     host: unit,
     stage: stage,
-    consequence: "the credential is not written and no install is dispatched" as std.types.NonEmptyStr,
+    consequence: "no install is dispatched" as std.types.NonEmptyStr,
   )
 }
 
@@ -643,10 +644,11 @@ fn network_install_ci_execute(plan: NetworkInstallCiPlan) -> NetworkInstallCiVer
 }
 
 fn network_install_ci_verdict(plan: NetworkInstallCiPlan, verdict: String, outcome: gunbc.host.network_install.NetworkInstallRunOutcome) -> NetworkInstallCiVerdict {
+  let completed = gunbc.host.network_install.network_install_run_completed(outcome: outcome)
   NetworkInstallCiVerdict {
     body: network_install_ci_run_receipt(plan: plan, verdict: verdict, outcome: outcome),
-    succeeded: gunbc.host.network_install.network_install_run_completed(outcome: outcome),
-    reason: network_install_ci_verdict_reason(host: plan.host)
+    succeeded: completed,
+    reason: network_install_ci_verdict_reason(host: plan.host, completed: completed)
   }
 }
 
@@ -1160,8 +1162,8 @@ fn network_install_ci_refusal_verdict(host: product.host_identity.HostIdentity, 
   }
 }
 
-fn network_install_ci_verdict_reason(host: product.host_identity.HostIdentity) -> String {
-  concat("network-install: ", concat(host as String, " did not complete; the receipt names the verdict"))
+fn network_install_ci_verdict_reason(host: product.host_identity.HostIdentity, completed: Bool) -> String {
+  concat("network-install: ", concat(host as String, if completed { " completed; the receipt names the verdict" } else { " did not complete; the receipt names the verdict" }))
 }
 
 fn network_install_ci_undispatched_reason(host: product.host_identity.HostIdentity) -> String {
@@ -1223,10 +1225,7 @@ fn network_install_ci_incomplete_receipt(host: product.host_identity.HostIdentit
   )
   concat(
     head,
-    concat(
-      network_install_ci_missing_text(missing: network_install_ci_credential_missing(host: host, credential: credential) + missing),
-      "note: the BMC credential is read only as a 0600 file path from the environment; it never appears on a command line or in this receipt.\n"
-    )
+    network_install_ci_missing_text(missing: network_install_ci_credential_missing(host: host, credential: credential) + missing)
   )
 }
 
