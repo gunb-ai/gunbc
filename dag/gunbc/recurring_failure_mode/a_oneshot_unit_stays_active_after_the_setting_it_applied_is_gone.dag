@@ -1,0 +1,38 @@
+module gunbc.recurring_failure_mode.a_oneshot_unit_stays_active_after_the_setting_it_applied_is_gone
+
+
+data a_oneshot_unit_stays_active_after_the_setting_it_applied_is_gone: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_oneshot_unit_stays_active_after_the_setting_it_applied_is_gone" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "the capability to learn, while a host is up and serving, that a card's live power limit or a CPU's live clock ceiling differs from the one selected for it, and to apply the selected one again without restarting what depends on it",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: a unit applies a setting once, exits, and stays active (Type=oneshot with RemainAfterExit=yes). Something else later resets the setting. The unit still reads active, so its state is taken as proof of a setting that is gone.",
+
+    "SPECIMEN, john, reported by the coordinating session on 2026-12-27; no journal is committed. On 2026-12-25 an unattended upgrade restarted nvidia-persistenced, and john's three cards went back to their default limits. gpu-power-cap.service still said active two days later, when somebody read the cards. From john's committed reading of 2026-11-28 the limits are 150, 125 and 100 W and the defaults 300, 250 and 250 W, so the cards could have drawn 425 W more than planned, on a circuit with six machines.",
+
+    "HARM: a power plan counts watts that nothing holds any more. The host works normally and faster, so nobody looks. The loss shows as heat, noise or a tripped breaker, far from its cause.",
+
+    "DISTINGUISHING FACTS: the unit's state says that the command once succeeded. Only a reading of the device says that the setting holds. The same gap exists for a CPU clock ceiling written at boot (gunbc.fleet.cpu_freq_cap_boot_state).",
+
+    "THIS WAS PREDICTED: gunbc.live_deploy.srv1_gpu_power_cap_unit srv1_gpu_power_cap_realization_triggers names driver reload as an owed obligation for srv1, and says nothing reads the limit again while the host is up. john is the first case on record.",
+
+    "PROPOSED CHECK, not built: a timer on each host that reads every card's limit (gunbc.fleet.gpu_power_cap_converge observe_gpu_cap) and every CPU policy's ceiling, compares them with the selected ones, applies the difference with the converge command, and reports it where the host's serving state is already shown. A report nobody opens would leave the class where it is.",
+
+    "WHY THE CEILING IS NOT HIGHER: the limit lives in the device, and any program with root can change it. It can be read and restored; it cannot be made unwritable from here.",
+  ],
+
+  evidence: [
+    std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.srv1_gpu_power_cap_unit", decl_name: "srv1_gpu_power_cap_realization_triggers"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.gpu_power_cap_converge", decl_name: "observe_gpu_cap"),
+    std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.restarting_a_setting_unit_restarts_the_service_that_requires_it", decl_name: "restarting_a_setting_unit_restarts_the_service_that_requires_it"),
+  ],
+}
