@@ -616,12 +616,43 @@ impl LookupFile {
             Err(i) => i - 1,
         };
         let item = &items[index];
-        !item.params.is_empty()
+        if !item.params.is_empty()
             && crate::v1_compiler_infer_env::borrowed_generic_param_names(
                 item.params.clone(),
                 self.indices.clone(),
             )
             .contains_key(name)
+        {
+            return true;
+        }
+        Self::binds_field(item, name, start)
+    }
+
+    // The resolver walks the children of resolved type arguments, including
+    // labels. In a parsed product (also a variant payload or an anonymous
+    // result) field_to_child_node puts the type under inferred. Only the
+    // label itself binds here, never a type use of the same spelling.
+    fn binds_field(item: &Rc<crate::v1_std_core::Node>, name: &str, start: i64) -> bool {
+        use crate::v1_std_core::{Connective, InferredNode};
+        let mut found = false;
+        super::declaration_index::for_each_node(item, &mut |n| {
+            if !found && n.connective == Connective::Conj {
+                found = n.children.iter().any(|field| {
+                    field.inferred.is_some()
+                        && field.name == name
+                        && field
+                            .ident_span
+                            .as_ref()
+                            .is_some_and(|span| span.start == start)
+                });
+            }
+            if !found {
+                if let Some(InferredNode::Resolved { node }) = n.inferred.as_deref() {
+                    found = Self::binds_field(node, name, start);
+                }
+            }
+        });
+        found
     }
 }
 
