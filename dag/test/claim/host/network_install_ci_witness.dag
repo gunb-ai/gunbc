@@ -663,11 +663,27 @@ test fn w_the_real_credential_route_refuses_a_pairless_unit_at_the_pair_gate() -
   }
 }
 
-fn fleet_converge_job_steps() -> std.types.List<extdeps.github.actions.Step> {
+fn fleet_converge_managed_host_install_segment() -> std.types.List<extdeps.github.actions.Step> {
   match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_job()) {
     std.optional.Present { value: job } => job.steps
     std.optional.Absent => []
   }
+}
+
+fn fleet_converge_managed_host_install_segment() -> std.types.List<extdeps.github.actions.Step> {
+  let prelude = map(
+    xs: gunbc.fleet.fleet_converge_workflow.fleet_converge_credential_prelude_steps(),
+    x => v2.std.diagnostic.outcome_accepted_value(x)
+  )
+  let install = map(
+    xs: [
+      gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_step(),
+      gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_receipt_fallback_step(),
+      v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_receipt_upload_step()),
+    ],
+    x => v2.std.diagnostic.outcome_accepted_value(x)
+  )
+  flat_map(concat(prelude, install), o => match o { std.optional.Present { value: s } => [s] std.optional.Absent => [] })
 }
 
 fn managed_host_install_step_id_at(st: extdeps.github.actions.Step) -> String {
@@ -779,7 +795,7 @@ fn install_run_reading(written: String) -> String {
 }
 
 test fn w_the_receipt_the_entry_writes_is_the_receipt_the_generated_step_uploads() -> Bool {
-  receipt_reaches_the_operator(steps: fleet_converge_job_steps())
+  receipt_reaches_the_operator(steps: fleet_converge_managed_host_install_segment())
 }
 
 test fn w_a_receipt_written_where_the_step_does_not_look_is_refused_by_the_same_rule() -> Bool {
@@ -875,27 +891,27 @@ fn managed_host_install_fallback_in_order(steps: std.types.List<extdeps.github.a
 }
 
 test fn w_the_preflight_precedes_every_step_that_reads_a_secret() -> Bool {
-  managed_host_install_preflight_precedes_secrets(steps: fleet_converge_job_steps())
+  managed_host_install_preflight_precedes_secrets(steps: fleet_converge_managed_host_install_segment())
 }
 
 test fn w_a_preflight_moved_past_the_secret_block_is_refused_by_the_same_rule() -> Bool {
-  let steps = fleet_converge_job_steps()
+  let steps = fleet_converge_managed_host_install_segment()
   managed_host_install_preflight_precedes_secrets(steps: steps)
     && !managed_host_install_preflight_precedes_secrets(steps: managed_host_install_step_moved_to_end(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step_id))
 }
 
 test fn w_the_receipt_of_record_falls_back_after_the_entry_and_before_the_upload() -> Bool {
-  managed_host_install_fallback_in_order(steps: fleet_converge_job_steps())
+  managed_host_install_fallback_in_order(steps: fleet_converge_managed_host_install_segment())
 }
 
 test fn w_a_fallback_moved_past_the_upload_is_refused_by_the_same_rule() -> Bool {
-  let steps = fleet_converge_job_steps()
+  let steps = fleet_converge_managed_host_install_segment()
   managed_host_install_fallback_in_order(steps: steps)
     && !managed_host_install_fallback_in_order(steps: managed_host_install_step_moved_to_end(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id))
 }
 
 test fn w_a_fallback_without_always_is_refused_by_the_same_rule() -> Bool {
-  let steps = fleet_converge_job_steps()
+  let steps = fleet_converge_managed_host_install_segment()
   match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
@@ -924,7 +940,7 @@ test fn w_a_fallback_without_always_is_refused_by_the_same_rule() -> Bool {
 }
 
 test fn w_the_fallback_step_names_the_run_it_speaks_for() -> Bool {
-  let steps = fleet_converge_job_steps()
+  let steps = fleet_converge_managed_host_install_segment()
   match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
@@ -1017,7 +1033,7 @@ fn managed_host_install_entry_outcome(step: String, outcome: String) -> gunbc.ho
 }
 
 test fn w_the_generated_block_reports_the_install_entry_itself() -> Bool {
-  let steps = fleet_converge_job_steps()
+  let steps = fleet_converge_managed_host_install_segment()
   let entry = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id
   match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
     std.optional.Absent => false
@@ -1051,7 +1067,7 @@ test fn w_the_entry_reading_distinguishes_skipped_failed_and_missing() -> Bool {
 }
 
 test fn w_the_fallback_waits_for_verified_binaries_before_it_writes() -> Bool {
-  let steps = fleet_converge_job_steps()
+  let steps = fleet_converge_managed_host_install_segment()
   match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
@@ -1060,7 +1076,7 @@ test fn w_the_fallback_waits_for_verified_binaries_before_it_writes() -> Bool {
 }
 
 test fn w_a_fallback_that_writes_without_verified_binaries_is_refused_by_the_same_rule() -> Bool {
-  let steps = fleet_converge_job_steps()
+  let steps = fleet_converge_managed_host_install_segment()
   match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
@@ -1072,7 +1088,7 @@ test fn w_a_fallback_that_writes_without_verified_binaries_is_refused_by_the_sam
 }
 
 test fn w_the_preflight_step_reads_no_secret_and_speaks_only_in_this_mode() -> Bool {
-  let steps = fleet_converge_job_steps()
+  let steps = fleet_converge_managed_host_install_segment()
   match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step_id) {
     std.optional.Absent => false
     std.optional.Present { value: preflight } =>

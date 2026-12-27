@@ -2888,6 +2888,70 @@ fn site_pxe_edge_run_text(run: SitePxeEdgeRun, overall_succeeded: Bool) -> Strin
 
 data site_pxe_edge_converge_attempt_raw: String = "site-pxe-edge-converge-ci"
 
+fn site_pxe_edge_ci_mode_word(mode: SitePxeEdgeMode) -> String {
+  match mode {
+    SitePxeEdgeObserveOnly => "observe"
+    SitePxeEdgeApply => "apply"
+  }
+}
+
+fn site_pxe_edge_ci_early_receipt(mode: SitePxeEdgeMode, host_word: String, reason: String) -> String {
+  join(
+    ["site_pxe_edge_converge CI: NOT RUN\nmode=", site_pxe_edge_ci_mode_word(mode), "\nhost=", host_word, "\nreason: ", reason, "\nholds taken: none (nothing was acquired)\n"],
+    "",
+  )
+}
+
+fn site_pxe_edge_ci_refuse(mode: SitePxeEdgeMode, host_word: String, reason: String) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: site_pxe_edge_converge_receipt_path,
+    content: gunbc.host.network_install_ci.network_install_ci_written_body(body: site_pxe_edge_ci_early_receipt(mode: mode, host_word: host_word, reason: reason)),
+  )
+  match extdeps.filesystem.filesystem_io.filesystem_write_outcome(
+    path: site_pxe_edge_converge_receipt_path,
+    success: written.success,
+    error: written.error
+  ) {
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => std.process.exit_failure(reason: reason)
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: path, error: error } =>
+      std.process.exit_failure(
+        reason: join(["site_pxe_edge_converge: the receipt could not be written to ", path, ": ", error, "; refusal: ", reason], "")
+      )
+  }
+}
+
+fn site_pxe_edge_ci_env_refusal(mode: SitePxeEdgeMode, variable: String, detail: String) -> std.process.ProcessExit {
+  site_pxe_edge_ci_refuse(
+    mode: mode,
+    host_word: variable,
+    reason: join(["site_pxe_edge_converge: ", variable, " ", detail, "; one host per run, named by the dispatch"], "")
+  )
+}
+
+fn site_pxe_edge_ci_unregistered_refusal(mode: SitePxeEdgeMode, raw_host: String) -> std.process.ProcessExit {
+  site_pxe_edge_ci_refuse(
+    mode: mode,
+    host_word: raw_host,
+    reason: "site_pxe_edge_converge: dispatch requires a registered machine handle"
+  )
+}
+
+fn site_pxe_edge_ci_subject_refusal(mode: SitePxeEdgeMode, raw_host: String, cause: String) -> std.process.ProcessExit {
+  site_pxe_edge_ci_refuse(mode: mode, host_word: raw_host, reason: cause)
+}
+
+fn site_pxe_edge_ci_ssh_context_refusal(mode: SitePxeEdgeMode, raw_host: String, cause: String) -> std.process.ProcessExit {
+  site_pxe_edge_ci_refuse(mode: mode, host_word: raw_host, reason: cause)
+}
+
+fn site_pxe_edge_ci_clock_refusal(mode: SitePxeEdgeMode, raw_host: String, detail: String) -> std.process.ProcessExit {
+  site_pxe_edge_ci_refuse(
+    mode: mode,
+    host_word: raw_host,
+    reason: join(["site_pxe_edge_converge: the observer clock is unreadable (", detail, "); installs cannot be authorized against a time nobody can state"], "")
+  )
+}
+
 
 data site_pxe_edge_no_install_requests: std.types.List<SitePxeEdgeInstallRequest> = []
 
@@ -2899,19 +2963,19 @@ fn site_pxe_edge_ci_wet(mode: SitePxeEdgeMode) -> std.process.ProcessExit
 {
   match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
     gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } =>
-      std.process.exit_failure(reason: join(["site_pxe_edge_converge: ", v, " ", d, "; one host per run, named by the dispatch"], ""))
+      site_pxe_edge_ci_env_refusal(mode: mode, variable: v, detail: d)
     gunbc.actions_run_binding.ActionsVariablePresent { value: raw_host } =>
       match gunbc.hostname_allocation.registered_host_handle(raw: raw_host) {
-        Absent => std.process.exit_failure(reason: "site_pxe_edge_converge: dispatch requires a registered machine handle")
+        Absent => site_pxe_edge_ci_unregistered_refusal(mode: mode, raw_host: raw_host)
         Present { value: host } =>
           match site_pxe_edge_subject(host: host) {
-            SitePxeEdgeSubjectRefused { cause: c } => std.process.exit_failure(reason: c)
+            SitePxeEdgeSubjectRefused { cause: c } => site_pxe_edge_ci_subject_refusal(mode: mode, raw_host: raw_host, cause: c)
             SitePxeEdgeSubjectAdmitted { target: target } =>
               match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: site_pxe_edge_converge_attempt_raw) {
-                gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => std.process.exit_failure(reason: c)
+                gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => site_pxe_edge_ci_ssh_context_refusal(mode: mode, raw_host: raw_host, cause: c)
                 gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: context_receipt } => match gunbc.clock_read.observer_clock_read() {
                   gunbc.clock_read.ObserverClockUnreadable { detail: d } =>
-                    std.process.exit_failure(reason: join(["site_pxe_edge_converge: the observer clock is unreadable (", d, "); installs cannot be authorized against a time nobody can state"], ""))
+                    site_pxe_edge_ci_clock_refusal(mode: mode, raw_host: raw_host, detail: d)
                   gunbc.clock_read.ObserverClockObserved { instant: instant } => {
                     let decided_at = gunbc.clock_read.observer_instant_millis(instant: instant)
                     let run = run_site_pxe_edge(
