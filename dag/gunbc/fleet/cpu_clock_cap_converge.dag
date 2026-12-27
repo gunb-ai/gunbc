@@ -6,12 +6,28 @@ type DesiredClock
   | NoClockAnswer
   | NoPlanForHost { cause: String }
 
-fn desired_clock_of(pick: gunbc.fleet.circuit_power_plan.HostClockPick) -> DesiredClock {
+data a_higher_clock_waits_for: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.planning.piece.fleet_operating_envelope_selection", decl_name: "fleet_operating_envelope_selection")
+
+fn clock_within_record(fits: std.measure.Hertz, boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr>, on_record: std.measure.Hertz?) -> DesiredClock {
+  match on_record {
+    std.optional.Absent => NoPlanForHost { cause: join(["the plan allows ", mhz_text(h: fits), ", and no clock is on record for this host, so this may be a raise; that waits for ", std.decl_ref.declaration_ref_display_key(ref: a_higher_clock_waits_for)], "") }
+    std.optional.Present { value: held } =>
+      if std.measure.hertz_count(h: fits) <= std.measure.hertz_count(h: held) {
+        ClockWanted { ceiling: fits, boost: boost, notes: notes }
+      } else {
+        ClockWanted { ceiling: held, boost: boost, notes: concat(notes, [join([
+          "circuit, supply and cooler allow ", mhz_text(h: fits), "; a clock above the ", mhz_text(h: held), " on record waits for ", std.decl_ref.declaration_ref_display_key(ref: a_higher_clock_waits_for),
+        ], "") as std.types.NonEmptyStr]) }
+      }
+  }
+}
+
+fn desired_clock_of(pick: gunbc.fleet.circuit_power_plan.HostClockPick, on_record: std.measure.Hertz?) -> DesiredClock {
   match pick {
     gunbc.fleet.circuit_power_plan.ClockPicked { clock: c, boost: b, fan_duty: _, notes: ns } => match b {
       gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn => NoPlanForHost { cause: join(["the plan picked ", mhz_text(h: c), " with boost on, and this step only sets clocks with boost off"], "") }
-      gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff => ClockWanted { ceiling: c, boost: b, notes: ns }
-      gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch => ClockWanted { ceiling: c, boost: b, notes: ns }
+      gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff => clock_within_record(fits: c, boost: b, notes: ns, on_record: on_record)
+      gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch => clock_within_record(fits: c, boost: b, notes: ns, on_record: on_record)
     }
     gunbc.fleet.circuit_power_plan.NoPolicyClock => NoClockAnswer
     gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } => NoPlanForHost { cause: c }
@@ -19,7 +35,7 @@ fn desired_clock_of(pick: gunbc.fleet.circuit_power_plan.HostClockPick) -> Desir
 }
 
 fn desired_clock(host: product.host_identity.HostIdentity) -> DesiredClock {
-  desired_clock_of(pick: gunbc.fleet.circuit_power_plan.host_clock_pick(host: host))
+  desired_clock_of(pick: gunbc.fleet.circuit_power_plan.host_clock_pick(host: host), on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host))
 }
 
 data boost_off_lines: std.types.List<std.types.NonEmptyStr> = [

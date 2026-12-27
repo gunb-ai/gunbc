@@ -207,24 +207,50 @@ fn wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.DesiredClock) -> std.nat.Nat
   }
 }
 
+fn at_mhz(n: std.nat.Nat) -> std.measure.Hertz? { std.optional.Present { value: std.measure.hertz(count: n * 1000000) } }
+
 fn picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch) -> gunbc.fleet.circuit_power_plan.HostClockPick {
   gunbc.fleet.circuit_power_plan.ClockPicked { clock: std.measure.hertz(count: 1500000000), boost: boost, fan_duty: std.measure.percent(count: 20), notes: [] }
 }
 
 test fn the_wanted_clock_is_the_plans_pick_for_the_host() -> Bool {
-  match wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff))) {
+  match wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff), on_record: at_mhz(n: 1500))) {
     std.optional.Present { value: n } => n == 1500
     std.optional.Absent => false
-  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: gunbc.fleet.circuit_power_plan.NoPolicyClock) {
+  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: gunbc.fleet.circuit_power_plan.NoPolicyClock, on_record: at_mhz(n: 1500)) {
     gunbc.fleet.cpu_clock_cap_converge.NoClockAnswer => true
     _ => false
-  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: "no plan" }) {
+  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: "no plan" }, on_record: at_mhz(n: 1500)) {
     gunbc.fleet.cpu_clock_cap_converge.NoPlanForHost { cause: c } => c == "no plan"
     _ => false
-  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn)) {
+  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn), on_record: at_mhz(n: 1500)) {
     gunbc.fleet.cpu_clock_cap_converge.NoPlanForHost { cause: c } => contains(c, "with boost on")
     _ => false
   }
+}
+
+fn notes_of(d: gunbc.fleet.cpu_clock_cap_converge.DesiredClock) -> String {
+  match d {
+    gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: _, boost: _, notes: ns } => join(map(ns, n => n as String), "; ")
+    _ => "no clock wanted"
+  }
+}
+
+test fn a_clock_above_the_one_on_record_is_not_written_and_waits_for_the_envelope_selection() -> Bool {
+  let ken = gunbc.fleet.fleet_host_identity.operator_host_e2d4b7
+  let wanted = gunbc.fleet.cpu_clock_cap_converge.desired_clock(host: ken)
+  let expected = gunbc.fleet.host_power_limits_check.expected_clock(host: ken)
+  wanted_mhz(d: wanted) == std.optional.Present { value: 1500 }
+    && contains(notes_of(d: wanted), "allow 2000 MHz; a clock above the 1500 MHz on record waits for gunbc.planning.piece.fleet_operating_envelope_selection")
+    && match expected {
+      gunbc.fleet.host_power_limits_check.ClockShouldBe { clock: c, boost: _, notes: _ } => std.measure.hertz_count(h: c) == 1500000000
+      _ => false
+    }
+}
+
+test fn a_clock_below_the_one_on_record_is_written_as_picked() -> Bool {
+  let wanted = gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff), on_record: at_mhz(n: 2000))
+  wanted_mhz(d: wanted) == std.optional.Present { value: 1500 } && notes_of(d: wanted) == ""
 }
 
 test fn a_real_host_takes_its_clock_from_its_circuits_plan() -> Bool {

@@ -910,7 +910,7 @@ fn host_table(p: CircuitPlan) -> std.types.List<String> {
   match p {
     CircuitPlanned { circuit: _, allowance: _, steady: _, likely_full: _, at_limits: _, hosts: hosts } => concat([
       "",
-      "| Host | CPU clock | GPU clock | GPU limit | Cards working | Every core busy | Cards at their limits, CPU at most | Limited by | Estimated inputs |",
+      "| Host | Highest CPU clock that fits | GPU clock | GPU limit | Cards working | Every core busy | Cards at their limits, CPU at most | Limited by | Estimated inputs |",
       "|---|---|---|---|---|---|---|---|---|",
     ], map(hosts, h => host_line(h: h)))
     CircuitBudgetUnread { circuit: _, read_obligation: _ } => [] as std.types.List<String>
@@ -1022,7 +1022,7 @@ fn circuit_power_table_with(inputs: PlanInputs) -> String {
   let seats = map(inputs.facts, f => seat_line(name: f.name as String, s: build_seat_watts_with(inputs: inputs, host: f.host)))
   let levers = map(sort_by(flat_map(inputs.facts, f => card_levers_of(f: f)), fn(l) { lever_rank(l: l) }), l => lever_line(l: l))
   join(flat_map([
-    [join(["All watts are at the wall. The goal is ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: inputs.goal_share)), " % of a circuit's rating and bounds the steady load: cards working and normal CPU work. Builds are admitted against the watts left. The last watt column takes every card at its limit and every CPU at the most its clock allows. It lowers no setting unless a power supply could not carry it. It is no upper bound: a card can draw more than its limit for a moment, as the readings below the tables show."], ""), ""],
+    [join(["The settings in these tables are the highest that fit the circuit, the supply and the cooler. They are not settings to apply: that choice waits for gunbc.planning.piece.fleet_operating_envelope_selection. All watts are at the wall. The goal is ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: inputs.goal_share)), " % of a circuit's rating and bounds the steady load: cards working and normal CPU work. Builds are admitted against the watts left. The last watt column takes every card at its limit and every CPU at the most its clock allows. It lowers no setting unless a power supply could not carry it. It is no upper bound: a card can draw more than its limit for a moment, as the readings below the tables show."], ""), ""],
     sections,
     out_of_use_lines(plans: plans), conflict_lines(hosts: hosts), above_limit_lines(hosts: hosts),
     ["## What one build adds", "", join(["Likely uses the busy cores read per build: ", gunbc.fleet.host_power_operating_facts.build_seat_busy_cores_read as String, "."], ""), "", "| Host | Likely | At most |", "|---|---|---|"], seats,

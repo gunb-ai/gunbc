@@ -30,15 +30,19 @@ type LimitsCheck
   = LimitsRead { boot: gunbc.host.host_boot_id.HostBootId, findings: std.types.List<LimitFinding>, notes: std.types.List<String> }
   | LimitsUnread { stage: std.types.NonEmptyStr, cause: String }
 
-fn expected_clock(host: product.host_identity.HostIdentity) -> ExpectedClock {
-  match gunbc.fleet.circuit_power_plan.host_clock_pick(host: host) {
-    gunbc.fleet.circuit_power_plan.ClockPicked { clock: c, boost: b, fan_duty: _, notes: ns } => ClockShouldBe { clock: c, boost: b, notes: ns }
-    gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } => ExpectedClockRefused { cause: c }
-    gunbc.fleet.circuit_power_plan.NoPolicyClock => match gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host) {
-      std.optional.Present { value: c } => ClockShouldBe { clock: c, boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch, notes: [] }
-      std.optional.Absent => NoApprovedClock
+fn expected_clock_of(pick: gunbc.fleet.circuit_power_plan.HostClockPick, on_record: std.measure.Hertz?) -> ExpectedClock {
+  match on_record {
+    std.optional.Absent => NoApprovedClock
+    std.optional.Present { value: held } => match pick {
+      gunbc.fleet.circuit_power_plan.ClockPicked { clock: _, boost: b, fan_duty: _, notes: ns } => ClockShouldBe { clock: held, boost: b, notes: ns }
+      gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } => ExpectedClockRefused { cause: c }
+      gunbc.fleet.circuit_power_plan.NoPolicyClock => ClockShouldBe { clock: held, boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch, notes: [] }
     }
   }
+}
+
+fn expected_clock(host: product.host_identity.HostIdentity) -> ExpectedClock {
+  expected_clock_of(pick: gunbc.fleet.circuit_power_plan.host_clock_pick(host: host), on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host))
 }
 
 fn expected_limits(host: product.host_identity.HostIdentity) -> ExpectedLimits {
