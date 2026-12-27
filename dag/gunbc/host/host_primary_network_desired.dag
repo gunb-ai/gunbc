@@ -37,11 +37,11 @@ data dan_primary_network_desired: HostPrimaryNetworkDesired = HostPrimaryNetwork
   attachment: PrimaryBehindSiteRouter { site: gunbc.fleet.site_router_site.site_router_01 },
 }
 
-fn altrad8ud_moving_to_lan1(host: product.host_identity.HostIdentity, i210: extdeps.network.mac.Eui48Address, x550_port0: extdeps.network.mac.Eui48Address) -> HostPrimaryNetworkDesired {
+fn moving_to_shared_lan1(host: product.host_identity.HostIdentity, nic: extdeps.network.mac.Eui48Address, arriving_nic: extdeps.network.mac.Eui48Address) -> HostPrimaryNetworkDesired {
   HostPrimaryNetworkDesired {
     host: host,
-    nic: i210,
-    arriving_nic: std.optional.Present { value: x550_port0 },
+    nic: nic,
+    arriving_nic: std.optional.Present { value: arriving_nic },
     renderer: extdeps.netplan.netplan.SystemdNetworkd,
     addressing: PrimaryDhcp4 { route_metric: none },
     mtu: std.measure.byte_size(count: 1500),
@@ -49,10 +49,12 @@ fn altrad8ud_moving_to_lan1(host: product.host_identity.HostIdentity, i210: extd
   }
 }
 
-data bobo_primary_network_desired: HostPrimaryNetworkDesired = altrad8ud_moving_to_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_021171, i210: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 99), x550_port0: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 97))
+data bobo_primary_network_desired: HostPrimaryNetworkDesired = moving_to_shared_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_021171, nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 99), arriving_nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 97))
 
-data sam_primary_network_desired: HostPrimaryNetworkDesired = altrad8ud_moving_to_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, i210: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 102), x550_port0: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 100))
+data sam_primary_network_desired: HostPrimaryNetworkDesired = moving_to_shared_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 102), arriving_nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 100))
 
-data john_tok_primary_network_desired: HostPrimaryNetworkDesired = altrad8ud_moving_to_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, i210: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 159), x550_port0: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 157))
+data john_tok_primary_network_desired: HostPrimaryNetworkDesired = moving_to_shared_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 159), arriving_nic: extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 157))
 
-data host_primary_network_rows: std.types.List<HostPrimaryNetworkDesired> = [srv1_primary_network_desired, dan_primary_network_desired, bobo_primary_network_desired, sam_primary_network_desired, john_tok_primary_network_desired]
+data ken_primary_network_desired: HostPrimaryNetworkDesired = moving_to_shared_lan1(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, nic: extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 117, octet6: 235), arriving_nic: extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 117, octet6: 234))
+
+data host_primary_network_rows: std.types.List<HostPrimaryNetworkDesired> = [srv1_primary_network_desired, dan_primary_network_desired, bobo_primary_network_desired, sam_primary_network_desired, john_tok_primary_network_desired, ken_primary_network_desired]
