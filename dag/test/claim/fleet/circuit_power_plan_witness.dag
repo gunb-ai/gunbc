@@ -238,27 +238,28 @@ test fn the_real_surge_strip_answers_that_its_budget_is_unread() -> Bool {
   starts_with(s: left_word(o: gunbc.fleet.circuit_power_plan.watts_left_for_builds(circuit: gunbc.fleet.fleet_power_circuit.surge_strip)), prefix: "unread: ")
 }
 
-fn ci_milliwatts(slots: Int) -> std.nat.Nat {
-  match gunbc.fleet.host_power_operating_facts.ci_slot_work(slots: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: slots }, slot_busy_centi: 150, per_core: fig(watts: 2)) {
-    gunbc.fleet.host_power_operating_facts.CiSlotWorkDerived { figure: f } => std.measure.milliwatt_count(w: f.draw)
-    gunbc.fleet.host_power_operating_facts.CiSlotWorkRefused { cause: _ } => 1
+fn work_milliwatts(slots: Int, services: std.nat.Nat) -> std.nat.Nat {
+  match gunbc.fleet.host_power_operating_facts.ci_and_services_work(slots: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: slots }, slot_busy_centi: 150, services_busy_centi: services, per_core: fig(watts: 2)) {
+    gunbc.fleet.host_power_operating_facts.HostWorkDerived { figure: f } => std.measure.milliwatt_count(w: f.draw)
+    gunbc.fleet.host_power_operating_facts.HostWorkRefused { cause: _ } => 1
   }
 }
 
-test fn more_runner_slots_mean_more_standing_cpu_watts() -> Bool {
-  ci_milliwatts(slots: 0) == 0 && ci_milliwatts(slots: 8) == 24000 && ci_milliwatts(slots: 15) == 45000
+test fn runner_slots_and_services_each_add_standing_cpu_watts() -> Bool {
+  work_milliwatts(slots: 0, services: 0) == 0 && work_milliwatts(slots: 8, services: 0) == 24000 && work_milliwatts(slots: 15, services: 0) == 45000 && work_milliwatts(slots: 8, services: 100) == 26000
 }
 
-fn no_width() -> gunbc.fleet.host_power_operating_facts.CiSlotWork {
-  gunbc.fleet.host_power_operating_facts.ci_slot_work(
+fn no_width() -> gunbc.fleet.host_power_operating_facts.HostWork {
+  gunbc.fleet.host_power_operating_facts.ci_and_services_work(
     slots: gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: gunbc.runner.runner_slot_allocation.WidthSlotShapeInadmissible { reason: "supplied reason" as std.types.NonEmptyStr } },
     slot_busy_centi: 150,
+    services_busy_centi: 100,
     per_core: fig(watts: 2),
   )
 }
 
 test fn a_host_whose_runner_slots_are_unknown_is_refused_with_the_reason() -> Bool {
-  match gunbc.fleet.host_power_operating_facts.ci_host_facts(host: host_a(), work: no_width(), facts: fn(work) { host(id: host_a(), name: "a", points: []) }) {
+  match gunbc.fleet.host_power_operating_facts.facts_with_work(host: host_a(), work: no_width(), facts: fn(work) { host(id: host_a(), name: "a", points: []) }) {
     gunbc.fleet.host_power_operating_facts.HostPowerFactsEstablished { facts: _ } => false
     gunbc.fleet.host_power_operating_facts.HostPowerFactsRefused { refusal: r } => {
       let base = inputs(facts: [], ceiling_mhz: 2000, supply: 1000)
@@ -274,15 +275,20 @@ test fn a_host_whose_runner_slots_are_unknown_is_refused_with_the_reason() -> Bo
   }
 }
 
-test fn the_real_ci_hosts_count_their_own_runner_slots() -> Bool {
-  let ci = [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]
+fn other_work_basis(host: product.host_identity.HostIdentity) -> String {
+  match filter(gunbc.fleet.host_power_operating_facts.host_power_facts, f => product.host_identity.host_identity_eq(a: f.host, b: host)).first() {
+    std.optional.Absent => "no facts"
+    std.optional.Present { value: f } => match f.cpu_other_work.basis {
+      gunbc.fleet.host_power_operating_facts.FigureEstimated { basis: b, replaced_by: _ } => b as String
+      _ => "not an estimate"
+    }
+  }
+}
+
+test fn a_host_that_takes_builds_counts_its_slots_and_one_that_does_not_counts_everything() -> Bool {
   gunbc.fleet.host_power_operating_facts.host_power_facts_refusals.length() == 0
-    && all(ci, h => any(gunbc.fleet.host_power_operating_facts.host_power_facts, f => product.host_identity.host_identity_eq(a: f.host, b: h)
-      && std.measure.milliwatt_count(w: f.cpu_other_work.draw) > 0
-      && match f.cpu_other_work.basis {
-        gunbc.fleet.host_power_operating_facts.FigureEstimated { basis: b, replaced_by: _ } => contains(b as String, "CI runner slots")
-        _ => false
-      }))
+    && all([gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230], h => contains(other_work_basis(host: h), "CI runner slots"))
+    && all([gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9], h => contains(other_work_basis(host: h), "it takes no remote builds"))
 }
 
 test fn a_slots_mean_busy_cores_is_its_cpu_hours_over_its_slot_hours() -> Bool {
@@ -294,7 +300,7 @@ test fn a_slots_mean_busy_cores_is_its_cpu_hours_over_its_slot_hours() -> Bool {
     host: host_a(), window: "supplied" as std.types.NonEmptyStr, runs: 0, slot_hours_tenths: 0, cpu_hours_tenths: 0,
     standing: gunbc.fleet.host_power_operating_facts.ci_slot_journals_folded_off_repository,
   }
-  join(read, " ") == "153 156 119" && match gunbc.fleet.host_power_operating_facts.slot_busy_centi_of(r: never_ran) {
+  join(read, " ") == "153 156" && match gunbc.fleet.host_power_operating_facts.slot_busy_centi_of(r: never_ran) {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
