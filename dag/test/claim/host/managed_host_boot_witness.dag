@@ -826,7 +826,7 @@ test fn w_the_census_marker_the_image_writes_is_bound_by_the_reader_for_the_same
   }
 }
 
-test fn w_the_reader_refuses_a_capture_stamped_for_another_host() -> Bool {
+test fn w_the_reader_reports_not_begun_for_a_capture_stamped_for_another_host() -> Bool {
   match subject_for_4a10df() {
     std.optional.Absent => false
     std.optional.Present { value: s } =>
@@ -837,8 +837,8 @@ test fn w_the_reader_refuses_a_capture_stamped_for_another_host() -> Bool {
             std.optional.Present { value: other } =>
               (other as String) != (reader as String)
                 && (match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: join_capture_stamped_for(other as std.types.NonEmptyStr), machine: reader) {
-                  gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: _ } => false
-                  _ => true
+                  gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => true
+                  _ => false
                 })
             std.optional.Absent => false
           }
