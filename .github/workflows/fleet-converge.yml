@@ -41,7 +41,7 @@ on:
       credential:
         description: "host_credential_custody_converge only: which rostered custody row to deliver (gunbc.fleet.host_credential_custody_converge). A closed choice, never a free-text secret name: each option carries its own SecretRef, path, owner, group, mode and directory, and its target host: a row scoped to one host is delivered there from whichever executor host names"
         required: false
-        options: [controller_app_key, fabric_state_writer_key, cursor_worker_turn_api_key, codex_worker_turn_auth, oracle_oci_api_signing_key, claude_code_oauth_harness_token, tracker_web_test_oauth_client_secret, tracker_web_stage_oauth_client_secret, gunbai_bot_publication_app_key, flex_vast_api_key, service_slot_app_key, mtcollins1_ssh_host_key, approval_apns_auth_key, printer_01_access_code, printer_02_access_code, tailscale_fleet_auth_key, router_01_admin_password, router_01_tailscale_auth_key, runner_ci_app_key, roadmap_fabric_write_mac_key]
+        options: [controller_app_key, fabric_state_writer_key, cursor_worker_turn_api_key, codex_worker_turn_auth, oracle_oci_api_signing_key, claude_code_oauth_harness_token, tracker_web_test_oauth_client_secret, tracker_web_stage_oauth_client_secret, gunbai_bot_publication_app_key, flex_vast_api_key, service_slot_app_key, mtcollins1_ssh_host_key, lionel_ssh_host_key, approval_apns_auth_key, printer_01_access_code, printer_02_access_code, tailscale_fleet_auth_key, router_01_admin_password, router_01_tailscale_auth_key, runner_ci_app_key, roadmap_fabric_write_mac_key]
         type: choice
       app_key_version:
         description: "app_key_version_verify only: the Secret Manager version NUMBER of ci-github-app-private-key to verify. The alias latest is refused -- it names whatever is newest when it resolves, so a mint through it proves nothing about a specific key"
@@ -846,7 +846,7 @@ jobs:
         timeout-minutes: 50
   fleet_keypair_mint:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 85
+    timeout-minutes: 100
     if: github.event.inputs.mode == 'fleet_keypair_mint'
     permissions:
       contents: read
@@ -958,6 +958,25 @@ jobs:
         with:
           name: fleet-keypair-mint-receipt-mtcollins1_ssh_host_key
           path: target/mtcollins1-ssh-host-key-mint.txt
+          if-no-files-found: error
+          retention-days: 30
+        if: always() && github.event.inputs.mode == 'fleet_keypair_mint'
+        timeout-minutes: 10
+      - name: "Mint fleet keypair: lionel ssh host key (ed25519 in-run, in the runner's tmpfs; private half to Secret Manager only)"
+        id: mint_lionel_ssh_host_key
+        run: |-
+          ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/host/lionel_ssh_host_key_mint.dag --function lionel_host_key_mint_wet
+        env:
+          WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
+        if: github.event.inputs.mode == 'fleet_keypair_mint'
+        timeout-minutes: 5
+      - name: "Upload mint receipt: lionel ssh host key (public key, fingerprint, version; no private material)"
+        id: mint_lionel_ssh_host_key_receipt_upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: fleet-keypair-mint-receipt-lionel_ssh_host_key
+          path: target/lionel-ssh-host-key-mint.txt
           if-no-files-found: error
           retention-days: 30
         if: always() && github.event.inputs.mode == 'fleet_keypair_mint'

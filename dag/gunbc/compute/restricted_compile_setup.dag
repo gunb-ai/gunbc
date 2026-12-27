@@ -93,6 +93,17 @@ fn rcs_setting(property: extdeps.systemd.SystemdUnitProperty, value: String) -> 
   extdeps.systemd.systemd_run.NamedUnitSetting { property: property, value: value as std.types.NonEmptyStr }
 }
 
+fn rcs_cotenancy_settings(cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
+  match cotenancy {
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone => []
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileBesideServing { cpu_weight, first_cpu, last_cpu, oom_score_adjust, ruling: _ } => [
+      rcs_setting(property: extdeps.systemd.CPUWeight, value: to_string(value: cpu_weight)),
+      rcs_setting(property: extdeps.systemd.AllowedCPUsProperty, value: extdeps.systemd.unit_file.systemd_directive_value_wire(value: extdeps.systemd.unit_file.DirectiveCpuRange { first: first_cpu, last: last_cpu })),
+      rcs_setting(property: extdeps.systemd.OOMScoreAdjustProperty, value: to_string(value: oom_score_adjust)),
+    ]
+  }
+}
+
 type RestrictedCompileBundleBuild
   = BundleBuildReady { command: std.types.List<String>, built: String }
   | BundleBuildRefused { reason: String }
@@ -118,12 +129,12 @@ fn restricted_compile_bundle_build(unit: std.types.NonEmptyStr, runner: std.type
   }
 }
 
-fn restricted_compile_serve_binary_build(producer: RestrictedCompileServeBinaryProducer, account: extdeps.access.posix.PosixUser, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
+fn restricted_compile_serve_binary_build(producer: RestrictedCompileServeBinaryProducer, account: extdeps.access.posix.PosixUser, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy = gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone) -> RestrictedCompileServeBinaryBuild {
   match producer {
     ServeBinaryNamedAtApply => ServeBinaryNotBuiltHere
     ServeBinaryBuiltWithTheBundle => {
       let scratch = restricted_compile_serve_binary_scratch(instance: instance)
-      match restricted_compile_bundle_build(unit: restricted_compile_serve_build_unit, runner: [rcs_setting(property: extdeps.systemd.User, value: account.name as String)], workdir: instance.repo_root as String, scratch: scratch, bundle: bundle, limits: limits, command_seconds: command_seconds) {
+      match restricted_compile_bundle_build(unit: restricted_compile_serve_build_unit, runner: concat([rcs_setting(property: extdeps.systemd.User, value: account.name as String)], rcs_cotenancy_settings(cotenancy: cotenancy)), workdir: instance.repo_root as String, scratch: scratch, bundle: bundle, limits: limits, command_seconds: command_seconds) {
         BundleBuildRefused { reason } => ServeBinaryBuildRefused { reason: reason }
         BundleBuildReady { command, built } => ServeBinaryBuildPlanned { scratch: scratch, command: command, built: built }
       }
@@ -133,14 +144,14 @@ fn restricted_compile_serve_binary_build(producer: RestrictedCompileServeBinaryP
 
 data restricted_compile_bootstrap_build_unit: std.types.NonEmptyStr = "gunbc-compile-bootstrap-build"
 
-fn restricted_compile_bootstrap_build(producer: RestrictedCompileServeBinaryProducer, checkout: String, stage: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
+fn restricted_compile_bootstrap_build(producer: RestrictedCompileServeBinaryProducer, checkout: String, stage: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy = gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone) -> RestrictedCompileBundleBuild {
   match producer {
     ServeBinaryNamedAtApply => BundleBuildRefused { reason: "this architecture's gunbc is built elsewhere and staged, so the bootstrap is not its producer" }
     ServeBinaryBuiltWithTheBundle =>
       if !starts_with(s: checkout, prefix: "/") || !starts_with(s: stage, prefix: "/") {
         BundleBuildRefused { reason: "checkout= and stage= must be absolute paths" }
       } else {
-        restricted_compile_bundle_build(unit: restricted_compile_bootstrap_build_unit, runner: [], workdir: checkout, scratch: stage, bundle: bundle, limits: limits, command_seconds: command_seconds)
+        restricted_compile_bundle_build(unit: restricted_compile_bootstrap_build_unit, runner: rcs_cotenancy_settings(cotenancy: cotenancy), workdir: checkout, scratch: stage, bundle: bundle, limits: limits, command_seconds: command_seconds)
       }
   }
 }
@@ -229,16 +240,16 @@ fn restricted_compile_setup_plan(host: product.host_identity.HostIdentity, bundl
       bundle: bundle,
       units: units,
       resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: instance, times: times),
-      serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int),
+      serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: host)),
     )
   }
 }
 
-fn restricted_compile_serve_binary_build_for(account: extdeps.access.posix.PosixUser, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
+fn restricted_compile_serve_binary_build_for(account: extdeps.access.posix.PosixUser, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy = gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone) -> RestrictedCompileServeBinaryBuild {
   match restricted_compile_serve_binary_producer_in(table: restricted_compile_serve_binary_producers, architecture: bundle.triple.arch) {
     ServeBinaryProducerUndeclared { architecture } => ServeBinaryBuildRefused { reason: rcs_producer_undeclared_reason(architecture: architecture) }
     ServeBinaryProducerAmbiguous { architecture } => ServeBinaryBuildRefused { reason: rcs_producer_ambiguous_reason(architecture: architecture) }
-    ServeBinaryProducerSelected { producer } => restricted_compile_serve_binary_build(producer: producer, account: account, instance: instance, bundle: bundle, limits: limits, command_seconds: command_seconds)
+    ServeBinaryProducerSelected { producer } => restricted_compile_serve_binary_build(producer: producer, account: account, instance: instance, bundle: bundle, limits: limits, command_seconds: command_seconds, cotenancy: cotenancy)
   }
 }
 
@@ -250,11 +261,11 @@ fn rcs_producer_ambiguous_reason(architecture: extdeps.toolchain.types.Architect
   join(["more than one serve binary producer is declared for ", extdeps.toolchain.types.architecture_diagnostic_name(arch: architecture) as String, ", so none is chosen"], "")
 }
 
-fn restricted_compile_bootstrap_build_for(checkout: String, stage: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
+fn restricted_compile_bootstrap_build_for(checkout: String, stage: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy = gunbc.compute.restricted_compile_capacity.RestrictedCompileHostAlone) -> RestrictedCompileBundleBuild {
   match restricted_compile_serve_binary_producer_in(table: restricted_compile_serve_binary_producers, architecture: bundle.triple.arch) {
     ServeBinaryProducerUndeclared { architecture } => BundleBuildRefused { reason: rcs_producer_undeclared_reason(architecture: architecture) }
     ServeBinaryProducerAmbiguous { architecture } => BundleBuildRefused { reason: rcs_producer_ambiguous_reason(architecture: architecture) }
-    ServeBinaryProducerSelected { producer } => restricted_compile_bootstrap_build(producer: producer, checkout: checkout, stage: stage, bundle: bundle, limits: limits, command_seconds: command_seconds)
+    ServeBinaryProducerSelected { producer } => restricted_compile_bootstrap_build(producer: producer, checkout: checkout, stage: stage, bundle: bundle, limits: limits, command_seconds: command_seconds, cotenancy: cotenancy)
   }
 }
 
@@ -804,7 +815,7 @@ fn restricted_compile_bootstrap_standing(host: String, checkout: String, stage: 
   match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: host as product.host_identity.HostIdentity) {
     gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused, the route is not approved: ", reason))
     gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
-      match restricted_compile_bootstrap_build_for(checkout: checkout, stage: stage, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int) {
+      match restricted_compile_bootstrap_build_for(checkout: checkout, stage: stage, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: host as product.host_identity.HostIdentity)) {
         BundleBuildRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused: ", reason))
         BundleBuildReady { command, built } =>
           gunbc.cli_wire.CliWirePrintable {
