@@ -8322,11 +8322,12 @@ pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireT
 pub(crate) fn declared_property_arm(
     node: &Rc<Node>,
     inputs: &im::Vector<Rc<Node>>,
-    owner_module: &str,
-    owner_type: &str,
+    property_type: Rc<crate::std_decl_ref::DeclarationRef>,
     ctx: &InterpContext,
 ) -> Result<(String, im::Vector<Rc<Node>>), String> {
     use crate::std_target_representation::{VariantParentIdentity, VariantParentKey};
+    let owner_module = property_type.module_path.as_str();
+    let owner_type = property_type.decl_name.as_str();
     let owner = format!("{owner_module}.{owner_type}");
     let written = authored_name_at(ctx.si(), node.clone());
     let (path, arm) = match written.rsplit_once('.') {
@@ -24711,8 +24712,7 @@ fn dispatch_rest(
             declared_property_arm(
                 &m_node,
                 &op_node.params,
-                "extdeps.ietf.http_semantics",
-                "HttpMethod",
+                crate::v1_compiler_infer_service::rest_http_method_declaration(),
                 ctx,
             )
             .map_err(|reason| InterpError::TypeError {
@@ -24811,8 +24811,7 @@ fn dispatch_rest(
         Some(node) => match declared_property_arm(
             &node,
             &op_node.params,
-            "std.serialization",
-            "WireFormat",
+            crate::v1_compiler_infer_service::rest_wire_format_declaration(),
             ctx,
         ) {
             Ok((arm, _)) => arm,
@@ -24841,8 +24840,7 @@ fn dispatch_rest(
         let (posture, _) = declared_property_arm(
             &tls_node,
             &op_node.params,
-            "extdeps.transports.rest",
-            "TlsPosture",
+            crate::v1_compiler_infer_service::rest_tls_posture_declaration(),
             ctx,
         )
         .map_err(|reason| InterpError::TypeError {
@@ -25111,8 +25109,7 @@ pub fn resolve_auth(
                 match declared_property_arm(
                     &val_node,
                     &im::Vector::new(),
-                    "std.types",
-                    "AuthScheme",
+                    crate::v1_compiler_infer_service::rest_auth_scheme_declaration(),
                     ctx,
                 ) {
                     Ok((arm, _)) if arm == "Bearer" => header = AuthHeader::Bearer,
