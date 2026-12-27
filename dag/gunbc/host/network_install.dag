@@ -529,6 +529,13 @@ type NetworkInstallClientRow {
   architecture: extdeps.toolchain.types.Architecture
 }
 
+data network_install_client_bindings: std.types.List<NetworkInstallClientRow> = [
+  NetworkInstallClientRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    architecture: extdeps.toolchain.types.Aarch64,
+  },
+]
+
 type BootNicSource
   = ControllerNicReading
   | NetworkBootEdgeObservation
@@ -537,36 +544,51 @@ type BootNicReading {
   host: product.host_identity.HostIdentity
   source: BootNicSource
   mac: std.types.NonEmptyStr
+  observed_at: std.types.EpochMs
 }
+
+data srv15_boot_nic_edge_observed_at: std.types.EpochMs = 1793366495000
 
 data observed_boot_nic_readings: std.types.List<BootNicReading> = [
   BootNicReading {
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
     source: NetworkBootEdgeObservation,
     mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac,
-  },
-]
-
-data network_install_client_bindings: std.types.List<NetworkInstallClientRow> = [
-  NetworkInstallClientRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
-    architecture: extdeps.toolchain.types.Aarch64,
+    observed_at: srv15_boot_nic_edge_observed_at,
   },
 ]
 
 type ObservedBootNic
-  = BootNicObserved { host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr }
+  = BootNicObserved { host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr, observed_at: std.types.EpochMs }
   | BootNicUnread { host: product.host_identity.HostIdentity }
-  | BootNicReadingsDisagree { host: product.host_identity.HostIdentity }
+  | BootNicCandidatePortsUnconfirmed { host: product.host_identity.HostIdentity, candidate_ports: std.types.List<std.types.NonEmptyStr> }
+  | BootNicReadingsDisagree { host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading> }
+
+fn latest_edge_observed_at(readings: std.types.List<BootNicReading>, mac: std.types.NonEmptyStr, seed: std.types.EpochMs) -> std.types.EpochMs {
+  std.algebra.fold_list(
+    xs: filter(readings, reading => reading.mac == mac),
+    empty: seed,
+    cons: (acc, reading) => if reading.observed_at > acc { reading.observed_at } else { acc },
+  )
+}
 
 fn boot_nic_verdict(host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>) -> ObservedBootNic {
-  match std.algebra.list_head(xs: readings) {
-    std.optional.Absent => BootNicUnread { host: host }
-    std.optional.Present { value: first } =>
-      if all(readings, reading => reading.mac == first.mac) {
-        BootNicObserved { host: host, mac: first.mac }
+  let edges = filter(readings, reading => reading.source == NetworkBootEdgeObservation)
+  let controller_macs = map(filter(readings, reading => reading.source == ControllerNicReading), reading => reading.mac)
+  match std.algebra.list_head(xs: edges) {
+    std.optional.Absent =>
+      if length(controller_macs) == 0 {
+        BootNicUnread { host: host }
       } else {
-        BootNicReadingsDisagree { host: host }
+        BootNicCandidatePortsUnconfirmed { host: host, candidate_ports: controller_macs }
+      }
+    std.optional.Present { value: edge } =>
+      if any(edges, other => other.mac != edge.mac) {
+        BootNicReadingsDisagree { host: host, readings: readings }
+      } else if length(controller_macs) > 0 && !any(controller_macs, candidate => candidate == edge.mac) {
+        BootNicReadingsDisagree { host: host, readings: readings }
+      } else {
+        BootNicObserved { host: host, mac: edge.mac, observed_at: latest_edge_observed_at(readings: edges, mac: edge.mac, seed: edge.observed_at) }
       }
   }
 }
@@ -610,7 +632,8 @@ fn network_install_request_for(host: product.host_identity.HostIdentity) -> std.
             extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
           }
         BootNicUnread { host: _ } => std.optional.Absent
-        BootNicReadingsDisagree { host: _ } => std.optional.Absent
+        BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => std.optional.Absent
+        BootNicReadingsDisagree { host: _, readings: _ } => std.optional.Absent
       }
   }
 }

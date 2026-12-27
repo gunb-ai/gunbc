@@ -321,6 +321,7 @@ fn network_install_ci_missing(
     + network_install_ci_disk_missing(host: host)
     + network_install_ci_contents_missing(host: host)
     + network_install_ci_client_missing(host: host)
+    + network_install_ci_boot_nic_missing(host: host)
     + network_install_ci_chain_missing(host: host)
     + network_install_ci_binding_missing(host: host, decided_at: decided_at)
     + network_install_ci_context_missing(edge_view: edge_view)
@@ -396,6 +397,50 @@ fn network_install_ci_client_missing(host: product.host_identity.HostIdentity) -
     remedy: "the bound client MAC and boot architecture must be committed exactly once for the host",
     standing: gunbc.host.network_install.network_install_client_for(host: host)
   )
+}
+
+fn network_install_ci_boot_nic_readings_text(readings: std.types.List<gunbc.host.network_install.BootNicReading>) -> String {
+  std.algebra.fold_list(
+    xs: readings,
+    empty: "",
+    cons: (acc, reading) => {
+      let source_word = match reading.source {
+        gunbc.host.network_install.ControllerNicReading => "controller"
+        gunbc.host.network_install.NetworkBootEdgeObservation => "network-boot edge"
+      }
+      let part = concat(reading.mac as String, concat(" via ", source_word))
+      if acc == "" { part } else { concat(acc, concat("; ", part)) }
+    },
+  )
+}
+
+fn network_install_ci_boot_nic_ports_text(ports: std.types.List<std.types.NonEmptyStr>) -> String {
+  std.algebra.fold_list(
+    xs: ports,
+    empty: "",
+    cons: (acc, port) => if acc == "" { port as String } else { concat(acc, concat(", ", port as String)) },
+  )
+}
+
+fn network_install_ci_boot_nic_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
+  match gunbc.host.network_install.observe_boot_nic(host: host) {
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _, observed_at: _ } => []
+    gunbc.host.network_install.BootNicUnread { host: named } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("no boot-NIC reading names a boot port for machine ", concat(named as String, "; the controller lists candidate ports and srv4's network-boot edge names which port booted: let the machine network-boot once and commit the edge's observation.")),
+        } ]
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: named, candidate_ports: ports } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("the controller named candidate ports but no network-boot edge observation selected one for machine ", concat(named as String, concat("; candidates: ", network_install_ci_boot_nic_ports_text(ports: ports)))),
+        } ]
+    gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: readings } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("boot-NIC readings disagree on the boot port for machine ", concat(named as String, concat("; readings: ", network_install_ci_boot_nic_readings_text(readings: readings)))),
+        } ]
+  }
 }
 
 fn network_install_ci_unit_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
