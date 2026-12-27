@@ -1,0 +1,71 @@
+module test.claim.fleet.fleet_fan_placement_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data hosts_with_recorded_wiring: std.types.List<product.host_identity.HostIdentity> = [
+  gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+  gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+]
+
+fn entries_without(host: product.host_identity.HostIdentity, header: String) -> std.types.List<gunbc.fleet.fleet_fan_placement.FanHeaderEntry> {
+  gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host).filter(e => (gunbc.fleet.fleet_fan_placement.header_name(e: e) as String) != header)
+}
+
+fn entry(host: product.host_identity.HostIdentity, header: String) -> gunbc.fleet.fleet_fan_placement.FanHeaderEntry? {
+  gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host).filter(e => (gunbc.fleet.fleet_fan_placement.header_name(e: e) as String) == header).first()
+}
+
+test fn w_every_wired_header_has_a_fan_entry_and_a_dropped_one_is_named() -> Bool {
+  let dropped = gunbc.fleet.fleet_fan_placement.wired_headers_without_a_fan_entry(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, entries: entries_without(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN4"))
+  hosts_with_recorded_wiring.all(h => gunbc.fleet.fleet_fan_placement.recorded_wiring_on(host: h).length() > 0 && gunbc.fleet.fleet_fan_placement.wired_headers_without_a_fan_entry(host: h, entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: h)).length() == 0)
+    && dropped.length() == 1
+    && dropped.all(h => (h as String) == "FAN4")
+}
+
+test fn w_no_header_is_entered_twice_and_a_repeated_one_is_named() -> Bool {
+  let ken = gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+  gunbc.fleet.fleet_fan_placement.fleet_fan_headers.all(r => gunbc.fleet.fleet_fan_placement.headers_entered_twice(entries: r.headers).length() == 0)
+    && gunbc.fleet.fleet_fan_placement.headers_entered_twice(entries: concat(ken, ken.skip(n: 2))).length() == 1
+}
+
+fn air_is(host: product.host_identity.HostIdentity, air: gunbc.fleet.fleet_fan_placement.ChassisAirflow) -> Bool {
+  let known = gunbc.fleet.fleet_fan_placement.air_known_on(host: host)
+  known.length() > 0 && known.all(a => a == air)
+}
+
+data two_unit_hosts_not_looked_at: std.types.List<product.host_identity.HostIdentity> = [
+  gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+  gunbc.fleet.fleet_host_identity.operator_host_33d28b, gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+]
+
+test fn w_bobo_and_dan_blow_opposite_ways_and_no_other_2u_machine_inherits_bobos_answer() -> Bool {
+  air_is(host: gunbc.fleet.fleet_host_identity.operator_host_021171, air: gunbc.fleet.fleet_fan_placement.IntakeRearExhaustFront)
+    && !air_is(host: gunbc.fleet.fleet_host_identity.operator_host_021171, air: gunbc.fleet.fleet_fan_placement.IntakeFrontExhaustRear)
+    && air_is(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, air: gunbc.fleet.fleet_fan_placement.IntakeFrontExhaustRear)
+    && two_unit_hosts_not_looked_at.all(h => gunbc.fleet.fleet_fan_placement.air_known_on(host: h).length() == 0 && gunbc.fleet.fleet_fan_placement.airflow_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: h)).length() > 0)
+}
+
+test fn w_a_fan_that_went_silent_is_a_question_and_a_header_without_a_fan_is_not() -> Bool {
+  let sam = match entry(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, header: "FAN3") {
+    Present { value: e } => match e {
+      gunbc.fleet.fleet_fan_placement.HeaderSilent { header: _, group: _, read_on: _, ask: a } => std.algebra.string_contains(s: a as String, pattern: "1470 rpm on 2026-12-17")
+      _ => false
+    }
+    Absent => false
+  }
+  let john_tok = match entry(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, header: "FAN5") {
+    Present { value: e } => match e {
+      gunbc.fleet.fleet_fan_placement.HeaderEmpty { header: _, evidence: _ } => true
+      _ => false
+    }
+    Absent => false
+  }
+  sam && john_tok && gunbc.fleet.fleet_fan_placement.tach_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b)).length() == 0
+}
+
+test fn w_dans_one_reading_stands_for_three_fans() -> Bool {
+  gunbc.fleet.fleet_fan_placement.fans_behind_one_reading(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, header: "FANB" as std.types.NonEmptyStr) == 3
+    && gunbc.fleet.fleet_fan_placement.fans_behind_one_reading(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, header: "FAN3" as std.types.NonEmptyStr) == 1
+    && std.algebra.string_contains(s: gunbc.fleet.fleet_fan_placement.tachs_text(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, entries: gunbc.fleet.fleet_fan_placement.case_fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)) as String, pattern: "FANB 3000 rpm at 100 % (one reading for 3 fans)")
+}

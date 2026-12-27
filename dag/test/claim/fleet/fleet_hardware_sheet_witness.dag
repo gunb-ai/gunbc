@@ -90,6 +90,35 @@ test fn w_every_host_has_one_answer_for_its_power_feed_and_a_second_answer_is_na
     && only_host(xs: gunbc.fleet.fleet_hardware_sheet.hosts_without_exactly_one_answer(recorded: recorded_with_a_second_answer(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot: gunbc.fleet.fleet_hardware_sheet.PowerFeedSlot), assembled: gunbc.fleet.fleet_host_assembly.srv_assembly_components, slot: gunbc.fleet.fleet_hardware_sheet.PowerFeedSlot), host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
 }
 
+test fn w_every_host_has_one_answer_for_its_memory_and_a_second_answer_is_named() -> Bool {
+  no_host(xs: gunbc.fleet.fleet_hardware_sheet.hosts_without_exactly_one_answer(recorded: gunbc.fleet.fleet_hardware_sheet.recorded_slot_rows, assembled: gunbc.fleet.fleet_host_assembly.srv_assembly_components, slot: gunbc.fleet.fleet_hardware_sheet.MemorySlot))
+    && only_host(xs: gunbc.fleet.fleet_hardware_sheet.hosts_without_exactly_one_answer(recorded: recorded_with_a_second_answer(host: gunbc.fleet.fleet_host_identity.operator_host_021171, slot: gunbc.fleet.fleet_hardware_sheet.MemorySlot), assembled: gunbc.fleet.fleet_host_assembly.srv_assembly_components, slot: gunbc.fleet.fleet_hardware_sheet.MemorySlot), host: gunbc.fleet.fleet_host_identity.operator_host_021171)
+}
+
+test fn w_every_host_has_one_answer_for_its_airflow_and_a_second_answer_is_named() -> Bool {
+  no_host(xs: gunbc.fleet.fleet_hardware_sheet.hosts_without_exactly_one_answer(recorded: gunbc.fleet.fleet_hardware_sheet.recorded_slot_rows, assembled: gunbc.fleet.fleet_host_assembly.srv_assembly_components, slot: gunbc.fleet.fleet_hardware_sheet.AirflowSlot))
+    && only_host(xs: gunbc.fleet.fleet_hardware_sheet.hosts_without_exactly_one_answer(recorded: recorded_with_a_second_answer(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, slot: gunbc.fleet.fleet_hardware_sheet.AirflowSlot), assembled: gunbc.fleet.fleet_host_assembly.srv_assembly_components, slot: gunbc.fleet.fleet_hardware_sheet.AirflowSlot), host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+}
+
+test fn w_every_host_has_one_answer_for_its_fan_readings_and_a_second_answer_is_named() -> Bool {
+  no_host(xs: gunbc.fleet.fleet_hardware_sheet.hosts_without_exactly_one_answer(recorded: gunbc.fleet.fleet_hardware_sheet.recorded_slot_rows, assembled: gunbc.fleet.fleet_host_assembly.srv_assembly_components, slot: gunbc.fleet.fleet_hardware_sheet.FanReadingSlot))
+    && only_host(xs: gunbc.fleet.fleet_hardware_sheet.hosts_without_exactly_one_answer(recorded: recorded_with_a_second_answer(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, slot: gunbc.fleet.fleet_hardware_sheet.FanReadingSlot), assembled: gunbc.fleet.fleet_host_assembly.srv_assembly_components, slot: gunbc.fleet.fleet_hardware_sheet.FanReadingSlot), host: gunbc.fleet.fleet_host_identity.operator_host_33d28b)
+}
+
+data assembly_without_kens_case_fans: std.types.List<gunbc.fleet.fleet_host_assembly.AssembledComponent> = gunbc.fleet.fleet_host_assembly.srv_assembly_components.filter(r =>
+  !product.placement_supply.physical_asset_identity_eq(a: r.component, b: gunbc.fleet.fleet_host_assembly.case_fans_ken)
+)
+
+test fn w_kens_case_fans_come_from_the_assembly_and_a_missing_row_is_named() -> Bool {
+  only_host(xs: gunbc.fleet.fleet_hardware_sheet.hosts_without_exactly_one_answer(recorded: gunbc.fleet.fleet_hardware_sheet.recorded_slot_rows, assembled: assembly_without_kens_case_fans, slot: gunbc.fleet.fleet_hardware_sheet.CaseFansSlot), host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+}
+
+test fn w_srv1s_memory_is_fully_read_and_dans_disabled_slot_and_lionels_second_eight_are_owed() -> Bool {
+  !has_a_reading_owed(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot: gunbc.fleet.fleet_hardware_sheet.MemorySlot)
+    && has_a_reading_owed(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, slot: gunbc.fleet.fleet_hardware_sheet.MemorySlot)
+    && has_a_reading_owed(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, slot: gunbc.fleet.fleet_hardware_sheet.MemorySlot)
+}
+
 test fn w_an_inferred_part_does_not_read_as_stated_and_keeps_its_reading_owed() -> Bool {
   identified_as(host: gunbc.fleet.fleet_host_identity.operator_host_021171, slot: gunbc.fleet.fleet_hardware_sheet.CaseSlot, part: "rosewill_rsv_z2600u_catalog", evidence_is: is_inferred)
     && !identified_as(host: gunbc.fleet.fleet_host_identity.operator_host_021171, slot: gunbc.fleet.fleet_hardware_sheet.CaseSlot, part: "rosewill_rsv_z2600u_catalog", evidence_is: is_stated)
@@ -154,7 +183,7 @@ fn statement_is_set_aside(host: product.host_identity.HostIdentity, slot: gunbc.
 test fn w_dans_untaken_statements_are_kept_and_no_host_is_in_the_z3100u() -> Bool {
   statement_is_set_aside(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, slot: gunbc.fleet.fleet_hardware_sheet.CaseSlot, part: "RSV-Z3100U")
     && statement_is_set_aside(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, slot: gunbc.fleet.fleet_hardware_sheet.CaseFansSlot, part: "PST")
-    && identified_as(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, slot: gunbc.fleet.fleet_hardware_sheet.CaseFansSlot, part: "Reverse", evidence_is: is_stated)
+    && identified_as(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, slot: gunbc.fleet.fleet_hardware_sheet.CaseFansSlot, part: "arctic_p12_pro_reverse_catalog", evidence_is: is_stated)
     && has_a_reading_owed(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, slot: gunbc.fleet.fleet_hardware_sheet.CaseFansSlot)
     && gunbc.fleet.fleet_hardware_sheet.hardware_sheet_hosts().all(h => !case_narrowed_to(host: h, known: "Z3100U", evidence_is: fn(e) { true }))
 }
@@ -195,7 +224,7 @@ data three_unit_fan_hosts: std.types.List<product.host_identity.HostIdentity> = 
 
 test fn w_the_full_duty_readings_fit_the_p12_pro_pst_and_the_reverse_so_they_prove_neither() -> Bool {
   three_unit_fan_hosts.all(h =>
-    (gunbc.fleet.fleet_hardware_sheet.case_fan_readings_on(host: h).length() > 0)
+    (gunbc.fleet.fleet_fan_placement.case_fan_headers_on(host: h).length() > 0)
       && gunbc.fleet.fleet_hardware_sheet.readings_fit_fan(host: h, fan: extdeps.fans.arctic.arctic_p12_pro_pst_catalog)
       && gunbc.fleet.fleet_hardware_sheet.readings_fit_fan(host: h, fan: extdeps.fans.arctic.arctic_p12_pro_reverse_catalog)
       && !gunbc.fleet.fleet_hardware_sheet.readings_fit_fan(host: h, fan: a_slower_120_mm_fan)

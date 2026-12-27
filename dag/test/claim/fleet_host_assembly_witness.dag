@@ -122,3 +122,36 @@ test fn w_lionels_supply_names_its_catalogue_row_and_no_other_host_holds_it() ->
     && gunbc.fleet.fleet_host_assembly.containment_has_component(containments: c, host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: gunbc.fleet.fleet_host_assembly.psu_lionel)
     && !gunbc.fleet.fleet_host_assembly.containment_has_component(containments: c, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: gunbc.fleet.fleet_host_assembly.psu_lionel)
 }
+
+type PartOnHost {
+  host: product.host_identity.HostIdentity
+  part: product.placement_supply.PhysicalAssetIdentity
+}
+
+data coolers_and_case_fans: std.types.List<PartOnHost> = [
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, part: gunbc.fleet.fleet_host_assembly.cooler_srv1 },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, part: gunbc.fleet.fleet_host_assembly.case_fans_srv1 },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, part: gunbc.fleet.fleet_host_assembly.cooler_srv2 },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, part: gunbc.fleet.fleet_host_assembly.case_fans_srv2 },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, part: gunbc.fleet.fleet_host_assembly.cooler_dan },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, part: gunbc.fleet.fleet_host_assembly.case_fans_dan },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, part: gunbc.fleet.fleet_host_assembly.cooler_ken },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, part: gunbc.fleet.fleet_host_assembly.case_fans_ken },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, part: gunbc.fleet.fleet_host_assembly.cooler_john },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, part: gunbc.fleet.fleet_host_assembly.case_fans_john },
+]
+
+fn parts_missing_from_their_host(containments: std.types.List<product.placement_supply.PhysicalContainment>) -> std.types.List<PartOnHost> {
+  coolers_and_case_fans.filter(p => !std.list.list_member(xs: gunbc.fleet.fleet_host_assembly.installed_components_on(containments: containments, host: p.host), x: p.part, eq: product.placement_supply.physical_asset_identity_eq))
+}
+
+test fn w_five_hosts_hold_their_cooler_and_case_fans_and_a_removed_one_is_named() -> Bool {
+  let without_kens_cooler = gunbc.fleet.fleet_host_assembly.srv_assembly_containments.filter(c => match c {
+    product.placement_supply.HostContainsComponent { host: _, component: k } => !product.placement_supply.physical_asset_identity_eq(a: k, b: gunbc.fleet.fleet_host_assembly.cooler_ken)
+    _ => true
+  })
+  let missing = parts_missing_from_their_host(containments: without_kens_cooler)
+  parts_missing_from_their_host(containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments).length() == 0
+    && missing.length() == 1
+    && missing.all(p => product.placement_supply.physical_asset_identity_eq(a: p.part, b: gunbc.fleet.fleet_host_assembly.cooler_ken))
+}
