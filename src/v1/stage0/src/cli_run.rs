@@ -4616,7 +4616,7 @@ pub(crate) fn qualified_reference_module_paths(
 ) -> BTreeSet<String> {
     let mut modules = BTreeSet::new();
     for_each_reference_target(refs, &refs.module_declared, holds, |owner, _| {
-        modules.insert(owner);
+        modules.extend(owner);
     });
     modules
 }
@@ -4627,8 +4627,9 @@ fn for_each_reference_target(
     refs: &entry_resolve::ParsedFileReferences,
     declared: &BTreeSet<String>,
     holds: impl Fn(&str) -> bool,
-    mut visit: impl FnMut(String, &[String]),
+    mut visit: impl FnMut(Option<String>, &[String]),
 ) {
+    let dotted_local = declared.iter().any(|name| name.contains('.'));
     // `holds` may read the source layout. Order the set-derived names before
     // the first probe, since collecting the answers in order is too late.
     let mut dotted_names: Vec<_> = refs
@@ -4653,9 +4654,17 @@ fn for_each_reference_target(
         .chain(dotted_names)
         .chain(refs.declared_key_chains.iter().cloned())
         .for_each(|chain| {
+            // A service name can itself have several segments. Keep the
+            // longest declared prefix together before considering files.
+            if dotted_local {
+                if let Some(name) = longest_module_prefix(&chain, &|s| declared.contains(s)) {
+                    visit(None, &chain[..name.split('.').count()]);
+                    return;
+                }
+            }
             if let Some(owner) = longest_module_prefix(&chain, &holds) {
                 let prefix = owner.split('.').count();
-                visit(owner, &chain[prefix..]);
+                visit(Some(owner), &chain[prefix..]);
             }
         });
 }

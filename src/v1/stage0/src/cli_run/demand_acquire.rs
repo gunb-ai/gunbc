@@ -925,6 +925,13 @@ impl DeclarationWork {
                     &declared,
                     |name| known.contains(name) || !matches!(self.lookup(name, read), Ok(None)),
                     |owner, tail| {
+                        let Some(owner) = owner else {
+                            targets
+                                .entry(module.clone())
+                                .or_default()
+                                .insert(tail.join("."));
+                            return;
+                        };
                         let names = targets.entry(owner).or_default();
                         for end in 1..=tail.len() {
                             names.insert(tail[..end].join("."));
