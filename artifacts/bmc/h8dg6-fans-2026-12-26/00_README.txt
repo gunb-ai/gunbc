@@ -13,3 +13,10 @@ LIMITS
 - The load test ran on all three cards from about 22:35. The highest reading in this file is 86, 86 and 87 C for cards 0, 1 and 2.
   A separate guard stopped each engine at 87 C. Its log is not here.
 - That the fans were at full duty during the load test comes from the session's notes. This file has no fan reading.
+
+AFTER THESE CAPTURES, FROM THE SESSION'S NOTES
+- The operator turned the chassis fans around between about 23:18 and 23:33. All of them had been blowing out of the case.
+  FAN4 was left unplugged until about 23:47, then read 1521 RPM.
+- With the fans turned, the three cards ran for 15 min at 450 MHz under a controller that puts a card in its low-power state at 84 C
+  until it is back at 75 C. The highest readings were 83, 83 and 84 C. The cards spent 41, 82 and 90 % of the time in low power.
+  So that run is not comparable with temps-ubuntu6.csv.
