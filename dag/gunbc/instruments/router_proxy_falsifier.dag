@@ -346,6 +346,16 @@ fn dev_upstreams_json_layers() -> String {
   "[\{\"name\":\"slow\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kslow\",\"model\":\"m-iq\",\"cap\":4,\"tokens_per_kilojoule\":60,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"blank\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kblank\",\"model\":\"m-iq\",\"cap\":9,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"mid\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kmid\",\"model\":\"m-iq\",\"cap\":1,\"tokens_per_kilojoule\":90,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"fast\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kfast\",\"model\":\"m-nv\",\"cap\":1,\"max_model_len\":4335,\"tokens_per_kilojoule\":500,\"quantization\":\"nvfp4\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/nvfp4\",\"flash-next/nvfp4/fp8\"]},\{\"name\":\"other\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kother\",\"model\":\"m-q4\",\"cap\":4,\"tokens_per_kilojoule\":450,\"quantization\":\"q4_lite\",\"layers\":[\"reasoning\",\"qwen4-35b-a3b\",\"qwen4-35b-a3b/q4_lite\"]},\{\"name\":\"bare\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kbare\",\"model\":\"m-bare\",\"cap\":4,\"layers\":[]}]"
 }
 
+fn first_listed_model_is(answer: String, model: String) -> Bool {
+  match split(s: answer, delimiter: "\"id\":\"") {
+    std.algebra.Cons { head: _, tail: listed } => match listed {
+      std.algebra.Cons { head: first, tail: _ } => starts_with(s: first, prefix: concat(model, "\""))
+      std.algebra.Empty => false
+    }
+    std.algebra.Empty => false
+  }
+}
+
 fn placed_on(answer: String, key: String) -> Bool { contains(s: answer, p: concat(concat("auth=Bearer ", key), "\n")) || contains(s: answer, p: concat(concat("auth=Bearer ", key), " ")) }
 
 fn dev_request(key: String, session: String, body: String, path: String) -> String {
@@ -1167,6 +1177,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
     case_of(identity: "dev_a_deeper_layer_narrows_placement_and_measured_rows_come_first", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_weights, key: "kmid") && placed_on(answer: lay_kv, key: "kfast"), observed: concat(lay_weights, lay_kv)),
     case_of(identity: "dev_a_conversation_that_narrows_its_layer_is_placed_again", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_narrowed, key: "kmid"), observed: lay_narrowed),
     case_of(identity: "dev_a_family_layer_reaches_only_its_own_model", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_other, key: "kother") && contains(s: lay_other, p: "m-q4"), observed: lay_other),
+    case_of(identity: "dev_the_broadest_layer_is_the_first_model_listed", held: first_listed_model_is(answer: acceptance_models, model: "reasoning"), observed: acceptance_models),
     case_of(identity: "dev_red_a_layer_no_row_declares_answers_404", held: contains(s: acceptance_models, p: "4335") && contains(s: lay_too_deep, p: "\n404 exit=0") && !contains(s: lay_too_deep, p: "upstream=") && contains(s: lay_wrong_branch, p: "\n404 exit=0") && !contains(s: lay_wrong_branch, p: "upstream=") && placed_on(answer: lay_bare, key: "kbare"), observed: concat(lay_too_deep, concat(lay_wrong_branch, lay_bare))),
     case_of(identity: "world_is_removed", held: removed == 0, observed: to_string(removed)),
   ]
@@ -1270,6 +1281,7 @@ fn falsifier_expected_identities() -> std.types.List<String> {
     "dev_a_deeper_layer_narrows_placement_and_measured_rows_come_first",
     "dev_a_conversation_that_narrows_its_layer_is_placed_again",
     "dev_a_family_layer_reaches_only_its_own_model",
+    "dev_the_broadest_layer_is_the_first_model_listed",
     "dev_red_a_layer_no_row_declares_answers_404",
     "srv3_rows_come_from_srv3_layout: a refused srv3 layout stops the write",
     "a_second_srv3_replica_without_its_own_naming_refuses_the_write",
