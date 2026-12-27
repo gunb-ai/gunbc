@@ -293,7 +293,11 @@ fn now_nanos() -> u128 {
 }
 
 /// Block until `charge` holds the footprint of `mode`, against a budget of `budget` units in `dir`.
-/// A charge that already covers the footprint returns at once: a later label reuses it.
+/// A charge that already covers the footprint returns at once: a later label reuses it. A charge that
+/// must grow -- a stored load found evicted, upgraded to a resolve -- first releases the units it
+/// holds and then waits for the whole footprint under its original ticket, so no client ever waits
+/// while holding units: holding while waiting would let a host full of upgrading clients deadlock.
+/// Growth is only ever asked before the load it charges, so nothing it released was resident.
 pub(crate) fn charge(
     dir: &Path,
     mut charge: ClientCharge,
@@ -307,6 +311,7 @@ pub(crate) fn charge(
     if charge.units() >= need {
         return Ok(charge);
     }
+    charge.units.clear();
     let io = |e: std::io::Error| format!("the memory units in {} failed: {e}", dir.display());
     std::fs::create_dir_all(dir).map_err(io)?;
     let admit_path = dir.join(ADMIT_LOCK);
@@ -1564,8 +1569,38 @@ mod tests {
         assert_eq!(
             charged_units(&d),
             EXPENSIVE.footprint_units(),
-            "only the difference was taken"
+            "the grown charge holds its whole footprint and nothing beside it"
         );
+    }
+
+    #[test]
+    fn clients_upgrading_a_full_budget_to_resolves_do_not_deadlock() {
+        let d = scratch("upgrade");
+        let budget = EXPENSIVE.footprint_units();
+        assert_eq!(
+            budget,
+            2 * CHEAP.footprint_units(),
+            "two stored loads fill it"
+        );
+        let older = now_charge(&d, CHEAP, budget);
+        let younger = now_charge(&d, CHEAP, budget);
+        let upgrade = |held: ClientCharge| {
+            let (tx, rx) = mpsc::channel();
+            let dir = d.clone();
+            std::thread::spawn(move || {
+                let grown = charge(&dir, held, EXPENSIVE, budget, &roomy, "t", |_| {}).unwrap();
+                let _ = tx.send(grown);
+            });
+            rx
+        };
+        let older = upgrade(older);
+        let younger = upgrade(younger);
+        let first = older
+            .recv_timeout(Duration::from_secs(6))
+            .expect("a client that releases what it holds before it waits lets the oldest grow");
+        assert!(younger.recv_timeout(Duration::from_millis(500)).is_err());
+        drop(first);
+        assert!(younger.recv_timeout(Duration::from_secs(6)).is_ok());
     }
 
     #[test]
