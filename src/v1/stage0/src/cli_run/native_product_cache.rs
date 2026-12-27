@@ -292,20 +292,16 @@ pub(super) struct EntryProbe {
     pub reads: super::demand_acquire::AcquiredReads,
 }
 
+/// The scope of an entry the CALLER already admitted: the anchored answer rides on, so nothing here
+/// asks the spelling again and an answer admitted upstream is never reconsidered as relative.
 fn entry_scope(
     root: &Path,
     workspace: &Path,
     roots: &[String],
-    entry: &str,
+    entry: &super::AnchoredEntry,
 ) -> Option<super::resolved_program_store::ProgramScope> {
     // Admission still applies before a hit, even when a previously available
     // search root has disappeared without supplying any source files.
-    // The file checked, the containment asked and the spelling keyed on come from ONE derivation,
-    // and a spelling the load itself would refuse is no cache hit: the cold route answers it.
-    let anchored = match super::anchored_entry_path(entry, workspace) {
-        Ok(anchored) => anchored,
-        Err(_) => return None,
-    };
     if roots.iter().any(|r| super::admit_source_root(r).is_err()) {
         return None;
     }
@@ -315,7 +311,7 @@ fn entry_scope(
         workspace,
         roots,
         "native-entry-first-root-wins-v1",
-        &anchored.identity,
+        &entry.identity,
         &[],
     )
     .ok()
@@ -366,19 +362,20 @@ pub(super) fn capture_entry_inputs(
     root: &Path,
     workspace: &Path,
     roots: &[String],
-    entry: &str,
+    entry: &super::AnchoredEntry,
     key: &ProductKey,
     prepared: &super::emission::PreparedEmission<'_>,
     reads: &super::demand_acquire::AcquiredReads,
 ) -> Option<EntryInputs> {
     use super::resolved_program_store::{manifest_text, observe_read_set};
+    let identity = entry.identity.as_str();
     let scope = entry_scope(root, workspace, roots, entry).or_else(|| {
-        eprintln!("v2-native-route: entry reuse unavailable for {entry}: scope not admitted");
+        eprintln!("v2-native-route: entry reuse unavailable for {identity}: scope not admitted");
         None
     })?;
     let facts = observe_read_set(workspace, reads, &prepared.resolved.source_indices)
         .inspect_err(|cause| {
-            eprintln!("v2-native-route: entry reuse unavailable for {entry}: {cause}")
+            eprintln!("v2-native-route: entry reuse unavailable for {identity}: {cause}")
         })
         .ok()?;
     // Require direct file evidence or a fully observed derived roster.
@@ -388,9 +385,9 @@ pub(super) fn capture_entry_inputs(
         .filter(|f| f.kind == "file")
         .map(|f| (f.path.as_str(), f.observation.as_str()))
         .collect();
-    if !files.contains_key(entry) || prepared.sources.is_empty() {
+    if !files.contains_key(identity) || prepared.sources.is_empty() {
         eprintln!(
-            "v2-native-route: no acquired entry for {entry} among {} observations",
+            "v2-native-route: no acquired entry for {identity} among {} observations",
             files.len()
         );
         return None;
@@ -401,7 +398,7 @@ pub(super) fn capture_entry_inputs(
         if observed != Some(expected.as_str())
             && !(observed.is_none() && derived_entry_source_held(workspace, roots, source, &facts))
         {
-            eprintln!("v2-native-route: entry reuse unavailable for {entry}: snapshot for {} differs, observed={observed:?}", source.path);
+            eprintln!("v2-native-route: entry reuse unavailable for {identity}: snapshot for {} differs, observed={observed:?}", source.path);
             return None;
         }
     }
@@ -469,7 +466,7 @@ pub(super) fn probe_entry(
     workspace: &Path,
     build_location: &Path,
     roots: &[String],
-    entry: &str,
+    entry: &super::AnchoredEntry,
 ) -> Option<EntryProbe> {
     let scope = entry_scope(root, workspace, roots, entry)?;
     // Only a local writer leaves the inputs of the crate writer. A transferred
@@ -500,9 +497,13 @@ pub(super) fn probe_entry(
         if manifest.key != key {
             continue;
         }
-        let Some((key, reads)) =
-            validate_entry_inputs(workspace, build_location, &scope, entry, &manifest)
-        else {
+        let Some((key, reads)) = validate_entry_inputs(
+            workspace,
+            build_location,
+            &scope,
+            &entry.identity,
+            &manifest,
+        ) else {
             continue;
         };
         let Ok(payload) = std::fs::read(emission_path) else {
@@ -854,6 +855,11 @@ pub(super) fn serve_workspace_verification(
 
 #[cfg(test)]
 mod tests {
+    /// The admission the cache demands of its callers: an entry the caller has ANCHORED. A spelling
+    /// the reader cannot reach never becomes one, so it can never bring a hit.
+    fn admit(entry: &str, workspace: &std::path::Path) -> super::super::AnchoredEntry {
+        super::super::anchored_entry_path(entry, workspace).expect("the spelling admits")
+    }
     use super::*;
 
     fn serve_manifest(closure: &str) -> Manifest {
@@ -1000,11 +1006,14 @@ mod tests {
         };
         let before = key(&first.sources);
         let store = scratch("provider-reads");
-        let scope = entry_scope(&store, &workspace, &roots, entry).unwrap();
+        let admitted = admit(entry, &workspace);
+        let scope = entry_scope(&store, &workspace, &roots, &admitted).unwrap();
         let mut manifest = manifest_for(&before, b"product");
         manifest.inputs = Some(
-            capture_entry_inputs(&store, &workspace, &roots, entry, &before, &first, &reads)
-                .expect("the generated provider is part of discovery"),
+            capture_entry_inputs(
+                &store, &workspace, &roots, &admitted, &before, &first, &reads,
+            )
+            .expect("the generated provider is part of discovery"),
         );
         assert!(validate_entry_inputs(
             &workspace,
@@ -1958,6 +1967,7 @@ mod tests {
             .to_str()
             .unwrap();
         let roots = [sources.to_str().unwrap().to_string()];
+        let admitted = admit(entry, &workspace);
         let request = CompileRequest::entry(
             &roots,
             entry,
@@ -1978,7 +1988,7 @@ mod tests {
         .unwrap();
         let mut manifest = manifest_for(&k, b"exe");
         manifest.inputs = Some(
-            capture_entry_inputs(&store, &workspace, &roots, entry, &k, &prepared, &reads)
+            capture_entry_inputs(&store, &workspace, &roots, &admitted, &k, &prepared, &reads)
                 .expect("the entry and its dependency must be observed"),
         );
         let run = prepared.emit();
@@ -1990,7 +2000,15 @@ mod tests {
         let write = |m: &Manifest| {
             std::fs::write(product.join(MANIFEST), serde_json::to_vec(m).unwrap()).unwrap()
         };
-        let probe = || probe_entry(&store, &workspace, &build_at("probe-build"), &roots, entry);
+        let probe = || {
+            probe_entry(
+                &store,
+                &workspace,
+                &build_at("probe-build"),
+                &roots,
+                &admitted,
+            )
+        };
         let hit = probe().expect("unchanged entry");
         assert_eq!(hit.key.digest, k.digest);
         assert_eq!(hit.reads.facts, reads.facts);
@@ -2026,15 +2044,13 @@ mod tests {
         std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();
         assert!(probe().is_none());
         std::fs::write(product.join(LOCAL_EMISSION), saved).unwrap();
-        assert!(probe_entry(
-            &store,
-            &workspace,
-            &build_at("probe-build"),
-            &roots,
-            "another.dag"
-        )
-        .is_none());
-        assert!(probe_entry(&store, &workspace, &build_at("probe-build"), &[], entry).is_none());
+        assert!(
+            super::super::anchored_entry_path("another.dag", &workspace).is_err(),
+            "an entry the reader cannot reach admits nothing, so it brings no product"
+        );
+        assert!(
+            probe_entry(&store, &workspace, &build_at("probe-build"), &[], &admitted).is_none()
+        );
         std::fs::write(fixture.join("unrelated.txt"), "still current").unwrap();
         assert!(probe().is_some());
         std::fs::write(&provider, definition.replace("42", "43")).unwrap();
@@ -2053,29 +2069,16 @@ mod tests {
         // below is one the load refuses, so it brings no hit; the plain spelling answers again right
         // after, which makes the refusal, not the store, the cause. The scope axis of an admitted
         // spelling is compared, so a refusal is never mistaken for a different scope.
-        let committed_scope = entry_scope(&store, &workspace, &roots, entry)
+        let admitted = admit(entry, &workspace);
+        let committed_scope = entry_scope(&store, &workspace, &roots, &admitted)
             .expect("the plain spelling admits a scope")
             .scope;
+        // A spelling the load itself refuses never becomes an admitted answer, so it never reaches
+        // the store at all: the cold route is the only answer it gets.
         let backslash = entry.replace("/src/", "/src\\");
-        assert!(entry_scope(&store, &workspace, &roots, &backslash).is_none());
-        assert!(probe_entry(
-            &store,
-            &workspace,
-            &build_at("probe-build"),
-            &roots,
-            &backslash
-        )
-        .is_none());
+        assert!(super::super::anchored_entry_path(&backslash, &workspace).is_err());
         let escape = format!("../{entry}");
-        assert!(entry_scope(&store, &workspace, &roots, &escape).is_none());
-        assert!(probe_entry(
-            &store,
-            &workspace,
-            &build_at("probe-build"),
-            &roots,
-            &escape
-        )
-        .is_none());
+        assert!(super::super::anchored_entry_path(&escape, &workspace).is_err());
         #[cfg(unix)]
         {
             // A spelling that steps out with `..` is refused before anything is read, whether or not a
@@ -2089,22 +2092,11 @@ mod tests {
             std::os::unix::fs::symlink(nested.join("deep"), &twin_link).unwrap();
             let twin_spelling = entry.replace("/src/entry.dag", "/src/twinlink/../entry.dag");
             assert!(
-                entry_scope(&store, &workspace, &roots, &twin_spelling).is_none(),
-                "a spelling that steps out admits no scope, with a link where it steps"
-            );
-            assert!(
-                probe_entry(
-                    &store,
-                    &workspace,
-                    &build_at("probe-build"),
-                    &roots,
-                    &twin_spelling
-                )
-                .is_none(),
-                "a refused spelling brings no committed product"
+                super::super::anchored_entry_path(&twin_spelling, &workspace).is_err(),
+                "a spelling that steps out admits nothing, with a link where it steps"
             );
             assert_eq!(
-                entry_scope(&store, &workspace, &roots, entry)
+                entry_scope(&store, &workspace, &roots, &admitted)
                     .expect("the plain spelling admits a scope")
                     .scope,
                 committed_scope,

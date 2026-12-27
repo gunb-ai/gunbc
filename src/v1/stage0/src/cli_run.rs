@@ -129,7 +129,7 @@ mod entry_anchor;
 mod entry_resolve;
 
 pub(crate) use entry_anchor::{
-    anchored_entry_path, entry_identity, plain_entry, AnchoredEntryRefusal,
+    anchored_entry_path, entry_identity, plain_entry, AnchoredEntry, AnchoredEntryRefusal,
 };
 
 pub mod pre_entry_phase;
@@ -598,9 +598,16 @@ fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
     let locus = if named.is_absolute() {
         named.to_path_buf()
     } else {
-        std::env::current_dir()
-            .unwrap_or_else(|_| named.to_path_buf())
-            .join(named)
+        // A relative root means a folder under the one the reader runs in. Without that folder the
+        // spelling names nothing, so it refuses: joining the name onto itself would invent a path.
+        let current = std::env::current_dir().map_err(|cause| {
+            format!(
+                "workspace_root: {GUNBC_WORKSPACE_ROOT_ENV}={} is relative and the folder the \
+                 reader runs in is unavailable: {cause}",
+                named.display()
+            )
+        })?;
+        current.join(named)
     };
     if !locus.join("dag").is_dir() {
         return Err(format!(

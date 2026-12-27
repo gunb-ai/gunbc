@@ -848,11 +848,14 @@ fn prepare_emitted_compiler_for_entry(
     entry: &str,
 ) -> Result<EmittedPreparation, PreparationRefusal> {
     let workspace = super::process_workspace_root();
-    // ANCHORED ONCE, AT THE START: the read, the product key, the facts and the probe package all
-    // name the entry by that one identity; a refused spelling prepares nothing.
-    let identity = super::anchored_entry_path(entry, &workspace)
-        .map_err(|refusal| PreparationRefusal::from(format!("V2-NATIVE REFUSAL cause={refusal}")))?
-        .identity;
+    // ANCHORED ONCE, AT THE START, AND CARRIED: the admitted answer -- the file the reader reached
+    // and the identity every lookup uses -- rides on through the product cache, the crate writer and
+    // the facts, so nothing behind this point asks the spelling again or reconsiders an admitted
+    // absolute path as relative. A missing entry keeps the emission class it had before the anchor
+    // existed, so a refused specimen stays a disagreement (exit 1) and never an unobserved one.
+    let anchored = super::anchored_entry_path(entry, &workspace)
+        .map_err(|refusal| PreparationRefusal::emission(refusal.phase, &refusal.text))?;
+    let identity = anchored.identity.as_str();
     // A root PRIVATE TO THIS RUN, created under the declared execution environment's base
     // (per-job runner temp in CI, system temp locally): `emitted_closure_compile_host`
     // `PrivateProbeRoot`. No other run can name it, so nothing here needs excluding a peer.
@@ -875,7 +878,7 @@ fn prepare_emitted_compiler_for_entry(
         if let Some(root) = super::native_product_cache::store_root() {
             return Err(PreparationRefusal::from(format!(
                 "V2-NATIVE REFUSAL cause=NativeProductReuseRefused — {PRODUCT_REUSE_ENV}={PRODUCT_REUSE_FRESH_VALUE} \
-                 requires this run to emit and build {entry} itself, yet GUNBC_NATIVE_CACHE_ROOT binds a native \
+                 requires this run to emit and build {identity} itself, yet GUNBC_NATIVE_CACHE_ROOT binds a native \
                  product store at {}; a restored final product may not stand in for the build this run owes, so \
                  unbind the store or withdraw the input",
                 root.display()
@@ -883,12 +886,15 @@ fn prepare_emitted_compiler_for_entry(
         }
         eprintln!(
             "v2-native-route: FRESH PRODUCT REQUIRED — {PRODUCT_REUSE_ENV}={PRODUCT_REUSE_FRESH_VALUE}: the native \
-             product store is not consulted and nothing is committed; {entry} is emitted and built by this run"
+             product store is not consulted and nothing is committed; {identity} is emitted and built by this run"
         );
         None
     } else {
         super::native_product_cache::store_root()
     };
+    // THE ONE PLACE THE TYPED SPELLING SURVIVES: the shared compile route admits its own entry, and
+    // it must measure the same spelling the run measured -- an absolute one stays absolute, so both
+    // routes reach the file by the same strip and can never disagree on which file this is.
     let request = super::CompileRequest::entry(
         source_roots,
         entry,
@@ -917,7 +923,7 @@ fn prepare_emitted_compiler_for_entry(
             &workspace,
             &build_location,
             source_roots,
-            &identity,
+            &anchored,
         )
     });
     let prepare = || {
@@ -952,7 +958,7 @@ fn prepare_emitted_compiler_for_entry(
                     root,
                     &workspace,
                     source_roots,
-                    &identity,
+                    &anchored,
                     key,
                     &prepared,
                     &reads,
@@ -962,7 +968,7 @@ fn prepare_emitted_compiler_for_entry(
         };
         // Even a product with no local emission must supply the current workspace.
         // Emit at most once and retain this run for a cold build after any refusal.
-        eprintln!("v2-native-route: emitting {entry} (seed, in-process)");
+        eprintln!("v2-native-route: emitting {identity} (seed, in-process)");
         let run = prepared.emit();
         match &run.disposition {
             super::CompileDisposition::Completed { .. } => {}
@@ -1022,7 +1028,7 @@ fn prepare_emitted_compiler_for_entry(
                 super::native_product_cache::Lookup::Miss => {
                     super::native_product_cache::record_outcome(
                         root,
-                        &identity,
+                        identity,
                         key,
                         "miss",
                         restore_miss,
@@ -1032,7 +1038,7 @@ fn prepare_emitted_compiler_for_entry(
                 super::native_product_cache::Lookup::Refused { cause } => {
                     super::native_product_cache::record_outcome(
                         root,
-                        &identity,
+                        identity,
                         key,
                         "refused",
                         Some(cause),
@@ -1075,7 +1081,7 @@ fn prepare_emitted_compiler_for_entry(
                                 // the entry: count once, build cold, leave the entry standing.
                                 super::native_product_cache::record_outcome(
                                     root,
-                                    entry,
+                                    identity,
                                     key,
                                     "refused",
                                     Some(&format!(
@@ -1093,7 +1099,7 @@ fn prepare_emitted_compiler_for_entry(
                     ) {
                         super::native_product_cache::record_outcome(
                             root,
-                            entry,
+                            identity,
                             key,
                             "refused",
                             Some(&cause),
@@ -1118,13 +1124,13 @@ fn prepare_emitted_compiler_for_entry(
                             &snapshot.edges,
                             &snapshot.crates,
                             &probe_root,
-                            entry,
+                            identity,
                         ) {
                             Ok(emitted) => emitted,
                             Err(cause) => {
                                 super::native_product_cache::record_outcome(
                                     root,
-                                    entry,
+                                    identity,
                                     key,
                                     "refused",
                                     Some(&cause),
@@ -1140,7 +1146,7 @@ fn prepare_emitted_compiler_for_entry(
                         super::emitted_closure_compile_host::write_probe_crate(
                             run,
                             &probe_root,
-                            entry,
+                            identity,
                         )
                         .map_err(|cause| {
                             format!("V2-NATIVE REFUSAL cause=EmittedCrateNotWritten — {cause}")
@@ -1154,7 +1160,7 @@ fn prepare_emitted_compiler_for_entry(
                     ) {
                         super::native_product_cache::record_outcome(
                             root,
-                            entry,
+                            identity,
                             key,
                             "refused",
                             Some(&cause),
@@ -1162,7 +1168,7 @@ fn prepare_emitted_compiler_for_entry(
                         );
                         break 'product;
                     }
-                    let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
+                    let parse_compiler_identity = if identity == V2_NATIVE_CLI_ENTRY {
                         parse_compiler_identity(
                             source_roots,
                             &workspace,
@@ -1183,7 +1189,7 @@ fn prepare_emitted_compiler_for_entry(
                     // nothing re-hashes, so the executed binary's content identity is that value.
                     if admit_restored_serve(
                         root,
-                        &identity,
+                        identity,
                         key,
                         &manifest,
                         &verified_bytes,
@@ -1195,7 +1201,7 @@ fn prepare_emitted_compiler_for_entry(
                     }
                     if let Some(probe) = &early {
                         super::demand_acquire::read_set_replay(&probe.reads);
-                        eprintln!("v2-native-route: verified entry before resolution entry={entry} key={}", key.digest);
+                        eprintln!("v2-native-route: verified entry before resolution entry={identity} key={}", key.digest);
                     }
                     let seed_identity = std::env::current_exe()
                         .ok()
@@ -1228,33 +1234,34 @@ fn prepare_emitted_compiler_for_entry(
                         restored: true,
                     };
                     eprintln!(
-                        "v2-native-route: native product RESTORED entry={entry} key={} axes={:?}",
+                        "v2-native-route: native product RESTORED entry={identity} key={} axes={:?}",
                         key.digest, key.axes
                     );
                     return Ok(restored);
                 }
                 super::native_product_cache::Lookup::Refused { cause } => eprintln!(
-                    "v2-native-route: native product REFUSED entry={entry} key={} cause={cause} — \
+                    "v2-native-route: native product REFUSED entry={identity} key={} cause={cause} — \
                  entry left in place, rebuilding",
                     key.digest
                 ),
                 super::native_product_cache::Lookup::Miss => eprintln!(
-                    "v2-native-route: native product MISS entry={entry} key={} axes={:?}",
+                    "v2-native-route: native product MISS entry={identity} key={} axes={:?}",
                     key.digest, key.axes
                 ),
             }
         }
     }
     drop(early);
-    eprintln!("v2-native-route: building {entry} cold (seed, in-process)");
+    eprintln!("v2-native-route: building {identity} cold (seed, in-process)");
     // A refused early hit has not performed acquisition yet. Key the
     // replacement on what the actual emission consumes, even if inputs moved.
     let (run, product_key, inputs) = match prepared_once {
         Some(cold) => cold,
         None => prepare()?,
     };
-    let emitted = super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
-        .map_err(|cause| format!("V2-NATIVE REFUSAL cause=EmittedCrateNotWritten — {cause}"))?;
+    let emitted =
+        super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, identity)
+            .map_err(|cause| format!("V2-NATIVE REFUSAL cause=EmittedCrateNotWritten — {cause}"))?;
     let crate_dir = emitted.root.clone();
     let written = emitted.files.len();
     let closure_identity = emitted_closure_identity(&emitted)?;
@@ -1301,7 +1308,7 @@ fn prepare_emitted_compiler_for_entry(
     // keeps "the emitted tree is really being compiled" one fact with one home
     // (gunbc.design_argument::single_authority). Both builds are attributed to the one probe
     // symbol, so the green arm never searches for a symbol the red arm did not inject.
-    let entry_module = super::emitted_closure_compile_host::entry_rust_module(entry, &workspace)
+    let entry_module = super::emitted_closure_compile_host::entry_rust_module(identity, &workspace)
         .map_err(|cause| format!("V2-NATIVE REFUSAL cause=EntryModuleUnreadable — {cause}"))?;
     // THE FAULT EXPERIMENT IS SKIPPED ONLY WHEN THE WORKFLOW SAYS SO, and says so in the log. The
     // input is `gunbc.emitted_subject_build_gate` `native_fault_experiment_env_name`, set by
@@ -1467,7 +1474,7 @@ fn prepare_emitted_compiler_for_entry(
                 &build_location,
             )?;
         eprintln!(
-            "v2-native-route: FRESH PRODUCT RECEIPT entry={entry} realization=fresh \
+            "v2-native-route: FRESH PRODUCT RECEIPT entry={identity} realization=fresh \
              source_tree={source_tree} closure_identity={closure_identity} \
              seed_sha256={seed_identity} toolchain={toolchain} \
              build_configuration={build_configuration} executable_sha256={binary_identity}"
@@ -1490,7 +1497,7 @@ fn prepare_emitted_compiler_for_entry(
     // in the cache manifest: a later run cannot verify it on a restore (it depends on this run's emitted Rust),
     // so there is no consumer for a committed copy, and a never-trusted identity in the manifest only invites
     // someone to trust it later (gunbc.design_argument::consumption).
-    let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
+    let parse_compiler_identity = if identity == V2_NATIVE_CLI_ENTRY {
         let digest =
             parse_compiler_identity(source_roots, &workspace, &emitted, &build.rustc_identity)?;
         eprintln!(
@@ -1523,12 +1530,12 @@ fn prepare_emitted_compiler_for_entry(
         };
         match super::native_product_cache::commit(root, key, &binary_path, &manifest) {
             Ok(()) => eprintln!(
-                "v2-native-route: native product committed entry={entry} key={}",
+                "v2-native-route: native product committed entry={identity} key={}",
                 key.digest
             ),
             // A store that cannot be written costs the next run its hit, never this run its result.
             Err(cause) => eprintln!(
-                "v2-native-route: native product NOT committed entry={entry} key={} — {cause}",
+                "v2-native-route: native product NOT committed entry={identity} key={} — {cause}",
                 key.digest
             ),
         }
@@ -7646,18 +7653,22 @@ mod native_served_fixture {
         let probe_root =
             super::super::emitted_closure_compile_host::create_private_probe_root(&probe_base)
                 .expect("seed probe root");
+        // The seed names its product exactly as the production route does: by the admitted identity.
+        let admitted =
+            super::super::anchored_entry_path(entry, &workspace).expect("seed admission");
+        let identity = admitted.identity.as_str();
         let build_location =
-            super::super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+            super::super::emitted_closure_compile_host::probe_crate_dir(&probe_root, identity);
         std::fs::create_dir_all(&build_location).expect("seed build location");
         let key = super::super::native_product_cache::derive_key(
             &prepared.sources,
-            entry,
+            identity,
             &workspace,
             &build_location,
         )
         .expect("seed key");
         let inputs = super::super::native_product_cache::capture_entry_inputs(
-            &root, &workspace, roots, entry, &key, &prepared, &reads,
+            &root, &workspace, roots, &admitted, &key, &prepared, &reads,
         )
         .expect("native entry read set");
         let run = prepared.emit();
@@ -7722,7 +7733,7 @@ mod native_served_fixture {
             &workspace,
             &build_location,
             roots,
-            entry,
+            &admitted,
         )
         .expect("the seeded product is eligible before acquisition");
         assert_eq!(early.key.digest, key.digest);
