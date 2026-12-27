@@ -412,17 +412,6 @@ fn slot_reading_owed(s: SlotStanding) -> std.optional.Optional<std.types.NonEmpt
   }
 }
 
-fn reading_owed_line(host: product.host_identity.HostIdentity, s: SlotStanding) -> std.types.List<String> {
-  match slot_reading_owed(s: s) {
-    std.optional.Absent => [] as std.types.List<String>
-    std.optional.Present { value: ask } => [join([host as String, ": ", ask as String], "")]
-  }
-}
-
-fn readings_owed(slot: HardwareSlot) -> std.types.List<String> {
-  flat_map(hardware_sheet_hosts(), h => flat_map(slot_standings(host: h, slot: slot), s => reading_owed_line(host: h, s: s)))
-}
-
 data unplaced_purchases: std.types.List<UnplacedPurchase> = [
   UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.fsp_flexguru_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr },
   UnplacedPurchase { lot: gunbc.fleet.fleet_acquisition_census.vmg850_oct_lot, bought_in: "October 2026" as std.types.NonEmptyStr },
