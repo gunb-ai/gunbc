@@ -1259,6 +1259,11 @@ fn w_file_planted_in_store(steps: std.types.List<gunbc.compute.restricted_compil
   })
 }
 
+fn w_plan_steps_reusing(host: product.host_identity.HostIdentity, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, known_host: product.host_identity.HostIdentity, known_steps: std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep>) -> std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep> {
+  if (host as String) == (known_host as String) { return known_steps }
+  w_restricted_plan_steps(host: host, units: units)
+}
+
 test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -> Bool {
   let units = w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
   let hosts = gunbc.compute.remote_build_hosts.remote_build_restricted_compile_hosts()
@@ -1269,7 +1274,7 @@ test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -
   let with_bind = map(units, u => if u.name == gunbc.compute.restricted_compile_units.restricted_compile_service_template_name { gunbc.compute.restricted_compile_units.RestrictedCompileUnitText { name: u.name, text: concat(u.text, concat("\nBindPaths=", store)) } } else { u })
   count(hosts) > 0
     && all(hosts, h => w_store_has_one_writer(
-      steps: w_restricted_plan_steps(host: h, units: units),
+      steps: w_plan_steps_reusing(host: h, units: units, known_host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, known_steps: steps),
       units: units,
       store: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h).serve_binary) as String,
       serve_binary: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h).serve_binary as String,
