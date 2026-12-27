@@ -1153,7 +1153,7 @@ test fn the_setup_creates_what_the_route_needs() -> Bool {
     }
 }
 
-fn w_store_has_one_writer(steps: std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep>, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, store: String, serve_binary: String) -> Bool {
+fn w_store_has_one_writer(steps: std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep>, store: String, serve_binary: String) -> Bool {
   let keys = flat_map(steps, st => match st {
     gunbc.compute.restricted_compile_setup.SetupFile { path, owner, mode: _, content } => if std.algebra.string_contains(s: path, pattern: "/.ssh/authorized_keys") { [WStoreKeys { owner: owner.user as String, content: content }] } else { [] }
     _ => []
@@ -1191,10 +1191,13 @@ fn w_store_has_one_writer(steps: std.types.List<gunbc.compute.restricted_compile
           && count(preflight) == 1
           && all(preflight, f => f.account == k.owner && f.store == store)
           && !root_writes_inside
-          && count(units) > 0
-          && all(units, u => !std.algebra.string_contains(s: u.text, pattern: store) && !any(split(s: u.text, delimiter: "\n"), l => w_writable_directive(line: l)))
     }
   }
+}
+
+fn w_units_never_write_the_store(units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, store: String) -> Bool {
+  count(units) > 0
+    && all(units, u => !std.algebra.string_contains(s: u.text, pattern: store) && !any(split(s: u.text, delimiter: "\n"), l => w_writable_directive(line: l)))
 }
 
 fn w_inside_store(path: String, store: String) -> Bool {
@@ -1259,9 +1262,11 @@ fn w_file_planted_in_store(steps: std.types.List<gunbc.compute.restricted_compil
   })
 }
 
-fn w_plan_steps_reusing(host: product.host_identity.HostIdentity, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, known_host: product.host_identity.HostIdentity, known_steps: std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep>) -> std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep> {
-  if (host as String) == (known_host as String) { return known_steps }
-  w_restricted_plan_steps(host: host, units: units)
+fn w_host_store_has_one_writer(host: product.host_identity.HostIdentity, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>) -> Bool {
+  let serve_binary = gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host).serve_binary
+  let store = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: serve_binary) as String
+  w_store_has_one_writer(steps: w_restricted_plan_steps(host: host, units: units), store: store, serve_binary: serve_binary as String)
+    && w_units_never_write_the_store(units: units, store: store)
 }
 
 test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -> Bool {
@@ -1273,16 +1278,11 @@ test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -
   let owner = gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name as String
   let with_bind = map(units, u => if u.name == gunbc.compute.restricted_compile_units.restricted_compile_service_template_name { gunbc.compute.restricted_compile_units.RestrictedCompileUnitText { name: u.name, text: concat(u.text, concat("\nBindPaths=", store)) } } else { u })
   count(hosts) > 0
-    && all(hosts, h => w_store_has_one_writer(
-      steps: w_plan_steps_reusing(host: h, units: units, known_host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, known_steps: steps),
-      units: units,
-      store: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h).serve_binary) as String,
-      serve_binary: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h).serve_binary as String,
-    ))
-    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: "root", owner_only: true), units: units, store: store, serve_binary: instance.serve_binary as String)
-    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: owner, owner_only: false), units: units, store: store, serve_binary: instance.serve_binary as String)
-    && !w_store_has_one_writer(steps: w_file_planted_in_store(steps: steps, store: store), units: units, store: store, serve_binary: instance.serve_binary as String)
-    && !w_store_has_one_writer(steps: steps, units: with_bind, store: store, serve_binary: instance.serve_binary as String)
+    && all(hosts, h => w_host_store_has_one_writer(host: h, units: units))
+    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: "root", owner_only: true), store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: owner, owner_only: false), store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: w_file_planted_in_store(steps: steps, store: store), store: store, serve_binary: instance.serve_binary as String)
+    && !w_units_never_write_the_store(units: with_bind, store: store)
 }
 
 test fn the_setup_preflight_runs_the_routes_entries_and_holds_only_on_a_stored_program() -> Bool {
