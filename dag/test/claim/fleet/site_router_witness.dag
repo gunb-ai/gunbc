@@ -629,7 +629,7 @@ test fn witness_deviation_names_answer_every_outer_arm() -> Bool {
     gunbc.fleet.site_router.site_router_deviation_name(d: gunbc.fleet.site_router.CitizenshipPartDiffers { deviation: gunbc.fleet.site_router_citizenship.UpnpEnabled { reported: "ZQXV10" } }) as String,
     gunbc.fleet.site_router.site_router_deviation_name(d: gunbc.fleet.site_router.EthernetCountDiffers { desired: nat(n: 9), reported: nat(n: 8) }) as String,
   ]
-  let wanted = "the router identity, wanted router-01; RouterOS major differs, wanted 7; RouterOS release differs, wanted 7.24.8; the router boot firmware is behind; container mode is off; the LAN: a dhcp server is missing, wanted on bridge-lan; the LAN 10.77.1.0/24 overlaps its upstream; the upstream address could not be read; the tailnet: the auth key entry is missing; the citizenship: UPnP is on; the ethernet port count, wanted 9"
+  let wanted = "the router identity, wanted router-01; RouterOS major differs, wanted 7; RouterOS release differs, wanted 7.24.8; the router boot firmware differs from the available one; container mode is off; the LAN: a dhcp server is missing, wanted on bridge-lan; the LAN 10.77.1.0/24 overlaps its upstream; the upstream address could not be read; the tailnet: the auth key entry is missing; the citizenship: UPnP is not confirmed off; the ethernet port count, wanted 9"
   let whole = join(names, "; ")
   whole == wanted && !contains(whole, "ZQXV")
 }
@@ -672,7 +672,7 @@ test fn witness_deviation_names_answer_every_tailnet_arm() -> Bool {
     gunbc.fleet.site_router.site_router_tailnet_deviation_name(d: gunbc.fleet.site_router_tailnet.TailscaleContainerInTransition { status: "ZQXV34" }) as String,
     gunbc.fleet.site_router.site_router_tailnet_deviation_name(d: gunbc.fleet.site_router_tailnet.TailscaleContainerStopped { id: "ZQXV35" }) as String,
   ]
-  let wanted = "the tailnet: the container bridge is missing; the tailnet: the container bridge address is missing; the tailnet: the container bridge is not on the LAN list; the tailnet: the container veth is missing; the tailnet: the container veth differs; the tailnet: the container veth is not on the bridge; the tailnet: the container config differs; the tailnet: the environment entry is missing, wanted key TS_AUTHKEY; the tailnet: the environment entry differs, key TS_USERSPACE; the tailnet: the auth key entry is missing; the tailnet: the state mount is missing; the tailnet: the state mount differs; the tailnet: the container is missing; the tailnet: the container differs in image; the tailnet: the container is in transition; the tailnet: the container is stopped"
+  let wanted = "the tailnet: the container bridge is missing; the tailnet: the container bridge address is missing; the tailnet: the container bridge is not on the LAN list; the tailnet: the container veth is missing; the tailnet: the container veth differs; the tailnet: the container veth is not on the bridge; the tailnet: the container config differs; the tailnet: the environment entry is missing, wanted key TS_AUTHKEY; the tailnet: the environment entry differs, key TS_USERSPACE; the tailnet: the auth key entry is missing; the tailnet: the state mount is missing; the tailnet: the state mount differs; the tailnet: the container is missing; the tailnet: the container differs in image; the tailnet: the container is not reported as running or stopped; the tailnet: the container is stopped"
   let whole = join(names, "; ")
   whole == wanted && !contains(whole, "ZQXV")
 }
@@ -685,7 +685,7 @@ test fn witness_deviation_names_answer_every_citizenship_arm() -> Bool {
     gunbc.fleet.site_router.site_router_citizenship_deviation_name(d: gunbc.fleet.site_router_citizenship.PeerResolversInUse { id: "ZQXV37", interface: "ZQXV38" }) as String,
     gunbc.fleet.site_router.site_router_citizenship_deviation_name(d: gunbc.fleet.site_router_citizenship.UpnpEnabled { reported: "ZQXV39" }) as String,
   ]
-  let wanted = "the citizenship: a non-internet address is missing, wanted 10.0.0.0/8; the citizenship: the non-internet refusal is missing; the citizenship: the resolvers differ; the citizenship: a client still uses peer resolvers; the citizenship: UPnP is on"
+  let wanted = "the citizenship: a non-internet address is missing, wanted 10.0.0.0/8; the citizenship: the non-internet refusal is missing; the citizenship: the resolvers differ; the citizenship: a client's peer resolvers are not confirmed off; the citizenship: UPnP is not confirmed off"
   let whole = join(names, "; ")
   whole == wanted && !contains(whole, "ZQXV")
 }
@@ -753,8 +753,21 @@ test fn witness_citizenship_change_names_answer_every_arm() -> Bool {
 }
 
 test fn witness_plan_reason_text_carries_our_names() -> Bool {
-  gunbc.fleet.site_router_text.site_router_plan_blocked_text(deviation: "the tailnet: the auth key entry is missing") == "no modelled change remedies the tailnet: the auth key entry is missing"
-    && gunbc.fleet.site_router_text.site_router_awaiting_text(names: ["container mode is off", "the citizenship: UPnP is on"]) == "awaiting: container mode is off, the citizenship: UPnP is on"
+  let blocked = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "eight")))) {
+    std.upsert_decision.Refuse { reason: x } => x as String == "no modelled change remedies the ethernet port count, wanted 9"
+    _ => false
+  }
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease(address: "192.168.88.253")],
+  }
+  let awaiting = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: lan))) {
+    std.upsert_decision.Refuse { reason: x } => x as String == "awaiting: the LAN: a retired lease is still held"
+    _ => false
+  }
+  blocked && awaiting
 }
 
 test fn witness_platform_refusal_uses_our_own_word_for_a_package() -> Bool {
@@ -777,7 +790,7 @@ test fn witness_platform_refusal_uses_our_own_word_for_a_package() -> Bool {
 
 test fn witness_observe_refusal_text_names_operation_and_status_only() -> Bool {
   let line = gunbc.fleet.site_router_text.site_router_observe_refusal_text(c: gunbc.fleet.site_router_text.SiteRouterUnread { operation: "routeros.Rest.ListInterfaces", refusal: extdeps.transports.rest.RestStatusRefused { status: 403, body: "ZQXV63" } })
-  line == "the read of routeros.Rest.ListInterfaces was refused: status 403" && !contains(line, "ZQXV63")
+  line == "the read of routeros.Rest.ListInterfaces did not succeed: status 403" && !contains(line, "ZQXV63")
 }
 
 test fn witness_observation_lines_are_our_own_words() -> Bool {
@@ -800,16 +813,38 @@ test fn witness_inspection_lines_end_to_end() -> Bool {
 }
 
 test fn witness_apply_refused_line_holds_no_answer_body() -> Bool {
-  let line = gunbc.fleet.site_router_text.site_router_apply_refused_line(applied: gunbc.fleet.site_router.site_router_changes_text(changes: []), change: "SetRouterIdentity(router-01)", refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: "ZQXV71 leaked body" }, base: "https://10.57.165.1", inspection: "router router-01 CONVERGED")
-  line == "applied nothing; the router refused SetRouterIdentity(router-01); status 400; readback at https://10.57.165.1: router router-01 CONVERGED" && !contains(line, "ZQXV71")
+  let first = gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.AddLanAddress { address: "10.77.1.1", interface: "bridge-lan" } }
+  let second = gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.AddLanPool { name: "lan", ranges: "10.77.1.10-10.77.1.254" } }
+  let head = gunbc.fleet.site_router.site_router_round_line_head(applied: [gunbc.fleet.site_router.SetRouterIdentity { name: "router-01" }], changes: [first, second], outcome: gunbc.fleet.site_router.SiteRouterApplyRefused { change: first, refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: "ZQXV71 leaked body" } })
+  let line = gunbc.fleet.site_router_text.site_router_apply_refused_line(head: head, change: "ConvergeLanPart(AddLanAddress 10.77.1.1 on bridge-lan)", refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: "ZQXV71 leaked body" }, base: "https://10.57.165.1", inspection: "router router-01 CONVERGED")
+  line == "applied in earlier rounds SetRouterIdentity(router-01); this round's plan ConvergeLanPart(AddLanAddress 10.77.1.1 on bridge-lan), ConvergeLanPart(AddLanPool lan 10.77.1.10-10.77.1.254) stopped at ConvergeLanPart(AddLanAddress 10.77.1.1 on bridge-lan); ConvergeLanPart(AddLanAddress 10.77.1.1 on bridge-lan) was not confirmed; status 400; readback at https://10.57.165.1: router router-01 CONVERGED"
+    && !contains(line, "ZQXV71")
+    && !contains(line, "applied ConvergeLanPart")
 }
 
-test fn witness_upgrade_not_offered_line_hides_the_list() -> Bool {
-  gunbc.fleet.site_router_text.site_router_upgrade_not_offered_line(applied: gunbc.fleet.site_router.site_router_changes_text(changes: [gunbc.fleet.site_router.SetRouterIdentity { name: "router-01" }]), change: "UpgradeRouterOS(long-term, 7.24.8)", base: "https://10.57.165.1", inspection: "router router-01 DIVERGED (RouterOS release differs, wanted 7.24.8)") == "applied SetRouterIdentity(router-01); not carried out: UpgradeRouterOS(long-term, 7.24.8); the wanted version is not on the offered list, which is not shown; readback at https://10.57.165.1: router router-01 DIVERGED (RouterOS release differs, wanted 7.24.8)"
+test fn witness_upgrade_not_offered_line_names_the_change_and_the_readback() -> Bool {
+  let upg = gunbc.fleet.site_router.UpgradeRouterOs { channel: "long-term" as std.types.NonEmptyStr, target_release: "7.24.8" as std.types.NonEmptyStr }
+  let head = gunbc.fleet.site_router.site_router_round_line_head(applied: [gunbc.fleet.site_router.SetRouterIdentity { name: "router-01" }], changes: [upg, gunbc.fleet.site_router.UpgradeRouterBootFirmware], outcome: gunbc.fleet.site_router.SiteRouterUpgradeNotOffered { change: upg, offered: "ZQXV64" })
+  let line = gunbc.fleet.site_router_text.site_router_upgrade_not_offered_line(head: head, base: "https://10.57.165.1", inspection: "router router-01 DIVERGED (RouterOS release differs, wanted 7.24.8)")
+  line == "applied in earlier rounds SetRouterIdentity(router-01); this round's plan UpgradeRouterOS(long-term, 7.24.8), UpgradeRouterBootFirmware stopped at UpgradeRouterOS(long-term, 7.24.8); the router does not offer the wanted version; readback at https://10.57.165.1: router router-01 DIVERGED (RouterOS release differs, wanted 7.24.8)"
+    && !contains(line, "ZQXV64")
+    && !contains(line, "applied UpgradeRouterOS")
 }
 
 test fn witness_auth_key_not_in_custody_line_is_fixed() -> Bool {
-  gunbc.fleet.site_router_text.site_router_auth_key_not_in_custody_line(applied: gunbc.fleet.site_router.site_router_changes_text(changes: []), change: "ConvergeTailnetPart(AddTailscaleAuthKeyEnv)", base: "https://10.57.165.1", inspection: "router router-01 CONVERGED") == "applied nothing; not sent: ConvergeTailnetPart(AddTailscaleAuthKeyEnv); the auth key is not in custody; readback at https://10.57.165.1: router router-01 CONVERGED"
+  let add_key = gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.AddTailscaleAuthKeyEnv { list: "ZQXV62" as std.types.NonEmptyStr, key: "ZQXV63" as std.types.NonEmptyStr } }
+  let bridge_in = gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.AddContainerBridgeToLan { list: "LAN" as std.types.NonEmptyStr, interface: "containers" as std.types.NonEmptyStr } }
+  let head = gunbc.fleet.site_router.site_router_round_line_head(applied: [gunbc.fleet.site_router.SetRouterIdentity { name: "router-01" }], changes: [add_key, bridge_in], outcome: gunbc.fleet.site_router.SiteRouterAuthKeyNotInCustody { change: add_key })
+  let line = gunbc.fleet.site_router_text.site_router_auth_key_not_in_custody_line(head: head, base: "https://10.57.165.1", inspection: "router router-01 CONVERGED")
+  line == "applied in earlier rounds SetRouterIdentity(router-01); this round's plan ConvergeTailnetPart(AddTailscaleAuthKeyEnv), ConvergeTailnetPart(AddContainerBridgeToLan containers into LAN) stopped at ConvergeTailnetPart(AddTailscaleAuthKeyEnv); the auth key is not in custody, so the key was not sent; readback at https://10.57.165.1: router router-01 CONVERGED"
+    && !contains(line, "ZQXV62")
+    && !contains(line, "ZQXV63")
+    && !contains(line, "applied ConvergeTailnetPart")
+}
+
+test fn witness_head_for_applied_lists_every_change_once() -> Bool {
+  let head = gunbc.fleet.site_router.site_router_round_line_head(applied: [gunbc.fleet.site_router.SetRouterIdentity { name: "router-01" }], changes: [gunbc.fleet.site_router.UpgradeRouterBootFirmware], outcome: gunbc.fleet.site_router.SiteRouterApplied)
+  head as String == "applied SetRouterIdentity(router-01), UpgradeRouterBootFirmware"
 }
 
 test fn witness_auth_key_refusal_line_composes_the_cause() -> Bool {

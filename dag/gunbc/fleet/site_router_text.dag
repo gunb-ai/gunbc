@@ -8,7 +8,7 @@ type SiteRouterObserveRefusal
 fn site_router_observe_refusal_text(c: gunbc.fleet.site_router_text.SiteRouterObserveRefusal) -> String {
   match c {
     gunbc.fleet.site_router_text.SiteRouterUnread { operation: o, refusal: r } =>
-      join(["the read of ", o as String, " was refused: ", extdeps.transports.rest.rest_refusal_text(o: r)], "")
+      join(["the read of ", o as String, " did not succeed: ", extdeps.transports.rest.rest_refusal_text(o: r)], "")
     gunbc.fleet.site_router_text.EthernetFieldUnmodelled { interface: _, field: f, wire: _ } =>
       concat("an ethernet interface carries an unmodelled field: ", f as String)
     gunbc.fleet.site_router_text.PlatformFieldUnmodelled { subject: s, field: f, wire: _ } =>
@@ -47,26 +47,26 @@ fn site_router_diverged_line(subject: String, deviations: std.types.List<String>
   ], "")
 }
 
-fn site_router_apply_refused_line(applied: String, change: String, refusal: extdeps.transports.rest.RestRefusal, base: String, inspection: String) -> String {
+fn site_router_apply_refused_line(head: std.types.NonEmptyStr, change: String, refusal: extdeps.transports.rest.RestRefusal, base: String, inspection: String) -> String {
   join([
-    "applied ", applied, "; the router refused ", change, "; ",
+    head as String, "; ", change, " was not confirmed; ",
     extdeps.transports.rest.rest_refusal_text(o: refusal),
     "; readback at ", base, ": ", inspection,
   ], "")
 }
 
-fn site_router_upgrade_not_offered_line(applied: String, change: String, base: String, inspection: String) -> String {
+fn site_router_upgrade_not_offered_line(head: std.types.NonEmptyStr, base: String, inspection: String) -> String {
   join([
-    "applied ", applied, "; not carried out: ", change,
-    "; the wanted version is not on the offered list, which is not shown",
+    head as String,
+    "; the router does not offer the wanted version",
     "; readback at ", base, ": ", inspection,
   ], "")
 }
 
-fn site_router_auth_key_not_in_custody_line(applied: String, change: String, base: String, inspection: String) -> String {
+fn site_router_auth_key_not_in_custody_line(head: std.types.NonEmptyStr, base: String, inspection: String) -> String {
   join([
-    "applied ", applied, "; not sent: ", change,
-    "; the auth key is not in custody",
+    head as String,
+    "; the auth key is not in custody, so the key was not sent",
     "; readback at ", base, ": ", inspection,
   ], "")
 }
