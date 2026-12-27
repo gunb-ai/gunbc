@@ -1432,13 +1432,6 @@ data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterI
   why_it_differs: "The unit is the boot-time counterpart of the hand-run deploy this module assumes: router_dev_srv1_write_config stages bytes into the state directory the container mounts, and nothing here starts the container that reads them. Until a router realization owns that start, the pool's availability after a reboot rests on a file no row produces.",
 }
 
-fn router_nginx_render_sha256() -> String {
-  match router_dev_config(site: router_dev_srv1_site()) {
-    RouterDevConfigRendered { text: t } => std.content_hash.sha256_hex_of_text(text: t)
-    RouterDevConfigRefused { token: k } => concat("refused token: ", k)
-  }
-}
-
 fn router_first_party_rows_render_sha256() -> String {
   match router_dev_first_party_json(fp: router_dev_first_party()) {
     std.optional.Present { value: j } => std.content_hash.sha256_hex_of_text(text: j)
