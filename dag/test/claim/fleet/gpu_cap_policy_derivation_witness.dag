@@ -395,6 +395,17 @@ test fn an_operator_stated_supply_citing_no_ruling_is_withheld_not_summed() -> B
   }
 }
 
+test fn lionels_stated_supply_counts_at_1000_watts_and_owes_only_its_floor() -> Bool {
+  let psu = gunbc.fleet.host_power_constraints.lionel_c33c42_power_constraints.psu
+  let needs = gunbc.fleet.gpu_cap_policy_derivation.psu_needs(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, psu: psu)
+  needs.length() == 1
+    && any(needs, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuEfficiencyFloorUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
+    && match gunbc.fleet.gpu_cap_policy_derivation.psu_figures(psu: psu) {
+      std.optional.Present { value: f } => std.measure.watt_count(w: f.rated) == 1000
+      std.optional.Absent => false
+    }
+}
+
 test fn the_real_report_lists_srv2_and_its_reads() -> Bool {
   let md = gunbc.fleet.gpu_cap_policy_derivation.fleet_gpu_cap_report_md_with(inputs: gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs())
   std.algebra.string_contains(s: md, pattern: "| host-c7e1f9 | psu-srv2 = RM750e (ATX v3.1) 750 W DC; efficiency floor unread |")
