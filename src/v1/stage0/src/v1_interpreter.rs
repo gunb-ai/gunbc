@@ -25472,8 +25472,9 @@ pub(crate) fn resolve_published_mock_keys(
         };
         let val = eval_expr(body, &Env::empty(), ctx)?;
         // A case is published by standing in a list: every element of a data item annotated
-        // `List<PublishedMockCase>` is named, and any other shape is a fault — never a silent
-        // skip.
+        // `List<PublishedMockCase>` is named, and any shape the VALUE has is a fault — never a
+        // silent skip. A data item without a body is passed over here (the loader area decides
+        // whether this code ever sees it; see the plan note on unread written-path lists).
         let Value::List(items) = &val else {
             return Err(InterpError::TypeError {
                 msg: format!(
