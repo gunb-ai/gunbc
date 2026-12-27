@@ -8317,9 +8317,10 @@ fn belt_claim_located_lines(text: String, entry: String, function: std.types.Non
     []
   } else {
     fold(split(s: text, delimiter: "\n"), init: [] as std.types.List<gunbc.target_invocation.ClaimRouteLocatedLine>, f: fn(acc, l) {
-      match gunbc.target_invocation.claim_route_located_line(line: l) {
-        Absent => acc
-        Present { value } => if value.label == label { concat(acc, [value]) } else { acc }
+      match gunbc.target_invocation.claim_route_line_reading(line: l) {
+        gunbc.target_invocation.ClaimRouteLocated { line: value } => if value.label == label { concat(acc, [value]) } else { acc }
+        gunbc.target_invocation.ClaimRouteUnknownOutcomeWord { label: _, word: _ } => acc
+        gunbc.target_invocation.ClaimRouteNotVerdictLine => acc
       }
     })
   }
@@ -8345,11 +8346,50 @@ fn belt_claim_lines(document: String, entry: String, function: std.types.NonEmpt
   if label == "" {
     []
   } else {
-    filter(split(s: document, delimiter: "\n"), l => match gunbc.target_invocation.claim_route_located_line(line: l) {
-      Absent => false
-      Present { value } => value.label == label
+    filter(split(s: document, delimiter: "\n"), l => match gunbc.target_invocation.claim_route_line_reading(line: l) {
+      gunbc.target_invocation.ClaimRouteLocated { line: value } => value.label == label
+      gunbc.target_invocation.ClaimRouteUnknownOutcomeWord { label: word_label, word: _ } => word_label == label
+      gunbc.target_invocation.ClaimRouteNotVerdictLine => false
     })
   }
+}
+
+fn belt_claim_unknown_words(text: String, entry: String, function: std.types.NonEmptyStr) -> std.types.List<String> {
+  let label = gunbc.roadmap.roadmap_belt_actuate.belt_claim_expected_label(entry: entry, function: function as String)
+  if label == "" {
+    []
+  } else {
+    fold(split(s: text, delimiter: "\n"), init: [] as std.types.List<String>, f: fn(acc, l) {
+      match gunbc.target_invocation.claim_route_line_reading(line: l) {
+        gunbc.target_invocation.ClaimRouteLocated { line: _ } => acc
+        gunbc.target_invocation.ClaimRouteUnknownOutcomeWord { label: word_label, word } => if word_label == label { concat(acc, [word]) } else { acc }
+        gunbc.target_invocation.ClaimRouteNotVerdictLine => acc
+      }
+    })
+  }
+}
+
+fn belt_claim_unknown_word_public_reason(label: String, word: String) -> String {
+  join(["label ", label, " answered with unknown outcome word: ", word], "")
+}
+
+fn belt_claim_run_failure_reason(covered: std.types.List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation>, output: gunbc.roadmap.roadmap_belt_actuate.BeltClaimRunOutput) -> String {
+  let reasons = flat_map(covered, v => match v {
+    gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry, function } =>
+      match output {
+        gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: _, text } =>
+          map(gunbc.roadmap.roadmap_belt_actuate.belt_claim_unknown_words(text: text, entry: entry as String, function: function), word => gunbc.roadmap.roadmap_belt_actuate.belt_claim_unknown_word_public_reason(label: gunbc.roadmap.roadmap_belt_actuate.belt_claim_expected_label(entry: entry as String, function: function as String), word: word))
+        gunbc.roadmap.roadmap_belt_actuate.RunOutputAbsent { reason: _ } => [] as std.types.List<String>
+        gunbc.roadmap.roadmap_belt_actuate.RunOutputUnreadable { path: _, error: _ } => [] as std.types.List<String>
+      }
+    _ => [] as std.types.List<String>
+  })
+  join(reasons, "; ")
+}
+
+fn belt_claim_run_failure_detail(covered: std.types.List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation>, output: gunbc.roadmap.roadmap_belt_actuate.BeltClaimRunOutput, document: String) -> String {
+  let reason = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_failure_reason(covered: covered, output: output)
+  if reason == "" { document } else { reason }
 }
 
 fn belt_claim_executed_line_count(document: String, entry: String, function: std.types.NonEmptyStr) -> Int {
@@ -8361,7 +8401,7 @@ fn belt_claim_executed_line_count(document: String, entry: String, function: std
 
 fn belt_claim_passed(document: String, entry: String, function: std.types.NonEmptyStr) -> Bool {
   let lines = belt_claim_located_lines(text: document, entry: entry, function: function)
-  count(lines) == 1 && all(lines, line => belt_claim_located_line_is_pass(line: line))
+  count(lines) == 1 && all(lines, line => belt_claim_located_line_is_pass(line: line)) && count(gunbc.roadmap.roadmap_belt_actuate.belt_claim_unknown_words(text: document, entry: entry, function: function)) == 0
 }
 
 fn belt_claim_stdout(document: String, entry: String, function: std.types.NonEmptyStr) -> String {
@@ -8997,13 +9037,13 @@ fn belt_run_claim_through_compute(
               } else {
                 BeltValidationRun {
                   executed: claim_population,
-                  verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: wire, exit_code: 1, detail: document },
+                  verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: wire, exit_code: 1, detail: belt_claim_run_failure_detail(covered: covered, output: run_output, document: document) },
                 }
               }
             gunbc.compute.work_ending.WorkEndedFailed =>
               BeltValidationRun {
                 executed: claim_population,
-                verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: wire, exit_code: 1, detail: document },
+                verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: wire, exit_code: 1, detail: belt_claim_run_failure_detail(covered: covered, output: run_output, document: document) },
               }
             gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure =>
               BeltValidationRun {
