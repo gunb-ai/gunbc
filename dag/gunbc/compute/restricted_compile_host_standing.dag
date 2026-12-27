@@ -1,0 +1,66 @@
+module gunbc.compute.restricted_compile_host_standing
+
+
+type RestrictedCompileFinding {
+  subject: String
+  holds: Bool
+  detail: String
+}
+
+type RestrictedCompileKernelApproval
+  = KernelReleaseApproved
+  | KernelReleaseDiffersFromApproval { running: String, approved: String }
+  | KernelReleaseApprovalUnread
+  | KernelReleaseUnread
+
+fn restricted_compile_kernel_approval(running: String?, approved: String?) -> RestrictedCompileKernelApproval {
+  match approved {
+    std.optional.Absent => KernelReleaseApprovalUnread
+    std.optional.Present { value: a } =>
+      match running {
+        std.optional.Absent => KernelReleaseUnread
+        std.optional.Present { value: r } => if r == a { KernelReleaseApproved } else { KernelReleaseDiffersFromApproval { running: std.algebra.trim(s: r), approved: std.algebra.trim(s: a) } }
+      }
+  }
+}
+
+fn restricted_compile_kernel_finding(approval: RestrictedCompileKernelApproval) -> RestrictedCompileFinding {
+  let subject = "kernel release"
+  match approval {
+    KernelReleaseApproved => RestrictedCompileFinding { subject: subject, holds: true, detail: "the release setup approved" }
+    KernelReleaseApprovalUnread => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("no approved kernel release was saved by setup at ", gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()) }
+    KernelReleaseUnread => RestrictedCompileFinding { subject: subject, holds: false, detail: "the running kernel release could not be read" }
+    KernelReleaseDiffersFromApproval { running, approved } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: join(["the running kernel ", running, " is not the release setup approved, ", approved, ": every build refuses at its kernel-release start step until an operator accepts this kernel and re-runs setup apply, which records it"], "") }
+  }
+}
+
+fn restricted_compile_systemd_finding(running: String?, approved: String?) -> RestrictedCompileFinding {
+  match approved {
+    std.optional.Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "no approved systemd version was saved by setup" }
+    std.optional.Present { value: a } =>
+      match running {
+        std.optional.Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "the running systemd's version could not be read" }
+        std.optional.Present { value: r } => RestrictedCompileFinding { subject: "systemd version", holds: r == a, detail: if r == a { "the version setup saved" } else { "differs from the version setup saved" } }
+      }
+  }
+}
+
+fn restricted_compile_running_systemd() -> String? {
+  match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: "/", args: extdeps.exec.command.argv_words(command: extdeps.systemd.systemctl.systemctl_version_command())) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => if std.algebra.trim(s: stdout) == "" { none } else { std.optional.Present { value: stdout } }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+  }
+}
+
+fn restricted_compile_read_host_fact(path: String) -> String? {
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  if r.success { std.optional.Present { value: r.content } } else { none }
+}
+
+fn restricted_compile_host_standing_findings() -> std.types.List<RestrictedCompileFinding> {
+  [
+    restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_host_fact(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_systemd_version())),
+    restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_host_fact(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String), approved: restricted_compile_read_host_fact(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()))),
+  ]
+}

@@ -1325,9 +1325,9 @@ test fn the_socket_starts_at_boot_only_while_the_gate_is_open() -> Bool {
     && count(lines |> filter(l => std.algebra.string_contains(s: l, pattern: " enabled, not started"))) == 1
 }
 
-fn w_kernel_differs(approval: gunbc.compute.restricted_compile_setup.RestrictedCompileKernelApproval) -> Bool {
+fn w_kernel_differs(approval: gunbc.compute.restricted_compile_host_standing.RestrictedCompileKernelApproval) -> Bool {
   match approval {
-    gunbc.compute.restricted_compile_setup.KernelReleaseDiffersFromApproval { running, approved } => running == "6.8.0-155-generic" && approved == "6.8.0-151-generic"
+    gunbc.compute.restricted_compile_host_standing.KernelReleaseDiffersFromApproval { running, approved } => running == "6.8.0-155-generic" && approved == "6.8.0-151-generic"
     _ => false
   }
 }
@@ -1336,17 +1336,17 @@ test fn the_check_refuses_a_kernel_setup_did_not_approve() -> Bool {
   let approved = "6.8.0-151-generic\n"
   let rebooted = "6.8.0-155-generic\n"
   let service = w_unit_text(units: w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums()), name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name)
-  let moved = gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: std.optional.Present { value: rebooted }, approved: std.optional.Present { value: approved })
+  let moved = gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: std.optional.Present { value: rebooted }, approved: std.optional.Present { value: approved })
   w_has_line(text: service, line: join(["ExecStartPre=/usr/bin/cmp ", gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String, " ", gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()], ""))
     && w_kernel_differs(approval: moved)
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: moved).holds
-    && std.algebra.string_contains(s: gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: moved).detail, pattern: "re-runs setup apply")
-    && (match gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: (std.optional.Present { value: approved }), approved: (std.optional.Present { value: approved })) { gunbc.compute.restricted_compile_setup.KernelReleaseApproved => true  _ => false })
-    && gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: std.optional.Present { value: approved }, approved: std.optional.Present { value: approved })).holds
-    && (match gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: (std.optional.Present { value: rebooted }), approved: std.optional.Absent) { gunbc.compute.restricted_compile_setup.KernelReleaseApprovalUnread => true  _ => false })
-    && (match gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: std.optional.Absent, approved: (std.optional.Present { value: approved })) { gunbc.compute.restricted_compile_setup.KernelReleaseUnread => true  _ => false })
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_setup.KernelReleaseApprovalUnread).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_setup.KernelReleaseUnread).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: moved).holds
+    && std.algebra.string_contains(s: gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: moved).detail, pattern: "re-runs setup apply")
+    && (match gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: (std.optional.Present { value: approved }), approved: (std.optional.Present { value: approved })) { gunbc.compute.restricted_compile_host_standing.KernelReleaseApproved => true  _ => false })
+    && gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: std.optional.Present { value: approved }, approved: std.optional.Present { value: approved })).holds
+    && (match gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: (std.optional.Present { value: rebooted }), approved: std.optional.Absent) { gunbc.compute.restricted_compile_host_standing.KernelReleaseApprovalUnread => true  _ => false })
+    && (match gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: std.optional.Absent, approved: (std.optional.Present { value: approved })) { gunbc.compute.restricted_compile_host_standing.KernelReleaseUnread => true  _ => false })
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.KernelReleaseApprovalUnread).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.KernelReleaseUnread).holds
 }
 
 test fn the_check_refuses_a_socket_that_is_not_enabled() -> Bool {
@@ -1364,10 +1364,10 @@ test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
   let unread = gunbc.compute.restricted_compile_setup.restricted_compile_reload_findings(units: units, need_reload: map(units, u => std.optional.Absent))
   n == 3 && count(none_pending) == n && all(none_pending, f => f.holds)
     && !all(one_pending, f => f.holds) && !any(unread, f => f.holds)
-    && gunbc.compute.restricted_compile_setup.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 256 (256.1)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_systemd_finding(running: std.optional.Absent, approved: std.optional.Present { value: "systemd 255" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255" }, approved: std.optional.Absent).holds
+    && gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 256 (256.1)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Absent, approved: std.optional.Present { value: "systemd 255" }).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255" }, approved: std.optional.Absent).holds
     && gunbc.compute.restricted_compile_setup.restricted_compile_reload_subject(name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name) as String == "gunbc-compile@setup-check.service"
     && gunbc.compute.restricted_compile_setup.restricted_compile_reload_subject(name: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name) == gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name
 }
