@@ -291,3 +291,31 @@ fn h8dg6_next_checks(start: RecordedH8dg6Start) -> H8dg6NextChecks {
 fn h8dg6_start_sent_text(start: RecordedH8dg6Start) -> Bool {
   any(start.at_the_end, r => (r.step == BiosTextReceived) && (r.signal == gunbc.machine_intake.recorded_start_gap.SignalSeen))
 }
+
+type H8dg6StartCondition = EverySlotFitted | NetworkBootFlagSet | F12Pressed
+
+type DrivenH8dg6Start {
+  start: RecordedH8dg6Start
+  network_boot_flag: Bool
+  f12_pressed: Bool
+}
+
+fn start_condition_held(driven: DrivenH8dg6Start, condition: H8dg6StartCondition) -> Bool {
+  match condition {
+    EverySlotFitted => count(driven.start.fitted_slots) == 16
+    NetworkBootFlagSet => driven.network_boot_flag
+    F12Pressed => driven.f12_pressed
+  }
+}
+
+fn conditions_only_stopped_starts_share(stopped: std.types.List<DrivenH8dg6Start>, others: std.types.List<DrivenH8dg6Start>) -> std.types.List<H8dg6StartCondition> {
+  filter([EverySlotFitted, NetworkBootFlagSet, F12Pressed], c =>
+    all(stopped, s => start_condition_held(driven: s, condition: c)) && !any(others, s => start_condition_held(driven: s, condition: c)))
+}
+
+fn last_startup_code(start: RecordedH8dg6Start) -> Int? {
+  match start.startup_codes {
+    std.optional.Absent => none
+    std.optional.Present { value: codes } => codes.skip(n: count(codes) - 1).first()
+  }
+}
