@@ -108,15 +108,6 @@ fn checked_reads(node: v1.std.core.Node) -> List<SourceDemand> {
       match v1.std.core.call_semantics_target(cs: cs) {
         v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: member } =>
           [declaration_demand(owner: owner, member: member)]
-        v1.std.core.CallableTargetUndetermined =>
-          match node.occurrence_identity {
-            std.occurrence_identity.OccurrenceSynthetic =>
-              let owner = v1.compiler.infer_env.qualified_all_but_last(name: node.name)
-              if owner == "" { [] } else {
-                [declaration_demand(owner: owner, member: v1.std.core.qualified_last_segment(name: node.name))]
-              }
-            _ => []
-          }
         _ => []
       }
     _ => []

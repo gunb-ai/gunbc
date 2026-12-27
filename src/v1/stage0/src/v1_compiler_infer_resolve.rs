@@ -539,11 +539,21 @@ pub fn preserve_nominal_brand_on_resolve(
     env: Rc<TypeEnv>,
 ) -> Rc<Node> {
     {
-        let brand_decl =
-            match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), identity.clone()) {
-                Some(d) => d.clone(),
-                std::option::Option::None => identity.clone(),
-            };
+        let leaf = crate::v1_std_core::qualified_last_segment(brand_name.clone());
+        let preserves_kernel_name = if crate::std_types::is_kernel_type(leaf.clone()) {
+            {
+                let brand_decl = match crate::v1_compiler_infer_env::lookup_type_for(
+                    env.clone(),
+                    identity.clone(),
+                ) {
+                    Some(d) => d.clone(),
+                    std::option::Option::None => identity.clone(),
+                };
+                crate::v1_std_core::resolved_reference_is_kernel_name(brand_decl, leaf.clone())
+            }
+        } else {
+            false
+        };
         if ((((brand_name.clone() != "".to_string())
             && (brand_name.clone()
                 != crate::v1_std_core::authored_name_at(
@@ -555,12 +565,7 @@ pub fn preserve_nominal_brand_on_resolve(
             ))
             && ((!is_transparent_primitive_alias_rhs(structural.clone(), source_indices.clone())
                 || is_declared_nominal_opaque(env.clone(), brand_name.clone()))
-                || (crate::std_types::is_kernel_type(crate::v1_std_core::qualified_last_segment(
-                    brand_name.clone(),
-                )) && crate::v1_std_core::resolved_reference_is_kernel_name(
-                    brand_decl,
-                    crate::v1_std_core::qualified_last_segment(brand_name.clone()),
-                ))))
+                || preserves_kernel_name.clone()))
         {
             with_authored_identity(identity.clone(), structural.clone())
         } else {

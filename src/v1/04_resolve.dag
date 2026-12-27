@@ -248,13 +248,16 @@ fn preserve_nominal_brand_on_resolve(
   source_indices: Map<String, v1.std.core.NewlineIndex>,
   env: v1.compiler.infer_env.TypeEnv
 ) -> v1.std.core.Node {
-  let brand_decl = match v1.compiler.infer_env.lookup_type_for(env: env, node: identity) { Present { value: d } => d  Absent => identity }
+  let leaf = v1.std.core.qualified_last_segment(name: brand_name)
+  let preserves_kernel_name = if std.types.is_kernel_type(name: leaf) {
+    let brand_decl = match v1.compiler.infer_env.lookup_type_for(env: env, node: identity) { Present { value: d } => d  Absent => identity }
+    v1.std.core.resolved_reference_is_kernel_name(node: brand_decl, name: leaf)
+  } else { false }
   if brand_name != "" && brand_name != v1.std.core.authored_name_at(source_indices: source_indices, node: structural)
     && !v1.compiler.infer_types.is_declared_container_alias_spelling(name: brand_name)
     && (!is_transparent_primitive_alias_rhs(structural: structural, source_indices: source_indices)
       || is_declared_nominal_opaque(env: env, name: brand_name)
-      || (std.types.is_kernel_type(name: v1.std.core.qualified_last_segment(name: brand_name))
-        && v1.std.core.resolved_reference_is_kernel_name(node: brand_decl, name: v1.std.core.qualified_last_segment(name: brand_name)))) {
+      || preserves_kernel_name) {
     with_authored_identity(identity: identity, structural: structural)
   } else { v1.std.core.preserve_outer_optional_cardinality(outer: identity, inner: structural) }
 }

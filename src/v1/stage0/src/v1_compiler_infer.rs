@@ -18873,7 +18873,10 @@ Rc::new(InferResult {
                 std::option::Option::None => infer_instance_field(texpr.clone(), scope.clone()),
             }
         }
-        crate::v1_std_core::ExprData::ExprCall { .. } => {
+        crate::v1_std_core::ExprData::ExprCall {
+            call_semantics: incoming_semantics,
+            ..
+        } => {
             let func_name = crate::v1_std_core::expr_call_func_at(
                 texpr.clone(),
                 scope.type_env.source_indices.clone(),
@@ -19888,10 +19891,24 @@ if ((method_blocking_diags.clone().len() as i64) > 0) {
 },
 },
 };
+let target = crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone());
+let retained_target = match (*target.clone()).clone() {
+    crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => match (*texpr.occurrence_identity.clone()).clone() {
+    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => {
+                                                    let requested = crate::v1_std_core::call_semantics_target(incoming_semantics.clone());
+match (*requested.clone()).clone() {
+    crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall { .. } => requested.clone(),
+    _ => target.clone(),
+}
+},
+    _ => target.clone(),
+},
+    _ => target.clone(),
+};
 Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
-    target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
+    target: retained_target.clone(),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
@@ -43714,46 +43731,37 @@ pub fn equality_synth_qcall(
     args: Rc<Vec<Rc<Node>>>,
 ) -> Rc<Node> {
     {
-        let segments = Rc::new(
-            module_path
-                .clone()
-                .split(&".".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
+        let name = v1_rt::concat(
+            v1_rt::concat(module_path.clone(), ".".to_string()),
+            fn_name.clone(),
         );
-        let receiver = Rc::new(v1_rt::list_skip(&segments.clone(), 1))
-            .iter()
-            .cloned()
-            .fold(
-                equality_synth_var(
-                    m.clone(),
-                    segments.clone().first().cloned().clone().unwrap(),
-                ),
-                |acc: Rc<Node>, seg: String| equality_synth_field(m.clone(), acc, seg.clone()),
-            );
-        let sp = equality_synthetic_span(m.clone(), fn_name.clone());
+        let sp = equality_synthetic_span(m, name.clone());
+        let target = Rc::new(CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path: module_path.clone(),
+            decl_name: fn_name.clone(),
+        });
         crate::v1_std_core::make_named_expr_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            fn_name.clone(),
-            Rc::new(ExprData::ExprMethodCall {
-                method_semantics: std::option::Option::None,
+            name.clone(),
+            Rc::new(ExprData::ExprCall {
+                call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+                    target: target.clone(),
+                })),
+                descent_evidence: std::option::Option::None,
             }),
-            v1_rt::concat(
-                Rc::new(vec![receiver.clone()]),
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for a in args.iter().cloned() {
-                        __result.push(crate::v1_std_core::make_arg_node(
-                            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                            std::option::Option::None,
-                            a.clone(),
-                            sp.clone(),
-                            sp.clone(),
-                        ));
-                    }
-                    __result
-                }),
-            ),
+            Rc::new({
+                let mut __result = Vec::new();
+                for a in args.iter().cloned() {
+                    __result.push(crate::v1_std_core::make_arg_node(
+                        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                        std::option::Option::None,
+                        a.clone(),
+                        sp.clone(),
+                        sp.clone(),
+                    ));
+                }
+                __result
+            }),
             std::option::Option::None,
             sp.clone(),
             sp.clone(),

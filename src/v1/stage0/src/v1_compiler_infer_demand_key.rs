@@ -195,25 +195,6 @@ pub fn checked_reads(node: Rc<Node>) -> Rc<Vec<Rc<SourceDemand>>> {
                     decl_name: member,
                     ..
                 } => Rc::new(vec![declaration_demand(owner.clone(), member.clone())]),
-                crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => match (*node
-                    .occurrence_identity
-                    .clone())
-                .clone()
-                {
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => {
-                        let owner =
-                            crate::v1_compiler_infer_env::qualified_all_but_last(node.name.clone());
-                        if (owner.clone() == "".to_string()) {
-                            Rc::new(vec![])
-                        } else {
-                            Rc::new(vec![declaration_demand(
-                                owner.clone(),
-                                crate::v1_std_core::qualified_last_segment(node.name.clone()),
-                            )])
-                        }
-                    }
-                    _ => Rc::new(vec![]),
-                },
                 _ => Rc::new(vec![]),
             },
             _ => Rc::new(vec![]),

@@ -2818,6 +2818,15 @@ fn raw_parse_authored_type_names(
     if let Some(ty) = &node.type_annotation {
         raw_type_names(ty, out);
     }
+    for param in node.params.iter() {
+        for property in param.properties.iter() {
+            if property.name == crate::v1_std_core::type_param_kind_property_name() {
+                for kind in property.children.iter() {
+                    raw_type_names(kind, out);
+                }
+            }
+        }
+    }
     // A `uses` binding (`uses net: std.resources.Network`) carries its resource type the way a
     // parameter carries its type: as the binding node's child. Missing it dropped the declaring
     // module from both the module-path closure and the bare gate.

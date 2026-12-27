@@ -8778,7 +8778,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
         Absent => infer_instance_field(texpr: texpr, scope: scope)
       }
 
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
+    v1.std.core.ExprCall { call_semantics: incoming_semantics, descent_evidence: _ } =>
       let func_name = v1.std.core.expr_call_func_at(texpr: texpr, source_indices: scope.type_env.source_indices)
       let span = texpr.span
       let call_args = texpr.children
@@ -9359,9 +9359,23 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                     }
                 }
               }
+              let target = v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target)
+              let retained_target = match target {
+                v1.std.core.CallableTargetUndetermined =>
+                  match texpr.occurrence_identity {
+                    std.occurrence_identity.OccurrenceSynthetic =>
+                      let requested = v1.std.core.call_semantics_target(cs: incoming_semantics)
+                      match requested {
+                        v1.std.core.SourceDeclarationCall { owner_module_path: _, decl_name: _ } => requested
+                        _ => target
+                      }
+                    _ => target
+                  }
+                _ => target
+              }
               InferResult {
                 typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                  name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
+                  name: func_name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: retained_target } }, descent_evidence: none },
                   children: typed_arg_nodes,
                   inferred: Present { value: v1.std.core.Resolved { node: resolved_type } },
                   span: span,
@@ -19024,10 +19038,14 @@ fn equality_synth_binop(m: String, op: std.syntax.BinOp, l: v1.std.core.Node, r:
 }
 
 fn equality_synth_qcall(m: String, module_path: String, fn_name: String, args: List<v1.std.core.Node>) -> v1.std.core.Node {
-  let segments = module_path |> split(delimiter: ".")
-  let receiver = fold(segments |> skip(1), init: equality_synth_var(m: m, name: (segments |> first).value), f: (acc, seg) => equality_synth_field(m: m, base: acc, field: seg))
-  let sp = equality_synthetic_span(module_name: m, name: fn_name)
-  v1.std.core.make_named_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: fn_name, expr_data: v1.std.core.ExprMethodCall { method_semantics: none }, children: concat([receiver], args |> map(a => v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: a, span: sp, name_span: sp))), inferred: none, span: sp, name_span: sp)
+  let name = concat(module_path, ".", fn_name)
+  let sp = equality_synthetic_span(module_name: m, name: name)
+  let target = v1.std.core.SourceDeclarationCall { owner_module_path: module_path, decl_name: fn_name }
+  v1.std.core.make_named_expr_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name,
+    expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: target } }, descent_evidence: none },
+    children: args |> map(a => v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: a, span: sp, name_span: sp)),
+    inferred: none, span: sp, name_span: sp)
 }
 
 fn equality_synth_lambda(m: String, p: String, q: String, body: v1.std.core.Node) -> v1.std.core.Node {
