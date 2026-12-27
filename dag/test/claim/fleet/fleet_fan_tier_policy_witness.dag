@@ -175,7 +175,7 @@ test fn w_john_selects_the_2000_megahertz_his_boost_off_reading_holds_at() -> Bo
   selects_megahertz(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, mhz: 2000)
     && match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) {
       std.optional.Present { value: p } => match p.clock_cap {
-        gunbc.fleet.fleet_fan_tier_policy.CpuClockCapMeasured { duty: _, carried: c, reading: r, holds: h } => h && std.measure.watt_count(w: c) == 163 && std.measure.watt_count(w: r.package_power) == 141
+        gunbc.fleet.fleet_fan_tier_policy.CpuClockCapMeasured { duty: d, carried: c, reading: r, holds: h } => h && std.measure.percent_count(p: d) == 20 && std.measure.watt_count(w: c) == 153 && std.measure.watt_count(w: r.package_power) == 141
         _ => false
       }
       std.optional.Absent => false
@@ -206,9 +206,9 @@ fn a_supplied_reading_holds_under_the_a38(watts: std.nat.Nat, boost: gunbc.fleet
   }
 }
 
-test fn w_a_reading_over_what_the_cooler_carries_or_taken_with_boost_on_does_not_hold() -> Bool {
+test fn w_a_reading_over_what_the_cooler_carries_at_the_live_duty_or_taken_with_boost_on_does_not_hold() -> Bool {
   a_supplied_reading_holds_under_the_a38(watts: 141, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff)
-    && !a_supplied_reading_holds_under_the_a38(watts: 180, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff)
+    && !a_supplied_reading_holds_under_the_a38(watts: 160, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff)
     && !a_supplied_reading_holds_under_the_a38(watts: 141, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn)
 }
 
