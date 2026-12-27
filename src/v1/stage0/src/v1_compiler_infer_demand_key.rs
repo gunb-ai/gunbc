@@ -405,6 +405,131 @@ pub fn wire_candidate_keys(
     }
 }
 
+pub fn rest_declaration_reads(
+    service: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<SourceDemand>>> {
+    if (service.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemService) {
+        Rc::new(vec![])
+    } else {
+        {
+            let transports = Rc::new({
+                let mut __result = Vec::new();
+                for op in service.children.clone().iter().cloned() {
+                    __result.extend(
+                        (*match crate::v1_compiler_infer_service::service_operation_rest_transport(
+                            op.clone(),
+                            service.clone(),
+                            source_indices.clone(),
+                        ) {
+                            Some(t) => Rc::new(vec![t.clone()]),
+                            std::option::Option::None => Rc::new(vec![]),
+                        })
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            });
+            if ((transports.clone().len() as i64) == 0) {
+                Rc::new(vec![])
+            } else {
+                {
+                    let method = if {
+                        let mut __found = false;
+                        for t in transports.iter().cloned() {
+                            if (crate::v1_std_core::transport_method(
+                                t.clone(),
+                                source_indices.clone(),
+                            ) != std::option::Option::None)
+                            {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    } {
+                        Rc::new(vec![
+                            crate::v1_compiler_infer_service::rest_http_method_declaration(),
+                        ])
+                    } else {
+                        Rc::new(vec![])
+                    };
+                    let format = if {
+                        let mut __found = false;
+                        for t in transports.iter().cloned() {
+                            if (crate::v1_std_core::transport_response_format(
+                                t.clone(),
+                                source_indices.clone(),
+                            ) != std::option::Option::None)
+                            {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    } {
+                        Rc::new(vec![
+                            crate::v1_compiler_infer_service::rest_wire_format_declaration(),
+                        ])
+                    } else {
+                        Rc::new(vec![])
+                    };
+                    let tls = if {
+                        let mut __found = false;
+                        for t in transports.iter().cloned() {
+                            if (crate::v1_std_core::transport_tls(
+                                t.clone(),
+                                source_indices.clone(),
+                            ) != std::option::Option::None)
+                            {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    } {
+                        Rc::new(vec![
+                            crate::v1_compiler_infer_service::rest_tls_posture_declaration(),
+                        ])
+                    } else {
+                        Rc::new(vec![])
+                    };
+                    let auth = if (crate::v1_std_core::service_config_auth(
+                        service.clone(),
+                        source_indices.clone(),
+                    ) != std::option::Option::None)
+                    {
+                        Rc::new(vec![
+                            crate::v1_compiler_infer_service::rest_auth_scheme_declaration(),
+                        ])
+                    } else {
+                        Rc::new(vec![])
+                    };
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for d in v1_rt::concat(
+                            Rc::new(vec![
+                                crate::v1_compiler_infer::rest_result_carrier_declaration(),
+                            ]),
+                            v1_rt::concat(
+                                v1_rt::concat(method.clone(), format.clone()),
+                                v1_rt::concat(tls.clone(), auth.clone()),
+                            ),
+                        )
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(declared_demand(d.clone()));
+                        }
+                        __result
+                    })
+                }
+            }
+        }
+    }
+}
+
 pub fn declaration_reads(
     owner: String,
     items: Rc<Vec<Rc<Node>>>,
@@ -428,25 +553,17 @@ pub fn declaration_reads(
             __result
         });
         let kernels = kernel_reads(items.clone(), cast_targets, source_indices.clone());
-        let rest = if {
-            let mut __found = false;
+        let rest = Rc::new({
+            let mut __result = Vec::new();
             for item in items.iter().cloned() {
-                if crate::v1_compiler_infer::service_is_rest_declared(
-                    item.clone(),
-                    source_indices.clone(),
-                ) {
-                    __found = true;
-                    break;
-                }
+                __result.extend(
+                    (*rest_declaration_reads(item.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned(),
+                );
             }
-            __found
-        } {
-            Rc::new(vec![declared_demand(
-                crate::v1_compiler_infer::rest_result_carrier_declaration(),
-            )])
-        } else {
-            Rc::new(vec![])
-        };
+            __result
+        });
         let coproducts = Rc::new({
             let mut __result = Vec::new();
             for item in items.iter().cloned() {
