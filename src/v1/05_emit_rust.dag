@@ -3643,6 +3643,9 @@ fn collect_value_ref_occurrences(n: v1.std.core.Node, source_indices: Map<String
         Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: _ } } =>
           let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
           if nm != "" { [nm] } else { [] }
+        Present { value: v1.std.core.ParameterPassedAsValue } =>
+          let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+          if nm != "" { [nm] } else { [] }
         _ => []
       }
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
@@ -7727,6 +7730,7 @@ fn v1_fn_result_fn_value_clone_forwarded_param_names(
               v1.std.core.ExprVar { binding_kind: bk } =>
                 match bk {
                   Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: _ } } => v1.std.core.authored_name_at(source_indices: si, node: value)
+                  Present { value: v1.std.core.ParameterPassedAsValue } => v1.std.core.authored_name_at(source_indices: si, node: value)
                   _ => ""
                 }
               _ => ""
@@ -10978,6 +10982,7 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
               else {
               let is_function_value = match binding_kind {
                 Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: _ } } => true
+                Present { value: v1.std.core.ParameterPassedAsValue } => true
                 _ => false
               }
               let ident = emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info)

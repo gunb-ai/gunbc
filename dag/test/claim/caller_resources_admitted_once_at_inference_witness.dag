@@ -636,3 +636,18 @@ test data an_effectful_call_in_a_match_scrutinee_with_the_binding_is_admitted: g
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+data data_arg_call_bound_source: String = "module probe.ra_data_arg_call\nimport std.resources { Filesystem }\nimport probe.ra_import_data\nfn save(text: String) -> String uses fs: Filesystem {\n  text\n}\nfn go() -> String uses fs: Filesystem {\n  save(text: note)\n}\n"
+
+data data_arg_call_unbound_source: String = "module probe.ra_data_arg_call_unbound\nimport std.resources { Filesystem }\nimport probe.ra_import_data\nfn save(text: String) -> String uses fs: Filesystem {\n  text\n}\nfn go() -> String {\n  save(text: note)\n}\n"
+
+data param_as_value_source: String = "module probe.ra_param_as_value\nfn by(name: String) -> String {\n  name\n}\nfn run(f: fn(String) -> String, v: String) -> String {\n  f(v)\n}\nfn pick(cb: fn(String) -> String, v: String) -> String {\n  run(f: cb, v: v)\n}\nfn go() -> String {\n  pick(cb: by, v: \"x\")\n}\n"
+
+test data an_imported_data_value_used_as_a_call_argument_with_the_binding_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_admission_rows_single(data_arg_call_bound_source)
+
+test data an_imported_data_value_used_as_a_call_argument_without_the_binding_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  one_refusal_located(data_arg_call_unbound_source, caller_resource_not_established_class, "probe.ra_data_arg_call_unbound.go -> probe.ra_data_arg_call_unbound.save", 1)
+
+test data a_function_parameter_passed_as_a_value_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_admission_rows_single(param_as_value_source)

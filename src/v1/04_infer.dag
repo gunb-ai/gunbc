@@ -797,31 +797,6 @@ fn admission_identity_of_binding(scope: InferScope, binding: v1.compiler.infer_e
   }
 }
 
-fn admission_registry_names_callable(registry: Map<String, v1.compiler.infer_items.ItemInfo>, name: String) -> Bool {
-  let suffix = concat(".", name)
-  map_keys(registry) |> any(k =>
-    if ends_with(s: k, suffix: suffix) {
-      match map_get(registry, k) {
-        std.optional.Present { value: info } => info.kind == v1.compiler.infer_items.FnItem || info.kind == v1.compiler.infer_items.ServiceItem
-        std.optional.Absent => false
-      }
-    } else {
-      false
-    })
-}
-
-fn admission_binding_callable_identity(scope: InferScope, binding: v1.compiler.infer_env.TypeBinding) -> v1.std.core.DeclaredCallableIdentity? {
-  match admission_identity_of_binding(scope: scope, binding: binding) {
-    std.optional.Present { value: declared } =>
-      if admission_registry_names_callable(registry: scope.item_registry, name: concat(declared.owner_module_path, ".", declared.decl_name)) {
-        std.optional.Present { value: declared }
-      } else {
-        std.optional.Absent
-      }
-    std.optional.Absent => std.optional.Absent
-  }
-}
-
 fn infer_var_binding_kind(scope: InferScope, name: String, binding: v1.compiler.infer_env.TypeBinding?, reference: v1.std.core.Node) -> v1.std.core.VarBindingKind {
   match lookup_variant_parent_enum(scope: scope, name: name) {
     Present { value: parent_enum } => v1.std.core.VariantValueBinding { parent_enum: parent_enum, parent_identity: variant_parent_identity_of(owner: variant_owner_node(scope: scope, name: name), scope: scope) }
@@ -834,11 +809,7 @@ fn infer_var_binding_kind(scope: InferScope, name: String, binding: v1.compiler.
           else {
             match admission_declared_identity_for(scope: scope, name: name, reference: reference) {
               std.optional.Present { value: declared } => v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence }
-              std.optional.Absent =>
-                match admission_binding_callable_identity(scope: scope, binding: binding_entry) {
-                  std.optional.Present { value: declared } => v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence }
-                  std.optional.Absent => v1.std.core.UnresolvedValueName
-                }
+              std.optional.Absent => v1.std.core.ParameterPassedAsValue
             }
           }
         Absent =>
