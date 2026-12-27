@@ -1,15 +1,15 @@
 module v2.test.claim.manual.e0599_phase_a_body_evidence_probe
 
-data e0599pa_anchor: Symbol = ^e0599pa_anchor
+data e0599pa_anchor: v2.std.node.Symbol = ^e0599pa_anchor
 
 fn e0599pa_parse_text_optional(source_text: String) -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: source_text, file: e0599pa_anchor, rules: lm.lex) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: stream, diagnostics: _ } =>
-      match parse_module(tokens: stream, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: artifact, diagnostics: _ } => std.optional.optional_present(value: artifact.tree)
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: source_text, file: e0599pa_anchor, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: stream, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.optional_present(value: artifact.tree)
       }
   }
 }
@@ -18,17 +18,17 @@ fn e0599pa_parse_path_optional(path: String) -> Optional<Node> {
   e0599pa_parse_text_optional(source_text: filesystem_read(path: path).content)
 }
 
-fn e0599pa_step_matches(n: Node, target: Symbol) -> Int {
-  match body_lower_postfix_projection_step_name(repeat_elem: n) {
+fn e0599pa_step_matches(n: Node, target: v2.std.node.Symbol) -> Int {
+  match v2.compiler.body_lowering_fold.body_lower_postfix_projection_step_name(repeat_elem: n) {
     Present { value: method } => if method == target { 1 } else { 0 }
     Absent => 0
   }
 }
 
-fn e0599pa_count_method_in_tree(root: Node, target: Symbol) -> Int {
-  fold_node(
+fn e0599pa_count_method_in_tree(root: Node, target: v2.std.node.Symbol) -> Int {
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n) { e0599pa_step_matches(n: n, target: target) },
       step: fn(acc, e, child) { acc + child }
     }
@@ -36,11 +36,11 @@ fn e0599pa_count_method_in_tree(root: Node, target: Symbol) -> Int {
 }
 
 fn e0599pa_count_any_projection_in_tree(root: Node) -> Int {
-  fold_node(
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n) {
-        match body_lower_postfix_projection_step(repeat_elem: n) {
+        match v2.compiler.body_lowering_fold.body_lower_postfix_projection_step(repeat_elem: n) {
           Present { value: _ } => 1
           Absent => 0
         }
@@ -52,7 +52,7 @@ fn e0599pa_count_any_projection_in_tree(root: Node) -> Int {
 
 data e0599pa_red_source: String = "module v2.test.manual.e0599pa_red\n\nfn e0599pa_red_clone_site(xs: FreeMonoid<Int>) -> FreeMonoid<Int> {\n  xs.clone()\n}\n\nfn e0599pa_red_is_empty_site(xs: FreeMonoid<Int>) -> Bool {\n  xs.is_empty()\n}\n\nfn e0599pa_red_iter_site(xs: FreeMonoid<Int>) -> FreeMonoid<Int> {\n  xs.iter()\n}\n"
 
-fn e0599pa_count_method_in_text(source_text: String, target: Symbol) -> Int {
+fn e0599pa_count_method_in_text(source_text: String, target: v2.std.node.Symbol) -> Int {
   match e0599pa_parse_text_optional(source_text: source_text) {
     Absent => 0 - 1
     Present { value: tree } => e0599pa_count_method_in_tree(root: tree, target: target)
@@ -103,10 +103,10 @@ fn e0599pa_site_bearing_paths() -> List<String> {
 }
 
 fn e0599pa_site_bearing_report() -> List<Int> {
-  fold_list(
+  std.algebra.fold_list(
     xs: e0599pa_site_bearing_paths(),
     empty: std.algebra.Empty,
-    cons: fn(acc, path) { list_append(left: acc, right: e0599pa_file_report(path: path)) }
+    cons: fn(acc, path) { std.algebra.list_append(left: acc, right: e0599pa_file_report(path: path)) }
   )
 }
 

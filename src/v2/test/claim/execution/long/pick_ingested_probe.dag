@@ -14,7 +14,7 @@ fn pick_probe_deep_unwrap(node: Node) -> Node {
 fn pick_probe_int_literal_in_node_optional(node: Node) -> Optional<Node> {
   let unwrapped = pick_probe_deep_unwrap(node: node)
   if dag_node_is_int_literal_atom(node: unwrapped) {
-    std.optional.optional_present(value: unwrapped)
+    optional_present(value: unwrapped)
   } else {
     fold(unwrapped.children, init: Absent, f: fn(acc, e) {
       match acc {
@@ -70,7 +70,7 @@ fn pick_probe_find_if_expr_optional(root: Node) -> Optional<Node> {
   match parse_production_emitted_identity_optional(node: root) {
     Present { value: emitted } =>
       if emitted == ^dag_surface_if_expr {
-        std.optional.optional_present(value: root)
+        optional_present(value: root)
       } else {
         fold(root.children, init: Absent, f: fn(acc, e) {
           match acc {
@@ -93,7 +93,7 @@ fn pick_probe_find_fn_decl_optional(root: Node) -> Optional<Node> {
   match parse_production_emitted_identity_optional(node: root) {
     Present { value: emitted } =>
       if emitted == ^dag_surface_fn_decl {
-        std.optional.optional_present(value: root)
+        optional_present(value: root)
       } else {
         fold(root.children, init: Absent, f: fn(acc, e) {
           match acc {
