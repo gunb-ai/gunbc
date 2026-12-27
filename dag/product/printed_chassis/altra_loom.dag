@@ -18,7 +18,7 @@ fn path_length(origin:Point,points:std.types.List<Point>) -> Int {
 fn socket(c:extdeps.boards.asrock_rack.PowerSocketEstimate) -> SocketEstimate {
  let l=product.printed_chassis.cassette.printed_configuration_layout
  let margin=product.printed_chassis.upright_rack.um(m:l.edge_margin)
- let bottom=4000+product.printed_chassis.upright_rack.um(m:product.printed_chassis.tray_panel_features.side_rail_overhang_um())+margin
+ let bottom=product.printed_chassis.upright_rack.tray_edge_y()+margin
  let leads=extdeps.power.corsair_rm_e.rps0215_motherboard_leads
  let signal=match c.kind {extdeps.boards.asrock_rack.MicroFitAtx4PinSignal=>true extdeps.boards.asrock_rack.Atx12V8Pin=>false}
  SocketEstimate {name:c.connector.designator as String,standing:c.standing,
@@ -33,14 +33,15 @@ fn route(s:SocketEstimate,b:product.printed_chassis.upright_rack.Bay,offset:Int)
  let x=product.printed_chassis.upright_rack.harness_x(b:b)
  let z=b.channel_z
  let face=product.printed_chassis.upright_rack.supply_center_z()+product.printed_chassis.upright_rack.supply_depth/2
- let board=product.printed_chassis.upright_rack.rail_x+product.printed_chassis.upright_rack.rail_low()+product.printed_chassis.upright_rack.um(m:product.printed_chassis.tray.panel_t)+product.printed_chassis.upright_rack.um(m:product.printed_chassis.board_seat.seat_post_height)
- let origin=point(x:x,y:8000+product.printed_chassis.upright_rack.supply_height/2,z:face)
+ let board=product.printed_chassis.upright_rack.seat_x()
+ let origin=point(x:x,y:product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.saddle_floor)+product.printed_chassis.upright_rack.supply_height/2,z:face)
+ let run_y=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.provisional_loom_height)
  let points=[
- point(x:product.printed_chassis.upright_rack.guide_x(b:b,k:4,offset:offset),y:17000,z:product.printed_chassis.upright_rack.guide_z(b:b,k:4)),
- point(x:product.printed_chassis.upright_rack.guide_x(b:b,k:2,offset:offset),y:17000,z:product.printed_chassis.upright_rack.guide_z(b:b,k:2)),
- point(x:x,y:17000,z:z),
- point(x:product.printed_chassis.upright_rack.rail_x+23000,y:17000,z:z),
- point(x:board+35000,y:s.height,z:s.depth),
+ point(x:product.printed_chassis.upright_rack.guide_x(b:b,k:4,offset:offset),y:run_y,z:product.printed_chassis.upright_rack.guide_z(b:b,k:4)),
+ point(x:product.printed_chassis.upright_rack.guide_x(b:b,k:2,offset:offset),y:run_y,z:product.printed_chassis.upright_rack.guide_z(b:b,k:2)),
+ point(x:x,y:run_y,z:z),
+ point(x:product.printed_chassis.upright_rack.rail_x+product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.provisional_branch_offset),y:run_y,z:z),
+ point(x:board+product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.provisional_socket_approach),y:s.height,z:s.depth),
  point(x:board,y:s.height,z:s.depth)]
  let path=path_length(origin:origin,points:points)
  let tolerance=product.printed_chassis.upright_rack.um(m:extdeps.power.corsair_rm_e.rps0215_motherboard_leads.total_length_tolerance)
