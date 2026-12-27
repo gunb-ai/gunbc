@@ -199,6 +199,8 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         AmbiguousAnonymousRecordLiteral { candidates, .. } =>
             candidates.iter().cloned().collect::<Vec<_>>().join("|"), None;
         EffectfulSelfRecursionUnrealized { name, .. } => name.clone(), None;
+        NativeEmitterBodyAndLiteralRefused { declaration_name, .. } => declaration_name.clone(), None;
+        HostSeamSelfCallTargetUndetermined { declaration_name, .. } => declaration_name.clone(), None;
         ModuleFilenameCollision { filename, .. } => filename.clone(), None;
         EmittedSymbolCollision { symbol, .. } => symbol.clone(), None;
         NativeEffectRealizationRefused { entry, refusals, .. } =>

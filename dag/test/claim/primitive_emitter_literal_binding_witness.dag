@@ -52,10 +52,6 @@ fn generated_dispatch_carrier_call(receiver: String, method: String, arguments: 
       concat(receiver, concat(".", concat(method, concat("(", concat(arguments, ");")))))))
 }
 
-fn occurrences_in(haystack: String, needle: String) -> Int {
-  count(std.host_text.string_split_on(s: haystack, delimiter: needle)) - 1
-}
-
 data interpreter_arm_path: String = "src/v1/stage0/src/v1_interpreter.rs"
 
 data dispatch_generated_path: String = "src/v1/stage0/src/v1_interpreter_dispatch_generated.rs"
@@ -478,17 +474,6 @@ test fn a_literal_backed_declaration_with_an_inadmissible_body_refuses() -> std.
       extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
       extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
     }
-    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
-      declaration: std.decl_ref.decl_ref(module_path: "planted.not.host_text", decl_name: "trim"),
-      kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker) {
-      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: unbacked, primitive: _, refusal: refused } =>
-        unbacked.module_path == "planted.not.host_text"
-          && unbacked.decl_name == "trim"
-          && test.claim.primitive_emitter_literal_binding_witness.occurrences_in(haystack: refused, needle: "no row in native_emitter_literals names a primitive realized for it") == 1
-      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
-      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
-      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
-    }
 }
 
 
@@ -504,30 +489,20 @@ fn emitter_probe_fixture(source: String) -> gunbc.instruments.multi_module_compi
   )
 }
 
-test data the_emitter_refuses_a_literal_backed_declaration_that_carries_a_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+test data the_compiler_refuses_a_literal_backed_declaration_that_carries_a_program_before_any_definition: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     test.claim.primitive_emitter_literal_binding_witness.emitter_probe_fixture(source: test.claim.primitive_emitter_literal_binding_witness.emitter_probe_program_bearing_trim_source),
     "src/std_host_text.rs",
-    [
-      "compile_error!(",
-      "EMIT REFUSED: std.host_text: literal-backed host seam 'std.host_text.trim'",
-      "carries_program",
-      "This is a refusal, not a realization.\");"
-    ],
-    ["fn trim("]
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+      class: "NativeEmitterBodyAndLiteralRefused", subject: "trim")]
   )
 
-test data the_effectful_emitter_route_refuses_a_literal_backed_declaration_that_carries_a_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+test data the_compiler_refuses_an_effectful_literal_backed_declaration_that_carries_a_program_before_any_definition: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     test.claim.primitive_emitter_literal_binding_witness.emitter_probe_fixture(source: test.claim.primitive_emitter_literal_binding_witness.emitter_probe_effectful_trim_source),
     "src/std_host_text.rs",
-    [
-      "compile_error!(",
-      "EMIT REFUSED: std.host_text: literal-backed host seam 'std.host_text.trim'",
-      "carries_program",
-      "This is a refusal, not a realization.\");"
-    ],
-    ["fn trim("]
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+      class: "NativeEmitterBodyAndLiteralRefused", subject: "trim")]
   )
 
 test data the_emitter_authors_a_literal_backed_declaration_whose_body_is_the_declared_marker: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -792,18 +767,16 @@ test fn a_declaration_whose_only_seam_row_is_modeled_gets_no_emitter_literal() -
   }
 }
 
-test fn a_declaration_whose_only_seam_row_is_modeled_refuses_a_marker_body() -> std.types.Bool {
+test fn a_declaration_whose_only_seam_row_is_modeled_keeps_its_marker_body_on_the_authored_route() -> std.types.Bool {
   match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
     declaration: test.claim.primitive_emitter_literal_binding_witness.trim_emitter_declaration(),
     kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
     projection_rows: test.claim.primitive_emitter_literal_binding_witness.modeled_only_trim_seam_rows(),
     literal_rows: extdeps.languages.rust.emit.native_emitter_literals
   ) {
-    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: refused, primitive: _, refusal: rows_refusal } =>
-      refused.module_path == "std.algebra"
-        && refused.decl_name == "trim"
-        && std.algebra.string_contains(s: rows_refusal, pattern: "std.algebra.trim")
-        && std.algebra.string_contains(s: rows_refusal, pattern: "classifies as 'declared_unreachable_marker'")
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: authored } =>
+      authored.module_path == "std.algebra"
+        && authored.decl_name == "trim"
         && extdeps.languages.rust.emit.native_emitter_route_literal_text(
           output: extdeps.languages.rust.emit.native_emitter_route_output(
             declaration: test.claim.primitive_emitter_literal_binding_witness.trim_emitter_declaration(),
@@ -815,8 +788,19 @@ test fn a_declaration_whose_only_seam_row_is_modeled_refuses_a_marker_body() -> 
             )
           )
         ) == ""
+        && extdeps.languages.rust.emit.native_emitter_route_refusal(
+          output: extdeps.languages.rust.emit.native_emitter_route_output(
+            declaration: test.claim.primitive_emitter_literal_binding_witness.trim_emitter_declaration(),
+            decision: extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+              declaration: test.claim.primitive_emitter_literal_binding_witness.trim_emitter_declaration(),
+              kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+              projection_rows: test.claim.primitive_emitter_literal_binding_witness.modeled_only_trim_seam_rows(),
+              literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+            )
+          )
+        ) == ""
     extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
-    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
     extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
   }
 }

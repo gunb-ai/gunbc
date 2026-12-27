@@ -530,8 +530,6 @@ type NativeEmitterLiteralBoundary
   | LiteralRowsForeign { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity }
   | LiteralRowsDuplicated { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity, row_count: Int }
   | LiteralArmClaimedByTwoRows { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity, arm_identity: std.types.NonEmptyStr, claim_count: Int }
-  | LiteralBridgeAmbiguous { declaration: std.decl_ref.DeclarationRef, row_count: Int, host_row_count: Int }
-  | LiteralBridgeShapeAbsent { declaration: std.decl_ref.DeclarationRef, primitive: std.primitive_projection.PrimitiveIdentity }
 
 type NativeEmitterRouteOutput
   = RouteRendersLiteral { definition: String }
@@ -634,21 +632,14 @@ fn native_emitter_literal_selection_with_rows(
   projection_rows: List<std.primitive_projection.PrimitiveProjection>,
   literal_rows: List<NativeEmitterLiteral>
 ) -> NativeEmitterLiteralBoundary {
-  match rust_host_seam_bridge_decision(declaration: declaration, projection_rows: projection_rows) {
-    SeamRealized { bridge: realized } => native_emitter_literal_boundary_with_rows(
+  match std.host_seam_realization.host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
+    std.host_seam_realization.SeamSelected { realization: rostered } => native_emitter_literal_boundary_with_rows(
       declaration: declaration,
-      primitive: realized.primitive,
+      primitive: rostered.primitive,
       literal_rows: literal_rows
     )
-    NotAHostSeam { declaration: unrostered } => LiteralRowsForeign { declaration: unrostered, primitive: std.primitive_projection.primitive_identity_slug(name: "none") }
-    AmbiguousHostSeam { declaration: ambiguous, row_count: seam_row_count, host_row_count: seam_host_row_count } =>
-      LiteralBridgeAmbiguous {
-        declaration: ambiguous,
-        row_count: seam_row_count,
-        host_row_count: seam_host_row_count
-      }
-    HostSeamRealizationAbsent { declaration: unbridged, primitive: absent_primitive } =>
-      LiteralBridgeShapeAbsent { declaration: unbridged, primitive: absent_primitive }
+    std.host_seam_realization.NotAHostRealizedSeam { declaration: unrostered } => LiteralRowsForeign { declaration: unrostered, primitive: std.primitive_projection.primitive_identity_slug(name: "none") }
+    std.host_seam_realization.AmbiguousProjectionRows { declaration: ambiguous } => LiteralRowsForeign { declaration: ambiguous, primitive: std.primitive_projection.primitive_identity_slug(name: "ambiguous") }
   }
 }
 
@@ -690,19 +681,8 @@ fn native_emitter_definition_decision_with_rows(
           kind: kind
         }
       }
-    LiteralRowsForeign { declaration: unrostered, primitive: unrostered_primitive } =>
-      match kind {
-        DeclaredUnreachableMarker => InadmissibleLiteralRows {
-          declaration: unrostered,
-          primitive: unrostered_primitive,
-          refusal: native_emitter_marker_without_literal_refusal_message(
-            declaration: unrostered,
-            kind: kind
-          )
-        }
-        BareSelfCall => NoEmitterLiteral { declaration: unrostered }
-        CarriesProgram => NoEmitterLiteral { declaration: unrostered }
-      }
+    LiteralRowsForeign { declaration: unrostered, primitive: _ } =>
+      NoEmitterLiteral { declaration: unrostered }
     LiteralRowsDuplicated { declaration: refused, primitive: refused_primitive, row_count: _ } =>
       InadmissibleLiteralRows {
         declaration: refused,
@@ -722,25 +702,6 @@ fn native_emitter_definition_decision_with_rows(
           primitive: refused_primitive,
           observation: concat("its arm identity ", concat(claimed_arm as String,
             " is claimed by another row too"))
-        )
-      }
-    LiteralBridgeAmbiguous { declaration: refused, row_count: seam_row_count, host_row_count: seam_host_row_count } =>
-      InadmissibleLiteralRows {
-        declaration: refused,
-        primitive: std.primitive_projection.primitive_identity_slug(name: "ambiguous"),
-        refusal: rust_host_seam_ambiguity_refusal_message(
-          declaration: refused,
-          row_count: seam_row_count,
-          host_row_count: seam_host_row_count
-        )
-      }
-    LiteralBridgeShapeAbsent { declaration: refused, primitive: refused_primitive } =>
-      InadmissibleLiteralRows {
-        declaration: refused,
-        primitive: refused_primitive,
-        refusal: rust_host_seam_missing_realization_refusal_message(
-          declaration: refused,
-          primitive: refused_primitive
         )
       }
   }
@@ -766,15 +727,6 @@ fn native_emitter_definition_refusal_message(declaration: std.decl_ref.Declarati
       "its definition rather than quietly emitting the authored body. Give the declaration one admitted body ",
       "form (a bare self-call, or a match with no arms on std.error_primitives pure_dag_seam_unreachable), or ",
       "drop its roster row. This is a refusal, not a realization."))
-}
-
-fn native_emitter_marker_without_literal_refusal_message(declaration: std.decl_ref.DeclarationRef, kind: NativeEmitterBodyKind) -> String {
-  concat(concat(concat(concat("marker-bodied host seam candidate '", declaration.module_path), "."), declaration.decl_name),
-    concat("' has a body that classifies as '", native_emitter_body_kind_name(kind: kind)),
-    concat("' while no row in native_emitter_literals names a primitive realized for it, so nothing realizes the ",
-      "declaration: the emitter refuses to author its definition rather than emit a function whose only statement ",
-      "is the bottom panic. Give the declaration one row in extdeps.languages.rust.emit native_emitter_literals, ",
-      "or give it a body that carries a program. This is a refusal, not a realization."))
 }
 
 type RustHostSeamBridgeDecision

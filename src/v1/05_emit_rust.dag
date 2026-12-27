@@ -2887,6 +2887,10 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   if shared_consistency_diags |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
   }
+  let literal_backed_refusal_diags = literal_backed_declaration_refusal_diagnostics(typed: typed)
+  if literal_backed_refusal_diags |> count > 0 {
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: literal_backed_refusal_diags, emitted_edges: [], rust_crates: [] }
+  }
   let test_projections = ctx.test_projections
   let module_emissions = typed.modules
     |> filter(tm => rust_module_render_selection_renders(
@@ -9090,35 +9094,168 @@ fn rust_body_kind(
     CarriesProgram
   }
 }
+type RustBodySelfCallShape
+  = BodyCarriesNoCall
+  | CallsThisDeclaration { declaration: std.decl_ref.DeclarationRef }
+  | CallsAnotherDeclaration { declaration: std.decl_ref.DeclarationRef }
+  | CallsALocallyBoundName { name: String }
+  | CallTargetLeftUndetermined { call_spelling: String }
+  | PrimitiveCallWithoutDeclaredTarget { primitive_name: String, call_spelling: String }
+
+fn rust_body_self_call_shape(
+  module_path: String,
+  name: String,
+  body: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> RustBodySelfCallShape {
+  match body.expr_data {
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      let call_spelling = v1.std.core.qualified_last_segment(name: v1.std.core.expr_call_func_at(texpr: body, source_indices: source_indices))
+      match v1.std.core.call_semantics_target(cs: cs) {
+        v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+          if (owner as String) == module_path && (decl as String) == name {
+            CallsThisDeclaration { declaration: std.decl_ref.decl_ref(module_path: owner, decl_name: decl) }
+          } else {
+            CallsAnotherDeclaration { declaration: std.decl_ref.decl_ref(module_path: owner, decl_name: decl) }
+          }
+        v1.std.core.RuntimePrimitiveCall { primitive_name: primitive, projected_from: Present { value: declared } } =>
+          if (declared.owner_module_path as String) == module_path && (declared.decl_name as String) == name {
+            CallsThisDeclaration { declaration: std.decl_ref.decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name) }
+          } else {
+            CallsAnotherDeclaration { declaration: std.decl_ref.decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name) }
+          }
+        v1.std.core.RuntimePrimitiveCall { primitive_name: primitive, projected_from: Absent } =>
+          PrimitiveCallWithoutDeclaredTarget { primitive_name: primitive, call_spelling: call_spelling }
+        v1.std.core.LocallyBoundCall { name: bound_name } => CallsALocallyBoundName { name: bound_name }
+        v1.std.core.CallableTargetUndetermined => CallTargetLeftUndetermined { call_spelling: call_spelling }
+      }
+    _ => BodyCarriesNoCall
+  }
+}
+
 fn rust_body_calls_this_declaration(
   module_path: String,
   name: String,
   body: v1.std.core.Node,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  rust_call_resolves_to_declaration(node: body, module_path: module_path, decl_name: name)
-    || rust_body_is_an_unresolved_call_of_this_name(name: name, body: body, source_indices: source_indices)
+  match rust_body_self_call_shape(module_path: module_path, name: name, body: body, source_indices: source_indices) {
+    CallsThisDeclaration { declaration: _ } => true
+    _ => false
+  }
 }
 
-fn rust_body_is_an_unresolved_call_of_this_name(
+fn rust_body_self_call_target_undetermined_refusal(
+  module_path: String,
   name: String,
   body: v1.std.core.Node,
   source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Bool {
-  match body.expr_data {
-    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
-      match rust_host_seam_call_target_shape(call_target: v1.std.core.call_semantics_target(cs: cs)) {
-        extdeps.languages.rust.emit.CarriesDeclaration { declaration: _ } => false
-        extdeps.languages.rust.emit.CarriesNoDeclaration =>
-          v1.std.core.qualified_last_segment(name: v1.std.core.expr_call_func_at(texpr: body, source_indices: source_indices)) == name
-      }
-    _ => false
+) -> String {
+  match rust_body_self_call_shape(module_path: module_path, name: name, body: body, source_indices: source_indices) {
+    CallTargetLeftUndetermined { call_spelling: spelling } => if spelling == name { spelling } else { "" }
+    _ => ""
   }
 }
 
 fn rust_host_seam_is_realized(module_path: String, name: String, body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   rust_body_calls_this_declaration(module_path: module_path, name: name, body: body, source_indices: source_indices)
     && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name)
+}
+
+fn rust_seam_body_is_a_self_call_of_its_own_declaration(
+  module_path: String,
+  name: String,
+  body: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  rust_body_calls_this_declaration(module_path: module_path, name: name, body: body, source_indices: source_indices)
+    || rust_body_self_call_target_undetermined_refusal(
+      module_path: module_path, name: name, body: body, source_indices: source_indices) != ""
+}
+
+fn rust_host_seam_definition_refusal_for_body(
+  module_path: String,
+  name: String,
+  body: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> String {
+  let reason = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(
+    declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: name))
+  if reason != "" && rust_seam_body_is_a_self_call_of_its_own_declaration(
+    module_path: module_path, name: name, body: body, source_indices: source_indices) {
+    extdeps.languages.rust.emit.rust_host_seam_definition_refusal(reason: reason)
+  } else { "" }
+}
+
+fn literal_backed_declaration_refusal_diagnostics(
+  typed: v1.compiler.infer_items.ResolvedGraph
+) -> List<v1.std.core.ErrorNode> {
+  typed.modules |> flat_map(tm => literal_backed_declaration_refusal_diagnostics_in_module(tm: tm))
+}
+
+fn literal_backed_declaration_refusal_diagnostics_in_module(
+  tm: v1.compiler.infer_items.TypedModule
+) -> List<v1.std.core.ErrorNode> {
+  let si = tm.type_env.source_indices
+  let module_name = v1.std.core.authored_name_at(source_indices: si, node: tm.module)
+  tm.items |> flat_map(item =>
+    match item.body {
+      Present { value: body } =>
+        if item.module_item_kind != v1.std.core.ModuleItemFunction {
+          []
+        } else {
+          let name = v1.std.core.authored_name_at(source_indices: si, node: item)
+          match emitter_literal_definition_decision(
+            name: name, params: item.params, body: body, module_path: module_name, source_indices: si) {
+            extdeps.languages.rust.emit.InadmissibleBodyKind {
+              declaration: refused, primitive: refused_primitive, kind: refused_kind } =>
+              [v1.std.core.make_error_node(
+                diagnostic: v1.std.core.NativeEmitterBodyAndLiteralRefused {
+                  declaration_module_path: module_name,
+                  declaration_name: name,
+                  observation: extdeps.languages.rust.emit.native_emitter_definition_refusal_message(
+                    declaration: refused, primitive: refused_primitive, kind: refused_kind),
+                  span: item.span },
+                module_name: module_name)]
+            extdeps.languages.rust.emit.InadmissibleLiteralRows {
+              declaration: _, primitive: _, refusal: refused_message } =>
+              [v1.std.core.make_error_node(
+                diagnostic: v1.std.core.NativeEmitterBodyAndLiteralRefused {
+                  declaration_module_path: module_name,
+                  declaration_name: name,
+                  observation: refused_message,
+                  span: item.span },
+                module_name: module_name)]
+            extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } =>
+              seam_self_call_target_refusal_nodes(
+                module_name: module_name, name: name, body: body, si: si)
+            extdeps.languages.rust.emit.DefinitionRendered { definition: _ } =>
+              seam_self_call_target_refusal_nodes(
+                module_name: module_name, name: name, body: body, si: si)
+          }
+        }
+      Absent => []
+    })
+}
+
+fn seam_self_call_target_refusal_nodes(
+  module_name: String,
+  name: String,
+  body: v1.std.core.Node,
+  si: Map<String, v1.std.core.NewlineIndex>
+) -> List<v1.std.core.ErrorNode> {
+  let undetermined_spelling = rust_body_self_call_target_undetermined_refusal(
+    module_path: module_name, name: name, body: body, source_indices: si)
+  if undetermined_spelling != "" && rust_seam_bridge_exists_for_declaration(
+    module_path: module_name, name: name) {
+    [v1.std.core.make_error_node(
+      diagnostic: v1.std.core.HostSeamSelfCallTargetUndetermined {
+        declaration_module_path: module_name,
+        declaration_name: name,
+        call_spelling: undetermined_spelling,
+        span: body.span },
+      module_name: module_name)]
+  } else { [] }
 }
 
 fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> Bool {
@@ -9195,15 +9332,16 @@ fn emitter_literal_definition_decision(
   name: String,
   params: List<v1.std.core.Node>,
   body: v1.std.core.Node,
-  scope: v1.compiler.infer.InferScope
+  module_path: String,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> extdeps.languages.rust.emit.NativeEmitterDefinitionDecision {
   extdeps.languages.rust.emit.native_emitter_definition_decision(
-    declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
+    declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: name),
     kind: rust_body_kind(
-      declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
+      declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: name),
       params: params,
       body: body,
-      source_indices: scope.type_env.source_indices
+      source_indices: source_indices
     )
   )
 }
@@ -9212,7 +9350,7 @@ fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.co
   let si = scope.type_env.source_indices
   let literal_route = extdeps.languages.rust.emit.native_emitter_route_output(
     declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
-    decision: emitter_literal_definition_decision(name: name, params: params, body: body, scope: scope)
+    decision: emitter_literal_definition_decision(name: name, params: params, body: body, module_path: scope.module_name, source_indices: scope.type_env.source_indices)
   )
   let literal_body_refusal = extdeps.languages.rust.emit.native_emitter_route_refusal(output: literal_route)
   if literal_body_refusal != "" {
@@ -9365,13 +9503,12 @@ fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.co
   let use_trmc = !realized_seam && !plain_tco && is_trmc_eligible(body: body, fn_name: name, emit_info: emit_info, si: si)
   let use_tco = plain_tco || use_trmc
   let needs_stacker = !realized_seam && v1.compiler.emit.is_self_recursive(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si) && use_tco == false
-  let seam_definition_refusal_reason = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(
-    declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name))
-  if seam_definition_refusal_reason != "" && rust_body_calls_this_declaration(module_path: scope.module_name, name: name, body: body, source_indices: si) {
+  let seam_definition_refusal = rust_host_seam_definition_refusal_for_body(
+    module_path: scope.module_name, name: name, body: body, source_indices: si)
+  if seam_definition_refusal != "" {
     let kw = rust_items().func_keyword
     return concat(rust_visibility_prefix(), kw, " ", v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
-      v1.compiler.emit_core_support.make_indent(level: 1),
-      extdeps.languages.rust.emit.rust_host_seam_definition_refusal(reason: seam_definition_refusal_reason), "\n}")
+      v1.compiler.emit_core_support.make_indent(level: 1), seam_definition_refusal, "\n}")
   }
   if realized_seam && (value_params |> count) == 0 {
     let kw = rust_items().func_keyword
@@ -9554,7 +9691,7 @@ fn emit_func_def(
   }
   let literal_route = extdeps.languages.rust.emit.native_emitter_route_output(
     declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
-    decision: emitter_literal_definition_decision(name: name, params: params, body: body, scope: scope)
+    decision: emitter_literal_definition_decision(name: name, params: params, body: body, module_path: scope.module_name, source_indices: scope.type_env.source_indices)
   )
   let literal_body_refusal = extdeps.languages.rust.emit.native_emitter_route_refusal(output: literal_route)
   if literal_body_refusal != "" {
@@ -9576,6 +9713,14 @@ fn emit_func_def(
   let body_scope = fold(uses, init: body_scope, f: (s, u) =>
     v1.compiler.infer.extend_scope(scope: s, name: v1.std.core.resource_use_name_at(n: u, source_indices: si), resolved: v1.std.core.resource_use_resource(n: u), provenance: std.induction.SubValueUnknown)
   )
+  let seam_definition_refusal = rust_host_seam_definition_refusal_for_body(
+    module_path: scope.module_name, name: name, body: body, source_indices: si)
+  if seam_definition_refusal != "" {
+    let items = rust_items()
+    return concat(rust_visibility_prefix(), items.async_prefix, items.func_keyword, " ", v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust),
+      "(", params_str, ")", ret_str, " {\n",
+      v1.compiler.emit_core_support.make_indent(level: depth + 1), seam_definition_refusal, "\n}")
+  }
   let use_tco = v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
   if use_tco {
     let value_params = emit_tco_params(params: params, generic_param_names: [], shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)

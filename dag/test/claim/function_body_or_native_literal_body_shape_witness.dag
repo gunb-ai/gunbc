@@ -449,6 +449,17 @@ fn unresolved_target_call_data(callee: String) -> v1.std.core.ExprData {
   }
 }
 
+fn undetermined_target_call_data() -> v1.std.core.ExprData {
+  v1.std.core.ExprCall {
+    call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.CallableTargetUndetermined } },
+    descent_evidence: []
+  }
+}
+
+fn body_with_undetermined_call(body: v1.std.core.Node) -> v1.std.core.Node {
+  test.claim.function_body_or_native_literal_body_shape_witness.node_with_expr_data(node: body, data: test.claim.function_body_or_native_literal_body_shape_witness.undetermined_target_call_data())
+}
+
 fn body_with_unresolved_call(body: v1.std.core.Node, callee: String) -> v1.std.core.Node {
   test.claim.function_body_or_native_literal_body_shape_witness.node_with_expr_data(node: body, data: test.claim.function_body_or_native_literal_body_shape_witness.unresolved_target_call_data(callee: callee))
 }
@@ -916,35 +927,85 @@ test fn a_wrapper_of_the_same_name_in_another_module_renders_its_call() -> std.t
     && extdeps.languages.rust.emit.native_emitter_route_literal_text(output: output) == ""
 }
 
-test fn a_self_call_the_checker_left_unresolved_still_refuses_rather_than_recursing() -> std.types.Bool {
-  let body = test.claim.function_body_or_native_literal_body_shape_witness.body_with_unresolved_call(
-    body: test.claim.function_body_or_native_literal_body_shape_witness.fixture_body(source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source),
-    callee: "fold_list"
+test fn a_self_call_the_checker_left_undetermined_is_not_counted_as_the_declaration_s_own_call() -> std.types.Bool {
+  let body = test.claim.function_body_or_native_literal_body_shape_witness.body_with_undetermined_call(
+    body: test.claim.function_body_or_native_literal_body_shape_witness.fixture_body(source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source)
   )
+  let si = test.claim.function_body_or_native_literal_body_shape_witness.fixture_indices(source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source)
   let reason = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(
     declaration: test.claim.function_body_or_native_literal_body_shape_witness.body_only_probe_declaration
   )
   test.claim.function_body_or_native_literal_body_shape_witness.fixture_declares_the_function(name: "fold_list", source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source)
-    && v1.compiler.emit_rust.rust_body_calls_this_declaration(
-      module_path: "std.algebra",
-      name: "fold_list",
-      body: body,
-      source_indices: test.claim.function_body_or_native_literal_body_shape_witness.fixture_indices(source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source)
-    )
+    && match v1.compiler.emit_rust.rust_body_self_call_shape(
+      module_path: "std.algebra", name: "fold_list", body: body, source_indices: si) {
+      v1.compiler.emit_rust.CallTargetLeftUndetermined { call_spelling: spelling } => spelling == "fold_list"
+      _ => false
+    }
+    && !v1.compiler.emit_rust.rust_body_calls_this_declaration(
+      module_path: "std.algebra", name: "fold_list", body: body, source_indices: si)
+    && v1.compiler.emit_rust.rust_body_self_call_target_undetermined_refusal(
+      module_path: "std.algebra", name: "fold_list", body: body, source_indices: si) == "fold_list"
+    && count(v1.compiler.emit_rust.seam_self_call_target_refusal_nodes(
+      module_name: "std.algebra", name: "fold_list", body: body, si: si)) == 0
+    && v1.compiler.emit_rust.rust_host_seam_definition_refusal_for_body(
+      module_path: "std.algebra", name: "fold_list", body: body, source_indices: si) != ""
     && std.algebra.string_contains(s: reason, pattern: "'std.algebra.fold_list'")
-    && std.algebra.string_contains(s: reason, pattern: "This is a refusal, not a realization.")
-    && extdeps.languages.rust.emit.native_emitter_route_refusal(
-      output: test.claim.function_body_or_native_literal_body_shape_witness.route_for_kind(
-        declaration: test.claim.function_body_or_native_literal_body_shape_witness.body_only_probe_declaration,
-        kind: test.claim.function_body_or_native_literal_body_shape_witness.kind_for_body(
-          declaration: test.claim.function_body_or_native_literal_body_shape_witness.body_only_probe_declaration,
-          params: test.claim.function_body_or_native_literal_body_shape_witness.fixture_item(source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source).params,
-          body: body,
-          source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source
-        )
-      )
+    && std.algebra.string_contains(s: reason, pattern: "no bridge row in")
+    && std.algebra.string_contains(
+      s: extdeps.languages.rust.emit.rust_host_seam_definition_refusal(reason: reason),
+      pattern: "panic!(")
+}
+
+test fn a_locally_bound_call_of_the_declaration_s_own_name_is_no_self_call() -> std.types.Bool {
+  let body = test.claim.function_body_or_native_literal_body_shape_witness.body_with_unresolved_call(
+    body: test.claim.function_body_or_native_literal_body_shape_witness.fixture_body(source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source),
+    callee: "fold_list"
+  )
+  let si = test.claim.function_body_or_native_literal_body_shape_witness.fixture_indices(source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source)
+  test.claim.function_body_or_native_literal_body_shape_witness.fixture_declares_the_function(name: "fold_list", source: test.claim.function_body_or_native_literal_body_shape_witness.fold_list_self_call_source)
+    && match v1.compiler.emit_rust.rust_body_self_call_shape(
+      module_path: "std.algebra", name: "fold_list", body: body, source_indices: si) {
+      v1.compiler.emit_rust.CallsALocallyBoundName { name: bound } => bound == "fold_list"
+      _ => false
+    }
+    && !v1.compiler.emit_rust.rust_body_calls_this_declaration(
+      module_path: "std.algebra", name: "fold_list", body: body, source_indices: si)
+    && v1.compiler.emit_rust.rust_body_self_call_target_undetermined_refusal(
+      module_path: "std.algebra", name: "fold_list", body: body, source_indices: si) == ""
+    && count(v1.compiler.emit_rust.seam_self_call_target_refusal_nodes(
+      module_name: "std.algebra", name: "fold_list", body: body, si: si)) == 0
+}
+
+test fn a_bridge_backed_seam_whose_self_call_target_was_left_undetermined_refuses_as_a_blocking_diagnostic() -> std.types.Bool {
+  let body = test.claim.function_body_or_native_literal_body_shape_witness.body_with_undetermined_call(
+    body: test.claim.function_body_or_native_literal_body_shape_witness.fixture_body(source: test.claim.function_body_or_native_literal_body_shape_witness.chars_undetermined_self_call_source)
+  )
+  let si = test.claim.function_body_or_native_literal_body_shape_witness.fixture_indices(source: test.claim.function_body_or_native_literal_body_shape_witness.chars_undetermined_self_call_source)
+  test.claim.function_body_or_native_literal_body_shape_witness.fixture_declares_the_function(name: "chars", source: test.claim.function_body_or_native_literal_body_shape_witness.chars_undetermined_self_call_source)
+    && v1.compiler.emit_rust.rust_seam_bridge_exists_for_declaration(
+      module_path: "std.host_text", name: "chars")
+    && match v1.compiler.emit_rust.rust_body_self_call_shape(
+      module_path: "std.host_text", name: "chars", body: body, source_indices: si) {
+      v1.compiler.emit_rust.CallTargetLeftUndetermined { call_spelling: spelling } => spelling == "chars"
+      _ => false
+    }
+    && count(v1.compiler.emit_rust.seam_self_call_target_refusal_nodes(
+      module_name: "std.host_text", name: "chars", body: body, si: si)) == 1
+    && (v1.compiler.emit_rust.seam_self_call_target_refusal_nodes(
+      module_name: "std.host_text", name: "chars", body: body, si: si) |> all(node =>
+        match node.diagnostic {
+              v1.std.core.HostSeamSelfCallTargetUndetermined {
+                declaration_module_path: refused_module,
+                declaration_name: refused_name,
+                call_spelling: refused_spelling,
+                span: _ } =>
+                refused_module == "std.host_text"
+                  && refused_name == "chars"
+                  && refused_spelling == "chars"
+                  && node.module_name == "std.host_text"
+              _ => false
+        })
     )
-      == ""
 }
 
 test fn a_resolved_self_call_of_an_unrostered_declaration_refuses_rather_than_recursing() -> std.types.Bool {
@@ -966,3 +1027,10 @@ test fn a_resolved_self_call_of_an_unrostered_declaration_refuses_rather_than_re
     && std.algebra.string_contains(s: reason, pattern: "'std.algebra.fold_list'")
     && std.algebra.string_contains(s: reason, pattern: "no bridge row in")
 }
+
+data chars_undetermined_self_call_source: String = fixture_lines(lines: [
+  "module probe_fixture",
+  "fn chars(text: String) -> Int {",
+  "  chars(text: text)",
+  "}"
+])
