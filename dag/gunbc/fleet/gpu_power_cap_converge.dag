@@ -59,7 +59,7 @@ fn set_gpu_limit(target: GpuCapTarget) -> String? {
   effect_refusal(what: join(["nvidia-smi -pl ", to_string(std.measure.watt_count(w: target.cap)), " on ", target.uuid as String], ""), exit_code: r.exit_code, stdout: r.stdout)
 }
 
-fn cap_milliwatts(cap: std.measure.Watt) -> Nat {
+fn cap_milliwatts(cap: std.measure.Watt) -> std.nat.Nat {
   std.measure.watt_count(w: cap) * 1000
 }
 
@@ -85,7 +85,7 @@ type GpuCapOutcome
   | GpuCapNotConverged { cause: String }
 
 type GpuCapPorts {
-  observe: fn(GpuCapProbe) -> GpuCapReading
+  observe: fn(gunbc.fleet.gpu_power_cap_converge.GpuCapProbe) -> gunbc.fleet.gpu_power_cap_converge.GpuCapReading
   set_persistence: fn(std.types.NonEmptyStr) -> String?
   set_limit: fn(GpuCapTarget) -> String?
 }
