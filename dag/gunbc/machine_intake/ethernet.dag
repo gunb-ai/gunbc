@@ -114,7 +114,16 @@ fn ethernet_port_unit_identity(a: EthernetPortUnit, b: EthernetPortUnit) -> Port
     PortOnUnit { key: ka } =>
       match b {
         PortOnUnit { key: kb } =>
-          if gunbc.machine_intake.subject.unit_key_equal(a: ka, b: kb) {
+          if gunbc.machine_intake.subject.unit_key_equal(
+            a: gunbc.machine_intake.subject.UnitKey {
+              kind: gunbc.machine_intake.subject.BoardUnitKey,
+              value: ka.value,
+            },
+            b: gunbc.machine_intake.subject.UnitKey {
+              kind: gunbc.machine_intake.subject.BoardUnitKey,
+              value: kb.value,
+            },
+          ) {
             ObservedSameUnit
           } else {
             ObservedDistinctUnits
