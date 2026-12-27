@@ -427,8 +427,8 @@ fn tailscale_join_read_nodes(
   }
 }
 
-fn tailscale_join_node_is_named(node: extdeps.tailscale.status_node.TailscaleStatusNode, name: std.types.NonEmptyStr) -> Bool {
-  gunbc.tailscale_tailnet_converge.tailnet_dns_name_key(name: node.dns_name as String) == gunbc.tailscale_tailnet_converge.tailnet_dns_name_key(name: name as String)
+fn tailscale_join_node_has_name_key(node: extdeps.tailscale.status_node.TailscaleStatusNode, name_key: String) -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_dns_name_key(name: node.dns_name as String) == name_key
 }
 
 type TailscaleJoinDeviceReading {
@@ -482,7 +482,8 @@ fn tailscale_join_node_refusal(
   on_router: extdeps.tailscale.status_node.TailscaleStatusNodes,
 ) -> std.optional.Optional<String> {
   let missing = filter(required_tags, t => !any(node.tags, x => x == t))
-  if !tailscale_join_node_is_named(node: node, name: expected) {
+  let name_key = gunbc.tailscale_tailnet_converge.tailnet_dns_name_key(name: expected as String)
+  if !tailscale_join_node_has_name_key(node: node, name_key: name_key) {
     std.optional.Present {
       value: concat("the machine's own device is not named ", concat(expected as String, "; Tailscale adds a number when another device already holds the name")),
     }
@@ -494,7 +495,7 @@ fn tailscale_join_node_refusal(
     match on_router {
       extdeps.tailscale.status_node.StatusNodesUnreadable { cause: cause } => std.optional.Present { value: concat("device leg on the router: ", cause) }
       extdeps.tailscale.status_node.StatusNodesRead { own: own, peers: peers } => {
-        let named = filter(concat([own], peers), n => tailscale_join_node_is_named(node: n, name: expected))
+        let named = filter(concat([own], peers), n => tailscale_join_node_has_name_key(node: n, name_key: name_key))
         if count(named) == 1 && all(named, n => (n.id as String) == (node.id as String)) {
           std.optional.Absent
         } else {

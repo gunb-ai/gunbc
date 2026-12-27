@@ -22,7 +22,6 @@ fn on_router(id_under_the_name: String) -> extdeps.tailscale.status_node.Tailsca
     own: device(id: "nROUTER", name: "srv1.tailnet.test.", tags: ["tag:ci"], expiry: Absent),
     peers: [
       device(id: id_under_the_name, name: concat(named as String, "."), tags: ["tag:ci"], expiry: Absent),
-      device(id: "nOTHER", name: "dan.tailnet.test.", tags: ["tag:ci"], expiry: Absent),
     ],
   }
 }
@@ -30,19 +29,33 @@ fn on_router(id_under_the_name: String) -> extdeps.tailscale.status_node.Tailsca
 data status_text_on_the_machine: String = "{\"Self\":{\"ID\":\"nLIONEL\",\"DNSName\":\"lionel.tailnet.test.\",\"Tags\":[\"tag:ci\",\"tag:serving\"],\"KeyExpiry\":\"2027-05-17T03:36:59Z\"}}"
 data status_text_on_the_router: String = "{\"Self\":{\"ID\":\"nROUTER\",\"DNSName\":\"srv1.tailnet.test.\"},\"Peer\":{\"k\":{\"ID\":\"nLIONEL\",\"DNSName\":\"lionel.tailnet.test.\"}}}"
 
-fn reading(
+fn boot(text: String) -> std.optional.Optional<gunbc.host.host_boot_id.HostBootId> {
+  gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: text)
+}
+
+fn reading_across(
   key: std.optional.Optional<String>,
-  boot_now: String,
+  boot_before: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>,
+  boot_now: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>,
   host: extdeps.tailscale.status_node.TailscaleStatusNodes,
   router: extdeps.tailscale.status_node.TailscaleStatusNodes,
 ) -> gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
   gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
     ssh_host_key: key,
-    boot_before: gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: this_boot),
-    boot_now: gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: boot_now),
+    boot_before: boot_before,
+    boot_now: boot_now,
     on_host: host,
     on_router: router,
   }
+}
+
+fn reading(
+  key: std.optional.Optional<String>,
+  host: extdeps.tailscale.status_node.TailscaleStatusNodes,
+  router: extdeps.tailscale.status_node.TailscaleStatusNodes,
+) -> gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
+  let same = boot(text: this_boot)
+  reading_across(key: key, boot_before: same, boot_now: same, host: host, router: router)
 }
 
 fn bound(r: gunbc.tailscale_join_converge.TailscaleJoinDeviceReading) -> gunbc.tailscale_join_converge.TailscaleJoinReadback {
@@ -66,7 +79,6 @@ data both_tags: std.types.List<String> = ["tag:ci", "tag:serving"]
 fn the_right_device() -> gunbc.tailscale_join_converge.TailscaleJoinDeviceReading {
   reading(
     key: Present { value: "SHA256:lionel" },
-    boot_now: this_boot,
     host: on_host(name: named as String, tags: both_tags),
     router: on_router(id_under_the_name: "nLIONEL"),
   )
@@ -87,7 +99,6 @@ test fn a_join_binds_the_device_the_boot_and_the_host_key() -> Bool {
 test fn the_status_text_of_the_machine_binds_its_device() -> Bool {
   let r = reading(
     key: Present { value: "SHA256:lionel" },
-    boot_now: this_boot,
     host: extdeps.tailscale.status_node.tailscale_status_nodes(status_json: status_text_on_the_machine),
     router: on_router(id_under_the_name: "nLIONEL"),
   )
@@ -105,7 +116,6 @@ test fn the_status_text_of_the_machine_binds_its_device() -> Bool {
 test fn the_status_text_of_the_router_binds_the_device_it_reaches() -> Bool {
   let r = reading(
     key: Present { value: "SHA256:lionel" },
-    boot_now: this_boot,
     host: on_host(name: named as String, tags: both_tags),
     router: extdeps.tailscale.status_node.tailscale_status_nodes(status_json: status_text_on_the_router),
   )
@@ -119,7 +129,6 @@ test fn a_device_with_a_number_on_its_name_is_not_the_machine() -> Bool {
   refused_for(
     r: reading(
       key: Present { value: "SHA256:lionel" },
-      boot_now: this_boot,
       host: on_host(name: "lionel-1.tailnet.test", tags: both_tags),
       router: on_router(id_under_the_name: "nLIONEL"),
     ),
@@ -131,7 +140,6 @@ test fn an_earlier_device_under_the_name_is_not_the_machine() -> Bool {
   refused_for(
     r: reading(
       key: Present { value: "SHA256:lionel" },
-      boot_now: this_boot,
       host: on_host(name: named as String, tags: both_tags),
       router: on_router(id_under_the_name: "nEARLIER"),
     ),
@@ -143,7 +151,6 @@ test fn a_device_without_a_tag_of_its_roles_is_refused_by_the_tag() -> Bool {
   refused_for(
     r: reading(
       key: Present { value: "SHA256:lionel" },
-      boot_now: this_boot,
       host: on_host(name: named as String, tags: ["tag:ci"]),
       router: on_router(id_under_the_name: "nLIONEL"),
     ),
@@ -152,18 +159,11 @@ test fn a_device_without_a_tag_of_its_roles_is_refused_by_the_tag() -> Bool {
 }
 
 test fn a_machine_in_another_boot_is_refused() -> Bool {
-  let restarted = reading(
-    key: Present { value: "SHA256:lionel" },
-    boot_now: next_boot,
-    host: on_host(name: named as String, tags: both_tags),
-    router: on_router(id_under_the_name: "nLIONEL"),
-  )
-  let unread = reading(
-    key: Present { value: "SHA256:lionel" },
-    boot_now: "",
-    host: on_host(name: named as String, tags: both_tags),
-    router: on_router(id_under_the_name: "nLIONEL"),
-  )
+  let started = boot(text: this_boot)
+  let host = on_host(name: named as String, tags: both_tags)
+  let router = on_router(id_under_the_name: "nLIONEL")
+  let restarted = reading_across(key: Present { value: "SHA256:lionel" }, boot_before: started, boot_now: boot(text: next_boot), host: host, router: router)
+  let unread = reading_across(key: Present { value: "SHA256:lionel" }, boot_before: started, boot_now: boot(text: ""), host: host, router: router)
   refused_for(r: restarted, why: "not in the boot") && refused_for(r: unread, why: "boot id could not be read")
 }
 
@@ -171,7 +171,6 @@ test fn a_machine_without_a_pinned_host_key_is_refused() -> Bool {
   refused_for(
     r: reading(
       key: Absent,
-      boot_now: this_boot,
       host: on_host(name: named as String, tags: both_tags),
       router: on_router(id_under_the_name: "nLIONEL"),
     ),
