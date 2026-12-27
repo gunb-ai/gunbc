@@ -14,8 +14,7 @@ test fn an_unstated_ask_is_refused_not_answered() -> Bool {
 test fn the_fleet_ask_names_every_reading_it_owes() -> Bool {
   match gunbc.serving.gpu_power_cap_pricing.price_the_2026_11_24_ask() {
     std.decision.SelectionNeedsEvidence { needs: ns } =>
-      (ns |> count) == 2
-        && needs_mention(needs: ns, pattern: "rating plate" as String)
+      (ns |> count) == 1
         && needs_mention(needs: ns, pattern: "per-member draw limit" as String)
     _ => false
   }
@@ -66,18 +65,35 @@ test fn a_generous_bound_does_not_invent_a_winner() -> Bool {
   }
 }
 
-test fn an_unstated_bound_stops_before_the_selection() -> Bool {
+data w_strip_before_its_rating: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  identity: gunbc.fleet.fleet_power_circuit.surge_strip.identity,
+  label: gunbc.fleet.fleet_power_circuit.surge_strip.label,
+  members: gunbc.fleet.fleet_power_circuit.surge_strip.members,
+  rating: gunbc.fleet.fleet_power_circuit.RatingUnread { read_obligation: "fixture: read the rating plate" as std.types.NonEmptyStr },
+  member_draw_bound: gunbc.fleet.fleet_power_circuit.surge_strip.member_draw_bound,
+  trips: gunbc.fleet.fleet_power_circuit.surge_strip.trips,
+}
+
+fn needs_against(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<std.decision.SelectionEvidenceNeed> {
   match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
-    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: gunbc.fleet.fleet_power_circuit.surge_strip, asked_on: "fixture" as std.types.NonEmptyStr }),
-    assessment: w_read_assessment(circuit: gunbc.fleet.fleet_power_circuit.surge_strip),
+    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: circuit, asked_on: "fixture" as std.types.NonEmptyStr }),
+    assessment: w_read_assessment(circuit: circuit),
     field: w_fixture_field(),
   ) {
-    std.decision.SelectionNeedsEvidence { needs: ns } =>
-      (ns |> count) == 2
-        && needs_mention(needs: ns, pattern: "rating plate" as String)
-        && needs_mention(needs: ns, pattern: "per-member draw limit" as String)
-    _ => false
+    std.decision.SelectionNeedsEvidence { needs: ns } => ns
+    _ => [] as std.types.List<std.decision.SelectionEvidenceNeed>
   }
+}
+
+test fn an_unstated_bound_stops_before_the_selection_and_an_unread_rating_adds_its_own_need() -> Bool {
+  let rated = needs_against(circuit: gunbc.fleet.fleet_power_circuit.surge_strip)
+  let unrated = needs_against(circuit: w_strip_before_its_rating)
+  (rated |> count) == 1
+    && needs_mention(needs: rated, pattern: "per-member draw limit" as String)
+    && !needs_mention(needs: rated, pattern: "rating plate" as String)
+    && (unrated |> count) == 2
+    && needs_mention(needs: unrated, pattern: "rating plate" as String)
+    && needs_mention(needs: unrated, pattern: "per-member draw limit" as String)
 }
 
 test fn a_gpu_reading_never_prices_the_host_axis() -> Bool {
