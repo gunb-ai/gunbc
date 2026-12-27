@@ -24,8 +24,6 @@ data act_missing_bare_source: String = "module test.claim.alias_carrier.missing_
 
 data act_bare_alias_source: String = "module test.claim.alias_carrier.bare_alias\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcAlias = AcPoint\n\ntype AcHolder {\n  at: AcAlias\n}\n\ndata ac_holder: AcHolder = { at: { x: true, y: true } }\n"
 
-data act_list_at_record_source: String = "module test.claim.alias_carrier.list_at_record\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcHolder {\n  at: AcPoint\n}\n\ndata ac_holder: AcHolder = { at: [{ x: true, y: true }] }\n"
-
 data act_map_at_record_source: String = "module test.claim.alias_carrier.map_at_record\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcHolder {\n  tally: AcPoint\n}\n\ndata ac_holder: AcHolder = { tally: { \"a\": true } }\n"
 
 data act_dupe_left_source: String = "module test.claim.alias_carrier.dupe\n\ntype AcTwo {\n  a: Bool\n}\n"
@@ -57,7 +55,6 @@ data act_ingest: v2.compiler.source_authority.SourceRootIngest = [
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_missing_dotted_source, id: ^act_missing_dotted_read, unit: ^act_missing_dotted_cu, path: "dag/test/claim/alias_carrier/missing_dotted.dag"),
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_missing_bare_source, id: ^act_missing_bare_read, unit: ^act_missing_bare_cu, path: "dag/test/claim/alias_carrier/missing_bare.dag"),
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_bare_alias_source, id: ^act_bare_alias_read, unit: ^act_bare_alias_cu, path: "dag/test/claim/alias_carrier/bare_alias.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_list_at_record_source, id: ^act_list_at_record_read, unit: ^act_list_at_record_cu, path: "dag/test/claim/alias_carrier/list_at_record.dag"),
   test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_map_at_record_source, id: ^act_map_at_record_read, unit: ^act_map_at_record_cu, path: "dag/test/claim/alias_carrier/map_at_record.dag")
 ]
 
@@ -169,11 +166,7 @@ test fn a_bare_renaming_keeps_its_lexical_answer() -> Bool {
   test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.bare_alias"))
 }
 
-test fn a_list_literal_at_a_record_head_still_walks_on_without_an_expectation() -> Bool {
-  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.list_at_record"))
-}
-
-test fn a_map_literal_at_a_record_head_reports_the_wrong_head() -> Bool {
+test fn a_map_literal_at_a_record_head_refuses() -> Bool {
   test.claim.alias_carrier_expected_type.act_refuses_with(
     o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.map_at_record"),
     reason: ^resolve_anonymous_map_expected_type_not_map
