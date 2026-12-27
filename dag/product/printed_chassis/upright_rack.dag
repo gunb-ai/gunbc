@@ -106,14 +106,16 @@ fn bay(layout:product.printed_chassis.cassette_layout.CassetteLayout,projection:
  Bay {columns:ceil_units(span:power_x+130000,unit:tile),rows:ceil_units(span:channel+30000,unit:tile),power_x:power_x,channel_z:channel,
  shoes:map(indices(n:n),i=>rear+pitch+2*pitch*i)}
 }
-fn prototype(b:Bay) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+fn foundation(b:Bay) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
  let xs=indices(n:b.columns)
  let base=flat_map(xs,i=>map(indices(n:b.rows),j=>deck(i:i,j:j,nx:b.columns,nz:b.rows)))
  let rails=map(b.shoes,z=>shoe(z:z))
+ concat(base,concat(rails,flat_map(xs,i=>duct(i:i,z:b.channel_z))))
+}
+fn prototype(b:Bay) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
  let guides=map([2,4],k=>guide(x:b.power_x+3*pitch/2,z:b.channel_z-k*pitch))
- let ducts=concat(guides,flat_map(xs,i=>duct(i:i,z:b.channel_z)))
  let cooling=[fan(x:rail_x+3*pitch,z:pitch/2)]
- concat(base,concat(rails,concat(power(x:b.power_x),concat(ducts,cooling))))
+ concat(foundation(b:b),concat(power(x:b.power_x),concat(guides,cooling)))
 }
 fn altra() -> Bay {bay(layout:product.printed_chassis.cassette.printed_configuration_layout,projection:180000)}
 
@@ -140,7 +142,24 @@ fn compute(layout:product.printed_chassis.cassette_layout.CassetteLayout) -> std
 fn review() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
  concat(prototype(b:altra()),compute(layout:product.printed_chassis.cassette.printed_configuration_layout))
 }
-fn main() -> gunbc.cli_wire.CliWireResponse {
- let parts=extdeps.languages.json.emit.json_array(elements:map(review(),p=>product.printed_chassis.printable_assembly.part_json(p:p)))
+fn render(items:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> gunbc.cli_wire.CliWireResponse {
+ let parts=extdeps.languages.json.emit.json_array(elements:map(items,p=>product.printed_chassis.printable_assembly.part_json(p:p)))
  gunbc.cli_wire.CliWirePrintable {bytes:extdeps.languages.json.emit.serialize_json(v:parts),exit:std.process.ExitSuccess}
+}
+fn main() -> gunbc.cli_wire.CliWireResponse {render(items:review())}
+fn fit_sample() -> gunbc.cli_wire.CliWireResponse {
+ render(items:[deck(i:0,j:0,nx:1,nz:1),shoe(z:rear+pitch),stop(z:rear-pitch/2,face:pitch/2-play)])
+}
+fn card_study() -> gunbc.cli_wire.CliWireResponse {
+ let x=rail_x+4*pitch
+ render(items:concat(review(),[card_post(x:x,z:grid(i:2),height:140000,bracket:true),card_post(x:x,z:grid(i:9),height:135000,bracket:false)]))
+}
+fn collins() -> gunbc.cli_wire.CliWireResponse {
+ match product.printed_chassis.cassette_layout.layout_for(profile:product.printed_chassis.cassette_profiles.mt_collins_profile,edge_margin:product.printed_chassis.cassette_layout.tray_margin) {
+ product.printed_chassis.cassette_layout.LayoutNeedsBoardOutline=>gunbc.cli_wire.CliWirePrintable {bytes:"",exit:std.process.exit_failure(reason:"Mt Collins needs a measured outline")}
+ product.printed_chassis.cassette_layout.LayoutKnown {layout:l}=>{
+ let b=bay(layout:l,projection:180000)
+ render(items:concat(foundation(b:b),compute(layout:l)))
+ }
+ }
 }
