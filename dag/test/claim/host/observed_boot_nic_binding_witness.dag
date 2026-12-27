@@ -232,14 +232,16 @@ test fn w_the_ci_receipt_carries_no_boot_nic_gap_for_a_machine_whose_boot_nic_is
   ! std.algebra.string_contains(s: text, pattern: "observed boot NIC for the install client")
 }
 
-test fn w_the_ci_candidate_text_lists_both_candidate_ports() -> Bool {
-  let text = gunbc.host.network_install_ci.network_install_ci_boot_nic_ports_text(ports: [h8dg6_port_a_mac, h8dg6_port_b_mac])
+test fn w_the_boot_nic_candidate_reason_lists_both_candidate_ports() -> Bool {
+  let verdict = gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac)])
+  let text = gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict)
   std.algebra.string_contains(s: text, pattern: h8dg6_port_a_mac as String)
     && std.algebra.string_contains(s: text, pattern: h8dg6_port_b_mac as String)
 }
 
-test fn w_the_ci_disagreement_text_names_each_source_and_port() -> Bool {
-  let text = gunbc.host.network_install_ci.network_install_ci_boot_nic_readings_text(readings: [controller_candidate(host: ken_host, mac: ken_controller_port_mac), edge_observation(host: ken_host, mac: ken_install_port_mac, observed_at: later_observed_at)])
+test fn w_the_boot_nic_disagreement_reason_names_each_source_port_and_time() -> Bool {
+  let verdict = gunbc.host.network_install.boot_nic_verdict(host: ken_host, readings: [controller_candidate(host: ken_host, mac: ken_controller_port_mac), edge_observation(host: ken_host, mac: ken_install_port_mac, observed_at: later_observed_at)])
+  let text = gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict)
   std.algebra.string_contains(s: text, pattern: "controller")
     && std.algebra.string_contains(s: text, pattern: "network-boot edge")
     && std.algebra.string_contains(s: text, pattern: ken_controller_port_mac as String)
@@ -262,6 +264,23 @@ test fn w_two_controller_readings_of_one_host_at_different_times_are_refused_by_
   match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings) {
     gunbc.host.network_install.BootNicControllerReadingsDiffer { host: named, readings: carried } =>
       product.host_identity.host_identity_eq(a: named, b: h8dg6_host) && length(carried) == 2
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+  }
+}
+
+test fn w_mixed_time_controller_readings_with_an_edge_observation_are_still_refused_as_differing() -> Bool {
+  let readings = [controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_a_mac, observed_at: earlier_observed_at), controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at), edge_observation(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at)]
+  let verdict = gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings)
+  match verdict {
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: named, readings: carried } =>
+      product.host_identity.host_identity_eq(a: named, b: h8dg6_host)
+        && length(carried) == 2
+        && std.algebra.string_contains(s: gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), pattern: h8dg6_port_a_mac as String)
+        && std.algebra.string_contains(s: gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), pattern: h8dg6_port_b_mac as String)
     gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
     gunbc.host.network_install.BootNicUnread { host: _ } => false
     gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
@@ -333,7 +352,7 @@ fn failing_stage_port() -> gunbc.host.network_install.NetworkInstallStagingPort 
   }
 }
 
-test fn w_a_staging_request_for_another_port_never_calls_the_stage_binding_port() -> Bool {
+test fn w_a_staging_request_for_another_port_is_refused_before_the_stage_binding_port() -> Bool {
   match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), request: mismatch_request()) {
     gunbc.host.network_install.StagingRefused { cause: cause } =>
       ! std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "UNEXPECTED-STAGE")

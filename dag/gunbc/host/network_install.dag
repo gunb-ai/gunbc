@@ -549,7 +549,7 @@ type BootNicReading {
   observed_at: std.types.EpochMs
 }
 
-data srv15_boot_nic_edge_observed_at: std.types.EpochMs = 1793366495000
+data srv15_boot_nic_edge_observed_at: std.types.EpochMs = 1793366495175
 
 data observed_boot_nic_readings: std.types.List<BootNicReading> = [
   BootNicReading {
@@ -586,16 +586,17 @@ fn boot_nic_mac_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
 }
 
 fn boot_nic_verdict(host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>) -> ObservedBootNic {
-  match std.algebra.list_head(xs: filter(readings, reading => match boot_nic_canonical_mac(mac: reading.mac) { std.optional.Absent => true std.optional.Present { value: _ } => false })) {
+  let host_readings = filter(readings, reading => product.host_identity.host_identity_eq(a: reading.host, b: host))
+  match std.algebra.list_head(xs: filter(host_readings, reading => match boot_nic_canonical_mac(mac: reading.mac) { std.optional.Absent => true std.optional.Present { value: _ } => false })) {
     std.optional.Present { value: unparseable } => BootNicReadingUnparseable { host: host, raw: unparseable.mac }
     std.optional.Absent =>
-      let controller_readings = filter(readings, reading => reading.source == ControllerNicReading)
+      let controller_readings = filter(host_readings, reading => reading.source == ControllerNicReading)
       if any(controller_readings, a => any(controller_readings, b => a.observed_at != b.observed_at)) {
         BootNicControllerReadingsDiffer { host: host, readings: controller_readings }
-      } else if length(readings) == 0 {
+      } else if length(host_readings) == 0 {
         BootNicUnread { host: host }
       } else {
-        let edges = filter(readings, reading => reading.source == NetworkBootEdgeObservation)
+        let edges = filter(host_readings, reading => reading.source == NetworkBootEdgeObservation)
         let controller_macs = map(controller_readings, reading => reading.mac)
         match std.algebra.list_head(xs: edges) {
           std.optional.Absent =>
@@ -606,9 +607,9 @@ fn boot_nic_verdict(host: product.host_identity.HostIdentity, readings: std.type
             }
           std.optional.Present { value: edge } =>
             if any(edges, other => !boot_nic_mac_eq(a: other.mac, b: edge.mac)) {
-              BootNicReadingsDisagree { host: host, readings: readings }
+              BootNicReadingsDisagree { host: host, readings: host_readings }
             } else if length(controller_macs) > 0 && !any(controller_macs, candidate => boot_nic_mac_eq(a: candidate, b: edge.mac)) {
-              BootNicReadingsDisagree { host: host, readings: readings }
+              BootNicReadingsDisagree { host: host, readings: host_readings }
             } else {
               BootNicObserved { host: host, mac: edge.mac }
             }
@@ -737,6 +738,7 @@ fn network_install_request_for(host: product.host_identity.HostIdentity) -> std.
         BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => std.optional.Absent
         BootNicReadingsDisagree { host: _, readings: _ } => std.optional.Absent
         BootNicReadingUnparseable { host: _, raw: _ } => std.optional.Absent
+        BootNicControllerReadingsDiffer { host: _, readings: _ } => std.optional.Absent
       }
   }
 }
