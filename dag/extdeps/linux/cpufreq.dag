@@ -1,0 +1,122 @@
+module extdeps.linux.cpufreq
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "docs.kernel.org/admin-guide/pm/cpufreq.html"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.linux.cpufreq",
+      decl_name: "CpufreqReading",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data cpufreq_sysfs_root: std.types.NonEmptyStr = "/sys/devices/system/cpu/cpufreq"
+data scaling_max_freq: std.types.NonEmptyStr = "scaling_max_freq"
+data scaling_available_frequencies: std.types.NonEmptyStr = "scaling_available_frequencies"
+data boost: std.types.NonEmptyStr = "boost"
+
+fn cpufreq_boost_path() -> String { join([cpufreq_sysfs_root as String, "/", boost as String], "") }
+
+fn cpufreq_read_argv() -> std.types.List<String> {
+  extdeps.tools.grep.grep_nonempty_lines_in_tree_argv(file_names: [scaling_max_freq, scaling_available_frequencies, boost], root: cpufreq_sysfs_root)
+}
+
+type CpufreqBoost = BoostNotSupported | BoostEnabled | BoostDisabled
+
+type CpufreqPolicyMaximum { policy: String, maximum: std.measure.Hertz }
+
+type CpufreqReading
+  = CpufreqRead { maxima: std.types.List<CpufreqPolicyMaximum>, steps: std.types.List<std.measure.Hertz>, boost: CpufreqBoost }
+  | CpufreqUnread { cause: String }
+
+type CpufreqLine
+  = MaximumLine { policy: String, maximum: std.measure.Hertz }
+  | StepsLine { steps: std.types.List<std.measure.Hertz> }
+  | BoostLine { state: CpufreqBoost }
+  | UnknownLine { line: String }
+
+fn khz(text: String) -> std.measure.Hertz? {
+  match parse_int(s: std.algebra.trim(s: text)) {
+    std.optional.Absent => none
+    std.optional.Present { value: i } => match std.checked_arithmetic.checked_int_to_nat(n: i) {
+      std.optional.Absent => none
+      std.optional.Present { value: n } => std.optional.Present { value: std.measure.hertz(count: n * 1000) }
+    }
+  }
+}
+
+fn attribute_line(path: String, value: String, line: String) -> CpufreqLine {
+  let max_suffix = concat("/", scaling_max_freq as String)
+  if ends_with(s: path, suffix: concat("/", boost as String)) {
+    if value == "0" { BoostLine { state: BoostDisabled } } else if value == "1" { BoostLine { state: BoostEnabled } } else { UnknownLine { line: line } }
+  } else if ends_with(s: path, suffix: max_suffix) {
+    match khz(text: value) {
+      std.optional.Present { value: h } => MaximumLine { policy: substring(s: path, start: 0, end: string_length(s: path) - string_length(s: max_suffix)), maximum: h }
+      std.optional.Absent => UnknownLine { line: line }
+    }
+  } else if ends_with(s: path, suffix: concat("/", scaling_available_frequencies as String)) {
+    let words = filter(split(value, separator: " "), w => w != "")
+    let steps = flat_map(words, w => match khz(text: w) { std.optional.Present { value: h } => [h]  std.optional.Absent => [] as std.types.List<std.measure.Hertz> })
+    if steps.length() == words.length() { StepsLine { steps: steps } } else { UnknownLine { line: line } }
+  } else {
+    UnknownLine { line: line }
+  }
+}
+
+fn cpufreq_line(line: String) -> CpufreqLine {
+  let parts = split(line, separator: ":")
+  match std.algebra.list_at_optional(xs: parts, index: 0) {
+    std.optional.Absent => UnknownLine { line: line }
+    std.optional.Present { value: path } => match std.algebra.list_at_optional(xs: parts, index: 1) {
+      std.optional.Absent => UnknownLine { line: line }
+      std.optional.Present { value: v } => attribute_line(path: path, value: std.algebra.trim(s: v), line: line)
+    }
+  }
+}
+
+fn cpufreq_reading_of(stdout: String) -> CpufreqReading {
+  let lines = map(filter(split(stdout, separator: "\n"), l => std.algebra.trim(s: l) != ""), l => cpufreq_line(line: l))
+  let unknown = flat_map(lines, l => match l { UnknownLine { line: t } => [t]  _ => [] as std.types.List<String> })
+  let maxima = flat_map(lines, l => match l { MaximumLine { policy: p, maximum: m } => [CpufreqPolicyMaximum { policy: p, maximum: m }]  _ => [] as std.types.List<CpufreqPolicyMaximum> })
+  let boosts = flat_map(lines, l => match l { BoostLine { state: b } => [b]  _ => [] as std.types.List<CpufreqBoost> })
+  let steps = flat_map(lines, l => match l { StepsLine { steps: s } => s  _ => [] as std.types.List<std.measure.Hertz> })
+  if unknown.length() > 0 {
+    CpufreqUnread { cause: concat("unreadable line: ", join(unknown, "; ")) }
+  } else if maxima.length() == 0 {
+    CpufreqUnread { cause: "no cpufreq policy reported a scaling_max_freq" }
+  } else {
+    CpufreqRead {
+      maxima: maxima,
+      steps: std.list.distinct_by_key(steps, h => std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: h))),
+      boost: if any(boosts, b => match b { BoostEnabled => true  _ => false }) { BoostEnabled } else if boosts.length() > 0 { BoostDisabled } else { BoostNotSupported },
+    }
+  }
+}
+
+type ClockStep
+  = StepAsAsked { clock: std.measure.Hertz }
+  | StepBelowAsked { clock: std.measure.Hertz, asked: std.measure.Hertz }
+  | NoStepAtOrBelow { asked: std.measure.Hertz }
+
+fn step_at_or_below(steps: std.types.List<std.measure.Hertz>, asked: std.measure.Hertz) -> ClockStep {
+  let ask = std.measure.hertz_count(h: asked)
+  let fitting = filter(steps, s => std.measure.hertz_count(h: s) <= ask)
+  let best = fold(fitting, init: 0, f: (acc, s) => std.nat.nat_max(a: acc, b: std.measure.hertz_count(h: s)))
+  if steps.length() == 0 || best == ask {
+    StepAsAsked { clock: asked }
+  } else if fitting.length() == 0 {
+    NoStepAtOrBelow { asked: asked }
+  } else {
+    StepBelowAsked { clock: std.measure.hertz(count: best), asked: asked }
+  }
+}
