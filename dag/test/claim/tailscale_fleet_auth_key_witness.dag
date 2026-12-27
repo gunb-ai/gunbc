@@ -210,7 +210,7 @@ test fn w_custody_row_is_root_only_and_names_the_pinned_secret() -> Bool {
           _ => false
         }
         && match row.host_scope {
-          gunbc.fleet.host_credential_custody_roster.CustodyAnyRunnerHost => true
+          gunbc.fleet.host_credential_custody_roster.CustodyAnyEnrolledHost => true
           _ => false
         }
         && match row.medium {
@@ -352,57 +352,38 @@ test fn w_wet_entry_clock_today_parses_or_refuses() -> Bool {
 }
 
 test fn w_wet_entry_expiry_refusal_is_loud_and_key_free() -> Bool {
-  match first(gunbc.tailscale_join_converge.tailscale_join_population()) {
+  let expired = gunbc.tailscale_join_converge.tailscale_join_key_refusal(
+    today: extdeps.units.iso8601_calendar.iso8601_civil_date(year: 2027, month: 2, day: 13),
+  )
+  let unclocked = gunbc.tailscale_join_converge.tailscale_join_key_refusal(today: std.optional.Absent)
+  let usable = gunbc.tailscale_join_converge.tailscale_join_key_refusal(today: gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_generated_on)
+  match expired {
     std.optional.Absent => false
-    std.optional.Present { value: host } => {
-      let expired_line = gunbc.tailscale_join_converge.tailscale_join_expiry_refusal_wire(
-        host: host,
-        today: extdeps.units.iso8601_calendar.iso8601_civil_date(year: 2027, month: 2, day: 13),
-      )
-      let clock_line = gunbc.tailscale_join_converge.tailscale_join_expiry_refusal_wire(host: host, today: std.optional.Absent)
-      std.algebra.string_contains(s: expired_line, pattern: "REFUSED")
-        && std.algebra.string_contains(s: expired_line, pattern: "expired on")
-        && std.algebra.string_contains(s: expired_line, pattern: "year=2027")
+    std.optional.Present { value: expired_line } =>
+      std.algebra.string_contains(s: expired_line, pattern: "expired on 2026-12-19")
         && std.algebra.string_contains(s: expired_line, pattern: "regenerate")
         && !std.algebra.string_contains(s: expired_line, pattern: "tskey-")
-        && std.algebra.string_contains(s: clock_line, pattern: "clock")
-        && !std.algebra.string_contains(s: clock_line, pattern: "expired on")
-    }
   }
+    && match unclocked {
+      std.optional.Absent => false
+      std.optional.Present { value: clock_line } =>
+        std.algebra.string_contains(s: clock_line, pattern: "clock") && !std.algebra.string_contains(s: clock_line, pattern: "expired on")
+    }
+    && match usable {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }
 }
 
-test fn w_wet_entry_outcome_receipts_tell_the_truth() -> Bool {
-  match first(gunbc.tailscale_join_converge.tailscale_join_population()) {
-    std.optional.Absent => false
-    std.optional.Present { value: host } => {
-      let residue_outcome = gunbc.tailscale_join_converge.JoinConverged {
-        host: host,
-        tailnet_name: "srv3.tailnet.example" as std.types.NonEmptyStr,
-        installed: true,
-        placement_action: "placed",
-        key_removed: false,
-        removal_cause: std.optional.Present { value: "rm exit 1" },
-      }
-      let noop_outcome = gunbc.tailscale_join_converge.JoinConvergedNoop {
-        host: host,
-        tailnet_name: "srv3.tailnet.example" as std.types.NonEmptyStr,
-      }
-      let refused_outcome = gunbc.tailscale_join_converge.JoinRefused { host: host, cause: "key expired" }
-      let residue = gunbc.tailscale_join_converge.tailscale_join_outcome_receipt(outcome: residue_outcome)
-      let noop = gunbc.tailscale_join_converge.tailscale_join_outcome_receipt(outcome: noop_outcome)
-      let refused = gunbc.tailscale_join_converge.tailscale_join_outcome_receipt(outcome: refused_outcome)
-      std.algebra.string_contains(s: residue, pattern: "key_removed=false")
-        && std.algebra.string_contains(s: residue, pattern: "rm exit 1")
-        && gunbc.tailscale_join_converge.tailscale_join_run_settled(outcome: residue_outcome)
-        && std.algebra.string_contains(s: noop, pattern: "outcome=noop")
-        && std.algebra.string_contains(s: noop, pattern: "key=never_read")
-        && gunbc.tailscale_join_converge.tailscale_join_run_settled(outcome: noop_outcome)
-        && std.algebra.string_contains(s: refused, pattern: "outcome=refused")
-        && std.algebra.string_contains(s: refused, pattern: "key expired")
-        && !std.algebra.string_contains(s: refused, pattern: "tskey-")
-        && !gunbc.tailscale_join_converge.tailscale_join_run_settled(outcome: refused_outcome)
-    }
-  }
+test fn w_a_refused_outcome_is_named_and_never_settles() -> Bool {
+  let refused_outcome = gunbc.tailscale_join_converge.JoinRefused { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, cause: "key expired" }
+  let run = gunbc.tailscale_join_converge.TailscaleJoinRun { outcome: refused_outcome, key_copy: gunbc.tailscale_join_converge.KeyCopyGone }
+  let refused = gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run)
+  std.algebra.string_contains(s: refused, pattern: "outcome=refused")
+    && std.algebra.string_contains(s: refused, pattern: "key expired")
+    && std.algebra.string_contains(s: refused, pattern: "key_copy=gone")
+    && !std.algebra.string_contains(s: refused, pattern: "tskey-")
+    && !gunbc.tailscale_join_converge.tailscale_join_run_settled(run: run)
 }
 
 test fn w_population_and_tags_are_consistent() -> Bool {

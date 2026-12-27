@@ -10,6 +10,7 @@ data probe_view: gunbc.fleet.fleet_tailnet_standing.TailnetView = gunbc.fleet.fl
   observer: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   read_at: "2026-01-01T00:00:00Z",
   hosts: [subject],
+  node_keys_expiring: [gunbc.fleet.fleet_tailnet_standing.NodeKeyExpiry { host: subject, expires_on: "2026-02-01" }],
   controllers_routed: [subject],
 }
 
@@ -30,6 +31,11 @@ test fn a_join_record_says_how_and_never_that_a_host_is_there() -> Bool {
     && standing_text(host: other, records: [by_hand(host: other)]) == "not joined: absent from the view"
 }
 
+test fn a_node_key_with_an_end_date_is_shown_beside_its_own_host_only() -> Bool {
+  gunbc.fleet.fleet_tailnet_standing.node_key_expiry_text(host: subject, view: probe_view) == "; its node key expires on 2026-02-01"
+    && gunbc.fleet.fleet_tailnet_standing.node_key_expiry_text(host: other, view: probe_view) == ""
+}
+
 fn controller_text(host: product.host_identity.HostIdentity, endpoints: std.types.List<product.network_topology.NetworkEndpoint>) -> String {
   gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing(host: host, backing: none, view: probe_view, endpoints: endpoints))
 }
@@ -45,7 +51,7 @@ fn controller_endpoint(host: product.host_identity.HostIdentity) -> product.netw
 }
 
 test fn a_controller_is_reached_only_by_a_route_and_an_address_does_not_make_one() -> Bool {
-  controller_text(host: subject, endpoints: []) == "reached by a route"
+  controller_text(host: subject, endpoints: []) == "routed through another host"
     && controller_text(host: other, endpoints: [controller_endpoint(host: other)]) == "no route in the view"
     && controller_text(host: other, endpoints: [controller_endpoint(host: subject)]) == "no route in the view; its address is unread"
 }

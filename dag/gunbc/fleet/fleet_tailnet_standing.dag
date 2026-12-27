@@ -1,16 +1,22 @@
 module gunbc.fleet.fleet_tailnet_standing
 
 
+type NodeKeyExpiry {
+  host: product.host_identity.HostIdentity
+  expires_on: std.types.NonEmptyStr
+}
+
 type TailnetView {
   observer: product.host_identity.HostIdentity
   read_at: std.types.NonEmptyStr
   hosts: std.types.List<product.host_identity.HostIdentity>
+  node_keys_expiring: std.types.List<gunbc.fleet.fleet_tailnet_standing.NodeKeyExpiry>
   controllers_routed: std.types.List<product.host_identity.HostIdentity>
 }
 
 data tailnet_view_from_srv2: gunbc.fleet.fleet_tailnet_standing.TailnetView = gunbc.fleet.fleet_tailnet_standing.TailnetView {
   observer: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-  read_at: "2026-12-27T02:48:06Z",
+  read_at: "2026-12-27T03:05:47Z",
   hosts: [
     gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
@@ -24,6 +30,11 @@ data tailnet_view_from_srv2: gunbc.fleet.fleet_tailnet_standing.TailnetView = gu
     gunbc.fleet.fleet_host_identity.operator_host_c7692b,
     gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
     gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+  ],
+  node_keys_expiring: [
+    gunbc.fleet.fleet_tailnet_standing.NodeKeyExpiry { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, expires_on: "2027-05-17" },
+    gunbc.fleet.fleet_tailnet_standing.NodeKeyExpiry { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, expires_on: "2027-05-17" },
+    gunbc.fleet.fleet_tailnet_standing.NodeKeyExpiry { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, expires_on: "2027-05-20" },
   ],
   controllers_routed: [gunbc.fleet.fleet_host_identity.operator_host_c33c42],
 }
@@ -154,10 +165,17 @@ fn host_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.HostT
 
 fn controller_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.ControllerTailnetStanding) -> String {
   match standing {
-    gunbc.fleet.fleet_tailnet_standing.ControllerRouted => "reached by a route"
+    gunbc.fleet.fleet_tailnet_standing.ControllerRouted => "routed through another host"
     gunbc.fleet.fleet_tailnet_standing.ControllerNotRouted => "no route in the view"
     gunbc.fleet.fleet_tailnet_standing.ControllerNotRoutedAddressUnread => "no route in the view; its address is unread"
     gunbc.fleet.fleet_tailnet_standing.NoControllerOfOurs => "none of ours"
+  }
+}
+
+fn node_key_expiry_text(host: product.host_identity.HostIdentity, view: gunbc.fleet.fleet_tailnet_standing.TailnetView) -> String {
+  match filter(view.node_keys_expiring, k => product.host_identity.host_identity_eq(a: k.host, b: host)).first() {
+    std.optional.Present { value: k } => concat("; its node key expires on ", k.expires_on as String)
+    std.optional.Absent => ""
   }
 }
 
@@ -171,11 +189,14 @@ fn fleet_tailnet_rows() -> std.types.List<gunbc.fleet.fleet_tailnet_standing.Mac
   map(filter(gunbc.hostname_allocation.operator_hosts, h => !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: h)), h =>
     gunbc.fleet.fleet_tailnet_standing.MachineTailnetRow {
       machine: gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h),
-      host: gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing(
-        host: h,
-        view: gunbc.fleet.fleet_tailnet_standing.tailnet_view_from_srv2,
-        records: gunbc.fleet.fleet_tailnet_standing.host_join_records,
-      )),
+      host: concat(
+        gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing(
+          host: h,
+          view: gunbc.fleet.fleet_tailnet_standing.tailnet_view_from_srv2,
+          records: gunbc.fleet.fleet_tailnet_standing.host_join_records,
+        )),
+        gunbc.fleet.fleet_tailnet_standing.node_key_expiry_text(host: h, view: gunbc.fleet.fleet_tailnet_standing.tailnet_view_from_srv2),
+      ),
       controller: gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing(
         host: h,
         backing: match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: h) {

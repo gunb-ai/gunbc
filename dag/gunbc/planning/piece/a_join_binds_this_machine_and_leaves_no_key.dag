@@ -1,0 +1,22 @@
+module gunbc.planning.piece.a_join_binds_this_machine_and_leaves_no_key
+
+
+data a_join_binds_this_machine_and_leaves_no_key: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "a-join-binds-this-machine-and-leaves-no-key"),
+  identity: gunbc.planning.piece.minted(s: "rn_AHP8C2CCSBJRVE5YSNCK6ZR1GZ"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A join is read back against this machine and leaves no key on it",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "gunbc.tailscale_join_converge", decl_name: "tailscale_join_readback"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.host_credential_custody_converge", decl_name: "custody_host_in"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.tailscale_join_device_binding_witness", anchor: "a_joined_machine_is_read_back_after_the_key_lapsed"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.tailscale_join_device_binding_witness", anchor: "a_device_with_a_number_on_its_name_is_not_the_machine"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.tailscale_join_device_binding_witness", anchor: "an_earlier_device_under_the_name_is_not_the_machine"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.tailscale_join_device_binding_witness", anchor: "a_run_settles_only_when_the_key_copy_is_gone"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.host_credential_custody_converge_witness", anchor: "the_join_key_reaches_an_enrolled_serving_host_that_runs_no_jobs"),
+  ],
+}

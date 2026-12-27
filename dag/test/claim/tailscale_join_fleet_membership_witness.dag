@@ -24,11 +24,15 @@ fn state_of(fixture: std.types.FilePath) -> extdeps.tailscale.join.TailscaleJoin
   extdeps.tailscale.join.tailscale_up_join_state_of(status_json: fixture_text(path: fixture), required_tag: gunbc.tailscale_fleet_auth_key.tailscale_fleet_node_tag)
 }
 
+fn key_refusal_when(key_usable: Bool) -> String? {
+  if key_usable { none } else { Present { value: "the key expired" } }
+}
+
 fn plan_for(document: String, key_usable: Bool) -> gunbc.tailscale_join_converge.TailscaleJoinPlan {
   gunbc.tailscale_join_converge.tailscale_join_plan(
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     observation: gunbc.tailscale_join_converge.JoinObsInstalled { join_state: extdeps.tailscale.join.tailscale_up_join_state_of(status_json: document, required_tag: gunbc.tailscale_fleet_auth_key.tailscale_fleet_node_tag) },
-    key_usable: key_usable,
+    key_refusal: key_refusal_when(key_usable: key_usable),
   )
 }
 
@@ -79,17 +83,17 @@ test fn w_package_decides_before_the_join_state() -> Bool {
   let install = gunbc.tailscale_join_converge.tailscale_join_plan(
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     observation: gunbc.tailscale_join_converge.JoinObsInstall { status_string: Absent },
-    key_usable: true,
+    key_refusal: Absent,
   )
   let refused = gunbc.tailscale_join_converge.tailscale_join_plan(
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     observation: gunbc.tailscale_join_converge.JoinObsRefused { cause: "dpkg could not answer whether tailscale is installed" },
-    key_usable: true,
+    key_refusal: Absent,
   )
   let installed_unreadable = gunbc.tailscale_join_converge.tailscale_join_plan(
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     observation: gunbc.tailscale_join_converge.JoinObsInstalled { join_state: extdeps.tailscale.join.JoinStateUnreadable { cause: "status leg exited non-zero with the binary present" } },
-    key_usable: true,
+    key_refusal: Absent,
   )
   plan_installs(install)
     && plan_refused(refused)
@@ -145,7 +149,7 @@ test fn w_fresh_host_dpkg_answer_installs_not_refuses() -> Bool {
       gunbc.tailscale_join_converge.tailscale_join_plan(
         host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         observation: install_obs,
-        key_usable: true,
+        key_refusal: Absent,
       )
     )
     && pkg_is_undecidable(transport_down)
@@ -201,7 +205,7 @@ test fn w_install_requires_binary_absent_or_positive_not_joined() -> Bool {
       gunbc.tailscale_join_converge.tailscale_join_plan(
         host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         observation: needs_machine_auth_on_hidden_tailscale,
-        key_usable: true,
+        key_refusal: Absent,
       )
     )
 }
@@ -370,7 +374,7 @@ test fn w_the_refusal_outcome_never_settles_and_says_what_to_do() -> Bool {
         observed_tags: observed,
       }
       let line = gunbc.tailscale_join_converge.tailscale_join_outcome_receipt(outcome: outcome)
-      !gunbc.tailscale_join_converge.tailscale_join_run_settled(outcome: outcome)
+      !gunbc.tailscale_join_converge.tailscale_join_run_settled(run: gunbc.tailscale_join_converge.TailscaleJoinRun { outcome: outcome, key_copy: gunbc.tailscale_join_converge.KeyCopyGone })
         && std.algebra.string_contains(s: line, pattern: "outcome=refused_not_fleet_member")
         && std.algebra.string_contains(s: line, pattern: "fleet_tag=tag:ci")
         && std.algebra.string_contains(s: line, pattern: "presents_tags=none")
