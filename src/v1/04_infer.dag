@@ -885,6 +885,10 @@ fn inference_error(message: String, span: std.types.SourceSpan, module_name: Str
   v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: message, span: span }, module_name: module_name)
 }
 
+fn missing_function_error(name: String, span: std.types.SourceSpan, module_name: String) -> v1.std.core.ErrorNode {
+  inference_error(message: concat("function '", name, "' not found in scope"), span: span, module_name: module_name)
+}
+
 fn ambiguous_reference_refusal(name: String, candidates: List<String>, span: std.types.SourceSpan, scope: InferScope) -> InferResult {
   InferResult {
     typed: semantic_expr_error_node(message: concat("ambiguous reference '", name, "'"), span: span),
@@ -9374,7 +9378,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
         Absent => infer_instance_field(texpr: texpr, scope: scope)
       }
 
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
+    v1.std.core.ExprCall { call_semantics: incoming_semantics, descent_evidence: _ } =>
       let func_name = v1.std.core.expr_call_func_at(texpr: texpr, source_indices: scope.type_env.source_indices)
       let span = texpr.span
       let call_args = texpr.children
@@ -9528,7 +9532,27 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
         [v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: concat("resolved direct-call formal authority unavailable for ", func_name, ": ", formal_authority_refusal_reason), span: span }, module_name: scope.module_name)]
       } else { [] }
       let typed_arg_nodes = typed_args
-      if match sig {
+      let missing_generated_callee = match call_target {
+        v1.compiler.infer_sigs.CallableUnresolved { name: _ } =>
+          texpr.occurrence_identity == std.occurrence_identity.OccurrenceSynthetic &&
+            match v1.std.core.call_semantics_target(cs: incoming_semantics) {
+              v1.std.core.SourceDeclarationCall { owner_module_path: _, decl_name: _ } => true
+              _ => false
+            }
+        _ => false
+      }
+      if missing_generated_callee {
+        InferResult {
+          typed: v1.std.core.make_named_expr_node(
+            occurrence_identity: texpr.occurrence_identity, name: func_name, expr_data: texpr.expr_data,
+            children: typed_arg_nodes, inferred: Present { value: v1.std.core.Resolved { node: v1.std.core.error_type } },
+            span: span, name_span: v1.std.core.node_name_span(n: texpr)
+          ),
+          emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [
+            missing_function_error(name: func_name, span: span, module_name: scope.module_name)
+          ]))
+        }
+      } else if match sig {
         Present { value: _ } => true
         Absent => false
       } {
@@ -9946,11 +9970,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                       if method_blocking_diags |> count > 0 {
                         method_blocking_diags
                       } else {
-                        [inference_error(
-                          message: concat("function '", func_name, "' not found in scope"),
-                          span: span,
-                          module_name: scope.module_name
-                        )]
+                        [missing_function_error(name: func_name, span: span, module_name: scope.module_name)]
                       }
                     }
                 }
@@ -15100,31 +15120,6 @@ fn service_is_rest_declared(item: v1.std.core.Node, source_indices: Map<String, 
   }
 }
 
-fn graph_has_rest_service(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  let items = fold(modules, init: [], f: (acc, m) => concat(acc, v1.std.core.module_items(n: m.module)))
-  items |> filter(i => service_is_rest_declared(item: i, source_indices: source_indices)) |> count != 0
-}
-
-fn runtime_key_reader_seed_names(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
-  fold(runtime_key_readers, init: [], f: (acc, r) =>
-    match r {
-      WireContractShape { name: _ } =>
-        concat(acc, realization_wire_contract_read_names(modules: modules, source_indices: source_indices))
-      DeclaredKeyRow { name: _, reader_module: reader_module, row_name: row_name } =>
-        match runtime_key_declared_row(modules: modules, reader_module: reader_module, row_name: row_name, source_indices: source_indices) {
-          Absent => acc
-          Present { value: row } => concat(acc, concat(list_push(acc: [], item: v1.std.core.authored_name_at(source_indices: source_indices, node: row)), flat_map(runtime_key_declared_row_keys(row: row), key => realization_name_variants(name: key))))
-        }
-      RestCarrier { name: _ } =>
-        if graph_has_rest_service(modules: modules, source_indices: source_indices) {
-          concat(acc, [rest_result_carrier_qualified_name()])
-        } else {
-          acc
-        }
-      OperationReference { name: _ } => acc
-    })
-}
-
 fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
   fold(runtime_key_readers, init: [], f: (acc, r) =>
     match r {
@@ -15373,22 +15368,6 @@ fn realization_read_names(n: v1.std.core.Node, source_indices: Map<String, v1.st
   map_keys(spelled_names_into(n: n, source_indices: source_indices, acc: empty_map(), deep: true))
 }
 
-fn realization_names(modules: List<v1.compiler.resolve.ResolvedModule>, seeds: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
-  let declaration_index = fold(modules, init: empty_map(), f: (idx, m) => {
-    let owner = v1.std.core.authored_name_at(source_indices: source_indices, node: m.module)
-    fold(v1.std.core.module_items(n: m.module), init: idx, f: (by_item, item) =>
-      fold(v1.compiler.resolve.get_declared_names(item: item, source_indices: source_indices), init: by_item, f: (ix, nm) =>
-        fold([nm, concat(owner, ".", nm)], init: ix, f: (names, key) =>
-          map_insert(names, key, list_push(match map_get(names, key) { Present { value: l } => l  Absent => [] }, item)))))
-  })
-  let demand_seeds = concat(seeds, runtime_key_reader_seed_names(modules: modules, source_indices: source_indices))
-  let seeded = fold(demand_seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
-  let first = fold(map_keys(seeded), init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, nm) =>
-    fold(match map_get(declaration_index, nm) { Present { value: l } => l  Absent => [] }, init: w, f: (a, item) =>
-      demand_wave_add(w: a, item: item, source_indices: source_indices)))
-  demand_wave_loop(w: first, fn_index: declaration_index, source_indices: source_indices).demanded
-}
-
 fn realization_declared_names(
   modules: List<v1.compiler.resolve.ResolvedModule>,
   symbol_index: v1.compiler.infer_env.SymbolIndex,
@@ -15398,19 +15377,6 @@ fn realization_declared_names(
     map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: item), true))
   fold(concat(map_keys(symbol_index.entries), map_keys(symbol_index.global_bare)), init: by_item, f: (acc, name) =>
     map_insert(acc, name, true))
-}
-
-fn realization_of(
-  modules: List<v1.compiler.resolve.ResolvedModule>,
-  seeds: List<String>,
-  symbol_index: v1.compiler.infer_env.SymbolIndex,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Realization {
-  Realization {
-    active: true,
-    realized: realization_names(modules: modules, seeds: seeds, source_indices: source_indices),
-    declared: realization_declared_names(modules: modules, symbol_index: symbol_index, source_indices: source_indices)
-  }
 }
 
 fn realization_includes(realization: Realization, name: String) -> Bool {
@@ -19683,10 +19649,14 @@ fn equality_synth_binop(m: String, op: std.syntax.BinOp, l: v1.std.core.Node, r:
 }
 
 fn equality_synth_qcall(m: String, module_path: String, fn_name: String, args: List<v1.std.core.Node>) -> v1.std.core.Node {
-  let segments = module_path |> split(delimiter: ".")
-  let receiver = fold(segments |> skip(1), init: equality_synth_var(m: m, name: (segments |> first).value), f: (acc, seg) => equality_synth_field(m: m, base: acc, field: seg))
-  let sp = equality_synthetic_span(module_name: m, name: fn_name)
-  v1.std.core.make_named_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: fn_name, expr_data: v1.std.core.ExprMethodCall { method_semantics: none }, children: concat([receiver], args |> map(a => v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: a, span: sp, name_span: sp))), inferred: none, span: sp, name_span: sp)
+  let name = concat(module_path, ".", fn_name)
+  let sp = equality_synthetic_span(module_name: m, name: name)
+  let target = v1.std.core.SourceDeclarationCall { owner_module_path: module_path, decl_name: fn_name }
+  v1.std.core.make_named_expr_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name,
+    expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: target } }, descent_evidence: none },
+    children: args |> map(a => v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: a, span: sp, name_span: sp)),
+    inferred: none, span: sp, name_span: sp)
 }
 
 fn equality_synth_lambda(m: String, p: String, q: String, body: v1.std.core.Node) -> v1.std.core.Node {
@@ -20355,54 +20325,14 @@ fn typecheck(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String,
 type DeclarationScope = EveryDeclaration | ReachableFrom { requested: List<String> }
 
 fn typecheck_scoped(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>) -> TypecheckPass {
-  typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: [], equality_key_census: equality_key_census, program_source_closure: program_source_closure)
-}
-
-type GeneratedDeclarationRoot {
-  declaration: std.decl_ref.DeclarationRef
-  dependencies: List<String>
-}
-
-fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider_roots: Map<String, List<String>>) -> DeclarationDemand {
-  match map_get(provider_roots, module_path) {
-    Absent => demand
-    Present { value: roots } => match demand {
-      AllDeclarations => demand
-      OnlyDeclarations { names: names, realization: realization } =>
-        let local_names = fold(roots, init: names, f: (acc, name) => map_insert(acc, name, true))
-        OnlyDeclarations { names: local_names, realization: Realization {
-          active: realization.active, realized: local_names, declared: realization.declared
-        } }
-    }
-  }
-}
-
-fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>, equality_key_census: Bool, program_source_closure: List<String>) -> TypecheckPass {
-  let provider_roots = fold(providers, init: empty_map(), f: (by_module, root) =>
-    let module_path = root.declaration.module_path as String
-    let names = match map_get(by_module, module_path) { Present { value: ns } => ns  Absent => [] }
-    map_insert(by_module, module_path, list_push(names, root.declaration.decl_name as String)))
   let intern_table = seed_kernel_intern_table(intern_table: intern_table)
   let resolved_by_name = graph.modules |> fold(init: empty_map(), f: (acc, rm) =>
     map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module), rm)
   )
   let symbol_index = build_symbol_index_census(modules: graph.modules, source_indices: source_indices)
-  let realization = match scope {
-    EveryDeclaration => inactive_realization()
-    ReachableFrom { requested: requested } => realization_of(
-      modules: graph.modules,
-      seeds: concat(requested, flat_map(providers, p => p.dependencies)),
-      symbol_index: symbol_index,
-      source_indices: source_indices
-    )
-  }
-  let demand = match scope {
-    EveryDeclaration => AllDeclarations
-    ReachableFrom { requested: requested } => OnlyDeclarations { names: realization.realized, realization: realization }
-  }
   let global_variant_base = build_global_bare_variant_locals(global_bare: symbol_index.global_bare, source_indices: source_indices)
   let service_census = service_census_registry(env: type_env_over_symbol_index(env: compiler_kernel_type_env(source_indices: source_indices, intern_table: intern_table), symbol_index: symbol_index))
-  let state0 = graph.modules |> fold(init: RealizeState {
+  let state = graph.modules |> fold(init: RealizeState {
     module_index: empty_map(),
     variant_surfaces: empty_map(),
     item_registry: empty_map(),
@@ -20411,7 +20341,6 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
     equality_by_target: empty_map()
   }, f: (st, rm) =>
     realize_module(
-      provider_roots: provider_roots,
       name: v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module),
       resolved_by_name: resolved_by_name,
       state: st,
@@ -20419,26 +20348,10 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
       intern_table: intern_table,
       symbol_index: symbol_index,
       global_variant_base: global_variant_base,
-      demand: demand,
       service_census: service_census,
       equality_key_census: equality_key_census,
       program_source_closure: program_source_closure
     )
-  )
-  let state = realization_fixpoint(
-    provider_roots: provider_roots,
-    round: 0,
-    state: state0,
-    realization: realization,
-    modules: graph.modules,
-    resolved_by_name: resolved_by_name,
-    source_indices: source_indices,
-    intern_table: intern_table,
-    symbol_index: symbol_index,
-    global_variant_base: global_variant_base,
-    service_census: service_census,
-    equality_key_census: equality_key_census,
-    program_source_closure: program_source_closure
   )
   let modules = graph.modules |> flat_map(rm =>
     match map_get(state.module_index, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module)) {
@@ -20468,41 +20381,13 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
       Absent => []
     }
   )
-  let pass = TypecheckPass {
+  TypecheckPass {
     graph: v1.compiler.infer_items.TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
-      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))
+      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(scope: scope, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))
     },
     provider_demands: std.generated_provider.group_provider_demands(demands: flat_map(demand_chunks, c => c))
-  }
-  let more = match scope {
-    EveryDeclaration => []
-    ReachableFrom { requested: _ } => pass.provider_demands |> flat_map(d =>
-      let target = d.declaration
-      let owner = target.module_path as String
-      let name = target.decl_name as String
-      if providers |> any(p => std.decl_ref.declaration_ref_eq(a: p.declaration, b: target)) { [] }
-      else {
-        match map_get(resolved_by_name, owner) {
-          Absent => []
-          Present { value: rm } =>
-            let already_typed = match map_get(state.module_index, owner) {
-              Present { value: tm } => tm.items |> any(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name)
-              Absent => false
-            }
-            if already_typed { [] } else {
-              v1.std.core.module_items(n: rm.module) |> filter(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name) |> map(item =>
-                GeneratedDeclarationRoot {
-                  declaration: target,
-                  dependencies: realization_row_names(item: item, source_indices: source_indices) |> filter(n => n != name)
-                })
-            }
-        }
-      })
-  }
-  if count(more) == 0 { pass } else {
-    typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: concat(providers, more), equality_key_census: equality_key_census, program_source_closure: program_source_closure)
   }
 }
 
@@ -20523,14 +20408,12 @@ fn realization_digit_char(digit: Int) -> String {
   else if digit == 8 { "8" } else { "9" }
 }
 
-fn realization_profile_diagnostic(realization: Realization, provider_roots: Map<String, List<String>>, modules: List<v1.compiler.resolve.ResolvedModule>, diagnostics: List<v1.std.core.ErrorNode>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
-  if !realization.active { [] } else {
-    let declarations = fold(modules, init: 0, f: (n, rm) => n + count(v1.std.core.module_items(n: rm.module)))
-    let realized_counts = modules |> map(rm =>
-      let demand = scoped_module_demand(demand: OnlyDeclarations { names: realization.realized, realization: realization }, module_path: v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module), provider_roots: provider_roots)
-      let local = declaration_demand_realization(demand: demand)
-      count(v1.std.core.module_items(n: rm.module) |> filter(item => realization_includes(realization: local, name: v1.std.core.authored_name_at(source_indices: source_indices, node: item)))))
-    let declarations_realized = fold(realized_counts, init: 0, f: (total, n) => total + n)
+fn realization_profile_diagnostic(scope: DeclarationScope, modules: List<v1.compiler.resolve.ResolvedModule>, diagnostics: List<v1.std.core.ErrorNode>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
+  match scope {
+    EveryDeclaration => []
+    ReachableFrom { requested: _ } =>
+    let realized_counts = modules |> map(rm => count(v1.std.core.module_items(n: rm.module)))
+    let declarations = fold(realized_counts, init: 0, f: (total, n) => total + n)
     let modules_realized = count(realized_counts |> filter(n => n > 0))
     let gaps = count(fold(diagnostics, init: [], f: (acc, d) =>
       match d.diagnostic { v1.std.core.DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => list_push(acc: acc, item: d)  _ => acc }))
@@ -20541,9 +20424,9 @@ fn realization_profile_diagnostic(realization: Realization, provider_roots: Map<
         modules: count(modules),
         modules_realized: modules_realized,
         declarations: declarations,
-        declarations_realized: declarations_realized,
+        declarations_realized: declarations,
         gaps: gaps,
-        summary: concat(realization_count_text(modules_realized), "/", realization_count_text(count(modules)), " modules realized, ", realization_count_text(declarations_realized), "/", realization_count_text(declarations), " declarations realized, ", realization_count_text(gaps), " reads outside the realized set"),
+        summary: concat(realization_count_text(modules_realized), "/", realization_count_text(count(modules)), " modules realized, ", realization_count_text(declarations), "/", realization_count_text(declarations), " declarations realized, ", realization_count_text(gaps), " reads outside the realized set"),
         span: head.module.span
       }, module_name: v1.std.core.authored_name_at(source_indices: source_indices, node: head.module)) ]
     }
@@ -20586,7 +20469,6 @@ fn effect_incompleteness_diagnostics(causes: List<v1.compiler.infer_service.Effe
 }
 
 fn realize_module(
-  provider_roots: Map<String, List<String>>,
   name: String,
   resolved_by_name: Map<String, v1.compiler.resolve.ResolvedModule>,
   state: RealizeState,
@@ -20594,7 +20476,6 @@ fn realize_module(
   intern_table: v1.std.core.InternTable,
   symbol_index: v1.compiler.infer_env.SymbolIndex,
   global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>,
-  demand: DeclarationDemand,
   service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>,
   equality_key_census: Bool,
   program_source_closure: List<String>
@@ -20607,7 +20488,6 @@ fn realize_module(
         Present { value: resolved } =>
           let dep_state = resolved.resolved_imports |> fold(init: state, f: (st, imp) =>
             realize_module(
-              provider_roots: provider_roots,
               name: imp.module_path,
               resolved_by_name: resolved_by_name,
               state: st,
@@ -20615,14 +20495,13 @@ fn realize_module(
               intern_table: intern_table,
               symbol_index: symbol_index,
               global_variant_base: global_variant_base,
-              demand: demand,
               service_census: service_census,
               equality_key_census: equality_key_census,
               program_source_closure: program_source_closure
             )
           )
           let parent_diagnostics = missing_parent_env_diagnostics(resolved: resolved, module_index: dep_state.module_index, source_indices: source_indices)
-          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: name, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
+          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: AllDeclarations, service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
           let typed = tc_result.typed
           let typed_path = v1.std.core.authored_name_at(source_indices: source_indices, node: typed.module)
           RealizeState {
@@ -20638,127 +20517,6 @@ fn realize_module(
             equality_by_target: equality_table_with_module(table: dep_state.equality_by_target, typed: typed, source_indices: source_indices)
           }
       }
-  }
-}
-
-fn realization_gap_names(state: RealizeState) -> List<String> {
-  let set = fold(map_keys(state.diags_by_name), init: empty_map(), f: (acc, key) =>
-    match map_get(state.diags_by_name, key) {
-      Present { value: ds } => fold(ds, init: acc, f: (b, d) =>
-        match d.diagnostic {
-          v1.std.core.DeclarationRealizationGap { reader: _, target_module: _, name: gname, span: _ } =>
-            fold(realization_name_variants(name: gname), init: b, f: (b2, v) => map_insert(b2, v, true))
-          _ => b })
-      Absent => acc })
-  map_keys(set)
-}
-
-fn realization_gap_modules(state: RealizeState) -> List<String> {
-  fold(map_keys(state.diags_by_name), init: [], f: (acc, key) =>
-    match map_get(state.diags_by_name, key) {
-      Present { value: ds } =>
-        if fold(ds, init: false, f: (seen, d) => seen || match d.diagnostic {
-          v1.std.core.DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => true
-          _ => false })
-        { list_push(acc: acc, item: key) } else { acc }
-      Absent => acc })
-}
-
-fn realization_retype(
-  provider_roots: Map<String, List<String>>,
-  state: RealizeState,
-  names: List<String>,
-  resolved_by_name: Map<String, v1.compiler.resolve.ResolvedModule>,
-  source_indices: Map<String, v1.std.core.NewlineIndex>,
-  intern_table: v1.std.core.InternTable,
-  symbol_index: v1.compiler.infer_env.SymbolIndex,
-  global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>,
-  demand: DeclarationDemand,
-  service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>,
-  equality_key_census: Bool,
-  program_source_closure: List<String>
-) -> RealizeState {
-  fold(names, init: state, f: (st, key) =>
-    match map_get(resolved_by_name, key) {
-      Absent => st
-      Present { value: resolved } =>
-        let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: st.module_index, variant_surfaces: st.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: st.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: key, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
-        let typed = tc_result.typed
-        let typed_path = v1.std.core.authored_name_at(source_indices: source_indices, node: typed.module)
-        RealizeState {
-          module_index: map_insert(st.module_index, typed_path, typed),
-          variant_surfaces: map_insert(
-            st.variant_surfaces,
-            typed_path,
-            build_variant_export_surface(tm: typed, surfaces: st.variant_surfaces, source_indices: source_indices)
-          ),
-          item_registry: map_merge(st.item_registry, typed.item_registry),
-          diags_by_name: map_insert(st.diags_by_name, typed_path, concat(missing_parent_env_diagnostics(resolved: resolved, module_index: st.module_index, source_indices: source_indices), tc_result.diagnostics)),
-          demands_by_name: map_insert(st.demands_by_name, typed_path, tc_result.provider_demands),
-          equality_by_target: equality_table_with_module(table: st.equality_by_target, typed: typed, source_indices: source_indices)
-        }
-    })
-}
-
-fn realization_fixpoint(
-  provider_roots: Map<String, List<String>>,
-  round: Int,
-  state: RealizeState,
-  realization: Realization,
-  modules: List<v1.compiler.resolve.ResolvedModule>,
-  resolved_by_name: Map<String, v1.compiler.resolve.ResolvedModule>,
-  source_indices: Map<String, v1.std.core.NewlineIndex>,
-  intern_table: v1.std.core.InternTable,
-  symbol_index: v1.compiler.infer_env.SymbolIndex,
-  global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>,
-  service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>,
-  equality_key_census: Bool,
-  program_source_closure: List<String>
-) -> RealizeState {
-  if !realization.active { state }
-  else if round >= 3 { state }
-  else {
-    let gaps = realization_gap_names(state: state)
-    if count(gaps) == 0 { state }
-    else {
-      let grown = realization_of(
-        modules: modules,
-        seeds: concat(map_keys(realization.realized), gaps),
-        symbol_index: symbol_index,
-        source_indices: source_indices
-      )
-      let demand = OnlyDeclarations { names: grown.realized, realization: grown }
-      let gapped = realization_gap_modules(state: state)
-      let retyped = realization_retype(
-        provider_roots: provider_roots,
-        state: state,
-        names: gapped,
-        resolved_by_name: resolved_by_name,
-        source_indices: source_indices,
-        intern_table: intern_table,
-        symbol_index: symbol_index,
-        global_variant_base: global_variant_base,
-        demand: demand,
-        service_census: service_census,
-        equality_key_census: equality_key_census,
-        program_source_closure: program_source_closure
-      )
-      realization_fixpoint(
-        provider_roots: provider_roots,
-        round: round + 1,
-        state: retyped,
-        realization: grown,
-        modules: modules,
-        resolved_by_name: resolved_by_name,
-        source_indices: source_indices,
-        intern_table: intern_table,
-        symbol_index: symbol_index,
-        global_variant_base: global_variant_base,
-        service_census: service_census,
-        equality_key_census: equality_key_census,
-        program_source_closure: program_source_closure
-      )
-    }
   }
 }
 
