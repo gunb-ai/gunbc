@@ -97,3 +97,18 @@ test fn a_pure_native_cli_preserves_argument_boundaries_and_failure_status() -> 
     && std.algebra.string_contains(s: run.stderr, pattern: concat("[native-run] entry=", entry))
     && std.algebra.string_contains(s: run.stderr, pattern: "REFUSED: a=b|two words|--flag")
 }
+
+test fn a_native_failure_with_a_zero_low_byte_exits_with_status_one() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let entry = "dag/test/fixture/pure_native_cli.dag"
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: entry_command(root: root, entry: entry, args: ["--native", "--arg", "exit-256"]),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let errors = split(s: run.stderr, delimiter: "\n") |> filter(line => line == "REFUSED: exit-256")
+  run.exit_code == 1 && run.stdout == "exit-256" && !run.stderr_truncated
+    && std.algebra.string_contains(s: run.stderr, pattern: concat("[native-run] entry=", entry))
+    && count(errors) == 1
+}

@@ -18096,7 +18096,7 @@ mod cast_scope_index_tests {
     }
 
     #[test]
-    #[ignore = "real repository scope; run explicitly on a remote worker"]
+    #[ignore = "uses the checkout working directory, run with --test-threads=1"]
     fn real_scope_cast_index_matches_the_retired_scan() {
         // Locate the runtime checkout: remote builds can remap CARGO_MANIFEST_DIR to a
         // relative compilation path, which is not a usable execution-time source root.
@@ -18117,18 +18117,26 @@ mod cast_scope_index_tests {
         std::env::set_current_dir(root).expect("enter repository root");
         let roots = ["dag", "src/v2"].map(|path| root.join(path).to_string_lossy().into_owned());
         let entry = root
-            .join("dag/test/claim/compiler_frontend_program_status_witness.dag")
+            .join("dag/gunbc/build_target.dag")
             .to_string_lossy()
             .into_owned();
+        // The return type reaches std.types even when only this function is loaded.
+        let functions = ["required_aggregate_target_name".to_string()];
         let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
             &crate::cli_run::EntrySession::per_entry(&roots),
             crate::cli_run::ProgramEntry::Path(&entry),
-            &["w_compiler_frontend_program_status_witness"],
+            &functions,
             ExecutionMode::Hermetic,
             None,
             None,
         )
         .expect("real scope prepares strictly");
+        assert_eq!(
+            crate::cli_run::command_function_designations(&ctx, &entry, &functions)
+                .expect("the scope must contain the requested function"),
+            ["gunbc.build_target.required_aggregate_target_name"]
+        );
+        assert!(ctx.modules.len() > 1);
         let mut legacy = HashMap::new();
         let mut visited = 0;
         let started = thread_cpu_nanos();
