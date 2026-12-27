@@ -51,6 +51,8 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 | `bin/gunbc` | `dag/gunbc/live_deploy/release_pair_deliver_cli.dag` | `release_pair_launch_admit_cli` |
 | `bin/gunbc` | `dag/gunbc/roadmap/roadmap_belt_tick_cli.dag` | `belt_observe_once_cli` |
 
+4. **Rehearse the placed release.** `gunbc.live_deploy.startup_rehearsal` `rehearse_deployment_startup` starts every served ingress of the row from `releases/<sha>/gunbc` over `releases/<sha>/source` at the target revision. It listens on private sockets under the instance root, and each ingress must answer. Any refusal fails `prepare`, and the running release keeps serving. The report is written beside the release in `.gunbc-move-rehearsal`.
+
 `switch` publishes the release:
 
 1. **Classify workers.** Every active worker is classified by `gunbc.live_deploy.instance_release_move` `instance_move_worker_safety`. A worker pinned to this instance's helper snapshot continues across the restart. Each of these defers the switch with exit 75 and is named in the message:
@@ -68,7 +70,13 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 5. **Install units.** The launcher drop-ins and the attempt-drain unit for the revision are installed, then systemd reloads.
 6. **Publish and restart.** The shared continuation (`gunbc.live_deploy.release_pair_activation_exec` `exec_run_activation_continuation`) publishes the selector and restarts every release-bound unit.
 
-`confirm` verifies the move, restarts the recorded triggers and retires helper snapshots that no unit references.
+`confirm` verifies the move, restarts the recorded triggers and retires helper snapshots that no unit references. If the standings refresh timer was paused, it runs the refresh service once and waits for it to finish. It then reads readiness once through `gunbc.live_deploy.readiness` `service_readiness_with_served_roadmap_readiness`, against the candidate release observed from the checkout `confirm` runs in, and reports two verdicts in `.gunbc-move-confirmation` beside the release:
+
+- `service accepted; publication current` exits 0.
+- `service accepted; publication pending` exits 79 (`instance_move_publication_pending_exit`). The service is not failed and nothing loops; run `confirm` again after the next standings refresh.
+- A refused readiness, or a service that stopped answering as the selected release, fails `confirm`.
+
+Run `confirm` from a clean checkout of the target revision.
 
 `move` runs `prepare`, `switch` and `confirm` in order.
 
@@ -79,4 +87,4 @@ A failed step leaves the instance as found at that step and names the step. Paus
 ## Verify service and publication separately
 
 - `verify` exits 0 only when the selection, the fixed release, and every release-bound unit's process (executable, digest, working directory) agree. The dashboard must also report the selected revision on its health endpoint. A side unit without an identity-bearing endpoint may report pending readiness.
-- After `confirm`, check the standings refresh. In `/standings.json`, `source_head` must match the health revision and `release_identity` must match `surface_bundle_identity`. A standings identity check is not part of `confirm` yet.
+- `confirm` reports the publication separately. Exit 79 means the service is accepted and the standings were published under another release or are not ready yet.
