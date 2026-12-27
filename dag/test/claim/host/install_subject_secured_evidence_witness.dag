@@ -1,0 +1,50 @@
+module test.claim.host.install_subject_secured_evidence_witness
+
+
+data arrival_unit: product.host_identity.HostIdentity = "host-x8664-supermicro-arrival"
+data executor_unit: product.host_identity.HostIdentity = "host-ab7230"
+data arrival_dispatch_id: std.types.NonEmptyStr = "network-install-x86-0001"
+data arrival_decided_at: std.types.EpochMs = 1793300001000
+
+fn arrival_plan_resolution() -> gunbc.host.network_install_ci.NetworkInstallCiResolution {
+  gunbc.host.network_install_ci.network_install_ci_build(
+    host: arrival_unit,
+    executor: executor_unit,
+    dispatch_id: arrival_dispatch_id,
+    decided_at: arrival_decided_at,
+    password_file: std.optional.Absent,
+    edge_context: std.optional.Absent,
+  )
+}
+
+fn arrival_missing_inputs() -> std.types.List<std.types.NonEmptyStr> {
+  match arrival_plan_resolution() {
+    gunbc.host.network_install_ci.NetworkInstallCiIncomplete { missing: missing } =>
+      map(missing, item => item.input)
+    gunbc.host.network_install_ci.NetworkInstallCiReady { plan: _ } => []
+  }
+}
+
+test fn w_a_non_managed_arrival_is_refused_for_its_own_secured_evidence() -> Bool {
+  let inputs = arrival_missing_inputs()
+  any(inputs, i => i == "the arrival's own secured-controller evidence")
+    && !any(inputs, i => i == "managed-host row")
+}
+
+test fn w_an_arrival_without_secured_evidence_is_refused_by_name() -> Bool {
+  let inputs = arrival_missing_inputs()
+  any(inputs, i => i == "the arrival's own secured-controller evidence")
+}
+
+test fn w_a_managed_arrival_is_never_admitted_as_a_boot_subject() -> Bool {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject_in(
+    population: [],
+    managed: [arrival_unit],
+    wire: arrival_unit as String,
+  ) {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } => true
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectUnknown { wire: _ } => false
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectOutsideGrant { wire: _ } => false
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: _ } => false
+  }
+}
