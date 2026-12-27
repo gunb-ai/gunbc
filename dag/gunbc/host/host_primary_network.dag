@@ -136,6 +136,8 @@ type PrimaryEffectiveVerdict
   | PrimaryNicNoCarrier { device: std.types.NonEmptyStr }
   | PrimaryUplinkOnAnotherDevice { device: std.types.NonEmptyStr, default_device: std.types.NonEmptyStr }
   | PrimaryNoDefaultRoute
+  | PrimaryDefaultRouteUnread { route: std.types.NonEmptyStr }
+  | PrimaryDefaultRoutesRepeated { device: std.types.NonEmptyStr, routes: Int }
   | PrimaryAddressDiverges { device: std.types.NonEmptyStr, held: std.types.List<String>, expected: String }
   | PrimaryLeaseOutsideSiteLan { device: std.types.NonEmptyStr, held: std.types.List<String>, site_lan: std.types.NonEmptyStr }
   | PrimaryGatewayNotSiteRouter { device: std.types.NonEmptyStr, gateway: String, router: std.types.NonEmptyStr }
@@ -245,7 +247,8 @@ fn primary_effective_verdict(d: gunbc.host.host_primary_network_desired.HostPrim
 fn nic_effective_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, reads: PrimaryNetworkReads) -> PrimaryEffectiveVerdict {
   let links = network_link_records(reads: reads)
   let addrs = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.ipv4_addresses), ws => match extdeps.iproute2.ip_show.ip_addr4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
-  let routes = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.ipv4_default_route), ws => match extdeps.iproute2.ip_show.ip_default_route4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
+  let route_records = extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.ipv4_default_route)
+  let routes = flat_map(route_records, ws => match extdeps.iproute2.ip_show.ip_default_route4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
   match first(filter(links, l => link_holds_mac(r: l, mac: d.nic))) {
     Absent => PrimaryNicNotPresent
     Present { value: link } =>
@@ -255,11 +258,13 @@ fn nic_effective_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryN
         let held = map(filter(addrs, a => (a.name as String) == (link.name as String)), a => a.cidr)
         match primary_address_verdict(d: d, device: link.name, held: held) {
           Present { value: v } => v
-          Absent =>
-            match first(concat(filter(routes, r => (r.device as String) != (link.name as String)), routes)) {
+          Absent => match first(filter(route_records, ws => !extdeps.iproute2.ip_show.ip_default_route4_interpretable(words: ws))) {
+            Present { value: ws } => PrimaryDefaultRouteUnread { route: join(ws, " ") as std.types.NonEmptyStr }
+            Absent => match first(concat(filter(routes, r => (r.device as String) != (link.name as String)), routes)) {
               Absent => PrimaryNoDefaultRoute
               Present { value: r } =>
                 if (r.device as String) != (link.name as String) { PrimaryUplinkOnAnotherDevice { device: link.name, default_device: r.device } }
+                else if length(routes) != 1 { PrimaryDefaultRoutesRepeated { device: link.name, routes: length(routes) } }
                 else if !optional_nat_matches_int(want: match d.addressing { gunbc.host.host_primary_network_desired.PrimaryDhcp4 { route_metric: m } => m }, held: r.metric) { PrimaryRouteMetricDiverges { held: r.metric } }
                 else {
                   match primary_gateway_verdict(d: d, device: link.name, gateway: r.gateway) {
@@ -268,6 +273,7 @@ fn nic_effective_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryN
                   }
                 }
             }
+          }
         }
       }
   }
@@ -300,6 +306,8 @@ fn primary_effective_refusal(v: PrimaryEffectiveVerdict) -> std.types.NonEmptySt
     PrimaryMoveAwaitsPromotion { device: dv } => Present { value: join(["the cable is on ", dv as String, " and its network holds; make it the row's NIC"], "") as std.types.NonEmptyStr }
     PrimaryNicNoCarrier { device: dv } => Present { value: join(["the row's NIC ", dv as String, " has no carrier"], "") as std.types.NonEmptyStr }
     PrimaryUplinkOnAnotherDevice { device: dv, default_device: o } => Present { value: join(["the default route leaves by ", o as String, ", not the row's NIC ", dv as String, "; moving the uplink is not this row's change"], "") as std.types.NonEmptyStr }
+    PrimaryDefaultRouteUnread { route: r } => Present { value: join(["a default route is not in a form this reads: ", r as String], "") as std.types.NonEmptyStr }
+    PrimaryDefaultRoutesRepeated { device: dv, routes: n } => Present { value: join([dv as String, " holds ", to_string(n), " IPv4 default routes, not one"], "") as std.types.NonEmptyStr }
     PrimaryNoDefaultRoute => Present { value: "the host has no IPv4 default route" as std.types.NonEmptyStr }
     PrimaryAddressDiverges { device: dv, held: h, expected: e } => Present { value: join([dv as String, " holds [", join(h, ","), "], not the fleet's recorded ", e], "") as std.types.NonEmptyStr }
     PrimaryLeaseOutsideSiteLan { device: dv, held: h, site_lan: l } => Present { value: join([dv as String, " holds [", join(h, ","), "], no host address in the site LAN ", l as String], "") as std.types.NonEmptyStr }
@@ -321,6 +329,8 @@ fn primary_effective_settling(v: PrimaryEffectiveVerdict) -> Bool {
     PrimaryNicNoCarrier { device: _ } => true
     PrimaryUplinkOnAnotherDevice { device: _, default_device: _ } => false
     PrimaryNoDefaultRoute => true
+    PrimaryDefaultRouteUnread { route: _ } => false
+    PrimaryDefaultRoutesRepeated { device: _, routes: _ } => false
     PrimaryAddressDiverges { device: _, held: h, expected: _ } => h == []
     PrimaryLeaseOutsideSiteLan { device: _, held: h, site_lan: _ } => h == []
     PrimaryGatewayNotSiteRouter { device: _, gateway: _, router: _ } => false

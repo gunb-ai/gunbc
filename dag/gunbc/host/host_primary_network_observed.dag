@@ -86,6 +86,28 @@ data host_onboard_port_bindings: std.types.List<OnboardPortBinding> = [
   },
 ]
 
+type BoardCarrierReading {
+  host: product.host_identity.HostIdentity
+  observed_at: std.types.NonEmptyStr
+  carrying: std.types.List<extdeps.network.mac.Eui48Address>
+}
+
+fn receipt_carrier_reading(receipt: HostPrimaryNetworkReceipt) -> BoardCarrierReading {
+  BoardCarrierReading {
+    host: receipt.host,
+    observed_at: receipt.observed_at,
+    carrying: map(filter(receipt.nics, n => n.carrier == extdeps.netplan.netplan.CarrierPresent), n => n.mac),
+  }
+}
+
+data board_carrier_readings: std.types.List<BoardCarrierReading> = [
+  receipt_carrier_reading(receipt: srv1_primary_network_receipt_2026_10_25),
+  receipt_carrier_reading(receipt: dan_primary_network_receipt_2026_12_19),
+  BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, observed_at: "2026-12-27T19:23:25Z", carrying: [butch_x550_port0_mac] },
+  BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, observed_at: "2026-12-27T19:23:12Z", carrying: [ken_eno1_mac] },
+  BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_021171, observed_at: "2026-12-27T19:23:13Z", carrying: [bobo_x550_port0_mac] },
+]
+
 data lan_router_ipv4: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 1)
 
 data srv1_netplan_cloud_init_text: String = "network:\n  version: 2\n  ethernets:\n    enP3p3s0f1:\n      dhcp4: true\n"

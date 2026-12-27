@@ -58,20 +58,37 @@ fn shared_on(port: extdeps.boards.types.OnboardEthernetPortRow) -> gunbc.fleet.b
   std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnSharedPort { port: port, grounds: "supplied" } }
 }
 
-test fn one_cable_needs_the_host_and_the_bmc_on_one_connector() -> Bool {
-  let lan1 = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1
-  let lan3 = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3
-  gunbc.fleet.one_cable_guide.cable_standing_of(attachment: shared_on(port: lan1), host_ports: [lan1]) == gunbc.fleet.one_cable_guide.OneCableObserved
-    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: shared_on(port: lan1), host_ports: [lan3]) == gunbc.fleet.one_cable_guide.HostAndBmcOnDifferentJacks { host: "LAN3", bmc: "LAN1" }
-    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: shared_on(port: lan1), host_ports: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
-    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: shared_on(port: lan1), host_ports: [lan1, lan3]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
-    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: shared_on(port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1), host_ports: [lan1]) != gunbc.fleet.one_cable_guide.OneCableObserved
-    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnDedicatedPort { grounds: "supplied" } }, host_ports: [lan1]) == gunbc.fleet.one_cable_guide.BmcOnItsOwnJack
-    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: std.optional.Absent, host_ports: [lan1]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+fn supplied_binding(mac: extdeps.network.mac.Eui48Address, port: extdeps.boards.types.OnboardEthernetPortRow) -> gunbc.host.host_primary_network_observed.OnboardPortBinding {
+  gunbc.host.host_primary_network_observed.OnboardPortBinding { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, mac: mac, port: port, grounds: "supplied" }
 }
 
-test fn the_recorded_moves_join_to_one_cable_and_srv1_and_dan_do_not() -> Bool {
-  all([gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_021171], h => gunbc.fleet.one_cable_guide.cable_standing(host: h) == gunbc.fleet.one_cable_guide.OneCableObserved)
+fn supplied_standing(bmc: extdeps.boards.types.OnboardEthernetPortRow, carrying: std.types.List<extdeps.network.mac.Eui48Address>) -> gunbc.fleet.one_cable_guide.CableStanding {
+  gunbc.fleet.one_cable_guide.cable_standing_of(
+    attachment: shared_on(port: bmc),
+    readings: [gunbc.host.host_primary_network_observed.BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, observed_at: "supplied", carrying: carrying }],
+    bindings: [supplied_binding(mac: gunbc.host.host_primary_network_observed.dan_eno1_mac, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1), supplied_binding(mac: gunbc.host.host_primary_network_observed.dan_eno2_mac, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan2)],
+  )
+}
+
+test fn one_cable_needs_the_carrying_nic_and_the_bmc_on_one_connector() -> Bool {
+  let lan1 = extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1
+  let eno1 = gunbc.host.host_primary_network_observed.dan_eno1_mac
+  let eno2 = gunbc.host.host_primary_network_observed.dan_eno2_mac
+  supplied_standing(bmc: lan1, carrying: [eno1]) == gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: "supplied" }
+    && (match supplied_standing(bmc: lan1, carrying: [eno2]) { gunbc.fleet.one_cable_guide.HostAndBmcOnDifferentJacks { host: h, bmc: b } => h != b  _ => false })
+    && supplied_standing(bmc: lan1, carrying: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1, eno2]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1, gunbc.host.host_primary_network_observed.ken_eno1_mac]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: shared_on(port: lan1), readings: [], bindings: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: std.optional.Absent, readings: [], bindings: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+}
+
+fn reads_one_cable(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.one_cable_guide.cable_standing(host: host) { gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: _ } => true  _ => false }
+}
+
+test fn the_read_machines_are_on_one_cable_and_srv1_and_dan_are_not() -> Bool {
+  all([gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_021171], h => reads_one_cable(host: h))
     && gunbc.fleet.one_cable_guide.cable_standing(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == gunbc.fleet.one_cable_guide.BmcOnItsOwnJack
     && gunbc.fleet.one_cable_guide.cable_standing(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) == gunbc.fleet.one_cable_guide.CablingNotEstablished
 }
@@ -84,5 +101,5 @@ test fn a_hold_covers_resets_and_never_a_power_off() -> Bool {
   all([extdeps.network.intel_i210.intel_i210_keep_phy_link_up, extdeps.network.intel_x550.intel_x550_mng_veto], h =>
     extdeps.network.management_link.management_link_across(hold: h, event: extdeps.network.management_link.HostPcieReset) == extdeps.network.management_link.LinkHeldWhileHoldIsSet
       && extdeps.network.management_link.management_link_across(hold: h, event: extdeps.network.management_link.MainPowerLoss) == extdeps.network.management_link.LinkMayDrop)
-    && extdeps.network.management_link.management_link_across(hold: extdeps.network.management_link.ManagementLinkHold { register: "designed", holds_through: [], does_not_hold_through: [], citation: "designed" }, event: extdeps.network.management_link.HostPcieReset) == extdeps.network.management_link.LinkOutcomeNotStated
+    && extdeps.network.management_link.management_link_across(hold: extdeps.network.management_link.ManagementLinkHold { register: "designed", enabled_by: "designed", holds_through: [], does_not_hold_through: [], citation: "designed" }, event: extdeps.network.management_link.HostPcieReset) == extdeps.network.management_link.LinkOutcomeNotStated
 }

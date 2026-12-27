@@ -81,37 +81,48 @@ fn one_cable_text(jacks: OneCableJacks) -> String {
 }
 
 type CableStanding
-  = OneCableObserved
+  = OneCableObserved { observed_at: std.types.NonEmptyStr }
   | HostAndBmcOnDifferentJacks { host: std.types.NonEmptyStr, bmc: std.types.NonEmptyStr }
   | BmcOnItsOwnJack
   | CablingNotEstablished
 
-fn cable_standing_of(attachment: gunbc.fleet.bmc_network_attachment.BmcNetworkAttachment?, host_ports: std.types.List<extdeps.boards.types.OnboardEthernetPortRow>) -> CableStanding {
+fn carrying_ports(reading: gunbc.host.host_primary_network_observed.BoardCarrierReading, bindings: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>) -> std.types.List<extdeps.boards.types.OnboardEthernetPortRow> {
+  if any(reading.carrying, m => length(gunbc.fleet.board_function_admission.nic_port_bindings(nic: m, bindings: bindings)) != 1) { [] }
+  else { flat_map(reading.carrying, m => map(gunbc.fleet.board_function_admission.nic_port_bindings(nic: m, bindings: bindings), b => b.port)) }
+}
+
+fn shared_cable_standing(bmc: extdeps.boards.types.OnboardEthernetPortRow, reading: gunbc.host.host_primary_network_observed.BoardCarrierReading, bindings: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>) -> CableStanding {
+  match std.list.sole_where(xs: carrying_ports(reading: reading, bindings: bindings), keep: _ => true) {
+    std.list.SoleMatchOne { value: host } => if host == bmc { OneCableObserved { observed_at: reading.observed_at } } else { HostAndBmcOnDifferentJacks { host: host.designator, bmc: bmc.designator } }
+    std.list.SoleMatchNone => CablingNotEstablished
+    std.list.SoleMatchRepeated { occurrences: _ } => CablingNotEstablished
+  }
+}
+
+fn cable_standing_of(attachment: gunbc.fleet.bmc_network_attachment.BmcNetworkAttachment?, readings: std.types.List<gunbc.host.host_primary_network_observed.BoardCarrierReading>, bindings: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>) -> CableStanding {
   match attachment {
     std.optional.Absent => CablingNotEstablished
     std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnDedicatedPort { grounds: _ } } => BmcOnItsOwnJack
     std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnSharedPort { port: bmc, grounds: _ } } =>
-      match std.list.sole_where(xs: host_ports, keep: _ => true) {
-        std.list.SoleMatchOne { value: host } => if host == bmc { OneCableObserved } else { HostAndBmcOnDifferentJacks { host: host.designator, bmc: bmc.designator } }
+      match std.list.sole_where(xs: readings, keep: _ => true) {
+        std.list.SoleMatchOne { value: reading } => shared_cable_standing(bmc: bmc, reading: reading, bindings: bindings)
         std.list.SoleMatchNone => CablingNotEstablished
         std.list.SoleMatchRepeated { occurrences: _ } => CablingNotEstablished
       }
   }
 }
 
-fn host_network_ports(host: product.host_identity.HostIdentity) -> std.types.List<extdeps.boards.types.OnboardEthernetPortRow> {
-  let bindings = filter(gunbc.host.host_primary_network_observed.host_onboard_port_bindings, b => product.host_identity.host_identity_eq(a: b.host, b: host))
-  let rows = filter(gunbc.host.host_primary_network_desired.host_primary_network_rows, d => product.host_identity.host_identity_eq(a: d.host, b: host))
-  flat_map(rows, d => map(gunbc.fleet.board_function_admission.nic_port_bindings(nic: d.nic, bindings: bindings), b => b.port))
-}
-
 fn cable_standing(host: product.host_identity.HostIdentity) -> CableStanding {
-  cable_standing_of(attachment: gunbc.fleet.bmc_network_attachment.bmc_network_attachment(host: host), host_ports: host_network_ports(host: host))
+  cable_standing_of(
+    attachment: gunbc.fleet.bmc_network_attachment.bmc_network_attachment(host: host),
+    readings: filter(gunbc.host.host_primary_network_observed.board_carrier_readings, r => product.host_identity.host_identity_eq(a: r.host, b: host)),
+    bindings: filter(gunbc.host.host_primary_network_observed.host_onboard_port_bindings, b => product.host_identity.host_identity_eq(a: b.host, b: host)),
+  )
 }
 
 fn cable_standing_text(s: CableStanding) -> String {
   match s {
-    OneCableObserved => "one cable in use"
+    OneCableObserved { observed_at } => concat("one cable in use, read ", observed_at as String)
     HostAndBmcOnDifferentJacks { host, bmc } => join(["host on ", host as String, " and BMC on ", bmc as String], "")
     BmcOnItsOwnJack => "BMC on its own jack"
     CablingNotEstablished => "cabling not established"
@@ -120,7 +131,7 @@ fn cable_standing_text(s: CableStanding) -> String {
 
 fn link_outcome_text(hold: extdeps.network.management_link.ManagementLinkHold, event: extdeps.network.management_link.ManagementLinkEvent) -> String {
   match extdeps.network.management_link.management_link_across(hold: hold, event: event) {
-    extdeps.network.management_link.LinkHeldWhileHoldIsSet => join(["keeps the BMC's link only while ", hold.register as String, " is set"], "")
+    extdeps.network.management_link.LinkHeldWhileHoldIsSet => join(["keeps the BMC's link only while ", hold.register as String, " is set and ", hold.enabled_by as String, " is on"], "")
     extdeps.network.management_link.LinkMayDrop => "may drop the BMC's link"
     extdeps.network.management_link.LinkOutcomeNotStated => "has no stated effect on the BMC's link"
   }
