@@ -553,3 +553,29 @@ test fn a_bringup_that_drops_the_tailnet_readback_is_named() -> Bool {
   let dropped = bringups_where_one_drops(bringups: [gunbc.planning.piece.altrad8ud_unit_onboards_with_no_hand_step.altrad8ud_unit_onboards_with_no_hand_step, gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job, gunbc.planning.piece.h8dg6_serves_after_power_on_with_no_hand_step.h8dg6_serves_after_power_on_with_no_hand_step], dropping: gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job, need: gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet)
   bringups_without_the_tailnet_readback(given: dropped) == [gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job.id as String]
 }
+
+fn minimal_execution_stages() -> std.types.List<gunbc.planning.piece.Piece> {
+  [gunbc.planning.piece.a_request_startup_observes_only_what_it_needs.a_request_startup_observes_only_what_it_needs, gunbc.planning.piece.a_run_loads_only_the_declarations_it_reaches.a_run_loads_only_the_declarations_it_reaches, gunbc.planning.piece.every_build_loads_by_reach_with_no_flag.every_build_loads_by_reach_with_no_flag, gunbc.planning.piece.a_run_parses_only_the_declarations_it_reaches.a_run_parses_only_the_declarations_it_reaches, gunbc.planning.piece.a_declaration_is_checked_once_per_run.a_declaration_is_checked_once_per_run, gunbc.planning.piece.source_and_trees_are_released_after_their_last_use.source_and_trees_are_released_after_their_last_use, gunbc.planning.piece.checked_declarations_are_reused_across_runs.checked_declarations_are_reused_across_runs, gunbc.planning.piece.a_run_prepares_only_the_calls_it_evaluates.a_run_prepares_only_the_calls_it_evaluates, gunbc.planning.piece.input_keyed_memos_are_deleted.input_keyed_memos_are_deleted, gunbc.planning.piece.a_run_report_loads_nothing_the_run_did_not_reach.a_run_report_loads_nothing_the_run_did_not_reach, gunbc.planning.piece.remote_command_answers_every_label.remote_command_answers_every_label, gunbc.planning.piece.a_test_verdict_is_reused_only_while_every_observation_holds.a_test_verdict_is_reused_only_while_every_observation_holds, gunbc.planning.piece.a_build_emits_only_the_declarations_its_entry_reaches.a_build_emits_only_the_declarations_its_entry_reaches, gunbc.planning.piece.v2_loads_only_the_declarations_it_reaches.v2_loads_only_the_declarations_it_reaches]
+}
+
+fn missing_minimal_execution_stages(given: gunbc.planning.piece.Plan) -> std.types.List<gunbc.planning.piece.Piece> {
+  let index = gunbc.planning.piece.plan_index(given: given)
+  fold(gunbc.planning.result.deliverers(plan: given, result: gunbc.planning.result.programs_run_through_one_demand_engine.programs_run_through_one_demand_engine.id), init: minimal_execution_stages(), f: (left, deliverer) => {
+    let reached = gunbc.planning.piece.reached_from(index: index, piece: deliverer.id)
+    filter(left, s => !set_contains(reached, s.id))
+  })
+}
+
+test fn the_demand_engine_result_reaches_every_stage_of_a_request() -> Bool {
+  count(missing_minimal_execution_stages(given: gunbc.planning.plan.plan)) == 0
+}
+
+test fn a_build_stage_dropped_from_the_demand_engine_is_named() -> Bool {
+  let dropped = without_need(given: without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.demand_engine.demand_engine, need: gunbc.planning.piece.a_build_emits_only_the_declarations_its_entry_reaches.a_build_emits_only_the_declarations_its_entry_reaches), piece: gunbc.planning.piece.pipeline_runs_in_seconds.pipeline_runs_in_seconds, need: gunbc.planning.piece.a_build_emits_only_the_declarations_its_entry_reaches.a_build_emits_only_the_declarations_its_entry_reaches)
+  map(missing_minimal_execution_stages(given: dropped), s => s.id as String) == [gunbc.planning.piece.a_build_emits_only_the_declarations_its_entry_reaches.a_build_emits_only_the_declarations_its_entry_reaches.id as String]
+}
+
+test fn the_test_cost_stages_dropped_from_the_demand_engine_are_named() -> Bool {
+  let dropped = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.demand_engine.demand_engine, need: gunbc.planning.piece.test_cost_follows_reach.test_cost_follows_reach)
+  set_contains(fold(missing_minimal_execution_stages(given: dropped), init: empty_set(), f: (acc, s) => set_insert(acc, s.id as String)), gunbc.planning.piece.every_build_loads_by_reach_with_no_flag.every_build_loads_by_reach_with_no_flag.id as String)
+}
