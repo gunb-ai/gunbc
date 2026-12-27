@@ -407,6 +407,10 @@ fn cpu_freq_cap_script_header_epyc_2026_12_27(host_name: String) -> std.types.Li
   ]
 }
 
+data cpu_freq_cap_script_path: std.types.NonEmptyStr = "/usr/local/sbin/cpu-freq-cap.sh"
+data cpu_freq_cap_unit_name: std.types.NonEmptyStr = "cpu-freq-cap.service"
+data cpu_freq_cap_unit_path: std.types.NonEmptyStr = concat("/etc/systemd/system/", cpu_freq_cap_unit_name as String) as std.types.NonEmptyStr
+
 fn cpu_freq_cap_unit_for(description: std.types.NonEmptyStr) -> extdeps.systemd.unit_file.SystemdUnitFile {
   extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
@@ -416,7 +420,7 @@ fn cpu_freq_cap_unit_for(description: std.types.NonEmptyStr) -> extdeps.systemd.
     service: [
       extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
       extdeps.systemd.unit_file.RemainAfterExit { active: true },
-      extdeps.systemd.unit_file.ExecStart { command: "/usr/local/sbin/cpu-freq-cap.sh" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.ExecStart { command: cpu_freq_cap_script_path },
     ],
     install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
