@@ -230,7 +230,7 @@ fn ntb_data_call_source() -> String {
   "module p\n\ndata counter: Int = 3\n\nfn read_counter() -> Int {\n  counter()\n}\n"
 }
 
-fn ntb_rows_call_source() -> String {
+fn ntb_generic_data_call_source() -> String {
   "module p\n\ntype Box<T> { value: T }\n\ndata box: Box<Int> = Box { value: 3 }\n\nfn get_box() -> Box<Int> {\n  box()\n}\n"
 }
 
@@ -252,6 +252,14 @@ fn ntb_alias_callable_source() -> String {
 
 fn ntb_alias_of_alias_source() -> String {
   "module p\n\ntype Base = fn(Int) -> Int\n\ntype Alias = Base\n\ndata a: Alias = fn(x) { x }\n\nfn call_alias() -> Int {\n  a(5)\n}\n"
+}
+
+fn ntb_alias_noncallable_call_source() -> String {
+  "module p\n\ntype Count = Int\n\ndata counter: Count = 3\n\nfn read_counter() -> Int {\n  counter()\n}\n"
+}
+
+fn ntb_alias_of_alias_noncallable_call_source() -> String {
+  "module p\n\ntype Count = Int\n\ntype Tally = Count\n\ndata counter: Tally = 3\n\nfn read_counter() -> Int {\n  counter()\n}\n"
 }
 
 
@@ -325,7 +333,7 @@ test fn a_call_of_a_data_value_refuses_at_typing_with_the_data_value_reason() ->
 }
 
 test fn a_call_of_a_data_of_a_generic_type_refuses_at_typing_with_the_data_value_reason() -> Bool {
-  test.claim.native_typed_bar_controls.ntb_data_value_row(name: ^box, src: test.claim.native_typed_bar_controls.ntb_rows_call_source())
+  test.claim.native_typed_bar_controls.ntb_data_value_row(name: ^box, src: test.claim.native_typed_bar_controls.ntb_generic_data_call_source())
 }
 
 test fn a_plain_read_of_a_data_value_is_accepted_by_typing() -> Bool {
@@ -346,4 +354,12 @@ test fn a_call_of_an_alias_typed_callable_data_is_accepted_by_typing() -> Bool {
 
 test fn a_call_of_an_alias_of_alias_callable_data_is_accepted_by_typing() -> Bool {
   test.claim.native_typed_bar_controls.ntb_no_callee_finding_in(o: test.claim.native_typed_bar_controls.ntb_alias_of_alias_inferred())
+}
+
+test fn a_call_of_a_data_of_an_alias_of_a_non_callable_refuses_at_typing_with_the_data_value_reason() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_data_value_row(name: ^counter, src: test.claim.native_typed_bar_controls.ntb_alias_noncallable_call_source())
+}
+
+test fn a_call_of_a_data_of_an_alias_of_alias_of_a_non_callable_refuses_at_typing_with_the_data_value_reason() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_data_value_row(name: ^counter, src: test.claim.native_typed_bar_controls.ntb_alias_of_alias_noncallable_call_source())
 }
