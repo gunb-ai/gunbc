@@ -29,6 +29,13 @@ fn decodes_as(body_names: std.types.List<String>, expected_names: std.types.List
   }
 }
 
+fn refused_body_recovers_nothing(body_names: std.types.List<String>) -> Bool {
+  match recovered_names(entries: body_names) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
 fn admitted(text: String) -> Bool {
   match std.checked_paths.admit_checked_relative_path(text: text) {
     std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
@@ -70,10 +77,10 @@ test fn a_name_with_a_parent_segment_is_refused() -> Bool {
     && !admitted(text: "..")
     && !admitted(text: "../x")
     && !admitted(text: "a/..")
-    && !decodes_as(body_names: [".."], expected_names: [".."])
-    && !decodes_as(body_names: ["../x"], expected_names: ["../x"])
-    && !decodes_as(body_names: ["a/../b"], expected_names: ["a/../b"])
-    && !decodes_as(body_names: ["a/.."], expected_names: ["a/.."])
+    && refused_body_recovers_nothing(body_names: [".."])
+    && refused_body_recovers_nothing(body_names: ["../x"])
+    && refused_body_recovers_nothing(body_names: ["a/../b"])
+    && refused_body_recovers_nothing(body_names: ["a/.."])
     && decodes_as(body_names: ["..a"], expected_names: ["..a"])
     && decodes_as(body_names: ["a/b"], expected_names: ["a/b"])
 }
@@ -82,9 +89,9 @@ test fn a_name_that_is_absolute_or_has_an_empty_segment_is_refused() -> Bool {
   !admitted(text: "/a/b")
     && !admitted(text: "a//b")
     && !admitted(text: "a/")
-    && !decodes_as(body_names: ["/a/b"], expected_names: ["/a/b"])
-    && !decodes_as(body_names: ["a//b"], expected_names: ["a//b"])
-    && !decodes_as(body_names: ["a/"], expected_names: ["a/"])
+    && refused_body_recovers_nothing(body_names: ["/a/b"])
+    && refused_body_recovers_nothing(body_names: ["a//b"])
+    && refused_body_recovers_nothing(body_names: ["a/"])
     && decodes_as(body_names: ["a/b"], expected_names: ["a/b"])
     && decodes_as(body_names: ["a/bx"], expected_names: ["a/bx"])
 }
@@ -94,22 +101,22 @@ test fn a_name_with_a_current_directory_segment_is_refused() -> Bool {
     && !admitted(text: "./a")
     && !admitted(text: "a/./b")
     && !admitted(text: "a/.")
-    && !decodes_as(body_names: ["."], expected_names: ["."])
-    && !decodes_as(body_names: ["./a"], expected_names: ["./a"])
-    && !decodes_as(body_names: ["a/./b"], expected_names: ["a/./b"])
-    && !decodes_as(body_names: ["a/."], expected_names: ["a/."])
+    && refused_body_recovers_nothing(body_names: ["."])
+    && refused_body_recovers_nothing(body_names: ["./a"])
+    && refused_body_recovers_nothing(body_names: ["a/./b"])
+    && refused_body_recovers_nothing(body_names: ["a/."])
     && decodes_as(body_names: [".a"], expected_names: [".a"])
     && decodes_as(body_names: ["a/b"], expected_names: ["a/b"])
 }
 
 test fn an_empty_name_is_refused() -> Bool {
   !admitted(text: "")
-    && !decodes_as(body_names: [""], expected_names: [""])
+    && refused_body_recovers_nothing(body_names: [""])
 }
 
 test fn one_refused_name_refuses_the_revision() -> Bool {
-  !decodes_as(body_names: ["good.txt", "../x"], expected_names: ["good.txt", "../x"])
-    && !decodes_as(body_names: ["../x", "good.txt"], expected_names: ["../x", "good.txt"])
+  refused_body_recovers_nothing(body_names: ["good.txt", "../x"])
+    && refused_body_recovers_nothing(body_names: ["../x", "good.txt"])
     && decodes_as(body_names: ["good.txt", "also/ok.txt"], expected_names: ["good.txt", "also/ok.txt"])
 }
 

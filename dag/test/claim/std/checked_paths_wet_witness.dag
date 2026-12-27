@@ -92,12 +92,12 @@ test fn an_enumeration_line_as_production_prints_it_yields_an_admittable_name() 
   }
 }
 
-test fn a_refused_name_in_an_enumeration_line_refuses_that_file_before_any_read() -> Bool {
+test fn a_refused_name_in_an_enumeration_line_refuses_that_file() -> Bool {
   match wet_folder(prefix: "chunk-refused") {
     std.optional.Absent => false
     std.optional.Present { value: dir } =>
       chunk_result_text(dir: dir, line: "f\t644\tb/../../a.txt\t\t6")
-        == "refused:b/../../a.txt: the path holds a parent-directory segment and would leave the destination"
+        == "refused:the path holds a parent-directory segment and would leave the destination"
   }
 }
 
@@ -109,7 +109,7 @@ test fn a_symlink_line_is_still_carried_as_not_carried() -> Bool {
   }
 }
 
-test fn a_refused_name_in_a_restore_listing_gives_no_readback_before_any_read() -> Bool {
+test fn a_refused_name_in_a_restore_listing_gives_no_readback() -> Bool {
   match wet_folder(prefix: "restore-refused") {
     std.optional.Absent => false
     std.optional.Present { value: dir } =>
