@@ -43,6 +43,7 @@ use crate::remote_client_admission_generated::{
 };
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub(crate) const SLOT_DIR_ENV: &str = "GUNBC_REMOTE_CLIENT_SLOT_DIR";
@@ -669,6 +670,13 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
             std::slice::from_ref(&qualified_declaration),
             crate::v1_interpreter::ExecutionMode::Wet,
             store.as_deref(),
+            &mut || {
+                if spec.declaration_module == REMOTE_BUILD_CLIENT_MODULE {
+                    admit_remote_client("gunbc remote", RemoteClientLoadMode::InProcessResolve)
+                } else {
+                    Ok(())
+                }
+            },
         ),
     };
     let (graph, ctx) = match loaded {
@@ -937,6 +945,7 @@ pub fn prepare_remote_client_program() -> Result<String, String> {
         functions,
         crate::v1_interpreter::ExecutionMode::Hermetic,
         Some(&root),
+        &mut || Ok(()),
     )
     .map_err(|cause| cause.to_string())?;
     std::mem::forget(ctx);
@@ -948,6 +957,31 @@ pub fn prepare_remote_client_program() -> Result<String, String> {
         &program.entry_path,
         functions,
     )
+}
+
+/// What identifies the client program a remote dispatch loads: it is a pure function of the
+/// running binary's source slice, the entry and the declaration, so within one process every label
+/// asks for the same one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CarriedClientKey {
+    entry_path: String,
+    declaration: String,
+    closure: String,
+}
+
+/// The client program a multi-label process loaded for its first label. Every label's load used to
+/// be retained for the rest of the process, so a run of N labels held N copies while charged for
+/// one; the first is carried to every later label instead, and it is the one the charge covers.
+struct CarriedClient {
+    key: CarriedClientKey,
+    graph: Rc<crate::v1_compiler_compile::ResolvedGraph>,
+    ctx: crate::v1_interpreter::InterpContext,
+}
+
+thread_local! {
+    /// Leaked, as every load was retained before: the process never tears the program down.
+    static CARRIED_CLIENT: std::cell::Cell<Option<&'static CarriedClient>> =
+        const { std::cell::Cell::new(None) };
 }
 
 pub fn try_remote_dag_operation(
@@ -988,37 +1022,76 @@ pub fn try_remote_dag_operation(
                 return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail })
             }
         };
-    // The slice and the store are read before admission because together they decide the load
-    // mode the client is charged for; neither loads anything.
-    let mode = binary_slice_load_mode(
-        store.as_deref(),
-        &slice,
-        &program.source_roots,
-        &program.entry_path,
-        std::slice::from_ref(&qualified_declaration),
-    );
-    if let Err(detail) = admit_remote_client(&format!("gunbc {operation} (remote)"), mode) {
-        return refused(RemoteClientUnavailable::ClientSlotRefused { detail });
+    let verb = format!("gunbc {operation} (remote)");
+    let carried_key = CarriedClientKey {
+        entry_path: program.entry_path.clone(),
+        declaration: qualified_declaration.clone(),
+        closure: slice.closure.to_string(),
+    };
+    let carried = CARRIED_CLIENT.with(|c| c.get().map(|held| held.key.clone()));
+    // A later label of this process: the program its first label loaded is the same program (the
+    // key is the running binary's own slice, entry and declaration), is still retained and still
+    // charged, so it is run again rather than loaded again. A different program in the same process
+    // would be a second retained load the charge does not cover, so it refuses.
+    if let Some(held) = carried.as_ref().filter(|held| **held != carried_key) {
+        return refused(RemoteClientUnavailable::ClientRunRefused {
+            detail: format!(
+                "this process already carries the client program {held:?} and was asked for {carried_key:?}; a second retained program would be uncharged, so nothing was loaded"
+            ),
+        });
+    }
+    if carried.is_none() {
+        // The slice and the store are read before admission because together they decide
+        // the load mode the client is charged for; neither loads anything. If the stored
+        // entry is gone by the time the loader looks, the loader's resolve arm extends the
+        // charge to a resolve before it resolves anything.
+        let mode = binary_slice_load_mode(
+            store.as_deref(),
+            &slice,
+            &program.source_roots,
+            &program.entry_path,
+            std::slice::from_ref(&qualified_declaration),
+        );
+        if let Err(detail) = admit_remote_client(&verb, mode) {
+            return refused(RemoteClientUnavailable::ClientSlotRefused { detail });
+        }
+        let mut admitted_resolve: Option<String> = None;
+        let loaded = super::load_entry_from_binary_slice(
+            &repo,
+            &slice,
+            &program.source_roots,
+            &program.entry_path,
+            std::slice::from_ref(&qualified_declaration),
+            crate::v1_interpreter::ExecutionMode::Wet,
+            store.as_deref(),
+            &mut || {
+                admit_remote_client(&verb, RemoteClientLoadMode::InProcessResolve)
+                    .inspect_err(|detail| admitted_resolve = Some(detail.clone()))
+            },
+        );
+        let (graph, ctx, _subject) = match loaded {
+            Ok(loaded) => loaded,
+            Err(_) if admitted_resolve.is_some() => {
+                return refused(RemoteClientUnavailable::ClientSlotRefused {
+                    detail: admitted_resolve.unwrap_or_default(),
+                })
+            }
+            Err(cause) => {
+                return refused(RemoteClientUnavailable::ClientLoadRefused {
+                    detail: cause.to_string(),
+                })
+            }
+        };
+        let held: &'static CarriedClient = Box::leak(Box::new(CarriedClient {
+            key: carried_key,
+            graph,
+            ctx,
+        }));
+        CARRIED_CLIENT.with(|c| c.set(Some(held)));
     }
     let receipt_path = match bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT) {
         Ok(path) => path.to_string_lossy().into_owned(),
         Err(detail) => return refused(RemoteClientUnavailable::ReceiptPathRefused { detail }),
-    };
-    let (graph, ctx, _subject) = match super::load_entry_from_binary_slice(
-        &repo,
-        &slice,
-        &program.source_roots,
-        &program.entry_path,
-        std::slice::from_ref(&qualified_declaration),
-        crate::v1_interpreter::ExecutionMode::Wet,
-        store.as_deref(),
-    ) {
-        Ok(loaded) => loaded,
-        Err(cause) => {
-            return refused(RemoteClientUnavailable::ClientLoadRefused {
-                detail: cause.to_string(),
-            })
-        }
     };
     let operands = vec![
         ("operation".to_string(), operation.to_string()),
@@ -1029,18 +1102,21 @@ pub fn try_remote_dag_operation(
         ("wait_bound".to_string(), String::new()),
         ("receipt_path".to_string(), receipt_path.clone()),
     ];
-    let terminal = match super::run_named_function(&ctx, &qualified_declaration, &operands) {
-        Ok(value) => super::classify_exit(&value, &ctx),
-        Err(err) => {
-            std::mem::forget(ctx);
-            std::mem::forget(graph);
-            return refused(RemoteClientUnavailable::ClientRunRefused {
-                detail: format!("{err:?}"),
-            });
+    // The program stays in the process's carried slot for the rest of the process (it was retained
+    // before too); the run borrows it.
+    let ran = match CARRIED_CLIENT.with(|c| c.get()) {
+        None => Err("the client program this process loaded is not held".to_string()),
+        Some(held) => {
+            match super::run_named_function(&held.ctx, &qualified_declaration, &operands) {
+                Ok(value) => Ok(super::classify_exit(&value, &held.ctx)),
+                Err(err) => Err(format!("{err:?}")),
+            }
         }
     };
-    std::mem::forget(ctx);
-    std::mem::forget(graph);
+    let terminal = match ran {
+        Ok(terminal) => terminal,
+        Err(detail) => return refused(RemoteClientUnavailable::ClientRunRefused { detail }),
+    };
     let receipt = std::fs::read_to_string(&receipt_path).unwrap_or_default();
     if !receipt.is_empty() {
         print!("{receipt}");
@@ -1421,6 +1497,54 @@ mod tests {
         assert!(younger.within(Duration::from_millis(500)).is_none());
         drop(held);
         drop(younger);
+    }
+
+    fn load_refusal(asked: &mut u32, answer: Result<(), String>) -> String {
+        use super::super::resolved_program_store::{BinarySourceRevision, BinarySourceSlice};
+        let zero = "0".repeat(40);
+        let slice = BinarySourceSlice {
+            revision: BinarySourceRevision::Commit {
+                commit: zero.clone(),
+            },
+            roots: vec![("dag".to_string(), zero)],
+            closure: "fixture".to_string(),
+        };
+        let repo = scratch("no-repo");
+        let loaded = super::super::load_entry_from_binary_slice(
+            &repo,
+            &slice,
+            &["dag".to_string()],
+            "dag/fixture.dag",
+            &["fixture.main".to_string()],
+            crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
+            &mut || {
+                *asked += 1;
+                answer.clone()
+            },
+        );
+        match loaded {
+            Ok(_) => panic!("a slice of a repository that does not exist cannot load"),
+            Err(cause) => cause.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_resolve_arm_is_charged_before_it_exports_and_a_refused_charge_stops_the_load() {
+        let mut asked = 0;
+        let refused = load_refusal(&mut asked, Err("the budget refused".to_string()));
+        assert_eq!(asked, 1, "the resolve arm asks for its charge exactly once");
+        assert!(
+            refused.contains("not admitted") && refused.contains("the budget refused"),
+            "{refused}"
+        );
+        let mut asked = 0;
+        let went_on = load_refusal(&mut asked, Ok(()));
+        assert_eq!(asked, 1);
+        assert!(
+            !went_on.contains("not admitted"),
+            "an admitted resolve goes on to the export, which is what fails here: {went_on}"
+        );
     }
 
     #[test]

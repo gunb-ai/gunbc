@@ -12786,6 +12786,11 @@ fn report_store_commit(root: &Path, commit: resolved_program_store::Commit, orig
 /// export before evaluation: evaluation reads the program, never the files it was resolved from,
 /// which the hit arm shows by having none. The caller's worktree is untouched: it stays the process's
 /// working directory, which is where the operation finds the payload it sends.
+///
+/// `before_resolve` runs on the resolve arm only -- a miss, or no store -- immediately before the
+/// export, so a caller that admitted a stored load can charge the resolve it is about to pay at the
+/// point it becomes certain (an entry can be evicted between a caller's probe and this lookup). Its
+/// refusal stops the load before anything is exported or resolved.
 fn load_entry_from_binary_slice(
     repo: &Path,
     slice: &resolved_program_store::BinarySourceSlice,
@@ -12794,6 +12799,7 @@ fn load_entry_from_binary_slice(
     functions: &[String],
     execution_mode: v1_interpreter::ExecutionMode,
     resolved_program_store_root: Option<&Path>,
+    before_resolve: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<
     (
         Rc<v1_compiler_compile::ResolvedGraph>,
@@ -12855,6 +12861,11 @@ fn load_entry_from_binary_slice(
             }
         }
     }
+    before_resolve().map_err(|cause| {
+        LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
+            message: format!("the in-process resolve was not admitted: {cause}"),
+        })
+    })?;
     let exported =
         resolved_program_store::export_binary_source_slice(repo, slice).map_err(|cause| {
             LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
