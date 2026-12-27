@@ -1490,23 +1490,15 @@ visible. Its URL and port belong to the deployment model (the dashboard serve ma
 `gunbc.live_deploy.spec`), not to this runbook, so the observation is taken from there and recorded beside the
 export rather than being hardcoded here.
 
-Then the same three facts entered DIRECTLY. Two of them have one data door in production,
-`roadmap_authority_carrier_render` — one read, whose retired half answers through `roadmap_retired_identities_of_read`
-and whose acceptance-history half answers through `roadmap_operator_acceptance_history_of_read` — and that door is what
-the reader reaches; the runner cannot enter it at all. `gunbc run` takes a `ProcessExit` or a `CliWireResponse` and
-nothing else, and the refusal for any other shape comes from `exit_status_for_class` in `src/v1/stage0/src/cli_run.rs`
-("function returned `X`, not `ProcessExit`"). That door returns DATA — its return type, and the two halves it carries,
-are exactly what `gunbc.roadmap.roadmap_page`, `roadmap_forecast`, `roadmap_runtime_plan`,
-`roadmap_acceptance_inbox` and the instruments read. The third fact, one node's standing, has no production reader
-today: `roadmap_event_standing_report` is its shape and nobody calls it, which is why the entry below takes standings
-from `roadmap_event_standing_report_over_read`, over a read it already holds. Narrowing a production authority to an
-exit shape to make it runnable would bend the reader to the runner, so `gunbc.roadmap.roadmap_event_cli` stands three
-entries beside that door that decide nothing and only report, and these are what the book runs:
-`roadmap_event_log_retired_report_cli` opens a read of its own and answers through
-`roadmap_retired_identities_of_read`; `roadmap_event_log_acceptance_report_cli` opens a read of its own and answers
-through `roadmap_operator_acceptance_history_of_read`; `roadmap_event_log_read_back_cli` opens the root it is given
-through `roadmap_acceptance_migration_snapshot`, takes its history and retired set from that snapshot, and its
-standings from `roadmap_event_standing_report_over_read` on that same read:
+Then the same three facts are asked directly. `gunbc run` cannot report `roadmap_authority_carrier_render`: it returns
+data, and the runner refuses that return type. So `gunbc.roadmap.roadmap_event_cli` has three entries that decide
+nothing and only report:
+
+- `roadmap_event_log_retired_report_cli` opens a read of its own and answers through `roadmap_retired_identities_of_read`.
+- `roadmap_event_log_acceptance_report_cli` opens a read of its own and answers through
+  `roadmap_operator_acceptance_history_of_read`.
+- `roadmap_event_log_read_back_cli` opens the root it is given through `roadmap_acceptance_migration_snapshot`. History,
+  retired set and standings all come from that one read.
 
 ```bash
 # THE REPORT IS REBUILT OR ABSENT. The standing count at the end of this fence reads $D/read-back.after.out, which
@@ -1558,12 +1550,12 @@ cat "$D/read-back.after.out"
 # without `set -e` that merely displays "0" reports a successful observation while serving the old carriers. A
 # roster that arrived empty would make the comparison pass at zero, so an empty roster is its own refusal.
 EXPECTED_STANDING=$(printf '%s\n' "$ROSTER" | tr ',' '\n' | grep -c '[^[:space:]]')
-STANDING=$(grep -c 'retired by the event log' "$D/read-back.after.out")
+STANDING=$(grep -cE '^[^:[:space:]]+: retired by ' "$D/read-back.after.out")
 [ "$STANDING" = "$EXPECTED_STANDING" ] || { echo "OBSERVATION REFUSED: the log's own standing renderer shows $STANDING of $EXPECTED_STANDING roster nodes retired — the page is NOT accepted as migrated"; exit 1; }
 echo "STANDING ADMITTED: $STANDING of $EXPECTED_STANDING roster nodes retired by the event log"
 ```
 
-One thing the doors deliberately do NOT need: a row in `gunbc.auth.privileged_effect_census`. That census
+One thing the doors deliberately do NOT need: a row in `gunbc.auth.privileged_effect_registry`. That registry
 lists sites whose effect is a credential read, a fleet or host mutation, a deploy or a grant (its one
 roadmap-adjacent row is `branch_run_grant_apply_wet`, the wet apply, not the file it writes). These entries read
 one log through the readers the page already uses and write one report document to a path the operator names —
@@ -1573,7 +1565,7 @@ which is censused. Nothing here mints, reads or moves authority.
 The claim population that holds these doors honest, at this head:
 `a_retired_verdict_maps_to_the_exit_the_log_earned`,
 `an_acceptance_history_verdict_maps_to_the_exit_the_log_earned`,
-`the_migration_verdict_admits_only_verified_unrefused_text`, and
+`the_migration_gate_admits_only_the_verified_outcome`, and
 `the_read_back_refuses_when_any_single_part_refuses` (each in
 `dag/test/claim/roadmap/roadmap_receipt_continuity_acceptance.dag`). They are pure-verified here because no
 throwaway fixture can be a dashboard instance (`dashboard_instance_for_repo_root` folds
