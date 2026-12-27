@@ -22,7 +22,7 @@ type NetworkInstallCiPlan {
   board: extdeps.board_authority.BoardAuthorityRef?
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
-  qualification: RunnerThroughputAssessment<product.host_identity.HostIdentity>?
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading
   decided_at: std.types.EpochMs
   window: std.types.Milliseconds
@@ -577,7 +577,7 @@ fn network_install_ci_chain_missing(host: product.host_identity.HostIdentity) ->
       network_install_ci_dropped(
         input: "pinned boot chain for the client's architecture",
         source: "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_chain_pins",
-        remedy: "the chain for install-bound clients on this architecture must be pinned, with its members' digests; an unpinned pin names the obligation that is owed",
+        remedy: "the edge must pin, for this architecture, a chain whose members carry one install ISO with its kernel and initrd; the edge's own install-chain answer selects it, and an unpinned pin names the obligation that is owed",
         standing: network_install_ci_chain(architecture: row.architecture)
       )
   }
@@ -850,31 +850,15 @@ fn network_install_ci_capability_row(host: product.host_identity.HostIdentity) -
   }
 }
 
-fn network_install_ci_pin_architecture(pin: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPin) -> extdeps.toolchain.types.Architecture {
-  match pin {
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } => chain.architecture
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: architecture, audience: _, obligation: _ } => architecture
-  }
-}
-
-fn network_install_ci_pin_audience(pin: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPin) -> gunbc.site_pxe_edge.SiteEdgeChainAudience {
-  match pin {
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } => chain.audience
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: audience, obligation: _ } => audience
-  }
-}
-
 fn network_install_ci_chain(architecture: extdeps.toolchain.types.Architecture) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain> {
-  match std.list.first_where(
-    gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins,
-    pin => network_install_ci_pin_architecture(pin: pin) == architecture
-      && network_install_ci_pin_audience(pin: pin) == gunbc.site_pxe_edge.InstallBoundClients,
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_chain(
+    architecture: architecture,
+    chains: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_chains(
+      pins: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins,
+    ),
   ) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: pin } => match pin {
-      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } => std.optional.Present { value: chain }
-      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => std.optional.Absent
-    }
+    std.optional.Present { value: install } => std.optional.Present { value: install.chain }
   }
 }
 
