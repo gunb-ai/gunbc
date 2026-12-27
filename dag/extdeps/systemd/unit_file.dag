@@ -237,6 +237,7 @@ type SystemdServiceDirective
   | ServiceExitType { exit_type: SystemdExitType }
   | ServiceKillMode { mode: SystemdKillMode }
   | ServiceOomPolicy { policy: SystemdOomPolicy }
+  | ServiceOomScoreAdjust { adjustment: Int }
   | RestartSec { duration: std.types.NonEmptyStr }
   | ServiceTasksMax { count: Int }
   | ServiceResourceControl { directive: SystemdServiceResourceDirective }
@@ -399,6 +400,7 @@ type SystemdDirectiveValue
   | DirectiveCpuTime { threads: std.measure.HardwareThreadCount }
   | DirectiveUnlimited
   | DirectiveReset
+  | DirectiveCpuRange { first: Int, last: Int }
 
 fn systemd_directive_value_wire(value: SystemdDirectiveValue) -> String {
   match value {
@@ -408,6 +410,7 @@ fn systemd_directive_value_wire(value: SystemdDirectiveValue) -> String {
     DirectiveCpuTime { threads: t } => join([to_string(std.measure.hardware_thread_count_value(t: t) * 100), "%"], "")
     DirectiveUnlimited => systemd_directive_unlimited_wire
     DirectiveReset => systemd_directive_reset_wire
+    DirectiveCpuRange { first: f, last: l } => join([to_string(f), "-", to_string(l)], "")
   }
 }
 
@@ -474,6 +477,10 @@ fn slice_tasks_max(count: Int) -> SystemdSliceDirective {
 
 fn slice_tasks_max_unlimited() -> SystemdSliceDirective {
   SystemdSliceDirective { property: extdeps.systemd.TasksMax, value: DirectiveUnlimited }
+}
+
+fn slice_allowed_cpus(first: Int, last: Int) -> SystemdSliceDirective {
+  SystemdSliceDirective { property: extdeps.systemd.AllowedCPUsProperty, value: DirectiveCpuRange { first: first, last: last } }
 }
 
 fn slice_cpu_weight(weight: Int) -> SystemdSliceDirective {
@@ -543,6 +550,7 @@ fn systemd_service_directive_line(directive: SystemdServiceDirective) -> String 
     ServiceExitType { exit_type: v } => join(["ExitType=", systemd_exit_type_wire(exit_type: v)], "")
     ServiceKillMode { mode: v } => join(["KillMode=", systemd_kill_mode_wire(mode: v)], "")
     ServiceOomPolicy { policy: v } => join(["OOMPolicy=", systemd_oom_policy_wire(policy: v)], "")
+    ServiceOomScoreAdjust { adjustment: v } => join(["OOMScoreAdjust=", to_string(v)], "")
     RestartSec { duration: v } => join(["RestartSec=", v as String], "")
     ServiceTasksMax { count: v } => join(["TasksMax=", to_string(v)], "")
     ServiceResourceControl { directive: d } => systemd_service_resource_directive_line(directive: d)
