@@ -1702,11 +1702,7 @@ fn dashboard_restore_previous_after_refused_install(
       NotAttempted { reason: SlotNotAReceipt }
     } else if !slot_names_the_restored_binary {
       NotAttempted { reason: SlotNamesOtherBinary { why: slot_other_why } }
-    } else {
-      let linked = dashboard_target_exec(instance: instance, program: "/usr/bin/ln" as std.types.FilePath, args: ["-T", "--", slot, destination])
-      if !linked.success {
-        LinkRefused { detail: std.algebra.trim(s: linked.stderr) }
-      } else if !match dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath) {
+    } else if !match dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath) {
         EntryAdmitted { identity: destination_now } => match held_entry {
           std.optional.Present { value: entry } => dashboard_identity_is_carried(carried: entry.identity, now: destination_now)
           std.optional.Absent => false
