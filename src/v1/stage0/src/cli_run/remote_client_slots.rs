@@ -167,14 +167,20 @@ fn charged_units(dir: &Path) -> u64 {
         .count() as u64
 }
 
-/// One waiter's place, its ticket: `wait-<ticket>-<units still needed>.lock`.
+/// The prefix of a waiter's ticket file, `ticket-<20-digit ticket>-<units needed>.lock`. It is not
+/// the slot-count clients' `wait-<pid>-<nanos>.lock`: both kinds share the directory while old
+/// binaries drain, and a name of the other kind must never read as a ticket.
+const TICKET_FILE_PREFIX: &str = "ticket-";
+const TICKET_DIGITS: usize = 20;
+
+/// One waiter's place, its ticket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct WaitPlace {
     ticket: u64,
 }
 
 fn wait_name(place: WaitPlace, need: u64) -> String {
-    format!("wait-{:020}-{need}.lock", place.ticket)
+    format!("{TICKET_FILE_PREFIX}{:020}-{need}.lock", place.ticket)
 }
 
 /// The last ticket drawn in `dir`, 0 before the first.
@@ -207,36 +213,58 @@ fn draw_ticket(dir: &Path) -> Result<u64, String> {
     Ok(next)
 }
 
-fn parse_wait_name(name: &str) -> Option<(WaitPlace, u64)> {
-    let mut parts = name
-        .strip_prefix("wait-")?
-        .strip_suffix(".lock")?
-        .split('-');
-    let ticket = parts.next()?.parse().ok()?;
-    let need = parts.next()?.parse().ok()?;
-    parts
-        .next()
-        .is_none()
-        .then_some((WaitPlace { ticket }, need))
+/// The largest footprint any client asks for, so the largest need a ticket can carry.
+fn largest_footprint_units() -> u64 {
+    RemoteClientLoadMode::StoredProgramLoad
+        .footprint_units()
+        .max(RemoteClientLoadMode::InProcessResolve.footprint_units())
 }
 
-/// The units still needed by live waiters older than `mine`, and how many they are. A wait file
-/// whose holder is gone is unlocked, and is removed here.
-fn reserved_ahead(dir: &Path, mine: WaitPlace) -> (u64, usize) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return (0, 0);
+/// Read a ticket file's name. `None` is a file that is not a ticket (no ticket prefix: the unit
+/// files, the lock, the sequence, and the slot-count clients' `wait-` files); a name with the
+/// ticket prefix that does not carry a 20-digit ticket and a need between 1 and the largest
+/// footprint REFUSES, naming it, rather than being guessed into the queue.
+fn parse_wait_name(name: &str) -> Option<Result<(WaitPlace, u64), String>> {
+    let body = name.strip_prefix(TICKET_FILE_PREFIX)?;
+    let largest = largest_footprint_units();
+    let read = || -> Option<(WaitPlace, u64)> {
+        let (ticket, need) = body.strip_suffix(".lock")?.split_once('-')?;
+        if ticket.len() != TICKET_DIGITS || !ticket.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let need: u64 = need.parse().ok()?;
+        (1..=largest).contains(&need).then_some((
+            WaitPlace {
+                ticket: ticket.parse().ok()?,
+            },
+            need,
+        ))
     };
-    let mut units = 0;
+    Some(read().ok_or_else(|| {
+        format!(
+            "{name} has the ticket prefix but is not a ticket {TICKET_FILE_PREFIX}<{TICKET_DIGITS}-digit ticket>-<need 1..={largest}>.lock; the queue ahead is unknown, so nothing is admitted until it is removed"
+        )
+    }))
+}
+
+/// The units still needed by live waiters older than `mine`, and how many they are. A ticket file
+/// whose holder is gone is unlocked, and is removed here. A malformed ticket file, or a sum that
+/// does not fit, refuses: the queue ahead would otherwise be a guess.
+fn reserved_ahead(dir: &Path, mine: WaitPlace) -> Result<(u64, usize), String> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| format!("the ticket directory {} failed: {e}", dir.display()))?;
+    let mut units: u64 = 0;
     let mut waiters = 0;
     for e in entries.flatten() {
         let p = e.path();
-        let Some((place, need)) = p
+        let Some(read) = p
             .file_name()
             .and_then(|s| s.to_str())
             .and_then(parse_wait_name)
         else {
             continue;
         };
+        let (place, need) = read.map_err(|why| format!("in {}: {why}", dir.display()))?;
         if place == mine {
             continue;
         }
@@ -248,13 +276,18 @@ fn reserved_ahead(dir: &Path, mine: WaitPlace) -> (u64, usize) {
                 let _ = std::fs::remove_file(&p);
             }
             Err(_) if place < mine => {
-                units += need;
+                units = units.checked_add(need).ok_or_else(|| {
+                    format!(
+                        "the needs of the waiters ahead in {} do not fit a count; nothing is admitted",
+                        dir.display()
+                    )
+                })?;
                 waiters += 1;
             }
             Err(_) => {}
         }
     }
-    (units, waiters)
+    Ok((units, waiters))
 }
 
 /// Take `n` units this process does not hold, among `mem-0..budget`. Called under the admission
@@ -281,8 +314,8 @@ fn take_units(dir: &Path, budget: u64, n: u64) -> std::io::Result<Vec<File>> {
     Ok(taken)
 }
 
-fn mib(units: u64) -> u64 {
-    units * REMOTE_CLIENT_MEMORY_UNIT_KIB / 1024
+fn mib(units: u64) -> u128 {
+    u128::from(units) * u128::from(REMOTE_CLIENT_MEMORY_UNIT_KIB) / 1024
 }
 
 fn now_nanos() -> u128 {
@@ -340,7 +373,7 @@ pub(crate) fn charge(
         let admit = open_lock(&admit_path).map_err(io)?;
         admit.lock().map_err(io)?;
         let more = need - charge.units();
-        let (ahead, ahead_waiters) = reserved_ahead(dir, place);
+        let (ahead, ahead_waiters) = reserved_ahead(dir, place)?;
         let charged = charged_units(dir);
         let host = memory()?;
         let decision = remote_client_admission(
@@ -350,7 +383,16 @@ pub(crate) fn charge(
             ahead,
             host.available_kib,
             host.installed_kib,
-        );
+        )
+        .map_err(|o| {
+            format!(
+                "the admission's accounting in {} does not fit a count (need {} units, {} charged, {} ahead); nothing is admitted",
+                dir.display(),
+                o.need,
+                o.charged,
+                o.ahead
+            )
+        })?;
         if let RemoteClientAdmission::Admitted { .. } = decision {
             charge
                 .units
@@ -1695,12 +1737,82 @@ mod tests {
         let gone = WaitPlace { ticket: 1 };
         std::fs::write(d.join(wait_name(gone, 6)), b"").unwrap();
         let mine = WaitPlace { ticket: 9 };
-        assert_eq!(reserved_ahead(&d, mine), (0, 0));
+        assert_eq!(reserved_ahead(&d, mine), Ok((0, 0)));
         assert!(!d.join(wait_name(gone, 6)).exists());
         let live = open_lock(&d.join(wait_name(WaitPlace { ticket: 2 }, 6))).unwrap();
         live.try_lock().unwrap();
-        assert_eq!(reserved_ahead(&d, mine), (6, 1));
-        assert_eq!(reserved_ahead(&d, WaitPlace { ticket: 1 }), (0, 0));
+        assert_eq!(reserved_ahead(&d, mine), Ok((6, 1)));
+        assert_eq!(reserved_ahead(&d, WaitPlace { ticket: 1 }), Ok((0, 0)));
+    }
+
+    #[test]
+    fn a_slot_count_clients_held_wait_file_is_not_a_waiter_ahead() {
+        let d = scratch("old-wait");
+        let old = open_lock(&d.join("wait-120-1798411698747165750.lock")).unwrap();
+        old.try_lock().unwrap();
+        assert_eq!(
+            reserved_ahead(&d, WaitPlace { ticket: 121 }),
+            Ok((0, 0)),
+            "an old client's wait-<pid>-<nanos> file is not a ticket, so it holds nothing ahead"
+        );
+        let admitted = now_charge(&d, CHEAP, 4 * EXPENSIVE.footprint_units());
+        assert_eq!(admitted.units(), CHEAP.footprint_units());
+        assert!(
+            d.join("wait-120-1798411698747165750.lock").exists(),
+            "a file of the other kind is never removed as a stale ticket"
+        );
+    }
+
+    #[test]
+    fn a_ticket_named_file_that_is_not_a_ticket_refuses_and_names_itself() {
+        for bad in [
+            "ticket-120-1798411698747165750.lock",
+            "ticket-00000000000000000120-0.lock",
+            "ticket-00000000000000000120-13.lock",
+            "ticket-0000000000000000012x-6.lock",
+            "ticket-00000000000000000120.lock",
+        ] {
+            let d = scratch("bad-ticket");
+            std::fs::write(d.join(bad), b"").unwrap();
+            let refused = reserved_ahead(&d, WaitPlace { ticket: 121 })
+                .expect_err(&format!("{bad} must refuse, not be guessed"));
+            assert!(
+                refused.contains(bad) && refused.contains("nothing is admitted"),
+                "{refused}"
+            );
+        }
+        assert_eq!(
+            parse_wait_name("ticket-00000000000000000120-12.lock"),
+            Some(Ok((WaitPlace { ticket: 120 }, 12)))
+        );
+    }
+
+    #[test]
+    fn accounting_that_does_not_fit_a_count_refuses_rather_than_panicking_or_saturating() {
+        let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
+        let phantom = 1_798_411_698_747_165_750;
+        assert_eq!(
+            remote_client_admission(6, 160, 0, phantom, u64::MAX, installed),
+            Err(crate::remote_client_admission_generated::RemoteClientAccountingOverflow {
+                need: 6,
+                charged: 0,
+                ahead: phantom
+            }),
+            "(0 + ahead + 6) units of 128 MiB is past u64 KiB: refused, where saturating waited on a wrong figure"
+        );
+        assert!(
+            remote_client_admission(6, 160, 0, u64::MAX, u64::MAX, installed).is_err(),
+            "a sum of counts past u64 refuses"
+        );
+        assert_eq!(
+            remote_client_admission(6, 160, 0, 0, 1 << 40, installed),
+            Ok(RemoteClientAdmission::Admitted { charged: 6 })
+        );
+        assert_eq!(
+            mib(phantom),
+            u128::from(phantom) * 128,
+            "the report's MiB is exact, never a trap"
+        );
     }
 
     #[test]
