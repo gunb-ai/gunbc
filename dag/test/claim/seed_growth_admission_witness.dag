@@ -5,9 +5,12 @@ test fn seed_growth_roster_mechanical_checks_hold() -> Bool {
   gunbc.seed_growth_admission.seed_growth_roster_mechanical_checks_holds()
 }
 
-test fn a_repeated_roster_key_is_a_duplicate_and_distinct_keys_are_not() -> Bool {
-  gunbc.seed_growth_admission.seed_growth_keys_have_duplicate(keys: ["m::a", "m::b", "m::a"])
-    && !gunbc.seed_growth_admission.seed_growth_keys_have_duplicate(keys: ["m::a", "m::b", "n::a"])
+test fn a_repeated_roster_declaration_is_a_duplicate_and_distinct_declarations_are_not() -> Bool {
+  let a = std.decl_ref.DeclarationRef { module_path: "m", decl_name: "a", field: std.decl_ref.WholeDeclaration }
+  let b = std.decl_ref.DeclarationRef { module_path: "m", decl_name: "b", field: std.decl_ref.WholeDeclaration }
+  let other_a = std.decl_ref.DeclarationRef { module_path: "n", decl_name: "a", field: std.decl_ref.WholeDeclaration }
+  gunbc.seed_growth_admission.seed_growth_declarations_have_duplicate_key(decls: [a, b, a])
+    && !gunbc.seed_growth_admission.seed_growth_declarations_have_duplicate_key(decls: [a, b, other_a])
 }
 
 fn seed_growth_rogue_declaration() -> std.decl_ref.DeclarationRef {

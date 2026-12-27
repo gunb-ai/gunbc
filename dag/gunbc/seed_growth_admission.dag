@@ -193,33 +193,18 @@ fn seed_growth_roster_duplicate_keys() -> std.types.List<String> {
   filter(xs: keys, predicate: fn(key) { seed_growth_key_count(counts: counts, key: key) > 1 })
 }
 
-type SeedGrowthKeyScan {
-  seen: std.types.Map<String, Bool>
-  duplicate: Bool
-}
-
-fn seed_growth_key_scan_step(acc: SeedGrowthKeyScan, key: String) -> SeedGrowthKeyScan {
-  if acc.duplicate {
-    acc
-  } else if std.algebra.map_contains_key(m: acc.seen, key: key) {
-    SeedGrowthKeyScan { seen: acc.seen, duplicate: true }
-  } else {
-    SeedGrowthKeyScan { seen: std.algebra.map_insert(m: acc.seen, key: key, value: true), duplicate: false }
-  }
-}
-
-fn seed_growth_keys_have_duplicate(keys: std.types.List<String>) -> Bool {
+fn seed_growth_declarations_have_duplicate_key(decls: std.types.List<std.decl_ref.DeclarationRef>) -> Bool {
   let empty: std.types.Map<String, Bool> = std.algebra.empty_map()
-  let scan = std.algebra.fold_list(
-    xs: keys,
-    empty: SeedGrowthKeyScan { seen: empty, duplicate: false },
-    cons: fn(acc, key) { seed_growth_key_scan_step(acc: acc, key: key) }
+  let seen = std.algebra.fold_list(
+    xs: decls,
+    empty: empty,
+    cons: fn(acc, r) { std.algebra.map_insert(m: acc, key: std.decl_ref.declaration_ref_display_key(ref: r), value: true) }
   )
-  scan.duplicate
+  std.algebra.length(xs: std.algebra.map_support_keys(m: seen)) < std.algebra.length(xs: decls)
 }
 
 fn seed_growth_roster_has_duplicate_keys() -> Bool {
-  seed_growth_keys_have_duplicate(keys: seed_growth_roster_declaration_keys())
+  seed_growth_declarations_have_duplicate_key(decls: seed_growth_roster_all_declarations())
 }
 
 fn seed_growth_uncitable_item_keys() -> std.types.List<String> {
