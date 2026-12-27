@@ -298,7 +298,7 @@ test fn two_gpus_sharing_one_offer_identity_place_only_the_first() -> Bool {
 
 fn r_instance() -> product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr> {
   let base = r_serving_request_keyed(key: "rented-instance-1")
-  let priced = test.claim.fabric.spill_candidate_field_witness.s_request(key: "rented-instance-1", route: test.claim.fabric.spill_candidate_field_witness.s_hetzner_route(), amount: money_amount_micro(count: 3000))
+  let priced = test.claim.fabric.spill_candidate_field_witness.s_request(key: "rented-instance-1", route: test.claim.fabric.spill_candidate_field_witness.s_hetzner_route(), amount: std.measure.money_amount_micro(count: 3000))
   product.fabric.candidate_field.FieldRequest {
     offer: product.fabric.supply.SupplierOffer {
       id: base.offer.id, executor: base.offer.executor, route: base.offer.route,
@@ -319,11 +319,11 @@ fn r_instance() -> product.fabric.candidate_field.FieldRequest<std.types.NonEmpt
   }
 }
 
-fn r_derived(replica: gunbc.serving.rented_replica.RentedReplicaIdentity) -> RentedOfferReading {
+fn r_derived(replica: gunbc.serving.rented_replica.RentedReplicaIdentity) -> gunbc.serving.rented_offer_admission.RentedOfferReading {
   gunbc.serving.rented_instance_offer.rented_replica_offer_reading(instance: r_instance().offer, inputs: r_instance().dispatch, replica: replica)
 }
 
-fn r_derived_id(reading: RentedOfferReading) -> std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>> {
+fn r_derived_id(reading: gunbc.serving.rented_offer_admission.RentedOfferReading) -> std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>> {
   match reading {
     gunbc.serving.rented_offer_admission.RentedOfferRead { replica: _, request: q } => [product.fabric.offer_route.OfferRouteRow { offer: q.offer.id, facts: test.claim.fabric.spill_candidate_field_witness.s_facts(route: test.claim.fabric.spill_candidate_field_witness.s_hetzner_route()) }]
     gunbc.serving.rented_offer_admission.RentedOfferNotRead { replica: _, obligation: _ } => []

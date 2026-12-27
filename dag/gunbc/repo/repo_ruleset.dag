@@ -131,8 +131,8 @@ data desired_bypass_roster: BypassRosterDesire = BypassRosterSignedOff {
   actors: [
     extdeps.github.rulesets.RulesetBypassActor {
       actor_type: extdeps.github.rulesets.github_ruleset_bypass_actor_type_repository_role,
-      actor_id: extdeps.github.rulesets.github_repository_role_id_maintain,
-      bypass_mode: extdeps.github.rulesets.github_ruleset_bypass_mode_always,
+      actor_id: std.optional.Present { value: extdeps.github.rulesets.github_repository_role_id_maintain },
+      bypass_mode: std.optional.Present { value: extdeps.github.rulesets.github_ruleset_bypass_mode_always },
     }
   ],
   ruling: "Operator emergency path; a bypass merge is a landing the composed run cannot vouch for — recorded, not forbidden. royal-eagle-761 2026-09-13: keep Maintain always-allow as desired until the operator rules to drop it, so the first converge is a Noop rather than stripping the path." as std.types.NonEmptyStr,
@@ -333,11 +333,16 @@ fn rule_unexpected_divergences(observed: List<extdeps.github.rulesets.RulesetRul
 }
 
 fn bypass_actor_identity(a: extdeps.github.rulesets.RulesetBypassActor) -> String {
-  concat(concat(concat(a.actor_type, "/"), to_string(a.actor_id)), concat(" mode=", a.bypass_mode))
+  join([a.actor_type,
+    match a.actor_id { std.optional.Absent => ""  std.optional.Present { value: id } => concat("/", to_string(id)) },
+    match a.bypass_mode { std.optional.Absent => ""  std.optional.Present { value: mode } => concat(" mode=", mode) }
+  ], "")
 }
 
 fn bypass_actor_eq(a: extdeps.github.rulesets.RulesetBypassActor, b: extdeps.github.rulesets.RulesetBypassActor) -> Bool {
-  a.actor_type == b.actor_type && a.actor_id == b.actor_id && a.bypass_mode == b.bypass_mode
+  a.actor_type == b.actor_type
+    && std.optional.optional_eq(a: a.actor_id, b: b.actor_id, eq: (x, y) => x == y)
+    && std.optional.optional_eq(a: a.bypass_mode, b: b.bypass_mode, eq: (x, y) => x == y)
 }
 
 fn bypass_actor_unexpected_divergences(roster: extdeps.github.rulesets.BypassActorRosterObservation) -> List<RulesetDivergence> {
