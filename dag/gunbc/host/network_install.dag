@@ -526,17 +526,58 @@ fn network_install_refused_receipt(host: product.host_identity.HostIdentity, ser
 
 type NetworkInstallClientRow {
   host: product.host_identity.HostIdentity
-  mac: std.types.NonEmptyStr
   architecture: extdeps.toolchain.types.Architecture
 }
+
+type BootNicSource
+  = ControllerNicReading
+  | NetworkBootEdgeObservation
+
+type BootNicReading {
+  host: product.host_identity.HostIdentity
+  source: BootNicSource
+  mac: std.types.NonEmptyStr
+}
+
+data observed_boot_nic_readings: std.types.List<BootNicReading> = [
+  BootNicReading {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    source: NetworkBootEdgeObservation,
+    mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac,
+  },
+]
 
 data network_install_client_bindings: std.types.List<NetworkInstallClientRow> = [
   NetworkInstallClientRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
-    mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac,
     architecture: extdeps.toolchain.types.Aarch64,
   },
 ]
+
+type ObservedBootNic
+  = BootNicObserved { host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr }
+  | BootNicUnread { host: product.host_identity.HostIdentity }
+  | BootNicReadingsDisagree { host: product.host_identity.HostIdentity }
+
+fn boot_nic_verdict(host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>) -> ObservedBootNic {
+  match std.algebra.list_head(xs: readings) {
+    std.optional.Absent => BootNicUnread { host: host }
+    std.optional.Present { value: first } =>
+      if all(readings, reading => reading.mac == first.mac) {
+        BootNicObserved { host: host, mac: first.mac }
+      } else {
+        BootNicReadingsDisagree { host: host }
+      }
+  }
+}
+
+fn boot_nic_readings_for(host: product.host_identity.HostIdentity) -> std.types.List<BootNicReading> {
+  filter(observed_boot_nic_readings, reading => product.host_identity.host_identity_eq(a: reading.host, b: host))
+}
+
+fn observe_boot_nic(host: product.host_identity.HostIdentity) -> ObservedBootNic {
+  boot_nic_verdict(host: host, readings: boot_nic_readings_for(host: host))
+}
 
 fn network_install_client_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<NetworkInstallClientRow> {
   match std.list.first_where(xs: network_install_client_bindings, keep: row => row.host == host) {
@@ -554,17 +595,22 @@ fn network_install_request_for(host: product.host_identity.HostIdentity) -> std.
   match network_install_client_for(host: host) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: row } =>
-      let client = extdeps.network.mac.parse_mac_address(text: row.mac as String)
-      match client {
-        extdeps.network.mac.MacParsed { address: _ } => std.optional.Present {
-          value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
-            client: client,
-            target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
-            disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
-            architecture: row.architecture,
+      match observe_boot_nic(host: host) {
+        BootNicObserved { mac: mac } =>
+          let client = extdeps.network.mac.parse_mac_address(text: mac as String)
+          match client {
+            extdeps.network.mac.MacParsed { address: _ } => std.optional.Present {
+              value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+                client: client,
+                target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
+                disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+                architecture: row.architecture,
+              }
+            }
+            extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
           }
-        }
-        extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
+        BootNicUnread { host: _ } => std.optional.Absent
+        BootNicReadingsDisagree { host: _ } => std.optional.Absent
       }
   }
 }
