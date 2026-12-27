@@ -299,8 +299,7 @@ type TailnetDeviceLookup
   | TailnetDeviceAmbiguous { name: std.types.NonEmptyStr, node_ids: std.types.List<String> }
 
 fn tailnet_device_lookup(devices: std.types.List<extdeps.tailscale.device_api.TailscaleApiDevice>, name: std.types.NonEmptyStr) -> TailnetDeviceLookup {
-  let name_key = tailnet_dns_name_key(name: name as String)
-  let matched = filter(devices, d => tailnet_dns_name_key(name: d.name) == name_key)
+  let matched = filter(devices, d => tailnet_dns_name_key(name: d.name) == tailnet_dns_name_key(name: name as String))
   match matched {
     Empty => TailnetDeviceAbsent { name: name }
     Cons { head: d, tail: rest } =>
