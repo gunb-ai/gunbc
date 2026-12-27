@@ -2280,11 +2280,11 @@ fn claim_history_unestablished_reason_word(reason: ClaimHistoryUnestablishedReas
 }
 
 type LatestClaimStanding
-  = gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, holder: String }
-  | gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
-  | gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable { reason: String }
+  = LatestClaimOpen { claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, holder: String }
+  | LatestClaimSettledOrNone
+  | LatestClaimUnreadable { reason: String }
 
-fn latest_claim_standing(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> LatestClaimStanding {
+fn latest_claim_standing(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_event_log.LatestClaimStanding {
   match gunbc.roadmap.roadmap_event_log.claim_history_admission(envs: envs) {
     std.optional.Present { value: why } => gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable {
       reason: join(["the claim history is ", gunbc.roadmap.roadmap_event_log.claim_history_unestablished_reason_word(reason: why), ", so the belt cannot tell what stands"], ""),

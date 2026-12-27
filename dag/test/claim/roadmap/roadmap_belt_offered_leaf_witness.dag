@@ -1,8 +1,9 @@
-
 module test.claim.roadmap.roadmap_belt_offered_leaf_witness
 
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
 fn leaf_piece() -> std.optional.Optional<gunbc.planning.piece.Piece> {
-  filter(gunbc.planning.plan.plan.pieces, p => (p.id as String) == "roadmap-belt-chooses-the-leaf").first()
+  filter(xs: gunbc.planning.plan.plan.pieces, p => (p.id as String) == "roadmap-belt-chooses-the-leaf").first()
 }
 
 fn leaf_item() -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
@@ -14,7 +15,9 @@ fn leaf_item() -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
 
 fn leaf_node() -> std.optional.Optional<gunbc.roadmap.roadmap_model.RoadmapNode> {
   match leaf_piece() {
-    std.optional.Present { value: p } => std.optional.Present { value: gunbc.planning.plan_as_roadmap.node_of(p: p) }
+    std.optional.Present { value: p } => std.optional.Present {
+      value: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: p.id as String, prs: [7001], title: p.name as String),
+    }
     std.optional.Absent => std.optional.Absent
   }
 }
@@ -22,18 +25,9 @@ fn leaf_node() -> std.optional.Optional<gunbc.roadmap.roadmap_model.RoadmapNode>
 fn undecomposed_node() -> std.optional.Optional<gunbc.roadmap.roadmap_model.RoadmapNode> {
   match leaf_node() {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: p } => std.optional.Present {{
-      value: gunbc.roadmap.roadmap_model.RoadmapNode {
-        identity: p.identity,
-        node: "no-such-belt-leaf-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
-        line: p.line,
-        carriers: p.carriers,
-        dispatch: p.dispatch,
-        execution: p.execution,
-        owner: p.owner,
-        parent: p.parent,
-      }
-    }}
+    std.optional.Present { value: n } => std.optional.Present {
+      value: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: concat(n.node as String, "-not-in-the-plan"), prs: [7001], title: "the item that stands outside the plan"),
+    }
   }
 }
 
@@ -47,37 +41,51 @@ fn auth(subject: String) -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
       authority: "google-oidc" as std.types.NonEmptyStr,
       namespace: "accounts" as std.types.NonEmptyStr,
       subject: subject as std.types.NonEmptyStr,
-    }
+    },
   }
 }
 
 fn grain_at_root() -> gunbc.roadmap.roadmap_model.ClaimGrain {
-  gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: fixture_identity(), stage: 0, piece: 0, member: 0 } }
+  gunbc.roadmap.roadmap_model.AtPath {
+    path: gunbc.roadmap.roadmap_model.LeafPath { identity: fixture_identity(), stage: 0, piece: 0, member: 0 },
+  }
 }
 
 fn claim_ev(
   parent: std.optional.Optional<gunbc.roadmap.roadmap_event_log.RoadmapEventId>,
   at: String,
-) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {{
+) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
   claim_ev_held_by(parent: parent, at: at, assignee_subject: "alice")
-}}
+}
 
 fn claim_ev_held_by(
   parent: std.optional.Optional<gunbc.roadmap.roadmap_event_log.RoadmapEventId>,
   at: String,
   assignee_subject: String,
-) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {{
-  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {{
-    identity: fixture_identity(), author: auth("alice"), parent: parent,
-    kind: gunbc.roadmap.roadmap_event_log.Claimed {{ assignee: auth(assignee_subject), return_to: auth("bob"), grain: grain_at_root() }},
-    recorded_at: at,
-  }})
-}}
-
-fn released_ev(parent: std.optional.Optional<gunbc.roadmap.roadmap_event_log.RoadmapEventId>, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
   gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
-    identity: fixture_identity(), author: auth("alice"), parent: parent,
-    kind: gunbc.roadmap.roadmap_event_log.Released, recorded_at: at,
+    identity: fixture_identity(),
+    author: auth("alice"),
+    parent: parent,
+    kind: gunbc.roadmap.roadmap_event_log.Claimed {
+      assignee: auth(assignee_subject),
+      return_to: auth("bob"),
+      grain: grain_at_root(),
+    },
+    recorded_at: at,
+  })
+}
+
+fn released_ev(
+  parent: std.optional.Optional<gunbc.roadmap.roadmap_event_log.RoadmapEventId>,
+  at: String,
+) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: fixture_identity(),
+    author: auth("alice"),
+    parent: parent,
+    kind: gunbc.roadmap.roadmap_event_log.Released,
+    recorded_at: at,
   })
 }
 
@@ -92,32 +100,14 @@ fn open_standing() -> gunbc.roadmap.roadmap_event_log.LatestClaimStanding {
   }
 }
 
-fn next_attempt() -> gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan {
-  gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: "the last attempt returned a result", from_branch: "scratch/belt-leaf-attempt" }
+fn gate_start(first_start: Bool, standing: gunbc.roadmap.roadmap_event_log.LatestClaimStanding) -> gunbc.roadmap.roadmap_launch_admission.LaunchRefusal? {
+  gunbc.roadmap.roadmap_belt_actuate.belt_start_claim_gate(first_start: first_start, standing: standing)
 }
 
-fn start_initial() -> gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan {
-  gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: "the item has never been attempted" }
-}
-
-fn already_running() -> gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan {
-  gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: "a session holds this item", attempt_key: "attempt-1" }
-}
-
-fn gate(decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan, standing: gunbc.roadmap.roadmap_event_log.LatestClaimStanding) -> gunbc.roadmap.roadmap_launch_admission.LaunchRefusal? {
-  gunbc.roadmap.roadmap_belt_actuate.belt_start_claim_gate(
-    read: gunbc.roadmap.roadmap_belt_actuate.belt_start_claim_read_for_decision(decision: decision),
-    standing: standing,
-  )
-}
-
-fn refused_stands_no_attempt(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal?, claim: String, holder: String) -> Bool {
-  match r {
-    std.optional.Present { value: refusal } => match refusal {
-      gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: c, holder: h } => c == claim && h == holder
-      _ => false
-    }
-    std.optional.Absent => false
+fn opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_start_claim_read_for_decision(decision: decision) {
+    gunbc.roadmap.roadmap_belt_actuate.OpensNoClaim => true
+    gunbc.roadmap.roadmap_belt_actuate.ReadsClaimStanding { first_start: _ } => false
   }
 }
 
@@ -131,30 +121,24 @@ fn reads_claim(
   }
 }
 
-fn opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan) -> Bool {
-  match gunbc.roadmap.roadmap_belt_actuate.belt_start_claim_read_for_decision(decision: decision) {
-    gunbc.roadmap.roadmap_belt_actuate.OpensNoClaim => true
-    gunbc.roadmap.roadmap_belt_actuate.ReadsClaimStanding { first_start: _ } => false
+fn refused_still_open(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal?, claim: String, holder: String) -> Bool {
+  match r {
+    std.optional.Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: c, holder: h } } => c == claim && h == holder
+    _ => false
   }
 }
 
-fn refused_with(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal?, claim: String, holder: String) -> Bool {
+fn refused_stands_no_attempt(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal?, claim: String, holder: String) -> Bool {
   match r {
-    std.optional.Present { value: refusal } => match refusal {
-      gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: c, holder: h } => c == claim && h == holder
-      _ => false
-    }
-    std.optional.Absent => false
+    std.optional.Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: c, holder: h } } => c == claim && h == holder
+    _ => false
   }
 }
 
 fn refused_unreadable(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal?) -> Bool {
   match r {
-    std.optional.Present { value: refusal } => match refusal {
-      gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason: _ } => true
-      _ => false
-    }
-    std.optional.Absent => false
+    std.optional.Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason: _ } } => true
+    _ => false
   }
 }
 
@@ -165,90 +149,248 @@ fn admitted(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal?) -> Bool {
   }
 }
 
+fn band(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: r) {
+    gunbc.roadmap.roadmap_belt_actuate.BandOk => true
+    _ => false
+  }
+}
+
+fn loud(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: r) {
+    gunbc.roadmap.roadmap_belt_actuate.BandLoud => true
+    _ => false
+  }
+}
+
+fn spawn_command_args(node: gunbc.roadmap.roadmap_model.RoadmapNode) -> std.types.List<String> {
+  match test.claim.roadmap.roadmap_dispatch_actuator_witness.fx_snapshot_free_plan(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
+    node: node,
+    session_uuid: "00000000-0000-4000-8000-000000000003",
+    attempt_key: "feedfacefeedface",
+    executor: gunbc.dispatch_attempt_launch.HarnessWithoutSnapshot,
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
+    resolution: test.claim.roadmap.roadmap_dispatch_actuator_witness.fixture_ready_resolution(
+      node_id: (node.node as String),
+      result_ids: [],
+    ),
+  ) {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step: _, detail: _ } => [] as std.types.List<String>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnReady { commands: cmds } => match cmds.session_container {
+      gunbc.roadmap.roadmap_dispatch_actuator.SystemdUnitContainer { plan } => plan.inner_argv
+      gunbc.roadmap.roadmap_dispatch_actuator.TmuxSessionContainer { spawn, default_shell, remain_on_exit, event_pipe, provider_start } =>
+        concat(
+          concat(concat(concat(spawn.args, default_shell.args), remain_on_exit.args), event_pipe.args),
+          provider_start.args,
+        )
+    }
+  }
+}
+
 test fn the_belt_offers_a_plan_item_its_one_leaf() -> Bool {
   match leaf_piece() {
     std.optional.Absent => false
-    std.optional.Present { value: piece } =>
-      match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item(node: leaf_item()) {
-        gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain, label } =>
-          match grain {
-            gunbc.roadmap.roadmap_model.AtPath { path } =>
-              path.identity == piece.identity
-                && std.integer.nat_to_int(n: path.stage) == 0
-                && std.integer.nat_to_int(n: path.piece) == 0
-                && std.integer.nat_to_int(n: path.member) == 0
-                && label == (piece.name as String)
-                && match leaf_node() {
-                  std.optional.Absent => false
-                  std.optional.Present { value: n } => match gunbc.roadmap.roadmap_belt_actuate.belt_launch_request_for_item(node: n) {{
-                    gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous {{ grain: offered }} => offered == grain
-                    _ => false
-                  }}
-                }}
-            gunbc.roadmap.roadmap_model.Pathless => false
-          }
-        gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: _ } => false
+    std.optional.Present { value: piece } => match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item(node: leaf_item()) {
+      gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: _ } => false
+      gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain, label } => match grain {
+        gunbc.roadmap.roadmap_model.AtPath { path } =>
+          path.identity == piece.identity
+            && std.integer.nat_to_int(n: path.stage) == 0
+            && std.integer.nat_to_int(n: path.piece) == 0
+            && std.integer.nat_to_int(n: path.member) == 0
+            && label == (piece.name as String)
+            && match leaf_node() {
+              std.optional.Absent => false
+              std.optional.Present { value: n } => match gunbc.roadmap.roadmap_belt_actuate.belt_launch_request_for_item(node: n) {
+                gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: offered } => offered == grain
+                _ => false
+              }
+            }
+        gunbc.roadmap.roadmap_model.Pathless => false
       }
+    }
   }
 }
 
 test fn an_item_without_a_decomposition_starts_pathless_as_today() -> Bool {
   match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item(node: "no-such-belt-leaf-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId) {
-    gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason } =>
-      match reason {
-        gunbc.roadmap.roadmap_decomposition.StartItemUndecomposed { node } =>
-          node == ("no-such-belt-leaf-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId)
-            && match undecomposed_node() {
-              std.optional.Absent => false
-              std.optional.Present { value: n } => match gunbc.roadmap.roadmap_belt_actuate.belt_launch_request_for_item(node: n) {{
-                gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous {{ grain: offered }} =>
-                  match offered {{
-                    gunbc.roadmap.roadmap_model.Pathless => true
-                    gunbc.roadmap.roadmap_model.AtPath {{ path: _ }} => false
-                  }}
-                _ => false
-              }}
-            }}
-        _ => false
-      }
     gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain: _, label: _ } => false
+    gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason } => match reason {
+      gunbc.roadmap.roadmap_decomposition.StartItemUndecomposed { node } =>
+        node == ("no-such-belt-leaf-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId)
+          && match undecomposed_node() {
+            std.optional.Absent => false
+            std.optional.Present { value: n } => match gunbc.roadmap.roadmap_belt_actuate.belt_launch_request_for_item(node: n) {
+              gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: offered } => match offered {
+                gunbc.roadmap.roadmap_model.Pathless => true
+                gunbc.roadmap.roadmap_model.AtPath { path: _ } => false
+              }
+              _ => false
+            }
+          }
+      _ => false
+    }
+  }
+}
+
+test fn an_item_with_two_leaves_names_none() -> Bool {
+  match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item_in(pieces: [two_leaf_decomposition()], node: leaf_item()) {
+    gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain: _, label: _ } => false
+    gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason } => match reason {
+      gunbc.roadmap.roadmap_decomposition.StartItemAmbiguous { node, leaves } => node == leaf_item() && leaves == 2
+      _ => false
+    }
+  }
+}
+
+test fn an_item_with_two_decompositions_names_none() -> Bool {
+  match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item_in(
+    pieces: [single_leaf_decomposition(), second_decomposition_of_the_same_item()],
+    node: leaf_item(),
+  ) {
+    gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain: _, label: _ } => false
+    gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason } => match reason {
+      gunbc.roadmap.roadmap_decomposition.StartItemAmbiguous { node, leaves } => node == leaf_item() && leaves == 2
+      _ => false
+    }
+  }
+}
+
+test fn an_item_whose_only_piece_is_not_a_leaf_names_none() -> Bool {
+  match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item_in(pieces: [family_only_decomposition()], node: leaf_item()) {
+    gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain: _, label: _ } => false
+    gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason } => match reason {
+      gunbc.roadmap.roadmap_decomposition.StartItemLeadsNoLeaf { node } => node == leaf_item()
+      _ => false
+    }
+  }
+}
+
+fn single_leaf_decomposition() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+    node: leaf_item(),
+    identity: fixture_identity(),
+    waits_on: [],
+    stages: [
+      gunbc.roadmap.roadmap_decomposition.WorkStage { pieces: [
+        gunbc.roadmap.roadmap_decomposition.Leaf { label: "the one leaf", days: std.optional.Present { value: 1 }, evidence: gunbc.roadmap.roadmap_decomposition.Builds },
+      ] },
+    ],
+  }
+}
+
+fn second_decomposition_of_the_same_item() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+    node: leaf_item(),
+    identity: fixture_identity(),
+    waits_on: [],
+    stages: [
+      gunbc.roadmap.roadmap_decomposition.WorkStage { pieces: [
+        gunbc.roadmap.roadmap_decomposition.Leaf { label: "the second decomposition's leaf", days: std.optional.Present { value: 1 }, evidence: gunbc.roadmap.roadmap_decomposition.Builds },
+      ] },
+    ],
+  }
+}
+
+fn two_leaf_decomposition() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+    node: leaf_item(),
+    identity: fixture_identity(),
+    waits_on: [],
+    stages: [
+      gunbc.roadmap.roadmap_decomposition.WorkStage { pieces: [
+        gunbc.roadmap.roadmap_decomposition.Leaf { label: "the one leaf", days: std.optional.Present { value: 1 }, evidence: gunbc.roadmap.roadmap_decomposition.Builds },
+        gunbc.roadmap.roadmap_decomposition.Leaf { label: "the other leaf", days: std.optional.Present { value: 1 }, evidence: gunbc.roadmap.roadmap_decomposition.Builds },
+      ] },
+    ],
+  }
+}
+
+fn two_stage_decomposition() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+    node: leaf_item(),
+    identity: fixture_identity(),
+    waits_on: [],
+    stages: [
+      gunbc.roadmap.roadmap_decomposition.WorkStage { pieces: [
+        gunbc.roadmap.roadmap_decomposition.Leaf { label: "the first stage's leaf", days: std.optional.Present { value: 1 }, evidence: gunbc.roadmap.roadmap_decomposition.Builds },
+      ] },
+      gunbc.roadmap.roadmap_decomposition.WorkStage { pieces: [
+        gunbc.roadmap.roadmap_decomposition.Leaf { label: "the second stage's leaf", days: std.optional.Present { value: 1 }, evidence: gunbc.roadmap.roadmap_decomposition.Builds },
+      ] },
+    ],
+  }
+}
+
+fn family_only_decomposition() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+    node: leaf_item(),
+    identity: fixture_identity(),
+    waits_on: [],
+    stages: [
+      gunbc.roadmap.roadmap_decomposition.WorkStage { pieces: [
+        gunbc.roadmap.roadmap_decomposition.Family {
+          label: "a family, not a leaf",
+          days: 2,
+          population: gunbc.roadmap.roadmap_decomposition.Reading { members: 3, on: "the seed", basis: "the census reads it" },
+          owner: leaf_item(),
+        },
+      ] },
+    ],
+  }
+}
+
+test fn an_item_whose_leaf_sits_in_two_stages_names_none() -> Bool {
+  match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item_in(pieces: [two_stage_decomposition()], node: leaf_item()) {
+    gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain: _, label: _ } => false
+    gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason } => match reason {
+      gunbc.roadmap.roadmap_decomposition.StartItemAmbiguous { node, leaves } => node == leaf_item() && leaves == 2
+      _ => false
+    }
   }
 }
 
 test fn the_brief_names_the_one_leaf() -> Bool {
   match leaf_piece() {
     std.optional.Absent => false
-    std.optional.Present { value: piece } =>
-      match leaf_node() {
-        std.optional.Absent => false
-        std.optional.Present { value: n } =>
-          gunbc.roadmap.roadmap_dispatch_actuator.dispatch_brief_leaf_line_for_item(node: n)
-            == join(["\nLeaf: ", piece.name as String, "\n"], "")
-      }
+    std.optional.Present { value: piece } => match leaf_node() {
+      std.optional.Absent => false
+      std.optional.Present { value: node } =>
+        any(
+          xs: spawn_command_args(node: node),
+          arg =>
+            arg.starts_with("brief=")
+              && string_contains(s: arg, pattern: join(["Node: ", piece.id as String], ""))
+              && string_contains(s: arg, pattern: join(["Leaf: ", piece.name as String], "")),
+        )
+    }
   }
 }
 
 test fn a_further_attempt_waits_for_its_open_claim() -> Bool {
-  refused_with(r: gate(decision: next_attempt(), standing: open_standing()), claim: "evt-open-7", holder: "session-claim-holder")
-    && match gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal::LaunchClaimStillOpen { claim: "evt-open-7", holder: "session-claim-holder" }) {
-      gunbc.roadmap.roadmap_belt_actuate.BandOk => true
-      _ => false
-    }
-}
-
-test fn a_first_start_over_a_claim_with_no_attempt_is_loud() -> Bool {
-  let refusal = gunbc.roadmap.roadmap_launch_admission.LaunchRefusal::LaunchClaimStandsNoAttempt { claim: "evt-open-7", holder: "session-claim-holder" }
-  let outcome = gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "roadmap-belt-chooses-the-leaf", refusal: refusal }
-  let tally = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_tally(outcomes: [outcome])
-  refused_stands_no_attempt(
-    r: gate(decision: start_initial(), standing: open_standing()),
+  refused_still_open(
+    r: gate_start(first_start: false, standing: open_standing()),
     claim: "evt-open-7",
     holder: "session-claim-holder",
   )
-    && match gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: refusal) {
-      gunbc.roadmap.roadmap_belt_actuate.BandLoud => true
-      _ => false
-    }
+    && band(r: gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: "evt-open-7", holder: "session-claim-holder" })
+}
+
+test fn a_first_start_over_a_claim_with_no_attempt_is_loud() -> Bool {
+  let refusal = gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: "evt-open-7", holder: "session-claim-holder" }
+  let outcome = gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted {
+    node_id: "roadmap-belt-chooses-the-leaf",
+    refusal: refusal,
+  }
+  let tally = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_tally(outcomes: [outcome])
+  refused_stands_no_attempt(
+    r: gate_start(first_start: true, standing: open_standing()),
+    claim: "evt-open-7",
+    holder: "session-claim-holder",
+  )
+    && loud(r: refusal)
     && tally.failed == 0
     && tally.not_admitted == 1
     && match gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: outcome) {
@@ -257,16 +399,34 @@ test fn a_first_start_over_a_claim_with_no_attempt_is_loud() -> Bool {
 }
 
 test fn a_decision_that_opens_no_claim_is_not_gated() -> Bool {
-  admitted(r: gate(decision: already_running(), standing: open_standing()))
-    && opens_no_claim(decision: already_running())
-    && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.HoldUntil { reason: "the timer redelivers", attempt_key: "attempt-1", redeliver_at: 0 as std.types.EpochSecs })
-    && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.Resume { reason: "the worker awaits the operator", attempt_key: "attempt-1", ordinal: 0, causes: [] })
-    && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.Restore { reason: "the branch is to be restored", attempt_key: "attempt-1", from_branch: "scratch/belt-leaf-attempt" })
+  opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: "a session holds this item", attempt_key: "attempt-1" })
+    && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.HoldUntil {
+      reason: "the timer redelivers",
+      attempt_key: "attempt-1",
+      redeliver_at: 1766000000,
+    })
+    && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.Resume {
+      reason: "the worker awaits the operator",
+      attempt_key: "attempt-1",
+      ordinal: 0,
+      causes: [],
+    })
+    && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.Restore {
+      reason: "the branch is to be restored",
+      attempt_key: "attempt-1",
+      from_branch: "scratch/belt-leaf-attempt",
+    })
     && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.ReviewRetry { reason: "the review is to be retried", attempt_key: "attempt-1" })
     && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.AlreadyComplete { reason: "the lineage is complete" })
-    && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.BranchAbsent, reason: "the branch is absent" })
-    && reads_claim(decision: start_initial(), first_start: true)
-    && reads_claim(decision: next_attempt(), first_start: false)
+    && opens_no_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.Refuse {
+      cause: gunbc.roadmap.roadmap_attempt_continuation.BranchAbsent,
+      reason: "the branch is absent",
+    })
+    && reads_claim(decision: gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: "the item has never been attempted" }, first_start: true)
+    && reads_claim(
+      decision: gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: "the last attempt returned a result", from_branch: "scratch/belt-leaf-attempt" },
+      first_start: false,
+    )
 }
 
 test fn an_open_claim_is_not_counted_as_a_failure() -> Bool {
@@ -276,34 +436,30 @@ test fn an_open_claim_is_not_counted_as_a_failure() -> Bool {
     refusal: refusal,
   }
   let tally = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_tally(outcomes: [outcome])
-  match gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: refusal) {
-    gunbc.roadmap.roadmap_belt_actuate.BandOk =>
-      tally.failed == 0 && tally.not_admitted == 1 && tally.spawned == 0
-        && match gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_result_band(r: outcome) {
-          gunbc.roadmap.roadmap_belt_actuate.BandOk => true
-          _ => false
-        }
-    _ => false
-  }
+  band(r: refusal)
+    && tally.failed == 0
+    && tally.not_admitted == 1
+    && tally.spawned == 0
+    && match gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_result_band(r: outcome) {
+      gunbc.roadmap.roadmap_belt_actuate.BandOk => true
+      _ => false
+    }
 }
 
 test fn an_unreadable_claim_history_is_refused_loudly() -> Bool {
   let standing = gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable { reason: "the claim history is forked" }
-  match gate(decision: next_attempt(), standing: standing) {
+  match gate_start(first_start: false, standing: standing) {
+    std.optional.Absent => false
     std.optional.Present { value: refusal } =>
       refused_unreadable(r: std.optional.Present { value: refusal })
-        && match gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: refusal) {
-          gunbc.roadmap.roadmap_belt_actuate.BandLoud => true
-          _ => false
-        }
-    std.optional.Absent => false
+        && loud(r: refusal)
+        && string_contains(s: gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: refusal), pattern: "the claim history is forked")
   }
 }
 
 test fn a_settled_or_untouched_item_starts_as_today() -> Bool {
-  admitted(r: gate(decision: next_attempt(), standing: gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone))
-    && admitted(r: gate(decision: start_initial(), standing: gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone))
-    && admitted(r: gate(decision: already_running(), standing: open_standing()))
+  admitted(r: gate_start(first_start: false, standing: gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone))
+    && admitted(r: gate_start(first_start: true, standing: gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone))
 }
 
 test fn the_page_names_the_open_claim_and_its_holder() -> Bool {
@@ -313,6 +469,7 @@ test fn the_page_names_the_open_claim_and_its_holder() -> Bool {
   string_contains(s: reason, pattern: "evt-open-7")
     && string_contains(s: reason, pattern: "session-claim-holder")
     && string_contains(s: reason, pattern: "open claim")
+    && string_contains(s: label, pattern: "claim_still_open:")
     && string_contains(s: label, pattern: "session-claim-holder")
     && match gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(
       r: gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "roadmap-belt-chooses-the-leaf", refusal: refusal },
@@ -322,82 +479,26 @@ test fn the_page_names_the_open_claim_and_its_holder() -> Bool {
 }
 
 test fn the_standing_reads_the_latest_claim_with_its_holder() -> Bool {
-  let claim = claim_ev(parent: std.optional.Absent, at: "2026-12-27T09:00:00Z")
-  let open = [claim]
-  let settled = [claim, released_ev(parent: std.optional.Present { value: claim.id }, at: "2026-12-27T10:00:00Z")]
+  let only = claim_ev(parent: std.optional.Absent, at: "2026-12-27T09:00:00Z")
   let earlier = claim_ev(parent: std.optional.Absent, at: "2026-12-27T09:00:00Z")
   let later = claim_ev_held_by(parent: std.optional.Present { value: earlier.id }, at: "2026-12-27T10:00:00Z", assignee_subject: "bob")
-  match standing_of(envs: open) {
-    gunbc.roadmap.roadmap_event_log.LatestClaimOpen {{ claim: c, holder: h }} =>
+  let settled = [only, released_ev(parent: std.optional.Present { value: only.id }, at: "2026-12-27T11:00:00Z")]
+  match standing_of(envs: [only]) {
+    gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim: c, holder: h } =>
       h == "principal:google-oidc/accounts/alice"
-        && c == earlier.id
-        && envelope_has_id(envs: open, id: c)
-        && match standing_of(envs: [earlier, later]) {{
-          gunbc.roadmap.roadmap_event_log.LatestClaimOpen {{ claim: latest, holder: latest_holder }} =>
+        && c == only.id
+        && match standing_of(envs: [earlier, later]) {
+          gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim: latest, holder: latest_holder } =>
             latest == later.id && latest_holder == "principal:google-oidc/accounts/bob"
           _ => false
-        }}
-        && match standing_of(envs: settled) {{
-          gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone =>
-            match standing_of(envs: []) {{
-              gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone => true
-              _ => false
-            }}
+        }
+        && match standing_of(envs: settled) {
+          gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone => match standing_of(envs: []) {
+            gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone => true
+            _ => false
+          }
           _ => false
-        }}
+        }
     _ => false
   }
-}
-
-test fn an_item_with_two_leaves_names_none() -> Bool {{
-  match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item_in(pieces: [two_leaf_decomposition()], node: leaf_item()) {{
-    gunbc.roadmap.roadmap_decomposition.StartGrainRefused {{ reason }} => match reason {{
-      gunbc.roadmap.roadmap_decomposition.StartItemAmbiguous {{ node, leaves }} =>
-        node == leaf_item() && leaves == 2
-      _ => false
-    }}
-    gunbc.roadmap.roadmap_decomposition.StartGrainNamed {{ grain: _, label: _ }} => false
-  }}
-}}
-
-test fn an_item_whose_only_piece_is_not_a_leaf_names_none() -> Bool {{
-  match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item_in(pieces: [family_only_decomposition()], node: leaf_item()) {{
-    gunbc.roadmap.roadmap_decomposition.StartGrainRefused {{ reason }} => match reason {{
-      gunbc.roadmap.roadmap_decomposition.StartItemLeadsNoLeaf {{ node }} => node == leaf_item()
-      _ => false
-    }}
-    gunbc.roadmap.roadmap_decomposition.StartGrainNamed {{ grain: _, label: _ }} => false
-  }}
-}}
-
-fn two_leaf_decomposition() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {{
-  gunbc.roadmap.roadmap_decomposition.WorkDecomposition {{
-    node: leaf_item(),
-    identity: fixture_identity(),
-    waits_on: [],
-    stages: [gunbc.roadmap.roadmap_decomposition.WorkStage {{ pieces: [
-      gunbc.roadmap.roadmap_decomposition.Leaf {{ label: "the one leaf", days: std.optional.Present {{ value: 1 }}, evidence: gunbc.roadmap.roadmap_decomposition.Builds }},
-      gunbc.roadmap.roadmap_decomposition.Leaf {{ label: "the other leaf", days: std.optional.Present {{ value: 1 }}, evidence: gunbc.roadmap.roadmap_decomposition.Builds }},
-    ] }}],
-  }}
-}}
-
-fn family_only_decomposition() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {{
-  gunbc.roadmap.roadmap_decomposition.WorkDecomposition {{
-    node: leaf_item(),
-    identity: fixture_identity(),
-    waits_on: [],
-    stages: [gunbc.roadmap.roadmap_decomposition.WorkStage {{ pieces: [
-      gunbc.roadmap.roadmap_decomposition.Family {{
-        label: "a family, not a leaf",
-        days: 2,
-        population: gunbc.roadmap.roadmap_decomposition.Reading {{ members: 3, on: "the seed", basis: "the census reads it" }},
-        owner: leaf_item(),
-      }},
-    ] }}],
-  }}
-}}
-
-fn envelope_has_id(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, id: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
-  any(envs, e => e.id == id)
 }

@@ -1739,12 +1739,12 @@ fn belt_launch_request_for_item(node: gunbc.roadmap.roadmap_model.RoadmapNode) -
 }
 
 type BeltStartClaimRead
-  = gunbc.roadmap.roadmap_belt_actuate.OpensNoClaim
-  | gunbc.roadmap.roadmap_belt_actuate.ReadsClaimStanding { first_start: Bool }
+  = OpensNoClaim
+  | ReadsClaimStanding { first_start: Bool }
 
 fn belt_start_claim_read_for_decision(
   decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan,
-) -> BeltStartClaimRead {
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartClaimRead {
   match decision {
     gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: _ } => gunbc.roadmap.roadmap_belt_actuate.ReadsClaimStanding { first_start: true }
     gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: _, from_branch: _ } => gunbc.roadmap.roadmap_belt_actuate.ReadsClaimStanding { first_start: false }
@@ -1773,25 +1773,21 @@ fn belt_latest_claim_standing_for_instance(
 }
 
 fn belt_start_claim_gate(
-  read: BeltStartClaimRead,
+  first_start: Bool,
   standing: gunbc.roadmap.roadmap_event_log.LatestClaimStanding,
 ) -> gunbc.roadmap.roadmap_launch_admission.LaunchRefusal? {
-  match read {
-    gunbc.roadmap.roadmap_belt_actuate.OpensNoClaim => std.optional.Absent
-    gunbc.roadmap.roadmap_belt_actuate.ReadsClaimStanding { first_start } =>
-      match standing {
-        gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim, holder } => std.optional.Present {
-          value: if first_start {
-            gunbc.roadmap.roadmap_launch_admission.LaunchRefusal::LaunchClaimStandsNoAttempt { claim: claim as String, holder: holder }
-          } else {
-            gunbc.roadmap.roadmap_launch_admission.LaunchRefusal::LaunchClaimStillOpen { claim: claim as String, holder: holder }
-          },
-        }
-        gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone => std.optional.Absent
-        gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable { reason } => std.optional.Present {
-          value: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal::LaunchClaimStateUnreadable { reason: reason },
-        }
-      }
+  match standing {
+    gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim, holder } => std.optional.Present {
+      value: if first_start {
+        gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: claim as String, holder: holder }
+      } else {
+        gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: claim as String, holder: holder }
+      },
+    }
+    gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone => std.optional.Absent
+    gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable { reason } => std.optional.Present {
+      value: gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason: reason },
+    }
   }
 }
 
@@ -1802,11 +1798,11 @@ fn belt_actuate_spawn_for_instance(
   launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity,
   request: gunbc.roadmap.roadmap_attempt_request_binding.AttemptLaunchRequest,
   executor: gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequest,
-) -> BeltSpawnOutcome {
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome {
   let decision = belt_continuation_decision_for_instance(instance: instance, node_id: node.identity)
-  let claim_read = belt_start_claim_read_for_decision(decision: decision)
+  let claim_read = gunbc.roadmap.roadmap_belt_actuate.belt_start_claim_read_for_decision(decision: decision)
   match claim_read {
-    gunbc.roadmap.roadmap_belt_actuate.OpensNoClaim => belt_actuate_spawn_after_claim_gate(
+    gunbc.roadmap.roadmap_belt_actuate.OpensNoClaim => gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_after_claim_gate(
       instance: instance,
       node: node,
       probed_at: probed_at,
@@ -1815,13 +1811,13 @@ fn belt_actuate_spawn_for_instance(
       executor: executor,
       decision: decision,
     )
-    gunbc.roadmap.roadmap_belt_actuate.ReadsClaimStanding { first_start: _ } => match belt_start_claim_gate(
-      read: claim_read,
-      standing: belt_latest_claim_standing_for_instance(instance: instance, identity: node.identity),
+    gunbc.roadmap.roadmap_belt_actuate.ReadsClaimStanding { first_start } => match gunbc.roadmap.roadmap_belt_actuate.belt_start_claim_gate(
+      first_start: first_start,
+      standing: gunbc.roadmap.roadmap_belt_actuate.belt_latest_claim_standing_for_instance(instance: instance, identity: node.identity),
     ) {
       std.optional.Present { value: withheld } =>
-        SpawnNotAdmitted { node_id: node.node as String, refusal: withheld }
-      std.optional.Absent => belt_actuate_spawn_after_claim_gate(
+        gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: node.node as String, refusal: withheld }
+      std.optional.Absent => gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_after_claim_gate(
         instance: instance,
         node: node,
         probed_at: probed_at,
@@ -1842,7 +1838,7 @@ fn belt_actuate_spawn_after_claim_gate(
   request: gunbc.roadmap.roadmap_attempt_request_binding.AttemptLaunchRequest,
   executor: gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequest,
   decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan,
-) -> BeltSpawnOutcome {
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome {
   match belt_fresh_launch_grain_admission(node: node, decision: decision, request: request) {
     Present { value: refused } =>
       SpawnFailed {
@@ -2937,7 +2933,7 @@ fn belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.
             node: node,
             probed_at: probed_at as String,
             launch: launch,
-            request: belt_launch_request_for_item(node: node),
+            request: gunbc.roadmap.roadmap_belt_actuate.belt_launch_request_for_item(node: node),
             executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
           )
         Absent =>
@@ -3908,11 +3904,11 @@ fn belt_spawn_tally(outcomes: std.types.List<BeltSpawnOutcome>) -> BeltSpawnTall
         gunbc.roadmap.roadmap_launch_admission.LaunchNoPlacementGrant { detail: _ } =>
           BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred + 1, pending: acc.pending }
         gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: _, holder: _ } =>
-          BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
+          gunbc.roadmap.roadmap_belt_actuate.BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
         gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: _, holder: _ } =>
-          BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
+          gunbc.roadmap.roadmap_belt_actuate.BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
         gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason: _ } =>
-          BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
+          gunbc.roadmap.roadmap_belt_actuate.BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
       }
   })
 }
@@ -11283,9 +11279,9 @@ fn launch_refusal_band(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal) 
     gunbc.roadmap.roadmap_launch_admission.LaunchSessionMultiplicityConflict { session_names: _, session_count: _ } => BandLoud
     gunbc.roadmap.roadmap_launch_admission.LaunchGateNotEvaluated { gate: _ } => BandLoud
     gunbc.roadmap.roadmap_launch_admission.LaunchNoPlacementGrant { detail: _ } => BandLoud
-    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: _, holder: _ } => BandOk
-    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: _, holder: _ } => BandLoud
-    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason: _ } => BandLoud
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: _, holder: _ } => gunbc.roadmap.roadmap_belt_actuate.BandOk
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: _, holder: _ } => gunbc.roadmap.roadmap_belt_actuate.BandLoud
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason: _ } => gunbc.roadmap.roadmap_belt_actuate.BandLoud
   }
 }
 
@@ -16328,7 +16324,7 @@ fn belt_operator_order_dispatch_for_instance(instance: gunbc.roadmap.roadmap_das
                 instance: instance,
                 plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
                 node_id: item.node,
-                request: belt_launch_request_for_item(node: item),
+                request: gunbc.roadmap.roadmap_belt_actuate.belt_launch_request_for_item(node: item),
                 executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
                 cause: gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: order.order_id },
               ),
