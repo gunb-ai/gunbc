@@ -199,3 +199,18 @@ test fn w_an_unread_slot_count_refuses_only_the_blower_shapes() -> Bool {
 test fn w_the_read_slot_count_admits_the_blower_shape() -> Bool {
   ready(s: product.printed_chassis.printable_assembly_selection.blower_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: product.printed_chassis.duct_card_catalog.a16_duct_card, kind: product.printed_chassis.printable_assembly.BlowerDuct), card: product.printed_chassis.duct_card_catalog.a16_duct_card))
 }
+
+test fn collins_tray_has_its_own_print_inventory_and_clear_docks() -> Bool {
+ match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s:"mt-collins-tray") {
+  Absent=>false
+  Present {value:r}=>match selected(root:r) {
+   Absent=>false
+   Present {value:a}=>{
+    let printed=product.printed_chassis.assembly_inventory.printed_occurrences(parts:a.parts)
+    count(printed)==12 && count(a.required_keepouts)==2 && count(a.interfaces)==17
+    && all(["P2","P3","P5","P6"],id=>count(filter(printed,p=>p.id==id))==1)
+    && product.printed_chassis.assembly_review_checks.review_model_checks(parts:a.parts,interfaces:a.interfaces)
+   }
+  }
+ }
+}

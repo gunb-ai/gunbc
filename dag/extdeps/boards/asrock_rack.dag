@@ -787,3 +787,41 @@ data asrock_altrad8ud_soc_vrd_temperature_limit: extdeps.cited_field.RowField<st
 data asrock_altrad8ud_dimm_vrd_temperature_limit: extdeps.cited_field.RowField<std.measure.Celsius> = extdeps.cited_field.NeedsReading {
   read_obligation: "Identify the DIMM-rail VRM controller and power stages of the ALTRAD8UD-1L2T (board BOM or ASRock Rack support) and read their datasheets for maximum junction temperature, relating it to the CPU0_DIMMVRDTemp sensor location; manual v1.20 gives no regulator limit."
 }
+
+type BoardDrawingWindow {
+  rear_px: Int, front_px: Int, memory_edge_px: Int, pcie_edge_px: Int,
+  manual: extdeps.external_authority.ExternalAuthority, printed_page: std.nat.Nat,
+  pixels_per_pdf_point: std.nat.Nat, standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data altrad8ud_layout_figure: BoardDrawingWindow = BoardDrawingWindow {
+  rear_px: 114, front_px: 708, memory_edge_px: 229, pcie_edge_px: 771,
+  manual: extdeps_external_authority_anchor, printed_page: 6, pixels_per_pdf_point: 2,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "Estimated from ALTRAD8UD-1L2T manual v1.20 section 1.4, page origin at upper left. Confirm socket centers from rear and non-PCIe edges on a dimensioned mechanical drawing or fitted board before fixing a rigid mating interface."
+  }
+}
+
+type PowerSocketEstimate {
+  connector: LayoutConnectorEdge, kind: BoardPowerConnectorKind,
+  from_rear: std.measure.Micrometer, from_memory_edge: std.measure.Micrometer,
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+fn altrad8ud_power_center(item: std.nat.Nat, u_px: Int, v_px: Int, kind: BoardPowerConnectorKind) -> std.types.List<PowerSocketEstimate> {
+  let f = altrad8ud_layout_figure
+  let depth = std.measure.micrometer_count(m: asrock_altrad8ud_extent_depth) as Int
+  let width = std.measure.micrometer_count(m: asrock_altrad8ud_extent_along_rear_io) as Int
+  map(filter(asrock_altrad8ud_service_connector_edges, c => c.layout_item == item), c => PowerSocketEstimate {
+    connector: c, kind: kind,
+    from_rear: std.measure.micrometer(count: (u_px - f.rear_px) * depth / (f.front_px - f.rear_px)),
+    from_memory_edge: std.measure.micrometer(count: (v_px - f.memory_edge_px) * width / (f.pcie_edge_px - f.memory_edge_px)),
+    standing: f.standing
+  })
+}
+
+data altrad8ud_power_estimates: std.types.List<PowerSocketEstimate> = concat(
+  altrad8ud_power_center(item: 6, u_px: 618, v_px: 242, kind: MicroFitAtx4PinSignal),
+  concat(altrad8ud_power_center(item: 7, u_px: 626, v_px: 275, kind: Atx12V8Pin),
+    concat(altrad8ud_power_center(item: 13, u_px: 687, v_px: 518, kind: Atx12V8Pin),
+           altrad8ud_power_center(item: 15, u_px: 687, v_px: 558, kind: Atx12V8Pin))))
