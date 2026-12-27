@@ -70,6 +70,155 @@ pub fn resource_requirements_of_uses(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum ReachedEffect {
+    ReachedService { key: String, service_name: String },
+    ReachedResource { key: String, requirement: Rc<ResourceRequirement> },
+    UndeterminedEffect { key: String, cause: String, call_site: Rc<crate::v1_std_core::SourceSpan> },
+}
+
+impl ReachedEffect {
+    pub fn key(&self) -> &String {
+        match self {
+            ReachedEffect::ReachedService { key, .. } => key,
+            ReachedEffect::ReachedResource { key, .. } => key,
+            ReachedEffect::UndeterminedEffect { key, .. } => key,
+        }
+    }
+}
+
+pub fn reached_service_key(service_name: String, owner_module: String) -> String {
+    v1_rt::concat(
+        v1_rt::concat(v1_rt::concat("s:m:".to_string(), owner_module.clone()), ":".to_string()),
+        service_name.clone(),
+    )
+}
+
+pub fn reached_effect_key(effect: Rc<ReachedEffect>) -> String {
+    match effect.as_ref() {
+        ReachedEffect::ReachedService { key, service_name: _ } => key.clone(),
+        ReachedEffect::ReachedResource { key, requirement: _ } => key.clone(),
+        ReachedEffect::UndeterminedEffect { key, cause: _, call_site: _ } => key.clone(),
+    }
+}
+
+pub fn reached_effects_of(
+    requirements: Rc<Vec<Rc<ResourceRequirement>>>,
+    owner_module: String,
+) -> Rc<Vec<Rc<ReachedEffect>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for rr in requirements.iter().cloned() {
+            __result.push(Rc::new(ReachedEffect::ReachedResource {
+                key: reached_resource_key(rr.clone(), owner_module.clone()),
+                requirement: rr.clone(),
+            }));
+        }
+        __result
+    })
+}
+
+pub fn reached_service_effects_of(
+    service_names: Rc<Vec<String>>,
+    owner_module: String,
+) -> Rc<Vec<Rc<ReachedEffect>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for sn in service_names.iter().cloned() {
+            __result.push(Rc::new(ReachedEffect::ReachedService {
+                key: reached_service_key(sn.clone(), owner_module.clone()),
+                service_name: sn.clone(),
+            }));
+        }
+        __result
+    })
+}
+
+pub fn undetermined_effect_of(
+    owner_module: String,
+    decl_name: String,
+    cause: String,
+    call_site: Rc<crate::v1_std_core::SourceSpan>,
+) -> Rc<ReachedEffect> {
+    Rc::new(ReachedEffect::UndeterminedEffect {
+        key: v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(v1_rt::concat("u:".to_string(), owner_module.clone()), ".".to_string()),
+                decl_name.clone(),
+            ),
+            v1_rt::concat(":".to_string(), cause.clone()),
+        ),
+        cause: cause.clone(),
+        call_site: call_site.clone(),
+    })
+}
+
+pub fn merge_reached_effects(
+    existing: Rc<Vec<Rc<ReachedEffect>>>,
+    extra: Rc<Vec<Rc<ReachedEffect>>>,
+) -> Rc<Vec<Rc<ReachedEffect>>> {
+    Rc::new({
+        let mut __result: Vec<Rc<ReachedEffect>> = existing.iter().cloned().collect();
+        for e in extra.iter().cloned() {
+            let k = reached_effect_key(e.clone());
+            let already = __result
+                .iter()
+                .any(|x| reached_effect_key(x.clone()) == k.clone());
+            if !already {
+                __result.push(e.clone());
+            }
+        }
+        __result
+    })
+}
+
+pub fn declaration_reached_effects(
+    requirements: Rc<Vec<Rc<ResourceRequirement>>>,
+    body_services: Rc<Vec<String>>,
+    default_services: Rc<Vec<String>>,
+    effect_services: Rc<Vec<String>>,
+    owner_module: String,
+) -> Rc<Vec<Rc<ReachedEffect>>> {
+    crate::v1_compiler_infer_items::merge_reached_effects(
+        crate::v1_compiler_infer_items::merge_reached_effects(
+            crate::v1_compiler_infer_items::merge_reached_effects(
+                crate::v1_compiler_infer_items::reached_effects_of(
+                    requirements.clone(),
+                    owner_module.clone(),
+                ),
+                crate::v1_compiler_infer_items::reached_service_effects_of(
+                    body_services.clone(),
+                    owner_module.clone(),
+                ),
+            ),
+            crate::v1_compiler_infer_items::reached_service_effects_of(
+                default_services.clone(),
+                owner_module.clone(),
+            ),
+        ),
+        crate::v1_compiler_infer_items::reached_service_effects_of(
+            effect_services.clone(),
+            owner_module.clone(),
+        ),
+    )
+}
+
+pub fn reached_resource_key(requirement: Rc<ResourceRequirement>, owner_module: String) -> String {
+    match requirement.resource.declaration.clone() {
+        Some(d) => v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat("d:".to_string(), d.module_path.clone()),
+                ".".to_string(),
+            ),
+            d.decl_name.clone(),
+        ),
+        std::option::Option::None => v1_rt::concat(
+            v1_rt::concat(v1_rt::concat("m:".to_string(), owner_module.clone()), ":".to_string()),
+            requirement.resource.name.clone(),
+        ),
+    }
+}
+
 pub fn item_resource_names(info: Rc<ItemInfo>) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
@@ -87,6 +236,7 @@ pub struct ItemInfo {
     pub kind: ItemKind,
     pub service_names: Rc<Vec<String>>,
     pub resource_requirements: Rc<Vec<Rc<ResourceRequirement>>>,
+    pub reached_effects: Rc<Vec<Rc<ReachedEffect>>>,
     pub params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub is_self_recursive: bool,
     pub has_non_tail_self_call: bool,
@@ -95,6 +245,12 @@ pub struct ItemInfo {
 pub fn item_is_effectful_callee(info: Rc<ItemInfo>) -> bool {
     (((info.service_names.clone().len() as i64) > 0)
         || ((item_resource_names(info.clone()).len() as i64) > 0))
+}
+
+pub fn has_undetermined_effect(info: Rc<ItemInfo>) -> bool {
+    info.reached_effects
+        .iter()
+        .any(|e| matches!(e.as_ref(), ReachedEffect::UndeterminedEffect { key: _, cause: _, call_site: _ }))
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
