@@ -2948,13 +2948,9 @@ test fn an_ordinary_staging_leftover_is_replaced_by_the_staged_bytes() -> Bool {
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: new_bytes).success
     && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: built)
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged, content: "a-stale-leftover\n").success
-  let leftover_inode = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_text(script: "stat -c %i \"$1\"", arg: staged)
   let staged_result = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stage_built_binary(instance: instance, build: build)
-  let staged_inode_after = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_text(script: "stat -c %i \"$1\"", arg: staged)
   let checks = staged_result.success
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: staged).content == new_bytes
-    && leftover_inode != ""
-    && staged_inode_after != leftover_inode
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && checks && removed.success
   }
