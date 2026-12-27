@@ -4,9 +4,8 @@ data provisional:product.printed_chassis.lateral_policy.Demand=product.printed_c
  push:std.measure.millinewton(count:3000),
  acceleration:std.measure.micrometre_per_second_squared(count:500000),factor_percent:150
 }
-fn trial_load(board:std.measure.Gram) -> product.printed_chassis.placed_mass_model.LoadScenario {
+fn trial_load(board:std.measure.Gram,shoe:product.printed_chassis.upright_rack.ShoeDesign) -> product.printed_chassis.placed_mass_model.LoadScenario {
  let l=product.printed_chassis.cassette.printed_configuration_layout
- let shoe=product.printed_chassis.upright_rack.shoe_design
  let half=product.printed_chassis.upright_rack.um(m:shoe.width)/2
  let origin=half-product.printed_chassis.upright_rack.um(m:shoe.back_reach)
  let height=product.printed_chassis.upright_rack.um(m:l.tray_width)
@@ -25,13 +24,13 @@ fn trial_load(board:std.measure.Gram) -> product.printed_chassis.placed_mass_mod
    product.printed_chassis.placed_mass_model.PlacedMass {id:"BOARD",mass:board,at:product.printed_chassis.assembly_geometry.placed(x:board_x-origin,y:y,z:dz)},
    product.printed_chassis.placed_mass_model.PlacedMass {id:"NH-U14S",mass:cooler.mass,at:product.printed_chassis.assembly_geometry.placed(x:cooler_x-origin,y:y,z:dz)}
   ],
-  support:product.printed_chassis.placed_mass_model.SupportRectangle {half_x_um:std.measure.micrometer(count:half),
+  support:product.printed_chassis.placed_mass_model.SupportRectangle {half_x_um:std.measure.micrometer(count:std.measure.micrometer_count(m:shoe.width)/2),
    half_z_um:std.measure.micrometer(count:if count(centers)<2 {0} else {(front-rear+product.printed_chassis.upright_rack.um(m:shoe.depth))/2})},
-  push_height_um:std.measure.micrometer(count:edge+height)
+  push_height_um:std.measure.micrometer(count:std.measure.micrometer_count(m:shoe.floor)+std.measure.micrometer_count(m:product.printed_chassis.tray_panel_features.side_rail_overhang_um())+std.measure.micrometer_count(m:l.tray_width))
  }
 }
 fn screen(board:std.measure.Gram) -> product.printed_chassis.lateral_policy.Verdict {
- product.printed_chassis.lateral_policy.evaluate(load:product.printed_chassis.placed_mass_model.placed_load_screen(case:trial_load(board:board)),demand:provisional)
+ product.printed_chassis.lateral_policy.evaluate(load:product.printed_chassis.placed_mass_model.placed_load_screen(case:trial_load(board:board,shoe:product.printed_chassis.upright_rack.shoe_design)),demand:provisional)
 }
 fn result(board:std.measure.Gram) -> extdeps.languages.json.emit.JsonValue {
  match screen(board:board) {
