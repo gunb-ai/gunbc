@@ -1780,7 +1780,7 @@ test fn a_link_that_reaches_nothing_is_not_told_absent_by_the_undo() -> Bool {
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the keep claimed an absent install" },
   )
   let checks = !disposition.success
-    && std.algebra.string_contains(s: disposition.stderr, pattern: "the install path no longer reads as absent")
+    && std.algebra.string_contains(s: disposition.stderr, pattern: "could not be established as absent again")
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot).content == minted_body(revision: rev_a(), digest: standing_sum)
     && !sh_ok(script: "test -e \"$1\"", arg: receipt)
     && sh_ok(script: "test -L \"$1\"", arg: serve_binary)
@@ -2707,5 +2707,144 @@ test fn the_undo_does_not_take_a_link_at_the_previous_path_for_the_backup_it_mov
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve).content == old_bytes
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   setup && planted && link_made && kept && removed.success
+  }
+}
+
+fn instance_with_path_test(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path_test: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let t = i.toolchain
+  let tools = gunbc.roadmap.roadmap_dashboard_instance.DashboardToolchain {
+    directory_create: t.directory_create,
+    path_test: path_test as std.types.FilePath,
+    path_stat: t.path_stat,
+    path_list: t.path_list,
+    git: t.git,
+    tmux: t.tmux,
+    pipe_shell: t.pipe_shell,
+    tee: t.tee,
+    jq: t.jq,
+    environment_binding: t.environment_binding,
+    install: t.install,
+    link: t.link,
+    timeout: t.timeout,
+    systemd_run: t.systemd_run,
+    cargo: t.cargo,
+    rustc: t.rustc,
+    rustfmt: t.rustfmt,
+  }
+  gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+    deployment: i.deployment,
+    instance_id: i.instance_id,
+    stage: i.stage,
+    host_identity: i.host_identity,
+    provision_parent_root: i.provision_parent_root,
+    instance_root: i.instance_root,
+    local_origin_root: i.local_origin_root,
+    local_origin_publish_ref: i.local_origin_publish_ref,
+    repo_root: i.repo_root,
+    dispatch_base_ref: i.dispatch_base_ref,
+    publication_base_branch: i.publication_base_branch,
+    dispatch_state_scope: i.dispatch_state_scope,
+    execution_environment: i.execution_environment,
+    provider_state: i.provider_state,
+    serve_binary: i.serve_binary,
+    serve_function: i.serve_function,
+    listen_host: i.listen_host,
+    listen_port: i.listen_port,
+    tmux_server: i.tmux_server,
+    actuation: i.actuation,
+    actuator_host: i.actuator_host,
+    source_seed: i.source_seed,
+    admitted_revision: i.admitted_revision,
+    toolchain: tools,
+    dispatch_worker_memory_max: i.dispatch_worker_memory_max,
+    compute_build_memory_ceiling: i.compute_build_memory_ceiling,
+    belt_obligation_memory_max: i.belt_obligation_memory_max,
+    belt_reviewer_memory_max: i.belt_reviewer_memory_max,
+    belt_max_concurrent: i.belt_max_concurrent,
+    belt_spawn_mode_override: i.belt_spawn_mode_override,
+    directory_owner: i.directory_owner,
+    worker: i.worker,
+    materialization_store_root: i.materialization_store_root,
+  }
+}
+
+fn undo_with_nothing_held(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
+    instance: instance,
+    build: build,
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination,
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
+    published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
+    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: nothing was held or written" },
+  )
+}
+
+test fn a_reused_seed_refused_at_the_final_check_is_never_reported_as_a_binary_move() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-g1.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.isolated_instance(root: root)
+  let build = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_fixture_build(root: root, instance: instance)
+  let serve = instance.serve_binary as String
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve)
+  let seed_bytes = "#!/bin/sh\necho the-reused-seed\n"
+  let setup = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_prepare(instance: instance, root: root, build: build)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve, content: seed_bytes).success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: serve)
+  let seed_sum = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sha256_first(path: serve)
+  let other_sum = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+  let published = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_publish_pair_receipt(
+    instance: instance,
+    build: build,
+    built_sum: seed_sum,
+    renamed: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "reused by the witness"),
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination,
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.ReusedSeedInPlace {
+      seed: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_entry_identity(instance: instance, path: serve),
+      seed_digest: other_sum,
+    },
+  )
+  let reported = seed_sum != "" && !published.success
+    && std.algebra.string_contains(s: published.stderr, pattern: "could not be established together at the final check")
+    && !(std.algebra.string_contains(s: published.stderr, pattern: "binary move"))
+    && !(std.algebra.string_contains(s: published.stderr, pattern: "this run renamed in"))
+    && std.algebra.string_contains(s: published.stderr, pattern: "the untrusted receipt was cleared from the locus")
+  let seed_untouched = extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve).content == seed_bytes
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test ! -e \"$1\"", arg: receipt)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && reported && seed_untouched && removed.success
+  }
+}
+
+test fn a_refused_link_probe_at_the_receipt_locus_is_reported_as_not_observed() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-g2.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.isolated_instance(root: root)
+  let build = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_fixture_build(root: root, instance: instance)
+  let serve = instance.serve_binary as String
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve)
+  let probe = join([root, "/path-test"], "")
+  let probe_body = "#!/bin/sh\nif [ \"$1\" = -L ]; then echo probe-refused-by-the-witness >&2; exit 2; fi\nexec /usr/bin/test \"$@\"\n"
+  let setup = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.bip_prepare(instance: instance, root: root, build: build)
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: probe, content: probe_body).success
+    && test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "chmod +x \"$1\"", arg: probe)
+  let refusing = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.undo_with_nothing_held(instance: test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.instance_with_path_test(i: instance, path_test: probe), build: build)
+  let answering = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.undo_with_nothing_held(instance: instance, build: build)
+  let refused_reported = !refusing.success
+    && std.algebra.string_contains(s: refusing.stderr, pattern: "the receipt locus could not be observed: ")
+    && std.algebra.string_contains(s: refusing.stderr, pattern: "probe-refused-by-the-witness")
+    && !(std.algebra.string_contains(s: refusing.stderr, pattern: "an entry stands at the receipt locus"))
+    && !(std.algebra.string_contains(s: refusing.stderr, pattern: "no receipt stands at the receipt locus"))
+  let absent_reported = !answering.success
+    && std.algebra.string_contains(s: answering.stderr, pattern: "no receipt stands at the receipt locus")
+    && !(std.algebra.string_contains(s: answering.stderr, pattern: "could not be observed"))
+  let nothing_there = test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness.sh_ok(script: "test ! -e \"$1\" && test ! -L \"$1\"", arg: receipt)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  setup && refused_reported && absent_reported && nothing_there && removed.success
   }
 }

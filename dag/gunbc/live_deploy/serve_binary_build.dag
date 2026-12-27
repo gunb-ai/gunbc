@@ -102,6 +102,7 @@ type ServeBinaryBuildVerdict
   | ServeBinaryRefusedCompilerMismatch
   | ServeBinaryRefusedReceiptSwap { detail: String }
   | ServeBinaryRefusedBinaryMove { detail: String }
+  | ServeBinaryRefusedPairNotEstablished { detail: String }
 
 fn serve_binary_stderr_tail(stderr: String) -> String {
   let t = std.algebra.trim(s: stderr)
@@ -175,6 +176,7 @@ fn serve_binary_refusal_detail(verdict: ServeBinaryBuildVerdict) -> String {
     ServeBinaryRefusedInstalledDigestDiffers => "serve build refused: the installed binary's digest differs from the built one"
     ServeBinaryRefusedCompilerMismatch => "the staged compiler did not verify the admitted build inputs and Rust toolchain"
     ServeBinaryRefusedReceiptSwap { detail } => join(["serve install refused: the pair receipt could not take its place beside the serve binary at the switch: ", detail], "")
-    ServeBinaryRefusedBinaryMove { detail } => join(["serve install refused: the binary move step failed: ", detail], "")
+    ServeBinaryRefusedBinaryMove { detail } => join(["serve install refused at the binary move step: ", detail], "")
+    ServeBinaryRefusedPairNotEstablished { detail } => join(["serve install refused: the installed binary and its receipt could not be established together at the final check: ", detail], "")
   }
 }
