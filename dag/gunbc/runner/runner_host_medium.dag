@@ -453,6 +453,7 @@ type RunnerHostUpRefusal
   | RunnerHostTarballDigestDiffers { expected: std.types.NonEmptyStr, observed: String }
   | RunnerHostRunnerUnpublished { binary_release: extdeps.github.actions_runner.ActionsRunnerRelease }
   | RunnerHostMediumTerminalNotRunnerHostUp { image: std.types.NonEmptyStr }
+  | RunnerHostConsoleNameUnallocated { host: std.types.NonEmptyStr }
   | RunnerHostHostKeyUnchecked { reason: String }
 
 type RunnerHostUpReadback
@@ -474,6 +475,7 @@ fn runner_host_up_refusal_text(refusal: RunnerHostUpRefusal) -> String {
     RunnerHostRunnerUnpublished { binary_release: r } => concat("no arm64 runner tarball is published for release ", r.version as String)
     RunnerHostLabelAbsent { expected: e, observed: o } => concat("no block device carries the admitted medium's label ", concat(e as String, concat("; labels read: ", join(o, ", "))))
     RunnerHostMediumTerminalNotRunnerHostUp { image: i } => concat("the admitted medium ", concat(i as String, " does not name the runner-host-up terminal"))
+    RunnerHostConsoleNameUnallocated { host: h } => concat("the boot subject's host ", concat(h as String, " has no allocated hostname, so its console report cannot be bound"))
     RunnerHostHostKeyUnchecked { reason: r } => concat("the boot's host key does not check: ", r)
   }
 }
@@ -620,7 +622,10 @@ fn runner_host_up_over_open(envelope: gunbc.machine_intake.host_capture_envelope
 fn runner_host_up_readback(capture: String, subject: gunbc.host.managed_host_boot.AdmittedBootSubject) -> RunnerHostUpReadback {
   match subject.medium.terminal {
     gunbc.host.boot_medium.BootMediumRunnerHostUp { label: label } =>
-      runner_host_up_readback_of(capture: capture, machine: gunbc.host.managed_host_boot.boot_subject_machine(subject: subject), label: label)
+      match gunbc.host.managed_host_boot.boot_subject_machine(subject: subject) {
+        gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: h } => RunnerHostUpRefused { refusals: [RunnerHostConsoleNameUnallocated { host: h as std.types.NonEmptyStr }] }
+        gunbc.host.managed_host_boot.ConsoleNameResolved { machine: machine } => runner_host_up_readback_of(capture: capture, machine: machine, label: label)
+      }
     gunbc.host.boot_medium.BootMediumVolumeLabel { label: _ } => RunnerHostUpRefused { refusals: [RunnerHostMediumTerminalNotRunnerHostUp { image: subject.medium.image_name }] }
     gunbc.host.boot_medium.BootMediumNoTerminal { reason: _ } => RunnerHostUpRefused { refusals: [RunnerHostMediumTerminalNotRunnerHostUp { image: subject.medium.image_name }] }
   }
