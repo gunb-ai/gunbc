@@ -661,11 +661,10 @@ pub(super) fn parse_manifest(
 }
 
 /// The read of a path that is not the file its key names -- a link, or a spelling the index folds --
-/// is accounted for by the file it was read through, and only when the key leads BACK to that same
-/// canonical file. `module_index_path_key` is a name, not a place: it folds a backslash in a file's
-/// own name into a directory separator, so the key of one file can be the key of another. Publishing
-/// such a read against that other file's bytes would key a program by bytes this resolve never read,
-/// which is what the store must never serve.
+/// is accounted for by the file it was read through: the recorded `file` fact of its canonical
+/// referent, whose observation must equal the bytes read. There is deliberately no second canonical
+/// round trip here: a referent name the key folds is refused by the ONE rule at the recorder, whose
+/// mark this publish checks first, so no folded key can reach this accounting.
 fn accounted_link_read(
     workspace_root: &Path,
     recorded: &super::demand_acquire::AcquiredReads,
@@ -677,13 +676,6 @@ fn accounted_link_read(
         .facts
         .iter()
         .any(|(fact_kind, fact_path)| fact_kind == "file" && fact_path == &at)
-    {
-        return None;
-    }
-    if std::fs::canonicalize(workspace_root.join(&at))
-        .ok()
-        .as_deref()
-        != Some(referent.as_path())
     {
         return None;
     }
@@ -700,21 +692,12 @@ pub(super) fn observe_read_set(
     recorded: &super::demand_acquire::AcquiredReads,
     source_indices: &HashMap<String, Rc<NewlineIndex>>,
 ) -> Result<Vec<ObservedFact>, String> {
+    if let Some(reason) = &recorded.unpublishable {
+        return Err(format!("the read set can key no program: {reason}"));
+    }
     let mut facts = Vec::with_capacity(recorded.facts.len());
     for (kind, path) in &recorded.facts {
-        if path.contains('\n') {
-            return Err(format!("the read-set path {path:?} cannot be recorded"));
-        }
         let observation = observe(workspace_root, kind, path)?;
-        if observation.contains(['\n', '\r']) {
-            // An observation is one field of one manifest line. A path whose name carries a line
-            // break -- a directory named so, in a containment observation -- cannot round-trip the
-            // manifest its facts are written to, so publication refuses here, where the path's own
-            // guard already refuses.
-            return Err(format!(
-                "the read-set observation for {path:?} cannot be recorded: it carries a line break"
-            ));
-        }
         if kind == "file" {
             if let Some(index) = source_indices.get(path) {
                 let read: String = index
@@ -1689,6 +1672,7 @@ mod key_algebra_tests {
                 .filter(|(kind, _)| kind == "dir")
                 .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
                 .collect(),
+            unpublishable: None,
         };
         observe_read_set(ws, &acquired, &HashMap::new()).expect("observed")
     }
@@ -1972,6 +1956,7 @@ mod key_algebra_tests {
             ]
             .into_iter()
             .collect(),
+            unpublishable: None,
         };
         let observed = observe_read_set(&ws.0, &recorded, &HashMap::new())
             .expect("the cold resolve observes every fact it read");
@@ -2099,7 +2084,11 @@ mod binary_slice_tests {
             .filter(|(kind, _)| kind == "dir")
             .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
             .collect();
-        Some(super::super::demand_acquire::AcquiredReads { facts, observed })
+        Some(super::super::demand_acquire::AcquiredReads {
+            facts,
+            observed,
+            unpublishable: None,
+        })
     }
 
     /// A build identity names its revision in exactly the three spellings build.rs stamps; anything

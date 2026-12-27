@@ -4369,7 +4369,7 @@ fn parse_compiler_import_sources(
                 path.display()
             )
         })?;
-        super::demand_acquire::read_set_record("file", &rel);
+        super::demand_acquire::read_set_record("file", &path, &rel);
         // The module graph carries declared imports of files in these roots. A named
         // entry outside them still contributes its own bytes, as the old closure did.
         if roots.iter().any(|root| path.starts_with(root)) {

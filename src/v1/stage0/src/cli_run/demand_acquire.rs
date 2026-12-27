@@ -58,6 +58,12 @@ static READ_SET_COLLECTOR: std::sync::Mutex<Option<AcquiredReads>> = std::sync::
 pub(crate) struct AcquiredReads {
     pub facts: BTreeSet<(String, String)>,
     pub observed: std::collections::BTreeMap<(String, String), String>,
+    /// Why this read set can key no program, if something recorded into it names a file no key
+    /// can hold: the path itself is the reason. A mark of ONE read set -- carried into every open
+    /// frame that would have received the fact, and re-made by `read_set_replay` -- never a
+    /// process-wide state: the next resolve in this process publishes as usual. Publication
+    /// refuses while it stands, so the resolve goes on cold.
+    pub unpublishable: Option<String>,
 }
 
 impl AcquiredReads {
@@ -120,6 +126,9 @@ pub(crate) fn read_set_replay(reads: &AcquiredReads) {
     for (kind, path) in &reads.facts {
         read_set_record_acquired(out.clone(), kind, path, reads.observed(kind, path));
     }
+    if let Some(reason) = &reads.unpublishable {
+        mark_read_set_unpublishable(reason);
+    }
 }
 
 /// Start collecting every read-set fact this process records, until [`read_set_collect_take`].
@@ -151,23 +160,75 @@ pub(crate) fn read_set_recording() -> bool {
         || std::env::var_os("GUNBC_READ_SET_OUT").is_some_and(|o| !o.is_empty())
 }
 
-pub(crate) fn read_set_record(kind: &str, path: &str) {
-    read_set_record_chain(kind, path, None);
+pub(crate) fn read_set_record(kind: &str, at: &Path, key: &str) {
+    read_set_record_chain(kind, at, key, None);
+}
+
+/// Why this path can be recorded as no key, if it can be recorded as none. A key is written to
+/// the store's manifest and read back: a name carrying a backslash folds into ANOTHER file's key
+/// (`module_index_path_key` and `workspace_relative_entry_path` turn `\\` into `/`), a name
+/// carrying a line feed or a carriage return crosses a manifest line, and a name that is not
+/// UTF-8 has no readable spelling at all. Decided from the ORIGINAL path, before either fold, so
+/// no fold can hide a name from the rule. This is the ONE place the rule lives; every route to
+/// the recorder passes it.
+pub(crate) fn lossy_key_reason(path: &Path) -> Option<String> {
+    let Some(spelled) = path.as_os_str().to_str() else {
+        return Some(format!(
+            "the path {} is not valid UTF-8, so it has no readable key",
+            path.display()
+        ));
+    };
+    if spelled.contains(['\\', '\n', '\r']) {
+        return Some(format!(
+            "the path {} cannot be written losslessly as a key",
+            path.display()
+        ));
+    }
+    None
+}
+
+/// The guard every route to the recorder passes: where a fact would be recorded, a path the rule
+/// refuses marks the read set as publishable by nothing, with the path as the reason. The fact
+/// still goes where facts go -- a refusal that records nothing leaves the decision unrecorded.
+pub(crate) fn guard_lossless_key(path: &Path) {
+    if let Some(reason) = lossy_key_reason(path) {
+        mark_read_set_unpublishable(&reason);
+    }
+}
+
+/// Set the not-publishable mark on every open frame and the running collector, keeping the first
+/// reason. The same funnel the facts themselves reach, so no consumer of a marked set can miss it.
+fn mark_read_set_unpublishable(reason: &str) {
+    READ_FACT_FRAMES.with(|frames| {
+        for frame in frames.borrow_mut().iter_mut() {
+            if frame.unpublishable.is_none() {
+                frame.unpublishable = Some(reason.to_string());
+            }
+        }
+    });
+    if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
+        if let Some(reads) = slot.as_mut() {
+            if reads.unpublishable.is_none() {
+                reads.unpublishable = Some(reason.to_string());
+            }
+        }
+    }
 }
 
 /// Record a source file and the links it was reached through, with the digest of the bytes that
 /// were consumed bound to the file the chain ends at.
-pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
-    read_set_record_chain("file", path, Some(content));
+pub(crate) fn read_set_record_consumed(at: &Path, key: &str, content: &str) {
+    read_set_record_chain("file", at, key, Some(content));
 }
 
-fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
-    read_set_record_chain_from(kind, path, consumed, None);
+fn read_set_record_chain(kind: &str, at: &Path, key: &str, consumed: Option<&str>) {
+    read_set_record_chain_from(kind, at, key, consumed, None);
 }
 
 fn read_set_record_chain_from(
     kind: &str,
-    path: &str,
+    at: &Path,
+    key: &str,
     consumed: Option<&str>,
     decided: Option<&str>,
 ) {
@@ -177,9 +238,12 @@ fn read_set_record_chain_from(
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    read_set_record_to(out.clone(), kind, path, consumed, decided);
     let root = workspace_root();
-    let original = root.join(path);
+    // The ONE rule, on the ORIGINAL path, at the entry every route passes: no form of the
+    // recorder exists without the path beside the key, so a new caller cannot forget the guard.
+    guard_lossless_key(at);
+    let original = root.join(key);
+    read_set_record_to(out.clone(), kind, key, consumed, decided);
     if original
         .canonicalize()
         .is_ok_and(|actual| actual == original)
@@ -191,7 +255,7 @@ fn read_set_record_chain_from(
     // Keep negative probes under linked directories as well. On a cycle the file operation
     // refuses; the links already observed still account for that refusal.
     let mut current = root;
-    let mut remaining = std::path::PathBuf::from(path);
+    let mut remaining = std::path::PathBuf::from(key);
     let mut links = HashSet::new();
     loop {
         let mut parts = remaining.components();
@@ -206,6 +270,7 @@ fn read_set_record_chain_from(
             _ => current.push(part.as_os_str()),
         }
         if let Ok(target) = current.read_link() {
+            guard_lossless_key(&current);
             read_set_record_to(
                 out.clone(),
                 "file",
@@ -230,6 +295,7 @@ fn read_set_record_chain_from(
         }
     }
     if !links.is_empty() {
+        guard_lossless_key(&current);
         let referent = super::module_index_path_key(&current);
         let (referent_kind, referent_consumed) = match kind {
             "contain"
@@ -475,7 +541,7 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     let link = match path.symlink_metadata() {
         Ok(metadata) => metadata,
         Err(error) => {
-            read_set_record("probe", rel);
+            read_set_record("probe", path, rel);
             return if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
                 Ok(None)
             } else {
@@ -498,7 +564,7 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
             ))
         }
     });
-    read_set_record(if regular.is_ok() { "file" } else { "probe" }, rel);
+    read_set_record(if regular.is_ok() { "file" } else { "probe" }, path, rel);
     regular?;
     std::fs::read_to_string(path).map(Some)
 }
@@ -559,6 +625,7 @@ fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<S
 
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
     let anchored = workspace_anchored(&workspace_root(), Path::new(path));
+    guard_lossless_key(&anchored);
     let rel = super::workspace_relative_entry_path(&anchored.to_string_lossy());
     let content = read_source_snapshot(&anchored, &rel)
         .map_err(|e| EntryResolveRefusal::ResolveInfrastructure {
@@ -843,7 +910,7 @@ impl DemandAcquisition {
             }
         } else {
             let mut entries = Vec::new();
-            read_set_record("dir", &workspace_relative_repo_path(&spelling));
+            read_set_record("dir", root, &workspace_relative_repo_path(&spelling));
             super::collect_dag_files_result(root, &mut entries)?;
             for entry in entries {
                 let path = super::module_index_path_key(entry.path());
@@ -851,7 +918,7 @@ impl DemandAcquisition {
                     .read()
                     .map_err(|e| format!("read {}: {e}", entry.path().display()))?;
                 if !entry.is_derived() {
-                    read_set_record_consumed(&path, &content);
+                    read_set_record_consumed(entry.path(), &path, &content);
                 }
                 if extract_module_path(&content).is_some() {
                     seeds.push(Rc::new(SourceFile { path, content }));
@@ -1205,14 +1272,14 @@ fn layout_modules_beneath(
         let dir = workspace_root().join(&dir_rel);
         // A new descendant can change a subtree selection even if this directory is
         // absent today. A change list names the new file, not its parent directory.
-        read_set_record("dir", &dir_rel);
+        read_set_record("dir", &dir, &dir_rel);
         let is_dir = match dir.metadata() {
             Ok(meta) => meta.is_dir(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
             Err(e) => return Err(format!("failed to inspect claim package {dir_rel}: {e}")),
         };
         if !is_dir {
-            read_set_record("probe", &dir_rel);
+            read_set_record("probe", &dir, &dir_rel);
             continue;
         }
         let mut files = Vec::new();
@@ -1227,7 +1294,7 @@ fn layout_modules_beneath(
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
             if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
+                read_set_record_consumed(path, &rel, &content);
             }
             let Some(declared) = extract_module_path(&content) else {
                 return Err(format!(
@@ -1367,8 +1434,12 @@ enum CustomRootPopulation {
 /// directory the candidate was found in, which is not under the walked root -- so it is recorded
 /// before either outcome, as every other skip records its own: read_layout_file and
 /// read_derived_roster_module_under both answer through admit, and admit records under_source_roots.
-fn recorded_candidate_under_walked_root(walked_identity: &Path, rel: &str) -> bool {
-    let located = workspace_anchored(&workspace_root(), Path::new(rel));
+fn recorded_candidate_under_walked_root(walked_identity: &Path, path: &Path) -> bool {
+    let located = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        workspace_anchored(&workspace_root(), path)
+    };
     recorded_containment_against(std::iter::once(walked_identity.to_path_buf()), &located)
 }
 
@@ -1414,7 +1485,11 @@ fn custom_root_census_walk(
         // uncommitted root from the population silently (review 90892); the admission is the
         // whole-tree builder's own (`admit_source_root`).
         let anchored = super::admit_source_root(root)?;
-        read_set_record("dir", &workspace_relative_repo_path(&anchored));
+        read_set_record(
+            "dir",
+            Path::new(&anchored),
+            &workspace_relative_repo_path(&anchored),
+        );
         let walked_identity = source_root_identity(&anchored);
         let root_path = Path::new(&anchored);
         let mut files = Vec::new();
@@ -1422,14 +1497,14 @@ fn custom_root_census_walk(
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
-            if !recorded_candidate_under_walked_root(&walked_identity, &rel) {
+            if !recorded_candidate_under_walked_root(&walked_identity, path) {
                 continue;
             }
             let content = acquired
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
             if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
+                read_set_record_consumed(path, &rel, &content);
             }
             let Some(name) = extract_module_path(&content).filter(|declared| {
                 super::source_layout_lookup::module_name_is_wellformed(declared)
@@ -1627,6 +1702,7 @@ pub(super) fn read_derived_roster_module_under(
     }
     read_set_record(
         "dir",
+        &dir,
         &format!("{}/{}", LAYOUT_DEFAULT_TREE_DIRECTORY, roster.row_dir_rel),
     );
     if !dir.is_dir() {
@@ -1685,7 +1761,7 @@ fn recorded_containment_against(
         .to_string_lossy()
         .into_owned();
     let observation = located_dir.to_string_lossy().into_owned();
-    read_set_record_chain_from("contain", &rel, None, Some(&observation));
+    read_set_record_chain_from("contain", located, &rel, None, Some(&observation));
     held
 }
 

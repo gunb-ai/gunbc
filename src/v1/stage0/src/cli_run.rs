@@ -351,7 +351,7 @@ pub(crate) fn collect_dag_files_typed(
             && entry.file_type().is_ok_and(|kind| kind.is_symlink())
             && demand_acquire::read_set_recording()
         {
-            demand_acquire::read_set_record("dir", &module_index_path_key(&path));
+            demand_acquire::read_set_record("dir", &path, &module_index_path_key(&path));
         }
         if path.is_dir() {
             if named_dag {
@@ -12643,6 +12643,7 @@ pub(crate) fn load_program(
             ProgramEntry::Read { module, source } => {
                 demand_acquire::read_set_record(
                     "file",
+                    Path::new(&source.path),
                     &workspace_relative_entry_path(&source.path),
                 );
                 acquisition.resolve(module, source, functions)

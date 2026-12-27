@@ -1340,39 +1340,44 @@ fn a_link_whose_referent_name_carries_a_backslash_accounts_for_no_other_file_s_b
     std::os::unix::fs::symlink(&backslash, &link)
         .expect("the link carries the backslash file's bytes");
 
+    // Record through the REAL recorder, as the census chain does: every read at its original
+    // path beside the key. The referent's read is one whose own name the key folds.
     let link_key = super::module_index_path_key(&link);
-    let other_key = super::module_index_path_key(&pkg.join("we").join("ird.dag"));
-    let folded_referent_key =
-        super::module_index_path_key(&std::fs::canonicalize(&backslash).expect("the referent"));
+    let referent_key = super::module_index_path_key(&backslash);
     assert_eq!(
-        folded_referent_key, other_key,
+        referent_key,
+        super::module_index_path_key(&pkg.join("we").join("ird.dag")),
         "the fixture is the reviewer's case: the referent's key names the other file"
     );
-    let codes: Rc<im::Vector<i64>> = Rc::new(bytes.chars().map(|c| c as i64).collect());
-    let mut recorded = super::demand_acquire::AcquiredReads {
-        facts: std::collections::BTreeSet::new(),
-        observed: std::collections::BTreeMap::new(),
-    };
-    for path in [link_key.clone(), other_key.clone()] {
-        recorded.facts.insert(("file".to_string(), path));
-    }
-    let mut indices = im::HashMap::new();
-    indices.insert(
-        link_key.clone(),
-        crate::v1_std_core::newline_index_from_chars(link_key.clone(), codes),
+    let ((), reads) = super::demand_acquire::with_read_facts(|| {
+        super::demand_acquire::read_set_record_consumed(&link, &link_key, bytes);
+        super::demand_acquire::read_set_record_consumed(&backslash, &referent_key, bytes);
+    });
+    let reason = reads
+        .unpublishable
+        .clone()
+        .expect("the recorder marks the read set whose referent name the key folds");
+    assert!(
+        reason.contains("we\\ird.dag"),
+        "the reason is the first odd path's own spelling: {reason}"
     );
-    match super::resolved_program_store::observe_read_set(&workspace_root(), &recorded, &indices) {
+    match super::resolved_program_store::observe_read_set(
+        &workspace_root(),
+        &reads,
+        &im::HashMap::new(),
+    ) {
         Ok(facts) => panic!(
             "LINK_BACKSLASH_PUBLISHED: {} facts published, although the link's referent is not the \
              file its folded key names; another file's bytes accounted for this read",
             facts.len()
         ),
-        Err(cause) => println!("OBSERVED {cause}"),
+        Err(cause) => assert!(
+            cause.contains("we\\ird.dag"),
+            "the publish gate refuses the marked set and names the odd path: {cause}"
+        ),
     }
 }
 
-/// An observation is one field of one manifest line: a directory name carrying a line break makes
-/// the manifest unreadable, so publication must refuse where the path's own guard already refuses.
 #[test]
 fn an_observation_carrying_a_line_break_refuses_publication() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
@@ -1403,12 +1408,18 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
     all.push(r.to_string_lossy().into_owned());
     let entry_rel = package.rel("a.dag");
     let functions = ["a_holds".to_string()];
-    let first = EntrySession::per_entry(&roots);
-    let _ = load_with(
+    let first = EntrySession::per_entry(&all);
+    let first_load = load_with(
         &first,
         ProgramEntry::Path(&entry_rel),
         &functions,
         Some(package.store.as_path()),
+    );
+    assert!(
+        first_load.is_ok(),
+        "LINE_BREAK_FIRST_LOAD: the entry importing through a directory link to a name carrying a \
+         line break must still be ANSWERED cold; only the store is refused: {:?}",
+        first_load.as_ref().err()
     );
     let records = store_program_records(package.store.as_path());
     assert_eq!(
@@ -1416,7 +1427,7 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
         "LINE_BREAK_PUBLISHED: {records} program(s) published although the containment observation \
          of R/sub/x.dag names a directory across a line break, which no manifest line can hold"
     );
-    let second = EntrySession::per_entry(&roots);
+    let second = EntrySession::per_entry(&all);
     match load_with(
         &second,
         ProgramEntry::Path(&entry_rel),
