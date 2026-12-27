@@ -452,15 +452,7 @@ fn resolve_generic_use_decl(env: v1.compiler.infer_env.TypeEnv, n: v1.std.core.N
 }
 
 fn reference_names_kernel_container(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  let authored = v1.compiler.infer_env.authored_name(env: env, node: n)
-  if std.types.is_container_type(name: n.name) {
-    true
-  } else if !contains(authored, ".") {
-    false
-  } else {
-    let leaf = v1.std.core.qualified_last_segment(name: authored)
-    v1.compiler.infer_types.is_declared_container_alias_spelling(name: leaf) && std.kernel_spelling.kernel_spelling_holds_home(module_path: v1.compiler.infer_env.qualified_all_but_last(name: authored), decl_name: leaf)
-  }
+  std.types.is_container_type(name: n.name)
 }
 
 fn is_user_generic_use_site(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
