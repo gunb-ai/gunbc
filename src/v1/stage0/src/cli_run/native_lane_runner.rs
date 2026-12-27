@@ -847,6 +847,45 @@ fn prepare_emitted_compiler_for_entry(
     source_roots: &[String],
     entry: &str,
 ) -> Result<EmittedPreparation, PreparationRefusal> {
+    prepare_native_program(source_roots, entry, EntryContract::Instrument)
+}
+
+#[derive(PartialEq)]
+enum EntryContract {
+    Instrument,
+    NativeCli,
+}
+
+/// Keep the preparation alive until the child exits. Inherit the streams so
+/// stdout is byte-exact and interactive programs do not wait on a pipe.
+pub(super) fn run_native_cli_entry(
+    source_roots: &[String],
+    entry: &str,
+    args: &[String],
+) -> Result<i32, String> {
+    let entry = super::workspace_relative_entry_path(entry);
+    let prepared = prepare_native_program(source_roots, &entry, EntryContract::NativeCli)?;
+    if let Some(reason) = native_program_hit_refusal(&prepared) {
+        return Err(reason);
+    }
+    eprintln!(
+        "[native-run] entry={entry} binary={}",
+        prepared.binary_identity
+    );
+    let status = Command::new(&prepared.binary_path)
+        .args(args)
+        .status()
+        .map_err(|err| format!("native run of {entry} failed: {err}"))?;
+    status
+        .code()
+        .ok_or_else(|| format!("native run of {entry} ended without an exit code: {status}"))
+}
+
+fn prepare_native_program(
+    source_roots: &[String],
+    entry: &str,
+    contract: EntryContract,
+) -> Result<EmittedPreparation, PreparationRefusal> {
     let workspace = super::process_workspace_root();
     // A root PRIVATE TO THIS RUN, created under the declared execution environment's base
     // (per-job runner temp in CI, system temp locally): `emitted_closure_compile_host`
@@ -914,6 +953,10 @@ fn prepare_emitted_compiler_for_entry(
             entry,
         )
     });
+    // A product from another consumer does not establish that this
+    // entry (as opposed to one of its imports) owns the CLI driver.
+    let early =
+        early.filter(|probe| contract != EntryContract::NativeCli || probe.emission.native_cli);
     let prepare = || {
         let resolve =
             || super::emission::prepare(&request, super::IndexResidency::SharedProcessPool);
@@ -928,6 +971,18 @@ fn prepare_emitted_compiler_for_entry(
         };
         let prepared = prepared
             .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;
+        let native_cli = prepared.resolved.graph.as_ref().is_some_and(|graph| {
+            crate::v1_compiler_emit_rust::native_cli_declared_at_entry(
+                graph.modules.clone(),
+                entry.to_owned(),
+            )
+        });
+        if contract == EntryContract::NativeCli && !native_cli {
+            return Err(PreparationRefusal::emission(
+                "entry-driver",
+                &format!("{entry} must declare the closure's sole NativeCliDriver"),
+            ));
+        }
         let key = store
             .as_ref()
             .map(|_| {
@@ -968,8 +1023,8 @@ fn prepare_emitted_compiler_for_entry(
                 return Err(PreparationRefusal::emission(phase, cause));
             }
         }
-        let inputs =
-            inputs.and_then(|i| super::native_product_cache::capture_entry_emission(i, &run));
+        let inputs = inputs
+            .and_then(|i| super::native_product_cache::capture_entry_emission(i, &run, native_cli));
         Ok::<_, PreparationRefusal>((run, key, inputs))
     };
     let prepared_once = if early.is_none() {
@@ -6881,7 +6936,7 @@ mod cli_emit_probe_tests {
             std::rc::Rc::new(im::Vector::new()),
         );
         let source = main.content.as_str();
-        let write = "print!(\"{text}\");";
+        let write = "out.write_all(text.as_bytes())";
         let dispatch = "match &*v2_cli_exit(outcome)";
         assert_eq!(
             source.matches(write).count(),
@@ -7662,8 +7717,9 @@ mod native_served_fixture {
             ),
             "seed emission completed"
         );
-        let inputs = super::super::native_product_cache::capture_entry_emission(inputs, &run)
-            .expect("seed Rust emission");
+        let inputs =
+            super::super::native_product_cache::capture_entry_emission(inputs, &run, false)
+                .expect("seed Rust emission");
         let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
         let emitted =
             super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)

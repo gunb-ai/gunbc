@@ -10,6 +10,7 @@ use self::CliOperandArity::*;
 use self::CliOperandValue::*;
 use self::CliOptionArity::*;
 use self::CliOptionValue::*;
+use self::CliRunRoute::*;
 use self::CliSurfaceEmission::*;
 use self::CliVersionIdentity::*;
 use crate::std_decl_ref::DeclField::*;
@@ -538,6 +539,34 @@ pub fn cli_claim_label_forms_doc() -> Rc<Vec<String>> {
     )
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum CliRunRoute {
+    CliRunNative,
+    CliRunFunctions { names: Rc<Vec<String>> },
+    CliRunRefused { reason: String },
+}
+
+pub fn cli_run_route(native: bool, dry_run: bool, functions: Rc<Vec<String>>) -> Rc<CliRunRoute> {
+    if native.clone() {
+        if (dry_run.clone() || ((functions.clone().len() as i64) > 0)) {
+            Rc::new(CliRunRoute::CliRunRefused {
+                reason: "--native cannot be combined with --dry-run or --function".to_string(),
+            })
+        } else {
+            Rc::new(CliRunRoute::CliRunNative)
+        }
+    } else {
+        Rc::new(CliRunRoute::CliRunFunctions {
+            names: if ((functions.clone().len() as i64) == 0) {
+                Rc::new(vec!["main".to_string()])
+            } else {
+                functions.clone()
+            },
+        })
+    }
+}
+
 pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     Rc::new(vec![Rc::new(CliSubcommandRow {
     verb: "compile".to_string(),
@@ -620,7 +649,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "run".to_string(),
     variant: "Run".to_string(),
-    doc: Rc::new(vec!["Execute a .dag program directly (interpreter)".to_string()]),
+    doc: Rc::new(vec!["Run a .dag function or the entry's native CLI program".to_string()]),
     operands: Rc::new(vec![]),
     options: Rc::new(vec![Rc::new(CliOptionRow {
     field: "source_roots".to_string(),
@@ -630,6 +659,13 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }),
     arity: CliOptionArity::CliRepeated,
     doc: Rc::new(vec!["Source root directories (searched recursively for .dag files)".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "native".to_string(),
+    long: "native".to_string(),
+    value: Rc::new(CliOptionValue::CliToggleValue {}),
+    arity: CliOptionArity::CliRequired {},
+    doc: Rc::new(vec!["Build and execute the entry's declared NativeCliDriver. Each --arg supplies one".to_string(), "literal argv word in order. Incompatible with --function and --dry-run.".to_string(), "A failed preparation stops the run before execution.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: "functions".to_string(),
@@ -656,7 +692,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     text_default: std::option::Option::None,
 }),
     arity: CliOptionArity::CliRepeated,
-    doc: Rc::new(vec!["Named argument for the entry function, repeatable: `--arg name=value`.".to_string(), "Bound against the parameter's resolved type identity: kernel String, Int, and Bool, and std.types NonEmptyStr (String where string_non_empty). Other types refuse.".to_string()]),
+    doc: Rc::new(vec!["With --native, one argv word. Otherwise a named argument, repeatable: `--arg name=value`.".to_string(), "Bound against the parameter's resolved type identity: kernel String, Int, and Bool, and std.types NonEmptyStr (String where string_non_empty). Other types refuse.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     realization: Rc::new(CliArmRealization::CliDelegatesToHostFn {

@@ -6,22 +6,20 @@ use super::*;
 pub fn run_verb_host_body(
     host: &RetainedCliHost,
     source_roots: Vec<String>,
+    native: bool,
     functions: Vec<String>,
     entry: Option<String>,
     args: Vec<String>,
 ) -> ! {
-    // The body the seed kept by hand. The command grammar, this parameter list and the
-    // types in it are the model's, from gunbc.cli_dispatch_surface. What is host-side is
-    // what the body REACHES: the host's run machinery, the host's dry_run field, and the
-    // run verdict that decides the exit.
-    super::run_verb(
+    let cli_run::RunVerdict { status, message } = cli_run::run_verb(
         &source_roots,
+        native,
         &functions,
         entry.as_deref(),
         host.dry_run,
         &args,
-    )
-    .apply()
+    );
+    Verdict { status, message }.apply()
 }
 
 pub fn compiler_identity_verb_host_body(

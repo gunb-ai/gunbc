@@ -12406,7 +12406,7 @@ pub fn resolved_program_store_beside_running_binary(
 
 /// THE ONE ROUTE BY WHICH THE CLI EXECUTES A NAMED `.dag` FUNCTION: resolve the entry's
 /// demand-acquired closure SCOPED to the requested functions, report where the pre-entry time
-/// went, and build the evaluation context. `gunbc run` (`main.rs` `run_verb`) and every
+/// went, and build the evaluation context. `gunbc run` (`cli_run::run_verb`) and every
 /// bootstrap operation row (`run_bootstrap_dag_operation`) reach evaluation through here and
 /// nowhere else, so there is one resolve for executing a function, not one per verb.
 ///
@@ -13700,6 +13700,272 @@ pub fn run_named_function(
         .map_err(NamedFunctionRefusal::ArgumentRefused)?;
     v1_interpreter::evaluate_selected_entry(ctx, function, &bound)
         .map_err(NamedFunctionRefusal::EvaluationFailed)
+}
+
+/// The retained seed and the emitted candidate share one implementation. The
+/// binary applies this verdict after the run, including the invocation receipt.
+#[must_use]
+pub struct RunVerdict {
+    pub status: i32,
+    pub message: Option<String>,
+}
+
+impl RunVerdict {
+    fn error(status: i32, cause: impl std::fmt::Display) -> Self {
+        Self {
+            status,
+            message: Some(format!("error: {cause}")),
+        }
+    }
+}
+
+pub fn run_verb(
+    source_roots: &[String],
+    native: bool,
+    functions: &[String],
+    entry: Option<&str>,
+    dry_run: bool,
+    args: &[String],
+) -> RunVerdict {
+    if source_roots.is_empty() {
+        return RunVerdict::error(1, "provide at least one --source-root");
+    }
+    match pre_entry_phase::timed(
+        "workspace_discovery",
+        pre_entry_phase::PhaseScale::Closure,
+        || bind_process_workspace_root(source_roots),
+    ) {
+        Ok((root, basis)) => eprintln!("[workspace-root] {} {}", basis.wire(), root.display()),
+        Err(cause) => return RunVerdict::error(2, cause),
+    }
+
+    use crate::gunbc_cli_dispatch_surface::{cli_run_route, CliRunRoute};
+    let functions: Vec<String> = match cli_run_route(
+        native,
+        dry_run,
+        Rc::new(functions.iter().cloned().collect()),
+    )
+    .as_ref()
+    {
+        CliRunRoute::CliRunRefused { reason } => return RunVerdict::error(2, reason),
+        CliRunRoute::CliRunNative => {
+            let Some(entry) = entry else {
+                return RunVerdict::error(2, "--entry <file.dag> is required");
+            };
+            return match native_lane_runner::run_native_cli_entry(source_roots, entry, args) {
+                Ok(status) => RunVerdict {
+                    status,
+                    message: None,
+                },
+                Err(cause) => RunVerdict::error(2, cause),
+            };
+        }
+        CliRunRoute::CliRunFunctions { names } => names.iter().cloned().collect(),
+    };
+    let run_args = match parse_run_arg_specs(args) {
+        Ok(parsed) => parsed,
+        Err(cause) => return RunVerdict::error(2, cause),
+    };
+    let Some(entry) = entry else {
+        return RunVerdict::error(2, "--entry <file.dag> is required.");
+    };
+    let store = match resolved_program_store_beside_running_binary() {
+        Ok(store) => store,
+        Err(cause) => return RunVerdict::error(cause.exit_status(), cause),
+    };
+    let (graph, ctx, _) = match load_entry_for_functions(
+        &EntrySession::per_entry(source_roots),
+        ProgramEntry::Path(entry),
+        &functions,
+        execution_mode_for(None, false, dry_run),
+        store.as_deref(),
+        None,
+    ) {
+        Ok(loaded) => loaded,
+        Err(cause) => {
+            let what = match cause {
+                LoadEntryRefusal::Resolve(_) => "resolve failed",
+                LoadEntryRefusal::Store(_) | LoadEntryRefusal::WrongAccount(_) => "run refused",
+            };
+            return RunVerdict::error(
+                cause.exit_status(),
+                format!("{what} for {entry}\n  cause: {cause}"),
+            );
+        }
+    };
+
+    // Resolve every designation before performing any effect. Stop on the
+    // first failure, since later functions can depend on earlier effects.
+    let verdict = match command_function_designations(&ctx, entry, &functions) {
+        Err(cause) => RunVerdict::error(
+            1,
+            format!(
+                "running `{}` in {entry}\n  cause: {cause}",
+                cause.function()
+            ),
+        ),
+        Ok(names) => {
+            let mut result = RunVerdict {
+                status: 0,
+                message: None,
+            };
+            for name in names {
+                result = run_one_function(&ctx, &name, entry, &run_args);
+                if result.status != 0 {
+                    break;
+                }
+                if let Some(message) = result.message.take() {
+                    eprintln!("{message}");
+                }
+            }
+            result
+        }
+    };
+    // CLI only. The binary exits immediately. Releasing the in-memory
+    // graph here cost 27s after the verdict on the mtcollins1 SOL watcher.
+    std::mem::forget(ctx);
+    std::mem::forget(graph);
+    verdict
+}
+
+fn run_one_function(
+    ctx: &crate::v1_interpreter::InterpContext,
+    function: &str,
+    entry_file: &str,
+    run_args: &[(String, String)],
+) -> RunVerdict {
+    match run_named_function(ctx, function, run_args) {
+        Ok(value) => {
+            match http_ingress_host::ingress_answer(&value, ctx) {
+                http_ingress_host::IngressAnswer::NotABinding => {}
+                http_ingress_host::IngressAnswer::Refused(reason) => {
+                    return RunVerdict {
+                        status: 2,
+                        message: Some(format!("REFUSED: ingress binding `{function}`: {reason}")),
+                    }
+                }
+                http_ingress_host::IngressAnswer::Bound(binding) => {
+                    let (status, message) = http_ingress_host::realize(ctx, binding);
+                    return RunVerdict {
+                        status,
+                        message: Some(message),
+                    };
+                }
+            }
+            match cli_wire_outcome(classify_cli_wire(&value, ctx), function) {
+                Some(outcome) => {
+                    if let Some(bytes) = outcome.stdout {
+                        use std::io::Write;
+                        let mut out = std::io::stdout();
+                        if let Err(err) = out.write_all(bytes.as_bytes()).and_then(|()| out.flush())
+                        {
+                            return RunVerdict {
+                                status: 1,
+                                message: Some(format!(
+                                    "error: `{function}` rendered {} bytes that could not be \
+                                     written to stdout.\n  cause: {err}\n  status: refused — \
+                                     exiting nonzero rather than reporting success for an \
+                                     answer the operator never received.",
+                                    bytes.len()
+                                )),
+                            };
+                        }
+                    }
+                    RunVerdict {
+                        status: outcome.status,
+                        message: outcome.message,
+                    }
+                }
+                None => {
+                    let (status, message) =
+                        exit_status_for_class(classify_exit(&value, ctx), function);
+                    RunVerdict { status, message }
+                }
+            }
+        }
+        Err(NamedFunctionRefusal::ArgumentRefused(message)) => RunVerdict {
+            status: 2,
+            message: Some(format!("error: {message}")),
+        },
+        Err(NamedFunctionRefusal::FunctionAbsent) => RunVerdict {
+            status: 1,
+            message: Some(format!(
+                "error: evaluating {function} in {entry_file}\n  cause: no function \
+                 `{function}` is declared in the loaded closure"
+            )),
+        },
+        Err(NamedFunctionRefusal::EvaluationFailed(err)) => RunVerdict {
+            status: 1,
+            message: Some(format!(
+                "error: evaluating {function} in {entry_file}\n  cause: {err:?}"
+            )),
+        },
+    }
+}
+
+#[cfg(test)]
+mod run_route_mode_tests {
+    use super::run_one_function;
+    use crate::cli_run;
+    use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+    use crate::v1_interpreter::{ExecutionMode, InterpContext};
+    use std::rc::Rc;
+
+    // The boundary flag-to-mode decision itself is exercised, total, in
+    // `cli_run::claim_execution::execution_mode_for_tests` (the single shared authority). What is
+    // left HERE is the inhabitance: that the WET route the `run` verb actually builds DISPATCHES a
+    // mocked shell effect rather than surfacing the typed unbound-mock refusal (the Hermetic claim
+    // route's refusal discipline lives with the `gunbc test` route now --
+    // gunbc.plans.claim_execution_consolidation).
+
+    // A claim whose effect is MOCKED (a mockable shell operation) but carries NO `mock_response` —
+    // an unbound mock. The shell argv is a NONEXISTENT ABSOLUTE path so that a Wet attempt to
+    // dispatch it can only fail at spawn and touch nothing real (quick-newt: demonstrate the fall-
+    // through without executing a live host effect).
+    const FIXTURE_PATH: &str = "fixture/claim_run_route.dag";
+    const FIXTURE_SRC: &str = "module fixture.claim_run_route\n\nservice fixture.ClaimRoute {\n  operation UnboundEffect {\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"/nonexistent/gunbc-claim-route-probe\"] }\n  }\n}\n\nfn witness() -> Bool {\n  let r = fixture.ClaimRoute.UnboundEffect()\n  r.success\n}\n";
+
+    fn fixture_sources() -> Vec<Rc<SourceFile>> {
+        vec![Rc::new(SourceFile {
+            path: FIXTURE_PATH.to_string(),
+            content: FIXTURE_SRC.to_string(),
+        })]
+    }
+
+    // DISCRIMINATING CONTROL: the SAME function and the SAME unbound mocked effect, evaluated under
+    // WET, is DISPATCHED rather than refused — it does NOT take the typed-refusal (`NoMockResponse`)
+    // path the Hermetic claim route takes on this fixture. Host-safe: the argv is a nonexistent
+    // absolute path, so the Wet attempt fails at spawn and evaluates to `success:false`, never
+    // performing a real effect.
+    #[test]
+    fn wet_route_dispatches_the_same_unbound_effect_instead_of_refusing() {
+        let mode =
+            cli_run::execution_mode_for(None, /*is_claim*/ false, /*dry_run*/ false);
+        assert!(
+            matches!(mode, ExecutionMode::Wet),
+            "an ordinary (non-claim, non-dry) run must be Wet"
+        );
+
+        let resolved = compile_to_resolved(Rc::new(fixture_sources().into()));
+        let ctx = InterpContext::new(
+            resolved.graph.as_ref().expect("fixture graph"),
+            resolved.source_indices.clone(),
+            mode,
+        );
+        let verdict = run_one_function(&ctx, "witness", "f.dag", &[]);
+        let message = verdict.message.clone().unwrap_or_default();
+        // The discriminator is the typed refusal, not the exit code: under Wet the REAL transport is
+        // attempted (the shell spawn at the nonexistent absolute path fails and evaluates to a normal
+        // dispatch outcome), so the run does NOT surface the `NoMockResponse` typed refusal that the
+        // Hermetic claim route produces on the identical fixture. (The exit code is not asserted: a
+        // dispatch failure may surface as a caught panic or a failed verdict; either
+        // way it is not the typed unbound-mock refusal — that is what this control pins.)
+        assert!(
+            !message.contains("NoMockResponse"),
+            "the Wet route must DISPATCH the effect, not refuse it for an unbound mock (that \
+             fail-closed refusal is produced only by the Hermetic claim mode); got: {message}"
+        );
+    }
 }
 
 /// Print the pre-entry phase receipt (`pre_entry_phase`): the tree-scaled phases recorded where

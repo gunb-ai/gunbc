@@ -269,23 +269,23 @@ fn cli_command() -> clap::Command {
         .find_subcommand("run")
         .expect("entry runner")
         .clone()
-        .about("Run functions from an entry or execute named targets")
+        .about("Run functions, a native CLI entry, or named targets")
         .mut_arg("functions", |arg| {
             arg.help("Execute these functions in order over one load. Defaults to main.")
         })
         .mut_arg("entry", |arg| {
-            arg.help("Load this .dag entry for a function request")
+            arg.help("Load this .dag entry for a function or native CLI request")
         })
         .after_help("Example: gunbc run //test/claim/demand_probe:probe_independent");
     for arg in target.get_arguments().cloned() {
         run = match arg.get_id().as_str() {
             "source_roots" => continue,
-            "operands" => {
-                run.arg(
-                    arg.required(false)
-                        .conflicts_with_all(["functions", "entry", "args"]),
-                )
-            }
+            "operands" => run.arg(arg.required(false).conflicts_with_all([
+                "functions",
+                "entry",
+                "args",
+                "native",
+            ])),
             _ => run.arg(arg.requires("operands")),
         };
     }
@@ -646,6 +646,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     fn run_verb(
         &self,
         source_roots: Vec<String>,
+        native: bool,
         functions: Vec<String>,
         entry: Option<String>,
         args: Vec<String>,
@@ -653,6 +654,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         gunbc_cli_dispatch_host_generated::run_verb_host_body(
             self,
             source_roots,
+            native,
             functions,
             entry,
             args,
@@ -1518,26 +1520,6 @@ mod tests {
     }
 }
 
-/// Decode `--arg name=value` into the interpreter's named-argument shape.
-///
-/// This is DRIVER work and lives here rather than in the retained engine: argv is the
-/// driver's subject.
-/// A missing `=` REFUSES with the offending spec rather than guessing a positional —
-/// the deleted handler's own rule, kept because it is right, not because it was there.
-fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> {
-    cli_run::parse_run_arg_specs(raw)
-}
-
-/// `gunbc run` -- argv -> modeled intent -> the RETAINED resolve/eval engine -> exit code.
-///
-/// The seam the cut's declared boundary was missing. It calls the engine
-/// (`cli_run::resolve_entry_graph`, `cli_run::make_eval_context`) and the interpreter
-/// (`evaluate_entry`), re-homes neither, and adds no policy beyond decoding argv and
-/// mapping an outcome to a status.
-///
-/// Every failure arm REFUSES with a typed, located reason and a nonzero status; none widens,
-/// defaults, or prints a plausible success -- the whole-tree case is declared unsupported rather
-/// than approximated by loading everything under `--source-root`.
 /// A verb's OUTCOME, returned rather than acted on.
 ///
 /// The construction half. A pure mapping was not enough: the defect a planted-drift control
@@ -1591,325 +1573,6 @@ fn end_process_without_teardown(status: i32) -> ! {
     // SAFETY: `_exit` takes any int and does not return; no Rust invariant depends on code
     // after this point running.
     unsafe { libc::_exit(status) }
-}
-
-/// THE FUNCTIONS ONE `gunbc run` EXECUTES, decided before anything is loaded.
-///
-/// `--function` is repeatable (gunbc.cli_dispatch_surface): every name runs in ONE process over
-/// ONE resolve of the entry's closure, which is where ~90% of a run's wall clock goes. Absent, an
-/// ordinary run executes `main`. Claims are not executed here any more: the claim-execution cutover
-/// (gunbc.plans.claim_execution_consolidation) left the `gunbc test` route as the one entrypoint.
-fn functions_to_run(functions: &[String]) -> Vec<String> {
-    if functions.is_empty() {
-        return vec!["main".to_string()];
-    }
-    functions.to_vec()
-}
-
-fn run_verb(
-    source_roots: &[String],
-    functions: &[String],
-    entry: Option<&str>,
-    dry_run: bool,
-    args: &[String],
-) -> Verdict {
-    if source_roots.is_empty() {
-        return Verdict {
-            status: 1,
-            message: Some(format!("error: provide at least one --source-root")),
-        };
-    }
-
-    // THE WORKSPACE ROOT IS BOUND HERE, AND IT IS BOUND FIRST.
-    //
-    // Everything downstream keys module-graph facts and content indices against it, so it must be
-    // decided before the first read rather than discovered on first use -- and it is decided HERE
-    // because this is the only place that holds the request's source roots. Discovery is the
-    // incumbent authority and is asked first, so a run inside a checkout resolves exactly as it
-    // always did; the request names the base only where there is no checkout to discover one from,
-    // and a run that can name no base at all refuses with a located cause instead of aborting
-    // inside a helper thirty frames down.
-    // THE CHOICE IS REPORTED, NOT INFERRED. Two rules can name the base and they key the module
-    // graph differently, so which one answered is a fact the operator of a run is entitled to see
-    // without reconstructing it from their own cwd. A selection nobody can observe is how a
-    // fall-through becomes indistinguishable from a silent widen.
-    let bound = cli_run::pre_entry_phase::timed(
-        "workspace_discovery",
-        cli_run::pre_entry_phase::PhaseScale::Closure,
-        || cli_run::bind_process_workspace_root(source_roots),
-    );
-    match bound {
-        Ok((root, basis)) => {
-            eprintln!("[workspace-root] {} {}", basis.wire(), root.display());
-        }
-        Err(cause) => {
-            return Verdict {
-                status: 2,
-                message: Some(format!("error: {cause}")),
-            };
-        }
-    }
-
-    // Refuse a malformed --arg BEFORE the compile, so the diagnostic is the first thing
-    // printed rather than the last thing after a minute of resolution.
-    let run_args = match decode_run_args(args) {
-        Ok(parsed) => parsed,
-        Err(message) => {
-            return Verdict {
-                status: 2,
-                message: Some(format!("error: {message}")),
-            };
-        }
-    };
-
-    let Some(entry_file) = entry else {
-        return Verdict {
-            status: 2,
-            message: Some(format!(
-                "error: --entry <file.dag> is required.\n  \
-             cause: this seam resolves an entry's import closure; the whole-tree run the \
-             deleted handler also served is not implemented here.\n  \
-             status: refused rather than approximated — loading every file under \
-             --source-root would answer a different question with the same exit code."
-            )),
-        };
-    };
-
-    let to_run = functions_to_run(functions);
-
-    // DATED RECORD (claim-execution cutover, gunbc.plans.claim_execution_consolidation): this verb
-    // once ran claims under `--claim-run`, and a defect in its mode selection let a mocked effect
-    // with no bound mock dispatch the REAL effect against the host (a gunbc.design_argument::fail_closed
-    // fail-open with a live side effect: the mocked journalctl ran live against srv1's journal). The
-    // fix made the claim mode the SAME Hermetic fail-closed mode `--dry-run` already meant, decided by
-    // the ONE shared authority `cli_run::execution_mode_for`
-    // (gunbc.design_argument::earliest_unjustified_boundary: one flag-to-mode function for both
-    // entrypoints, so they cannot diverge again). Claims are no longer executed here at all: the
-    // `gunbc test` route is the one claim entrypoint and carries that fail-closed rule.
-    let execution_mode = cli_run::execution_mode_for(None, false, dry_run);
-    // THE ONE EXECUTION ROUTE (`cli_run::load_entry_for_functions`): the demand-acquired closure,
-    // scoped to the functions this run executes, is the only resolve -- for this verb and for
-    // every bootstrap operation row. Whole-tree `resolve_entry_graph` stays the compile / floor
-    // consumer, never a run fallback. The resolve refuses every interpreter-blocking diagnostic
-    // itself, so no second gate over the same set follows it here.
-    // THE RESOLVED-PROGRAM STORE IS NAMED BY THE BINARY: the provisioned directory beside the
-    // executable this process runs (gunbc.design_ruling
-    // resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its
-    // binary, so no flag and no environment variable carries the store.
-    let store = match cli_run::resolved_program_store_beside_running_binary() {
-        Ok(store) => store,
-        Err(cause) => {
-            return Verdict {
-                status: cause.exit_status(),
-                message: Some(format!("error: {cause}")),
-            };
-        }
-    };
-    let (graph, ctx) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(source_roots),
-        cli_run::ProgramEntry::Path(entry_file),
-        &to_run,
-        execution_mode,
-        store.as_deref(),
-        None,
-    ) {
-        Ok((graph, ctx, _loaded_subject)) => (graph, ctx),
-        Err(cause) => {
-            let what = match cause {
-                cli_run::LoadEntryRefusal::Resolve(_) => "resolve failed",
-                cli_run::LoadEntryRefusal::Store(_)
-                | cli_run::LoadEntryRefusal::WrongAccount(_) => "run refused",
-            };
-            return Verdict {
-                status: cause.exit_status(),
-                message: Some(format!("error: {what} for {entry_file}\n  cause: {cause}")),
-            };
-        }
-    };
-
-    // ONE LOAD, MANY FUNCTIONS. Each function's verdict is decided exactly as it was when a run
-    // executed one; the run's verdict is the FIRST non-zero status, and the run stops at the first
-    // failure, because a later function may depend on the effects of an earlier one. Claims are not
-    // run here any more (gunbc.plans.claim_execution_consolidation): the `gunbc test` route is the
-    // one claim entrypoint and owns the 1 > 2 > 0 precedence over there.
-    let mut verdict = Verdict {
-        status: 0,
-        message: None,
-    };
-    // A bare name is looked up in the entry's module; a dotted name is used as written.
-    let mut failures: Vec<String> = Vec::new();
-    let designations: Vec<String> =
-        match cli_run::command_function_designations(&ctx, entry_file, &to_run) {
-            Ok(designations) => designations,
-            Err(cause) => {
-                verdict.status = 1;
-                failures.push(format!(
-                    "error: running `{}` in {entry_file}\n  cause: {cause}",
-                    cause.function()
-                ));
-                Vec::new()
-            }
-        };
-    for designation in &designations {
-        let one = run_one_function(&ctx, designation, entry_file, &run_args);
-        if one.status != 0 {
-            if let Some(m) = &one.message {
-                failures.push(m.clone());
-            }
-            if verdict.status == 0 {
-                verdict.status = one.status;
-            }
-            break;
-        } else if let Some(m) = &one.message {
-            eprintln!("{m}");
-        }
-    }
-    if verdict.status != 0 {
-        verdict.message = Some(failures.join("\n"));
-    }
-    // THE VERDICT IS DECIDED, SO NOTHING IS FREED. `Verdict::apply` ends the process and the OS
-    // reclaims the loaded corpus whole; dropping it here first walked its Rc/Value graph (~6.6 GB
-    // RSS) AFTER the answer was known. Measured on the mtcollins1 SOL notice watcher, whose step
-    // trap bounds it by its exit (10 s allowance; run 37102391062 went red on it): 27 s from the
-    // decided verdict to process end before this change, 12.9 s with only this forget, ~1.5 s
-    // with the `_exit` in `Verdict::apply` as well. Nothing either value owns does work in Drop:
-    // every effect is performed synchronously during evaluation, and InterpContext holds only
-    // in-memory caches.
-    std::mem::forget(ctx);
-    std::mem::forget(graph);
-    verdict
-}
-
-fn run_one_function(
-    ctx: &v1_compiler::v1_interpreter::InterpContext,
-    function: &str,
-    entry_file: &str,
-    run_args: &[(String, String)],
-) -> Verdict {
-    match cli_run::run_named_function(ctx, function, run_args) {
-        // The verdict a `.dag` entry returns IS the run's outcome. A Bool is an ordinary value
-        // and says nothing about success: claims are executed by the `gunbc test` route, not here. `cli_run::classify_exit`
-        // is the single authority for reading the ProcessExit variant; `exit_status_for`
-        // is the total map from that class to a status.
-        Ok(value) => {
-            // AN INGRESS BINDING IS A DEPLOYMENT FACT THE RUN REALIZES (gunbc.http_ingress,
-            // gunbc.plans.converged_ingress). Serving is not a verb: an entry that answers a bound
-            // HttpIngressAdmission is served by this process -- bind, accept, one independent
-            // handler evaluation per request -- and a refused one exits before any listener
-            // exists. Read from the answer's type, never from the entry's name.
-            match cli_run::http_ingress_host::ingress_answer(&value, ctx) {
-                cli_run::http_ingress_host::IngressAnswer::NotABinding => {}
-                cli_run::http_ingress_host::IngressAnswer::Refused(reason) => {
-                    return Verdict {
-                        status: 2,
-                        message: Some(format!("REFUSED: ingress binding `{function}`: {reason}")),
-                    }
-                }
-                cli_run::http_ingress_host::IngressAnswer::Bound(binding) => {
-                    let (status, message) = cli_run::http_ingress_host::realize(ctx, binding);
-                    return Verdict {
-                        status,
-                        message: Some(message),
-                    };
-                }
-            }
-            // A `CliWireResponse` is an ANSWER PLUS A VERDICT, and it is the only return shape
-            // that carries bytes for the operator. Binding it HERE rather than under a new
-            // `scm` subcommand keeps dispatch peripheral (gunbc.design_argument::single_authority): one binding serves every
-            // wire-returning entry -- `scm_log_cli_response`, `scm_status_cli_response`, and
-            // whatever else renders next -- instead of the host growing an arm per verb.
-            //
-            // Before this, such a function hit `classify_exit`'s `NotProcessExit` arm and the
-            // run refused with "wrap the result in ExitSuccess / ExitFailure", which is why
-            // gunbc.scm.render's two wire functions had no consumer outside their witness
-            // test: the answer was computed and discarded.
-            //
-            // A non-wire value falls through unchanged, so every existing `ProcessExit` entry
-            // behaves exactly as it did.
-            match cli_run::cli_wire_outcome(cli_run::classify_cli_wire(&value, ctx), function) {
-                Some(outcome) => {
-                    if let Some(bytes) = outcome.stdout {
-                        use std::io::Write;
-                        let mut out = std::io::stdout();
-                        // Written verbatim: the .dag renderer already decided every byte,
-                        // including trailing newlines. `print!` plus an implicit flush-at-exit
-                        // is not enough when the process exits nonzero, so flush explicitly
-                        // and refuse rather than silently dropping the answer.
-                        if let Err(err) = out.write_all(bytes.as_bytes()).and_then(|()| out.flush())
-                        {
-                            return Verdict {
-                                status: 1,
-                                message: Some(format!(
-                                    "error: `{function}` rendered {} bytes that could not be \
-                                     written to stdout.\n  cause: {err}\n  status: refused — \
-                                     exiting nonzero rather than reporting success for an \
-                                     answer the operator never received.",
-                                    bytes.len()
-                                )),
-                            };
-                        }
-                    }
-                    Verdict {
-                        status: outcome.status,
-                        message: outcome.message,
-                    }
-                }
-                None => {
-                    let (status, message) =
-                        exit_status_for(cli_run::classify_exit(&value, ctx), function);
-                    Verdict { status, message }
-                }
-            }
-        }
-        // An argument the declared parameter types do not admit is no observation: exit 2.
-        Err(cli_run::NamedFunctionRefusal::ArgumentRefused(message)) => Verdict {
-            status: 2,
-            message: Some(format!("error: {message}")),
-        },
-        // An absent function or an evaluation error is a failed run: exit 1. The claim route's
-        // NO-OBSERVATION (exit 2) discipline for a refused host effect lives with the
-        // `gunbc test` route now.
-        Err(cli_run::NamedFunctionRefusal::FunctionAbsent) => Verdict {
-            status: 1,
-            message: Some(format!(
-                "error: evaluating {function} in {entry_file}\n  cause: no function \
-                 `{function}` is declared in the loaded closure"
-            )),
-        },
-        Err(cli_run::NamedFunctionRefusal::EvaluationFailed(err)) => Verdict {
-            status: 1,
-            message: Some(format!(
-                "error: evaluating {function} in {entry_file}\n  cause: {err:?}"
-            )),
-        },
-    }
-}
-
-/// TOTAL map from a run's verdict to a process status, plus the message that explains it.
-///
-/// Pure on purpose (gunbc.design_argument::fail_closed construction-over-validation). The first version inlined this in a
-/// `match` arm and DROPPED the failure case -- printed `ExitFailure { code: 1, reason:
-/// "…drift…" }` and exited 0, green for every consumer of `gunbc run` regardless of content. A
-/// planted-drift control caught it; nothing else could, since a clean run and a malformed-argv
-/// refusal are both satisfiable by a seam that always exits 0.
-///
-/// Total and pure, the arm has nowhere to drop a verdict: every `ExitClass` yields a status,
-/// `Failure` cannot yield 0 (its code is the status, and the .dag side cannot construct
-/// `ExitFailure` with code 0 -- see the assertion below), and re-introducing the defect means
-/// editing THIS function rather than forgetting a case.
-///
-/// RUNG, HONESTLY: a construction, not an enrolled check. The tests below are Rust, and CI runs
-/// no Rust suite (removed 2026-07-11, operator ruling, local-only), so the class is
-/// `mechanically preventable` ONLY where the suite is run by hand; in CI it rests on the
-/// totality above. The planted-drift control is a manual procedure recorded in the PR.
-fn exit_status_for(class: cli_run::ExitClass, function: &str) -> (i32, Option<String>) {
-    // ONE AUTHORITY, in the lib. This function used to carry the match itself, and when the
-    // wire path needed the same decision the copy became a gunbc.design_argument::single_authority fork -- two places deciding what
-    // a verdict means, free to drift. The body moved to `cli_run::exit_status_for_class`, where
-    // it is also REACHABLE BY AN EXECUTING TEST: `rust-unit-tests` runs
-    // `cargo test -p v1-compiler --lib`, and this file is a BIN target whose tests are compiled
-    // by clippy and run by nobody.
-    cli_run::exit_status_for_class(class, function)
 }
 
 #[cfg(test)]
@@ -1990,7 +1653,10 @@ mod exit_status_tests {
 
     #[test]
     fn success_is_zero() {
-        assert_eq!(exit_status_for(cli_run::ExitClass::Success, "main").0, 0);
+        assert_eq!(
+            cli_run::exit_status_for_class(cli_run::ExitClass::Success, "main").0,
+            0
+        );
     }
 
     /// THE REGRESSION CONTROL for the defect the planted-drift run caught. If this ever
@@ -1998,7 +1664,7 @@ mod exit_status_tests {
     #[test]
     fn failure_is_never_zero() {
         for code in [1, 2, 42, 127] {
-            let (status, _) = exit_status_for(
+            let (status, _) = cli_run::exit_status_for_class(
                 cli_run::ExitClass::Failure {
                     code,
                     reason: Some("drift".to_string()),
@@ -2012,7 +1678,7 @@ mod exit_status_tests {
 
     #[test]
     fn failure_with_zero_code_refuses_rather_than_reporting_success() {
-        let (status, message) = exit_status_for(
+        let (status, message) = cli_run::exit_status_for_class(
             cli_run::ExitClass::Failure {
                 code: 0,
                 reason: None,
@@ -2025,7 +1691,7 @@ mod exit_status_tests {
 
     #[test]
     fn non_process_exit_refuses_rather_than_printing_and_succeeding() {
-        let (status, message) = exit_status_for(
+        let (status, message) = cli_run::exit_status_for_class(
             cli_run::ExitClass::NotProcessExit {
                 type_name: "Bool".to_string(),
             },
@@ -2039,7 +1705,7 @@ mod exit_status_tests {
     /// driver swallows is the same silence as a wrong exit code, one channel over.
     #[test]
     fn failure_reason_is_carried_not_dropped() {
-        let (_, message) = exit_status_for(
+        let (_, message) = cli_run::exit_status_for_class(
             cli_run::ExitClass::Failure {
                 code: 1,
                 reason: Some("drift: docs/plans/x.md".to_string()),
@@ -2047,71 +1713,6 @@ mod exit_status_tests {
             "main",
         );
         assert_eq!(message.as_deref(), Some("drift: docs/plans/x.md"));
-    }
-}
-
-#[cfg(test)]
-mod run_route_mode_tests {
-    use super::run_one_function;
-    use std::rc::Rc;
-    use v1_compiler::cli_run;
-    use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
-    use v1_compiler::v1_interpreter::{ExecutionMode, InterpContext};
-
-    // The boundary flag-to-mode decision itself is exercised, total, in
-    // `cli_run::claim_execution::execution_mode_for_tests` (the single shared authority). What is
-    // left HERE is the inhabitance: that the WET route the `run` verb actually builds DISPATCHES a
-    // mocked shell effect rather than surfacing the typed unbound-mock refusal (the Hermetic claim
-    // route's refusal discipline lives with the `gunbc test` route now --
-    // gunbc.plans.claim_execution_consolidation).
-
-    // A claim whose effect is MOCKED (a mockable shell operation) but carries NO `mock_response` —
-    // an unbound mock. The shell argv is a NONEXISTENT ABSOLUTE path so that a Wet attempt to
-    // dispatch it can only fail at spawn and touch nothing real (quick-newt: demonstrate the fall-
-    // through without executing a live host effect).
-    const FIXTURE_PATH: &str = "fixture/claim_run_route.dag";
-    const FIXTURE_SRC: &str = "module fixture.claim_run_route\n\nservice fixture.ClaimRoute {\n  operation UnboundEffect {\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"/nonexistent/gunbc-claim-route-probe\"] }\n  }\n}\n\nfn witness() -> Bool {\n  let r = fixture.ClaimRoute.UnboundEffect()\n  r.success\n}\n";
-
-    fn fixture_sources() -> Vec<Rc<SourceFile>> {
-        vec![Rc::new(SourceFile {
-            path: FIXTURE_PATH.to_string(),
-            content: FIXTURE_SRC.to_string(),
-        })]
-    }
-
-    // DISCRIMINATING CONTROL: the SAME function and the SAME unbound mocked effect, evaluated under
-    // WET, is DISPATCHED rather than refused — it does NOT take the typed-refusal (`NoMockResponse`)
-    // path the Hermetic claim route takes on this fixture. Host-safe: the argv is a nonexistent
-    // absolute path, so the Wet attempt fails at spawn and evaluates to `success:false`, never
-    // performing a real effect.
-    #[test]
-    fn wet_route_dispatches_the_same_unbound_effect_instead_of_refusing() {
-        let mode =
-            cli_run::execution_mode_for(None, /*is_claim*/ false, /*dry_run*/ false);
-        assert!(
-            matches!(mode, ExecutionMode::Wet),
-            "an ordinary (non-claim, non-dry) run must be Wet"
-        );
-
-        let resolved = compile_to_resolved(Rc::new(fixture_sources().into()));
-        let ctx = InterpContext::new(
-            resolved.graph.as_ref().expect("fixture graph"),
-            resolved.source_indices.clone(),
-            mode,
-        );
-        let verdict = run_one_function(&ctx, "witness", "f.dag", &[]);
-        let message = verdict.message.clone().unwrap_or_default();
-        // The discriminator is the typed refusal, not the exit code: under Wet the REAL transport is
-        // attempted (the shell spawn at the nonexistent absolute path fails and evaluates to a normal
-        // dispatch outcome), so the run does NOT surface the `NoMockResponse` typed refusal that the
-        // Hermetic claim route produces on the identical fixture. (The exit code is not asserted: a
-        // dispatch failure may surface as a caught panic or a failed verdict; either
-        // way it is not the typed unbound-mock refusal — that is what this control pins.)
-        assert!(
-            !message.contains("NoMockResponse"),
-            "the Wet route must DISPATCH the effect, not refuse it for an unbound mock (that \
-             fail-closed refusal is produced only by the Hermetic claim mode); got: {message}"
-        );
     }
 }
 
