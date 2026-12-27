@@ -620,10 +620,7 @@ fn capture_call_row(
     });
 }
 
-/// WHICH DECLARATION A TIER ANSWERS WITH, in the ledger's words: the declaring module read from
-/// the resolved node's own source file — the same route `site_resolved_module` takes — so a
-/// load-order question is answered by WHAT THE TIER RETURNED rather than by an argument about
-/// the walk. `""` when the tier answers with no declaration at all.
+/// The declaration selected by this tier, identified by its source file's module and name.
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn census_answer_identity(ctx: &InterpContext, node: &Rc<Node>) -> String {
     match ctx.indexes.file_module_paths.get(node.span.file.as_str()) {
@@ -8509,17 +8506,8 @@ impl PreparedScopeIndexes {
     /// also when the spelling is unique in the closure: presence in the shared slot is not an
     /// explicit binding. `None` leaves the legacy ambient tier available to the caller.
     ///
-    /// `InterpContext::lookup_fn_from` IS this method plus that slot, and the bare-name
-    /// ambiguity census asks this same method whether a reference falls through to it. They
-    /// cannot drift, because there is nothing to drift from: an earlier revision stated "one
-    /// rule, one home" while leaving the interpreter its own copy, and the two copies had
-    /// already disagreed on this gate.
-    ///
-    /// `ResolvedFuncEnv.parents` is exactly wrong for the second tier and was tried — this
-    /// carrier's own `file_import_bindings` note says why: it is the FLATTENED TRANSITIVE
-    /// closure, which "does not separate a direct import from a transitively reachable module".
-    /// A wildcard import binds no names and contributes nothing here, which is the residue the
-    /// census exists to find.
+    /// Use the direct import bindings here. The flattened parent list also includes
+    /// transitive imports, and a wildcard import contributes no explicit binding.
     fn site_resolved_fn(&self, site_file: &str, name: &str) -> Option<&Rc<Node>> {
         if name.contains('.') {
             return self.fn_nodes.get(name);
@@ -8619,90 +8607,6 @@ impl PreparedScopeIndexes {
                 .map(|(module, _coproduct)| module.clone()),
             _ => None,
         }
-    }
-
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    /// DOES A BARE VALUE REFERENCE AT THIS SITE FALL THROUGH TO THE SHARED SLOT? The census's
-    /// question and the wall's, answered by the resolution the interpreter performs rather than
-    /// by a restatement of it.
-    pub fn falls_through_to_shared_slot(&self, site_file: &str, name: &str) -> bool {
-        self.site_resolved_fn(site_file, name).is_none()
-            && self
-                .site_resolved_variant_arm_module(site_file, name)
-                .is_none()
-    }
-
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    /// AND WHICH MODULE ANSWERED, when one did. The census's negative — a pair that has left the
-    /// ambiguous-read list — proves only that the list moved; this says what the reference now
-    /// resolves TO, which is what a qualification is actually for. Derived from the resolved
-    /// declaration's own source file through the same `file_module_paths` the first tier reads,
-    /// so it names the module that answered rather than the module the census hoped would.
-    pub fn site_resolved_module(&self, site_file: &str, name: &str) -> Option<String> {
-        if let Some(node) = self.site_resolved_fn(site_file, name) {
-            return self.file_module_paths.get(node.span.file.as_str()).cloned();
-        }
-        // A variant-arm read names the module whose coproduct declares the arm. Reported through
-        // the same `resolves_to` channel as the other two tiers, so the census says WHICH
-        // declaration answered rather than only that the site left the ambiguous list.
-        self.site_resolved_variant_arm_module(site_file, name)
-    }
-
-    /// EVERY RESOLUTION THIS INDEX SET CAN ANSWER, rendered at identity grain and sorted, so
-    /// two index sets can be compared for equality of ANSWERS rather than of construction path.
-    /// Items are identified by `Rc` address: the same declaration node, not merely an equal
-    /// spelling — a fold that resolved a colliding bare name to the other module's declaration
-    /// differs here even though every key is identical.
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    pub fn resolution_fingerprint(&self) -> Vec<String> {
-        let mut lines: Vec<String> = Vec::new();
-        for (name, item) in self.fn_nodes.iter() {
-            lines.push(format!("fn\t{}\t{:p}", name, Rc::as_ptr(item)));
-        }
-        for (owner, types) in &self.type_declarations {
-            for (name, item) in types {
-                lines.push(format!(
-                    "type_declaration\t{owner}\t{name}\t{:p}",
-                    Rc::as_ptr(item)
-                ));
-            }
-        }
-        for (name, item) in self.type_items.iter() {
-            lines.push(format!("type_item\t{}\t{:p}", name, Rc::as_ptr(item)));
-        }
-        for name in self.ambiguous_bare_function_names.iter() {
-            lines.push(format!("ambiguous\t{}", name));
-        }
-        // THE VARIANT-ARM TIER IS PART OF "EVERY RESOLUTION THIS INDEX SET CAN ANSWER", so it
-        // belongs in the fingerprint the memo-equivalence witness compares. Without it the tier
-        // travelled the memo path with ZERO equivalence coverage, and a divergence there flows
-        // straight into `falls_through_to_shared_slot` -- i.e. into whether the wall fires. The
-        // fail-open direction (an arm tier wrongly resolving a genuinely ambiguous read) is gunbc.design_argument::fail_closed's
-        // absorbing fallback, which is the one direction a silent divergence must not take.
-        for (arm, owners) in self.variant_arm_owners.iter() {
-            for (module, coproduct) in owners.iter() {
-                lines.push(format!("variant_arm\t{}\t{}\t{}", arm, module, coproduct));
-            }
-        }
-        for (file, module) in self.file_module_paths.iter() {
-            lines.push(format!("file_module\t{}\t{}", file, module));
-        }
-        for ((file, imported), source) in self.file_import_bindings.iter() {
-            lines.push(format!("import_bind\t{}\t{}\t{}", file, imported, source));
-        }
-        for (key, (item, op)) in self.service_ops.iter() {
-            lines.push(format!(
-                "service_op\t{}\t{:p}\t{:p}",
-                key,
-                Rc::as_ptr(item),
-                Rc::as_ptr(op)
-            ));
-        }
-        for (name, info) in self.item_registry.iter() {
-            lines.push(format!("registry\t{}\t{:p}", name, Rc::as_ptr(info)));
-        }
-        lines.sort();
-        lines
     }
 }
 
@@ -9080,10 +8984,8 @@ impl InterpContext {
         Self::build_scope_indexes_with_module_order(graph, source_indices, None)
     }
 
-    /// Same walk as [`build_scope_indexes`], but with `module_order` present modules are visited
-    /// in that precedence and bare `fn_nodes` keys are first-write-wins — the resolution
-    /// `claim_scope_for` applies to `item_registry`. Without an order the walk follows
-    /// `graph.modules` and bare keys stay last-write-wins for entry-major callers.
+    /// An explicit module order makes the first declaration of a bare name win.
+    /// The ordinary walk follows `graph.modules` and retains the last one.
     ///
     /// THIS IS STILL NAME-BASED RESOLUTION WITH A PRECEDENCE RULE, not a wall. An entry module
     /// wins its own colliding helper, making the compute_board `refusal_is` theft unwritable
@@ -9567,12 +9469,8 @@ impl InterpContext {
             .unwrap_or_default()
     }
 
-    /// Which module, if any, ANSWERS a bare arm read at `site_file`. A delegation, not a second rule:
-    /// this is the population the ambiguous-read census already resolves (`site_resolved_variant_arm_module`
-    /// -- the site's own declarations, then the names its own file imports), reached from the
-    /// interpreter's context the way `variant_arm_declarers` reaches the owner index. `declaring_scope_env`
-    /// needs it because a default travels with its declaration but is evaluated at a call site, and the
-    /// call site's file is the wrong answer to "which module names this spelling".
+    /// A default expression resolves a bare arm in the file that declares the default,
+    /// even when the caller imports a different coproduct with the same arm name.
     pub(crate) fn declaring_module_for_arm_read(
         &self,
         site_file: &str,
@@ -9606,12 +9504,8 @@ impl InterpContext {
     /// disagreed and the filter returned empty. Before the own-module tier BOTH sides read lotes,
     /// so the witness was green on a query that meant nothing.
     ///
-    /// THIS IS NOT THE NAMESPACE PROGRAM. Two residues stay on the shared slot, picked by
-    /// precedence with nothing said: a bare reference to a name the referring module neither
-    /// declares nor imports, and a name reached through a WILDCARD import (binds no names, says
-    /// nothing about origin). That residue is `PreparedClaimScope::ambiguous_bare_names`'s
-    /// subject and retires with namespace-only resolution, where a reference has exactly one
-    /// declarer by construction.
+    /// Wildcard imports and names the referring file neither declares nor imports
+    /// can still reach the shared slot.
     fn lookup_fn_from(&self, name: &str, site_file: &str) -> Option<&Rc<Node>> {
         // WHERE THE REFERENCE WAS WRITTEN ANSWERS FIRST: the site file's own module's
         // declaration, then where the author said the name comes from -- an explicitly imported
@@ -9619,11 +9513,6 @@ impl InterpContext {
         // Without that tier `import a.b.c { anchor }` is inert whenever another module in scope
         // declares `anchor`: the reference lands on the precedence winner and the import line
         // reads as though it decided something.
-        //
-        // Both tiers live in `PreparedScopeIndexes::site_resolved_fn`, which is also what the
-        // bare-name ambiguity census asks whether a reference falls through to the slot below.
-        // One implementation, so the population the census names is the population execution
-        // resolves.
         self.indexes
             .site_resolved_fn(site_file, name)
             .or_else(|| self.indexes.fn_nodes.get(name))
@@ -10093,20 +9982,11 @@ fn call_function_guarded(
 /// #16185 (e4112bea) passed that field explicitly at the one call site and the class stayed open under
 /// it. Witnessed by `test.claim.field_default_declaring_scope_witness`.
 ///
-/// WHAT IS ADDED ON TOP OF THE BASE ENVIRONMENT, AND WHY ONLY THAT. A bare constructor read is the one
-/// read the runtime cannot answer any other way: `Value::Variant` carries spellings rather than
-/// declarations, so `eval_var` answers a bare arm from the type layer's `binding_kind` stamp or from
-/// the environment, and a default naming a constructor only its declaring module can name has neither
-/// at a caller that never imported it. So the arm a declaring site can NAME is bound, by spelling, over
-/// the base environment — and WHICH arm that is comes from the corpus's existing authority,
-/// `declaring_module_for_arm_read` (a delegation to `site_resolved_variant_arm_module`, the tier the
-/// ambiguous-read census already uses): the site's own coproduct, or the coproduct its own file imports
-/// that name from. A module that merely sits in the scope answers nothing, two visible coproducts
-/// spelling the same arm answer nothing, and an arm a native realization could claim keeps its native
-/// answer. NOTHING HERE REACHES THE CORPUS POOL — so a name the declaring module itself cannot name is
-/// still `NoSuchVariable`, which is what the unimported-bare-name floor
-/// (`unimported_bare_name_floor_test`) demands. An already-bound parameter is deliberately NOT
-/// reachable, which is today's behaviour: defaults are evaluated before any binding exists.
+/// A default may use a constructor visible only in the declaring file. Bind the arm over the
+/// base environment when `declaring_module_for_arm_read` finds exactly one visible coproduct
+/// in that file's own declarations or named imports. An unimported arm still yields
+/// `NoSuchVariable`, and native arms keep their native resolution. Parameters are unavailable
+/// because defaults are evaluated before binding the arguments.
 ///
 /// WHAT THIS MOVES, AND WHAT IT LEAVES (review 92681 asked the scope be stated rather than
 /// inferred). MOVED: a bare read of a fieldless arm of a coproduct the DECLARING module can name — its
