@@ -301,6 +301,23 @@ fn cli_claim_label_forms_doc() -> std.types.List<String> {
   )
 }
 
+type CliRunRoute
+  = CliRunNative
+  | CliRunFunctions { names: std.types.List<String> }
+  | CliRunRefused { reason: String }
+
+fn cli_run_route(native: Bool, dry_run: Bool, functions: std.types.List<String>) -> CliRunRoute {
+  if native {
+    if dry_run || count(functions) > 0 {
+      CliRunRefused { reason: "--native cannot be combined with --dry-run or --function" }
+    } else {
+      CliRunNative
+    }
+  } else {
+    CliRunFunctions { names: if count(functions) == 0 { ["main"] } else { functions } }
+  }
+}
+
 fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
   [
     CliSubcommandRow {
@@ -405,7 +422,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
     CliSubcommandRow {
       verb: "run",
       variant: "Run",
-      doc: ["Execute a .dag program directly (interpreter)"],
+      doc: ["Run a .dag function or the entry's native CLI program"],
       operands: [],
       options: [
         CliOptionRow {
@@ -414,6 +431,18 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           value: CliTextValue { text_default: none },
           arity: CliRepeated,
           doc: ["Source root directories (searched recursively for .dag files)"],
+          emission: CarriedByGeneratedDispatch
+        },
+        CliOptionRow {
+          field: "native",
+          long: "native",
+          value: CliToggleValue {},
+          arity: CliRequired {},
+          doc: [
+            "Build and execute the entry's declared NativeCliDriver. Each --arg supplies one",
+            "literal argv word in order. Incompatible with --function and --dry-run.",
+            "A failed preparation stops the run before execution."
+          ],
           emission: CarriedByGeneratedDispatch
         },
         CliOptionRow {
@@ -445,7 +474,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           value: CliTextValue { text_default: none },
           arity: CliRepeated,
           doc: [
-            "Named argument for the entry function, repeatable: `--arg name=value`.",
+            "With --native, one argv word. Otherwise a named argument, repeatable: `--arg name=value`.",
             "Bound against the parameter's resolved type identity: kernel String, Int, and Bool, and std.types NonEmptyStr (String where string_non_empty). Other types refuse."
           ],
           emission: CarriedByGeneratedDispatch

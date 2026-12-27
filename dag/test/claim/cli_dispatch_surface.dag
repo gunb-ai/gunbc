@@ -247,3 +247,23 @@ test fn the_scm_verb_is_listed_in_the_shipped_dispatch_gap() -> Bool {
     if found { true } else { entry == "scm" }
   })
 }
+
+test fn native_cli_runs_only_for_a_live_program_request() -> Bool {
+  gunbc.cli_dispatch_surface.cli_run_route(native: true, dry_run: false, functions: []) == gunbc.cli_dispatch_surface.CliRunNative
+    && native_request_refused(dry_run: true, functions: [])
+    && native_request_refused(dry_run: false, functions: ["main"])
+}
+
+fn native_request_refused(dry_run: Bool, functions: std.types.List<String>) -> Bool {
+  match gunbc.cli_dispatch_surface.cli_run_route(native: true, dry_run: dry_run, functions: functions) {
+    gunbc.cli_dispatch_surface.CliRunRefused { reason } => reason != ""
+    _ => false
+  }
+}
+
+test fn ordinary_runs_keep_main_and_the_order_of_named_functions() -> Bool {
+  gunbc.cli_dispatch_surface.cli_run_route(native: false, dry_run: false, functions: []) ==
+    gunbc.cli_dispatch_surface.CliRunFunctions { names: ["main"] }
+    && gunbc.cli_dispatch_surface.cli_run_route(native: false, dry_run: true, functions: ["a", "b", "a"]) ==
+      gunbc.cli_dispatch_surface.CliRunFunctions { names: ["a", "b", "a"] }
+}
