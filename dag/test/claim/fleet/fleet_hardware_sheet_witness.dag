@@ -131,11 +131,30 @@ test fn w_dans_case_is_todays_answer_with_the_october_one_kept_and_the_question_
     && gunbc.fleet.fleet_hardware_sheet.superseded_slot_statements.any(o => (o.slot == gunbc.fleet.fleet_hardware_sheet.CaseFansSlot) && product.host_identity.host_identity_eq(a: o.host, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) && std.algebra.string_contains(s: o.part as String, pattern: "Reverse"))
 }
 
-test fn w_the_full_duty_readings_fit_the_p12_pro_pst_and_not_a_2000_rpm_fan() -> Bool {
-  [gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_6ce85c, gunbc.fleet.fleet_host_identity.operator_host_ba61f9].all(h =>
+data a_slower_120_mm_fan: extdeps.fans.types.FanCatalogRow = extdeps.fans.types.FanCatalogRow {
+  model: "a designed fan that stops at 2000 rpm",
+  manufacturer: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.manufacturer,
+  frame_size: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.frame_size,
+  bearing: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.bearing,
+  pwm_controlled: true,
+  published_points: [],
+  published_speed_range: extdeps.fans.types.FanSpeedRangePublished { nonzero_minimum: std.measure.rpm(600), maximum: std.measure.rpm(2000) },
+  published_stop_behavior: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.published_stop_behavior,
+  free_air_flow: extdeps.fans.arctic.arctic_p12_pro_pst_catalog.free_air_flow,
+}
+
+data three_unit_fan_hosts: std.types.List<product.host_identity.HostIdentity> = [
+  gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+  gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+]
+
+test fn w_the_full_duty_readings_fit_the_p12_pro_pst_and_the_reverse_so_they_prove_neither() -> Bool {
+  three_unit_fan_hosts.all(h =>
     (gunbc.fleet.fleet_hardware_sheet.case_fan_readings_on(host: h).length() > 0)
       && gunbc.fleet.fleet_hardware_sheet.readings_fit_fan(host: h, fan: extdeps.fans.arctic.arctic_p12_pro_pst_catalog)
-      && !gunbc.fleet.fleet_hardware_sheet.readings_fit_fan(host: h, fan: extdeps.fans.noctua.noctua_nf_a9_pwm_catalog)
+      && gunbc.fleet.fleet_hardware_sheet.readings_fit_fan(host: h, fan: extdeps.fans.arctic.arctic_p12_pro_reverse_catalog)
+      && !gunbc.fleet.fleet_hardware_sheet.readings_fit_fan(host: h, fan: a_slower_120_mm_fan)
   )
 }
 

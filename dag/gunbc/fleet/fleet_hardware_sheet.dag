@@ -255,7 +255,7 @@ fn cooler_model(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource) -
   match source {
     gunbc.fleet.fleet_cpu_cooling_subject.FromPublishedCurve { curve: c, fan_count: _ } => c.cooler.model
     gunbc.fleet.fleet_cpu_cooling_subject.FromRatedPowerOnly { cooler: c, fan: _, fan_count: _ } => c.model
-    gunbc.fleet.fleet_cpu_cooling_subject.CoolerRatingUnpublished { cooler_model: m, fan: _, fan_count: _, read_obligation: _ } => m
+    gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimated { cooler_model: m, fan: _, fan_count: _, estimate: _, read_obligation: _ } => m
   }
 }
 
@@ -272,7 +272,7 @@ fn cooler_standings(host: product.host_identity.HostIdentity) -> std.types.List<
         [SlotIdentified { part: cooler_model(source: s), evidence: gunbc.fleet.fleet_host_assembly.InferredFrom { evidence: f, settled_by: o } }]
       gunbc.fleet.fleet_cpu_cooling_subject.CoolerOneOf { candidates: c, unresolved_because: b, evidence: _ } =>
         if c.length() == 0 { [] as std.types.List<SlotStanding> } else {
-          [SlotCandidates { candidates: map(c, s => cooler_model(source: s)), because: b, ask: "read the model on the cooler" as std.types.NonEmptyStr }]
+          [SlotCandidates { candidates: map(c, s => cooler_model(source: s)), because: b, ask: "Which of these is on the processor? The label on the cooler settles it" as std.types.NonEmptyStr }]
         }
     }
   }
