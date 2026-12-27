@@ -82,7 +82,19 @@ fn checked_reference(node: v1.std.core.Node) -> List<SourceDemand> {
     Present { value: declaration } =>
       if std.decl_ref.declaration_ref_is_type_parameter(ref: declaration) { [] }
       else { [declared_demand(declaration: declaration)] }
-    Absent => []
+    Absent =>
+      if node.connective != v1.std.core.Disj { [] }
+      else {
+        match v1.std.core.declaration_provenance_of(item: node) {
+          std.coercion.KernelMinted { minted_name: minted } =>
+            match v1.compiler.infer.kernel_mint_parent_identity(minted_name: minted) {
+              std.target_representation.VariantParentIdentified { key: std.target_representation.VariantParentDeclaration { declaration: owner } } =>
+                [declared_demand(declaration: owner)]
+              _ => []
+            }
+          _ => []
+        }
+      }
   }
 }
 

@@ -162,7 +162,19 @@ pub fn checked_reference(node: Rc<Node>) -> Rc<Vec<Rc<SourceDemand>>> {
                 Rc::new(vec![declared_demand(declaration.clone())])
             }
         }
-        std::option::Option::None => Rc::new(vec![]),
+        std::option::Option::None => {
+            if (node.connective.clone() != Connective::Disj) {
+                Rc::new(vec![])
+            } else {
+                match (*crate::v1_std_core::declaration_provenance_of(node.clone())).clone() {
+    crate::std_coercion::TypeDeclarationProvenance::KernelMinted { minted_name: minted, .. } => match (*crate::v1_compiler_infer::kernel_mint_parent_identity(minted.clone())).clone() {
+    crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: ref __rc_key, .. } if matches!(__rc_key.as_ref(), crate::std_target_representation::VariantParentKey::VariantParentDeclaration { declaration: _, .. }) => { let crate::std_target_representation::VariantParentKey::VariantParentDeclaration { declaration: owner, .. } = __rc_key.as_ref() else { unreachable!() }; Rc::new(vec![declared_demand(owner.clone())]) },
+    _ => Rc::new(vec![]),
+},
+    _ => Rc::new(vec![]),
+}
+            }
+        }
     }
 }
 
