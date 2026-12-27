@@ -1,0 +1,42 @@
+module test.fixture.published_mock_keys_probe_homonym_x
+
+service HomonymProbe {
+  operation OperX {
+    input {}
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "unreachable: hermetic never dispatches wet"
+    }
+    mock_response {
+      0 => { ok: "homonym-x-served" } "inline mock for the case module x's corpus names"
+    }
+  }
+
+  operation OperY {
+    input {}
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "unreachable: hermetic never dispatches wet"
+    }
+    mock_response {
+      0 => { ok: "homonym-y-served" } "inline mock for the case module y's corpus names"
+    }
+  }
+}
+
+data homonym_case_x: std.hermetic_replay.PublishedMockCase = std.hermetic_replay.PublishedMockCase {
+  operation_key: "HomonymProbe.OperX",
+  service: "HomonymProbe",
+  operation: "OperX",
+  case_id: 0
+}
+
+data homonym_corpus: std.types.List<std.hermetic_replay.PublishedMockCase> = [
+  homonym_case_x
+]

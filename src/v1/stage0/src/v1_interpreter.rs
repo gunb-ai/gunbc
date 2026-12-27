@@ -25398,13 +25398,18 @@ pub(crate) fn resolve_published_mock_keys(
     let mut keys = std::collections::HashSet::new();
     // Classify the node evaluated, not the bare-name registry entry (see `eval_var`'s slow path);
     // selection is still the shared bare slot, as in `eval_data_item_value`.
-    for name in ctx.item_registry.keys() {
-        let Some(node) = ctx.lookup_fn(name) else {
-            continue;
-        };
-        if item_kind(node.clone()) != ItemKind::DataItem {
+    for (_identity, info) in ctx.indexes.declaration_item_registry.iter() {
+        if info.kind != ItemKind::DataItem {
             continue;
         }
+        // The node is taken by its FULL key, never through the bare slot: two declarations
+        // sharing a last name both count, each with its own cases (row
+        // published_mock_keys_homonym_witness.both_homonym_corpora_publish_keys).
+        let name = format!("{}.{}", info.module_name, info.name);
+        let Some(node) = ctx.lookup_fn_node(&name) else {
+            // The item's module is not in this run's scope; that is normal, not a defect.
+            continue;
+        };
         let Some(ty) = node.type_annotation.as_ref() else {
             continue;
         };
@@ -25464,7 +25469,7 @@ pub(crate) fn resolve_published_mock_keys(
         // The container question is answered by spelling and the item's own module, never by
         // the loaded population: a path names its module; a bare `List` is the kernel's unless
         // the item's own module declares a `List` of its own.
-        if !published_corpus_container_is_list(ctx, name, &node, ty)? {
+        if !published_corpus_container_is_list(ctx, &name, &node, ty)? {
             continue;
         }
         let Some(body) = node.body.as_ref() else {
@@ -25486,7 +25491,7 @@ pub(crate) fn resolve_published_mock_keys(
             });
         };
         for item in items.iter() {
-            collect_published_mock_case(ctx, name, item, &mut keys)?;
+            collect_published_mock_case(ctx, &name, item, &mut keys)?;
         }
     }
     Ok(keys)
