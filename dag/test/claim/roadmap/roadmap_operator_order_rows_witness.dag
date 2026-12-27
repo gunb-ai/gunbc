@@ -1,8 +1,8 @@
 module test.claim.roadmap.roadmap_operator_order_rows_witness
 
 
-data ordered_node: String = "acceptance-recorder-four-positional-call-is-accepted-closing-contract"
-data ordered_node_parent: String = "acceptance-recorder-four-positional-call-is-accepted"
+data ordered_node: String = "rw-only-contract-closing-contract"
+data ordered_node_parent: String = "rw-only-contract"
 data ordered_identity: String = "rn_YCJZ8HFPSSXRQEZAJ0NACMY1HE-closing-contract"
 data ordered_parent_identity: String = "rn_YCJZ8HFPSSXRQEZAJ0NACMY1HE"
 data ordered_order_id: String = "srv1-lab-first-rehearsal-6"
@@ -101,22 +101,18 @@ test fn the_one_lab_order_names_exactly_this_node_and_instance_and_is_the_only_u
     }
 }
 
-fn plan_identities_of(names: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
-  fold(names, init: [] as std.types.List<gunbc.planning.piece.MintedIdentity>, f: fn(acc, name) {
-    match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: name) {
-      std.optional.Present { value: identity } => concat(acc, [identity])
-      std.optional.Absent => acc
-    }
-  })
+fn graph_of(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding {
+  gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(
+    doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: nodes, edges: []),
+    accepted: [],
+    withheld: [],
+    receipt_mismatched: [],
+  )
 }
 
-fn graph_with_retired(ids: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding {
-  gunbc.roadmap.roadmap_launch_admission.launch_graph_of_projection(proj: gunbc.roadmap.roadmap_authority.roadmap_authority_projection(
-    render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender {
-      history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: []),
-      retired: gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: plan_identities_of(names: ids) },
-    },
-  ))
+fn plan_with_closing_tasks(withheld: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  let nodes = test.claim.roadmap.roadmap_readiness_witness.rw_nodes()
+  concat(nodes, gunbc.roadmap.roadmap_authority.closing_contract_candidates(nodes: nodes, edges: [], accepted: [], withheld: withheld) |> map(n => gunbc.roadmap.roadmap_authority.closing_contract_task_for(n: n)))
 }
 
 fn closes_target(graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding, node_id: String) -> String {
@@ -132,11 +128,10 @@ fn closes_target(graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStandi
 }
 
 test fn the_ordered_node_resolves_in_the_dispatch_lookup_as_its_parents_closing_contract_task() -> Bool {
-  let open = graph_with_retired(ids: [])
-  let parent_retired = graph_with_retired(ids: [ordered_node_parent as gunbc.roadmap.roadmap_model.RoadmapNodeId])
-  count(plan_identities_of(names: [ordered_node_parent as gunbc.roadmap.roadmap_model.RoadmapNodeId])) == 1
-    && closes_target(graph: open, node_id: ordered_node) == ordered_node_parent
+  let open = graph_of(nodes: plan_with_closing_tasks(withheld: []))
+  let parent_withheld = graph_of(nodes: plan_with_closing_tasks(withheld: [ordered_node_parent as gunbc.roadmap.roadmap_model.RoadmapNodeId]))
+  closes_target(graph: open, node_id: ordered_node) == ordered_node_parent
     && closes_target(graph: open, node_id: ordered_node_parent) == "not-closes"
     && closes_target(graph: open, node_id: concat(ordered_node, "-unknown")) == "not-found"
-    && closes_target(graph: parent_retired, node_id: ordered_node) == "not-found"
+    && closes_target(graph: parent_withheld, node_id: ordered_node) == "not-found"
 }
