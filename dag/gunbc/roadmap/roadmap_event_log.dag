@@ -2279,6 +2279,42 @@ fn claim_history_unestablished_reason_word(reason: ClaimHistoryUnestablishedReas
   }
 }
 
+type LatestClaimStanding
+  = gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, holder: String }
+  | gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+  | gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable { reason: String }
+
+fn latest_claim_standing(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> LatestClaimStanding {
+  match gunbc.roadmap.roadmap_event_log.claim_history_admission(envs: envs) {
+    std.optional.Present { value: why } => gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable {
+      reason: join(["the claim history is ", gunbc.roadmap.roadmap_event_log.claim_history_unestablished_reason_word(reason: why), ", so the belt cannot tell what stands"], ""),
+    }
+    std.optional.Absent => match gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: envs) {
+      std.optional.Absent => gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable {
+        reason: join(["the claim history is ", gunbc.roadmap.roadmap_event_log.claim_history_unestablished_reason_word(reason: gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {}), ", so the belt cannot tell what stands"], ""),
+      }
+      std.optional.Present { value: chain } => match gunbc.roadmap.roadmap_event_log.last_claimed_on_chain(chain: chain) {
+        std.optional.Absent => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+        std.optional.Present { value: latest } => match latest.event.kind {
+          gunbc.roadmap.roadmap_event_log.Claimed { assignee, return_to: _, grain: _ } => match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: latest.id) {
+            gunbc.roadmap.roadmap_event_log.ClaimNotSettled => gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim: latest.id, holder: gunbc.roadmap.roadmap_event_log.event_principal_label(p: assignee) }
+            gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason } => gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable {
+              reason: join(["the claim history is ", gunbc.roadmap.roadmap_event_log.claim_history_unestablished_reason_word(reason: reason), ", so the belt cannot tell what stands"], ""),
+            }
+            gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+            gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+            gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+            gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+          }
+          _ => gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable {
+            reason: "the last claimed event on the chain carries no claim, so the belt cannot tell who holds it",
+          }
+        }
+      }
+    }
+  }
+}
+
 fn re_claim_append_refusal_text(admission: ReClaimAppendAdmission) -> String {
   match admission {
     ReClaimAdmitted => ""

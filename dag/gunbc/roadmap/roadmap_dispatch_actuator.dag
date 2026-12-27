@@ -997,6 +997,13 @@ fn dispatch_brief_fields_for_environment(
   )
 }
 
+fn dispatch_brief_leaf_line_for_item(node: gunbc.roadmap.roadmap_model.RoadmapNode) -> String {
+  match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item(node: node.node) {
+    gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain: _, label } => join(["\nLeaf: ", label, "\n"], "")
+    gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: _ } => ""
+  }
+}
+
 fn fill_dispatch_brief(template: String, fields: DispatchBriefFields) -> String {
   template
     .replace(from: "<node_id>", to: fields.node_id)
@@ -2150,7 +2157,7 @@ fn dispatch_spawn_commands_for_admitted_run(
     node: node,
     environment: instance.execution_environment,
   )
-  let brief = dispatch_brief_with_orientation(fields: fields)
+  let brief = concat(dispatch_brief_with_orientation(fields: fields), dispatch_brief_leaf_line_for_item(node: node))
   let session_name = dispatch_tmux_session_name(node_id: node.identity)
   let worktree_path = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(
     instance: instance,
