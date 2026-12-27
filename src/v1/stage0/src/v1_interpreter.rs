@@ -18631,6 +18631,21 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     let resolved = cast_target(node.clone());
     let checked = checked_cast_target(node, &resolved)
         .ok_or_else(|| unresolved(authored_name_at(ctx.si(), resolved.clone())))?;
+    let mut by_short_name = (*checked).clone();
+    if let Some(d) = by_short_name.declaration.clone() {
+        for m in ctx.modules.iter() {
+            if m.items
+                .iter()
+                .any(|i| authored_name_at(ctx.si(), i.clone()) == d.decl_name)
+            {
+                let mut first = (*d).clone();
+                first.module_path = authored_name_at(ctx.si(), m.module.clone());
+                by_short_name.declaration = Some(Rc::new(first));
+                break;
+            }
+        }
+    }
+    let checked = Rc::new(by_short_name);
     let target = cast_target_names(ctx, checked);
     let source = match inner.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => runtime_type_identity(node),
