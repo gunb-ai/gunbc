@@ -234,10 +234,14 @@ test fn the_x86_64_edited_grub_cmdline_takes_the_console_argument_and_kernel_opt
           let rendered = extdeps.bootloader.grub.grub_cmdline_render(args: i.grub_kernel_cmdline) as std.types.NonEmptyStr
           let edited = extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_grub_cfg_with_cmdline(grub_cfg: row.content, cmdline: rendered)
           match get(xs: split(s: edited, delimiter: "menuentry"), index: 1) {
-            std.optional.Present { value: default_entry } =>
-              std.algebra.string_contains(s: default_entry, pattern: "console=ttyS0,115200")
-                && std.algebra.string_contains(s: default_entry, pattern: "nomodeset")
             std.optional.Absent => false
+            std.optional.Present { value: default_entry } =>
+              match get(xs: filter(split(s: default_entry, delimiter: "\n"), l => std.algebra.string_contains(s: l, pattern: "linux")), index: 0) {
+                std.optional.Absent => false
+                std.optional.Present { value: default_line } =>
+                  std.algebra.string_contains(s: default_line, pattern: "console=ttyS0,115200")
+                    && std.algebra.string_contains(s: default_line, pattern: "nomodeset")
+              }
           }
         }
         std.optional.Absent => false
@@ -251,4 +255,21 @@ test fn an_artifact_with_no_grub_cfg_row_is_refused() -> Bool {
     std.optional.Present { value: _ } => false
     std.optional.Absent => true
   }
+}
+
+fn grub_row_content_matches_declared_sha256(row: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaGrubConfig) -> Bool {
+  (extdeps.crypto.sha2.sha256_hex(message: extdeps.ssh.keys.ssh_ascii_octets(text: row.content)) as std.types.NonEmptyStr) == row.content_sha256
+}
+
+test fn every_grub_row_content_hashes_to_its_declared_sha256() -> Bool {
+  fold(extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_grub_configs, init: true, f: (acc, row) => acc && grub_row_content_matches_declared_sha256(row: row))
+}
+
+test fn publish_refuses_a_digest_measured_at_a_third_path() -> Bool {
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_digest_path_matches_build(digest_path: "/srv/bmc/third.iso", staged_path: "/srv/bmc/staged.iso", published_path: "/srv/bmc/published.iso") == false
+}
+
+test fn publish_accepts_a_digest_measured_at_the_staged_or_published_file() -> Bool {
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_digest_path_matches_build(digest_path: "/srv/bmc/staged.iso", staged_path: "/srv/bmc/staged.iso", published_path: "/srv/bmc/published.iso")
+    && gunbc.provisioning.seeded_install_media_publish.seeded_image_digest_path_matches_build(digest_path: "/srv/bmc/published.iso", staged_path: "/srv/bmc/staged.iso", published_path: "/srv/bmc/published.iso")
 }
