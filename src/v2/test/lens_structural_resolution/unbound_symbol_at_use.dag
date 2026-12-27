@@ -6,7 +6,7 @@ module v2.test.lens_structural_resolution.unbound_symbol_at_use
 
 data sr_unbound_claim_hash: v2.std.node.Hash = v2.test.lens_structural_resolution.unbound_symbol_at_use.sr_unbound_claim_hash
 
-fn sr_unbound_claim_atom(s: v2.std.node.Symbol) -> Node {
+fn sr_unbound_claim_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
   v2.std.node.Node {
     kind: TypeNode { connective: Atom { identity: s } },
     children: [],
@@ -16,7 +16,7 @@ fn sr_unbound_claim_atom(s: v2.std.node.Symbol) -> Node {
 
 data sr_unbound_use: Node = sr_unbound_claim_atom(s: ^sr_unbound_use_symbol)
 
-data sr_unbound_decl: Node = v2.std.node.Node {
+data sr_unbound_decl: v2.std.node.Node = v2.std.node.Node {
   kind: TypeNode { connective: Conj },
   children: [
     v2.std.node.Edge { label: v2.std.node.Authored { name: ^dependency_binds_to_edge }, target: v2.test.lens_structural_resolution.unbound_symbol_at_use.sr_unbound_use, declaration: v2.std.node.NotADeclaration }
@@ -31,7 +31,7 @@ data sr_unbound_dependency: v2.std.dependency.DependencyView = v2.std.dependency
   usage_site: sr_unbound_use
 }
 
-fn sr_unbound_canonical_witness(resolved: Node) -> v2.std.constraints.CanonicalGroundingWitness {
+fn sr_unbound_canonical_witness(resolved: v2.std.node.Node) -> v2.std.constraints.CanonicalGroundingWitness {
   v2.std.constraints.CanonicalGroundingWitness {
     structural: v2.std.witness.StructuralPropertyWitness {
       property: ^constraint_property_being_canonical,
@@ -56,7 +56,7 @@ fn sr_unbound_usage_site_witness() -> std.optional.Optional<v2.compiler.inferred
   std.optional.optional_absent()
 }
 
-fn sr_unbound_claim_fact_map() -> std.algebra.PartialFunction<Node, v2.compiler.inferred_tree.InferredFacts> {
+fn sr_unbound_claim_fact_map() -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
   let resolved = sr_unbound_resolved_facts()
   std.algebra.PartialFunction {
     lookup: fn(key) {
@@ -92,7 +92,7 @@ fn unbound_symbol_at_use_claim_holds() -> Bool {
   match v2.test.lens_structural_resolution.claim_carrier.lens_structural_resolution_actual(claim: unbound_symbol_at_use_claim) {
     v2.std.witness.Holds { value: actual } =>
       v2.lens.structural_resolution.fact_eq(a: actual, b: v2.test.lens_structural_resolution.unbound_symbol_at_use.unbound_symbol_at_use_claim.expected)
-        && v2.lens.structural_resolution.fact_single_dependency_projects_status(fact: actual, expected: FactsLookupMiss)
+        && v2.lens.structural_resolution.fact_single_dependency_projects_status(fact: actual, expected: v2.lens.structural_resolution.FactsLookupMiss)
     v2.std.witness.Violates { diagnostic: _ } => false
   }
 }

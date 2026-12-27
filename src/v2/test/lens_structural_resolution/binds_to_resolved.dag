@@ -4,10 +4,10 @@ module v2.test.lens_structural_resolution.binds_to_resolved
 
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 data sr_claim_hash: v2.std.node.Hash = v2.test.lens_structural_resolution.binds_to_resolved.sr_claim_hash
 
-fn sr_claim_atom(s: v2.std.node.Symbol) -> Node {
+fn sr_claim_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
   v2.std.node.Node {
     kind: TypeNode { connective: Atom { identity: s } },
     children: [],
@@ -17,10 +17,10 @@ fn sr_claim_atom(s: v2.std.node.Symbol) -> Node {
 
 data sr_use: Node = sr_claim_atom(s: ^sr_use_symbol)
 
-data sr_decl: Node = v2.std.node.Node {
+data sr_decl: v2.std.node.Node = v2.std.node.Node {
   kind: TypeNode { connective: Conj },
   children: [
-    v2.std.node.Edge { label: Authored { name: ^dependency_binds_to_edge }, target: v2.test.lens_structural_resolution.binds_to_resolved.sr_use, declaration: v2.std.node.NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^dependency_binds_to_edge }, target: v2.test.lens_structural_resolution.binds_to_resolved.sr_use, declaration: v2.std.node.NotADeclaration }
   ],
   occurrence_id: OccurrenceSynthetic
 }
@@ -40,7 +40,7 @@ fn sr_claim_facts() -> v2.compiler.inferred_tree.InferredFacts {
   )
 }
 
-fn sr_claim_fact_map(facts: v2.compiler.inferred_tree.InferredFacts) -> std.algebra.PartialFunction<Node, v2.compiler.inferred_tree.InferredFacts> {
+fn sr_claim_fact_map(facts: v2.compiler.inferred_tree.InferredFacts) -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
   std.algebra.PartialFunction {
     lookup: fn(_) {
       Present { value: facts }
@@ -72,7 +72,7 @@ test fn binds_to_resolved_claim_holds() -> Bool {
   match v2.test.lens_structural_resolution.claim_carrier.lens_structural_resolution_actual(claim: v2.test.lens_structural_resolution.binds_to_resolved.binds_to_resolved_claim) {
     v2.std.witness.Holds { value: actual } =>
       v2.lens.structural_resolution.fact_eq(a: actual, b: v2.test.lens_structural_resolution.binds_to_resolved.binds_to_resolved_claim.expected)
-        && v2.lens.structural_resolution.fact_single_dependency_projects_status(fact: actual, expected: BindingResolved)
+        && v2.lens.structural_resolution.fact_single_dependency_projects_status(fact: actual, expected: v2.lens.structural_resolution.BindingResolved)
     _ => false
   }
 }
