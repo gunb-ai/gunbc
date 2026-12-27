@@ -13,15 +13,24 @@ fn policy_line(policy: String, khz: String) -> String { join([root, policy, "/sc
 fn steps_line(policy: String, khz: String) -> String { join([root, policy, "/scaling_available_frequencies:", khz, " \n"], "") }
 fn boost_line(value: String) -> String { join([root, "boost:", value, "\n"], "") }
 
+data this_boot: String = "11111111-1111-4111-8111-111111111111"
+data later_boot: String = "22222222-2222-4222-8222-222222222222"
+
+fn boot_line(boot: String) -> String { join([extdeps.linux.kernel_random.kernel_boot_id_path, ":", boot, "\n"], "") }
+
 fn epyc(first: String, second: String, boost: String) -> String {
   join([
     policy_line(policy: "policy0", khz: first), steps_line(policy: "policy0", khz: "2000000 1800000 1500000"),
     policy_line(policy: "policy1", khz: second), steps_line(policy: "policy1", khz: "2000000 1800000 1500000"),
-    boost_line(value: boost),
+    boost_line(value: boost), boot_line(boot: this_boot),
   ], "")
 }
 
-fn altra(khz: String) -> String { concat(policy_line(policy: "policy0", khz: khz), policy_line(policy: "policy1", khz: khz)) }
+fn altra_without_boot(khz: String) -> String { concat(policy_line(policy: "policy0", khz: khz), policy_line(policy: "policy1", khz: khz)) }
+
+fn altra(khz: String) -> String { concat(altra_without_boot(khz: khz), boot_line(boot: this_boot)) }
+
+fn altra_on(khz: String, boot: String) -> String { concat(altra_without_boot(khz: khz), boot_line(boot: boot)) }
 
 fn mhz(n: std.nat.Nat) -> gunbc.fleet.cpu_clock_cap_converge.DesiredClock { gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: std.measure.hertz(count: n * 1000000) } }
 
@@ -97,6 +106,26 @@ test fn a_clock_already_in_place_is_read_back_without_running_the_script() -> Bo
   starts_with(s: said(wanted: mhz(n: 1800), l: legs(before: same, after: same, run: bad())), prefix: "IN PLACE")
 }
 
+test fn a_restart_between_the_two_reads_never_passes() -> Bool {
+  let l = legs(before: ok(stdout: altra_on(khz: "3000000", boot: this_boot)), after: ok(stdout: altra_on(khz: "1600000", boot: later_boot)), run: ok(stdout: ""))
+  let same = legs(before: ok(stdout: altra_on(khz: "3000000", boot: this_boot)), after: ok(stdout: altra_on(khz: "1600000", boot: this_boot)), run: ok(stdout: ""))
+  !passes(wanted: mhz(n: 1600), l: l)
+    && starts_with(s: said(wanted: mhz(n: 1600), l: l), prefix: "UNCONFIRMED at read back: the machine restarted during this run")
+    && passes(wanted: mhz(n: 1600), l: same)
+    && contains(said(wanted: mhz(n: 1600), l: same), concat("read back on boot ", this_boot))
+}
+
+test fn a_read_without_a_boot_id_is_refused_before_anything_is_written() -> Bool {
+  starts_with(s: said(wanted: mhz(n: 1600), l: no_writes_allowed(before: ok(stdout: altra_without_boot(khz: "3000000")))), prefix: "REFUSED at read before writing: the read does not carry one boot id")
+}
+
+test fn a_host_without_a_plan_keeps_its_clock_and_the_run_does_not_pass() -> Bool {
+  let wanted = gunbc.fleet.cpu_clock_cap_converge.NoPlanForHost { cause: "the breaker has no plan" }
+  let l = no_writes_allowed(before: ok(stdout: altra(khz: "2000000")))
+  !passes(wanted: wanted, l: l)
+    && said(wanted: wanted, l: l) == "REFUSED at choose a clock: the breaker has no plan; the clock was left at 2 policies at 2000 MHz, no boost control"
+}
+
 test fn nothing_is_written_when_the_first_read_fails() -> Bool {
   starts_with(s: said(wanted: mhz(n: 1800), l: no_writes_allowed(before: bad())), prefix: "REFUSED at read before writing")
     && starts_with(s: said(wanted: mhz(n: 1800), l: no_writes_allowed(before: ok(stdout: concat(altra(khz: "2000000"), "nonsense\n")))), prefix: "REFUSED at read before writing")
@@ -119,12 +148,29 @@ test fn the_script_carries_the_clock_and_turns_boost_off_first() -> Bool {
     && !contains(gunbc.fleet.cpu_clock_cap_converge.clock_cap_script(clock: std.measure.hertz(count: 1500000000)), "1800000")
 }
 
-test fn the_wanted_clock_is_the_policys_own_answer() -> Bool {
-  match gunbc.fleet.cpu_clock_cap_converge.desired_clock(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
-    gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: c } => std.measure.hertz_count(h: c) == 1500000000
-    gunbc.fleet.cpu_clock_cap_converge.NoClockAnswer => false
-  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
-    gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: _ } => false
+fn wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.DesiredClock) -> std.nat.Nat? {
+  match d {
+    gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: c } => std.optional.Present { value: std.measure.hertz_count(h: c) / 1000000 }
+    _ => std.optional.Absent
+  }
+}
+
+test fn the_wanted_clock_is_the_plans_pick_for_the_host() -> Bool {
+  match wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: gunbc.fleet.circuit_power_plan.ClockPicked { clock: std.measure.hertz(count: 1500000000), fan_duty: std.measure.percent(count: 20) })) {
+    std.optional.Present { value: n } => n == 1500
+    std.optional.Absent => false
+  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: gunbc.fleet.circuit_power_plan.NoPolicyClock) {
     gunbc.fleet.cpu_clock_cap_converge.NoClockAnswer => true
+    _ => false
+  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: "no plan" }) {
+    gunbc.fleet.cpu_clock_cap_converge.NoPlanForHost { cause: c } => c == "no plan"
+    _ => false
+  }
+}
+
+test fn a_real_host_takes_its_clock_from_its_circuits_plan() -> Bool {
+  match wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.desired_clock(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)) {
+    std.optional.Present { value: n } => n == 1500
+    std.optional.Absent => false
   }
 }

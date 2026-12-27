@@ -91,7 +91,7 @@ fn inputs(facts: std.types.List<gunbc.fleet.host_power_operating_facts.HostPower
     constraints: [],
     assumed_supplies: map(facts, f => gunbc.fleet.host_power_operating_facts.AssumedSupply { host: f.host, at_least: std.measure.watt(count: supply), assumption: "supplied" as std.types.NonEmptyStr }),
     seat_busy_cores: map(facts, f => gunbc.fleet.host_power_operating_facts.BuildSeatBusyCores { host: f.host, centi: 300, builds: 1 }),
-    clock_ceilings: map(facts, f => gunbc.fleet.circuit_power_plan.HostClockCeiling { host: f.host, ceiling: gunbc.fleet.circuit_power_plan.CeilingFromPolicy { ceiling: std.measure.hertz(count: ceiling_mhz * 1000000) } }),
+    clock_ceilings: map(facts, f => gunbc.fleet.circuit_power_plan.HostClockCeiling { host: f.host, ceiling: gunbc.fleet.circuit_power_plan.CeilingFromPolicy { ceiling: std.measure.hertz(count: ceiling_mhz * 1000000), fan_duty: std.measure.percent(count: 20) } }),
     goal_share: gunbc.fleet.host_power_operating_facts.circuit_goal_share,
   }
 }
@@ -158,6 +158,38 @@ fn planned_likely(ceiling_mhz: std.nat.Nat) -> std.nat.Nat {
 
 test fn a_lower_clock_ceiling_lowers_the_watts() -> Bool {
   planned_likely(ceiling_mhz: 2000) == 534 && planned_likely(ceiling_mhz: 1000) == 467
+}
+
+fn pick_text(p: gunbc.fleet.circuit_power_plan.HostClockPick) -> String {
+  match p {
+    gunbc.fleet.circuit_power_plan.ClockPicked { clock: c, fan_duty: d } => join([std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: c) / 1000000), " MHz at ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: d)), " %"], "")
+    gunbc.fleet.circuit_power_plan.NoPolicyClock => "no policy clock"
+    gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } => join(["refused: ", c], "")
+  }
+}
+
+fn picked_on(supply: std.nat.Nat, circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> String {
+  pick_text(p: gunbc.fleet.circuit_power_plan.host_clock_pick_with(
+    inputs: on_circuits(base: inputs(facts: one_host(), ceiling_mhz: 2000, supply: supply), circuits: circuits, strips: []),
+    host: host_a(),
+  ))
+}
+
+test fn a_hosts_clock_is_the_plans_pick_and_not_the_policys_ceiling() -> Bool {
+  picked_on(supply: 1000, circuits: [circuit(carry: 1000, members: [host_a()])]) == "2000 MHz at 20 %"
+    && picked_on(supply: 250, circuits: [circuit(carry: 1000, members: [host_a()])]) == "1000 MHz at 20 %"
+}
+
+test fn a_host_whose_circuit_has_no_plan_gets_no_clock() -> Bool {
+  starts_with(s: picked_on(supply: 1000, circuits: [circuit(carry: 1000, members: [host_a(), host_b()])]), prefix: "refused: a supplied circuit has no plan: ")
+    && starts_with(s: picked_on(supply: 1000, circuits: [supplied_circuit(decl_name: "circuit", label: "a supplied circuit", members: [host_a()], rating: unrated())]), prefix: "refused: a supplied circuit has no read rating: ")
+    && picked_on(supply: 1000, circuits: []) == "refused: no circuit on record carries this host"
+}
+
+test fn the_real_hosts_get_the_clock_their_circuits_plan_picks() -> Bool {
+  let i = gunbc.fleet.circuit_power_plan.fleet_plan_inputs()
+  starts_with(s: pick_text(p: gunbc.fleet.circuit_power_plan.host_clock_pick_with(inputs: i, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)), prefix: "2000 MHz at ")
+    && pick_text(p: gunbc.fleet.circuit_power_plan.host_clock_pick_with(inputs: i, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) == "no policy clock"
 }
 
 test fn the_setting_that_loses_least_work_per_watt_is_lowered_first() -> Bool {
@@ -247,14 +279,20 @@ fn two_hosts() -> std.types.List<gunbc.fleet.host_power_operating_facts.HostPowe
   [host(id: host_a(), name: "a", points: points), host(id: host_b(), name: "b", points: points)]
 }
 
-fn beneath(strip: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, breaker: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, rostered: Bool) -> gunbc.fleet.circuit_power_plan.PlanInputs {
-  let base = inputs(facts: two_hosts(), ceiling_mhz: 2000, supply: 1000)
+fn on_circuits(base: gunbc.fleet.circuit_power_plan.PlanInputs, circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>, strips: std.types.List<gunbc.fleet.fleet_power_circuit.StripBeneathBreaker>) -> gunbc.fleet.circuit_power_plan.PlanInputs {
   gunbc.fleet.circuit_power_plan.PlanInputs {
-    circuits: if rostered { [breaker] } else { [] as std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> },
-    strips: [gunbc.fleet.fleet_power_circuit.StripBeneathBreaker { strip: strip, breaker: breaker.identity }],
+    circuits: circuits, strips: strips,
     facts: base.facts, refused_facts: base.refused_facts, constraints: base.constraints, assumed_supplies: base.assumed_supplies,
     seat_busy_cores: base.seat_busy_cores, clock_ceilings: base.clock_ceilings, goal_share: base.goal_share,
   }
+}
+
+fn beneath(strip: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, breaker: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, rostered: Bool) -> gunbc.fleet.circuit_power_plan.PlanInputs {
+  on_circuits(
+    base: inputs(facts: two_hosts(), ceiling_mhz: 2000, supply: 1000),
+    circuits: if rostered { [breaker] } else { [] as std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> },
+    strips: [gunbc.fleet.fleet_power_circuit.StripBeneathBreaker { strip: strip, breaker: breaker.identity }],
+  )
 }
 
 fn strip_and_breaker(strip: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, breaker_carry: std.nat.Nat, breaker_members: std.types.List<product.host_identity.HostIdentity>, rostered: Bool) -> String {

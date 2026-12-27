@@ -810,19 +810,27 @@ fn host_fan_group_duties(host: product.host_identity.HostIdentity) -> FanGroupDu
   }
 }
 
-fn host_selected_clock_cap(host: product.host_identity.HostIdentity) -> std.measure.Hertz? {
-  match host_fan_tier_policy(host: host) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: p } =>
-      match p.clock_cap {
-        CpuClockCapDerived { duty: _, carried: _, selected: ClockFitsUnderLaw { clock, power: _ }, bound_evidence: _ } => std.optional.Present { value: clock }
-        CpuClockCapMeasured { duty: _, carried: _, reading: r, holds: h } => if h { std.optional.Present { value: r.ceiling } } else { std.optional.Absent }
-        _ => std.optional.Absent
-      }
+type SelectedClock { clock: std.measure.Hertz, fan_duty: std.measure.Percent }
+
+fn selected_clock(cap: CpuClockCap) -> SelectedClock? {
+  match cap {
+    CpuClockCapDerived { duty: d, carried: _, selected: ClockFitsUnderLaw { clock: c, power: _ }, bound_evidence: _ } => std.optional.Present { value: SelectedClock { clock: c, fan_duty: d } }
+    CpuClockCapMeasured { duty: d, carried: _, reading: r, holds: h } => if h { std.optional.Present { value: SelectedClock { clock: r.ceiling, fan_duty: d } } } else { std.optional.Absent }
+    _ => std.optional.Absent
   }
 }
 
-data cpu_clock_cap_desired_state_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when gunbc.fleet.cpu_clock_cap_converge, which takes this module's host_selected_clock_cap as the desired clock (gunbc.design_ruling cpu_clock_policy_is_the_source_and_is_converged_2026_12_27), has written and read back the clock of every host the function answers for, and those readbacks are rows of gunbc.fleet.cpu_freq_cap_boot_state. Until then those hosts hold clocks set by hand. The boot-state rows stay readings: deriving them from the policy would turn an observation record into a desired one")
+fn host_selected_clock_cap(host: product.host_identity.HostIdentity) -> std.measure.Hertz? {
+  match host_fan_tier_policy(host: host) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: p } => match selected_clock(cap: p.clock_cap) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: s } => std.optional.Present { value: s.clock }
+    }
+  }
+}
+
+data cpu_clock_cap_desired_state_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when gunbc.fleet.cpu_clock_cap_converge, which writes the clock gunbc.fleet.circuit_power_plan picks at or below this module's host_selected_clock_cap (gunbc.design_ruling cpu_clock_policy_is_the_source_and_is_converged_2026_12_27), has written and read back the clock of every host the function answers for, and those readbacks are rows of gunbc.fleet.cpu_freq_cap_boot_state. Until then those hosts hold clocks set by hand. The boot-state rows stay readings: deriving them from the policy would turn an observation record into a desired one")
 
 data h11_zone_duty_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when a modeled desired-state route for a Supermicro H11 board's fan zones -- write and readback -- reads the desired zone duties for dan, ken or john -- since the 2026-12-07 freeze, the duties the cut 1 selection of gunbc.plans.host_thermal_operating_point chooses, not this frozen module's host_fan_group_duties; until then those hosts' duties are policy data that nothing writes")
 
