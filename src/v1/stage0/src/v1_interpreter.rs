@@ -168,28 +168,36 @@ fn canonical_symbol_spelling(s: &str) -> &'static str {
 mod selected_identity_path_tests {
     use super::{CanonicalSymbolTable, ExecutionMode, InterpContext};
     use crate::v1_compiler_compile::SourceFile;
-    use im::HashMap;
     use std::rc::Rc;
 
     #[test]
-    fn selected_function_identity_refuses_suffix_collision_on_actual_node() {
-        let result =
-            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
-                SourceFile {
-                    path: "workspace/src/common.dag".to_string(),
-                    content: "module fixture.common\nfn check() -> Bool { true }\n".to_string(),
-                },
-            )]));
-        let graph = result.graph.as_ref().expect("fixture graph");
+    fn entry_designation_requires_the_exact_source_when_suffixes_collide() {
+        use crate::cli_run::{command_function_designations, CommandFunctionRefusal};
+        let files = [
+            ("src/common.dag", "fixture.one"),
+            ("common.dag", "fixture.two"),
+        ]
+        .into_iter()
+        .map(|(path, module)| {
+            Rc::new(SourceFile {
+                path: path.to_owned(),
+                content: format!("module {module}\nfn check() -> Bool {{ true }}\n"),
+            })
+        })
+        .collect();
+        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(files));
         let ctx = InterpContext::new(
-            graph,
+            result.graph.as_ref().expect("fixture graph"),
             result.source_indices.clone(),
             ExecutionMode::Hermetic,
         );
-        let mut index = HashMap::new();
-        index.insert("one".to_string(), "src/common.dag".to_string());
-        index.insert("two".to_string(), "common.dag".to_string());
-        assert_eq!(ctx.selected_function_identity("check", &index), None);
+        let select = |file: &str| command_function_designations(&ctx, file, &["check".to_owned()]);
+        assert!(matches!(
+            select("workspace/src/common.dag"),
+            Err(CommandFunctionRefusal::EntryModuleNotInClosure { .. })
+        ));
+        assert_eq!(select("./src/common.dag").unwrap(), ["fixture.one.check"]);
+        assert_eq!(select("common.dag").unwrap(), ["fixture.two.check"]);
     }
 
     #[test]
@@ -5599,21 +5607,21 @@ fn ticket() -> pc.x.Ticket { "abc" as pc.x.Ticket }
                 result.diagnostics
             );
             let graph = result.graph.as_ref().unwrap();
-            let mut order: Vec<_> = graph
-                .modules
-                .iter()
-                .map(|m| m.func_env.name.clone())
-                .collect();
-            order.sort();
+            // Exercise both orders through the same indexes a run uses.
+            let mut modules: Vec<_> = graph.modules.iter().cloned().collect();
+            modules.sort_by(|a, b| a.func_env.name.cmp(&b.func_env.name));
             if !first {
-                order.reverse();
+                modules.reverse();
             }
-            let indexes = InterpContext::build_scope_indexes_with_module_order(
-                graph,
+            let scope = ResolvedGraph {
+                modules: Rc::new(modules.into()),
+                ..(**graph).clone()
+            };
+            let ctx = InterpContext::new(
+                &scope,
                 result.source_indices.clone(),
-                Some(&order),
+                ExecutionMode::Hermetic,
             );
-            let ctx = InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None);
             for (f, expected) in [
                 ("text", RuntimeTypeIdentity::Kernel("String".into())),
                 (
@@ -8465,7 +8473,6 @@ pub struct PreparedScopeIndexes {
     // a fresh evaluation frame must not re-read the corpus to resolve its first cast.
     type_items: HashMap<String, Rc<Node>>,
     type_declarations: HashMap<String, HashMap<String, Rc<Node>>>,
-    ambiguous_bare_function_names: std::collections::HashSet<String>,
     /// ARM NAME -> the (declaring module, COPRODUCT) pairs that declare an arm of that name.
     ///
     /// Keyed on the coproduct and not merely on the module, because the question the third tier
@@ -8536,8 +8543,7 @@ impl PreparedScopeIndexes {
     /// The index builder writes each named declaration into `fn_nodes` twice
     /// — once bare, once under its `module.name` — so a recorded (declaring module, authored name)
     /// selects a body here without a spelling picking a winner between two modules. This is the
-    /// read `eval_call`'s recorded tier uses; the bare slot below it is what load order chooses,
-    /// and `ambiguous_bare_function_names` is the census of names where the two can disagree.
+    /// read `eval_call` uses for recorded targets. Graph order only decides the bare slot.
     ///
     /// Deliberately NOT `site_resolved_fn`: that answers from where a reference was AUTHORED and
     /// what its file imported, which is the right question for an unresolved name and the wrong one
@@ -8776,49 +8782,6 @@ pub struct InterpContext {
     witness_wall_deadline: std::cell::Cell<Option<(Instant, u64, u128)>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SelectedFunctionIdentity {
-    pub module_path: String,
-    pub decl_name: String,
-    pub bare_name_ambiguous: bool,
-}
-
-#[cfg(test)]
-/// The module path a source file authors, or `None` when the index cannot name exactly one.
-/// Public for the FLOOR2 qualified-witness lookup: under one shared prepared subject a witness
-/// is invoked by `module.function`, and re-deriving the mapping in the caller would fork this.
-pub fn selected_module_path(
-    file: &str,
-    module_path_index: &HashMap<String, String>,
-) -> Option<String> {
-    let normalize = |path: &str| {
-        path.replace('\\', "/")
-            .split("/./")
-            .collect::<Vec<_>>()
-            .join("/")
-            .trim_start_matches("./")
-            .to_string()
-    };
-    let file = normalize(file);
-    let exact: Vec<_> = module_path_index
-        .iter()
-        .filter(|(_, path)| normalize(path) == file)
-        .map(|(module, _)| module.clone())
-        .collect();
-    if exact.len() == 1 {
-        return exact.into_iter().next();
-    }
-    if !exact.is_empty() {
-        return None;
-    }
-    let suffix: Vec<_> = module_path_index
-        .iter()
-        .filter(|(_, path)| file.ends_with(&normalize(path)))
-        .map(|(module, _)| module.clone())
-        .collect();
-    (suffix.len() == 1).then(|| suffix.into_iter().next().expect("one suffix"))
-}
-
 impl OmittedDeclarations {
     /// The only evidence of an omitted dependency is an exact identity in
     /// the parsed headers. Neither leaf equality nor file order is evidence.
@@ -8981,66 +8944,17 @@ impl InterpContext {
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     ) -> Rc<PreparedScopeIndexes> {
-        Self::build_scope_indexes_with_module_order(graph, source_indices, None)
-    }
-
-    /// An explicit module order makes the first declaration of a bare name win.
-    /// The ordinary walk follows `graph.modules` and retains the last one.
-    ///
-    /// THIS IS STILL NAME-BASED RESOLUTION WITH A PRECEDENCE RULE, not a wall. An entry module
-    /// wins its own colliding helper, making the compute_board `refusal_is` theft unwritable
-    /// for that caller.
-    ///
-    /// AND PRECEDENCE NO LONGER DECIDES A NON-ENTRY MODULE'S OWN REFERENCES. The former
-    /// "a non-entry homonym in the same scope still binds by order" state emitted one plan
-    /// document carrying another's entire body: two carriers declaring `section_1` ..
-    /// `section_9`, one bare slot, the loser's body fold executing the winner's sections.
-    /// [`InterpContext::lookup_fn_from`] now resolves to the referring file's OWN module first
-    /// whenever a bare name is claimed by more than one module. The named residue: a bare
-    /// reference to a name the referring module does NOT declare, claimed by two OTHER modules,
-    /// is still picked by order with nothing said.
-    ///
-    /// Next rung: gunbc.design_argument::single_authority namespace-only — a qualified reference has exactly one declarer, so
-    /// ambiguous bare binding has no constructor (`floor_bare_name_ambiguity_next_rung_trigger`).
-    pub fn build_scope_indexes_with_module_order(
-        graph: &ResolvedGraph,
-        source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-        module_order: Option<&[String]>,
-    ) -> Rc<PreparedScopeIndexes> {
-        let first_write_wins = module_order.is_some();
-        // Derive each module's authored entries once. Alias precedence is graph order even
-        // when the caller supplies a different function order (or a subset of modules).
+        // Alias lookup uses the first item in graph order. Bare lookup keeps the
+        // last one, after the referring file's own and explicit import lookups.
         let mut type_items = HashMap::new();
-        // Types always use the first declaration in graph order, even when function
-        // precedence visits a subset of modules in a different order.
-        let modules: Vec<_> = match module_order {
-            Some(order) => {
-                let mut by_name = std::collections::HashMap::new();
-                for module in graph.modules.iter() {
-                    by_name.insert(module.func_env.name.as_str(), module);
-                    for item in module.items.iter() {
-                        let name = authored_name_at(source_indices.clone(), item.clone());
-                        if !name.is_empty() {
-                            type_items.entry(name).or_insert_with(|| item.clone());
-                        }
-                    }
-                }
-                order
-                    .iter()
-                    .filter_map(|name| by_name.get(name.as_str()).copied())
-                    .collect()
-            }
-            None => graph.modules.iter().collect(),
-        };
         let mut fn_nodes = HashMap::new();
         let mut type_declarations = HashMap::<String, HashMap<String, Rc<Node>>>::new();
-        let mut bare_name_counts = HashMap::<String, usize>::new();
         let mut file_module_paths = HashMap::<String, String>::new();
         let mut file_import_bindings = HashMap::<(String, String), String>::new();
         let mut service_ops = HashMap::new();
         let mut variant_arm_owners: HashMap<String, std::collections::BTreeSet<(String, String)>> =
             HashMap::new();
-        for module in modules {
+        for module in graph.modules.iter() {
             let module_path = authored_name_at(source_indices.clone(), module.module.clone());
             let file = &module.module.span.file;
             if !file.is_empty() {
@@ -9069,15 +8983,10 @@ impl InterpContext {
                     file_module_paths.insert(item.span.file.to_string(), module_path.clone());
                 }
                 if !name.is_empty() {
-                    *bare_name_counts.entry(name.clone()).or_default() += 1;
-                    if first_write_wins {
-                        fn_nodes.entry(name.clone()).or_insert_with(|| item.clone());
-                    } else {
-                        type_items
-                            .entry(name.clone())
-                            .or_insert_with(|| item.clone());
-                        fn_nodes.insert(name.clone(), item.clone());
-                    }
+                    type_items
+                        .entry(name.clone())
+                        .or_insert_with(|| item.clone());
+                    fn_nodes.insert(name.clone(), item.clone());
                     if !module_path.is_empty() {
                         if item_kind(item.clone()) == ItemKind::TypeItem {
                             type_declarations
@@ -9121,10 +9030,6 @@ impl InterpContext {
                 }
             }
         }
-        let ambiguous_bare_function_names = bare_name_counts
-            .into_iter()
-            .filter_map(|(name, count)| (count > 1).then_some(name))
-            .collect();
         let mut fn_call_targets = HashMap::new();
         for node in fn_nodes.values() {
             if let Some(owner) = file_module_paths.get(node.span.file.as_str()) {
@@ -9164,7 +9069,6 @@ impl InterpContext {
             fn_call_targets,
             type_items,
             type_declarations,
-            ambiguous_bare_function_names,
             variant_arm_owners,
             file_module_paths,
             file_import_bindings,
@@ -9486,9 +9390,8 @@ impl InterpContext {
     /// The two layers DISAGREEING made this class silent: typecheck bound per module, execution
     /// rebound globally, nothing refused, the program ran a different function.
     ///
-    /// The bare slot is one map entry owned by the last-visited module (first, under precedence);
-    /// every other module's references to that spelling execute the winner's body. Not authored
-    /// shadowing -- a module losing its own declaration to a homonym. It produced
+    /// The shared bare slot holds the last declaration visited in graph order.
+    /// Reading it before the site's own declarations once produced
     /// the `import-namespace-program` plan document carrying `v2-corpus-self-host`'s entire body,
     /// both plan carriers declaring `section_1` .. `section_9` and `status_block`.
     ///
@@ -9519,27 +9422,7 @@ impl InterpContext {
     }
 
     pub fn lookup_fn_node(&self, qualified_name: &str) -> Option<Rc<Node>> {
-        self.indexes.fn_nodes.get(qualified_name).cloned()
-    }
-
-    #[cfg(test)]
-    /// Report identity from the exact fn_nodes entry used by lookup_fn. The
-    /// module path comes from the existing collision-checked module index; this
-    /// accessor does not select, resolve, traverse the graph, or alter lookup.
-    pub fn selected_function_identity(
-        &self,
-        name: &str,
-        module_path_index: &HashMap<String, String>,
-    ) -> Option<SelectedFunctionIdentity> {
-        let node = self.lookup_fn(name)?;
-        let file = node.span.file.as_str();
-        let module_path = selected_module_path(file, module_path_index)?;
-        Some(SelectedFunctionIdentity {
-            module_path,
-            decl_name: authored_name_at(self.source_indices.clone(), node.clone()),
-            bare_name_ambiguous: !name.contains('.')
-                && self.indexes.ambiguous_bare_function_names.contains(name),
-        })
+        self.lookup_fn(qualified_name).cloned()
     }
 }
 
@@ -18175,10 +18058,8 @@ mod cast_scope_index_tests {
         ((**graph).clone(), result.source_indices.clone())
     }
 
-    // Offline differential oracle for the removed scan, never reachable in production.
-    // This explicitly resolves the lane's real scope; ordinary unit runs stay fixture-bounded.
     #[test]
-    fn explicit_function_precedence_preserves_graph_order_for_type_lookup() {
+    fn graph_order_selects_the_first_alias_and_last_bare_slot_but_preserves_both_owners() {
         let (graph, indices) = fixture();
         let declarations: Vec<_> = graph
             .modules
@@ -18188,28 +18069,29 @@ mod cast_scope_index_tests {
                     .items
                     .iter()
                     .find(|item| authored_name_at(indices.clone(), (*item).clone()) == "Shared")?;
-                Some((module.func_env.name.clone(), item))
+                let owner = authored_name_at(indices.clone(), module.module.clone());
+                Some((owner, item))
             })
             .collect();
-        assert_eq!(declarations.len(), 2);
-        let [(first, a), (second, b)] = declarations.as_slice() else {
-            unreachable!()
+        let [(_, a), (_, b)] = declarations.as_slice() else {
+            panic!("fixture must contain two declarations of Shared")
         };
-        let default = InterpContext::build_scope_indexes(&graph, indices.clone());
-        assert!(Rc::ptr_eq(default.type_items.get("Shared").unwrap(), a));
-        assert!(Rc::ptr_eq(default.fn_nodes.get("Shared").unwrap(), b));
-        for (order, winner) in [
-            ([first.clone(), second.clone()], a),
-            ([second.clone(), first.clone()], b),
-        ] {
-            let indexes = InterpContext::build_scope_indexes_with_module_order(
-                &graph,
-                indices.clone(),
-                Some(&order),
-            );
-            assert!(Rc::ptr_eq(indexes.type_items.get("Shared").unwrap(), a));
-            assert!(Rc::ptr_eq(indexes.fn_nodes.get("Shared").unwrap(), winner));
-            assert!(indexes.ambiguous_bare_function_names.contains("Shared"));
+        let mut modules: Vec<_> = graph.modules.iter().cloned().collect();
+        modules.reverse();
+        let reversed = ResolvedGraph {
+            modules: Rc::new(modules.into()),
+            ..graph.clone()
+        };
+        for (scope, first, last) in [(&graph, a, b), (&reversed, b, a)] {
+            let indexes = InterpContext::build_scope_indexes(scope, indices.clone());
+            assert!(Rc::ptr_eq(indexes.type_items.get("Shared").unwrap(), first));
+            assert!(Rc::ptr_eq(indexes.fn_nodes.get("Shared").unwrap(), last));
+            for (owner, item) in &declarations {
+                let qualified = indexes.recorded_target_fn(owner, "Shared").unwrap();
+                let local = indexes.site_resolved_fn(&item.span.file, "Shared").unwrap();
+                assert!(Rc::ptr_eq(qualified, item));
+                assert!(Rc::ptr_eq(local, item));
+            }
         }
     }
 
