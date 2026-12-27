@@ -2,37 +2,82 @@ module test.claim.alias_carrier_expected_type
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data act_types_source: String = "module std.types\n\ntype Bool = True | False\n\ntype List<element> = std.algebra.FreeMonoid<element>\n\ntype Map<key, value> = std.algebra.FinitelySupportedFunction<key, value>\n"
+data act_std_algebra_source: String = "module std.algebra\n\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n\ntype MapIntroductionEntry<K, V> {\n  key: K\n  value: V\n}\n\ntype FinitelySupportedFunction<K, V> {\n  lookup: fn(K) -> V?\n  empty: FinitelySupportedFunction<K, V>\n  get: fn(K) -> V?\n  insert: fn(K, V) -> FinitelySupportedFunction<K, V>\n  merge: fn(FinitelySupportedFunction<K, V>) -> FinitelySupportedFunction<K, V>\n  map_keys: fn() -> FreeMonoid<K>\n  map_values: fn() -> FreeMonoid<V>\n  map_has: fn(K) -> Bool\n  contains_key: fn(K) -> Bool\n  size: fn() -> Int\n}\n\nfn map_from_entries<K, V>(entries: FreeMonoid<MapIntroductionEntry<K, V>>) -> FinitelySupportedFunction<K, V> {\n  Empty\n}\n"
 
-data act_algebra_source: String = "module std.algebra\n\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n\ntype FinitelySupportedFunction<key, value>\n  = FsfEmpty\n"
+data act_std_optional_source: String = "module std.optional\n\ntype Optional<T>\n  = Absent\n  | Present { value: T }\n"
 
-data act_provider_source: String = "module test.claim.alias_carrier.provider\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcBoxDotted {\n  at: test.claim.alias_carrier.provider.AcPoint\n}\n"
+data act_std_types_source: String = "module std.types\n\ntype Bool = True | False\n\ntype List<element> = std.algebra.FreeMonoid<element>\n\ntype Map<key, value> = std.algebra.FinitelySupportedFunction<key, value>\n"
 
-data act_direct_field_source: String = "module test.claim.alias_carrier.direct_field\n\ndata ac_box: test.claim.alias_carrier.provider.AcBoxDotted = { at: { x: true, y: true } }\n"
+data act_provider_source: String = "module test.claim.alias_carrier.provider\n\nimport std.types { Bool }\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcBox {\n  at: test.claim.alias_carrier.provider.AcPoint\n}\n\ntype AcBoxed<value> {\n  v: value\n}\n"
 
-data act_bare_list_source: String = "module test.claim.alias_carrier.bare_list\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcPointList = std.algebra.FreeMonoid<AcPoint>\n\ntype AcHolder {\n  items: AcPointList\n}\n\ndata ac_holder: AcHolder = { items: [{ x: true, y: true }] }\n"
+data act_direct_field_source: String = "module test.claim.alias_carrier.direct_field\n\nimport std.types { Bool }\nimport test.claim.alias_carrier.provider { AcBox }\n\ndata ac_box: AcBox = { at: { x: true, y: true } }\n"
 
-data act_bare_map_source: String = "module test.claim.alias_carrier.bare_map\n\ntype AcTally = std.algebra.FinitelySupportedFunction<String, Bool>\n\ntype AcHolder {\n  tally: AcTally\n}\n\ndata ac_holder: AcHolder = { tally: { \"a\": true } }\n"
+data act_map_string_keyed_source: String = "module test.claim.alias_carrier.map_string_keyed\n\nimport std.types { Bool, Map }\n\ntype AcHolder {\n  tally: std.types.Map<String, Bool>\n}\n\ndata ac_holder: AcHolder = { tally: { \"a\": true } }\n"
 
-data act_shipped_list_source: String = "module test.claim.alias_carrier.shipped_list\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcHolder {\n  items: std.types.List<AcPoint>\n}\n\ndata ac_holder: AcHolder = { items: [{ x: true, y: true }] }\n"
+data act_dotted_freemonoid_list_source: String = "module test.claim.alias_carrier.dotted_freemonoid_list\n\nimport std.types { Bool }\nimport test.claim.alias_carrier.provider { AcPoint }\n\ntype AcHolder {\n  items: std.algebra.FreeMonoid<AcPoint>\n}\n\ndata ac_holder: AcHolder = { items: [{ x: true, y: true }] }\n"
 
-data act_shipped_map_source: String = "module test.claim.alias_carrier.shipped_map\n\ntype AcHolder {\n  tally: std.types.Map<String, Bool>\n}\n\ndata ac_holder: AcHolder = { tally: { \"a\": true } }\n"
+data act_alias_to_dotted_record_source: String = "module test.claim.alias_carrier.alias_to_dotted_record\n\nimport std.types { Bool }\nimport test.claim.alias_carrier.provider { AcPoint }\n\ntype AcAlias = test.claim.alias_carrier.provider.AcPoint\n\ntype AcHolder {\n  at: AcAlias\n}\n\ndata ac_holder: AcHolder = { at: { x: true, y: true } }\n"
 
-data act_missing_dotted_source: String = "module test.claim.alias_carrier.missing_dotted\n\ntype AcHolder {\n  at: test.claim.alias_carrier.provider.AcMissing\n}\n\ndata ac_holder: AcHolder = { at: { x: true } }\n"
+data act_alias_to_dotted_list_source: String = "module test.claim.alias_carrier.alias_to_dotted_list\n\nimport std.types { Bool }\nimport test.claim.alias_carrier.provider { AcPoint }\n\ntype AcRow = test.claim.alias_carrier.provider.AcPoint\n\ntype AcHolder {\n  items: std.types.List<AcRow>\n}\n\ndata ac_holder: AcHolder = { items: [{ x: true, y: true }] }\n"
 
-data act_missing_bare_source: String = "module test.claim.alias_carrier.missing_bare\n\ntype AcHolder {\n  at: AcNoSuchType\n}\n\ndata ac_holder: AcHolder = { at: { x: true } }\n"
+data act_alias_chain_two_hops_source: String = "module test.claim.alias_carrier.alias_chain_two_hops\n\nimport std.types { Bool }\nimport test.claim.alias_carrier.provider { AcPoint }\n\ntype AcRow<element> = std.types.List<element>\n\ntype AcHolder {\n  items: AcRow<AcPoint>\n}\n\ndata ac_holder: AcHolder = { items: [{ x: true, y: true }] }\n"
 
-data act_bare_alias_source: String = "module test.claim.alias_carrier.bare_alias\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcAlias = AcPoint\n\ntype AcHolder {\n  at: AcAlias\n}\n\ndata ac_holder: AcHolder = { at: { x: true, y: true } }\n"
+data act_alias_chain_map_source: String = "module test.claim.alias_carrier.alias_chain_map\n\nimport std.types { Bool, Map }\n\ntype AcTally<key, value> = std.types.Map<key, value>\n\ntype AcHolder {\n  tally: AcTally<String, Bool>\n}\n\ndata ac_holder: AcHolder = { tally: { \"a\": true } }\n"
 
-data act_map_at_record_source: String = "module test.claim.alias_carrier.map_at_record\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcHolder {\n  tally: AcPoint\n}\n\ndata ac_holder: AcHolder = { tally: { \"a\": true } }\n"
+data act_type_param_record_source: String = "module test.claim.alias_carrier.type_param_record\n\nimport std.types { Bool }\n\ntype AcHolder<T> {\n  at: T\n}\n\ndata ac_holder: AcHolder<Bool> = { at: { x: true } }\n"
 
-data act_dupe_left_source: String = "module test.claim.alias_carrier.dupe\n\ntype AcTwo {\n  a: Bool\n}\n"
+data act_type_param_map_source: String = "module test.claim.alias_carrier.type_param_map\n\nimport std.types { Bool }\n\ntype AcHolder<T> {\n  tally: T\n}\n\ndata ac_holder: AcHolder<Bool> = { tally: { \"a\": true } }\n"
 
-data act_dupe_right_source: String = "module test.claim.alias_carrier.dupe\n\ntype AcTwo {\n  a: Bool\n}\n\ntype AcBareHolder {\n  at: AcTwo\n}\n\ndata ac_bare_holder: AcBareHolder = { at: { a: true } }\n"
+data act_map_at_record_source: String = "module test.claim.alias_carrier.map_at_record\n\nimport std.types { Bool }\nimport test.claim.alias_carrier.provider { AcPoint }\n\ntype AcHolder {\n  tally: AcPoint\n}\n\ndata ac_holder: AcHolder = { tally: { \"a\": true } }\n"
 
-data act_ambiguous_record_source: String = "module test.claim.alias_carrier.ambiguous_record\n\ntype AcHolder {\n  at: test.claim.alias_carrier.dupe.AcTwo\n}\n\ndata ac_holder: AcHolder = { at: { a: true } }\n"
+data act_bare_alias_source: String = "module test.claim.alias_carrier.bare_alias\n\nimport std.types { Bool }\n\ntype AcPoint {\n  x: Bool\n  y: Bool\n}\n\ntype AcAlias = AcPoint\n\ntype AcHolder {\n  at: AcAlias\n}\n\ndata ac_holder: AcHolder = { at: { x: true, y: true } }\n"
 
-data act_ambiguous_list_source: String = "module test.claim.alias_carrier.ambiguous_list\n\ntype AcHolder {\n  items: test.claim.alias_carrier.dupe.AcTwo\n}\n\ndata ac_holder: AcHolder = { items: [{ a: true }] }\n"
+data act_ambiguous_bare_source: String = "module test.claim.alias_carrier.ambiguous_bare\n\nimport std.types { Bool }\nimport test.claim.alias_carrier.dupe_a { AcTwo }\nimport test.claim.alias_carrier.dupe_b { AcTwo }\n\ntype AcHolder {\n  at: AcTwo\n}\n\ndata ac_holder: AcHolder = { at: { a: true } }\n"
+
+data act_dupe_a_source: String = "module test.claim.alias_carrier.dupe_a\n\nimport std.types { Bool }\n\ntype AcTwo {\n  a: Bool\n}\n"
+
+data act_dupe_b_source: String = "module test.claim.alias_carrier.dupe_b\n\nimport std.types { Bool }\n\ntype AcTwo {\n  a: Bool\n}\n"
+
+data act_ingest: v2.compiler.source_authority.SourceRootIngest = [
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_std_algebra_source, id: ^act_std_algebra_read, unit: ^act_std_algebra_cu, path: "dag/test/claim/alias_carrier/std-algebra.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_std_optional_source, id: ^act_std_optional_read, unit: ^act_std_optional_cu, path: "dag/test/claim/alias_carrier/std-optional.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_std_types_source, id: ^act_std_types_read, unit: ^act_std_types_cu, path: "dag/test/claim/alias_carrier/std-types.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_provider_source, id: ^act_provider_read, unit: ^act_provider_cu, path: "dag/test/claim/alias_carrier/provider.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_direct_field_source, id: ^act_direct_field_read, unit: ^act_direct_field_cu, path: "dag/test/claim/alias_carrier/direct-field.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_map_string_keyed_source, id: ^act_map_string_keyed_read, unit: ^act_map_string_keyed_cu, path: "dag/test/claim/alias_carrier/map-string-keyed.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_dotted_freemonoid_list_source, id: ^act_dotted_freemonoid_list_read, unit: ^act_dotted_freemonoid_list_cu, path: "dag/test/claim/alias_carrier/dotted-freemonoid-list.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_to_dotted_record_source, id: ^act_alias_to_dotted_record_read, unit: ^act_alias_to_dotted_record_cu, path: "dag/test/claim/alias_carrier/alias-to-dotted-record.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_to_dotted_list_source, id: ^act_alias_to_dotted_list_read, unit: ^act_alias_to_dotted_list_cu, path: "dag/test/claim/alias_carrier/alias-to-dotted-list.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_chain_two_hops_source, id: ^act_alias_chain_two_hops_read, unit: ^act_alias_chain_two_hops_cu, path: "dag/test/claim/alias_carrier/alias-chain-two-hops.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_chain_map_source, id: ^act_alias_chain_map_read, unit: ^act_alias_chain_map_cu, path: "dag/test/claim/alias_carrier/alias-chain-map.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_type_param_record_source, id: ^act_type_param_record_read, unit: ^act_type_param_record_cu, path: "dag/test/claim/alias_carrier/type-param-record.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_type_param_map_source, id: ^act_type_param_map_read, unit: ^act_type_param_map_cu, path: "dag/test/claim/alias_carrier/type-param-map.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_map_at_record_source, id: ^act_map_at_record_read, unit: ^act_map_at_record_cu, path: "dag/test/claim/alias_carrier/map-at-record.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_bare_alias_source, id: ^act_bare_alias_read, unit: ^act_bare_alias_cu, path: "dag/test/claim/alias_carrier/bare-alias.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_ambiguous_bare_source, id: ^act_ambiguous_bare_read, unit: ^act_ambiguous_bare_cu, path: "dag/test/claim/alias_carrier/ambiguous-bare.dag")
+]
+
+data act_ambiguous_ingest: v2.compiler.source_authority.SourceRootIngest = [
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_std_algebra_source, id: ^act_amb_std_algebra_read, unit: ^act_amb_std_algebra_cu, path: "dag/test/claim/alias_carrier/std-algebra.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_std_optional_source, id: ^act_amb_std_optional_read, unit: ^act_amb_std_optional_cu, path: "dag/test/claim/alias_carrier/std-optional.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_std_types_source, id: ^act_amb_std_types_read, unit: ^act_amb_std_types_cu, path: "dag/test/claim/alias_carrier/std-types.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_provider_source, id: ^act_amb_provider_read, unit: ^act_amb_provider_cu, path: "dag/test/claim/alias_carrier/provider.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_direct_field_source, id: ^act_amb_direct_field_read, unit: ^act_amb_direct_field_cu, path: "dag/test/claim/alias_carrier/direct-field.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_map_string_keyed_source, id: ^act_amb_map_string_keyed_read, unit: ^act_amb_map_string_keyed_cu, path: "dag/test/claim/alias_carrier/map-string-keyed.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_dotted_freemonoid_list_source, id: ^act_amb_dotted_freemonoid_list_read, unit: ^act_amb_dotted_freemonoid_list_cu, path: "dag/test/claim/alias_carrier/dotted-freemonoid-list.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_to_dotted_record_source, id: ^act_amb_alias_to_dotted_record_read, unit: ^act_amb_alias_to_dotted_record_cu, path: "dag/test/claim/alias_carrier/alias-to-dotted-record.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_to_dotted_list_source, id: ^act_amb_alias_to_dotted_list_read, unit: ^act_amb_alias_to_dotted_list_cu, path: "dag/test/claim/alias_carrier/alias-to-dotted-list.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_chain_two_hops_source, id: ^act_amb_alias_chain_two_hops_read, unit: ^act_amb_alias_chain_two_hops_cu, path: "dag/test/claim/alias_carrier/alias-chain-two-hops.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_alias_chain_map_source, id: ^act_amb_alias_chain_map_read, unit: ^act_amb_alias_chain_map_cu, path: "dag/test/claim/alias_carrier/alias-chain-map.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_type_param_record_source, id: ^act_amb_type_param_record_read, unit: ^act_amb_type_param_record_cu, path: "dag/test/claim/alias_carrier/type-param-record.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_type_param_map_source, id: ^act_amb_type_param_map_read, unit: ^act_amb_type_param_map_cu, path: "dag/test/claim/alias_carrier/type-param-map.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_map_at_record_source, id: ^act_amb_map_at_record_read, unit: ^act_amb_map_at_record_cu, path: "dag/test/claim/alias_carrier/map-at-record.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_bare_alias_source, id: ^act_amb_bare_alias_read, unit: ^act_amb_bare_alias_cu, path: "dag/test/claim/alias_carrier/bare-alias.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_ambiguous_bare_source, id: ^act_amb_ambiguous_bare_read, unit: ^act_amb_ambiguous_bare_cu, path: "dag/test/claim/alias_carrier/ambiguous-bare.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_dupe_a_source, id: ^act_amb_dupe_a_read, unit: ^act_amb_dupe_a_cu, path: "dag/test/claim/alias_carrier/dupe-a.dag"),
+  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_dupe_b_source, id: ^act_amb_dupe_b_read, unit: ^act_amb_dupe_b_cu, path: "dag/test/claim/alias_carrier/dupe-b.dag")
+]
+
 
 fn act_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
   v2.compiler.source_authority.DagSourceReadWitness {
@@ -42,30 +87,6 @@ fn act_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, pa
     source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
-
-data act_ingest: v2.compiler.source_authority.SourceRootIngest = [
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_types_source, id: ^act_types_read, unit: ^act_types_cu, path: "dag/test/claim/alias_carrier/types.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_algebra_source, id: ^act_algebra_read, unit: ^act_algebra_cu, path: "dag/test/claim/alias_carrier/algebra.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_provider_source, id: ^act_provider_read, unit: ^act_provider_cu, path: "dag/test/claim/alias_carrier/provider.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_direct_field_source, id: ^act_direct_field_read, unit: ^act_direct_field_cu, path: "dag/test/claim/alias_carrier/direct_field.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_bare_list_source, id: ^act_bare_list_read, unit: ^act_bare_list_cu, path: "dag/test/claim/alias_carrier/bare_list.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_bare_map_source, id: ^act_bare_map_read, unit: ^act_bare_map_cu, path: "dag/test/claim/alias_carrier/bare_map.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_shipped_list_source, id: ^act_shipped_list_read, unit: ^act_shipped_list_cu, path: "dag/test/claim/alias_carrier/shipped_list.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_shipped_map_source, id: ^act_shipped_map_read, unit: ^act_shipped_map_cu, path: "dag/test/claim/alias_carrier/shipped_map.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_missing_dotted_source, id: ^act_missing_dotted_read, unit: ^act_missing_dotted_cu, path: "dag/test/claim/alias_carrier/missing_dotted.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_missing_bare_source, id: ^act_missing_bare_read, unit: ^act_missing_bare_cu, path: "dag/test/claim/alias_carrier/missing_bare.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_bare_alias_source, id: ^act_bare_alias_read, unit: ^act_bare_alias_cu, path: "dag/test/claim/alias_carrier/bare_alias.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_map_at_record_source, id: ^act_map_at_record_read, unit: ^act_map_at_record_cu, path: "dag/test/claim/alias_carrier/map_at_record.dag")
-]
-
-data act_ambiguous_ingest: v2.compiler.source_authority.SourceRootIngest = [
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_types_source, id: ^act_amb_types_read, unit: ^act_amb_types_cu, path: "dag/test/claim/alias_carrier/amb_types.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_algebra_source, id: ^act_amb_algebra_read, unit: ^act_amb_algebra_cu, path: "dag/test/claim/alias_carrier/amb_algebra.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_dupe_left_source, id: ^act_dupe_left_read, unit: ^act_dupe_left_cu, path: "dag/test/claim/alias_carrier/dupe_left.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_dupe_right_source, id: ^act_dupe_right_read, unit: ^act_dupe_right_cu, path: "dag/test/claim/alias_carrier/dupe_right.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_ambiguous_record_source, id: ^act_ambiguous_record_read, unit: ^act_ambiguous_record_cu, path: "dag/test/claim/alias_carrier/ambiguous_record.dag"),
-  test.claim.alias_carrier_expected_type.act_read(source: test.claim.alias_carrier_expected_type.act_ambiguous_list_source, id: ^act_ambiguous_list_read, unit: ^act_ambiguous_list_cu, path: "dag/test/claim/alias_carrier/ambiguous_list.dag")
-]
 
 fn act_ingest_normalized(ingest: v2.compiler.source_authority.SourceRootIngest) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
   v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: ingest, lm: v2.extdeps.languages.dag.dag_language_model())
@@ -111,54 +132,48 @@ test fn the_dotted_spelling_that_names_a_record_directly_reaches_its_fields() ->
   test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.direct_field"))
 }
 
-test fn a_bare_renaming_to_a_dotted_list_target_types_its_elements() -> Bool {
-  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.bare_list"))
-}
-
-test fn a_bare_renaming_to_a_dotted_map_target_walks_as_a_map() -> Bool {
-  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.bare_map"))
-}
-
-test fn std_types_list_spelled_as_a_path_types_its_elements() -> Bool {
-  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.shipped_list"))
-}
-
 test fn std_types_map_spelled_as_a_path_walks_as_a_map() -> Bool {
-  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.shipped_map"))
+  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.map_string_keyed"))
 }
 
-test fn a_dotted_head_that_answers_nothing_refuses_with_its_own_cause() -> Bool {
+test fn the_dotted_list_head_spelled_by_its_path_types_its_elements() -> Bool {
+  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.dotted_freemonoid_list"))
+}
+
+test fn a_bare_renaming_to_a_dotted_record_reaches_its_fields() -> Bool {
+  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.alias_to_dotted_record"))
+}
+
+test fn a_bare_renaming_to_a_dotted_list_types_its_elements() -> Bool {
+  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.alias_to_dotted_list"))
+}
+
+test fn a_renaming_chain_reaching_the_list_head_types_its_elements() -> Bool {
+  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.alias_chain_two_hops"))
+}
+
+test fn a_renaming_chain_reaching_the_map_head_walks_as_a_map() -> Bool {
+  test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.alias_chain_map"))
+}
+
+test fn a_type_parameter_as_a_field_type_refuses_with_its_own_cause() -> Bool {
   test.claim.alias_carrier_expected_type.act_refuses_with(
-    o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.missing_dotted"),
+    o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.type_param_record"),
     reason: ^resolve_anonymous_expected_head_not_found
   )
 }
 
-test fn a_bare_head_that_answers_nothing_refuses_with_its_own_cause() -> Bool {
+test fn a_type_parameter_as_a_map_field_type_refuses_with_its_own_cause() -> Bool {
   test.claim.alias_carrier_expected_type.act_refuses_with(
-    o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.missing_bare"),
+    o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.type_param_map"),
     reason: ^resolve_anonymous_expected_head_not_found
   )
 }
 
-test fn the_record_place_refuses_an_ambiguous_head() -> Bool {
+test fn a_map_literal_at_a_record_head_refuses() -> Bool {
   test.claim.alias_carrier_expected_type.act_refuses_with(
-    o: test.claim.alias_carrier_expected_type.act_resolve_ambiguous_subject(subject: "test.claim.alias_carrier.ambiguous_record"),
-    reason: ^resolve_anonymous_expected_head_ambiguous
-  )
-}
-
-test fn the_list_place_refuses_an_ambiguous_head() -> Bool {
-  test.claim.alias_carrier_expected_type.act_refuses_with(
-    o: test.claim.alias_carrier_expected_type.act_resolve_ambiguous_subject(subject: "test.claim.alias_carrier.ambiguous_list"),
-    reason: ^resolve_anonymous_expected_head_ambiguous
-  )
-}
-
-test fn a_bare_head_that_several_declarations_answer_refuses() -> Bool {
-  test.claim.alias_carrier_expected_type.act_refuses_with(
-    o: test.claim.alias_carrier_expected_type.act_resolve_ambiguous_subject(subject: "test.claim.alias_carrier.dupe"),
-    reason: ^resolve_anonymous_expected_head_ambiguous
+    o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.map_at_record"),
+    reason: ^resolve_anonymous_map_expected_type_not_map
   )
 }
 
@@ -166,9 +181,9 @@ test fn a_bare_renaming_keeps_its_lexical_answer() -> Bool {
   test.claim.alias_carrier_expected_type.act_accepts(o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.bare_alias"))
 }
 
-test fn a_map_literal_at_a_record_head_refuses() -> Bool {
+test fn a_bare_head_with_two_candidates_is_refused_by_the_lexical_chain() -> Bool {
   test.claim.alias_carrier_expected_type.act_refuses_with(
-    o: test.claim.alias_carrier_expected_type.act_resolve_subject(subject: "test.claim.alias_carrier.map_at_record"),
-    reason: ^resolve_anonymous_map_expected_type_not_map
+    o: test.claim.alias_carrier_expected_type.act_resolve_ambiguous_subject(subject: "test.claim.alias_carrier.ambiguous_bare"),
+    reason: ^resolve_ambiguous_on_lexical_chain
   )
 }
