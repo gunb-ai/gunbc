@@ -1732,8 +1732,8 @@ fn remote_build_operator_cli_refusal(operation: String) -> String {
   }
 }
 
-fn remote_build_operator_cli_entry(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> std.process.ProcessExit {
-  let outcome = remote_build_operator_cli_dispatch(operation: operation, target: target, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, wait_bound: wait_bound)
+fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> std.process.ProcessExit {
+  let outcome = remote_build_operator_cli_dispatch(operation: operation, targets: targets, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, wait_bound: wait_bound)
   match outcome {
     std.process.ExitSuccess => outcome
     std.process.ExitFailure { code: code, reason: why } =>
@@ -1750,15 +1750,39 @@ fn remote_build_operator_cli_not_sent_document(reason: String) -> String {
   extdeps.languages.json.emit.serialize_json(v: remote_build_run_json(r: RemoteBuildNotSent { step: "arguments", detail: reason }))
 }
 
-fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> std.process.ProcessExit {
-  if operation == remote_build_operator_cli_compile_word {
-    remote_compile_cli(worktree: remote_build_operator_cli_worktree, entry: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+data remote_build_operator_cli_target_separator: String = "\n"
+
+fn remote_build_operator_cli_targets(targets: String) -> std.types.List<String> {
+  filter(targets.split(sep: remote_build_operator_cli_target_separator), t => std.algebra.trim(s: t) != "")
+}
+
+fn remote_test_operands_are_patterns(operands: std.types.List<String>) -> Bool {
+  all(operands, o => match remote_test_operand_of(operand: o) { RemoteTestClaimPattern { pattern: _ } => true  RemoteTestDeclaredRow { row: _ } => false })
+}
+
+fn remote_build_operator_cli_dispatch(operation: String, targets: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> std.process.ProcessExit {
+  let operands = remote_build_operator_cli_targets(targets: targets)
+  if count(operands) == 0 {
+    std.process.ExitFailure { code: 2, reason: join(["remote-build client: ", operation, " was given no target"], "") }
+  } else if operation == remote_build_operator_cli_compile_word {
+    match (if count(operands) == 1 { operands |> first } else { none }) {
+      std.optional.Absent => std.process.ExitFailure { code: 2, reason: join(["remote-build client: compile takes one entry per request, and was given ", to_string(value: count(operands))], "") }
+      std.optional.Present { value: target } =>
+        remote_compile_cli(worktree: remote_build_operator_cli_worktree, entry: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+    }
   } else if operation == remote_build_operator_cli_test_word {
-    match remote_test_operand_of(operand: target) {
-      RemoteTestDeclaredRow { row } =>
-        remote_declared_cli(worktree: remote_build_operator_cli_worktree, row: row, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
-      RemoteTestClaimPattern { pattern } =>
-        remote_test_cli(worktree: remote_build_operator_cli_worktree, pattern: pattern, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+    if remote_test_operands_are_patterns(operands: operands) {
+      remote_test_cli(worktree: remote_build_operator_cli_worktree, patterns: operands, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+    } else {
+      match (if count(operands) == 1 { operands |> first } else { none }) {
+        std.optional.Absent => std.process.ExitFailure { code: 2, reason: join(["gunbc test: a declared operation row runs as its own invocation, and this one names ", to_string(value: count(operands)), " targets; run the row alone (`gunbc test <row>`), and the claim labels together"], "") }
+        std.optional.Present { value: target } => match remote_test_operand_of(operand: target) {
+          RemoteTestDeclaredRow { row } =>
+            remote_declared_cli(worktree: remote_build_operator_cli_worktree, row: row, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+          RemoteTestClaimPattern { pattern } =>
+            remote_test_cli(worktree: remote_build_operator_cli_worktree, patterns: [pattern], receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+        }
+      }
     }
   } else {
     std.process.ExitFailure { code: 2, reason: remote_build_operator_cli_refusal(operation: operation) }
@@ -2377,11 +2401,11 @@ fn remote_test_exit(receipt_path: String, run: RemoteTestRounds) -> std.process.
   }
 }
 
-fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> std.process.ProcessExit {
+fn remote_test_cli(worktree: String, patterns: std.types.List<String>, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> std.process.ProcessExit {
   match remote_build_cli_wait_bound(text: wait_bound) {
     CliWaitBoundRefused { text } => std.process.ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc test", text: text) }
-    CliWaitUnbounded => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
-    CliWaitBounded { bound } => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: std.optional.Present { value: bound })
+    CliWaitUnbounded => remote_test_cli_bounded(worktree: worktree, patterns: patterns, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
+    CliWaitBounded { bound } => remote_test_cli_bounded(worktree: worktree, patterns: patterns, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: std.optional.Present { value: bound })
   }
 }
 
@@ -2403,10 +2427,48 @@ fn remote_test_not_sent(receipt_path: String, step: String, detail: String) -> s
   remote_test_exit(receipt_path: receipt_path, run: remote_test_not_sent_rounds(step: step, detail: detail))
 }
 
-fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: std.measure.Second? = none) -> std.process.ProcessExit {
-  match gunbc.compute.test_selection.admit_claim_pattern(operand: pattern) {
-    gunbc.compute.test_selection.ClaimPatternRefused { operand, cause } => std.process.ExitFailure { code: 2, reason: concat("gunbc test: ", remote_test_label_refusal(remedy: gunbc.compute.test_selection.claim_pattern_refusal_remedy(cause: cause), refusal: concat("the pattern is refused: ", gunbc.compute.test_selection.claim_pattern_refusal_reason(operand: operand, cause: cause)))) }
-    gunbc.compute.test_selection.ClaimPatternAdmitted { pattern: parsed } =>
+type RemoteTestPatterns
+  = RemoteTestPatternsAdmitted { patterns: std.types.List<extdeps.bazel.target_pattern.TargetPattern> }
+  | RemoteTestPatternRefused { operand: String, cause: gunbc.compute.test_selection.ClaimPatternRefusal }
+
+fn remote_test_admit_patterns(patterns: std.types.List<String>) -> RemoteTestPatterns {
+  fold(patterns, init: RemoteTestPatternsAdmitted { patterns: [] }, f: (acc, p) => match acc {
+    RemoteTestPatternRefused { operand, cause } => RemoteTestPatternRefused { operand: operand, cause: cause }
+    RemoteTestPatternsAdmitted { patterns: kept } => match gunbc.compute.test_selection.admit_claim_pattern(operand: p) {
+      gunbc.compute.test_selection.ClaimPatternRefused { operand, cause } => RemoteTestPatternRefused { operand: operand, cause: cause }
+      gunbc.compute.test_selection.ClaimPatternAdmitted { pattern } => RemoteTestPatternsAdmitted { patterns: append(kept, items: [pattern]) }
+    }
+  })
+}
+
+fn remote_test_candidate_paths(patterns: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, paths: std.types.List<String>) -> std.types.List<String> {
+  std.list.distinct_by_key(flat_map(patterns, p => gunbc.compute.test_selection.claim_candidate_paths(pattern: p, paths: paths)), key: p => p)
+}
+
+fn remote_test_merge_module(into: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>, m: gunbc.compute.test_selection.ClaimModuleMatch) -> std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> {
+  if any(into, x => x.path == m.path) {
+    map(into, x => if x.path == m.path {
+      gunbc.compute.test_selection.ClaimModuleMatch { path: x.path, module_path: x.module_path, planned: concat(x.planned, m.planned |> filter(f => !any(x.planned, g => g == f))), declined: concat(x.declined, m.declined) }
+    } else { x })
+  } else {
+    append(into, items: [m])
+  }
+}
+
+fn remote_test_selection_union(selections: std.types.List<gunbc.compute.test_selection.TestSelection>) -> gunbc.compute.test_selection.TestSelection {
+  fold(selections, init: gunbc.compute.test_selection.TestSelectionMade { modules: [] }, f: (acc, sel) => match acc {
+    gunbc.compute.test_selection.TestSelectionRefused { cause } => gunbc.compute.test_selection.TestSelectionRefused { cause: cause }
+    gunbc.compute.test_selection.TestSelectionMade { modules: kept } => match sel {
+      gunbc.compute.test_selection.TestSelectionRefused { cause } => gunbc.compute.test_selection.TestSelectionRefused { cause: cause }
+      gunbc.compute.test_selection.TestSelectionMade { modules } => gunbc.compute.test_selection.TestSelectionMade { modules: fold(modules, init: kept, f: (into, m) => remote_test_merge_module(into: into, m: m)) }
+    }
+  })
+}
+
+fn remote_test_cli_bounded(worktree: String, patterns: std.types.List<String>, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: std.measure.Second? = none) -> std.process.ProcessExit {
+  match remote_test_admit_patterns(patterns: patterns) {
+    RemoteTestPatternRefused { operand, cause } => std.process.ExitFailure { code: 2, reason: concat("gunbc test: ", remote_test_label_refusal(remedy: gunbc.compute.test_selection.claim_pattern_refusal_remedy(cause: cause), refusal: concat("the pattern is refused: ", gunbc.compute.test_selection.claim_pattern_refusal_reason(operand: operand, cause: cause)))) }
+    RemoteTestPatternsAdmitted { patterns: parsed } =>
       match remote_build_cli_isolation(text: isolation) {
         std.optional.Absent => std.process.ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc test", text: isolation) }
         std.optional.Present { value: profile } =>
@@ -2416,10 +2478,10 @@ fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: Stri
               match gunbc.compute.test_run.list_tree(git: remote_build_client_git_program, worktree: worktree, commit: commit) {
                 gunbc.compute.test_run.TreeListingRefused { detail } => remote_test_not_sent(receipt_path: receipt_path, step: "git ls-tree", detail: detail)
                 gunbc.compute.test_run.TreeListed { paths } =>
-                  match gunbc.compute.test_run.read_claim_candidates(git: remote_build_client_git_program, worktree: worktree, commit: commit, paths: gunbc.compute.test_selection.claim_candidate_paths(pattern: parsed, paths: paths)) {
+                  match gunbc.compute.test_run.read_claim_candidates(git: remote_build_client_git_program, worktree: worktree, commit: commit, paths: remote_test_candidate_paths(patterns: parsed, paths: paths)) {
                     gunbc.compute.test_run.CandidateUnreadable { path } => remote_test_not_sent(receipt_path: receipt_path, step: "git show", detail: concat("the snapshot does not show a candidate file: ", path))
                     gunbc.compute.test_run.CandidatesRead { candidates } =>
-                      match remote_test_request_of(selection: gunbc.compute.test_selection.select_test_claims(pattern: parsed, paths: paths, candidates: candidates)) {
+                      match remote_test_request_of(selection: remote_test_selection_union(selections: map(parsed, p => gunbc.compute.test_selection.select_test_claims(pattern: p, paths: paths, candidates: candidates)))) {
                         RemoteTestNotSent { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
                         RemoteTestSend { modules, packs: _ } => remote_test_exit(
                           receipt_path: receipt_path,

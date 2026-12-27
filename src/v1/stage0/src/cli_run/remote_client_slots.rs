@@ -989,9 +989,12 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+/// `targets` are the invocation's operands, one per line (`gunbc.compute.remote_build_client`
+/// `remote_build_operator_cli_target_separator`): the client answers them together, so one
+/// invocation is one snapshot and one set of requests however many labels it names.
 pub fn try_remote_dag_operation(
     operation: &str,
-    target: &str,
+    targets: &str,
     host: &str,
 ) -> RemoteDispatchOutcome {
     let refused = |cause| RemoteDispatchOutcome::Refused { cause };
@@ -1100,7 +1103,7 @@ pub fn try_remote_dag_operation(
     };
     let operands = vec![
         ("operation".to_string(), operation.to_string()),
-        ("target".to_string(), target.to_string()),
+        ("targets".to_string(), targets.to_string()),
         ("identity_file".to_string(), String::new()),
         ("host".to_string(), host.to_string()),
         ("isolation".to_string(), String::new()),
