@@ -499,16 +499,17 @@ test fn the_switch_waits_for_the_rehearsal_the_fleet_rank_requirements_and_the_o
     && !gunbc.roadmap.piece_switch.enabled
 }
 
-fn tailnet_ends_not_waited_for(given: gunbc.planning.piece.Plan) -> std.types.List<String> {
-  let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: given), piece: gunbc.planning.piece.altrad8ud_unit_onboards_with_no_hand_step.altrad8ud_unit_onboards_with_no_hand_step.id)
-  map(filter([gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet.id, gunbc.planning.piece.a_machine_alone_at_its_site_has_its_controller_reached.a_machine_alone_at_its_site_has_its_controller_reached.id], id => !set_contains(reached, id)), id => id as String)
+fn bringups_without_the_tailnet_readback(given: gunbc.planning.piece.Plan) -> std.types.List<String> {
+  let index = gunbc.planning.piece.plan_index(given: given)
+  let ends = [gunbc.planning.piece.altrad8ud_unit_onboards_with_no_hand_step.altrad8ud_unit_onboards_with_no_hand_step.id, gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job.id, gunbc.planning.piece.h8dg6_serves_after_power_on_with_no_hand_step.h8dg6_serves_after_power_on_with_no_hand_step.id]
+  map(filter(ends, id => !set_contains(gunbc.planning.piece.reached_from(index: index, piece: id), gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet.id)), id => id as String)
 }
 
-test fn a_new_machine_waits_for_its_host_and_controller_on_the_tailnet() -> Bool {
-  count(tailnet_ends_not_waited_for(given: gunbc.planning.plan.plan)) == 0
+test fn every_bringup_waits_for_host_and_controller_on_the_tailnet() -> Bool {
+  count(bringups_without_the_tailnet_readback(given: gunbc.planning.plan.plan)) == 0
 }
 
-test fn a_tailnet_end_dropped_from_the_new_machine_result_is_named() -> Bool {
-  let dropped = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.altrad8ud_unit_onboards_with_no_hand_step.altrad8ud_unit_onboards_with_no_hand_step, need: gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet)
-  tailnet_ends_not_waited_for(given: dropped) == [gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet.id as String]
+test fn a_bringup_that_drops_the_tailnet_readback_is_named() -> Bool {
+  let dropped = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job, need: gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet)
+  bringups_without_the_tailnet_readback(given: dropped) == [gunbc.planning.piece.john_joins_the_fleet_and_runs_a_job.john_joins_the_fleet_and_runs_a_job.id as String]
 }
