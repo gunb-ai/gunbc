@@ -69,6 +69,19 @@ type HostCoolerCandidates
   | CoolerInferredFromFanSpeed { source: CoolerLawSource, fan_readings: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
   | CoolerOneOf { candidates: std.types.List<CoolerLawSource>, unresolved_because: std.types.NonEmptyStr, evidence: std.types.List<std.types.NonEmptyStr> }
 
+type CoolerIdentityStanding
+  = CoolerIdentityStated
+  | CoolerIdentityInferred { from: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
+  | CoolerIdentityUndecided { because: std.types.NonEmptyStr }
+
+fn cooler_identity_standing(cooler: HostCoolerCandidates) -> CoolerIdentityStanding {
+  match cooler {
+    CoolerInstalled { source: _ } => CoolerIdentityStated
+    CoolerInferredFromFanSpeed { source: _, fan_readings: f, read_obligation: o } => CoolerIdentityInferred { from: f, read_obligation: o }
+    CoolerOneOf { candidates: _, unresolved_because: b, evidence: _ } => CoolerIdentityUndecided { because: b }
+  }
+}
+
 type HostProcessorBinding
   = ProcessorKnown { cpu: extdeps.cpu.types.CpuModelCatalogRow }
   | ProcessorUnread { read_obligation: std.types.NonEmptyStr }
@@ -131,7 +144,7 @@ data fleet_cpu_cooling_subjects: std.types.List<HostCpuCoolingSubject> = [
   HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, processor: ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog }, cooler: CoolerInstalled { source: a50_law_source }, bound_on: "dan: Dynatron A50 (operator 2026-12-27, gunbc.design_ruling john_and_dan_coolers_are_a50_2026_12_27; its fan read 2300 rpm at 20 % duty, published 2400); EPYC 7702P (operator 2026-10-17 attestation, gunbc.machine_intake.supermicro_h11ssl_first_contact); cooler operator 2026-12-06" as std.types.NonEmptyStr },
   HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, processor: ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog }, cooler: ken_a38_by_fan_speed, bound_on: "ken: EPYC 7702P (gunbc.machine_intake.supermicro_h11ssl_unit_observation); cooler operator 2026-12-06" as std.types.NonEmptyStr },
   HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, processor: ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog }, cooler: CoolerInstalled { source: a50_law_source }, bound_on: "john: Dynatron A50 (operator 2026-12-27, gunbc.design_ruling john_and_dan_coolers_are_a50_2026_12_27; its fan read 2400 rpm at 20 % duty, as published); EPYC 7702P (gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt); cooler operator 2026-12-06" as std.types.NonEmptyStr },
-  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, processor: ProcessorUnread { read_obligation: "lionel carries two Opteron 6376, which have no catalogue row: read base clock, design power and caches from an AMD document and add the row to extdeps.cpu.amd" as std.types.NonEmptyStr }, cooler: CoolerOneOf { candidates: [], unresolved_because: "two Dynatron A13, one per socket, with no cooler row: Dynatron's own A13 page answered 404 on 2026-12-27 and only retailers print figures, which are not used; read Dynatron's A13 sheet" as std.types.NonEmptyStr, evidence: [] }, bound_on: "lionel: operator, 2026-12-27 (2x Opteron 6376, 2x Dynatron A13)" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, processor: ProcessorUnread { read_obligation: "lionel carries two Opteron 6376, which have no catalogue row: read base clock, design power and caches from an AMD document and add the row to extdeps.cpu.amd" as std.types.NonEmptyStr }, cooler: CoolerOneOf { candidates: [], unresolved_because: "two Dynatron A13, one per socket. Dynatron's page dynatroncorp.com/product/a13/, read 2026-12-27, prints MAXIMUM POWER 140W; the cooler has no catalogue row here yet, so no heat is credited to it" as std.types.NonEmptyStr, evidence: [] }, bound_on: "lionel: operator, 2026-12-27 (2x Opteron 6376, 2x Dynatron A13)" as std.types.NonEmptyStr },
 ]
 
 fn candidate_sources(cooler: HostCoolerCandidates) -> std.types.List<CoolerLawSource> {

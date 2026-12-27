@@ -497,11 +497,17 @@ fn planned(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, allowance: std
   }
 }
 
+fn circuit_rating_unread(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.NonEmptyStr {
+  match gunbc.fleet.fleet_power_circuit.circuit_rating_read_obligation(c: c) {
+    std.optional.Present { value: o } => o
+    std.optional.Absent => "its rating is not on record" as std.types.NonEmptyStr
+  }
+}
+
 fn plan_joint_with(inputs: PlanInputs, c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitPlan {
-  match c.rating {
-    gunbc.fleet.fleet_power_circuit.RatingUnread { read_obligation: o } => CircuitBudgetUnread { circuit: c, read_obligation: o }
-    gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: w, standing: _ } => plan_joint_within(inputs: inputs, c: c, limit: w)
-    gunbc.fleet.fleet_power_circuit.RatingOperatorStated { carry_limit: w, stated_by: _ } => plan_joint_within(inputs: inputs, c: c, limit: w)
+  match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: c) {
+    std.optional.Present { value: w } => plan_joint_within(inputs: inputs, c: c, limit: w)
+    std.optional.Absent => CircuitBudgetUnread { circuit: c, read_obligation: circuit_rating_unread(c: c) }
   }
 }
 

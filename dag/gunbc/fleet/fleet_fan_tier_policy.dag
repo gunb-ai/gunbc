@@ -341,9 +341,9 @@ type CpuClockCapRefusal
   | CapReadingOnOtherParts { host: product.host_identity.HostIdentity, change: gunbc.fleet.reading_parts.PartsChange, read_again: std.types.NonEmptyStr }
 
 type CpuClockCap
-  = CpuClockCapDerived { duty: std.measure.Percent, carried: std.measure.Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
+  = CpuClockCapDerived { duty: std.measure.Percent, carried: std.measure.Watt, cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
   | CpuClockCapEstimated { carried: std.measure.Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw, estimate: gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimate }
-  | CpuClockCapMeasured { duty: std.measure.Percent, carried: std.measure.Watt, reading: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading, holds: Bool }
+  | CpuClockCapMeasured { duty: std.measure.Percent, carried: std.measure.Watt, cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding, reading: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading, holds: Bool }
   | CpuClockCapRefused { cause: CpuClockCapRefusal }
 
 type CarriedFold
@@ -409,6 +409,7 @@ fn cap_from_reading(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolin
     CarriedLeast { power: carried } => CpuClockCapMeasured {
       duty: duty,
       carried: carried,
+      cooler: gunbc.fleet.fleet_cpu_cooling_subject.cooler_identity_standing(cooler: subject.cooler),
       reading: reading,
       holds: !gunbc.fleet.fleet_cpu_heat_rejection.boost_was_on(r: reading) && std.measure.watt_count(w: reading.package_power) <= std.measure.watt_count(w: carried),
     }
@@ -487,7 +488,7 @@ fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSu
                 gunbc.fleet.fleet_cpu_heat_rejection.ReadingOnOtherParts { reading: _, change: c } => CpuClockCapRefused { cause: CapReadingOnOtherParts { host: subject.host, change: c, read_again: loaded_package_power_read_again } }
                 gunbc.fleet.fleet_cpu_heat_rejection.NoReadingOnHost => match law_clocks(cpu: cpu, carried: carried) {
                   std.optional.Absent => CpuClockCapRefused { cause: CapClockFloorUnread { cpu_model: cpu.model_number } }
-                  std.optional.Present { value: c } => CpuClockCapDerived { duty: duty, carried: carried, selected: c.selected, bound_evidence: c.bound_evidence }
+                  std.optional.Present { value: c } => CpuClockCapDerived { duty: duty, carried: carried, cooler: gunbc.fleet.fleet_cpu_cooling_subject.cooler_identity_standing(cooler: subject.cooler), selected: c.selected, bound_evidence: c.bound_evidence }
                 }
               }
           }
@@ -861,7 +862,7 @@ fn host_fan_group_duties(host: product.host_identity.HostIdentity) -> FanGroupDu
   }
 }
 
-type SelectedClock { clock: std.measure.Hertz, fan_duty: std.measure.Percent }
+type SelectedClock { clock: std.measure.Hertz, fan_duty: std.measure.Percent, cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding }
 
 fn stale_reading_cause(cap: CpuClockCap) -> std.types.NonEmptyStr? {
   match cap {
@@ -874,19 +875,16 @@ fn stale_reading_cause(cap: CpuClockCap) -> std.types.NonEmptyStr? {
 
 fn selected_clock(cap: CpuClockCap) -> SelectedClock? {
   match cap {
-    CpuClockCapDerived { duty: d, carried: _, selected: ClockFitsUnderLaw { clock: c, power: _ }, bound_evidence: _ } => std.optional.Present { value: SelectedClock { clock: c, fan_duty: d } }
-    CpuClockCapMeasured { duty: d, carried: _, reading: r, holds: h } => if h { std.optional.Present { value: SelectedClock { clock: r.ceiling, fan_duty: d } } } else { std.optional.Absent }
+    CpuClockCapDerived { duty: d, carried: _, cooler: s, selected: ClockFitsUnderLaw { clock: c, power: _ }, bound_evidence: _ } => std.optional.Present { value: SelectedClock { clock: c, fan_duty: d, cooler: s } }
+    CpuClockCapMeasured { duty: d, carried: _, cooler: s, reading: r, holds: h } => if h { std.optional.Present { value: SelectedClock { clock: r.ceiling, fan_duty: d, cooler: s } } } else { std.optional.Absent }
     _ => std.optional.Absent
   }
 }
 
-fn host_selected_clock_cap(host: product.host_identity.HostIdentity) -> std.measure.Hertz? {
+fn host_selected_clock_cap(host: product.host_identity.HostIdentity) -> SelectedClock? {
   match host_clock_cap(host: host) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: c } => match selected_clock(cap: c) {
-      std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: s } => std.optional.Present { value: s.clock }
-    }
+    std.optional.Present { value: c } => selected_clock(cap: c)
   }
 }
 

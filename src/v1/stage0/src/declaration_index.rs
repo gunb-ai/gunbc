@@ -360,7 +360,7 @@ pub fn is_top_level_lens_module(module_path: &str) -> bool {
 }
 
 /// Walk one node's whole subtree, visiting every reachable child edge.
-fn for_each_node(node: &Rc<Node>, visit: &mut impl FnMut(&Rc<Node>)) {
+pub(super) fn for_each_node(node: &Rc<Node>, visit: &mut impl FnMut(&Rc<Node>)) {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         visit(node);
         for c in node.children.iter() {

@@ -187,7 +187,7 @@ fn price_the_actuation_against(
     std.optional.Present { value: _ } => match candidate {
       std.optional.Absent => UnpricedActuationRefused {
         request: request,
-        circuits: map(constraints, c => gunbc.fleet.fleet_power_circuit.circuit_label(c: c)),
+        circuits: map(constraints, c => gunbc.fleet.fleet_power_circuit.limit_text(c: c)),
         missing: unpriced_missing(request: request),
       }
       std.optional.Present { value: c } =>
@@ -210,7 +210,7 @@ fn price_the_actuation_against(
                     request: request,
                     candidate_label: c.label,
                     asked_for: gunbc.fleet.fleet_power_circuit.circuit_label(c: asked_for),
-                    demonstrated: map(constraints, x => gunbc.fleet.fleet_power_circuit.circuit_label(c: x)),
+                    demonstrated: map(constraints, x => gunbc.fleet.fleet_power_circuit.limit_text(c: x)),
                   }
                   std.optional.Present { value: served } =>
                     let mismatches = candidate_mismatches(request: request, candidate: c)
@@ -415,9 +415,9 @@ fn circuit_unread_obligation(host: product.host_identity.HostIdentity) -> std.ty
 
 fn no_constraint_warrant(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
   join([
-    "the circuit(s) carrying this host (",
-    join(map(gunbc.fleet.fleet_power_circuit.circuits_carrying(host: host), c => gunbc.fleet.fleet_power_circuit.circuit_label(c: c) as String), ", "),
-    ") have never opened and state no per-member draw bound, so no constraint is demonstrated; the obligation attaches the moment a trip is recorded or a bound is stated",
+    "no trip is on record for the circuit(s) carrying this host (",
+    join(map(gunbc.fleet.fleet_power_circuit.limits_above(host: host), c => gunbc.fleet.fleet_power_circuit.limit_text(c: c) as String), ", "),
+    ") and no per-member draw bound is stated for them, so no constraint is demonstrated; that no trip is on record does not say that none has opened, and the obligation attaches the moment a trip is recorded or a bound is stated",
   ], "") as std.types.NonEmptyStr
 }
 
