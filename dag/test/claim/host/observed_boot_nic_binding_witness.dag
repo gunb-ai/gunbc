@@ -302,6 +302,32 @@ test fn w_the_same_two_controller_readings_in_the_other_order_are_also_refused_b
   }
 }
 
+test fn w_another_host_edge_observation_on_a_candidate_port_does_not_select_it() -> Bool {
+  let readings = [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac), edge_observation(host: ken_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings) {
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: named, candidate_ports: _ } => product.host_identity.host_identity_eq(a: named, b: h8dg6_host)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+  }
+}
+
+test fn w_another_host_malformed_reading_does_not_stop_this_host_selection() -> Bool {
+  let readings = [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac), edge_observation(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at), edge_observation(host: ken_host, mac: unparseable_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings) {
+    gunbc.host.network_install.BootNicObserved { host: named, mac: observed_mac } =>
+      product.host_identity.host_identity_eq(a: named, b: h8dg6_host)
+        && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: h8dg6_port_b_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+  }
+}
+
 test fn w_a_request_that_matches_the_observed_boot_port_is_not_refused_before_staging() -> Bool {
   match gunbc.host.network_install.network_install_request_for(host: bobo_host) {
     std.optional.Present { value: request } =>
