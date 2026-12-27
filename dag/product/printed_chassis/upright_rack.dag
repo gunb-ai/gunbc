@@ -1,11 +1,18 @@
 module product.printed_chassis.upright_rack
 
-data pitch:Int=30000
+type RackDesign {pitch:std.measure.Micrometer,play:std.measure.Micrometer,peg:std.measure.Micrometer,provisional_cooler_projection:std.measure.Micrometer}
+data trial:RackDesign=RackDesign {
+ pitch:std.measure.micrometer(count:30000),
+ play:std.measure.micrometer(count:300),
+ peg:std.measure.micrometer(count:10000),
+ provisional_cooler_projection:std.measure.micrometer(count:180000)
+}
+data pitch:Int=um(m:trial.pitch)
 data tile:Int=4*pitch
 data rear:Int=2*pitch
 data rail_x:Int=pitch+pitch/2
-data play:Int=300
-data peg:Int=10000
+data play:Int=um(m:trial.play)
+data peg:Int=um(m:trial.peg)
 fn um(m:std.measure.Micrometer) -> Int {std.measure.micrometer_count(m:m) as Int}
 fn box(w:Int,h:Int,d:Int,x:Int,y:Int,z:Int) -> product.printed_chassis.assembly_geometry.Primitive {product.printed_chassis.assembly_geometry.block(w:w,h:h,d:d,x:x,y:y,z:z)}
 fn pin(x:Int,z:Int) -> product.printed_chassis.assembly_geometry.Primitive {box(w:peg,h:8000,d:peg,x:x,y: -4000,z:z)}
@@ -45,9 +52,9 @@ fn shoe(z:Int) -> product.printed_chassis.assembly_geometry.AssemblyPart {
  box(w:hi-inner+1000,h:4000,d:54000,x:(hi+inner+1000)/2,y:6000+lip,z:0)],cuts:[],
  note:"Slide along the existing rail from the front. Check wall, seams, handle and underside before loading. Print on end after checking peg supports.")
 }
-data supply_depth:Int=140000
-data supply_height:Int=150000
-data supply_width:Int=86000
+data supply_depth:Int=um(m:extdeps.power.corsair_rm_e.rps0215_case.depth)
+data supply_height:Int=um(m:extdeps.power.corsair_rm_e.rps0215_case.width)
+data supply_width:Int=um(m:extdeps.power.corsair_rm_e.rps0215_case.height)
 fn power(x:Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
  let z=rear+supply_depth/2+20000
  let d=supply_depth+10000
@@ -117,7 +124,7 @@ fn prototype(b:Bay) -> std.types.List<product.printed_chassis.assembly_geometry.
  let cooling=[fan(x:rail_x+3*pitch,z:pitch/2)]
  concat(foundation(b:b),concat(power(x:b.power_x),concat(guides,cooling)))
 }
-fn altra() -> Bay {bay(layout:product.printed_chassis.cassette.printed_configuration_layout,projection:180000)}
+fn altra() -> Bay {bay(layout:product.printed_chassis.cassette.printed_configuration_layout,projection:um(m:trial.provisional_cooler_projection))}
 
 fn stop(z:Int,face:Int) -> product.printed_chassis.assembly_geometry.AssemblyPart {
  component(id:tag(prefix:"Stop-",i:z),x:rail_x,z:z,adds:[pin(x:0,z:0),box(w:26000,h:16000,d:10000,x:0,y:8000,z:0),box(w:20000,h:12000,d:if face>0 {face} else {0-face},x:0,y:10000,z:face/2)],cuts:[],note:"Drop in after seating. Pull the front stop and remove the cable section before extraction. Peg retention unqualified.")
@@ -158,7 +165,7 @@ fn collins() -> gunbc.cli_wire.CliWireResponse {
  match product.printed_chassis.cassette_layout.layout_for(profile:product.printed_chassis.cassette_profiles.mt_collins_profile,edge_margin:product.printed_chassis.cassette_layout.tray_margin) {
  product.printed_chassis.cassette_layout.LayoutNeedsBoardOutline=>gunbc.cli_wire.CliWirePrintable {bytes:"",exit:std.process.exit_failure(reason:"Mt Collins needs a measured outline")}
  product.printed_chassis.cassette_layout.LayoutKnown {layout:l}=>{
- let b=bay(layout:l,projection:180000)
+ let b=bay(layout:l,projection:um(m:trial.provisional_cooler_projection))
  render(items:concat(foundation(b:b),compute(layout:l)))
  }
  }

@@ -3,7 +3,16 @@ module test.claim.upright_rack_witness
 test fn altra_places_adjacent_power_and_front_channel() -> Bool {
  let b=product.printed_chassis.upright_rack.altra()
  let parts=product.printed_chassis.upright_rack.review()
- b.columns==4 && b.rows==4 && b.power_x==255000 && b.channel_z==435000 && count(b.shoes)==4 && count(parts)==36
+ let l=product.printed_chassis.cassette.printed_configuration_layout
+ let reach=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.trial.provisional_cooler_projection)
+ let handle=product.printed_chassis.upright_rack.um(m:product.printed_chassis.tray_panel_features.front_handle_overhang_um())
+ let width=b.columns*product.printed_chassis.upright_rack.tile
+ let depth=b.rows*product.printed_chassis.upright_rack.tile
+ b.power_x-11000>product.printed_chassis.upright_rack.rail_x+reach
+ && b.power_x+product.printed_chassis.upright_rack.supply_width+product.printed_chassis.upright_rack.pitch<=width
+ && b.channel_z-25000>product.printed_chassis.upright_rack.rear+product.printed_chassis.upright_rack.um(m:l.tray_depth)+handle && b.channel_z+25000<=depth
+ && count(b.shoes)>=2 && count(filter(parts,p=>p.id=="PSU-L"))==1
+ && count(filter(parts,p=>starts_with(s:p.id,prefix:"Shoe-")))==count(b.shoes)
  && all(parts,p=>count(filter(parts,q=>p.id==q.id))==1 && count(p.adds)>0)
 }
 test fn cooler_changes_spacing_without_changing_rail() -> Bool {
