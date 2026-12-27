@@ -59,6 +59,26 @@ test fn w_an_adapter_that_carries_pwm_sets_nothing_apart() -> Bool {
   }
 }
 
+fn groups_without_headers(processor: std.types.List<std.types.NonEmptyStr>, chassis: std.types.List<std.types.NonEmptyStr>) -> std.types.List<gunbc.fleet.fleet_fan_tier_policy.FanGroupRole> {
+  match gunbc.fleet.fleet_fan_tier_policy.fan_group_separation(
+    wiring: wiring_with(adapter: without_pwm()),
+    outputs: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_outputs(),
+    cpu_headers: processor,
+    chassis_headers: chassis,
+  ) {
+    gunbc.fleet.fleet_fan_tier_policy.GroupHeadersUnread { groups } => groups
+    _ => []
+  }
+}
+
+test fn w_a_group_nobody_named_a_header_for_is_unread_and_not_set_apart() -> Bool {
+  let named = gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_groups()
+  (groups_without_headers(processor: [], chassis: named.chassis) == [gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans])
+    && (groups_without_headers(processor: named.processor, chassis: []) == [gunbc.fleet.fleet_fan_tier_policy.ChassisFans])
+    && (groups_without_headers(processor: [], chassis: []) == [gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans, gunbc.fleet.fleet_fan_tier_policy.ChassisFans])
+    && (count(groups_without_headers(processor: named.processor, chassis: named.chassis)) == 0)
+}
+
 test fn w_the_ordered_cables_unread_conductors_leave_the_groups_unread() -> Bool {
   match separation_with(adapter: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_ordered_fan_adapter) {
     gunbc.fleet.fleet_fan_tier_policy.GroupSeparationUnread { headers } => headers == ["FAN1", "FAN2", "FAN3", "FAN4"]

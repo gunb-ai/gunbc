@@ -172,20 +172,45 @@ test fn w_a_silent_start_without_its_codes_asks_for_them_before_any_hand_check()
   })
 }
 
-fn asks_only_for(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, symptom: extdeps.boards.supermicro_h8dg6.H8dg6Symptom) -> Bool {
+fn asks_only_for(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, symptom: extdeps.boards.supermicro_h8dg6.H8dg6Symptom, steps_without: std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>) -> Bool {
   match gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_next_checks(start: start) {
-    gunbc.machine_intake.supermicro_h8dg6_start_gap.ManualChecks { rows: rows } => (count(rows) > 0) && (rows == filter(extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_troubleshooting_checks, r => r.symptom == symptom))
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.ManualChecks { rows: rows, steps_without_a_check: without } => (concat([rows.head], rows.tail) == filter(extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_troubleshooting_checks, r => r.symptom == symptom)) && (without == steps_without)
     _ => false
   }
 }
 
 test fn w_the_manual_checks_follow_the_step_that_was_missed() -> Bool {
-  asks_only_for(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_start_with_codes, symptom: extdeps.boards.supermicro_h8dg6.MemoryErrors)
-    && asks_only_for(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.host_off_control, symptom: extdeps.boards.supermicro_h8dg6.NoPower)
+  asks_only_for(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_start_with_codes, symptom: extdeps.boards.supermicro_h8dg6.MemoryErrors, steps_without: [shown(code: 212), shown(code: 213), shown(code: 214), gunbc.machine_intake.supermicro_h8dg6_start_gap.RuntimeCodesStarted, gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived])
+    && asks_only_for(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.host_off_control, symptom: extdeps.boards.supermicro_h8dg6.NoPower, steps_without: [])
     && (match gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_next_checks(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_first_start) {
       gunbc.machine_intake.supermicro_h8dg6_start_gap.NoStepMissed => true
       _ => false
     })
+}
+
+fn says_no_check_is_listed_for(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, step: gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep) -> Bool {
+  match gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_next_checks(start: start) {
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.NoCheckListedFor { steps: steps } => steps == [step]
+    _ => false
+  }
+}
+
+test fn w_both_starts_that_stayed_at_code_56_say_nobody_has_a_check_for_the_network_boot() -> Bool {
+  let stopped = gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_stopped_starts
+  (count(stopped) == 2) && all(stopped, d => says_no_check_is_listed_for(start: d.start, step: gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted))
+}
+
+test fn w_the_start_that_missed_the_graphics_windows_says_nobody_has_a_check_for_them() -> Bool {
+  says_no_check_is_listed_for(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_second_start, step: gunbc.machine_intake.supermicro_h8dg6_start_gap.GraphicsCardsMapped)
+}
+
+test fn w_a_missed_picture_still_gets_the_manuals_checks_beside_a_missed_network_boot() -> Bool {
+  let start = designed_start(codes: [208, 209, 211, 212, 213, 214, 3, 5], beeps: none, power_led: none, throughout: [], at_the_end: [
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.seen(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived),
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.watched_and_absent(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.VideoAdapterFound),
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.watched_and_absent(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted),
+  ])
+  asks_only_for(start: start, symptom: extdeps.boards.supermicro_h8dg6.NoVideo, steps_without: [gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted])
 }
 
 fn admitted(slots: std.types.List<std.types.NonEmptyStr>) -> Bool {
