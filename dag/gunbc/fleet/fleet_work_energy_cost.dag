@@ -128,26 +128,27 @@ fn host_draw_power_state_attribution(profile: gunbc.fleet.fleet_host_power.HostP
   }
 }
 
+fn work_energy_cost_on(profile: gunbc.fleet.fleet_host_power.HostPowerProfile, installed: std.types.List<product.placement_supply.PhysicalAssetIdentity>, duration: std.measure.Second) -> WorkEnergyCostOutcome {
+  let host = profile.host as std.types.NonEmptyStr
+  match gunbc.fleet.reading_parts.parts_change(applies_to: profile.applies_to, installed: installed) {
+    std.optional.Absent => EnergyCostDerived {
+      cost: WorkEnergyCost {
+        host: host,
+        duration: duration,
+        draw: profile.draw,
+        amount: std.measure.money_amount_micro(count: marginal_energy_micros(draw: profile.draw, duration: duration)),
+        power_provenance: profile.provenance,
+        power_state_attribution: host_draw_power_state_attribution(profile: profile),
+      }
+    }
+    std.optional.Present { value: _ } => EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: profile.provenance, current: installed) }
+  }
+}
+
 fn work_energy_cost(host: std.types.NonEmptyStr, duration: std.measure.Second) -> WorkEnergyCostOutcome {
   match gunbc.fleet.fleet_host_power.host_power_profile(host: host) {
     Absent => EnergyCostRefused { cause: NoPowerProfileDeclared { host: host } }
-    Present { value } =>
-      match gunbc.fleet.reading_parts.parts_change(
-        applies_to: value.applies_to,
-        installed: gunbc.fleet.fleet_host_assembly.host_installed_components(host: value.host),
-      ) {
-        std.optional.Absent => EnergyCostDerived {
-          cost: WorkEnergyCost {
-            host: host,
-            duration: duration,
-            draw: value.draw,
-            amount: std.measure.money_amount_micro(count: marginal_energy_micros(draw: value.draw, duration: duration)),
-            power_provenance: value.provenance,
-            power_state_attribution: host_draw_power_state_attribution(profile: value),
-          }
-        }
-        std.optional.Present { value: _ } => EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: value.provenance, current: gunbc.fleet.fleet_host_assembly.host_installed_components(host: value.host)) }
-      }
+    Present { value } => work_energy_cost_on(profile: value, installed: gunbc.fleet.fleet_host_assembly.host_installed_components(host: value.host), duration: duration)
   }
 }
 
