@@ -156,15 +156,20 @@ test fn witness_inbox_revoked_receipt_reappears_with_prior() -> Bool {
 test fn witness_inbox_stale_live_receipt_refuses_its_row_not_the_inbox() -> Bool {
   match open_row(events: fixture_events()) {
     Absent => false
-    Present { value: open } => match inbox_of(events: concat(open.events, [gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: drifted_copy(receipt: open.receipt) }])) {
+    Present { value: open } => match inbox_of(events: concat(open.events, [(gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: open.receipt }), revocation_of(receipt: open.receipt), (gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: drifted_copy(receipt: open.receipt) })])) {
       gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => false
       gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjected { rows: rows } =>
         count(rows) > 1
-          && count(rows |> filter(row => row.node.node == open.node.node)) == 1
-          && all(rows, row => match row.status {
-            gunbc.roadmap.roadmap_acceptance_inbox.InboxReceiptMismatched => row.node.node == open.node.node
-            gunbc.roadmap.roadmap_acceptance_inbox.InboxAwaiting => !(row.node.node == open.node.node)
-            gunbc.roadmap.roadmap_acceptance_inbox.InboxWithheld => !(row.node.node == open.node.node)
+          && count(rows |> filter(row => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node) == open.receipt.identity)) == 1
+          && all(rows |> filter(row => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node) == open.receipt.identity), row => match row.status {
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxReceiptMismatched => true
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxAwaiting => false
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxWithheld => false
+          })
+          && all(rows |> filter(row => !(gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node) == open.receipt.identity)), row => match row.status {
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxReceiptMismatched => false
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxAwaiting => true
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxWithheld => true
           })
     }
   }
