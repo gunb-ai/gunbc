@@ -230,9 +230,19 @@ fn remote_build_placement_refusal_text(result: std.decision.RealizationSelection
   }
 }
 
+type RemoteBuildLayerCrossings {
+  host: product.host_identity.HostIdentity
+  unenforced: std.types.List<gunbc.compute.placement_limit_layer.UnenforcedLayerCrossing>
+}
+
 type RemoteBuildPlacementOrder {
   order: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>
   set_aside: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>
+  crossings: std.types.List<RemoteBuildLayerCrossings>
+}
+
+fn remote_build_placed_unenforced(placement: RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> std.types.List<gunbc.compute.placement_limit_layer.UnenforcedLayerCrossing> {
+  placement.crossings |> filter(c => product.host_identity.host_identity_eq(a: c.host, b: host)) |> flat_map(c => c.unenforced)
 }
 
 type RemoteBuildPlacementRound {
@@ -310,7 +320,11 @@ fn remote_build_placement_order(surveyed: std.types.List<RemoteBuildSurveyed>, l
     answer: gunbc.compute.remote_build.HostCannotServe { detail: concat("the load on a layer enclosing this host is unread, so one more seat cannot be admitted against it: ", remote_build_layered_text(layered: l)) },
   })
   let ranked = fold(read, init: RemoteBuildPlacementRound { remaining: read, order: [], set_aside: [] }, f: fn(acc, round) { remote_build_placement_round(acc: acc) })
-  RemoteBuildPlacementOrder { order: ranked.order, set_aside: concat(answered, concat(unread, ranked.set_aside)) }
+  RemoteBuildPlacementOrder {
+    order: ranked.order,
+    set_aside: concat(answered, concat(unread, ranked.set_aside)),
+    crossings: ranked.order |> map(c => RemoteBuildLayerCrossings { host: c.host, unenforced: gunbc.compute.placement_limit_layer.unenforced_layers_enclosing(layers: layers, host: c.host) }),
+  }
 }
 
 fn remote_build_placed_step(placement: RemoteBuildPlacementOrder, sends: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>) -> gunbc.compute.remote_build.RemoteBuildStep {

@@ -138,6 +138,18 @@ fn enclosing_layer_fits(layers: std.types.List<LimitLayer>, loads: std.types.Lis
   layers |> filter(l => layer_encloses(layer: l, host: host)) |> map(l => layer_fit(layer: l, loads: loads, sources: sources, host: host))
 }
 
+type UnenforcedLayerCrossing {
+  layer: std.decl_ref.DeclarationRef
+  read_obligation: std.types.NonEmptyStr
+}
+
+fn unenforced_layers_enclosing(layers: std.types.List<LimitLayer>, host: product.host_identity.HostIdentity) -> std.types.List<UnenforcedLayerCrossing> {
+  layers |> filter(l => layer_encloses(layer: l, host: host)) |> flat_map(l => match l.budget {
+    LayerBudgetUnread { read_obligation } => [UnenforcedLayerCrossing { layer: l.identity, read_obligation: read_obligation }]
+    LayerWattBudget { left: _ } => []
+  })
+}
+
 fn first_full_layer(fits: std.types.List<LayerFit>) -> LimitLayer? {
   fits |> flat_map(f => match f { LayerFull { layer, headroom: _ } => [layer]  _ => [] }) |> first
 }
@@ -184,7 +196,7 @@ fn power_circuit_layers(watts_left: fn(gunbc.fleet.fleet_power_circuit.SharedPow
   gunbc.fleet.fleet_power_circuit.fleet_power_circuits() |> map(c => power_circuit_layer(circuit: c, watts_left: watts_left))
 }
 
-data circuit_power_plan_unlanded: std.types.NonEmptyStr = "the circuit's watts left for builds and each host's watts per build seat are the power-facts owner's functions (gunbc.fleet.circuit_power_plan watts_left_for_builds and build_seat_watts), which have not landed; until they do, a circuit layer is listed with its members and not enforced, and each build host stays inside its own ruled width" as std.types.NonEmptyStr
+data circuit_power_plan_unlanded: std.types.NonEmptyStr = "the circuit's watts left for builds and each host's watts per build seat are the power-facts owner's functions (gunbc.fleet.circuit_power_plan watts_left_for_builds and build_seat_watts), which have not landed; until they do, a circuit layer is listed with its members and not enforced, each build host stays inside its own ruled width, and every placement across the layer reports it (declared drop gunbc.rung_drop placement_limit_layer_power_budgets_unenforced)" as std.types.NonEmptyStr
 
 fn circuit_watts_left_unlanded(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> CircuitWattsLeft {
   CircuitWattsLeftUnread { read_obligation: circuit_power_plan_unlanded }

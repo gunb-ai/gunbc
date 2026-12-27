@@ -117,9 +117,45 @@ test fn a_refused_member_seat_figure_refuses_the_layer_and_never_reads_as_zero()
     && w_ordered(p: placed, host: w_srv3)
 }
 
-test fn an_unread_circuit_budget_is_listed_and_not_enforced() -> Bool {
-  let placed = w_place(layer: w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation: "fixture: no budget" as std.types.NonEmptyStr }), sources: w_plain())
+data w_unread_budget: std.types.NonEmptyStr = "fixture: no budget" as std.types.NonEmptyStr
+
+fn w_names_unenforced(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> Bool {
+  let crossed = gunbc.compute.remote_build_placement.remote_build_placed_unenforced(placement: p, host: host)
+  count(crossed) == 1 && all(crossed, u => std.decl_ref.declaration_ref_eq(a: u.layer, b: w_fixture_circuit) && (u.read_obligation as String) == (w_unread_budget as String))
+}
+
+test fn an_unread_circuit_budget_is_not_enforced_and_every_placement_across_it_reports_it() -> Bool {
+  let placed = w_place(layer: w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation: w_unread_budget }), sources: w_plain())
   w_ordered(p: placed, host: w_bobo) && w_ordered(p: placed, host: w_sam) && w_ordered(p: placed, host: w_srv3)
+    && w_names_unenforced(p: placed, host: w_bobo)
+    && w_names_unenforced(p: placed, host: w_sam)
+    && count(gunbc.compute.remote_build_placement.remote_build_placed_unenforced(placement: placed, host: w_srv3)) == 0
+}
+
+test fn an_enforced_layer_is_not_reported_as_unenforced() -> Bool {
+  let placed = w_place(layer: w_watts(left: 12), sources: w_plain())
+  count(gunbc.compute.remote_build_placement.remote_build_placed_unenforced(placement: placed, host: w_bobo)) == 0
+}
+
+test fn the_delivery_receipt_counts_the_unenforced_layers_it_crossed() -> Bool {
+  let placed = w_place(layer: w_layer(budget: gunbc.compute.placement_limit_layer.LayerBudgetUnread { read_obligation: w_unread_budget }), sources: w_plain())
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+    std.optional.Absent => false
+    std.optional.Present { value: commit } => {
+      let record = gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
+        host: w_bobo,
+        commit: commit,
+        payload_bytes: 12,
+        staging_cleanup: none,
+        answer_by: none,
+        unenforced_layers: gunbc.compute.remote_build_placement.remote_build_placed_unenforced(placement: placed, host: w_bobo),
+      }
+      let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_delivery_json(d: record))
+      std.algebra.string_contains(s: receipt, pattern: "\"unenforced_layers\"")
+        && std.algebra.string_contains(s: receipt, pattern: "w_fixture_circuit")
+        && std.algebra.string_contains(s: receipt, pattern: "fixture: no budget")
+    }
+  }
 }
 
 test fn within_the_layers_the_cheapest_watts_fill_first() -> Bool {
