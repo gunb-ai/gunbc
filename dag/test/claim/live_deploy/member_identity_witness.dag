@@ -1,48 +1,31 @@
 module test.claim.live_deploy.member_identity_witness
 
-import std.types { Bool, String, List, NonEmptyStr, CommitSha }
-import std.optional { Present }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
-import extdeps.systemd { Active, Failed, Inactive }
-import gunbc.live_deploy.member_identity {
-  ConvergedMember, TreePublication, Executable, UnitFile, UnitManager, ServiceProcess, OidcConfigFile,
-  TreePublicationIdentity, UnitFileIdentity, UnitManagerStanding, ManagerLoadedCurrent, ManagerNeedsReload,
-  ServiceProcessIdentity, ProcessRunningRelease, ProcessNotRunning,
-  MemberIdentity, TreeIdentity, ExecutableIdentity, UnitFileAt, UnitManagerAt, ProcessAt,
-  ObservedMember, MemberObserved, MemberAbsentOnHost, MemberUnobservable,
-  MemberDecision, AlreadyConverged, Create, Replace, MemberRefused,
-  MemberRefusalCause, ObservationIsOfAnotherMember, DecisionFiledUnderAnotherMember,
-  decide_member, decide_release_members, release_member_roster, derive_member_plan, ReleaseTarget,
-  converged_member_eq, DirectoryRoot,
-  EffectDerivation, EffectsDerived, EffectsRefused, effect_labels, plan_publishes_tree,
-}
 
-fn rev_a() -> CommitSha { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha }
-fn rev_b() -> CommitSha { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as CommitSha }
-fn bin_a() -> Digest { sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111" as NonEmptyStr) }
-fn bin_b() -> Digest { sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as NonEmptyStr) }
-fn unit_a() -> Fnv1a64Structural { content_hash_atom(value: "[Unit]\nDescription=a\n" as NonEmptyStr) }
-fn unit_b() -> Fnv1a64Structural { content_hash_atom(value: "[Unit]\nDescription=b\n" as NonEmptyStr) }
-fn unit_name() -> NonEmptyStr { "gunbc-roadmap.service" as NonEmptyStr }
+fn rev_a() -> std.types.CommitSha { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.CommitSha }
+fn rev_b() -> std.types.CommitSha { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as std.types.CommitSha }
+fn bin_a() -> extdeps.crypto.hash.Digest { extdeps.crypto.hash.sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.types.NonEmptyStr) }
+fn bin_b() -> extdeps.crypto.hash.Digest { extdeps.crypto.hash.sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr) }
+fn unit_a() -> std.content_hash.Fnv1a64Structural { std.content_hash.content_hash_atom(value: "[Unit]\nDescription=a\n" as std.types.NonEmptyStr) }
+fn unit_b() -> std.content_hash.Fnv1a64Structural { std.content_hash.content_hash_atom(value: "[Unit]\nDescription=b\n" as std.types.NonEmptyStr) }
+fn unit_name() -> std.types.NonEmptyStr { "gunbc-roadmap.service" as std.types.NonEmptyStr }
 
-fn release_target() -> ReleaseTarget { ReleaseTarget { revision: rev_a(), executable: bin_a(), unit: unit_name() } }
+fn release_target() -> gunbc.live_deploy.member_identity.ReleaseTarget { gunbc.live_deploy.member_identity.ReleaseTarget { revision: rev_a(), executable: bin_a(), unit: unit_name() } }
 
-fn desired_tree() -> MemberIdentity { TreeIdentity { tree: TreePublicationIdentity { revision: rev_a(), tracked_projection_clean: true } } }
-fn desired_bin() -> MemberIdentity { ExecutableIdentity { digest: bin_a() } }
-fn desired_file() -> MemberIdentity { UnitFileAt { file: UnitFileIdentity { unit: unit_name(), document: unit_a() } } }
-fn desired_manager() -> MemberIdentity { UnitManagerAt { standing: ManagerLoadedCurrent } }
-fn desired_process() -> MemberIdentity { ProcessAt { process: ProcessRunningRelease { revision: rev_a() } } }
+fn desired_tree() -> gunbc.live_deploy.member_identity.MemberIdentity { gunbc.live_deploy.member_identity.TreeIdentity { tree: gunbc.live_deploy.member_identity.TreePublicationIdentity { revision: rev_a(), tracked_projection_clean: true } } }
+fn desired_bin() -> gunbc.live_deploy.member_identity.MemberIdentity { gunbc.live_deploy.member_identity.ExecutableIdentity { digest: bin_a() } }
+fn desired_file() -> gunbc.live_deploy.member_identity.MemberIdentity { gunbc.live_deploy.member_identity.UnitFileAt { file: gunbc.live_deploy.member_identity.UnitFileIdentity { unit: unit_name(), document: unit_a() } } }
+fn desired_manager() -> gunbc.live_deploy.member_identity.MemberIdentity { gunbc.live_deploy.member_identity.UnitManagerAt { standing: gunbc.live_deploy.member_identity.ManagerLoadedCurrent } }
+fn desired_process() -> gunbc.live_deploy.member_identity.MemberIdentity { gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessRunningRelease { revision: rev_a() } } }
 
-fn desired_for(m: ConvergedMember) -> MemberIdentity {
+fn desired_for(m: gunbc.live_deploy.member_identity.ConvergedMember) -> gunbc.live_deploy.member_identity.MemberIdentity {
   match m {
-    Executable => desired_bin()
-    TreePublication => desired_tree()
-    UnitFile => desired_file()
-    UnitManager => desired_manager()
-    ServiceProcess => desired_process()
-    DirectoryRoot { path: _ } => desired_bin()
-    OidcConfigFile => desired_bin()
+    gunbc.live_deploy.member_identity.Executable => desired_bin()
+    gunbc.live_deploy.member_identity.TreePublication => desired_tree()
+    gunbc.live_deploy.member_identity.UnitFile => desired_file()
+    gunbc.live_deploy.member_identity.UnitManager => desired_manager()
+    gunbc.live_deploy.member_identity.ServiceProcess => desired_process()
+    gunbc.live_deploy.member_identity.DirectoryRoot { path: _ } => desired_bin()
+    gunbc.live_deploy.member_identity.OidcConfigFile => desired_bin()
     GitWorkerSubtree { path: _, child: _ } => desired_bin()
     RepositorySharedPosture { path: _ } => desired_bin()
     DrainPathUnit { path: _ } => desired_bin()
@@ -50,33 +33,33 @@ fn desired_for(m: ConvergedMember) -> MemberIdentity {
   }
 }
 
-fn converged_observation_for(m: ConvergedMember) -> ObservedMember {
-  MemberObserved { identity: desired_for(m: m) }
+fn converged_observation_for(m: gunbc.live_deploy.member_identity.ConvergedMember) -> gunbc.live_deploy.member_identity.ObservedMember {
+  gunbc.live_deploy.member_identity.MemberObserved { identity: desired_for(m: m) }
 }
 
-fn plan_with(observed: fn(ConvergedMember) -> ObservedMember) -> EffectDerivation {
-  derive_member_plan(
-    roster: release_member_roster(),
-    desired: m => Present { value: desired_for(m: m) },
+fn plan_with(observed: fn(gunbc.live_deploy.member_identity.ConvergedMember) -> gunbc.live_deploy.member_identity.ObservedMember) -> gunbc.live_deploy.member_identity.EffectDerivation {
+  gunbc.live_deploy.member_identity.derive_member_plan(
+    roster: gunbc.live_deploy.member_identity.release_member_roster(),
+    desired: m => std.optional.Present { value: desired_for(m: m) },
     observed: observed,
     target: release_target(),
   )
 }
 
-fn converged_observations() -> EffectDerivation {
+fn converged_observations() -> gunbc.live_deploy.member_identity.EffectDerivation {
   plan_with(observed: m => converged_observation_for(m: m))
 }
 
-fn labels_of(d: EffectDerivation) -> List<String> {
-  match d { EffectsDerived { plan } => effect_labels(plan: plan)  EffectsRefused { refusals: _ } => ["REFUSED"] }
+fn labels_of(d: gunbc.live_deploy.member_identity.EffectDerivation) -> std.types.List<String> {
+  match d { gunbc.live_deploy.member_identity.EffectsDerived { plan } => gunbc.live_deploy.member_identity.effect_labels(plan: plan)  gunbc.live_deploy.member_identity.EffectsRefused { refusals: _ } => ["REFUSED"] }
 }
 
-fn labels(d: EffectDerivation) -> List<String> {
+fn labels(d: gunbc.live_deploy.member_identity.EffectDerivation) -> std.types.List<String> {
   labels_of(d: d)
 }
 
-fn one_drift(member: ConvergedMember, observed: ObservedMember) -> EffectDerivation {
-  plan_with(observed: m => if converged_member_eq(a: m, b: member) { observed } else { converged_observation_for(m: m) })
+fn one_drift(member: gunbc.live_deploy.member_identity.ConvergedMember, observed: gunbc.live_deploy.member_identity.ObservedMember) -> gunbc.live_deploy.member_identity.EffectDerivation {
+  plan_with(observed: m => if gunbc.live_deploy.member_identity.converged_member_eq(a: m, b: member) { observed } else { converged_observation_for(m: m) })
 }
 
 test fn an_already_converged_host_produces_zero_mutations() -> Bool {
@@ -84,67 +67,67 @@ test fn an_already_converged_host_produces_zero_mutations() -> Bool {
 }
 
 test fn executable_drift_installs_the_executable_and_restarts_its_consumer_only() -> Bool {
-  labels(d: one_drift(member: Executable, observed: MemberObserved { identity: ExecutableIdentity { digest: bin_b() } }))
+  labels(d: one_drift(member: gunbc.live_deploy.member_identity.Executable, observed: gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ExecutableIdentity { digest: bin_b() } }))
     == ["install-executable sha256:1111111111111111111111111111111111111111111111111111111111111111", "restart gunbc-roadmap.service"]
 }
 
 test fn unit_file_drift_writes_the_unit_reloads_the_manager_and_restarts() -> Bool {
-  labels(d: one_drift(member: UnitFile, observed: MemberObserved { identity: UnitFileAt { file: UnitFileIdentity { unit: unit_name(), document: unit_b() } } }))
+  labels(d: one_drift(member: gunbc.live_deploy.member_identity.UnitFile, observed: gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.UnitFileAt { file: gunbc.live_deploy.member_identity.UnitFileIdentity { unit: unit_name(), document: unit_b() } } }))
     == ["write-unit gunbc-roadmap.service", "daemon-reload", "restart gunbc-roadmap.service"]
 }
 
 test fn a_stale_manager_reloads_and_restarts_without_rewriting_the_file() -> Bool {
-  labels(d: one_drift(member: UnitManager, observed: MemberObserved { identity: UnitManagerAt { standing: ManagerNeedsReload } }))
+  labels(d: one_drift(member: gunbc.live_deploy.member_identity.UnitManager, observed: gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.UnitManagerAt { standing: gunbc.live_deploy.member_identity.ManagerNeedsReload } }))
     == ["daemon-reload", "restart gunbc-roadmap.service"]
 }
 
 test fn a_failed_process_restarts_and_nothing_else() -> Bool {
-  labels(d: one_drift(member: ServiceProcess, observed: MemberObserved { identity: ProcessAt { process: ProcessNotRunning { active: Failed } } }))
+  labels(d: one_drift(member: gunbc.live_deploy.member_identity.ServiceProcess, observed: gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessNotRunning { active: extdeps.systemd.Failed } } }))
     == ["restart gunbc-roadmap.service"]
 }
 
 test fn an_active_process_running_the_previous_release_restarts() -> Bool {
-  labels(d: one_drift(member: ServiceProcess, observed: MemberObserved { identity: ProcessAt { process: ProcessRunningRelease { revision: rev_b() } } }))
+  labels(d: one_drift(member: gunbc.live_deploy.member_identity.ServiceProcess, observed: gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessRunningRelease { revision: rev_b() } } }))
     == ["restart gunbc-roadmap.service"]
 }
 
 test fn a_dirty_projection_at_the_desired_revision_republishes_the_tree() -> Bool {
-  labels(d: one_drift(member: TreePublication, observed: MemberObserved { identity: TreeIdentity { tree: TreePublicationIdentity { revision: rev_a(), tracked_projection_clean: false } } }))
+  labels(d: one_drift(member: gunbc.live_deploy.member_identity.TreePublication, observed: gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.TreeIdentity { tree: gunbc.live_deploy.member_identity.TreePublicationIdentity { revision: rev_a(), tracked_projection_clean: false } } }))
     == ["publish-tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "restart gunbc-roadmap.service"]
 }
 
 test fn absence_creates_and_unobservability_refuses() -> Bool {
-  labels(d: one_drift(member: Executable, observed: MemberAbsentOnHost { member: Executable }))
+  labels(d: one_drift(member: gunbc.live_deploy.member_identity.Executable, observed: gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: gunbc.live_deploy.member_identity.Executable }))
     == ["install-executable sha256:1111111111111111111111111111111111111111111111111111111111111111", "restart gunbc-roadmap.service"]
-    && (match one_drift(member: Executable, observed: MemberUnobservable { member: Executable, cause: "sha256sum refused" }) {
-      EffectsRefused { refusals } => count(refusals) == 1
-      EffectsDerived { plan: _ } => false
+    && (match one_drift(member: gunbc.live_deploy.member_identity.Executable, observed: (gunbc.live_deploy.member_identity.MemberUnobservable { member: gunbc.live_deploy.member_identity.Executable, cause: "sha256sum refused" })) {
+      gunbc.live_deploy.member_identity.EffectsRefused { refusals } => count(refusals) == 1
+      gunbc.live_deploy.member_identity.EffectsDerived { plan: _ } => false
     })
 }
 
 test fn an_absent_repository_plans_the_tree_publication() -> Bool {
-  match one_drift(member: TreePublication, observed: MemberAbsentOnHost { member: TreePublication }) {
-    EffectsRefused { refusals: _ } => false
-    EffectsDerived { plan } => plan_publishes_tree(plan: plan)
+  match one_drift(member: gunbc.live_deploy.member_identity.TreePublication, observed: (gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: gunbc.live_deploy.member_identity.TreePublication })) {
+    gunbc.live_deploy.member_identity.EffectsRefused { refusals: _ } => false
+    gunbc.live_deploy.member_identity.EffectsDerived { plan } => gunbc.live_deploy.member_identity.plan_publishes_tree(plan: plan)
   }
 }
 
 test fn an_observation_of_another_member_is_refused() -> Bool {
-  match decide_member(member: TreePublication, desired: desired_tree(), observed: MemberObserved { identity: desired_bin() }, installed: InstalledReleaseUnobserved { reason: "this witness asks about a wrong-member observation, where the release position cannot matter" }) {
-    MemberRefused { member: TreePublication, cause: ObservationIsOfAnotherMember { observed: Executable } } => true
+  match gunbc.live_deploy.member_identity.decide_member(member: gunbc.live_deploy.member_identity.TreePublication, desired: desired_tree(), observed: (gunbc.live_deploy.member_identity.MemberObserved { identity: desired_bin() }), installed: InstalledReleaseUnobserved { reason: "this witness asks about a wrong-member observation, where the release position cannot matter" }) {
+    gunbc.live_deploy.member_identity.MemberRefused { member: gunbc.live_deploy.member_identity.TreePublication, cause: gunbc.live_deploy.member_identity.ObservationIsOfAnotherMember { observed: gunbc.live_deploy.member_identity.Executable } } => true
     _ => false
   }
 }
 
 test fn a_fully_drifted_host_derives_each_mutation_once_in_order() -> Bool {
   let d = plan_with(observed: m => match m {
-    Executable => MemberObserved { identity: ExecutableIdentity { digest: bin_b() } }
-    TreePublication => MemberObserved { identity: TreeIdentity { tree: TreePublicationIdentity { revision: rev_b(), tracked_projection_clean: true } } }
-    UnitFile => MemberObserved { identity: UnitFileAt { file: UnitFileIdentity { unit: unit_name(), document: unit_b() } } }
-    UnitManager => MemberObserved { identity: UnitManagerAt { standing: ManagerNeedsReload } }
-    ServiceProcess => MemberObserved { identity: ProcessAt { process: ProcessNotRunning { active: Inactive } } }
-    DirectoryRoot { path: _ } => converged_observation_for(m: m)
-    OidcConfigFile => converged_observation_for(m: m)
+    gunbc.live_deploy.member_identity.Executable => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ExecutableIdentity { digest: bin_b() } }
+    gunbc.live_deploy.member_identity.TreePublication => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.TreeIdentity { tree: gunbc.live_deploy.member_identity.TreePublicationIdentity { revision: rev_b(), tracked_projection_clean: true } } }
+    gunbc.live_deploy.member_identity.UnitFile => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.UnitFileAt { file: gunbc.live_deploy.member_identity.UnitFileIdentity { unit: unit_name(), document: unit_b() } } }
+    gunbc.live_deploy.member_identity.UnitManager => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.UnitManagerAt { standing: gunbc.live_deploy.member_identity.ManagerNeedsReload } }
+    gunbc.live_deploy.member_identity.ServiceProcess => gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ProcessAt { process: gunbc.live_deploy.member_identity.ProcessNotRunning { active: extdeps.systemd.Inactive } } }
+    gunbc.live_deploy.member_identity.DirectoryRoot { path: _ } => converged_observation_for(m: m)
+    gunbc.live_deploy.member_identity.OidcConfigFile => converged_observation_for(m: m)
     GitWorkerSubtree { path: _, child: _ } => converged_observation_for(m: m)
     RepositorySharedPosture { path: _ } => converged_observation_for(m: m)
     DrainPathUnit { path: _ } => converged_observation_for(m: m)

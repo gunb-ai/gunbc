@@ -1,80 +1,21 @@
 module gunbc.network_boot_manifest_broker
 
-import std.types { Bool, EpochMs, List, NonEmptyStr, String }
-import std.content_hash { serialize_content_hash }
-import std.decl_ref { DeclarationRef, decl_ref, decl_field_ref }
-import std.dissolution { unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.materialization_provider { length_prefixed_encode }
-import extdeps.uri { uri_wire }
-import extdeps.toolchain.types { Architecture, X86_64, X86, Aarch64, Arm, Armv7, Mips, Mipsel, Mips64, Mips64el, Riscv64, Wasm32 }
-import extdeps.provisioning.network_boot { ClientNetworkBootMode, UefiHttpBoot, UefiPxe, LegacyBiosPxe }
-import extdeps.provisioning.dhcp_client_arch {
-  dhcp_processor_architecture_code,
-  dhcp_client_processor_architecture,
-}
-import extdeps.crypto.mac {
-  MacKey,
-  MacKeyId,
-  MacSuite,
-  HmacSha256,
-  MacVerification,
-  MacVerified,
-  MacTagMismatch,
-  MacKeyUnknown,
-  MacKeyRetired,
-  MacSuiteMismatch,
-  MacTagMalformed,
-  VerifiedMessage,
-  MacSigning,
-  MacSigned,
-  MacKeyMaterialNotHex,
-  mac_sign,
-  mac_verify,
-}
-import gunbc.machine_intake.subject { IntakeAttemptId }
-import gunbc.secret_provision { SecretRef, fleet_secret_ref }
-import gunbc.network_boot_delivery {
-  signed_boot_manifest_window,
-  ManifestWindowOpen,
-  ManifestWindowNotYetValid,
-  ManifestWindowExpired,
-  ManifestVerificationNotYetValid,
-  ManifestVerificationExpired,
-  SignedBootManifestIdentity,
-  SignedBootManifestStanding,
-  SignedBootManifestVerified,
-  SignedBootManifestVerificationRefused,
-  BootstrapTrustStanding,
-  ProductionTrustedBootstrap,
-  ControlledNetworkBootstrap,
-  BootstrapTrustUnestablished,
-  NetworkBootManifestVerificationClass,
-  ManifestVerificationMac,
-  ManifestVerificationWrongMessage,
-  ManifestVerificationWrongArchitecture,
-  ManifestVerificationReplay,
-  ManifestVerificationSigningKey,
-  ManifestVerificationVerifiedKey,
-  ManifestVerificationSuite,
-  ManifestVerificationTrust,
-}
 
-data boot_manifest_protocol: NonEmptyStr = "gunbc.signed-boot-manifest.v1" as NonEmptyStr
+data boot_manifest_protocol: std.types.NonEmptyStr = "gunbc.signed-boot-manifest.v1" as std.types.NonEmptyStr
 
-data boot_manifest_mac_key_secret_ref: SecretRef = fleet_secret_ref(secret_id: "boot-manifest-mac-key")
+data boot_manifest_mac_key_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = gunbc.secret_provision.fleet_secret_ref(secret_id: "boot-manifest-mac-key")
 
-data boot_manifest_mac_suite: MacSuite = HmacSha256
+data boot_manifest_mac_suite: extdeps.crypto.mac.MacSuite = extdeps.crypto.mac.HmacSha256
 
 type SignedBootManifestTicket {
-  identity: SignedBootManifestIdentity
-  tag_hex: NonEmptyStr
+  identity: gunbc.network_boot_delivery.SignedBootManifestIdentity
+  tag_hex: std.types.NonEmptyStr
 }
 
 type BootManifestIssuanceRefusal
-  = ManifestIssuanceKeyIdDisagrees { claimed: MacKeyId, signing_key: MacKeyId }
-  | ManifestIssuanceKeyMaterialNotHex { key_id: MacKeyId }
-  | ManifestIssuanceWindowInverted { not_before: EpochMs, expiry: EpochMs }
+  = ManifestIssuanceKeyIdDisagrees { claimed: extdeps.crypto.mac.MacKeyId, signing_key: extdeps.crypto.mac.MacKeyId }
+  | ManifestIssuanceKeyMaterialNotHex { key_id: extdeps.crypto.mac.MacKeyId }
+  | ManifestIssuanceWindowInverted { not_before: std.types.EpochMs, expiry: std.types.EpochMs }
   | ManifestIssuanceTrustUnestablished
   | ManifestIssuanceDhcpArchUnpublished
 
@@ -83,28 +24,28 @@ type BootManifestIssuance
   | BootManifestIssuanceRefused { cause: BootManifestIssuanceRefusal }
 
 type SpentAttemptNonce {
-  attempt_id: IntakeAttemptId
-  nonce: NonEmptyStr
+  attempt_id: gunbc.machine_intake.subject.IntakeAttemptId
+  nonce: std.types.NonEmptyStr
 }
 
 type BootstrapTrustRoot {
-  signing_key_id: MacKeyId
-  standing: BootstrapTrustStanding
+  signing_key_id: extdeps.crypto.mac.MacKeyId
+  standing: gunbc.network_boot_delivery.BootstrapTrustStanding
 }
 
 type BootManifestExpectation {
   trust: BootstrapTrustRoot
-  spent_attempt_nonces: List<SpentAttemptNonce>
-  redeemed_at: EpochMs
+  spent_attempt_nonces: std.types.List<SpentAttemptNonce>
+  redeemed_at: std.types.EpochMs
 }
 
 type BootManifestVerification
-  = BootManifestAuthentic { identity: SignedBootManifestIdentity }
-  | BootManifestRefused { class: NetworkBootManifestVerificationClass }
+  = BootManifestAuthentic { identity: gunbc.network_boot_delivery.SignedBootManifestIdentity }
+  | BootManifestRefused { class: gunbc.network_boot_delivery.NetworkBootManifestVerificationClass }
 
 type PresentedBootManifest sole_constructor {
   ticket: SignedBootManifestTicket
-  signing_input: NonEmptyStr
+  signing_input: std.types.NonEmptyStr
 }
 
 fn present_boot_manifest(ticket: SignedBootManifestTicket) -> PresentedBootManifest? {
@@ -114,36 +55,36 @@ fn present_boot_manifest(ticket: SignedBootManifestTicket) -> PresentedBootManif
   }
 }
 
-fn refused(class: NetworkBootManifestVerificationClass) -> BootManifestVerification {
+fn refused(class: gunbc.network_boot_delivery.NetworkBootManifestVerificationClass) -> BootManifestVerification {
   BootManifestRefused { class: class }
 }
 
-fn boot_mode_preimage(mode: ClientNetworkBootMode) -> String {
+fn boot_mode_preimage(mode: extdeps.provisioning.network_boot.ClientNetworkBootMode) -> String {
   match mode {
-    UefiHttpBoot => "uefi-http"
-    UefiPxe { tftp_root: u } => concat("uefi-pxe:", uri_wire(uri: u) as String)
-    LegacyBiosPxe { tftp_root: u } => concat("legacy-bios-pxe:", uri_wire(uri: u) as String)
+    extdeps.provisioning.network_boot.UefiHttpBoot => "uefi-http"
+    extdeps.provisioning.network_boot.UefiPxe { tftp_root: u } => concat("uefi-pxe:", extdeps.uri.uri_wire(uri: u) as String)
+    extdeps.provisioning.network_boot.LegacyBiosPxe { tftp_root: u } => concat("legacy-bios-pxe:", extdeps.uri.uri_wire(uri: u) as String)
   }
 }
 
-fn boot_manifest_architecture_token(arch: Architecture) -> NonEmptyStr {
+fn boot_manifest_architecture_token(arch: extdeps.toolchain.types.Architecture) -> std.types.NonEmptyStr {
   match arch {
-    X86_64 => "x86_64" as NonEmptyStr
-    X86 => "x86" as NonEmptyStr
-    Aarch64 => "aarch64" as NonEmptyStr
-    Arm => "arm" as NonEmptyStr
-    Armv7 => "armv7" as NonEmptyStr
-    Mips => "mips" as NonEmptyStr
-    Mipsel => "mipsel" as NonEmptyStr
-    Mips64 => "mips64" as NonEmptyStr
-    Mips64el => "mips64el" as NonEmptyStr
-    Riscv64 => "riscv64" as NonEmptyStr
-    Wasm32 => "wasm32" as NonEmptyStr
+    extdeps.toolchain.types.X86_64 => "x86_64" as std.types.NonEmptyStr
+    extdeps.toolchain.types.X86 => "x86" as std.types.NonEmptyStr
+    extdeps.toolchain.types.Aarch64 => "aarch64" as std.types.NonEmptyStr
+    extdeps.toolchain.types.Arm => "arm" as std.types.NonEmptyStr
+    extdeps.toolchain.types.Armv7 => "armv7" as std.types.NonEmptyStr
+    extdeps.toolchain.types.Mips => "mips" as std.types.NonEmptyStr
+    extdeps.toolchain.types.Mipsel => "mipsel" as std.types.NonEmptyStr
+    extdeps.toolchain.types.Mips64 => "mips64" as std.types.NonEmptyStr
+    extdeps.toolchain.types.Mips64el => "mips64el" as std.types.NonEmptyStr
+    extdeps.toolchain.types.Riscv64 => "riscv64" as std.types.NonEmptyStr
+    extdeps.toolchain.types.Wasm32 => "wasm32" as std.types.NonEmptyStr
   }
 }
 
-fn signed_boot_manifest_signing_input(id: SignedBootManifestIdentity) -> NonEmptyStr? {
-  match dhcp_client_processor_architecture(arch: id.architecture, mode: id.boot_mode) {
+fn signed_boot_manifest_signing_input(id: gunbc.network_boot_delivery.SignedBootManifestIdentity) -> std.types.NonEmptyStr? {
+  match extdeps.provisioning.dhcp_client_arch.dhcp_client_processor_architecture(arch: id.architecture, mode: id.boot_mode) {
     Absent => none
     Present { value: dhcp_arch } =>
       Present {
@@ -154,37 +95,37 @@ fn signed_boot_manifest_signing_input(id: SignedBootManifestIdentity) -> NonEmpt
             id.attempt_id as String,
             id.nonce as String,
             boot_manifest_architecture_token(arch: id.architecture) as String,
-            to_string(dhcp_processor_architecture_code(a: dhcp_arch)),
+            to_string(extdeps.provisioning.dhcp_client_arch.dhcp_processor_architecture_code(a: dhcp_arch)),
             boot_mode_preimage(mode: id.boot_mode),
-            serialize_content_hash(hash: id.chainloader_digest) as String,
-            serialize_content_hash(hash: id.kernel_digest) as String,
-            serialize_content_hash(hash: id.initrd_digest) as String,
-            serialize_content_hash(hash: id.root_digest) as String,
+            std.content_hash.serialize_content_hash(hash: id.chainloader_digest) as String,
+            std.content_hash.serialize_content_hash(hash: id.kernel_digest) as String,
+            std.content_hash.serialize_content_hash(hash: id.initrd_digest) as String,
+            std.content_hash.serialize_content_hash(hash: id.root_digest) as String,
             id.kernel_cmdline as String,
             to_string(id.not_before),
             to_string(id.expiry),
             id.signing_key_identity as String,
             id.callback_identity as String,
-          ] |> map(f => length_prefixed_encode(s: f)),
+          ] |> map(f => std.judgment_contract.length_prefixed_encode(s: f)),
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
   }
 }
 
 fn issue_signed_boot_manifest(
-  identity: SignedBootManifestIdentity,
-  key: MacKey,
-  trust: BootstrapTrustStanding,
+  identity: gunbc.network_boot_delivery.SignedBootManifestIdentity,
+  key: extdeps.crypto.mac.MacKey,
+  trust: gunbc.network_boot_delivery.BootstrapTrustStanding,
 ) -> BootManifestIssuance {
   match trust {
-    BootstrapTrustUnestablished => BootManifestIssuanceRefused { cause: ManifestIssuanceTrustUnestablished }
-    ProductionTrustedBootstrap { grounds: _ } => issue_signed_boot_manifest_under_trust(identity: identity, key: key)
-    ControlledNetworkBootstrap { evidence: _ } => issue_signed_boot_manifest_under_trust(identity: identity, key: key)
+    gunbc.network_boot_delivery.BootstrapTrustUnestablished => BootManifestIssuanceRefused { cause: ManifestIssuanceTrustUnestablished }
+    gunbc.network_boot_delivery.ProductionTrustedBootstrap { grounds: _ } => issue_signed_boot_manifest_under_trust(identity: identity, key: key)
+    gunbc.network_boot_delivery.ControlledNetworkBootstrap { evidence: _ } => issue_signed_boot_manifest_under_trust(identity: identity, key: key)
   }
 }
 
-fn issue_signed_boot_manifest_under_trust(identity: SignedBootManifestIdentity, key: MacKey) -> BootManifestIssuance {
+fn issue_signed_boot_manifest_under_trust(identity: gunbc.network_boot_delivery.SignedBootManifestIdentity, key: extdeps.crypto.mac.MacKey) -> BootManifestIssuance {
   if identity.signing_key_identity != key.id {
     BootManifestIssuanceRefused {
       cause: ManifestIssuanceKeyIdDisagrees {
@@ -203,10 +144,10 @@ fn issue_signed_boot_manifest_under_trust(identity: SignedBootManifestIdentity, 
     match signed_boot_manifest_signing_input(id: identity) {
       Absent => BootManifestIssuanceRefused { cause: ManifestIssuanceDhcpArchUnpublished }
       Present { value: message } =>
-        match mac_sign(key: key, message: message) {
-          MacKeyMaterialNotHex { key_id: k } =>
+        match extdeps.crypto.mac.mac_sign(key: key, message: message) {
+          extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: k } =>
             BootManifestIssuanceRefused { cause: ManifestIssuanceKeyMaterialNotHex { key_id: k } }
-          MacSigned { tag: t } =>
+          extdeps.crypto.mac.MacSigned { tag: t } =>
             BootManifestIssued {
               ticket: SignedBootManifestTicket { identity: identity, tag_hex: t.hex },
             }
@@ -215,90 +156,90 @@ fn issue_signed_boot_manifest_under_trust(identity: SignedBootManifestIdentity, 
   }
 }
 
-fn attempt_nonce_spent(spent: List<SpentAttemptNonce>, attempt_id: IntakeAttemptId, nonce: NonEmptyStr) -> Bool {
+fn attempt_nonce_spent(spent: std.types.List<SpentAttemptNonce>, attempt_id: gunbc.machine_intake.subject.IntakeAttemptId, nonce: std.types.NonEmptyStr) -> Bool {
   spent |> any(row => row.attempt_id == attempt_id && row.nonce == nonce)
 }
 
 fn verify_signed_boot_manifest(
   presented: PresentedBootManifest,
   expectation: BootManifestExpectation,
-  mac_result: MacVerification,
+  mac_result: extdeps.crypto.mac.MacVerification,
 ) -> BootManifestVerification {
   match expectation.trust.standing {
-    BootstrapTrustUnestablished => refused(class: ManifestVerificationTrust)
-    ProductionTrustedBootstrap { grounds: _ } => verify_signed_boot_manifest_under_trust(presented: presented, expectation: expectation, mac_result: mac_result)
-    ControlledNetworkBootstrap { evidence: _ } => verify_signed_boot_manifest_under_trust(presented: presented, expectation: expectation, mac_result: mac_result)
+    gunbc.network_boot_delivery.BootstrapTrustUnestablished => refused(class: gunbc.network_boot_delivery.ManifestVerificationTrust)
+    gunbc.network_boot_delivery.ProductionTrustedBootstrap { grounds: _ } => verify_signed_boot_manifest_under_trust(presented: presented, expectation: expectation, mac_result: mac_result)
+    gunbc.network_boot_delivery.ControlledNetworkBootstrap { evidence: _ } => verify_signed_boot_manifest_under_trust(presented: presented, expectation: expectation, mac_result: mac_result)
   }
 }
 
 fn verify_signed_boot_manifest_under_trust(
   presented: PresentedBootManifest,
   expectation: BootManifestExpectation,
-  mac_result: MacVerification,
+  mac_result: extdeps.crypto.mac.MacVerification,
 ) -> BootManifestVerification {
   match mac_result {
-    MacVerified { verified: v } =>
+    extdeps.crypto.mac.MacVerified { verified: v } =>
       if v.message != presented.signing_input {
-        refused(class: ManifestVerificationWrongMessage)
+        refused(class: gunbc.network_boot_delivery.ManifestVerificationWrongMessage)
       } else {
         join_verified_mac(ticket: presented.ticket, expectation: expectation, verified: v)
       }
-    MacTagMismatch { key_id: _ } => refused(class: ManifestVerificationMac)
-    MacTagMalformed { octets_declared: _, octets_expected: _ } => refused(class: ManifestVerificationMac)
-    MacSuiteMismatch { expected: _, key_suite: _ } => refused(class: ManifestVerificationSuite)
-    MacKeyUnknown { key_id: _ } => refused(class: ManifestVerificationSigningKey)
-    MacKeyRetired { key_id: _, retired_at: _ } => refused(class: ManifestVerificationSigningKey)
+    extdeps.crypto.mac.MacTagMismatch { key_id: _ } => refused(class: gunbc.network_boot_delivery.ManifestVerificationMac)
+    extdeps.crypto.mac.MacTagMalformed { octets_declared: _, octets_expected: _ } => refused(class: gunbc.network_boot_delivery.ManifestVerificationMac)
+    extdeps.crypto.mac.MacSuiteMismatch { expected: _, key_suite: _ } => refused(class: gunbc.network_boot_delivery.ManifestVerificationSuite)
+    extdeps.crypto.mac.MacKeyUnknown { key_id: _ } => refused(class: gunbc.network_boot_delivery.ManifestVerificationSigningKey)
+    extdeps.crypto.mac.MacKeyRetired { key_id: _, retired_at: _ } => refused(class: gunbc.network_boot_delivery.ManifestVerificationSigningKey)
   }
 }
 
 fn join_verified_mac(
   ticket: SignedBootManifestTicket,
   expectation: BootManifestExpectation,
-  verified: VerifiedMessage,
+  verified: extdeps.crypto.mac.VerifiedMessage,
 ) -> BootManifestVerification {
   if verified.suite != boot_manifest_mac_suite {
-    refused(class: ManifestVerificationSuite)
+    refused(class: gunbc.network_boot_delivery.ManifestVerificationSuite)
   } else if verified.key_id != expectation.trust.signing_key_id {
-    refused(class: ManifestVerificationVerifiedKey)
+    refused(class: gunbc.network_boot_delivery.ManifestVerificationVerifiedKey)
   } else if ticket.identity.signing_key_identity != verified.key_id {
-    refused(class: ManifestVerificationSigningKey)
+    refused(class: gunbc.network_boot_delivery.ManifestVerificationSigningKey)
   } else if attempt_nonce_spent(spent: expectation.spent_attempt_nonces, attempt_id: ticket.identity.attempt_id, nonce: ticket.identity.nonce) {
-    refused(class: ManifestVerificationReplay)
+    refused(class: gunbc.network_boot_delivery.ManifestVerificationReplay)
   } else {
-    match signed_boot_manifest_window(identity: ticket.identity, at: expectation.redeemed_at) {
-      ManifestWindowNotYetValid => refused(class: ManifestVerificationNotYetValid)
-      ManifestWindowExpired => refused(class: ManifestVerificationExpired)
-      ManifestWindowOpen => BootManifestAuthentic { identity: ticket.identity }
+    match gunbc.network_boot_delivery.signed_boot_manifest_window(identity: ticket.identity, at: expectation.redeemed_at) {
+      gunbc.network_boot_delivery.ManifestWindowNotYetValid => refused(class: gunbc.network_boot_delivery.ManifestVerificationNotYetValid)
+      gunbc.network_boot_delivery.ManifestWindowExpired => refused(class: gunbc.network_boot_delivery.ManifestVerificationExpired)
+      gunbc.network_boot_delivery.ManifestWindowOpen => BootManifestAuthentic { identity: ticket.identity }
     }
   }
 }
 
-fn redeem_signed_boot_manifest(ticket: SignedBootManifestTicket, key: MacKey, expectation: BootManifestExpectation) -> BootManifestVerification {
+fn redeem_signed_boot_manifest(ticket: SignedBootManifestTicket, key: extdeps.crypto.mac.MacKey, expectation: BootManifestExpectation) -> BootManifestVerification {
   match present_boot_manifest(ticket: ticket) {
-    Absent => refused(class: ManifestVerificationWrongArchitecture)
+    Absent => refused(class: gunbc.network_boot_delivery.ManifestVerificationWrongArchitecture)
     Present { value: p } =>
       verify_signed_boot_manifest(
         presented: p,
         expectation: expectation,
-        mac_result: mac_verify(key: key, message: p.signing_input, tag_hex: ticket.tag_hex),
+        mac_result: extdeps.crypto.mac.mac_verify(key: key, message: p.signing_input, tag_hex: ticket.tag_hex),
       )
   }
 }
 
 fn signed_boot_manifest_standing(
   verification: BootManifestVerification,
-  observation: DeclarationRef,
-  observed_at: EpochMs,
-) -> SignedBootManifestStanding {
+  observation: std.decl_ref.DeclarationRef,
+  observed_at: std.types.EpochMs,
+) -> gunbc.network_boot_delivery.SignedBootManifestStanding {
   match verification {
     BootManifestAuthentic { identity: id } =>
-      SignedBootManifestVerified {
+      gunbc.network_boot_delivery.SignedBootManifestVerified {
         identity: id,
         observation: observation,
         observed_at: observed_at,
       }
     BootManifestRefused { class: c } =>
-      SignedBootManifestVerificationRefused {
+      gunbc.network_boot_delivery.SignedBootManifestVerificationRefused {
         observation: observation,
         observed_at: observed_at,
         class: c,
@@ -306,32 +247,32 @@ fn signed_boot_manifest_standing(
   }
 }
 
-data network_boot_manifest_broker_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.network_boot_manifest_broker", decl_name: "issue_signed_boot_manifest"),
+data network_boot_manifest_broker_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.network_boot_manifest_broker", decl_name: "issue_signed_boot_manifest"),
     reason: "issue_signed_boot_manifest is called only by its witness; no production fold mints a SignedBootManifestTicket for an admitted intake attempt, so no ticket the broker signs ever reaches a client",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when an intake attempt admission fold in gunbc.machine_intake calls issue_signed_boot_manifest with the identity built from the admitted attempt and the fleet signing key from boot_manifest_mac_key_secret_ref, and binds the BootManifestIssued ticket into the boot offer the site edge serves; a witness that issues against a hand-built identity does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.network_boot_manifest_broker", decl_name: "redeem_signed_boot_manifest"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.network_boot_manifest_broker", decl_name: "redeem_signed_boot_manifest"),
     reason: "redeem_signed_boot_manifest and signed_boot_manifest_standing are called only by their witness; no production fold redeems a presented ticket, so SignedBootManifestVerified is never minted on a path that reaches join_network_boot_delivery",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when the boot-authority fetch handler for the global HTTPS boot origin calls redeem_signed_boot_manifest on the ticket a client presents, with the BootManifestExpectation built from the fleet trust root and the spent-nonce ledger, and the resulting signed_boot_manifest_standing is the manifest arm of the NetworkBootJoinInputs the intake assembler joins; a witness that redeems a ticket it issued in the same claim does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_field_ref(module_path: "gunbc.network_boot_manifest_broker", decl_name: "BootManifestExpectation", field_name: "spent_attempt_nonces"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_field_ref(module_path: "gunbc.network_boot_manifest_broker", decl_name: "BootManifestExpectation", field_name: "spent_attempt_nonces"),
     reason: "replay is refused against a read-only snapshot of spent attempt nonces, so two concurrent redemptions of one ticket that both read the ledger before either marks it can both mint SignedBootManifestVerified",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when the redeeming handler performs a durable atomic claim-and-mark of (attempt_id, nonce) through std.durable_compare_and_set before signed_boot_manifest_standing may mint SignedBootManifestVerified, and a second redemption of the same ticket refuses ManifestVerificationReplay from that mark; a lookup over a snapshot List cannot satisfy this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.network_boot_manifest_broker", decl_name: "boot_manifest_mac_key_secret_ref"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.network_boot_manifest_broker", decl_name: "boot_manifest_mac_key_secret_ref"),
     reason: "the signing key ref has version pending and HashPending: no secret version is materialized and no accessor grant exists, and for HMAC read access is signing access, so it is deliberately absent from gunbc.auth.fleet_secret_accessor_roster",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when boot_manifest_mac_key_secret_ref pins an exact materialized version with a hash, and the accessor grant on that version is allocated through gunbc.auth.gcp_secret_access to a dedicated broker principal only, never the fleet-wide convergence principal; adding the ref to fleet_accessor_grant_roster does not fire this"
     )
   ),

@@ -1,20 +1,5 @@
 module v2.test.claim.manual.unary_prefix_v1_canon_lib
 
-import std.types { Bool, Int, String, List }
-import std.optional { Absent, Present }
-import extdeps.languages.dag.syntax { dag_parse_environment }
-import v1.compiler.tokenize { tokenize_module }
-import v1.compiler.parse { parse_with_table, ParseWithTableResult }
-import v1.std.core {
-  build_newline_index,
-  empty_intern_table,
-  BinOp, Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce,
-  ExprData, ExprBinOp, ExprUnaryOp, ExprLiteral, ExprVar, ExprElaboratedLiteral, ExprError,
-  ExprFieldAccess, ExprCall, ExprMethodCall, ExprMatch, ExprIf, ExprLet, ExprRecordLit,
-  ExprListLit, ExprLambda, ExprStringInterp, ExprBlock, ExprCast, ExprForEach, ExprIndex,
-  ExprSlice, ExprReturn, NoExprData,
-  Not, Neg, UnaryOpKind, Node,
-}
 
 fn canon_v1_source(body: String) -> String {
   let sig = match body {
@@ -31,58 +16,58 @@ fn canon_v1_source(body: String) -> String {
 fn v1_canon(body: String) -> String {
   let file = "probe_unary_prefix_canon_v1.dag"
   let src = canon_v1_source(body: body)
-  let parsed = parse_with_table(
-    input: tokenize_module(source: src, file: file, env: dag_parse_environment),
-    source_indices: map_insert(empty_map(), file, build_newline_index(file: file, source: src)),
-    intern_table: empty_intern_table(),
+  let parsed = v1.compiler.parse.parse_with_table(
+    input: v1.compiler.tokenize.tokenize_module(source: src, file: file, env: extdeps.languages.dag.syntax.dag_parse_environment),
+    source_indices: map_insert(empty_map(), file, v1.std.core.build_newline_index(file: file, source: src)),
+    intern_table: v1.std.core.empty_intern_table(),
   )
   match parsed.result.module {
-    Absent => "<v1-refused>"
-    Present { value: m } =>
+    std.optional.Absent => "<v1-refused>"
+    std.optional.Present { value: m } =>
       match m.children |> first {
-        Absent => "<v1-nomember>"
-        Present { value: item } =>
+        std.optional.Absent => "<v1-nomember>"
+        std.optional.Present { value: item } =>
           match item.body {
-            Absent => "<v1-nobody>"
-            Present { value: b } => canon_shape_v1(node: b)
+            std.optional.Absent => "<v1-nobody>"
+            std.optional.Present { value: b } => canon_shape_v1(node: b)
           }
       }
   }
 }
 
-fn canon_shape_v1(node: Node) -> String {
+fn canon_shape_v1(node: v1.std.core.Node) -> String {
   match node.expr_data {
-    ExprBinOp { op: _, algebra_field: _, operand: _ } =>
+    v1.std.core.ExprBinOp { op: _, algebra_field: _, operand: _ } =>
       if node.children |> count == 2 {
         concat("I(", node.children |> map(p => canon_shape_v1(node: p)) |> join(separator: ","), ")")
       } else {
         "?"
       }
-    ExprUnaryOp { op: _ } =>
+    v1.std.core.ExprUnaryOp { op: _ } =>
       if node.children |> count == 1 {
         concat("P(", node.children |> map(p => canon_shape_v1(node: p)) |> join(separator: ","), ")")
       } else {
         "?"
       }
-    ExprCast =>
+    v1.std.core.ExprCast =>
       if node.children |> count == 2 {
         concat("C(", canon_first_child_v1(node: node), ")")
       } else {
         "?"
       }
-    ExprFieldAccess { summary: _ } =>
+    v1.std.core.ExprFieldAccess { summary: _ } =>
       if node.children |> count == 1 {
         concat("F(", canon_first_child_v1(node: node), ")")
       } else {
         "?"
       }
-    ExprMethodCall { method_semantics: _ } =>
+    v1.std.core.ExprMethodCall { method_semantics: _ } =>
       if node.children |> count == 1 {
         concat("M(", canon_first_child_v1(node: node), ")")
       } else {
         "?"
       }
-    ExprRecordLit { parent_enum: _ } =>
+    v1.std.core.ExprRecordLit { parent_enum: _ } =>
       if node.children |> count == 0 {
         "?"
       } else {
@@ -92,7 +77,7 @@ fn canon_shape_v1(node: Node) -> String {
   }
 }
 
-fn canon_field_init_v1(node: Node) -> String {
+fn canon_field_init_v1(node: v1.std.core.Node) -> String {
   if node.children |> count == 1 {
     concat("F(", canon_first_child_v1(node: node), ")")
   } else {
@@ -100,9 +85,9 @@ fn canon_field_init_v1(node: Node) -> String {
   }
 }
 
-fn canon_first_child_v1(node: Node) -> String {
+fn canon_first_child_v1(node: v1.std.core.Node) -> String {
   match node.children |> first {
-    Present { value: c } => canon_shape_v1(node: c)
-    Absent => "?"
+    std.optional.Present { value: c } => canon_shape_v1(node: c)
+    std.optional.Absent => "?"
   }
 }

@@ -1,36 +1,30 @@
 module test.claim.duplicate_record_field_refusal_witness
 
-import std.types { String, Int, Bool }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture, row_count, row_located_blocking_eq, selector_classes, severity_blocking, cmp_eq, cmp_at_least,
-CensusSelector, measure_occurrences,
-}
 
-fn parse_error_selector() -> CensusSelector {
-  selector_classes(classes: ["ParseError"], severity: severity_blocking())
+fn parse_error_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
+  gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ParseError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
 }
 
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data red_duplicate_field_source: String = "module probe_duplicate_record_field\ntype DupPair {\n  a: Int\n  b: Int\n}\nfn answers() -> Int {\n  let p = DupPair { a: 1, a: 2, b: 3 }\n  p.a\n}\n"
 
 data green_each_field_once_source: String = "module probe_single_record_field\ntype DupPair {\n  a: Int\n  b: Int\n}\nfn answers() -> Int {\n  let p = DupPair { a: 1, b: 3 }\n  p.a\n}\n"
 
-test data a_record_literal_assigning_one_field_twice_refuses: CompileFixtureRow =
-  row_count(
-      fixture: single_module_fixture(inline_fixture_module(content: red_duplicate_field_source)),
+test data a_record_literal_assigning_one_field_twice_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: red_duplicate_field_source)),
       selector: parse_error_selector(),
-      cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data the_refusal_names_the_field_and_both_positions: CompileFixtureRow =
-  row_located_blocking_eq(
-      fixture: single_module_fixture(inline_fixture_module(content: red_duplicate_field_source)),
+test data the_refusal_names_the_field_and_both_positions: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: red_duplicate_field_source)),
       diagnostic_class: "ParseError", subject_name: "duplicate field 'a' in record literal: first at 7:21, again at 7:27", k: 1)
 
-test data the_same_literal_assigning_each_field_once_is_accepted: CompileFixtureRow =
-  row_count(
-      fixture: single_module_fixture(inline_fixture_module(content: green_each_field_once_source)),
+test data the_same_literal_assigning_each_field_once_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: green_each_field_once_source)),
       selector: parse_error_selector(),
-      cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())

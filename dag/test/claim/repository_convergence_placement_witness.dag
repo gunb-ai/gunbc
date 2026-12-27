@@ -1,118 +1,7 @@
 module test.claim.repository_convergence_placement_witness
 
-import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
-import std.types { String, Bool, NonEmptyStr }
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.effect_grant {
-  Read, ServiceOpTree, NamespacePosition,
-  ModeledRealization, LifecycleByConstruction, Grant, Envelope,
-}
-import v2.std.operation_realization {
-  OperationRealization, virtual_clock_origin,
-}
-import v2.std.witness_evaluation {
-  WitnessEvaluationFrame, WitnessReturned,
-  evaluate_in_witness_frame,
-}
-import gunbc.filesystem_model {
-  ModeledFilesystem, ModeledFile, filesystem_bindings,
-}
-import extdeps.filesystem.filesystem_io {
-  FilesystemExactPathRead,
-  FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable,
-  FilesystemExactPathKindUnrecognized,
-  filesystem_exact_read,
-}
-import gunbc.live_deploy.repository_convergence { convergence_fetch_upload_pack }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.access.posix_effective_principal {
-  EffectivePosixPrincipalRead,
-  EffectivePosixPrincipalReadOutcome,
-  effective_posix_principal_observation,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.git.partial_clone {
-  ObjectSourceServeAdmission,
-  ObjectSourceCanServe,
-  ObjectSourceCannotServe,
-  ObjectSourceServeDecideAtApplyPwd,
-  ObjectStoreComplete,
-  PartialClonePromisor,
-  object_source_serve_admission,
-  object_source_serve_refusal_text,
-}
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.roadmap.roadmap_deployment_stage {
-  fleet_admitted_revision_source,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_instance_acceptance_source,
-  dashboard_instance_converged_ref,
-  srv1_lab_admitted_revision_source,
-  srv1_dashboard_lab_id,
-  dashboard_instance_for_id,
-  DashboardInstanceForId,
-  DashboardInstanceIdUnknown,
-  public_builtin_dashboard_instances,
-  HostDashboardInstance,
-  DashboardSeededByConvergence,
-  DashboardExistingRepo,
-  DashboardGitBundle,
-}
-import gunbc.live_deploy.spec {
-  deployment_slice_unit_name,
-  gunbc_approval_broker_slice_unit_name,
-  gunbc_repository_convergence_slice_unit_name,
-}
-import gunbc.fleet.fleet_workflow_steps { gunbc_ci_live_deploy_step_timeout_minutes }
-import std.measure { second_count }
-import gunbc.live_deploy.repository_convergence_placement {
-  ConvergencePlacementOperands,
-  ConvergencePrincipalAdmission,
-  ConvergenceOperandsAdmitted,
-  ConvergenceOperandsRefused,
-  ConvergencePrincipalAdmitted,
-  ConvergencePrincipalMismatch,
-  ConvergencePrincipalUnobservable,
-  ConvergencePlacementReceipt,
-  PlacementWrongPrincipal,
-  PlacementPrincipalUnobservable,
-  PlacementOperandsRefused,
-  PlacementConverged,
-  PlacementConvergenceRefused,
-  PlacementReceiptDecoded,
-  PlacementReceiptUnreadable,
-  ConvergenceReadbackDecoded,
-  ConvergenceReadbackReceiptAbsent,
-  ConvergenceReadbackUnreadable,
-  ConvergenceReadbackKindUnrecognized,
-  ConvergenceReadbackWrongCandidate,
-  ConvergenceReadbackStale,
-  ConvergenceReadbackRefused,
-  placement_convergence_base_ref,
-  convergence_unit_start_timeout,
-  convergence_exec_start,
-  convergence_operands_for,
-  convergence_principal_admission,
-  convergence_readback_holds,
-  convergence_readback_line,
-  convergence_readback_of_text_bound,
-  read_convergence_receipt_bound,
-  repository_convergence_readback_wet,
-  convergence_receipt_path,
-  convergence_unit_doc,
-  convergence_unit_rendering,
-  ConvergenceUnitRendering,
-  ConvergenceUnitRendered,
-  ConvergenceUnitPlacementRefused,
-  decode_placement_receipt,
-  placement_converged,
-  placement_receipt_of_convergence,
-  placement_receipt_text,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fixture_candidate: String = "0123456789abcdef0123456789abcdef01234567"
 
@@ -125,16 +14,16 @@ data fixture_receipt_path: String = "/opt/gunbc/receipts/repository-convergence.
 data fixture_object_source: String = "/home/ghrunner/work/gunbc/gunbc"
 
 fn srv1_service_user() -> String {
-  deployment_spec_srv1().service.service_user as String
+  gunbc.live_deploy.desired.deployment_spec_srv1().service.service_user as String
 }
 
 fn srv1_repo_root() -> String {
-  deployment_spec_srv1().service.repo_root as String
+  gunbc.live_deploy.desired.deployment_spec_srv1().service.repo_root as String
 }
 
-fn principal_read_outcome(name: String) -> EffectivePosixPrincipalReadOutcome {
-  EffectivePosixPrincipalReadOutcome {
-    read: EffectivePosixPrincipalRead {},
+fn principal_read_outcome(name: String) -> extdeps.access.posix_effective_principal.EffectivePosixPrincipalReadOutcome {
+  extdeps.access.posix_effective_principal.EffectivePosixPrincipalReadOutcome {
+    read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {},
     exit_code: 0,
     success: true,
     stdout: name,
@@ -142,20 +31,20 @@ fn principal_read_outcome(name: String) -> EffectivePosixPrincipalReadOutcome {
   }
 }
 
-fn admission_for(observed_name: String) -> ConvergencePrincipalAdmission {
-  convergence_principal_admission(
+fn admission_for(observed_name: String) -> gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalAdmission {
+  gunbc.live_deploy.repository_convergence_placement.convergence_principal_admission(
     expected: srv1_service_user(),
-    result: effective_posix_principal_observation(
+    result: extdeps.access.posix_effective_principal.effective_posix_principal_observation(
       outcome: principal_read_outcome(name: observed_name),
     ),
   )
 }
 
-fn is_principal_admitted(a: ConvergencePrincipalAdmission) -> Bool {
+fn is_principal_admitted(a: gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalAdmission) -> Bool {
   match a {
-    ConvergencePrincipalAdmitted { name: _ } => true
-    ConvergencePrincipalMismatch { expected: _, observed: _ } => false
-    ConvergencePrincipalUnobservable { reason: _ } => false
+    gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalAdmitted { name: _ } => true
+    gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalMismatch { expected: _, observed: _ } => false
+    gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalUnobservable { reason: _ } => false
   }
 }
 
@@ -163,58 +52,58 @@ test fn the_service_principal_is_admitted_and_the_ci_runner_is_refused() -> Bool
   is_principal_admitted(a: admission_for(observed_name: srv1_service_user()))
     && !is_principal_admitted(a: admission_for(observed_name: "ghrunner"))
     && match admission_for(observed_name: "ghrunner") {
-      ConvergencePrincipalMismatch { expected: e, observed: o } =>
+      gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalMismatch { expected: e, observed: o } =>
         e == srv1_service_user() && o == "ghrunner"
-      ConvergencePrincipalAdmitted { name: _ } => false
-      ConvergencePrincipalUnobservable { reason: _ } => false
+      gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalAdmitted { name: _ } => false
+      gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalUnobservable { reason: _ } => false
     }
 }
 
 test fn an_unobservable_principal_refuses_as_its_own_state() -> Bool {
-  let failed = EffectivePosixPrincipalReadOutcome {
-    read: EffectivePosixPrincipalRead {},
+  let failed = extdeps.access.posix_effective_principal.EffectivePosixPrincipalReadOutcome {
+    read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {},
     exit_code: 1,
     success: false,
     stdout: "",
     stderr: "whoami: cannot find name for user ID 1001",
   }
-  let unobservable = convergence_principal_admission(
+  let unobservable = gunbc.live_deploy.repository_convergence_placement.convergence_principal_admission(
     expected: srv1_service_user(),
-    result: effective_posix_principal_observation(outcome: failed),
+    result: extdeps.access.posix_effective_principal.effective_posix_principal_observation(outcome: failed),
   )
   match unobservable {
-    ConvergencePrincipalUnobservable { reason: r } => r != ""
-    ConvergencePrincipalAdmitted { name: _ } => false
-    ConvergencePrincipalMismatch { expected: _, observed: _ } => false
+    gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalUnobservable { reason: r } => r != ""
+    gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalAdmitted { name: _ } => false
+    gunbc.live_deploy.repository_convergence_placement.ConvergencePrincipalMismatch { expected: _, observed: _ } => false
   }
     && is_principal_admitted(a: admission_for(observed_name: concat(srv1_service_user(), "\n")))
 }
 
-fn complete_serve(object_source: String) -> ObjectSourceServeAdmission {
-  ObjectSourceCanServe { source: object_source }
+fn complete_serve(object_source: String) -> extdeps.git.partial_clone.ObjectSourceServeAdmission {
+  extdeps.git.partial_clone.ObjectSourceCanServe { source: object_source }
 }
 
-fn admitted_operands(candidate: String, object_source: String) -> ConvergencePlacementOperands? {
-  match convergence_operands_for(
-    spec: deployment_spec_srv1(),
+fn admitted_operands(candidate: String, object_source: String) -> gunbc.live_deploy.repository_convergence_placement.ConvergencePlacementOperands? {
+  match gunbc.live_deploy.repository_convergence_placement.convergence_operands_for(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
     candidate: candidate,
     object_source: object_source,
     object_source_serve: complete_serve(object_source: object_source),
   ) {
-    ConvergenceOperandsAdmitted { operands: o } => Present { value: o }
-    ConvergenceOperandsRefused { reason: _ } => none
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceOperandsAdmitted { operands: o } => Present { value: o }
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceOperandsRefused { reason: _ } => none
   }
 }
 
 fn operands_refused(candidate: String, object_source: String) -> Bool {
-  match convergence_operands_for(
-    spec: deployment_spec_srv1(),
+  match gunbc.live_deploy.repository_convergence_placement.convergence_operands_for(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
     candidate: candidate,
     object_source: object_source,
     object_source_serve: complete_serve(object_source: object_source),
   ) {
-    ConvergenceOperandsAdmitted { operands: _ } => false
-    ConvergenceOperandsRefused { reason: r } => r != ""
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceOperandsAdmitted { operands: _ } => false
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceOperandsRefused { reason: r } => r != ""
   }
 }
 
@@ -223,7 +112,7 @@ test fn the_operands_derive_from_the_deployment_spec() -> Bool {
     Absent => false
     Present { value: o } =>
       o.repo == srv1_repo_root()
-        && o.base_ref == fleet_admitted_revision_source.ref_name as String
+        && o.base_ref == gunbc.roadmap.roadmap_deployment_stage.fleet_admitted_revision_source.ref_name as String
         && o.candidate == fixture_candidate
         && o.remote == fixture_object_source
         && o.remote != srv1_repo_root()
@@ -252,25 +141,25 @@ test fn an_object_source_that_is_not_an_absolute_path_refuses() -> Bool {
 }
 
 test fn a_promisor_object_source_refuses_naming_the_source_and_the_cause() -> Bool {
-  let serve = object_source_serve_admission(
+  let serve = extdeps.git.partial_clone.object_source_serve_admission(
     source: fixture_object_source,
-    standing: PartialClonePromisor { detail: "extensions.partialClone=origin" },
+    standing: extdeps.git.partial_clone.PartialClonePromisor { detail: "extensions.partialClone=origin" },
   )
   match serve {
-    ObjectSourceCanServe { source: _ } => false
-    ObjectSourceServeDecideAtApplyPwd => false
-    ObjectSourceCannotServe { source: s, cause: c } =>
+    extdeps.git.partial_clone.ObjectSourceCanServe { source: _ } => false
+    extdeps.git.partial_clone.ObjectSourceServeDecideAtApplyPwd => false
+    extdeps.git.partial_clone.ObjectSourceCannotServe { source: s, cause: c } =>
       s == fixture_object_source
         && string_contains(s: c, pattern: "promisor")
-        && string_contains(s: object_source_serve_refusal_text(admission: serve), pattern: fixture_object_source)
-        && match convergence_operands_for(
-          spec: deployment_spec_srv1(),
+        && string_contains(s: extdeps.git.partial_clone.object_source_serve_refusal_text(admission: serve), pattern: fixture_object_source)
+        && match gunbc.live_deploy.repository_convergence_placement.convergence_operands_for(
+          spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
           candidate: fixture_candidate,
           object_source: fixture_object_source,
           object_source_serve: serve,
         ) {
-          ConvergenceOperandsAdmitted { operands: _ } => false
-          ConvergenceOperandsRefused { reason: r } =>
+          gunbc.live_deploy.repository_convergence_placement.ConvergenceOperandsAdmitted { operands: _ } => false
+          gunbc.live_deploy.repository_convergence_placement.ConvergenceOperandsRefused { reason: r } =>
             string_contains(s: r, pattern: fixture_object_source)
               && string_contains(s: r, pattern: "promisor")
         }
@@ -278,20 +167,20 @@ test fn a_promisor_object_source_refuses_naming_the_source_and_the_cause() -> Bo
 }
 
 test fn a_complete_object_source_admits() -> Bool {
-  match object_source_serve_admission(source: fixture_object_source, standing: ObjectStoreComplete) {
-    ObjectSourceCannotServe { source: _, cause: _ } => false
-    ObjectSourceServeDecideAtApplyPwd => false
-    ObjectSourceCanServe { source: s } =>
+  match extdeps.git.partial_clone.object_source_serve_admission(source: fixture_object_source, standing: extdeps.git.partial_clone.ObjectStoreComplete) {
+    extdeps.git.partial_clone.ObjectSourceCannotServe { source: _, cause: _ } => false
+    extdeps.git.partial_clone.ObjectSourceServeDecideAtApplyPwd => false
+    extdeps.git.partial_clone.ObjectSourceCanServe { source: s } =>
       s == fixture_object_source
         && !operands_refused(candidate: fixture_candidate, object_source: fixture_object_source)
   }
 }
 
 fn srv1_unit_text() -> String {
-  convergence_unit_doc(
-    spec: deployment_spec_srv1(),
+  gunbc.live_deploy.repository_convergence_placement.convergence_unit_doc(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
     candidate: fixture_candidate,
-    receipt_path: convergence_receipt_path(instance_root: "/opt/gunbc"),
+    receipt_path: gunbc.live_deploy.repository_convergence_placement.convergence_receipt_path(instance_root: "/opt/gunbc"),
     working_directory: fixture_object_source,
   )
 }
@@ -310,47 +199,47 @@ test fn the_unit_runs_inside_the_runner_checkout_it_reads() -> Bool {
 }
 
 test fn the_unit_start_is_bounded_inside_the_deploy_step() -> Bool {
-  let bound = second_count(s: convergence_unit_start_timeout)
+  let bound = std.measure.second_count(s: gunbc.live_deploy.repository_convergence_placement.convergence_unit_start_timeout)
   string_contains(s: srv1_unit_text(), pattern: concat("TimeoutStartSec=", to_string(value: bound)))
     && bound > 0
-    && bound < gunbc_ci_live_deploy_step_timeout_minutes * 60
+    && bound < gunbc.fleet.fleet_workflow_steps.gunbc_ci_live_deploy_step_timeout_minutes * 60
 }
 
 test fn the_unit_joins_the_repository_convergence_slice() -> Bool {
   let unit = srv1_unit_text()
-  string_contains(s: unit, pattern: concat("Slice=", gunbc_repository_convergence_slice_unit_name as String))
+  string_contains(s: unit, pattern: concat("Slice=", gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String))
     && !string_contains(s: unit, pattern: "Slice=gunbc-roadmap.slice")
 }
 
 fn rendering_refused(slice: String) -> Bool {
-  match convergence_unit_rendering(
-    spec: deployment_spec_srv1(),
-    slice: slice as NonEmptyStr,
+  match gunbc.live_deploy.repository_convergence_placement.convergence_unit_rendering(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    slice: slice as std.types.NonEmptyStr,
     candidate: fixture_candidate,
-    receipt_path: convergence_receipt_path(instance_root: "/opt/gunbc"),
+    receipt_path: gunbc.live_deploy.repository_convergence_placement.convergence_receipt_path(instance_root: "/opt/gunbc"),
     working_directory: fixture_object_source,
   ) {
-    ConvergenceUnitRendered { text: _ } => false
-    ConvergenceUnitPlacementRefused { reason: r } => string_contains(s: r, pattern: slice)
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceUnitRendered { text: _ } => false
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceUnitPlacementRefused { reason: r } => string_contains(s: r, pattern: slice)
   }
 }
 
 test fn a_serving_slice_placement_refuses_and_the_convergence_slice_is_admitted() -> Bool {
-  rendering_refused(slice: deployment_slice_unit_name(names: deployment_spec_srv1().names) as String)
-    && rendering_refused(slice: gunbc_approval_broker_slice_unit_name as String)
+  rendering_refused(slice: gunbc.live_deploy.spec.deployment_slice_unit_name(names: gunbc.live_deploy.desired.deployment_spec_srv1().names) as String)
+    && rendering_refused(slice: gunbc.live_deploy.spec.gunbc_approval_broker_slice_unit_name as String)
     && rendering_refused(slice: "gunbc-roadmap-convergence.slice")
-    && !rendering_refused(slice: gunbc_repository_convergence_slice_unit_name as String)
+    && !rendering_refused(slice: gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String)
     && !rendering_refused(slice: "gunbc-roadmapx.slice")
 }
 
 test fn the_unit_runs_the_admitted_binary_over_the_runner_checkout_corpus() -> Bool {
-  let spec = deployment_spec_srv1()
-  let cmd = convergence_exec_start(
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let cmd = gunbc.live_deploy.repository_convergence_placement.convergence_exec_start(
     spec: spec,
     candidate: fixture_candidate,
-    receipt_path: convergence_receipt_path(instance_root: "/opt/gunbc"),
+    receipt_path: gunbc.live_deploy.repository_convergence_placement.convergence_receipt_path(instance_root: "/opt/gunbc"),
   )
-  starts_with(s: cmd, prefix: concat(fixed_serve_binary_path(binary: spec.service.serve_binary), " run"))
+  starts_with(s: cmd, prefix: concat(gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary), " run"))
     && string_contains(s: cmd, pattern: "--source-root $\{GUNBC_TREE_SRC\}/dag")
     && string_contains(s: cmd, pattern: "--source-root $\{GUNBC_TREE_SRC\}/src/v2")
     && string_contains(
@@ -364,38 +253,38 @@ test fn the_unit_runs_the_admitted_binary_over_the_runner_checkout_corpus() -> B
 }
 
 test fn the_receipt_is_written_outside_the_converged_worktree() -> Bool {
-  let path = convergence_receipt_path(instance_root: "/opt/gunbc")
+  let path = gunbc.live_deploy.repository_convergence_placement.convergence_receipt_path(instance_root: "/opt/gunbc")
   path == "/opt/gunbc/receipts/repository-convergence.json"
     && !starts_with(s: path, prefix: concat(srv1_repo_root(), "/"))
-    && convergence_receipt_path(instance_root: "/srv/twin")
+    && gunbc.live_deploy.repository_convergence_placement.convergence_receipt_path(instance_root: "/srv/twin")
       == "/srv/twin/receipts/repository-convergence.json"
 }
 
-fn round_trips(receipt: ConvergencePlacementReceipt) -> Bool {
-  let text = placement_receipt_text(receipt: receipt)
-  match decode_placement_receipt(text: text) {
-    PlacementReceiptUnreadable { cause: _ } => false
-    PlacementReceiptDecoded { receipt: back } => placement_receipt_text(receipt: back) == text
+fn round_trips(receipt: gunbc.live_deploy.repository_convergence_placement.ConvergencePlacementReceipt) -> Bool {
+  let text = gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: receipt)
+  match gunbc.live_deploy.repository_convergence_placement.decode_placement_receipt(text: text) {
+    gunbc.live_deploy.repository_convergence_placement.PlacementReceiptUnreadable { cause: _ } => false
+    gunbc.live_deploy.repository_convergence_placement.PlacementReceiptDecoded { receipt: back } => gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: back) == text
   }
 }
 
 test fn every_receipt_arm_round_trips_through_the_json_codec() -> Bool {
-  round_trips(receipt: PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() })
-    && round_trips(receipt: PlacementConvergenceRefused {
+  round_trips(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() })
+    && round_trips(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementConvergenceRefused {
       candidate: fixture_candidate,
       repo: srv1_repo_root(),
       detail: "convergence base-ref moved: expected aaa observed bbb",
     })
-    && round_trips(receipt: PlacementWrongPrincipal {
+    && round_trips(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementWrongPrincipal {
       expected: srv1_service_user(),
       observed: "ghrunner",
     })
-    && round_trips(receipt: PlacementPrincipalUnobservable { reason: "whoami failed" })
-    && round_trips(receipt: PlacementOperandsRefused { reason: "the candidate revision is empty" })
+    && round_trips(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementPrincipalUnobservable { reason: "whoami failed" })
+    && round_trips(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementOperandsRefused { reason: "the candidate revision is empty" })
 }
 
 test fn a_detail_carrying_json_metacharacters_survives_the_round_trip() -> Bool {
-  round_trips(receipt: PlacementConvergenceRefused {
+  round_trips(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementConvergenceRefused {
     candidate: fixture_candidate,
     repo: srv1_repo_root(),
     detail: "ref \"refs/heads/x\" vanished\n\tpath C:\\tmp -- see `git update-ref`",
@@ -403,9 +292,9 @@ test fn a_detail_carrying_json_metacharacters_survives_the_round_trip() -> Bool 
 }
 
 fn receipt_text_is_unreadable(text: String) -> Bool {
-  match decode_placement_receipt(text: text) {
-    PlacementReceiptUnreadable { cause: c } => c != ""
-    PlacementReceiptDecoded { receipt: _ } => false
+  match gunbc.live_deploy.repository_convergence_placement.decode_placement_receipt(text: text) {
+    gunbc.live_deploy.repository_convergence_placement.PlacementReceiptUnreadable { cause: c } => c != ""
+    gunbc.live_deploy.repository_convergence_placement.PlacementReceiptDecoded { receipt: _ } => false
   }
 }
 
@@ -418,33 +307,33 @@ test fn a_malformed_or_ambiguous_receipt_refuses_instead_of_decoding() -> Bool {
 }
 
 test fn only_a_decoded_converged_receipt_lets_the_transaction_proceed() -> Bool {
-  let converged = PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() }
-  convergence_readback_holds(
-    readback: convergence_readback_of_text_bound(
-      text: placement_receipt_text(receipt: converged),
+  let converged = gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() }
+  gunbc.live_deploy.repository_convergence_placement.convergence_readback_holds(
+    readback: gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+      text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: converged),
       path: fixture_receipt_path,
       expected_candidate: fixture_candidate,
     ),
   )
-    && !convergence_readback_holds(readback: convergence_readback_of_text_bound(
+    && !gunbc.live_deploy.repository_convergence_placement.convergence_readback_holds(readback: gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
       text: "",
       path: fixture_receipt_path,
       expected_candidate: fixture_candidate,
     ))
-    && !convergence_readback_holds(readback: ConvergenceReadbackRefused { cause: "no receipt" })
-    && !convergence_readback_holds(
-      readback: convergence_readback_of_text_bound(
-        text: placement_receipt_text(
-          receipt: PlacementWrongPrincipal { expected: srv1_service_user(), observed: "ghrunner" },
+    && !gunbc.live_deploy.repository_convergence_placement.convergence_readback_holds(readback: gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackRefused { cause: "no receipt" })
+    && !gunbc.live_deploy.repository_convergence_placement.convergence_readback_holds(
+      readback: gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+        text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(
+          receipt: gunbc.live_deploy.repository_convergence_placement.PlacementWrongPrincipal { expected: srv1_service_user(), observed: "ghrunner" },
         ),
         path: fixture_receipt_path,
         expected_candidate: fixture_candidate,
       ),
     )
-    && placement_converged(receipt: converged)
-    && !placement_converged(receipt: PlacementOperandsRefused { reason: "x" })
-    && !placement_converged(receipt: PlacementPrincipalUnobservable { reason: "x" })
-    && !placement_converged(receipt: PlacementConvergenceRefused {
+    && gunbc.live_deploy.repository_convergence_placement.placement_converged(receipt: converged)
+    && !gunbc.live_deploy.repository_convergence_placement.placement_converged(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementOperandsRefused { reason: "x" })
+    && !gunbc.live_deploy.repository_convergence_placement.placement_converged(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementPrincipalUnobservable { reason: "x" })
+    && !gunbc.live_deploy.repository_convergence_placement.placement_converged(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementConvergenceRefused {
       candidate: fixture_candidate,
       repo: srv1_repo_root(),
       detail: "x",
@@ -452,15 +341,15 @@ test fn only_a_decoded_converged_receipt_lets_the_transaction_proceed() -> Bool 
 }
 
 test fn a_fresh_receipt_naming_the_plan_candidate_converges() -> Bool {
-  let fresh = PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() }
-  match convergence_readback_of_text_bound(
-    text: placement_receipt_text(receipt: fresh),
+  let fresh = gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() }
+  match gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+    text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: fresh),
     path: fixture_receipt_path,
     expected_candidate: fixture_candidate,
   ) {
-    ConvergenceReadbackDecoded { receipt: r } => placement_converged(receipt: r)
-      && convergence_readback_holds(readback: convergence_readback_of_text_bound(
-        text: placement_receipt_text(receipt: fresh),
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackDecoded { receipt: r } => gunbc.live_deploy.repository_convergence_placement.placement_converged(receipt: r)
+      && gunbc.live_deploy.repository_convergence_placement.convergence_readback_holds(readback: gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+        text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: fresh),
         path: fixture_receipt_path,
         expected_candidate: fixture_candidate,
       ))
@@ -469,32 +358,32 @@ test fn a_fresh_receipt_naming_the_plan_candidate_converges() -> Bool {
 }
 
 test fn a_prior_run_receipt_read_back_for_another_plan_refuses_as_stale() -> Bool {
-  let stale = PlacementConverged { candidate: fixture_stale_candidate, repo: srv1_repo_root() }
-  let readback = convergence_readback_of_text_bound(
-    text: placement_receipt_text(receipt: stale),
+  let stale = gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: fixture_stale_candidate, repo: srv1_repo_root() }
+  let readback = gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+    text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: stale),
     path: fixture_receipt_path,
     expected_candidate: fixture_candidate,
   )
-  !convergence_readback_holds(readback: readback)
+  !gunbc.live_deploy.repository_convergence_placement.convergence_readback_holds(readback: readback)
     && match readback {
-      ConvergenceReadbackStale { path: p, expected: e, found: f } =>
+      gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackStale { path: p, expected: e, found: f } =>
         p == fixture_receipt_path
           && e == fixture_candidate
           && f == fixture_stale_candidate
-          && string_contains(s: convergence_readback_line(readback: readback), pattern: "stale-receipt")
-          && string_contains(s: convergence_readback_line(readback: readback), pattern: fixture_receipt_path)
+          && string_contains(s: gunbc.live_deploy.repository_convergence_placement.convergence_readback_line(readback: readback), pattern: "stale-receipt")
+          && string_contains(s: gunbc.live_deploy.repository_convergence_placement.convergence_readback_line(readback: readback), pattern: fixture_receipt_path)
       _ => false
     }
 }
 
 test fn a_receipt_naming_no_candidate_refuses_as_stale() -> Bool {
-  let unbound = PlacementConverged { candidate: "", repo: srv1_repo_root() }
-  match convergence_readback_of_text_bound(
-    text: placement_receipt_text(receipt: unbound),
+  let unbound = gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: "", repo: srv1_repo_root() }
+  match gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+    text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: unbound),
     path: fixture_receipt_path,
     expected_candidate: fixture_candidate,
   ) {
-    ConvergenceReadbackStale { path: _, expected: e, found: f } =>
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackStale { path: _, expected: e, found: f } =>
       e == fixture_candidate
         && string_contains(s: f, pattern: "names no candidate")
     _ => false
@@ -502,16 +391,16 @@ test fn a_receipt_naming_no_candidate_refuses_as_stale() -> Bool {
 }
 
 test fn a_malformed_expected_candidate_refuses_as_wrong_candidate() -> Bool {
-  let fresh = PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() }
-  match convergence_readback_of_text_bound(
-    text: placement_receipt_text(receipt: fresh),
+  let fresh = gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() }
+  match gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+    text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: fresh),
     path: fixture_receipt_path,
     expected_candidate: "not-a-git-object-id",
   ) {
-    ConvergenceReadbackWrongCandidate { expected: e } =>
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackWrongCandidate { expected: e } =>
       e == "not-a-git-object-id"
         && string_contains(
-          s: convergence_readback_line(readback: ConvergenceReadbackWrongCandidate { expected: e }),
+          s: gunbc.live_deploy.repository_convergence_placement.convergence_readback_line(readback: gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackWrongCandidate { expected: e }),
           pattern: "wrong-candidate",
         )
     _ => false
@@ -519,28 +408,28 @@ test fn a_malformed_expected_candidate_refuses_as_wrong_candidate() -> Bool {
 }
 
 test fn case_drift_refuses_on_both_sides_rather_than_folding() -> Bool {
-  let fresh = PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() }
-  let upper = PlacementConverged { candidate: fixture_candidate_upper_tail, repo: srv1_repo_root() }
-  match convergence_readback_of_text_bound(
-    text: placement_receipt_text(receipt: fresh),
+  let fresh = gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: fixture_candidate, repo: srv1_repo_root() }
+  let upper = gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: fixture_candidate_upper_tail, repo: srv1_repo_root() }
+  match gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+    text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: fresh),
     path: fixture_receipt_path,
     expected_candidate: fixture_candidate_upper_tail,
   ) {
-    ConvergenceReadbackWrongCandidate { expected: e } => e == fixture_candidate_upper_tail
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackWrongCandidate { expected: e } => e == fixture_candidate_upper_tail
     _ => false
   }
-    && match convergence_readback_of_text_bound(
-      text: placement_receipt_text(receipt: upper),
+    && match gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+      text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: upper),
       path: fixture_receipt_path,
       expected_candidate: fixture_candidate,
     ) {
-      ConvergenceReadbackStale { path: _, expected: e, found: f } =>
+      gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackStale { path: _, expected: e, found: f } =>
         e == fixture_candidate && f == fixture_candidate_upper_tail
       _ => false
     }
-    && !convergence_readback_holds(readback: convergence_readback_of_text_bound(
-      text: placement_receipt_text(
-        receipt: PlacementConverged { candidate: fixture_stale_candidate, repo: srv1_repo_root() },
+    && !gunbc.live_deploy.repository_convergence_placement.convergence_readback_holds(readback: gunbc.live_deploy.repository_convergence_placement.convergence_readback_of_text_bound(
+      text: gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(
+        receipt: gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: fixture_stale_candidate, repo: srv1_repo_root() },
       ),
       path: fixture_receipt_path,
       expected_candidate: fixture_candidate,
@@ -548,29 +437,29 @@ test fn case_drift_refuses_on_both_sides_rather_than_folding() -> Bool {
 }
 
 test fn the_readback_entry_refuses_without_the_candidate_it_answers_for() -> Bool {
-  match repository_convergence_readback_wet(receipt: "/opt/gunbc/receipts/repository-convergence.json", candidate: "") {
-    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "candidate")
-    ExitSuccess => false
+  match gunbc.live_deploy.repository_convergence_placement.repository_convergence_readback_wet(receipt: "/opt/gunbc/receipts/repository-convergence.json", candidate: "") {
+    std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "candidate")
+    std.process.ExitSuccess => false
   }
 }
 
 test fn the_readback_entry_refuses_without_a_receipt_path() -> Bool {
-  match repository_convergence_readback_wet(receipt: "", candidate: fixture_candidate) {
-    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "receipt")
-    ExitSuccess => false
+  match gunbc.live_deploy.repository_convergence_placement.repository_convergence_readback_wet(receipt: "", candidate: fixture_candidate) {
+    std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "receipt")
+    std.process.ExitSuccess => false
   }
 }
 
 test fn an_absent_receipt_refuses_as_absent_not_stale() -> Bool {
-  match read_convergence_receipt_bound(
+  match gunbc.live_deploy.repository_convergence_placement.read_convergence_receipt_bound(
     receipt_path: "gunbc-nonexistent-repository-convergence-receipt.json",
     expected_candidate: fixture_candidate,
   ) {
-    ConvergenceReadbackReceiptAbsent { path: p } =>
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackReceiptAbsent { path: p } =>
       string_contains(s: p, pattern: "repository-convergence")
-        && !convergence_readback_holds(readback: ConvergenceReadbackReceiptAbsent { path: p })
+        && !gunbc.live_deploy.repository_convergence_placement.convergence_readback_holds(readback: gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackReceiptAbsent { path: p })
         && string_contains(
-          s: convergence_readback_line(readback: ConvergenceReadbackReceiptAbsent { path: p }),
+          s: gunbc.live_deploy.repository_convergence_placement.convergence_readback_line(readback: gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackReceiptAbsent { path: p }),
           pattern: "UNREPORTED",
         )
     _ => false
@@ -581,88 +470,88 @@ test fn the_convergence_exit_maps_onto_the_receipt_without_fabricating() -> Bool
   match admitted_operands(candidate: fixture_candidate, object_source: fixture_object_source) {
     Absent => false
     Present { value: o } => {
-      let ok = placement_receipt_of_convergence(operands: o, exit: ExitSuccess)
-      let bad = placement_receipt_of_convergence(
+      let ok = gunbc.live_deploy.repository_convergence_placement.placement_receipt_of_convergence(operands: o, exit: std.process.ExitSuccess)
+      let bad = gunbc.live_deploy.repository_convergence_placement.placement_receipt_of_convergence(
         operands: o,
-        exit: ExitFailure { code: 1, reason: "convergence head moved without a reflog entry" },
+        exit: std.process.ExitFailure { code: 1, reason: "convergence head moved without a reflog entry" },
       )
-      placement_converged(receipt: ok)
-        && !placement_converged(receipt: bad)
+      gunbc.live_deploy.repository_convergence_placement.placement_converged(receipt: ok)
+        && !gunbc.live_deploy.repository_convergence_placement.placement_converged(receipt: bad)
         && match bad {
-          PlacementConvergenceRefused { candidate: c, repo: r, detail: d } =>
+          gunbc.live_deploy.repository_convergence_placement.PlacementConvergenceRefused { candidate: c, repo: r, detail: d } =>
             c == fixture_candidate
               && r == srv1_repo_root()
               && d == "convergence head moved without a reflog entry"
-          PlacementConverged { candidate: _, repo: _ } => false
-          PlacementWrongPrincipal { expected: _, observed: _ } => false
-          PlacementPrincipalUnobservable { reason: _ } => false
-          PlacementOperandsRefused { reason: _ } => false
+          gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: _, repo: _ } => false
+          gunbc.live_deploy.repository_convergence_placement.PlacementWrongPrincipal { expected: _, observed: _ } => false
+          gunbc.live_deploy.repository_convergence_placement.PlacementPrincipalUnobservable { reason: _ } => false
+          gunbc.live_deploy.repository_convergence_placement.PlacementOperandsRefused { reason: _ } => false
         }
     }
   }
 }
 
 test fn the_fetch_source_is_trusted_at_its_git_dir_not_its_worktree() -> Bool {
-  convergence_fetch_upload_pack(remote: fixture_object_source) != "git -c 'safe.directory=/home/ghrunner/work/gunbc/gunbc' upload-pack"
-    && convergence_fetch_upload_pack(remote: "/srv/another-checkout") == "git -c 'safe.directory=/srv/another-checkout/.git' upload-pack"
-    && convergence_fetch_upload_pack(remote: fixture_object_source) != "git -c 'safe.directory=*' upload-pack"
+  gunbc.live_deploy.repository_convergence.convergence_fetch_upload_pack(remote: fixture_object_source) != "git -c 'safe.directory=/home/ghrunner/work/gunbc/gunbc' upload-pack"
+    && gunbc.live_deploy.repository_convergence.convergence_fetch_upload_pack(remote: "/srv/another-checkout") == "git -c 'safe.directory=/srv/another-checkout/.git' upload-pack"
+    && gunbc.live_deploy.repository_convergence.convergence_fetch_upload_pack(remote: fixture_object_source) != "git -c 'safe.directory=*' upload-pack"
 }
 
 test fn the_fetch_source_trust_rides_inside_upload_pack_quoted() -> Bool {
-  convergence_fetch_upload_pack(remote: fixture_object_source) == "git -c 'safe.directory=/home/ghrunner/work/gunbc/gunbc/.git' upload-pack"
-    && convergence_fetch_upload_pack(remote: fixture_object_source) != "git-upload-pack"
-    && convergence_fetch_upload_pack(remote: fixture_object_source) != "git -c safe.directory=/home/ghrunner/work/gunbc/gunbc/.git upload-pack"
-    && convergence_fetch_upload_pack(remote: "/srv/it's here") == "git -c 'safe.directory=/srv/it'\\''s here/.git' upload-pack"
+  gunbc.live_deploy.repository_convergence.convergence_fetch_upload_pack(remote: fixture_object_source) == "git -c 'safe.directory=/home/ghrunner/work/gunbc/gunbc/.git' upload-pack"
+    && gunbc.live_deploy.repository_convergence.convergence_fetch_upload_pack(remote: fixture_object_source) != "git-upload-pack"
+    && gunbc.live_deploy.repository_convergence.convergence_fetch_upload_pack(remote: fixture_object_source) != "git -c safe.directory=/home/ghrunner/work/gunbc/gunbc/.git upload-pack"
+    && gunbc.live_deploy.repository_convergence.convergence_fetch_upload_pack(remote: "/srv/it's here") == "git -c 'safe.directory=/srv/it'\\''s here/.git' upload-pack"
 }
 
-data readback_frame_identity: NonEmptyStr = "convergence-readback-entry-witness" as NonEmptyStr
+data readback_frame_identity: std.types.NonEmptyStr = "convergence-readback-entry-witness" as std.types.NonEmptyStr
 
-fn readback_grant(verb: std.effect_grant.Verb) -> Grant {
-  Grant {
+fn readback_grant(verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
     verb: verb
-    root: NamespacePosition { tree: ServiceOpTree { service: "Filesystem" }, path: [] }
-    binding: ModeledRealization { realization: readback_frame_identity as String }
-    lifecycle: LifecycleByConstruction
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "Filesystem" }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: readback_frame_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
   }
 }
 
-fn readback_frame(initial: ModeledFilesystem) -> WitnessEvaluationFrame<ModeledFilesystem> {
-  WitnessEvaluationFrame {
-    envelope: Envelope {
-      frame: Frame { name: "convergence-readback-entry-witness", kind: SharedStateFrame }
-      grants: [readback_grant(verb: Read)]
+fn readback_frame(initial: gunbc.filesystem_model.ModeledFilesystem) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "convergence-readback-entry-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [readback_grant(verb: std.effect_grant.Read)]
     }
     rest_fixtures: []
-    realization: Present { value: OperationRealization {
+    realization: Present { value: v2.std.operation_realization.OperationRealization {
       identity: readback_frame_identity,
       initial: initial,
-      epoch: virtual_clock_origin(),
-      bindings: filesystem_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }),
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }),
       advance: fn(fs, now) { fs },
     } }
   }
 }
 
-fn readback_model_with(content: String) -> ModeledFilesystem {
-  ModeledFilesystem {
+fn readback_model_with(content: String) -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
     directories: ["/", "/opt", "/opt/gunbc", "/opt/gunbc/receipts"],
-    files: [ModeledFile { path: fixture_receipt_path, content: content }],
+    files: [gunbc.filesystem_model.ModeledFile { path: fixture_receipt_path, content: content }],
     refused_reads: [],
     stats: [],
   }
 }
 
-fn readback_model_refusing() -> ModeledFilesystem {
-  ModeledFilesystem {
+fn readback_model_refusing() -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
     directories: ["/", "/opt", "/opt/gunbc", "/opt/gunbc/receipts"],
-    files: [ModeledFile { path: fixture_receipt_path, content: "unreadable-but-present" }],
+    files: [gunbc.filesystem_model.ModeledFile { path: fixture_receipt_path, content: "unreadable-but-present" }],
     refused_reads: [fixture_receipt_path],
     stats: [],
   }
 }
 
-fn readback_model_empty() -> ModeledFilesystem {
-  ModeledFilesystem {
+fn readback_model_empty() -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
     directories: ["/", "/opt", "/opt/gunbc", "/opt/gunbc/receipts"],
     files: [],
     refused_reads: [],
@@ -671,130 +560,130 @@ fn readback_model_empty() -> ModeledFilesystem {
 }
 
 fn receipt_text_for(candidate: String) -> String {
-  placement_receipt_text(receipt: PlacementConverged { candidate: candidate, repo: srv1_repo_root() })
+  gunbc.live_deploy.repository_convergence_placement.placement_receipt_text(receipt: gunbc.live_deploy.repository_convergence_placement.PlacementConverged { candidate: candidate, repo: srv1_repo_root() })
 }
 
 test fn the_executed_entry_converges_on_a_fresh_receipt_naming_the_plan_candidate() -> Bool {
-  match evaluate_in_witness_frame(
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: readback_frame(initial: readback_model_with(content: receipt_text_for(candidate: fixture_candidate))),
-    subject: fn(_scope) { repository_convergence_readback_wet(receipt: fixture_receipt_path, candidate: fixture_candidate) },
+    subject: fn(_scope) { gunbc.live_deploy.repository_convergence_placement.repository_convergence_readback_wet(receipt: fixture_receipt_path, candidate: fixture_candidate) },
   ) {
-    WitnessReturned { value } => match value { ExitSuccess => true _ => false }
+    v2.std.witness_evaluation.WitnessReturned { value } => match value { std.process.ExitSuccess => true _ => false }
     _ => false
   }
 }
 
 test fn the_executed_entry_refuses_a_prior_run_receipt_with_the_stale_cause_and_the_real_path() -> Bool {
-  match evaluate_in_witness_frame(
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: readback_frame(initial: readback_model_with(content: receipt_text_for(candidate: fixture_stale_candidate))),
-    subject: fn(_scope) { repository_convergence_readback_wet(receipt: fixture_receipt_path, candidate: fixture_candidate) },
+    subject: fn(_scope) { gunbc.live_deploy.repository_convergence_placement.repository_convergence_readback_wet(receipt: fixture_receipt_path, candidate: fixture_candidate) },
   ) {
-    WitnessReturned { value } =>
+    v2.std.witness_evaluation.WitnessReturned { value } =>
       match value {
-        ExitFailure { code: _, reason: r } =>
+        std.process.ExitFailure { code: _, reason: r } =>
           string_contains(s: r, pattern: "stale-receipt")
             && string_contains(s: r, pattern: fixture_receipt_path)
             && string_contains(s: r, pattern: fixture_candidate)
             && string_contains(s: r, pattern: fixture_stale_candidate)
             && !string_contains(s: r, pattern: "no path was involved")
-        ExitSuccess => false
+        std.process.ExitSuccess => false
       }
     _ => false
   }
 }
 
 test fn the_executed_entry_refuses_a_present_but_unreadable_receipt_as_unreadable_not_absent() -> Bool {
-  match evaluate_in_witness_frame(
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: readback_frame(initial: readback_model_refusing()),
-    subject: fn(_scope) { repository_convergence_readback_wet(receipt: fixture_receipt_path, candidate: fixture_candidate) },
+    subject: fn(_scope) { gunbc.live_deploy.repository_convergence_placement.repository_convergence_readback_wet(receipt: fixture_receipt_path, candidate: fixture_candidate) },
   ) {
-    WitnessReturned { value } =>
+    v2.std.witness_evaluation.WitnessReturned { value } =>
       match value {
-        ExitFailure { code: _, reason: r } =>
+        std.process.ExitFailure { code: _, reason: r } =>
           string_contains(s: r, pattern: "NOT absence")
             && string_contains(s: r, pattern: "permission_denied")
             && string_contains(s: r, pattern: fixture_receipt_path)
             && !string_contains(s: r, pattern: "did not reach its write")
-        ExitSuccess => false
+        std.process.ExitSuccess => false
       }
     _ => false
   }
 }
 
 test fn the_executed_entry_refuses_an_absent_receipt_as_absent_never_unreadable() -> Bool {
-  match evaluate_in_witness_frame(
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: readback_frame(initial: readback_model_empty()),
-    subject: fn(_scope) { repository_convergence_readback_wet(receipt: fixture_receipt_path, candidate: fixture_candidate) },
+    subject: fn(_scope) { gunbc.live_deploy.repository_convergence_placement.repository_convergence_readback_wet(receipt: fixture_receipt_path, candidate: fixture_candidate) },
   ) {
-    WitnessReturned { value } =>
+    v2.std.witness_evaluation.WitnessReturned { value } =>
       match value {
-        ExitFailure { code: _, reason: r } =>
+        std.process.ExitFailure { code: _, reason: r } =>
           string_contains(s: r, pattern: "did not reach its write")
             && string_contains(s: r, pattern: fixture_receipt_path)
             && !string_contains(s: r, pattern: "NOT absence")
-        ExitSuccess => false
+        std.process.ExitSuccess => false
       }
     _ => false
   }
 }
 
 test fn an_unrecognized_host_kind_is_never_classified_as_absent_or_unreadable() -> Bool {
-  match filesystem_exact_read(
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(
     path: fixture_receipt_path,
     content: "",
     success: false,
     error: "some future errno",
     error_kind: "quota_exceeded",
   ) {
-    FilesystemExactPathKindUnrecognized { path: p, observed: o, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: p, observed: o, error: e } =>
       p == fixture_receipt_path && o == "quota_exceeded" && e == "some future errno"
-        && string_contains(s: convergence_readback_line(readback: ConvergenceReadbackKindUnrecognized {
+        && string_contains(s: gunbc.live_deploy.repository_convergence_placement.convergence_readback_line(readback: gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackKindUnrecognized {
           path: p, observed: o, error: e,
         }), pattern: "never")
-        && string_contains(s: convergence_readback_line(readback: ConvergenceReadbackKindUnrecognized {
+        && string_contains(s: gunbc.live_deploy.repository_convergence_placement.convergence_readback_line(readback: gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackKindUnrecognized {
           path: p, observed: o, error: e,
         }), pattern: "quota_exceeded")
-        && !string_contains(s: convergence_readback_line(readback: ConvergenceReadbackKindUnrecognized {
+        && !string_contains(s: gunbc.live_deploy.repository_convergence_placement.convergence_readback_line(readback: gunbc.live_deploy.repository_convergence_placement.ConvergenceReadbackKindUnrecognized {
           path: p, observed: o, error: e,
         }), pattern: "did not reach its write")
     _ => false
   }
-    && match filesystem_exact_read(
+    && match extdeps.filesystem.filesystem_io.filesystem_exact_read(
       path: fixture_receipt_path,
       content: "",
       success: false,
       error: "No such file or directory",
       error_kind: "not_found",
     ) {
-      FilesystemExactPathAbsent { path: p } => p == fixture_receipt_path
+      extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: p } => p == fixture_receipt_path
       _ => false
     }
-    && match filesystem_exact_read(
+    && match extdeps.filesystem.filesystem_io.filesystem_exact_read(
       path: fixture_receipt_path,
       content: "",
       success: false,
       error: "Not a directory",
       error_kind: "not_a_directory",
     ) {
-      FilesystemExactPathUnreadable { path: p, kind: _, error: _ } => p == fixture_receipt_path
+      extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: p, kind: _, error: _ } => p == fixture_receipt_path
       _ => false
     }
-    && match filesystem_exact_read(
+    && match extdeps.filesystem.filesystem_io.filesystem_exact_read(
       path: fixture_receipt_path,
       content: "payload",
       success: true,
       error: "",
       error_kind: "",
     ) {
-      FilesystemExactPathRead { path: p, content: c } => p == fixture_receipt_path && c == "payload"
+      extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: p, content: c } => p == fixture_receipt_path && c == "payload"
       _ => false
     }
 }
 
 test fn no_declared_instance_converges_the_shared_origin_main_ref() -> Bool {
-  let instances: List<HostDashboardInstance> = public_builtin_dashboard_instances()
+  let instances: List<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> = gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances()
   is_empty(filter(instances, i =>
-    match placement_convergence_base_ref(instance_id: i.instance_id as String) {
+    match gunbc.live_deploy.repository_convergence_placement.placement_convergence_base_ref(instance_id: i.instance_id as String) {
       Present { value: r } => r == "refs/remotes/origin/main"
       Absent => false
     }
@@ -802,33 +691,33 @@ test fn no_declared_instance_converges_the_shared_origin_main_ref() -> Bool {
 }
 
 test fn every_declared_instance_resolves_to_its_own_admitted_ref() -> Bool {
-  let instances: List<HostDashboardInstance> = public_builtin_dashboard_instances()
+  let instances: List<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> = gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances()
   is_empty(filter(instances, i =>
-    match placement_convergence_base_ref(instance_id: i.instance_id as String) {
-      Present { value: r } => r != (dashboard_instance_acceptance_source(instance: i).ref_name as String)
+    match gunbc.live_deploy.repository_convergence_placement.placement_convergence_base_ref(instance_id: i.instance_id as String) {
+      Present { value: r } => r != (gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_acceptance_source(instance: i).ref_name as String)
       Absent => true
     }
   ))
 }
 
 test fn an_unknown_instance_id_resolves_to_no_base_ref() -> Bool {
-  match placement_convergence_base_ref(instance_id: "no-such-instance" as String) {
+  match gunbc.live_deploy.repository_convergence_placement.placement_convergence_base_ref(instance_id: "no-such-instance" as String) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn the_lab_row_serves_and_forks_from_the_ref_convergence_advances() -> Bool {
-  match dashboard_instance_for_id(instance_id: srv1_dashboard_lab_id as String) {
-    DashboardInstanceForId { instance } =>
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance } =>
       (match instance.source_seed {
-        DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } =>
-          (dashboard_instance_converged_ref(instance: instance) as String) == (srv1_lab_admitted_revision_source.ref_name as String)
-        DashboardExistingRepo { anchor_ref: _ } => false
-        DashboardGitBundle { controller_repo: _, staged_bundle: _, anchor_ref: _, history_remote: _ } => false
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } =>
+          (gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_converged_ref(instance: instance) as String) == (gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source.ref_name as String)
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingRepo { anchor_ref: _ } => false
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardGitBundle { controller_repo: _, staged_bundle: _, anchor_ref: _, history_remote: _ } => false
       })
-        && (instance.dispatch_base_ref as String) == (srv1_lab_admitted_revision_source.ref_name as String)
-        && (dashboard_instance_acceptance_source(instance: instance).ref_name as String) == (srv1_lab_admitted_revision_source.ref_name as String)
-    DashboardInstanceIdUnknown { instance_id: _ } => false
+        && (instance.dispatch_base_ref as String) == (gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source.ref_name as String)
+        && (gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_acceptance_source(instance: instance).ref_name as String) == (gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source.ref_name as String)
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } => false
   }
 }

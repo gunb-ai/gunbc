@@ -1,72 +1,5 @@
 module gunbc.tailscale_machine_name_converge
 
-import extdeps.exec.command { argv_words }
-import extdeps.sudo.elevation { sudo_elevate_argv }
-import extdeps.tailscale.machine_name {
-  TailscaleMachineNameRefusal,
-  TailscaleMachineNameReading,
-  tailscale_machine_name_refusal_wire,
-  tailscale_set_hostname_command,
-  tailscale_status_json_command,
-  tailscale_status_self_name,
-  ReadingRefused,
-  SelfNameRead,
-}
-import gunbc.actions_run_binding {
-  ActionsVariableAbsent,
-  ActionsVariablePresent,
-  actions_variable_read,
-}
-import gunbc.fleet.fleet_converge_executor_subject_split {
-  fleet_converge_split_read,
-  fleet_converge_split_refusal_line,
-  SplitOk,
-  SplitRefused,
-}
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg, ActuationLeg,FleetSshExecutionContext,
-  SshTarget,
-  SshTargetResolved,
-  SshTargetRefused,
-  ssh_target_refusal_text,
-}
-import gunbc.fleet.fleet_ssh_locus {
-  FleetSshContextReady,
-  FleetSshContextRefused,
-  prepare_fleet_ssh_agent_context,
-}
-import gunbc.hostname_allocation {
-  AllocatedHostName,
-  DrawnHumanName,
-  HostSelectorAmbiguous,
-  HostSelectorRegistryRefused,
-  HostSelectorResolved,
-  HostSelectorResolution,
-  HostSelectorUnknown,
-  LegacyHostname,
-  canonical_hostname_for_fleet_slot,
-  host_selector_refusal_text,
-  human_name_canonical_hostname,
-  next_name_for_fleet_slot,
-  resolve_host_selector,
-}
-import product.host_identity { HostIdentity }
-import extdeps.dns.domain_name { DnsLabel }
-import extdeps.tools.hostname { hostname_short_read_command }
-import gunbc.hostname_read {
-  HostnameShortCapture,
-  HostnameShortCaptured,
-  HostnameShortCaptureRefused,
-  hostname_short_value_from_stdout,
-}
-import gunbc.runner.runner_host_file_converge { administrator_ssh_target }
-import gunbc.typed_argv_exec { 
-  TypedArgvExecConverged,
-  TypedArgvExecRefused,
-  typed_argv_exec_over_fleet_ssh, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.optional { Optional, Present, Absent }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import std.types { Bool, Int, NonEmptyStr, String, string_non_empty }
 
 data tailscale_machine_name_stage_env_name: String = "FLEET_TAILNET_MACHINE_NAME_STAGE"
 data tailscale_machine_name_stage_rename_window_claim: String = "rename-window"
@@ -95,10 +28,10 @@ fn tailscale_machine_name_window_parse(claim: String) -> TailscaleMachineNameWin
 }
 
 fn tailscale_machine_name_window_read() -> TailscaleMachineNameWindow {
-  match actions_variable_read(name: tailscale_machine_name_stage_env_name) {
-    ActionsVariableAbsent { variable: name, detail: detail } =>
+  match gunbc.actions_run_binding.actions_variable_read(name: tailscale_machine_name_stage_env_name) {
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: name, detail: detail } =>
       WindowUndeclared { claim: join(["$", name, " ", detail], "") }
-    ActionsVariablePresent { value: raw } =>
+    gunbc.actions_run_binding.ActionsVariablePresent { value: raw } =>
       tailscale_machine_name_window_parse(claim: raw)
   }
 }
@@ -120,21 +53,21 @@ fn tailscale_machine_name_window_wire(window: TailscaleMachineNameWindow) -> Str
 }
 
 type TailscaleMachineNameDesired
-  = TargetNameAllocated { name: DnsLabel }
-  | PendingRenameStillOnTheRow { host: HostIdentity, pending: DnsLabel }
-  | DesiredNameNotDerivable { host: HostIdentity, cause: String }
+  = TargetNameAllocated { name: extdeps.dns.domain_name.DnsLabel }
+  | PendingRenameStillOnTheRow { host: product.host_identity.HostIdentity, pending: extdeps.dns.domain_name.DnsLabel }
+  | DesiredNameNotDerivable { host: product.host_identity.HostIdentity, cause: String }
 
-fn tailscale_allocated_name_label(name: AllocatedHostName) -> DnsLabel {
+fn tailscale_allocated_name_label(name: gunbc.hostname_allocation.AllocatedHostName) -> extdeps.dns.domain_name.DnsLabel {
   match name {
-    LegacyHostname { label: label } => label
-    DrawnHumanName { name: human, draw: _ } => human_name_canonical_hostname(name: human)
+    gunbc.hostname_allocation.LegacyHostname { label: label } => label
+    gunbc.hostname_allocation.DrawnHumanName { name: human, draw: _ } => gunbc.hostname_allocation.human_name_canonical_hostname(name: human)
   }
 }
 
-fn tailscale_machine_name_current_canonical(host: HostIdentity) -> TailscaleMachineNameDesired {
-  match canonical_hostname_for_fleet_slot(fleet_slot: host) {
-    Present { value: label } => TargetNameAllocated { name: label }
-    Absent =>
+fn tailscale_machine_name_current_canonical(host: product.host_identity.HostIdentity) -> TailscaleMachineNameDesired {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host) {
+    std.optional.Present { value: label } => TargetNameAllocated { name: label }
+    std.optional.Absent =>
       DesiredNameNotDerivable {
         host: host,
         cause: join(
@@ -149,17 +82,17 @@ fn tailscale_machine_name_current_canonical(host: HostIdentity) -> TailscaleMach
 }
 
 fn tailscale_machine_name_desired(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   window: TailscaleMachineNameWindow,
 ) -> TailscaleMachineNameDesired {
   if tailscale_machine_name_window_is_rename_window(window: window) {
-    match next_name_for_fleet_slot(fleet_slot: host) {
-      Present { value: pending } =>
+    match gunbc.hostname_allocation.next_name_for_fleet_slot(fleet_slot: host) {
+      std.optional.Present { value: pending } =>
         PendingRenameStillOnTheRow {
           host: host,
           pending: tailscale_allocated_name_label(name: pending),
         }
-      Absent => tailscale_machine_name_current_canonical(host: host)
+      std.optional.Absent => tailscale_machine_name_current_canonical(host: host)
     }
   } else {
     tailscale_machine_name_current_canonical(host: host)
@@ -169,27 +102,27 @@ fn tailscale_machine_name_desired(
 
 type TailscaleMachineNamePlanRefusal
   = WindowIsNotTheRenameWindow { window: TailscaleMachineNameWindow, mode: TailscaleMachineNameMode }
-  | NameNotDerivable { host: HostIdentity, cause: String }
-  | RenameFlipNotLanded { host: HostIdentity, pending: DnsLabel }
+  | NameNotDerivable { host: product.host_identity.HostIdentity, cause: String }
+  | RenameFlipNotLanded { host: product.host_identity.HostIdentity, pending: extdeps.dns.domain_name.DnsLabel }
   | StatusLegRefused { detail: String }
   | StatusLegFailed { exit_code: Int, detail: String }
-  | StatusDocumentRefused { cause: TailscaleMachineNameRefusal }
+  | StatusDocumentRefused { cause: extdeps.tailscale.machine_name.TailscaleMachineNameRefusal }
   | OsNameLegRefused { detail: String }
   | OsNameLegFailed { exit_code: Int, detail: String }
   | OsNameUnusable { detail: String }
 
 type TailscaleMachineNameDeviceNames
-  = BothNamesReported { machine_name: NonEmptyStr, dns_name: Optional<String>, os_name: String }
+  = BothNamesReported { machine_name: std.types.NonEmptyStr, dns_name: std.optional.Optional<String>, os_name: String }
   | NamesUnreadable { cause: TailscaleMachineNamePlanRefusal }
 
 type TailscaleMachineNameNameVerdict
-  = BothNamesAnswerTarget { machine_name: NonEmptyStr, os_name: String }
-  | TailnetHalfLagsTarget { machine_name: NonEmptyStr, os_name: String }
-  | OsHalfNotTarget { machine_name: NonEmptyStr, os_name: String, requested: DnsLabel }
+  = BothNamesAnswerTarget { machine_name: std.types.NonEmptyStr, os_name: String }
+  | TailnetHalfLagsTarget { machine_name: std.types.NonEmptyStr, os_name: String }
+  | OsHalfNotTarget { machine_name: std.types.NonEmptyStr, os_name: String, requested: extdeps.dns.domain_name.DnsLabel }
   | NameReadUnusable { cause: TailscaleMachineNamePlanRefusal }
 
 fn tailscale_machine_name_names_against_target(
-  requested: DnsLabel,
+  requested: extdeps.dns.domain_name.DnsLabel,
   names: TailscaleMachineNameDeviceNames,
 ) -> TailscaleMachineNameNameVerdict {
   match names {
@@ -236,9 +169,9 @@ fn tailscale_machine_name_name_verdict_wire(verdict: TailscaleMachineNameNameVer
 }
 
 type TailscaleMachineNamePlan
-  = DeviceNameAlreadyCurrent { machine_name: NonEmptyStr, os_name: String }
-  | DeviceNameChangeOwed { from_name: NonEmptyStr, to_name: DnsLabel, os_name: String }
-  | DeviceNameOsHalfNotAtTarget { machine_name: NonEmptyStr, os_name: String, to_name: DnsLabel }
+  = DeviceNameAlreadyCurrent { machine_name: std.types.NonEmptyStr, os_name: String }
+  | DeviceNameChangeOwed { from_name: std.types.NonEmptyStr, to_name: extdeps.dns.domain_name.DnsLabel, os_name: String }
+  | DeviceNameOsHalfNotAtTarget { machine_name: std.types.NonEmptyStr, os_name: String, to_name: extdeps.dns.domain_name.DnsLabel }
   | PlanRefused { cause: TailscaleMachineNamePlanRefusal }
 
 fn tailscale_machine_name_plan_refusal_wire(cause: TailscaleMachineNamePlanRefusal) -> String {
@@ -271,7 +204,7 @@ fn tailscale_machine_name_plan_refusal_wire(cause: TailscaleMachineNamePlanRefus
     StatusLegFailed { exit_code: exit_code, detail: detail } =>
       join(["refused: `tailscale status --json` exited ", to_string(exit_code), ": ", detail], "")
     StatusDocumentRefused { cause: cause } =>
-      join(["refused: the status document is unreadable: ", tailscale_machine_name_refusal_wire(cause: cause)], "")
+      join(["refused: the status document is unreadable: ", extdeps.tailscale.machine_name.tailscale_machine_name_refusal_wire(cause: cause)], "")
     OsNameLegRefused { detail: detail } =>
       join(["refused: the OS hostname read leg was not attempted: ", detail], "")
     OsNameLegFailed { exit_code: exit_code, detail: detail } =>
@@ -290,21 +223,21 @@ fn tailscale_machine_name_mode_wire(mode: TailscaleMachineNameMode) -> String {
 
 fn tailscale_machine_name_device_names_reading(
   status_document: String,
-  os_name_capture: HostnameShortCapture,
+  os_name_capture: gunbc.hostname_read.HostnameShortCapture,
 ) -> TailscaleMachineNameDeviceNames {
-  match tailscale_status_self_name(status_json: status_document) {
-    ReadingRefused { cause: cause } =>
+  match extdeps.tailscale.machine_name.tailscale_status_self_name(status_json: status_document) {
+    extdeps.tailscale.machine_name.ReadingRefused { cause: cause } =>
       NamesUnreadable { cause: StatusDocumentRefused { cause: cause } }
-    SelfNameRead { self_name: self_name } =>
+    extdeps.tailscale.machine_name.SelfNameRead { self_name: self_name } =>
       match os_name_capture {
-        HostnameShortCaptureRefused { reason: reason } =>
+        gunbc.hostname_read.HostnameShortCaptureRefused { reason: reason } =>
           NamesUnreadable {
             cause: OsNameUnusable {
               detail: join(["the OS hostname read is unusable: ", reason], ""),
             },
           }
-        HostnameShortCaptured { value: os_name } =>
-          if string_non_empty(value: os_name) {
+        gunbc.hostname_read.HostnameShortCaptured { value: os_name } =>
+          if std.types.string_non_empty(value: os_name) {
             BothNamesReported {
               machine_name: self_name.host_name,
               dns_name: self_name.dns_name,
@@ -320,7 +253,7 @@ fn tailscale_machine_name_device_names_reading(
 }
 
 fn tailscale_machine_name_plan(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   window: TailscaleMachineNameWindow,
   mode: TailscaleMachineNameMode,
   names: TailscaleMachineNameDeviceNames,
@@ -352,13 +285,13 @@ fn tailscale_machine_name_plan(
 }
 
 type TailscaleMachineNameReadBack
-  = ReadBackConfirmsRequested { machine_name: NonEmptyStr, os_name: String }
-  | ReadBackMachineNameContradicts { requested: DnsLabel, reported: NonEmptyStr, os_name: String }
-  | ReadBackOsHalfNotAtRequest { requested: DnsLabel, machine_name: NonEmptyStr, os_name: String }
+  = ReadBackConfirmsRequested { machine_name: std.types.NonEmptyStr, os_name: String }
+  | ReadBackMachineNameContradicts { requested: extdeps.dns.domain_name.DnsLabel, reported: std.types.NonEmptyStr, os_name: String }
+  | ReadBackOsHalfNotAtRequest { requested: extdeps.dns.domain_name.DnsLabel, machine_name: std.types.NonEmptyStr, os_name: String }
   | ReadBackRefused { cause: TailscaleMachineNamePlanRefusal }
 
 fn tailscale_machine_name_read_back(
-  requested: DnsLabel,
+  requested: extdeps.dns.domain_name.DnsLabel,
   names: TailscaleMachineNameDeviceNames,
 ) -> TailscaleMachineNameReadBack {
   match tailscale_machine_name_names_against_target(requested: requested, names: names) {
@@ -378,34 +311,34 @@ fn tailscale_machine_name_read_back(
 
 
 fn tailscale_machine_name_device_names_leg(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
 ) -> TailscaleMachineNameDeviceNames {
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
     target: target,
     context: context,
-    argv: argv_words(command: tailscale_status_json_command())
+    argv: extdeps.exec.command.argv_words(command: extdeps.tailscale.machine_name.tailscale_status_json_command())
   ) {
-  TypedArgvExecOverran { deadline: d } =>
-    NamesUnreadable { cause: StatusLegRefused { detail: typed_argv_exec_overran_reason(leg_hint: "tailscale machine name", deadline: d) } }
-    TypedArgvExecRefused { reason: reason } =>
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+    NamesUnreadable { cause: StatusLegRefused { detail: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "tailscale machine name", deadline: d) } }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: reason } =>
       NamesUnreadable { cause: StatusLegRefused { detail: reason } }
-    TypedArgvExecConverged { result: status_result } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: status_result } =>
       if !status_result.success {
         NamesUnreadable {
           cause: StatusLegFailed { exit_code: status_result.exit_code, detail: status_result.stderr },
         }
       } else {
-        match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,
+        match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
           target: target,
           context: context,
-          argv: argv_words(command: hostname_short_read_command())
+          argv: extdeps.exec.command.argv_words(command: extdeps.tools.hostname.hostname_short_read_command())
         ) {
-        TypedArgvExecOverran { deadline: d } =>
-          NamesUnreadable { cause: OsNameLegRefused { detail: typed_argv_exec_overran_reason(leg_hint: "tailscale machine name", deadline: d) } }
-          TypedArgvExecRefused { reason: reason } =>
+        gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+          NamesUnreadable { cause: OsNameLegRefused { detail: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "tailscale machine name", deadline: d) } }
+          gunbc.typed_argv_exec.TypedArgvExecRefused { reason: reason } =>
             NamesUnreadable { cause: OsNameLegRefused { detail: reason } }
-          TypedArgvExecConverged { result: os_result } =>
+          gunbc.typed_argv_exec.TypedArgvExecConverged { result: os_result } =>
             if !os_result.success {
               NamesUnreadable {
                 cause: OsNameLegFailed { exit_code: os_result.exit_code, detail: os_result.stderr },
@@ -413,7 +346,7 @@ fn tailscale_machine_name_device_names_leg(
             } else {
               tailscale_machine_name_device_names_reading(
                 status_document: status_result.stdout,
-                os_name_capture: hostname_short_value_from_stdout(success: os_result.success, stdout: os_result.stdout)
+                os_name_capture: gunbc.hostname_read.hostname_short_value_from_stdout(success: os_result.success, stdout: os_result.stdout)
               )
             }
         }
@@ -428,18 +361,18 @@ type TailscaleMachineNameSetReading
   | SetLegFailed { exit_code: Int, detail: String }
 
 fn tailscale_machine_name_set_leg(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  name: DnsLabel,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  name: extdeps.dns.domain_name.DnsLabel,
 ) -> TailscaleMachineNameSetReading {
-  match typed_argv_exec_over_fleet_ssh(kind: ActuationLeg,
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg,
     target: target,
     context: context,
-    argv: sudo_elevate_argv(command: argv_words(command: tailscale_set_hostname_command(name: name)))
+    argv: extdeps.sudo.elevation.sudo_elevate_argv(command: extdeps.exec.command.argv_words(command: extdeps.tailscale.machine_name.tailscale_set_hostname_command(name: name)))
   ) {
-  TypedArgvExecOverran { deadline: d } => SetLegRefused { detail: typed_argv_exec_overran_reason(leg_hint: "tailscale machine name", deadline: d) }
-    TypedArgvExecRefused { reason: reason } => SetLegRefused { detail: reason }
-    TypedArgvExecConverged { result: result } =>
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => SetLegRefused { detail: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "tailscale machine name", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: reason } => SetLegRefused { detail: reason }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: result } =>
       if !result.success {
         SetLegFailed { exit_code: result.exit_code, detail: result.stderr }
       } else {
@@ -453,42 +386,42 @@ type TailscaleMachineNameRunRefusal
   | SetRefused { detail: String }
   | SetFailed { exit_code: Int, detail: String }
   | ReadBackContradicts {
-      requested: DnsLabel,
-      reported: NonEmptyStr,
+      requested: extdeps.dns.domain_name.DnsLabel,
+      reported: std.types.NonEmptyStr,
       os_name: String,
       set_stderr: String,
     }
   | ReadBackNamesDiverged {
-      requested: DnsLabel,
-      machine_name: NonEmptyStr,
+      requested: extdeps.dns.domain_name.DnsLabel,
+      machine_name: std.types.NonEmptyStr,
       os_name: String,
       set_stderr: String,
     }
   | ReadBackUnreadable { cause: TailscaleMachineNamePlanRefusal }
-  | OsHalfNotAtTarget { machine_name: NonEmptyStr, os_name: String, to_name: DnsLabel }
+  | OsHalfNotAtTarget { machine_name: std.types.NonEmptyStr, os_name: String, to_name: extdeps.dns.domain_name.DnsLabel }
 
 type TailscaleMachineNameOutcome
-  = NameAlreadyCurrent { host: HostIdentity, machine_name: NonEmptyStr, os_name: String }
+  = NameAlreadyCurrent { host: product.host_identity.HostIdentity, machine_name: std.types.NonEmptyStr, os_name: String }
   | NameChangeReported {
-      host: HostIdentity,
-      from_name: NonEmptyStr,
-      to_name: DnsLabel,
+      host: product.host_identity.HostIdentity,
+      from_name: std.types.NonEmptyStr,
+      to_name: extdeps.dns.domain_name.DnsLabel,
       os_name: String,
     }
   | NameChangedAndReadBack {
-      host: HostIdentity,
-      from_name: NonEmptyStr,
-      to_name: DnsLabel,
-      machine_name: NonEmptyStr,
+      host: product.host_identity.HostIdentity,
+      from_name: std.types.NonEmptyStr,
+      to_name: extdeps.dns.domain_name.DnsLabel,
+      machine_name: std.types.NonEmptyStr,
       os_name: String,
     }
   | OsHalfNotAtTargetReported {
-      host: HostIdentity,
-      machine_name: NonEmptyStr,
+      host: product.host_identity.HostIdentity,
+      machine_name: std.types.NonEmptyStr,
       os_name: String,
-      to_name: DnsLabel,
+      to_name: extdeps.dns.domain_name.DnsLabel,
     }
-  | RunRefused { host: HostIdentity, cause: TailscaleMachineNameRunRefusal }
+  | RunRefused { host: product.host_identity.HostIdentity, cause: TailscaleMachineNameRunRefusal }
 
 fn tailscale_machine_name_run_refusal_wire(cause: TailscaleMachineNameRunRefusal) -> String {
   match cause {
@@ -618,9 +551,9 @@ fn tailscale_machine_name_outcome_settled(outcome: TailscaleMachineNameOutcome) 
 }
 
 fn converge_tailscale_machine_name(
-  host: HostIdentity,
-  target: SshTarget,
-  context: FleetSshExecutionContext,
+  host: product.host_identity.HostIdentity,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   window: TailscaleMachineNameWindow,
   mode: TailscaleMachineNameMode,
 ) -> TailscaleMachineNameOutcome {
@@ -712,32 +645,32 @@ fn converge_tailscale_machine_name(
   }
 }
 
-fn tailscale_machine_name_entry(mode: TailscaleMachineNameMode) -> ProcessExit {
-  match fleet_converge_split_read() {
-    SplitRefused { reason: reason } => exit_failure(reason: fleet_converge_split_refusal_line(reason: reason))
-    SplitOk { executor_runner_name: _, subject_host: subject_host } =>
+fn tailscale_machine_name_entry(mode: TailscaleMachineNameMode) -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_read() {
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: reason } => std.process.exit_failure(reason: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_refusal_line(reason: reason))
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: _, subject_host: subject_host } =>
       tailscale_machine_name_entry_over(
         mode: mode,
-        resolution: resolve_host_selector(selector: subject_host)
+        resolution: gunbc.hostname_allocation.resolve_host_selector(selector: subject_host)
       )
   }
 }
 
 fn tailscale_machine_name_entry_over(
   mode: TailscaleMachineNameMode,
-  resolution: HostSelectorResolution,
-) -> ProcessExit {
+  resolution: gunbc.hostname_allocation.HostSelectorResolution,
+) -> std.process.ProcessExit {
   match resolution {
-    HostSelectorResolved { host: host } =>
+    gunbc.hostname_allocation.HostSelectorResolved { host: host } =>
       let window = tailscale_machine_name_window_read()
-      match administrator_ssh_target(host: host) {
-        SshTargetRefused { endpoint: endpoint, refusal: refusal } =>
-          exit_failure(reason: ssh_target_refusal_text(endpoint: endpoint, refusal: refusal))
-        SshTargetResolved { target: target } =>
-          match prepare_fleet_ssh_agent_context(attempt_raw: tailscale_machine_name_ci_attempt_raw) {
-            FleetSshContextRefused { cause: cause } =>
-              exit_failure(reason: join(["fleet ssh context refused: ", cause], ""))
-            FleetSshContextReady { context: context, receipt: _ } =>
+      match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host) {
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: endpoint, refusal: refusal } =>
+          std.process.exit_failure(reason: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: endpoint, refusal: refusal))
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+          match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: tailscale_machine_name_ci_attempt_raw) {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause } =>
+              std.process.exit_failure(reason: join(["fleet ssh context refused: ", cause], ""))
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
               tailscale_machine_name_report(
                 host: host,
                 window: window,
@@ -752,30 +685,30 @@ fn tailscale_machine_name_entry_over(
               )
           }
       }
-    HostSelectorUnknown { selector: selector } =>
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: selector } =>
       tailscale_machine_name_host_not_admitted(resolution: resolution, label: selector)
-    HostSelectorAmbiguous { selector: selector, candidates: _ } =>
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: selector, candidates: _ } =>
       tailscale_machine_name_host_not_admitted(resolution: resolution, label: selector)
-    HostSelectorRegistryRefused { key: key } =>
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: key } =>
       tailscale_machine_name_host_not_admitted(resolution: resolution, label: key)
   }
 }
 
-fn tailscale_machine_name_host_not_admitted(resolution: HostSelectorResolution, label: String) -> ProcessExit {
-  match host_selector_refusal_text(resolution: resolution) {
-    Present { value: why } =>
-      exit_failure(reason: join(["tailscale_machine_name_converge: ", why, " (", label, ")"], ""))
-    Absent =>
-      exit_failure(reason: join(["tailscale_machine_name_converge: no fleet machine is admitted for ", label], ""))
+fn tailscale_machine_name_host_not_admitted(resolution: gunbc.hostname_allocation.HostSelectorResolution, label: String) -> std.process.ProcessExit {
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: why } =>
+      std.process.exit_failure(reason: join(["tailscale_machine_name_converge: ", why, " (", label, ")"], ""))
+    std.optional.Absent =>
+      std.process.exit_failure(reason: join(["tailscale_machine_name_converge: no fleet machine is admitted for ", label], ""))
   }
 }
 
 fn tailscale_machine_name_report(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   window: TailscaleMachineNameWindow,
   mode: TailscaleMachineNameMode,
   outcome: TailscaleMachineNameOutcome,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   let body = join(
     [
       "tailscale_machine_name_converge: subject ", host as String, " mode ",
@@ -785,20 +718,20 @@ fn tailscale_machine_name_report(
     ],
     ""
   )
-  let written = Filesystem.Write(path: tailscale_machine_name_receipt_path, content: body)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: tailscale_machine_name_receipt_path, content: body)
   if !written.success {
-    exit_failure(reason: join(["tailscale_machine_name_converge: receipt write failed: ", written.error, "\n", body], ""))
+    std.process.exit_failure(reason: join(["tailscale_machine_name_converge: receipt write failed: ", written.error, "\n", body], ""))
   } else if !tailscale_machine_name_outcome_settled(outcome: outcome) {
-    exit_failure(reason: body)
+    std.process.exit_failure(reason: body)
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-fn tailscale_machine_name_observe_ci_wet() -> ProcessExit {
+fn tailscale_machine_name_observe_ci_wet() -> std.process.ProcessExit {
   tailscale_machine_name_entry(mode: ObserveOnly)
 }
 
-fn tailscale_machine_name_converge_ci_wet() -> ProcessExit {
+fn tailscale_machine_name_converge_ci_wet() -> std.process.ProcessExit {
   tailscale_machine_name_entry(mode: ApplyInsideWindow)
 }

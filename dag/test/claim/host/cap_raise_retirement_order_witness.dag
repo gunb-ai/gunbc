@@ -1,147 +1,130 @@
 module test.claim.host.cap_raise_retirement_order_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { NonEmptyStr }
-import gunbc.host.host_axis_caps {
-  CapRaiseAdmitted,
-  CapRaiseBlockedIncompleteEvidence,
-  CapRaiseBlockedPendingRetirement,
-  CapRaiseBlockedUnobserved,
-  CapMember,
-  SurplusSlotsObserved,
-  SurplusSlotsUnobserved,
-  caps_reconcile,
-  cap_raise_standing,
-  cap_raise_standing_blocks,
-  desired_cap_member,
-}
-import gunbc.membership_reconcile { ApplyRefused, EffectsReady, membership_effects }
-import gunbc.host.host_converge { gunbc_runner_per_slot_dropin_path }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn an_empty_surplus_admits_the_raise() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: SurplusSlotsObserved { retired: ["actions-runner@srv1-13.service"], still_present: [] }
+    observation: (gunbc.host.host_axis_caps.SurplusSlotsObserved { retired: ["actions-runner@srv1-13.service"], still_present: [] })
   ) {
-    CapRaiseAdmitted => true
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => true
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
 test fn a_surviving_surplus_slot_blocks_the_raise() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: SurplusSlotsObserved {
+    observation: (gunbc.host.host_axis_caps.SurplusSlotsObserved {
       retired: ["actions-runner@srv1-13.service"],
       still_present: ["actions-runner@srv1-14.service"],
-    }
+    })
   ) {
-    CapRaiseBlockedPendingRetirement { still_present: sp } => sp.length() == 1
-    CapRaiseAdmitted => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: sp } => sp.length() == 1
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
 test fn an_unobserved_surplus_blocks_rather_than_reading_as_empty() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: SurplusSlotsUnobserved { cause: "no unit census was taken on this host" }
+    observation: (gunbc.host.host_axis_caps.SurplusSlotsUnobserved { cause: "no unit census was taken on this host" })
   ) {
-    CapRaiseBlockedUnobserved { cause: _ } => true
-    CapRaiseAdmitted => false
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => true
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
   }
 }
 
 test fn both_blocked_standings_report_as_blocking() -> Bool {
-  cap_raise_standing_blocks(
-    standing: CapRaiseBlockedUnobserved { cause: "unobserved" }
+  gunbc.host.host_axis_caps.cap_raise_standing_blocks(
+    standing: gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: "unobserved" }
   )
-    && cap_raise_standing_blocks(
-      standing: CapRaiseBlockedPendingRetirement { still_present: ["actions-runner@srv1-14.service"] }
+    && gunbc.host.host_axis_caps.cap_raise_standing_blocks(
+      standing: gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: ["actions-runner@srv1-14.service"] }
     )
-    && !cap_raise_standing_blocks(standing: CapRaiseAdmitted)
+    && !gunbc.host.host_axis_caps.cap_raise_standing_blocks(standing: gunbc.host.host_axis_caps.CapRaiseAdmitted)
 }
 
-fn observed_existing_caps() -> List<CapMember> {
+fn observed_existing_caps() -> List<gunbc.host.host_axis_caps.CapMember> {
   [
-    desired_cap_member(
-      dropin_path: gunbc_runner_per_slot_dropin_path as NonEmptyStr,
-      property: "MemoryMax" as NonEmptyStr,
-      bytes_value: "17179869184" as NonEmptyStr,
+    gunbc.host.host_axis_caps.desired_cap_member(
+      dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path as std.types.NonEmptyStr,
+      property: "MemoryMax" as std.types.NonEmptyStr,
+      bytes_value: "17179869184" as std.types.NonEmptyStr,
     ),
   ]
 }
 
 test fn an_empty_desired_set_would_remove_the_owned_cap() -> Bool {
-  match membership_effects(plan: caps_reconcile(desired: [], observed: observed_existing_caps())) {
-    EffectsReady { effects: es } => es.length() == 1
-    ApplyRefused { refusals: _ } => false
+  match gunbc.membership_reconcile.membership_effects(plan: gunbc.host.host_axis_caps.caps_reconcile(desired: [], observed: observed_existing_caps())) {
+    gunbc.membership_reconcile.EffectsReady { effects: es } => es.length() == 1
+    gunbc.membership_reconcile.ApplyRefused { refusals: _ } => false
   }
 }
 
 test fn an_omitted_required_retiree_blocks_rather_than_admits() -> Bool {
-  match cap_raise_standing(
-    required_retiring: ["actions-runner@srv1-14.service" as NonEmptyStr],
-    observation: SurplusSlotsObserved { retired: [], still_present: [] },
+  match gunbc.host.host_axis_caps.cap_raise_standing(
+    required_retiring: ["actions-runner@srv1-14.service" as std.types.NonEmptyStr],
+    observation: (gunbc.host.host_axis_caps.SurplusSlotsObserved { retired: [], still_present: [] }),
   ) {
-    CapRaiseBlockedIncompleteEvidence { missing: ms } => ms.length() == 1
-    CapRaiseAdmitted => false
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: ms } => ms.length() == 1
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
 test fn duplicate_evidence_does_not_cover_a_second_retiree() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [
-      "actions-runner@srv1-14.service" as NonEmptyStr,
-      "actions-runner@srv1-15.service" as NonEmptyStr,
+      "actions-runner@srv1-14.service" as std.types.NonEmptyStr,
+      "actions-runner@srv1-15.service" as std.types.NonEmptyStr,
     ],
-    observation: SurplusSlotsObserved {
+    observation: (gunbc.host.host_axis_caps.SurplusSlotsObserved {
       retired: [
-        "actions-runner@srv1-14.service" as NonEmptyStr,
-        "actions-runner@srv1-14.service" as NonEmptyStr,
+        "actions-runner@srv1-14.service" as std.types.NonEmptyStr,
+        "actions-runner@srv1-14.service" as std.types.NonEmptyStr,
       ],
       still_present: [],
-    },
+    }),
   ) {
-    CapRaiseBlockedIncompleteEvidence { missing: ms } => ms.length() == 1
-    CapRaiseAdmitted => false
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: ms } => ms.length() == 1
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
 test fn a_mismatched_retirement_identity_does_not_cover() -> Bool {
-  match cap_raise_standing(
-    required_retiring: ["actions-runner@srv1-14.service" as NonEmptyStr],
-    observation: SurplusSlotsObserved {
-      retired: ["actions-runner@srv1-99.service" as NonEmptyStr],
+  match gunbc.host.host_axis_caps.cap_raise_standing(
+    required_retiring: ["actions-runner@srv1-14.service" as std.types.NonEmptyStr],
+    observation: (gunbc.host.host_axis_caps.SurplusSlotsObserved {
+      retired: ["actions-runner@srv1-99.service" as std.types.NonEmptyStr],
       still_present: [],
-    },
+    }),
   ) {
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => true
-    CapRaiseAdmitted => false
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => true
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }
 
 test fn an_empty_required_set_admits_so_convergence_is_idempotent() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: SurplusSlotsObserved { retired: [], still_present: [] },
+    observation: (gunbc.host.host_axis_caps.SurplusSlotsObserved { retired: [], still_present: [] }),
   ) {
-    CapRaiseAdmitted => true
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => true
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
   }
 }

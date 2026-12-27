@@ -1,76 +1,72 @@
 module v1.tests.claim.checkpoint_identity_keying_witness_test
 
-import v1.compiler.emit_rust { rust_scalar_checkpoint_reference_base, rust_scalar_checkpoint_grounding_base }
-import v1.compiler.coercion { literal_suffix, type_realization_decision }
-import std.coercion { CorpusDeclared, DeclarationIdentityAbsent }
-import v1.compiler.artifact { Rust }
 
 test fn table_present_name_renders_from_the_table() -> Bool {
-  rust_scalar_checkpoint_reference_base(decision: type_realization_decision(target: Rust, dag_name: "Int", provenance: CorpusDeclared { decl_file: "dag/std/integer.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_reference_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "Int", provenance: std.coercion.CorpusDeclared { decl_file: "dag/std/integer.dag" }))
     == Present { value: "i64" }
 }
 
 test fn table_absent_name_realizes_natively_for_the_std_declaration() -> Bool {
-  rust_scalar_checkpoint_reference_base(decision: type_realization_decision(target: Rust, dag_name: "Nat", provenance: CorpusDeclared { decl_file: "dag/std/nat.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_reference_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "Nat", provenance: std.coercion.CorpusDeclared { decl_file: "dag/std/nat.dag" }))
     == Present { value: "i64" }
 }
 
 test fn same_spelling_different_declaration_does_not_realize_natively() -> Bool {
-  rust_scalar_checkpoint_reference_base(decision: type_realization_decision(target: Rust, dag_name: "Nat", provenance: CorpusDeclared { decl_file: "src/v2/std/nat.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_reference_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "Nat", provenance: std.coercion.CorpusDeclared { decl_file: "src/v2/std/nat.dag" }))
     == none
 }
 
 test fn unknown_declaration_identity_refuses_rather_than_guessing() -> Bool {
-  rust_scalar_checkpoint_reference_base(decision: type_realization_decision(target: Rust, dag_name: "Nat", provenance: DeclarationIdentityAbsent))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_reference_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "Nat", provenance: std.coercion.DeclarationIdentityAbsent))
     == none
 }
 
 test fn residue_table_present_int_bypasses_identity() -> Bool {
-  rust_scalar_checkpoint_reference_base(decision: type_realization_decision(target: Rust, dag_name: "Int", provenance: CorpusDeclared { decl_file: "src/v2/std/integer.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_reference_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "Int", provenance: std.coercion.CorpusDeclared { decl_file: "src/v2/std/integer.dag" }))
     == Present { value: "i64" }
 }
 
 test fn table_present_hash_refuses_under_structural_declaration() -> Bool {
-  rust_scalar_checkpoint_reference_base(decision: type_realization_decision(target: Rust, dag_name: "Hash", provenance: CorpusDeclared { decl_file: "src/v2/std/node.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_reference_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "Hash", provenance: std.coercion.CorpusDeclared { decl_file: "src/v2/std/node.dag" }))
     == none
 }
 
 test fn table_present_string_refuses_under_structural_declaration_text() -> Bool {
-  rust_scalar_checkpoint_reference_base(decision: type_realization_decision(target: Rust, dag_name: "String", provenance: CorpusDeclared { decl_file: "src/v2/std/text.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_reference_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "String", provenance: std.coercion.CorpusDeclared { decl_file: "src/v2/std/text.dag" }))
     == none
 }
 
 test fn table_present_bool_renders_natively_for_the_corpus_prelude() -> Bool {
-  rust_scalar_checkpoint_reference_base(decision: type_realization_decision(target: Rust, dag_name: "Bool", provenance: CorpusDeclared { decl_file: "dag/std/types.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_reference_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "Bool", provenance: std.coercion.CorpusDeclared { decl_file: "dag/std/types.dag" }))
     == Present { value: "bool" }
 }
 
 test fn literal_suffix_positive_control_symbol_not_enrolled() -> Bool {
-  literal_suffix(decision: type_realization_decision(target: Rust, dag_name: "Symbol", provenance: DeclarationIdentityAbsent))
+  v1.compiler.coercion.literal_suffix(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "Symbol", provenance: std.coercion.DeclarationIdentityAbsent))
     == Present { value: ".to_string()" }
 }
 
 test fn literal_suffix_refuses_under_structural_declaration_text() -> Bool {
-  literal_suffix(decision: type_realization_decision(target: Rust, dag_name: "String", provenance: CorpusDeclared { decl_file: "src/v2/std/text.dag" }))
+  v1.compiler.coercion.literal_suffix(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "String", provenance: std.coercion.CorpusDeclared { decl_file: "src/v2/std/text.dag" }))
     == none
 }
 
 test fn literal_suffix_production_call_site_never_threads_declaration_identity() -> Bool {
-  literal_suffix(decision: type_realization_decision(target: Rust, dag_name: "String", provenance: DeclarationIdentityAbsent))
+  v1.compiler.coercion.literal_suffix(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "String", provenance: std.coercion.DeclarationIdentityAbsent))
     == Present { value: ".to_string()" }
 }
 
 test fn reference_position_renders_the_bare_spelling() -> Bool {
-  rust_scalar_checkpoint_reference_base(decision: type_realization_decision(target: Rust, dag_name: "String", provenance: CorpusDeclared { decl_file: "dag/std/types.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_reference_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "String", provenance: std.coercion.CorpusDeclared { decl_file: "dag/std/types.dag" }))
     == Present { value: "String" }
 }
 
 test fn declaration_position_renders_the_grounding_spelling() -> Bool {
-  rust_scalar_checkpoint_grounding_base(decision: type_realization_decision(target: Rust, dag_name: "String", provenance: CorpusDeclared { decl_file: "dag/std/types.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_grounding_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "String", provenance: std.coercion.CorpusDeclared { decl_file: "dag/std/types.dag" }))
     == Present { value: "std::string::String" }
 }
 
 test fn numeric_name_grounds_in_its_own_reference_spelling() -> Bool {
-  rust_scalar_checkpoint_grounding_base(decision: type_realization_decision(target: Rust, dag_name: "Int", provenance: CorpusDeclared { decl_file: "dag/std/integer.dag" }))
+  v1.compiler.emit_rust.rust_scalar_checkpoint_grounding_base(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: "Int", provenance: std.coercion.CorpusDeclared { decl_file: "dag/std/integer.dag" }))
     == Present { value: "i64" }
 }

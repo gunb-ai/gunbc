@@ -1,51 +1,37 @@
 module extdeps.pricing.gcp_compute_engine
 
-import std.types { List, NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure {
-  ByteSize,
-  HardwareThreadCount,
-  MoneyPerHour,
-  byte_size,
-  hardware_thread_count,
-  money_amount_micro,
-}
-import extdeps.currency.currency { Usd }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/spot-vms/pricing"
   }
 }
 
-data gcp_accelerator_optimized_pricing_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data gcp_accelerator_optimized_pricing_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/products/compute/pricing/accelerator-optimized"
   }
 }
 
-data gcp_general_purpose_machines_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data gcp_general_purpose_machines_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/compute/docs/general-purpose-machines"
   }
 }
 
-data gcp_accelerator_optimized_machines_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data gcp_accelerator_optimized_machines_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/compute/docs/accelerator-optimized-machines"
   }
 }
 
-data gcp_regions_zones_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data gcp_regions_zones_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/compute/docs/regions-zones"
   }
 }
@@ -56,99 +42,99 @@ type GcpMachineSeries
 
 type GcpAttachedGpus
   = GcpNoGpu
-  | GcpGpusAttached { catalog: DeclarationRef, count: Nat }
+  | GcpGpusAttached { catalog: std.decl_ref.DeclarationRef, count: std.nat.Nat }
 
-data gcp_g4_gpu_catalog: DeclarationRef = DeclarationRef {
+data gcp_g4_gpu_catalog: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.gpu.nvidia",
   decl_name: "nvidia_rtx_pro_6000_server_catalog",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
 type GcpSpotMachinePrice {
-  machine_type: NonEmptyStr
+  machine_type: std.types.NonEmptyStr
   series: GcpMachineSeries
-  region: NonEmptyStr
-  vcpus: HardwareThreadCount
-  memory_bytes: ByteSize
+  region: std.types.NonEmptyStr
+  vcpus: std.measure.HardwareThreadCount
+  memory_bytes: std.measure.ByteSize
   gpus: GcpAttachedGpus
-  spot_hourly: MoneyPerHour
-  observed_on: NonEmptyStr
-  standing: CitedFigureStanding
+  spot_hourly: std.measure.MoneyPerHour
+  observed_on: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn gibibytes(count: Nat) -> ByteSize {
-  byte_size(count: count * 1073741824)
+fn gibibytes(count: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.byte_size(count: count * 1073741824)
 }
 
-fn usd_micros_per_hour(micros: Nat) -> MoneyPerHour {
-  MoneyPerHour { amount: money_amount_micro(count: micros), currency: Usd }
+fn usd_micros_per_hour(micros: std.nat.Nat) -> std.measure.MoneyPerHour {
+  std.measure.MoneyPerHour { amount: std.measure.money_amount_micro(count: micros), currency: extdeps.currency.currency.Usd }
 }
 
-data gcp_comparable_region: NonEmptyStr = "us-central1"
+data gcp_comparable_region: std.types.NonEmptyStr = "us-central1"
 
-data gcp_spot_read_2026_12_08: NonEmptyStr = "2026-12-08"
+data gcp_spot_read_2026_12_08: std.types.NonEmptyStr = "2026-12-08"
 
 data gcp_t2a_standard_1_spot_us_central1_2026_12_08: GcpSpotMachinePrice = GcpSpotMachinePrice {
   machine_type: "t2a-standard-1",
   series: GcpTauT2a,
   region: gcp_comparable_region,
-  vcpus: hardware_thread_count(1),
+  vcpus: std.measure.hardware_thread_count(1),
   memory_bytes: gibibytes(count: 4),
   gpus: GcpNoGpu,
   spot_hourly: usd_micros_per_hour(micros: 20698),
   observed_on: gcp_spot_read_2026_12_08,
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
 data gcp_t2a_standard_48_spot_us_central1_2026_12_08: GcpSpotMachinePrice = GcpSpotMachinePrice {
   machine_type: "t2a-standard-48",
   series: GcpTauT2a,
   region: gcp_comparable_region,
-  vcpus: hardware_thread_count(48),
+  vcpus: std.measure.hardware_thread_count(48),
   memory_bytes: gibibytes(count: 192),
   gpus: GcpNoGpu,
   spot_hourly: usd_micros_per_hour(micros: 993504),
   observed_on: gcp_spot_read_2026_12_08,
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
 data gcp_g4_standard_48_spot_us_central1_2026_12_08: GcpSpotMachinePrice = GcpSpotMachinePrice {
   machine_type: "g4-standard-48",
   series: GcpG4,
   region: gcp_comparable_region,
-  vcpus: hardware_thread_count(48),
+  vcpus: std.measure.hardware_thread_count(48),
   memory_bytes: gibibytes(count: 180),
   gpus: GcpGpusAttached { catalog: gcp_g4_gpu_catalog, count: 1 },
   spot_hourly: usd_micros_per_hour(micros: 1737880),
   observed_on: gcp_spot_read_2026_12_08,
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
 data gcp_g4_standard_96_spot_us_central1_2026_12_08: GcpSpotMachinePrice = GcpSpotMachinePrice {
   machine_type: "g4-standard-96",
   series: GcpG4,
   region: gcp_comparable_region,
-  vcpus: hardware_thread_count(96),
+  vcpus: std.measure.hardware_thread_count(96),
   memory_bytes: gibibytes(count: 360),
   gpus: GcpGpusAttached { catalog: gcp_g4_gpu_catalog, count: 2 },
   spot_hourly: usd_micros_per_hour(micros: 3475760),
   observed_on: gcp_spot_read_2026_12_08,
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
-data gcp_spot_machine_prices: List<GcpSpotMachinePrice> = [
+data gcp_spot_machine_prices: std.types.List<GcpSpotMachinePrice> = [
   gcp_t2a_standard_1_spot_us_central1_2026_12_08,
   gcp_t2a_standard_48_spot_us_central1_2026_12_08,
   gcp_g4_standard_48_spot_us_central1_2026_12_08,
   gcp_g4_standard_96_spot_us_central1_2026_12_08,
 ]
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.pricing.gcp_compute_engine",
       decl_name: "GcpSpotMachinePrice",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,

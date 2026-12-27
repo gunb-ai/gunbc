@@ -1,54 +1,21 @@
 module v2.compiler.self_host.promotion_admission
 
-import v2.compiler.self_host.generation {
-  ArtifactMaterialized,
-  ArtifactNotMaterialized,
-  CandidateGeneration,
-  GenerationAxis,
-  GenerationIdentity,
-  SuccessorGeneration,
-  generation_axis_symbol,
-  generation_identity_mismatched_axes,
-  sha256_digest_text
-}
-import v2.compiler.compile {
-  CompileLens,
-  CompileLensGrain,
-  compile_lens_grain_eq,
-  RequiredLensCoverage,
-  RequiredLensCoverageRow,
-  required_lens_join_cause_reason,
-  required_lens_roster_digest_of,
-  required_lens_roster_digest_text,
-  CompileLensRoot,
-  CompileLensSubtree,
-  RequiredLensCoverageClosed,
-  RequiredLensCoverageRefused
-}
-import std.decl_ref { declaration_ref_display_key }
-import std.content_hash { Sha256Digest }
-import std.types { NonEmptyStr, List, Map }
-import std.algebra { freemonoid_empty, list_snoc_item, fold_list, length, empty_map, map_insert, map_lookup }
 
-import v2.std.integer { Int }
-import std.optional { Absent, Present }
-import v2.std.node { Symbol }
-import v2.std.text { String }
 
 type ObservationAvailability<T>
   = ObservationPresent { value: T }
-  | ObservationUnavailable { cause: Symbol }
+  | ObservationUnavailable { cause: v2.std.node.Symbol }
 
 type EquivalenceOutcome
   = BehaviorAgrees
   | BehaviorDiverges { at_case: String }
-  | BehaviorDivergesExactly { cases: List<String> }
+  | BehaviorDivergesExactly { cases: std.types.List<String> }
 
 type SeedDefectCorrection {
   corpus: String
   at_case: String
-  contract: NonEmptyStr
-  reason: NonEmptyStr
+  contract: std.types.NonEmptyStr
+  reason: std.types.NonEmptyStr
 }
 
 type FaultOutcome
@@ -57,7 +24,7 @@ type FaultOutcome
 
 type BuildOutcome
   = BuildGreen
-  | BuildFailed { cause: Symbol }
+  | BuildFailed { cause: v2.std.node.Symbol }
 
 type BehavioralCorpus {
   identity: String
@@ -65,39 +32,39 @@ type BehavioralCorpus {
 }
 
 type BehavioralEquivalenceReceipt {
-  subject: GenerationIdentity
-  oracle: GenerationIdentity
+  subject: v2.compiler.self_host.generation.GenerationIdentity
+  oracle: v2.compiler.self_host.generation.GenerationIdentity
   corpus: BehavioralCorpus
   cases_compared: Int
   outcome: ObservationAvailability<EquivalenceOutcome>
 }
 
 type DiscriminatingFaultReceipt {
-  subject: GenerationIdentity
+  subject: v2.compiler.self_host.generation.GenerationIdentity
   corpus: BehavioralCorpus
   planted_fault: String
   outcome: ObservationAvailability<FaultOutcome>
 }
 
 type BuildReceipt {
-  subject: GenerationIdentity
+  subject: v2.compiler.self_host.generation.GenerationIdentity
   outcome: ObservationAvailability<BuildOutcome>
 }
 
 type GenerationProvenanceReceipt {
-  subject: GenerationIdentity
-  producer: GenerationIdentity
+  subject: v2.compiler.self_host.generation.GenerationIdentity
+  producer: v2.compiler.self_host.generation.GenerationIdentity
 }
 
 type GenerationLensCoverage {
-  subject: GenerationIdentity
-  contract_material: List<CompileLens>
-  observed: RequiredLensCoverage
+  subject: v2.compiler.self_host.generation.GenerationIdentity
+  contract_material: std.types.List<v2.compiler.compile.CompileLens>
+  observed: v2.compiler.compile.RequiredLensCoverage
 }
 
 type SelfHostCandidate {
-  candidate: CandidateGeneration
-  successor: SuccessorGeneration
+  candidate: v2.compiler.self_host.generation.CandidateGeneration
+  successor: v2.compiler.self_host.generation.SuccessorGeneration
   candidate_build: BuildReceipt
   successor_build: BuildReceipt
   candidate_equivalence: BehavioralEquivalenceReceipt
@@ -119,15 +86,15 @@ type BehavioralComparisonObservation {
 
 fn build_receipt_from_observation(
   o: BehavioralComparisonObservation,
-  subject: GenerationIdentity
+  subject: v2.compiler.self_host.generation.GenerationIdentity
 ) -> BuildReceipt {
   BuildReceipt { subject: subject, outcome: o.build }
 }
 
 fn equivalence_receipt_from_observation(
   o: BehavioralComparisonObservation,
-  subject: GenerationIdentity,
-  oracle: GenerationIdentity
+  subject: v2.compiler.self_host.generation.GenerationIdentity,
+  oracle: v2.compiler.self_host.generation.GenerationIdentity
 ) -> BehavioralEquivalenceReceipt {
   BehavioralEquivalenceReceipt {
     subject: subject,
@@ -140,7 +107,7 @@ fn equivalence_receipt_from_observation(
 
 fn fault_receipt_from_observation(
   o: BehavioralComparisonObservation,
-  subject: GenerationIdentity,
+  subject: v2.compiler.self_host.generation.GenerationIdentity,
   planted_fault: String
 ) -> DiscriminatingFaultReceipt {
   DiscriminatingFaultReceipt {
@@ -152,47 +119,47 @@ fn fault_receipt_from_observation(
 }
 
 type PromotionRefusalCause
-  = StaleReceiptSubject { receipt: Symbol, axis: Symbol }
-  | ReceiptObservationUnavailable { receipt: Symbol, cause: Symbol }
-  | BuildNotGreen { receipt: Symbol }
-  | BehaviorDivergedFromOracle { receipt: Symbol, at_case: String }
-  | SeedDefectCorrectionNotObserved { receipt: Symbol, at_case: String }
-  | DivergenceEnumerationEmpty { receipt: Symbol }
+  = StaleReceiptSubject { receipt: v2.std.node.Symbol, axis: v2.std.node.Symbol }
+  | ReceiptObservationUnavailable { receipt: v2.std.node.Symbol, cause: v2.std.node.Symbol }
+  | BuildNotGreen { receipt: v2.std.node.Symbol }
+  | BehaviorDivergedFromOracle { receipt: v2.std.node.Symbol, at_case: String }
+  | SeedDefectCorrectionNotObserved { receipt: v2.std.node.Symbol, at_case: String }
+  | DivergenceEnumerationEmpty { receipt: v2.std.node.Symbol }
   | DiscriminatingFaultNotCaught { at_case: String }
-  | EmptyBehavioralCorpus { receipt: Symbol }
-  | ProvenanceNotDeclaredProducer { receipt: Symbol }
-  | PromotionArtifactNotMaterialized { receipt: Symbol }
-  | OracleNotDeclaredSeed { receipt: Symbol }
+  | EmptyBehavioralCorpus { receipt: v2.std.node.Symbol }
+  | ProvenanceNotDeclaredProducer { receipt: v2.std.node.Symbol }
+  | PromotionArtifactNotMaterialized { receipt: v2.std.node.Symbol }
+  | OracleNotDeclaredSeed { receipt: v2.std.node.Symbol }
   | SuccessorNotProducedByCandidate
-  | CorpusMismatchAcrossReceipts { receipt: Symbol }
-  | CorpusPopulationMismatch { receipt: Symbol, expected: Int, compared: Int }
-  | RequiredLensCoverageNotClosed { receipt: Symbol, cause: Symbol }
-  | RequiredLensObligationNotCovered { receipt: Symbol, lens: String }
-  | RequiredLensObligationCoveredAtWrongGrain { receipt: Symbol, lens: String }
-  | RequiredLensContractMaterialUnbound { receipt: Symbol, derived: String }
-  | RequiredLensCoverageRanADifferentRoster { receipt: Symbol, derived: String, observed: String }
-  | RequiredLensCoverageRowDuplicated { receipt: Symbol, lens: String }
-  | RequiredLensObligationObservedZeroTimes { receipt: Symbol, lens: String }
-  | RequiredLensRootObligationObservedMoreThanOnce { receipt: Symbol, lens: String }
+  | CorpusMismatchAcrossReceipts { receipt: v2.std.node.Symbol }
+  | CorpusPopulationMismatch { receipt: v2.std.node.Symbol, expected: Int, compared: Int }
+  | RequiredLensCoverageNotClosed { receipt: v2.std.node.Symbol, cause: v2.std.node.Symbol }
+  | RequiredLensObligationNotCovered { receipt: v2.std.node.Symbol, lens: String }
+  | RequiredLensObligationCoveredAtWrongGrain { receipt: v2.std.node.Symbol, lens: String }
+  | RequiredLensContractMaterialUnbound { receipt: v2.std.node.Symbol, derived: String }
+  | RequiredLensCoverageRanADifferentRoster { receipt: v2.std.node.Symbol, derived: String, observed: String }
+  | RequiredLensCoverageRowDuplicated { receipt: v2.std.node.Symbol, lens: String }
+  | RequiredLensObligationObservedZeroTimes { receipt: v2.std.node.Symbol, lens: String }
+  | RequiredLensRootObligationObservedMoreThanOnce { receipt: v2.std.node.Symbol, lens: String }
 
 type PromotionOutcome
-  = Promoted { successor: SuccessorGeneration, cases_compared: Int }
-  | PromotionRefused { causes: List<PromotionRefusalCause> }
+  = Promoted { successor: v2.compiler.self_host.generation.SuccessorGeneration, cases_compared: Int }
+  | PromotionRefused { causes: std.types.List<PromotionRefusalCause> }
 
 fn stale_causes_for(
-  receipt: Symbol,
-  subject: GenerationIdentity,
-  expected: GenerationIdentity
-) -> List<PromotionRefusalCause> {
-  fold_list(
-    xs: generation_identity_mismatched_axes(left: expected, right: subject),
-    empty: freemonoid_empty(),
+  receipt: v2.std.node.Symbol,
+  subject: v2.compiler.self_host.generation.GenerationIdentity,
+  expected: v2.compiler.self_host.generation.GenerationIdentity
+) -> std.types.List<PromotionRefusalCause> {
+  std.algebra.fold_list(
+    xs: v2.compiler.self_host.generation.generation_identity_mismatched_axes(left: expected, right: subject),
+    empty: std.algebra.freemonoid_empty(),
     cons: fn(acc, axis) {
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: acc,
         item: StaleReceiptSubject {
           receipt: receipt,
-          axis: generation_axis_symbol(axis: axis)
+          axis: v2.compiler.self_host.generation.generation_axis_symbol(axis: axis)
         }
       )
     }
@@ -200,14 +167,14 @@ fn stale_causes_for(
 }
 
 fn build_receipt_causes(
-  receipt: Symbol,
+  receipt: v2.std.node.Symbol,
   r: BuildReceipt,
-  expected: GenerationIdentity
-) -> List<PromotionRefusalCause> {
+  expected: v2.compiler.self_host.generation.GenerationIdentity
+) -> std.types.List<PromotionRefusalCause> {
   let stale = stale_causes_for(receipt: receipt, subject: r.subject, expected: expected)
   match r.outcome {
     ObservationUnavailable { cause: c } =>
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: stale,
         item: ReceiptObservationUnavailable { receipt: receipt, cause: c }
       )
@@ -215,39 +182,39 @@ fn build_receipt_causes(
       match v {
         BuildGreen => stale
         BuildFailed { cause: _ } =>
-          list_snoc_item(xs: stale, item: BuildNotGreen { receipt: receipt })
+          std.algebra.list_snoc_item(xs: stale, item: BuildNotGreen { receipt: receipt })
       }
   }
 }
 
 fn seed_defect_correction_recorded(
-  corrections: List<SeedDefectCorrection>,
+  corrections: std.types.List<SeedDefectCorrection>,
   corpus: String,
   at_case: String
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: corrections,
     empty: false,
     cons: fn(acc, k) { acc || (k.corpus == corpus && k.at_case == at_case) }
   )
 }
 
-fn diverging_case_listed(cases: List<String>, at_case: String) -> Bool {
-  fold_list(xs: cases, empty: false, cons: fn(acc, c) { acc || c == at_case })
+fn diverging_case_listed(cases: std.types.List<String>, at_case: String) -> Bool {
+  std.algebra.fold_list(xs: cases, empty: false, cons: fn(acc, c) { acc || c == at_case })
 }
 
 fn unobserved_correction_causes(
-  receipt: Symbol,
-  corrections: List<SeedDefectCorrection>,
+  receipt: v2.std.node.Symbol,
+  corrections: std.types.List<SeedDefectCorrection>,
   corpus: String,
-  observed: List<String>
-) -> List<PromotionRefusalCause> {
-  fold_list(
+  observed: std.types.List<String>
+) -> std.types.List<PromotionRefusalCause> {
+  std.algebra.fold_list(
     xs: corrections,
-    empty: freemonoid_empty(),
+    empty: std.algebra.freemonoid_empty(),
     cons: fn(acc, k) {
       if k.corpus == corpus && !diverging_case_listed(cases: observed, at_case: k.at_case) {
-        list_snoc_item(xs: acc, item: SeedDefectCorrectionNotObserved { receipt: receipt, at_case: k.at_case })
+        std.algebra.list_snoc_item(xs: acc, item: SeedDefectCorrectionNotObserved { receipt: receipt, at_case: k.at_case })
       } else {
         acc
       }
@@ -256,56 +223,56 @@ fn unobserved_correction_causes(
 }
 
 fn unrecorded_divergence_causes(
-  receipt: Symbol,
-  corrections: List<SeedDefectCorrection>,
+  receipt: v2.std.node.Symbol,
+  corrections: std.types.List<SeedDefectCorrection>,
   corpus: String,
-  cases: List<String>
-) -> List<PromotionRefusalCause> {
-  fold_list(
+  cases: std.types.List<String>
+) -> std.types.List<PromotionRefusalCause> {
+  std.algebra.fold_list(
     xs: cases,
-    empty: freemonoid_empty(),
+    empty: std.algebra.freemonoid_empty(),
     cons: fn(acc, c) {
       if seed_defect_correction_recorded(corrections: corrections, corpus: corpus, at_case: c) {
         acc
       } else {
-        list_snoc_item(xs: acc, item: BehaviorDivergedFromOracle { receipt: receipt, at_case: c })
+        std.algebra.list_snoc_item(xs: acc, item: BehaviorDivergedFromOracle { receipt: receipt, at_case: c })
       }
     }
   )
 }
 
-fn concat_cause_lists(left: List<PromotionRefusalCause>, right: List<PromotionRefusalCause>) -> List<PromotionRefusalCause> {
-  fold_list(xs: right, empty: left, cons: fn(acc, c) { list_snoc_item(xs: acc, item: c) })
+fn concat_cause_lists(left: std.types.List<PromotionRefusalCause>, right: std.types.List<PromotionRefusalCause>) -> std.types.List<PromotionRefusalCause> {
+  std.algebra.fold_list(xs: right, empty: left, cons: fn(acc, c) { std.algebra.list_snoc_item(xs: acc, item: c) })
 }
 
 fn equivalence_receipt_causes(
-  receipt: Symbol,
+  receipt: v2.std.node.Symbol,
   r: BehavioralEquivalenceReceipt,
-  expected: GenerationIdentity,
-  expected_oracle: GenerationIdentity,
-  corrections: List<SeedDefectCorrection>
-) -> List<PromotionRefusalCause> {
+  expected: v2.compiler.self_host.generation.GenerationIdentity,
+  expected_oracle: v2.compiler.self_host.generation.GenerationIdentity,
+  corrections: std.types.List<SeedDefectCorrection>
+) -> std.types.List<PromotionRefusalCause> {
   let subject_stale = stale_causes_for(
     receipt: receipt,
     subject: r.subject,
     expected: expected
   )
-  let stale = if length(
-    xs: generation_identity_mismatched_axes(left: expected_oracle, right: r.oracle)
+  let stale = if std.algebra.length(
+    xs: v2.compiler.self_host.generation.generation_identity_mismatched_axes(left: expected_oracle, right: r.oracle)
   ) == 0 {
     subject_stale
   } else {
-    list_snoc_item(xs: subject_stale, item: OracleNotDeclaredSeed { receipt: receipt })
+    std.algebra.list_snoc_item(xs: subject_stale, item: OracleNotDeclaredSeed { receipt: receipt })
   }
   let declared = if r.corpus.expected_cases <= 0 {
-    list_snoc_item(xs: stale, item: EmptyBehavioralCorpus { receipt: receipt })
+    std.algebra.list_snoc_item(xs: stale, item: EmptyBehavioralCorpus { receipt: receipt })
   } else {
     stale
   }
   let sized = if r.cases_compared == r.corpus.expected_cases {
     declared
   } else {
-    list_snoc_item(
+    std.algebra.list_snoc_item(
       xs: declared,
       item: CorpusPopulationMismatch {
         receipt: receipt,
@@ -316,7 +283,7 @@ fn equivalence_receipt_causes(
   }
   match r.outcome {
     ObservationUnavailable { cause: c } =>
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: sized,
         item: ReceiptObservationUnavailable { receipt: receipt, cause: c }
       )
@@ -325,16 +292,16 @@ fn equivalence_receipt_causes(
         BehaviorAgrees =>
           concat_cause_lists(
             left: sized,
-            right: unobserved_correction_causes(receipt: receipt, corrections: corrections, corpus: r.corpus.identity, observed: freemonoid_empty())
+            right: unobserved_correction_causes(receipt: receipt, corrections: corrections, corpus: r.corpus.identity, observed: std.algebra.freemonoid_empty())
           )
         BehaviorDiverges { at_case: c } =>
-          list_snoc_item(
+          std.algebra.list_snoc_item(
             xs: sized,
             item: BehaviorDivergedFromOracle { receipt: receipt, at_case: c }
           )
         BehaviorDivergesExactly { cases: cs } =>
-          if length(xs: cs) == 0 {
-            list_snoc_item(xs: sized, item: DivergenceEnumerationEmpty { receipt: receipt })
+          if std.algebra.length(xs: cs) == 0 {
+            std.algebra.list_snoc_item(xs: sized, item: DivergenceEnumerationEmpty { receipt: receipt })
           } else {
             concat_cause_lists(
               left: concat_cause_lists(
@@ -350,8 +317,8 @@ fn equivalence_receipt_causes(
 
 fn fault_receipt_causes(
   r: DiscriminatingFaultReceipt,
-  expected: GenerationIdentity
-) -> List<PromotionRefusalCause> {
+  expected: v2.compiler.self_host.generation.GenerationIdentity
+) -> std.types.List<PromotionRefusalCause> {
   let stale = stale_causes_for(
     receipt: ^receipt_discriminating_fault,
     subject: r.subject,
@@ -359,7 +326,7 @@ fn fault_receipt_causes(
   )
   match r.outcome {
     ObservationUnavailable { cause: c } =>
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: stale,
         item: ReceiptObservationUnavailable {
           receipt: ^receipt_discriminating_fault,
@@ -370,27 +337,27 @@ fn fault_receipt_causes(
       match v {
         FaultCaught => stale
         FaultNotCaught { at_case: c } =>
-          list_snoc_item(xs: stale, item: DiscriminatingFaultNotCaught { at_case: c })
+          std.algebra.list_snoc_item(xs: stale, item: DiscriminatingFaultNotCaught { at_case: c })
       }
   }
 }
 
 fn provenance_receipt_causes(
-  receipt: Symbol,
+  receipt: v2.std.node.Symbol,
   r: GenerationProvenanceReceipt,
-  expected: GenerationIdentity,
-  declared_producer: GenerationIdentity
-) -> List<PromotionRefusalCause> {
+  expected: v2.compiler.self_host.generation.GenerationIdentity,
+  declared_producer: v2.compiler.self_host.generation.GenerationIdentity
+) -> std.types.List<PromotionRefusalCause> {
   let stale = stale_causes_for(receipt: receipt, subject: r.subject, expected: expected)
-  if length(
-    xs: generation_identity_mismatched_axes(
+  if std.algebra.length(
+    xs: v2.compiler.self_host.generation.generation_identity_mismatched_axes(
       left: declared_producer,
       right: r.producer
     )
   ) == 0 {
     stale
   } else {
-    list_snoc_item(
+    std.algebra.list_snoc_item(
       xs: stale,
       item: ProvenanceNotDeclaredProducer { receipt: receipt }
     )
@@ -398,12 +365,12 @@ fn provenance_receipt_causes(
 }
 
 fn artifact_causes(
-  receipt: Symbol,
-  identity: GenerationIdentity
-) -> List<PromotionRefusalCause> {
+  receipt: v2.std.node.Symbol,
+  identity: v2.compiler.self_host.generation.GenerationIdentity
+) -> std.types.List<PromotionRefusalCause> {
   match identity.materialized_artifact {
-    ArtifactMaterialized { digest: _ } => freemonoid_empty()
-    ArtifactNotMaterialized =>
+    v2.compiler.self_host.generation.ArtifactMaterialized { digest: _ } => std.algebra.freemonoid_empty()
+    v2.compiler.self_host.generation.ArtifactNotMaterialized =>
       [PromotionArtifactNotMaterialized { receipt: receipt }]
   }
 }
@@ -413,44 +380,44 @@ fn behavioral_corpus_agrees(left: BehavioralCorpus, right: BehavioralCorpus) -> 
 }
 
 fn concat_causes(
-  parts: List<List<PromotionRefusalCause>>
-) -> List<PromotionRefusalCause> {
-  fold_list(
+  parts: std.types.List<std.types.List<PromotionRefusalCause>>
+) -> std.types.List<PromotionRefusalCause> {
+  std.algebra.fold_list(
     xs: parts,
-    empty: freemonoid_empty(),
+    empty: std.algebra.freemonoid_empty(),
     cons: fn(acc, part) {
-      fold_list(
+      std.algebra.fold_list(
         xs: part,
         empty: acc,
-        cons: fn(inner, cause) { list_snoc_item(xs: inner, item: cause) }
+        cons: fn(inner, cause) { std.algebra.list_snoc_item(xs: inner, item: cause) }
       )
     }
   )
 }
 
 type CoverageObservationIndex {
-  seen: Map<String, RequiredLensCoverageRow>
-  duplicated: List<String>
+  seen: std.types.Map<String, v2.compiler.compile.RequiredLensCoverageRow>
+  duplicated: std.types.List<String>
 }
 
 fn coverage_observation_index(
-  rows: List<RequiredLensCoverageRow>
+  rows: std.types.List<v2.compiler.compile.RequiredLensCoverageRow>
 ) -> CoverageObservationIndex {
-  fold_list(
+  std.algebra.fold_list(
     xs: rows,
-    empty: CoverageObservationIndex { seen: empty_map(), duplicated: freemonoid_empty() },
+    empty: CoverageObservationIndex { seen: std.algebra.empty_map(), duplicated: std.algebra.freemonoid_empty() },
     cons: fn(acc, row) {
-      let key = declaration_ref_display_key(ref: row.lens)
-      match map_lookup(acc.seen, key) {
-        Absent =>
+      let key = std.decl_ref.declaration_ref_display_key(ref: row.lens)
+      match std.algebra.map_lookup(acc.seen, key) {
+        std.optional.Absent =>
           CoverageObservationIndex {
-            seen: map_insert(acc.seen, key, row),
+            seen: std.algebra.map_insert(acc.seen, key, row),
             duplicated: acc.duplicated
           }
-        Present { value: _ } =>
+        std.optional.Present { value: _ } =>
           CoverageObservationIndex {
             seen: acc.seen,
-            duplicated: list_snoc_item(xs: acc.duplicated, item: key)
+            duplicated: std.algebra.list_snoc_item(xs: acc.duplicated, item: key)
           }
       }
     }
@@ -458,47 +425,47 @@ fn coverage_observation_index(
 }
 
 fn lens_coverage_uncovered_causes(
-  receipt: Symbol,
-  required: List<CompileLens>,
-  rows: List<RequiredLensCoverageRow>
-) -> List<PromotionRefusalCause> {
+  receipt: v2.std.node.Symbol,
+  required: std.types.List<v2.compiler.compile.CompileLens>,
+  rows: std.types.List<v2.compiler.compile.RequiredLensCoverageRow>
+) -> std.types.List<PromotionRefusalCause> {
   let index = coverage_observation_index(rows: rows)
   let observed = index.seen
-  let duplicate_causes = fold_list(
+  let duplicate_causes = std.algebra.fold_list(
     xs: index.duplicated,
-    empty: freemonoid_empty(),
+    empty: std.algebra.freemonoid_empty(),
     cons: fn(acc, key) {
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: acc,
         item: RequiredLensCoverageRowDuplicated { receipt: receipt, lens: key }
       )
     }
   )
-  concat_causes(parts: [duplicate_causes, fold_list(
+  concat_causes(parts: [duplicate_causes, std.algebra.fold_list(
     xs: required,
-    empty: freemonoid_empty(),
+    empty: std.algebra.freemonoid_empty(),
     cons: fn(acc, reg) {
-      let key = declaration_ref_display_key(ref: reg.identity)
-      match map_lookup(observed, key) {
-        Absent =>
-          list_snoc_item(
+      let key = std.decl_ref.declaration_ref_display_key(ref: reg.identity)
+      match std.algebra.map_lookup(observed, key) {
+        std.optional.Absent =>
+          std.algebra.list_snoc_item(
             xs: acc,
             item: RequiredLensObligationNotCovered { receipt: receipt, lens: key }
           )
-        Present { value: row } =>
-          if !compile_lens_grain_eq(a: row.grain, b: reg.grain) {
-            list_snoc_item(
+        std.optional.Present { value: row } =>
+          if !v2.compiler.compile.compile_lens_grain_eq(a: row.grain, b: reg.grain) {
+            std.algebra.list_snoc_item(
               xs: acc,
               item: RequiredLensObligationCoveredAtWrongGrain { receipt: receipt, lens: key }
             )
           } else {
             match reg.grain {
-              CompileLensRoot =>
+              v2.compiler.compile.CompileLensRoot =>
                 if row.observations == 1 {
                   acc
                 } else {
                   if row.observations > 1 {
-                    list_snoc_item(
+                    std.algebra.list_snoc_item(
                       xs: acc,
                       item: RequiredLensRootObligationObservedMoreThanOnce {
                         receipt: receipt,
@@ -506,17 +473,17 @@ fn lens_coverage_uncovered_causes(
                       }
                     )
                   } else {
-                    list_snoc_item(
+                    std.algebra.list_snoc_item(
                       xs: acc,
                       item: RequiredLensObligationObservedZeroTimes { receipt: receipt, lens: key }
                     )
                   }
                 }
-              CompileLensSubtree =>
+              v2.compiler.compile.CompileLensSubtree =>
                 if row.observations > 0 {
                   acc
                 } else {
-                  list_snoc_item(
+                  std.algebra.list_snoc_item(
                     xs: acc,
                     item: RequiredLensObligationObservedZeroTimes { receipt: receipt, lens: key }
                   )
@@ -528,67 +495,67 @@ fn lens_coverage_uncovered_causes(
   )])
 }
 
-fn contract_axis_of_roster_material(material: String) -> Sha256Digest {
-  sha256_digest_text(text: material)
+fn contract_axis_of_roster_material(material: String) -> std.content_hash.Sha256Digest {
+  v2.compiler.self_host.generation.sha256_digest_text(text: material)
 }
 
 fn lens_contract_binding_cause(
-  receipt: Symbol,
+  receipt: v2.std.node.Symbol,
   derived: String,
-  expected: GenerationIdentity
-) -> List<PromotionRefusalCause> {
+  expected: v2.compiler.self_host.generation.GenerationIdentity
+) -> std.types.List<PromotionRefusalCause> {
   if contract_axis_of_roster_material(material: derived) == expected.required_lens_contract {
-    freemonoid_empty()
+    std.algebra.freemonoid_empty()
   } else {
-    list_snoc_item(
-      xs: freemonoid_empty(),
+    std.algebra.list_snoc_item(
+      xs: std.algebra.freemonoid_empty(),
       item: RequiredLensContractMaterialUnbound { receipt: receipt, derived: derived }
     )
   }
 }
 
 fn lens_coverage_causes(
-  receipt: Symbol,
+  receipt: v2.std.node.Symbol,
   coverage: GenerationLensCoverage,
-  expected: GenerationIdentity
-) -> List<PromotionRefusalCause> {
+  expected: v2.compiler.self_host.generation.GenerationIdentity
+) -> std.types.List<PromotionRefusalCause> {
   let subject_causes = stale_causes_for(
     receipt: receipt,
     subject: coverage.subject,
     expected: expected
   )
-  let derived = required_lens_roster_digest_of(lenses: coverage.contract_material)
-  let material = required_lens_roster_digest_text(lenses: coverage.contract_material)
+  let derived = v2.compiler.compile.required_lens_roster_digest_of(lenses: coverage.contract_material)
+  let material = v2.compiler.compile.required_lens_roster_digest_text(lenses: coverage.contract_material)
   let binding = lens_contract_binding_cause(
     receipt: receipt,
     derived: material,
     expected: expected
   )
-  if length(xs: binding) > 0 {
+  if std.algebra.length(xs: binding) > 0 {
     concat_causes(parts: [subject_causes, binding])
   } else {
     concat_causes(parts: [
       subject_causes,
       match coverage.observed {
-        RequiredLensCoverageRefused { cause: cause } =>
-          list_snoc_item(
+        v2.compiler.compile.RequiredLensCoverageRefused { cause: cause } =>
+          std.algebra.list_snoc_item(
             xs: lens_coverage_uncovered_causes(
               receipt: receipt,
               required: coverage.contract_material,
-              rows: freemonoid_empty()
+              rows: std.algebra.freemonoid_empty()
             ),
             item: RequiredLensCoverageNotClosed {
               receipt: receipt,
-              cause: required_lens_join_cause_reason(cause: cause)
+              cause: v2.compiler.compile.required_lens_join_cause_reason(cause: cause)
             }
           )
-        RequiredLensCoverageClosed { roster_digest: roster_digest, rows: rows } =>
+        v2.compiler.compile.RequiredLensCoverageClosed { roster_digest: roster_digest, rows: rows } =>
           concat_causes(parts: [
             if roster_digest == derived {
-              freemonoid_empty()
+              std.algebra.freemonoid_empty()
             } else {
-              list_snoc_item(
-                xs: freemonoid_empty(),
+              std.algebra.list_snoc_item(
+                xs: std.algebra.freemonoid_empty(),
                 item: RequiredLensCoverageRanADifferentRoster {
                   receipt: receipt,
                   derived: derived,
@@ -607,29 +574,29 @@ fn lens_coverage_causes(
   }
 }
 
-fn promotion_refusal_causes(c: SelfHostCandidate) -> List<PromotionRefusalCause> {
-  promotion_refusal_causes_with_seed_corrections(c: c, corrections: freemonoid_empty())
+fn promotion_refusal_causes(c: SelfHostCandidate) -> std.types.List<PromotionRefusalCause> {
+  promotion_refusal_causes_with_seed_corrections(c: c, corrections: std.algebra.freemonoid_empty())
 }
 
 fn promotion_refusal_causes_with_seed_corrections(
   c: SelfHostCandidate,
-  corrections: List<SeedDefectCorrection>
-) -> List<PromotionRefusalCause> {
+  corrections: std.types.List<SeedDefectCorrection>
+) -> std.types.List<PromotionRefusalCause> {
   let candidate_identity = c.candidate.identity
   let successor_identity = c.successor.identity
   let seed_identity = c.candidate.produced_by_seed.identity
-  let chain_causes = if length(
-    xs: generation_identity_mismatched_axes(
+  let chain_causes = if std.algebra.length(
+    xs: v2.compiler.self_host.generation.generation_identity_mismatched_axes(
       left: candidate_identity,
       right: c.successor.produced_by_candidate.identity
     )
-  ) == 0 && length(
-    xs: generation_identity_mismatched_axes(
+  ) == 0 && std.algebra.length(
+    xs: v2.compiler.self_host.generation.generation_identity_mismatched_axes(
       left: c.candidate.produced_by_seed.identity,
       right: c.successor.produced_by_candidate.produced_by_seed.identity
     )
   ) == 0 {
-    freemonoid_empty()
+    std.algebra.freemonoid_empty()
   } else {
     [SuccessorNotProducedByCandidate]
   }
@@ -640,7 +607,7 @@ fn promotion_refusal_causes_with_seed_corrections(
     left: c.successor_equivalence.corpus,
     right: c.discriminating_fault.corpus
   ) {
-    freemonoid_empty()
+    std.algebra.freemonoid_empty()
   } else {
     [CorpusMismatchAcrossReceipts { receipt: ^receipt_discriminating_fault }]
   }
@@ -702,15 +669,15 @@ fn promotion_refusal_causes_with_seed_corrections(
 }
 
 fn admit_promotion(c: SelfHostCandidate) -> PromotionOutcome {
-  admit_promotion_with_seed_corrections(c: c, corrections: freemonoid_empty())
+  admit_promotion_with_seed_corrections(c: c, corrections: std.algebra.freemonoid_empty())
 }
 
 fn admit_promotion_with_seed_corrections(
   c: SelfHostCandidate,
-  corrections: List<SeedDefectCorrection>
+  corrections: std.types.List<SeedDefectCorrection>
 ) -> PromotionOutcome {
   let causes = promotion_refusal_causes_with_seed_corrections(c: c, corrections: corrections)
-  if length(xs: causes) == 0 {
+  if std.algebra.length(xs: causes) == 0 {
     Promoted {
       successor: c.successor,
       cases_compared: c.candidate_equivalence.cases_compared
@@ -720,11 +687,11 @@ fn admit_promotion_with_seed_corrections(
   }
 }
 
-fn promotion_refusal_carries(o: PromotionOutcome, cause: Symbol) -> Bool {
+fn promotion_refusal_carries(o: PromotionOutcome, cause: v2.std.node.Symbol) -> Bool {
   match o {
     Promoted { successor: _, cases_compared: _ } => false
     PromotionRefused { causes: cs } =>
-      fold_list(
+      std.algebra.fold_list(
         xs: cs,
         empty: false,
         cons: fn(acc, c) { acc || promotion_refusal_cause_symbol(c: c) == cause }
@@ -732,7 +699,7 @@ fn promotion_refusal_carries(o: PromotionOutcome, cause: Symbol) -> Bool {
   }
 }
 
-fn promotion_refusal_cause_symbol(c: PromotionRefusalCause) -> Symbol {
+fn promotion_refusal_cause_symbol(c: PromotionRefusalCause) -> v2.std.node.Symbol {
   match c {
     StaleReceiptSubject { receipt: _, axis: _ } => ^refusal_stale_receipt_subject
     ReceiptObservationUnavailable { receipt: _, cause: _ } =>
@@ -775,11 +742,11 @@ fn promotion_refusal_cause_symbol(c: PromotionRefusalCause) -> Symbol {
 
 type BehavioralReceiptStanding
   = ReceiptHolds
-  | ReceiptBuildUnobserved { cause: Symbol }
-  | ReceiptBuildFailed { cause: Symbol }
-  | ReceiptEquivalenceUnobserved { cause: Symbol }
+  | ReceiptBuildUnobserved { cause: v2.std.node.Symbol }
+  | ReceiptBuildFailed { cause: v2.std.node.Symbol }
+  | ReceiptEquivalenceUnobserved { cause: v2.std.node.Symbol }
   | ReceiptBehaviorDiverges { at_case: String }
-  | ReceiptFaultUnobserved { cause: Symbol }
+  | ReceiptFaultUnobserved { cause: v2.std.node.Symbol }
   | ReceiptFaultNotCaught { at_case: String }
 
 fn behavioral_receipt_standing(o: BehavioralComparisonObservation) -> BehavioralReceiptStanding {
@@ -796,7 +763,7 @@ fn behavioral_receipt_standing(o: BehavioralComparisonObservation) -> Behavioral
                 BehaviorDiverges { at_case: a } => ReceiptBehaviorDiverges { at_case: a }
                 BehaviorDivergesExactly { cases: cs } =>
                   ReceiptBehaviorDiverges {
-                    at_case: fold_list(xs: cs, empty: "", cons: fn(acc, c) { if acc == "" { c } else { acc } })
+                    at_case: std.algebra.fold_list(xs: cs, empty: "", cons: fn(acc, c) { if acc == "" { c } else { acc } })
                   }
                 BehaviorAgrees =>
                   match o.fault {

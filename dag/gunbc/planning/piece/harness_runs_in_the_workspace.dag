@@ -1,18 +1,15 @@
 module gunbc.planning.piece.harness_runs_in_the_workspace
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.source_workspace_manifest { source_workspace_manifest }
-import gunbc.planning.piece.claim_entrypoints_cutover { claim_entrypoints_cutover }
 
-data harness_workspace_witness_module: NewModule = new_module(path: "test.claim.harness_workspace_witness")
+data harness_workspace_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.harness_workspace_witness")
 
-data harness_runs_in_the_workspace: Piece = Piece {
-  id: pid(s: "harness-runs-in-the-workspace"),
-  identity: minted(s: "rn_DJMT5SSSHAE1FT1TKT97RCKKZH"),
-  owner: SelfHostOwner,
+data harness_runs_in_the_workspace: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "harness-runs-in-the-workspace"),
+  identity: gunbc.planning.piece.minted(s: "rn_DJMT5SSSHAE1FT1TKT97RCKKZH"),
+  owner: gunbc.planning.piece.SelfHostOwner,
   name: "The test harness runs targets by declaration in a manifest workspace",
-  produces: [changes(module_path: "gunbc.target_binding", decl_name: "TargetProducer"), creates(module_path: harness_workspace_witness_module)],
+  produces: [gunbc.planning.piece.changes(module_path: "gunbc.target_binding", decl_name: "TargetProducer"), gunbc.planning.piece.creates(module_path: harness_workspace_witness_module)],
   delivers: [],
-  needs: [source_workspace_manifest.id, claim_entrypoints_cutover.id],
-  checks: [seed_tests(module_path: "test.claim.target_binding_witness", anchor: "keyed_lookup_distinguishes_bound_missing_and_unknown"), owed_tests(module_path: harness_workspace_witness_module)],
+  needs: [gunbc.planning.piece.source_workspace_manifest.source_workspace_manifest.id, gunbc.planning.piece.claim_entrypoints_cutover.claim_entrypoints_cutover.id],
+  checks: [gunbc.planning.piece.seed_tests(module_path: "test.claim.target_binding_witness", anchor: "keyed_lookup_distinguishes_bound_missing_and_unknown"), gunbc.planning.piece.owed_tests(module_path: harness_workspace_witness_module)],
 }

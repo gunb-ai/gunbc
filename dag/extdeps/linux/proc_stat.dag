@@ -1,24 +1,19 @@
 module extdeps.linux.proc_stat
 
-import std.types { String, Int, List, NonEmptyStr, EpochSecs }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Https, Uri }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/proc_stat.5.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.proc_stat",
       decl_name: "ProcStatBootTime",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -26,14 +21,14 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type ProcStatBootTime
-  = BootTimeObserved { epoch_seconds: EpochSecs }
+  = BootTimeObserved { epoch_seconds: std.types.EpochSecs }
   | BootTimeLineAbsent
   | BootTimeUnparseable { field: String }
   | BootTimeBeforeEpoch { field: String }
 
 data proc_stat_path: String = "/proc/stat"
 
-data proc_stat_btime_keyword: NonEmptyStr = "btime" as NonEmptyStr
+data proc_stat_btime_keyword: std.types.NonEmptyStr = "btime" as std.types.NonEmptyStr
 
 type BtimeScan {
   seen: Int
@@ -42,7 +37,7 @@ type BtimeScan {
 }
 
 fn proc_stat_btime_field(line: String) -> String? {
-  fold(split(s: trim(s: line), delimiter: " "), init: BtimeScan { seen: 0, keyword_first: false, field: none }, f: (acc, w) =>
+  fold(split(s: std.algebra.trim(s: line), delimiter: " "), init: BtimeScan { seen: 0, keyword_first: false, field: none }, f: (acc, w) =>
     if w == "" {
       acc
     } else if acc.seen == 0 {

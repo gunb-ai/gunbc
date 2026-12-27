@@ -1,48 +1,38 @@
 module test.fixture.machine_intake.bmc_write_approval
 
-import std.types { NonEmptyStr }
-import std.optional { Absent, Present }
-import std.scoped_authorization { AuthorizationRequest, ScopedAuthorization, AuthorizationDenied }
-import gunbc.auth.approval_decision_store { request_revision_of }
-import gunbc.auth.approval_request_client { PollApproved }
-import gunbc.auth.approval_gate { approval_gate_from_poll, GateAdmitted, GateRefused }
-import gunbc.machine_intake.bmc_rotation_route {
-  BmcRotationRouteStanding, BmcAccountWriteRequest, BmcAccountWriteApproval, BmcAccountWritePurpose,
-  RouteQualificationSubject, bmc_account_write_authorization_request, bmc_account_write_approval_of, route_subject_of,
+
+fn refused(attempt: std.types.NonEmptyStr, why: std.types.NonEmptyStr) -> std.scoped_authorization.ScopedAuthorization<gunbc.machine_intake.bmc_rotation_route.BmcAccountWriteApproval> {
+  std.scoped_authorization.AuthorizationDenied { escalation_id: attempt, denied_by: "fixture" as std.types.NonEmptyStr, denied_at: "2026-10-03T00:00:00Z", reason: why }
 }
 
-fn refused(attempt: NonEmptyStr, why: NonEmptyStr) -> ScopedAuthorization<BmcAccountWriteApproval> {
-  AuthorizationDenied { escalation_id: attempt, denied_by: "fixture" as NonEmptyStr, denied_at: "2026-10-03T00:00:00Z", reason: why }
-}
-
-fn gate_grant(request: AuthorizationRequest<BmcAccountWriteApproval>) -> ScopedAuthorization<BmcAccountWriteApproval> {
-  let approved = PollApproved { revision: request_revision_of(request: request), decided_by: "operator" as NonEmptyStr, decided_at: "2026-10-03T00:00:00Z", execute_by: "2026-10-03T00:15:00Z" }
-  match approval_gate_from_poll(poll: approved, request: request, observed_at: "2026-10-03T00:01:00Z") {
-    GateAdmitted { authorization: a } => a
-    GateRefused { cause: _ } => refused(attempt: request.escalation_id, why: "the gate refused the fixture's approved decision" as NonEmptyStr)
+fn gate_grant(request: std.scoped_authorization.AuthorizationRequest<gunbc.machine_intake.bmc_rotation_route.BmcAccountWriteApproval>) -> std.scoped_authorization.ScopedAuthorization<gunbc.machine_intake.bmc_rotation_route.BmcAccountWriteApproval> {
+  let approved = gunbc.auth.approval_request_client.PollApproved { revision: gunbc.auth.approval_decision_store.request_revision_of(request: request), decided_by: "operator" as std.types.NonEmptyStr, decided_at: "2026-10-03T00:00:00Z", execute_by: "2026-10-03T00:15:00Z" }
+  match gunbc.auth.approval_gate.approval_gate_from_poll(poll: approved, request: request, observed_at: "2026-10-03T00:01:00Z") {
+    gunbc.auth.approval_gate.GateAdmitted { authorization: a } => a
+    gunbc.auth.approval_gate.GateRefused { cause: _ } => refused(attempt: request.escalation_id, why: "the gate refused the fixture's approved decision" as std.types.NonEmptyStr)
   }
 }
 
-fn approved_bmc_convergence(approval: BmcAccountWriteApproval, attempt: NonEmptyStr) -> ScopedAuthorization<BmcAccountWriteApproval> {
-  match bmc_account_write_authorization_request(escalation_id: attempt, approval: approval) {
-    Absent => refused(attempt: attempt, why: "the convergence has no framed intent" as NonEmptyStr)
-    Present { value: request } => gate_grant(request: request)
+fn approved_bmc_convergence(approval: gunbc.machine_intake.bmc_rotation_route.BmcAccountWriteApproval, attempt: std.types.NonEmptyStr) -> std.scoped_authorization.ScopedAuthorization<gunbc.machine_intake.bmc_rotation_route.BmcAccountWriteApproval> {
+  match gunbc.machine_intake.bmc_rotation_route.bmc_account_write_authorization_request(escalation_id: attempt, approval: approval) {
+    std.optional.Absent => refused(attempt: attempt, why: "the convergence has no framed intent" as std.types.NonEmptyStr)
+    std.optional.Present { value: request } => gate_grant(request: request)
   }
 }
 
-fn approved_bmc_write_for(subject: RouteQualificationSubject, purpose: BmcAccountWritePurpose, attempt: NonEmptyStr) -> ScopedAuthorization<BmcAccountWriteApproval> {
-  approved_bmc_convergence(approval: bmc_account_write_approval_of(subject: subject, purpose: purpose), attempt: attempt)
+fn approved_bmc_write_for(subject: gunbc.machine_intake.bmc_rotation_route.RouteQualificationSubject, purpose: gunbc.machine_intake.bmc_rotation_route.BmcAccountWritePurpose, attempt: std.types.NonEmptyStr) -> std.scoped_authorization.ScopedAuthorization<gunbc.machine_intake.bmc_rotation_route.BmcAccountWriteApproval> {
+  approved_bmc_convergence(approval: gunbc.machine_intake.bmc_rotation_route.bmc_account_write_approval_of(subject: subject, purpose: purpose), attempt: attempt)
 }
 
-fn approved_bmc_write(standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest, purpose: BmcAccountWritePurpose, attempt: NonEmptyStr) -> ScopedAuthorization<BmcAccountWriteApproval> {
-  approved_bmc_write_for(subject: route_subject_of(standing: standing, request: request), purpose: purpose, attempt: attempt)
+fn approved_bmc_write(standing: gunbc.machine_intake.bmc_rotation_route.BmcRotationRouteStanding, request: gunbc.machine_intake.bmc_rotation_route.BmcAccountWriteRequest, purpose: gunbc.machine_intake.bmc_rotation_route.BmcAccountWritePurpose, attempt: std.types.NonEmptyStr) -> std.scoped_authorization.ScopedAuthorization<gunbc.machine_intake.bmc_rotation_route.BmcAccountWriteApproval> {
+  approved_bmc_write_for(subject: gunbc.machine_intake.bmc_rotation_route.route_subject_of(standing: standing, request: request), purpose: purpose, attempt: attempt)
 }
 
-fn denied_bmc_write(attempt: NonEmptyStr) -> ScopedAuthorization<BmcAccountWriteApproval> {
-  AuthorizationDenied {
+fn denied_bmc_write(attempt: std.types.NonEmptyStr) -> std.scoped_authorization.ScopedAuthorization<gunbc.machine_intake.bmc_rotation_route.BmcAccountWriteApproval> {
+  std.scoped_authorization.AuthorizationDenied {
     escalation_id: attempt,
-    denied_by: "operator" as NonEmptyStr,
+    denied_by: "operator" as std.types.NonEmptyStr,
     denied_at: "2026-10-03T00:01:00Z",
-    reason: "not this controller today" as NonEmptyStr,
+    reason: "not this controller today" as std.types.NonEmptyStr,
   }
 }

@@ -1,196 +1,45 @@
 module test.claim.deployment_gate_authorization_witness
 
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
 
-import std.types {
-  Int,
-  List,
-  Bool,
-  NonEmptyStr,
-  HttpStatus,
-  Timestamp,
-}
-import std.measure {
-  minute,
-  measure_le,
-}
-import std.optional { Optional, Present, Absent }
-import std.scoped_authorization { AttemptIdentity }
-import extdeps.github.deployment_protection_rule {
-  GitHubDeploymentProtectionRuleId,
-  rule_gate_approval_ceiling,
-  InstallationAccessToken,
-  OAuthClassicWithRepoScope,
-  DeploymentProtectionRuleReview,
-  Approved,
-  Rejected,
-  PendingDeploymentWait,
-  PendingDeploymentEnvironment,
-  PendingDeploymentReviewer,
-  UserReviewer,
-  EnabledDeploymentProtectionRule,
-  RuleOwningApp,
-  InstallationWireFields,
-  InstallationIdentity,
-  InstallationParsed,
-  InstallationRefused,
-  installation_identity_from_wire,
-  installation_field_id,
-  installation_field_app_id,
-  installation_field_app_slug,
-  installation_readback_success_status,
-  ReviewState,
-  OwnerSegment,
-  RepoSegment,
-  EnvironmentSegment,
-  review_endpoint_path,
-  human_review_endpoint_path,
-  the_two_review_surfaces_are_distinguishable,
-  gate_composition_documented_guarantee,
-  protection_rules_are_binding_guarantee,
-  GuaranteeUndocumented,
-}
-import extdeps.github.actions_runs {
-  WorkflowRunRecord,
-  RunSettlementInFlight,
-  RunSettled,
-  RunFailure,
-  RunSuccess,
-}
-import gunbc.auth.github_deployment_environment { srv1_production_environment_name }
-import extdeps.github.github { Repository }
-import gunbc.repository { gunbc_repository }
-import gunbc.auth.approval_capability {
-  ApprovalCapability,
-  ApprovalCapabilityClaims,
-  ProposedDecision,
-  ProposeApprove,
-  ProposeDeny,
-}
-import extdeps.crypto.mac { MacKeyId }
-import gunbc.auth.deployment_gate_authorization {
-  GateRequestClaim,
-  WebhookRelayFallback,
-  StandingRefuted,
-  rule_delivery_independence,
-  selected_gate_route,
-  gate_route_for,
-  operator_webhook_receiver,
-  admit_reviewer_removal,
-  DeploymentGateBoundary,
-  srv1_deployment_gate_boundary,
-  boundary_label,
-  boundary_repository_label,
-  ApprovingArm,
-  RejectingArm,
-  DeploymentGateTrialEvidence,
-  broker_answer_decision,
-  BrokerAnswerVerdict,
-  BrokerMayAnswer,
-  BrokerRefused,
-  BrokerAnswerRefusal,
-  broker_answer_refusal_name,
-  BrokerAnswerBarrier,
-  BrokerIsBarredFromTheHumanReviewEndpoint,
-  BrokerMayPostToTheHumanReviewEndpoint,
-  broker_barrier_against_the_human_review_endpoint,
-  broker_effect_route_paths,
-  the_app_may_answer_its_own_rule_while_a_human_is_configured,
-  RecordRunIdIsNotTheFiledRun,
-  TheRunHasConcluded,
-  WaitNamesAnotherEnvironment,
-  RuleOwnershipNotEstablished,
-  OwnershipWasReadForAnotherEnvironment,
-  TapBindsAnotherRequest,
-  capability_binds_request,
-  review_answers_capability,
-  review_matches_decision,
-  gate_credential_refusal,
-  CredentialRefusal,
-  OperatorOwnedCredential,
-  for_answer_pending_gate,
-  gate_pattern_redeems_a_human_decision,
-  documented_example_is_not_the_gated_environment,
-  documented_wait_timer_ceiling,
-  gate_ceilings_agree,
-  EnvironmentRuleOwnership,
-  OwnedByGateApp,
-  NotOwnedByGateApp,
-  ReadbackCarriedNoRules,
-  NoEnabledRule,
-  NoRuleBelongsToThisApp,
-  ObservedRuleOwnership,
-  observe_gate_installation,
-  observe_rule_ownership,
-  InstallationObservation,
-  InstallationObservationRefused,
-  InstallationObserved,
-  WireIncomplete,
-  NoInstallationForThisRepository,
-  ReadbackDidNotAnswer,
-  ClaimDisagreesOnInstallation,
-  OwnershipNotEstablished,
-  RuleIsNotTheOneRequested,
-  RequestedRepositoryIsNotTheObservedRepository,
-  RouteSegmentsAreNotRouteSafe,
-  ClaimDisagreesOnApp,
-  GateInstallationClaim,
-  mint_accepted_rule_review,
-  AcceptedRuleReviewReceipt,
-  AcceptedReviewOutcome,
-  Accepted,
-  AcceptedReviewRefused,
-  AcceptedReviewRefusal,
-  NotAcceptedStatus,
-  BodyNamesAnotherEnvironment,
-  GateRunOutcomeCorroboration,
-  corroborate_matches_receipt,
-  mintable_installation_id,
-  RemovalAdmitted,
-  RemovalRefused,
-  NoRejectingReview,
-  RejectingArmWasNotARejection,
-  BothArmsOneDispatch,
-}
 
-data gated_env: NonEmptyStr = srv1_production_environment_name
-data ungated_env: NonEmptyStr = "gcp-iam-converge"
-data other_env: NonEmptyStr = "mtcollins1-boot"
+data gated_env: std.types.NonEmptyStr = gunbc.auth.github_deployment_environment.srv1_production_environment_name
+data ungated_env: std.types.NonEmptyStr = "gcp-iam-converge"
+data other_env: std.types.NonEmptyStr = "mtcollins1-boot"
 
-data sibling_env: NonEmptyStr = "gcp-iam-bootstrap"
+data sibling_env: std.types.NonEmptyStr = "gcp-iam-bootstrap"
 
-data sibling_boundary: DeploymentGateBoundary = DeploymentGateBoundary {
-  repository: gunbc_repository,
+data sibling_boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary = gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary {
+  repository: gunbc.repository.gunbc_repository,
   environment_name: sibling_env,
 }
 
-data fork_boundary: DeploymentGateBoundary = DeploymentGateBoundary {
-  repository: Repository {
+data fork_boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary = gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary {
+  repository: extdeps.github.github.Repository {
     owner: "gunb-ai",
     name: "someone-elses-fork",
     full_name: "gunb-ai/someone-elses-fork",
     private: false,
     default_branch: "main",
   },
-  environment_name: srv1_production_environment_name,
+  environment_name: gunbc.auth.github_deployment_environment.srv1_production_environment_name,
 }
-data gate_run_id: GitHubWorkflowRunId = GitHubWorkflowRunId { value: 35447067113 }
+data gate_run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId = extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }
 data gate_app_id: GitHubAppId = GitHubAppId { value: 1900000001 }
 data gate_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 888800001 }
 data other_app_id: GitHubAppId = GitHubAppId { value: 7777777 }
 data other_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 777 }
 
-data gate_claim: GateRequestClaim = GateRequestClaim {
-  run_id: GitHubWorkflowRunId { value: 35447067113 },
+data gate_claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim = gunbc.auth.deployment_gate_authorization.GateRequestClaim {
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 },
   environment: gated_env,
   escalation_id: "srv1-gate-35447067113",
   request_revision: "rev-1",
-  attempt: "fleet-converge-35447067113" as AttemptIdentity,
+  attempt: "fleet-converge-35447067113" as std.scoped_authorization.AttemptIdentity,
 }
 
-fn gate_capability(decision: ProposedDecision) -> ApprovalCapability {
-  ApprovalCapability {
-    claims: ApprovalCapabilityClaims {
+fn gate_capability(decision: gunbc.auth.approval_capability.ProposedDecision) -> gunbc.auth.approval_capability.ApprovalCapability {
+  gunbc.auth.approval_capability.ApprovalCapability {
+    claims: gunbc.auth.approval_capability.ApprovalCapabilityClaims {
       protocol: "gunbc.approval-capability.v1",
       issuer: "gunbc.auth.approval_broker",
       audience: "gunbc.auth.approval_broker",
@@ -198,25 +47,25 @@ fn gate_capability(decision: ProposedDecision) -> ApprovalCapability {
       escalation_id: "srv1-gate-35447067113",
       request_revision: "rev-1",
       decision: decision,
-      attempt: "fleet-converge-35447067113" as AttemptIdentity,
-      issued_at: "2026-10-18T09:01:00Z" as Timestamp,
-      expires_at: "2026-10-18T09:11:00Z" as Timestamp,
-      key_id: "broker-key-1" as MacKeyId,
+      attempt: "fleet-converge-35447067113" as std.scoped_authorization.AttemptIdentity,
+      issued_at: "2026-10-18T09:01:00Z" as std.types.Timestamp,
+      expires_at: "2026-10-18T09:11:00Z" as std.types.Timestamp,
+      key_id: "broker-key-1" as extdeps.crypto.mac.MacKeyId,
     },
     tag_b64url: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   }
 }
 
-data fx_claim: GateInstallationClaim = GateInstallationClaim {
+data fx_claim: gunbc.auth.deployment_gate_authorization.GateInstallationClaim = gunbc.auth.deployment_gate_authorization.GateInstallationClaim {
   installation_id: gate_installation_id,
   app_id: gate_app_id,
 }
 
-fn fx_wire() -> InstallationWireFields {
-  InstallationWireFields {
-    id: Present { value: 888800001 },
-    app_id: Present { value: 1900000001 },
-    app_slug: Present { value: "gunbc-deployment-gate" },
+fn fx_wire() -> extdeps.github.deployment_protection_rule.InstallationWireFields {
+  extdeps.github.deployment_protection_rule.InstallationWireFields {
+    id: std.optional.Present { value: 888800001 },
+    app_id: std.optional.Present { value: 1900000001 },
+    app_slug: std.optional.Present { value: "gunbc-deployment-gate" },
   }
 }
 
@@ -228,23 +77,23 @@ fn fx_observed_installation() -> ObservedGateInstallation?
     ),
   ]
 {
-  match observe_gate_installation(
+  match gunbc.auth.deployment_gate_authorization.observe_gate_installation(
     owner: "gunb-ai",
     repo: "gunbc",
-    status: installation_readback_success_status,
+    status: extdeps.github.deployment_protection_rule.installation_readback_success_status,
     wire: fx_wire(),
     claim: fx_claim,
   ) {
-    InstallationObserved { observed: o } => Present { value: o }
-    InstallationObservationRefused { because: _ } => none
+    gunbc.auth.deployment_gate_authorization.InstallationObserved { observed: o } => std.optional.Present { value: o }
+    gunbc.auth.deployment_gate_authorization.InstallationObservationRefused { because: _ } => none
   }
 }
 
 fn fx_observation_probe(
-  status: HttpStatus,
-  wire: InstallationWireFields,
-  claim: GateInstallationClaim
-) -> InstallationObservation
+  status: std.types.HttpStatus,
+  wire: extdeps.github.deployment_protection_rule.InstallationWireFields,
+  claim: gunbc.auth.deployment_gate_authorization.GateInstallationClaim
+) -> gunbc.auth.deployment_gate_authorization.InstallationObservation
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_authorization_witness",
@@ -256,7 +105,7 @@ fn fx_observation_probe(
     ),
   ]
 {
-  observe_gate_installation(
+  gunbc.auth.deployment_gate_authorization.observe_gate_installation(
     owner: "gunb-ai",
     repo: "gunbc",
     status: status,
@@ -267,62 +116,62 @@ fn fx_observation_probe(
 
 test fn a_readback_whose_app_is_not_the_claimed_app_is_refused_on_the_app_axis() -> Bool {
   (match fx_observation_probe(
-         status: installation_readback_success_status,
-         wire: InstallationWireFields {
-           id: Present { value: 888800001 },
-           app_id: Present { value: 7777777 },
-           app_slug: Present { value: "gunbc-deployment-gate" },
-         },
+         status: extdeps.github.deployment_protection_rule.installation_readback_success_status,
+         wire: (extdeps.github.deployment_protection_rule.InstallationWireFields {
+           id: (std.optional.Present { value: 888800001 }),
+           app_id: (std.optional.Present { value: 7777777 }),
+           app_slug: (std.optional.Present { value: "gunbc-deployment-gate" }),
+         }),
          claim: fx_claim,
        ) {
-         InstallationObservationRefused {
-           because: ClaimDisagreesOnApp { claimed_app_id: claimed_app, observed_app_id: seen_app },
+         gunbc.auth.deployment_gate_authorization.InstallationObservationRefused {
+           because: gunbc.auth.deployment_gate_authorization.ClaimDisagreesOnApp { claimed_app_id: claimed_app, observed_app_id: seen_app },
          } => claimed_app.value == 1900000001 && seen_app.value == 7777777
-         InstallationObservationRefused { because: _ } => false
-         InstallationObserved { observed: _ } => false
+         gunbc.auth.deployment_gate_authorization.InstallationObservationRefused { because: _ } => false
+         gunbc.auth.deployment_gate_authorization.InstallationObserved { observed: _ } => false
        })
     && (match fx_observation_probe(
-          status: installation_readback_success_status,
-          wire: InstallationWireFields {
-            id: Present { value: 888800001 },
-            app_id: Present { value: 7777777 },
-            app_slug: Present { value: "gunbc-deployment-gate" },
-          },
+          status: extdeps.github.deployment_protection_rule.installation_readback_success_status,
+          wire: (extdeps.github.deployment_protection_rule.InstallationWireFields {
+            id: (std.optional.Present { value: 888800001 }),
+            app_id: (std.optional.Present { value: 7777777 }),
+            app_slug: (std.optional.Present { value: "gunbc-deployment-gate" }),
+          }),
           claim: fx_claim,
         ) {
-          InstallationObservationRefused {
-            because: ClaimDisagreesOnInstallation {
+          gunbc.auth.deployment_gate_authorization.InstallationObservationRefused {
+            because: gunbc.auth.deployment_gate_authorization.ClaimDisagreesOnInstallation {
               claimed_installation_id: _,
               observed_installation_id: _,
             },
           } => false
-          InstallationObservationRefused { because: _ } => true
-          InstallationObserved { observed: _ } => false
+          gunbc.auth.deployment_gate_authorization.InstallationObservationRefused { because: _ } => true
+          gunbc.auth.deployment_gate_authorization.InstallationObserved { observed: _ } => false
         })
     && (match fx_observation_probe(
-          status: installation_readback_success_status,
+          status: extdeps.github.deployment_protection_rule.installation_readback_success_status,
           wire: fx_wire(),
           claim: fx_claim,
         ) {
-          InstallationObserved { observed: o } => o.installation_id.value == 888800001
+          gunbc.auth.deployment_gate_authorization.InstallationObserved { observed: o } => o.installation_id.value == 888800001
             && o.app_id.value == 1900000001
-          InstallationObservationRefused { because: _ } => false
+          gunbc.auth.deployment_gate_authorization.InstallationObservationRefused { because: _ } => false
         })
 }
 
 test fn the_identity_readback_refuses_by_name_and_by_status() -> Bool {
   (match fx_observation_probe(
-         status: installation_readback_success_status,
-         wire: InstallationWireFields {
-           id: Present { value: 888800001 },
-           app_id: Present { value: 1900000001 },
-           app_slug: Absent,
-         },
+         status: extdeps.github.deployment_protection_rule.installation_readback_success_status,
+         wire: (extdeps.github.deployment_protection_rule.InstallationWireFields {
+           id: (std.optional.Present { value: 888800001 }),
+           app_id: (std.optional.Present { value: 1900000001 }),
+           app_slug: std.optional.Absent,
+         }),
          claim: fx_claim,
        ) {
-         InstallationObservationRefused {
-           because: WireIncomplete { missing_field: f },
-         } => f == installation_field_app_slug
+         gunbc.auth.deployment_gate_authorization.InstallationObservationRefused {
+           because: gunbc.auth.deployment_gate_authorization.WireIncomplete { missing_field: f },
+         } => f == extdeps.github.deployment_protection_rule.installation_field_app_slug
          _ => false
        })
     && (match fx_observation_probe(
@@ -330,7 +179,7 @@ test fn the_identity_readback_refuses_by_name_and_by_status() -> Bool {
           wire: fx_wire(),
           claim: fx_claim,
         ) {
-          InstallationObservationRefused { because: NoInstallationForThisRepository } => true
+          gunbc.auth.deployment_gate_authorization.InstallationObservationRefused { because: gunbc.auth.deployment_gate_authorization.NoInstallationForThisRepository } => true
           _ => false
         })
     && (match fx_observation_probe(
@@ -338,17 +187,17 @@ test fn the_identity_readback_refuses_by_name_and_by_status() -> Bool {
           wire: fx_wire(),
           claim: fx_claim,
         ) {
-          InstallationObservationRefused { because: ReadbackDidNotAnswer { status: got } } =>
+          gunbc.auth.deployment_gate_authorization.InstallationObservationRefused { because: gunbc.auth.deployment_gate_authorization.ReadbackDidNotAnswer { status: got } } =>
             got == 500
           _ => false
         })
     && (match fx_observation_probe(
-          status: installation_readback_success_status,
+          status: extdeps.github.deployment_protection_rule.installation_readback_success_status,
           wire: fx_wire(),
-          claim: GateInstallationClaim { installation_id: other_installation_id, app_id: gate_app_id },
+          claim: (gunbc.auth.deployment_gate_authorization.GateInstallationClaim { installation_id: other_installation_id, app_id: gate_app_id }),
         ) {
-          InstallationObservationRefused {
-            because: ClaimDisagreesOnInstallation {
+          gunbc.auth.deployment_gate_authorization.InstallationObservationRefused {
+            because: gunbc.auth.deployment_gate_authorization.ClaimDisagreesOnInstallation {
               claimed_installation_id: claimed_id,
               observed_installation_id: seen_id,
             },
@@ -356,11 +205,11 @@ test fn the_identity_readback_refuses_by_name_and_by_status() -> Bool {
           _ => false
         })
     && (match fx_observation_probe(
-          status: installation_readback_success_status,
+          status: extdeps.github.deployment_protection_rule.installation_readback_success_status,
           wire: fx_wire(),
           claim: fx_claim,
         ) {
-          InstallationObserved { observed: o } =>
+          gunbc.auth.deployment_gate_authorization.InstallationObserved { observed: o } =>
             o.installation_id.value == 888800001
               && o.app_id.value == gate_app_id.value
               && (o.app_slug as String) == "gunbc-deployment-gate"
@@ -371,9 +220,9 @@ test fn the_identity_readback_refuses_by_name_and_by_status() -> Bool {
 }
 
 fn observe_rule_ownership_for(
-  rules: List<EnabledDeploymentProtectionRule>,
-  environment_name: NonEmptyStr
-) -> EnvironmentRuleOwnership
+  rules: std.types.List<extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule>,
+  environment_name: std.types.NonEmptyStr
+) -> gunbc.auth.deployment_gate_authorization.EnvironmentRuleOwnership
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_authorization_witness",
@@ -394,15 +243,15 @@ fn observe_rule_ownership_for(
   ]
 {
   match fx_observed_installation() {
-    Present { value: observed } =>
-      observe_rule_ownership(
+    std.optional.Present { value: observed } =>
+      gunbc.auth.deployment_gate_authorization.observe_rule_ownership(
         rules: rules, environment_name: environment_name, observed: observed
       )
-    none => NotOwnedByGateApp { because: ReadbackCarriedNoRules }
+    none => gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: gunbc.auth.deployment_gate_authorization.ReadbackCarriedNoRules }
   }
 }
 
-fn minted_ownership() -> EnvironmentRuleOwnership
+fn minted_ownership() -> gunbc.auth.deployment_gate_authorization.EnvironmentRuleOwnership
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_authorization_witness",
@@ -468,27 +317,27 @@ fn minted_ownership() -> EnvironmentRuleOwnership
 {
   observe_rule_ownership_for(
     rules: [
-      EnabledDeploymentProtectionRule {
-        id: GitHubDeploymentProtectionRuleId { value: 900000001 },
+      extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+        id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000001 },
         node_id: "DPPR_1",
         enabled: true,
-        app: RuleOwningApp { id: gate_app_id, slug: "gunbc-deployment-gate" },
+        app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: gate_app_id, slug: "gunbc-deployment-gate" },
       }
     ],
     environment_name: gated_env,
   )
 }
 
-fn unattributed_ownership() -> EnvironmentRuleOwnership {
-  NotOwnedByGateApp { because: NoRuleBelongsToThisApp }
+fn unattributed_ownership() -> gunbc.auth.deployment_gate_authorization.EnvironmentRuleOwnership {
+  gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: gunbc.auth.deployment_gate_authorization.NoRuleBelongsToThisApp }
 }
 
-data gate_owner: NonEmptyStr = "gunb-ai"
-data gate_repo: NonEmptyStr = "gunbc"
-data other_repo: NonEmptyStr = "someone-elses-fork"
-data hostile_repo: NonEmptyStr = "gunbc/../other"
+data gate_owner: std.types.NonEmptyStr = "gunb-ai"
+data gate_repo: std.types.NonEmptyStr = "gunbc"
+data other_repo: std.types.NonEmptyStr = "someone-elses-fork"
+data hostile_repo: std.types.NonEmptyStr = "gunbc/../other"
 
-fn fx_receipt(run_id: GitHubWorkflowRunId, state: ReviewState) -> AcceptedRuleReviewReceipt?
+fn fx_receipt(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, state: extdeps.github.deployment_protection_rule.ReviewState) -> gunbc.auth.deployment_gate_authorization.AcceptedRuleReviewReceipt?
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_authorization_witness",
@@ -520,37 +369,37 @@ fn fx_receipt(run_id: GitHubWorkflowRunId, state: ReviewState) -> AcceptedRuleRe
     ),
   ]
 {
-  match mint_accepted_rule_review(
+  match gunbc.auth.deployment_gate_authorization.mint_accepted_rule_review(
     owner: gate_owner,
     repo: gate_repo,
     run_id: run_id,
     environment_name: gated_env,
     intended: state,
-    review: DeploymentProtectionRuleReview {
+    review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
       environment_name: gated_env,
       state: state,
-      comment: Present { value: "ntfy tap srv1-gate" },
-    },
+      comment: (std.optional.Present { value: "ntfy tap srv1-gate" }),
+    }),
     status: 204,
     ownership: minted_ownership(),
-    requested_rule_id: GitHubDeploymentProtectionRuleId { value: 900000001 },
+    requested_rule_id: (extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000001 }),
   ) {
-    Accepted { receipt: receipt } => Present { value: receipt }
-    AcceptedReviewRefused { because: _ } => none
+    gunbc.auth.deployment_gate_authorization.Accepted { receipt: receipt } => std.optional.Present { value: receipt }
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => none
   }
 }
 
 fn fx_mint_probe(
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  run_id: GitHubWorkflowRunId,
-  environment_name: NonEmptyStr,
-  intended: ReviewState,
-  review: DeploymentProtectionRuleReview,
-  status: HttpStatus,
-  ownership: EnvironmentRuleOwnership,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId,
+  environment_name: std.types.NonEmptyStr,
+  intended: extdeps.github.deployment_protection_rule.ReviewState,
+  review: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview,
+  status: std.types.HttpStatus,
+  ownership: gunbc.auth.deployment_gate_authorization.EnvironmentRuleOwnership,
   requested_rule_id: Int
-) -> AcceptedReviewOutcome
+) -> gunbc.auth.deployment_gate_authorization.AcceptedReviewOutcome
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_authorization_witness",
@@ -586,7 +435,7 @@ fn fx_mint_probe(
     ),
   ]
 {
-  mint_accepted_rule_review(
+  gunbc.auth.deployment_gate_authorization.mint_accepted_rule_review(
     owner: owner,
     repo: repo,
     run_id: run_id,
@@ -595,22 +444,22 @@ fn fx_mint_probe(
     review: review,
     status: status,
     ownership: ownership,
-    requested_rule_id: GitHubDeploymentProtectionRuleId { value: requested_rule_id },
+    requested_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: requested_rule_id },
   )
 }
 
-fn waiting_on(environment_name: NonEmptyStr, named: List<PendingDeploymentReviewer>) -> PendingDeploymentWait {
-  PendingDeploymentWait {
-    environment: PendingDeploymentEnvironment { id: 160000001, name: environment_name },
-    wait_timer: minute(count: 30),
-    wait_timer_started_at: Present { value: "2026-10-18T09:00:00Z" },
+fn waiting_on(environment_name: std.types.NonEmptyStr, named: std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>) -> extdeps.github.deployment_protection_rule.PendingDeploymentWait {
+  extdeps.github.deployment_protection_rule.PendingDeploymentWait {
+    environment: extdeps.github.deployment_protection_rule.PendingDeploymentEnvironment { id: 160000001, name: environment_name },
+    wait_timer: std.measure.minute(count: 30),
+    wait_timer_started_at: std.optional.Present { value: "2026-10-18T09:00:00Z" },
     current_user_can_approve: true,
     reviewers: named,
   }
 }
 
-fn run_record(run_id: GitHubWorkflowRunId, settled: Bool, failed: Bool) -> WorkflowRunRecord {
-  WorkflowRunRecord {
+fn run_record(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, settled: Bool, failed: Bool) -> extdeps.github.actions_runs.WorkflowRunRecord {
+  extdeps.github.actions_runs.WorkflowRunRecord {
     run_id: run_id,
     event: "workflow_dispatch",
     head_branch: "main",
@@ -634,49 +483,49 @@ fn run_record(run_id: GitHubWorkflowRunId, settled: Bool, failed: Bool) -> Workf
   }
 }
 
-fn an_answerable_wait() -> PendingDeploymentWait {
-  waiting_on(environment_name: gated_env, named: [] as List<PendingDeploymentReviewer>)
+fn an_answerable_wait() -> extdeps.github.deployment_protection_rule.PendingDeploymentWait {
+  waiting_on(environment_name: gated_env, named: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>)
 }
 
-fn an_in_flight_run() -> WorkflowRunRecord {
-  run_record(run_id: GitHubWorkflowRunId { value: 35447067113 }, settled: false, failed: false)
+fn an_in_flight_run() -> extdeps.github.actions_runs.WorkflowRunRecord {
+  run_record(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }, settled: false, failed: false)
 }
 
 fn refusal_name_for(
-  wait: PendingDeploymentWait,
-  run: WorkflowRunRecord,
-  claim: GateRequestClaim,
-  capability: ApprovalCapability,
-  ownership: EnvironmentRuleOwnership
-) -> NonEmptyStr {
-  match broker_answer_decision(
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
+  run: extdeps.github.actions_runs.WorkflowRunRecord,
+  claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim,
+  capability: gunbc.auth.approval_capability.ApprovalCapability,
+  ownership: gunbc.auth.deployment_gate_authorization.EnvironmentRuleOwnership
+) -> std.types.NonEmptyStr {
+  match gunbc.auth.deployment_gate_authorization.broker_answer_decision(
     wait: wait,
     run: run,
     claim: claim,
     capability: capability,
     ownership: ownership
   ) {
-    BrokerMayAnswer => "BrokerMayAnswer"
-    BrokerRefused { because: b } => broker_answer_refusal_name(refusal: b)
+    gunbc.auth.deployment_gate_authorization.BrokerMayAnswer => "BrokerMayAnswer"
+    gunbc.auth.deployment_gate_authorization.BrokerRefused { because: b } => gunbc.auth.deployment_gate_authorization.broker_answer_refusal_name(refusal: b)
   }
 }
 
 fn refusal_name_for_a_broker_call(
-  wait: PendingDeploymentWait,
-  run: WorkflowRunRecord,
-  claim: GateRequestClaim,
-  ownership: EnvironmentRuleOwnership
-) -> NonEmptyStr {
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
+  run: extdeps.github.actions_runs.WorkflowRunRecord,
+  claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim,
+  ownership: gunbc.auth.deployment_gate_authorization.EnvironmentRuleOwnership
+) -> std.types.NonEmptyStr {
   refusal_name_for(
     wait: wait,
     run: run,
     claim: claim,
-    capability: gate_capability(decision: ProposeApprove),
+    capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
     ownership: ownership
   )
 }
 
-fn answerable_refusal_name() -> NonEmptyStr
+fn answerable_refusal_name() -> std.types.NonEmptyStr
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_authorization_witness",
@@ -700,7 +549,7 @@ test fn a_wait_for_another_environment_is_never_answered() -> Bool {
   answerable_refusal_name() == "BrokerMayAnswer"
     && refusal_name_for_a_broker_call(
          wait: waiting_on(
-           environment_name: other_env, named: [] as List<PendingDeploymentReviewer>
+           environment_name: other_env, named: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
          ),
          run: an_in_flight_run(),
          claim: gate_claim,
@@ -710,7 +559,7 @@ test fn a_wait_for_another_environment_is_never_answered() -> Bool {
     && refusal_name_for_a_broker_call(
          wait: an_answerable_wait(),
          run: an_in_flight_run(),
-         claim: GateRequestClaim {
+         claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim {
            run_id: gate_claim.run_id,
            environment: ungated_env,
            escalation_id: gate_claim.escalation_id,
@@ -726,21 +575,21 @@ test fn a_run_the_submission_did_not_file_is_never_answered() -> Bool {
   answerable_refusal_name() == "BrokerMayAnswer"
     && refusal_name_for_a_broker_call(
          wait: an_answerable_wait(),
-         run: run_record(run_id: GitHubWorkflowRunId { value: 35447067114 }, settled: false, failed: false),
+         run: run_record(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 }, settled: false, failed: false),
          claim: gate_claim,
          ownership: minted_ownership()
        )
        == "RecordRunIdIsNotTheFiledRun"
     && refusal_name_for_a_broker_call(
          wait: an_answerable_wait(),
-         run: run_record(run_id: GitHubWorkflowRunId { value: 35447067113 }, settled: true, failed: false),
+         run: run_record(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }, settled: true, failed: false),
          claim: gate_claim,
          ownership: minted_ownership()
        )
        == "TheRunHasConcluded"
     && refusal_name_for_a_broker_call(
          wait: an_answerable_wait(),
-         run: run_record(run_id: GitHubWorkflowRunId { value: 35447067113 }, settled: true, failed: true),
+         run: run_record(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }, settled: true, failed: true),
          claim: gate_claim,
          ownership: minted_ownership()
        )
@@ -750,7 +599,7 @@ test fn a_run_the_submission_did_not_file_is_never_answered() -> Bool {
 test fn the_app_answers_its_own_rule_while_a_human_reviewer_is_configured() -> Bool {
   let human_wait = waiting_on(
     environment_name: gated_env,
-    named: [UserReviewer { login: "mtcollins1" }] as List<PendingDeploymentReviewer>
+    named: [extdeps.github.deployment_protection_rule.UserReviewer { login: "mtcollins1" }] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
   )
   (refusal_name_for_a_broker_call(
     wait: human_wait,
@@ -762,107 +611,107 @@ test fn the_app_answers_its_own_rule_while_a_human_reviewer_is_configured() -> B
     && (match fx_mint_probe(
       owner: gate_owner,
       repo: gate_repo,
-      run_id: GitHubWorkflowRunId { value: 35447067113 },
+      run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
       environment_name: gated_env,
-      intended: Approved,
-      review: DeploymentProtectionRuleReview {
+      intended: extdeps.github.deployment_protection_rule.Approved,
+      review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
         environment_name: gated_env,
-        state: Approved,
-        comment: Present { value: "ntfy tap srv1-gate-35447067113 rev-1" },
-      },
+        state: extdeps.github.deployment_protection_rule.Approved,
+        comment: (std.optional.Present { value: "ntfy tap srv1-gate-35447067113 rev-1" }),
+      }),
       status: 204,
       ownership: minted_ownership(),
       requested_rule_id: 900000001,
     ) {
-      Accepted { receipt } => receipt.state == Approved
-      AcceptedReviewRefused { because: _ } => false
+      gunbc.auth.deployment_gate_authorization.Accepted { receipt } => receipt.state == extdeps.github.deployment_protection_rule.Approved
+      gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
     })
     && (match fx_mint_probe(
       owner: gate_owner,
       repo: gate_repo,
-      run_id: GitHubWorkflowRunId { value: 35447067114 },
+      run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 }),
       environment_name: gated_env,
-      intended: Rejected,
-      review: DeploymentProtectionRuleReview {
+      intended: extdeps.github.deployment_protection_rule.Rejected,
+      review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
         environment_name: gated_env,
-        state: Rejected,
-        comment: Present { value: "ntfy reject srv1-gate-35447067114 rev-1" },
-      },
+        state: extdeps.github.deployment_protection_rule.Rejected,
+        comment: (std.optional.Present { value: "ntfy reject srv1-gate-35447067114 rev-1" }),
+      }),
       status: 204,
       ownership: minted_ownership(),
       requested_rule_id: 900000001,
     ) {
-      Accepted { receipt } => receipt.state == Rejected
-      AcceptedReviewRefused { because: _ } => false
+      gunbc.auth.deployment_gate_authorization.Accepted { receipt } => receipt.state == extdeps.github.deployment_protection_rule.Rejected
+      gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
     })
-    && (match broker_barrier_against_the_human_review_endpoint(
-      broker_effect_paths: broker_effect_route_paths,
-      human_review_path: human_review_endpoint_path
+    && (match gunbc.auth.deployment_gate_authorization.broker_barrier_against_the_human_review_endpoint(
+      broker_effect_paths: gunbc.auth.deployment_gate_authorization.broker_effect_route_paths,
+      human_review_path: extdeps.github.deployment_protection_rule.human_review_endpoint_path
     ) {
-      BrokerIsBarredFromTheHumanReviewEndpoint =>
-        length(xs: broker_effect_route_paths) == 1
-          && !(broker_effect_route_paths |> any(p => p == human_review_endpoint_path))
-      BrokerMayPostToTheHumanReviewEndpoint { offending_path: _ } => false
+      gunbc.auth.deployment_gate_authorization.BrokerIsBarredFromTheHumanReviewEndpoint =>
+        length(xs: gunbc.auth.deployment_gate_authorization.broker_effect_route_paths) == 1
+          && !(gunbc.auth.deployment_gate_authorization.broker_effect_route_paths |> any(p => p == extdeps.github.deployment_protection_rule.human_review_endpoint_path))
+      gunbc.auth.deployment_gate_authorization.BrokerMayPostToTheHumanReviewEndpoint { offending_path: _ } => false
     })
-    && the_two_review_surfaces_are_distinguishable()
+    && extdeps.github.deployment_protection_rule.the_two_review_surfaces_are_distinguishable()
     && human_wait.reviewers |> any(r => match r {
-      UserReviewer { login: l } => l == "mtcollins1"
+      extdeps.github.deployment_protection_rule.UserReviewer { login: l } => l == "mtcollins1"
       TeamReviewer { name: _ } => false
     })
-    && the_app_may_answer_its_own_rule_while_a_human_is_configured()
-    && (match gate_composition_documented_guarantee {
-      GuaranteeUndocumented { surfaces_checked: surfaces } =>
+    && gunbc.auth.deployment_gate_authorization.the_app_may_answer_its_own_rule_while_a_human_is_configured()
+    && (match extdeps.github.deployment_protection_rule.gate_composition_documented_guarantee {
+      extdeps.github.deployment_protection_rule.GuaranteeUndocumented { surfaces_checked: surfaces } =>
         length(xs: surfaces) > 0
       _ => false
     })
 }
 
 test fn a_ladder_holding_the_human_route_reports_itself_broken() -> Bool {
-  (match broker_barrier_against_the_human_review_endpoint(
-    broker_effect_paths: [review_endpoint_path, human_review_endpoint_path],
-    human_review_path: human_review_endpoint_path
+  (match gunbc.auth.deployment_gate_authorization.broker_barrier_against_the_human_review_endpoint(
+    broker_effect_paths: [extdeps.github.deployment_protection_rule.review_endpoint_path, extdeps.github.deployment_protection_rule.human_review_endpoint_path],
+    human_review_path: extdeps.github.deployment_protection_rule.human_review_endpoint_path
   ) {
-    BrokerMayPostToTheHumanReviewEndpoint { offending_path: p } =>
-      p == human_review_endpoint_path
-    BrokerIsBarredFromTheHumanReviewEndpoint => false
+    gunbc.auth.deployment_gate_authorization.BrokerMayPostToTheHumanReviewEndpoint { offending_path: p } =>
+      p == extdeps.github.deployment_protection_rule.human_review_endpoint_path
+    gunbc.auth.deployment_gate_authorization.BrokerIsBarredFromTheHumanReviewEndpoint => false
   })
-    && (match broker_barrier_against_the_human_review_endpoint(
+    && (match gunbc.auth.deployment_gate_authorization.broker_barrier_against_the_human_review_endpoint(
       broker_effect_paths: ["/repos/\{owner\}/\{repo\}/actions/runs/\{run_id\}/other"],
-      human_review_path: human_review_endpoint_path
+      human_review_path: extdeps.github.deployment_protection_rule.human_review_endpoint_path
     ) {
-      BrokerIsBarredFromTheHumanReviewEndpoint => true
-      BrokerMayPostToTheHumanReviewEndpoint { offending_path: _ } => false
+      gunbc.auth.deployment_gate_authorization.BrokerIsBarredFromTheHumanReviewEndpoint => true
+      gunbc.auth.deployment_gate_authorization.BrokerMayPostToTheHumanReviewEndpoint { offending_path: _ } => false
     })
 }
 
 test fn when_several_checks_would_refuse_the_first_one_in_order_is_reported() -> Bool {
   refusal_name_for(
     wait: waiting_on(
-      environment_name: other_env, named: [] as List<PendingDeploymentReviewer>
+      environment_name: other_env, named: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
     ),
-    run: run_record(run_id: GitHubWorkflowRunId { value: 35447067114 }, settled: true, failed: true),
+    run: run_record(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 }, settled: true, failed: true),
     claim: gate_claim,
-    capability: gate_capability(decision: ProposeApprove),
+    capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
     ownership: unattributed_ownership()
   )
     == "RecordRunIdIsNotTheFiledRun"
     && refusal_name_for(
          wait: waiting_on(
-           environment_name: other_env, named: [] as List<PendingDeploymentReviewer>
+           environment_name: other_env, named: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
          ),
          run: run_record(run_id: gate_run_id, settled: true, failed: true),
          claim: gate_claim,
-         capability: gate_capability(decision: ProposeApprove),
+         capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
          ownership: unattributed_ownership()
        )
        == "TheRunHasConcluded"
     && refusal_name_for(
          wait: waiting_on(
-           environment_name: other_env, named: [] as List<PendingDeploymentReviewer>
+           environment_name: other_env, named: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
          ),
          run: an_in_flight_run(),
          claim: tap_from_another_request(),
-         capability: gate_capability(decision: ProposeApprove),
+         capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
          ownership: unattributed_ownership()
        )
        == "WaitNamesAnotherEnvironment"
@@ -870,7 +719,7 @@ test fn when_several_checks_would_refuse_the_first_one_in_order_is_reported() ->
          wait: an_answerable_wait(),
          run: an_in_flight_run(),
          claim: tap_from_another_request(),
-         capability: gate_capability(decision: ProposeApprove),
+         capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
          ownership: unattributed_ownership()
        )
        == "RuleOwnershipNotEstablished"
@@ -878,82 +727,82 @@ test fn when_several_checks_would_refuse_the_first_one_in_order_is_reported() ->
          wait: an_answerable_wait(),
          run: an_in_flight_run(),
          claim: tap_from_another_request(),
-         capability: gate_capability(decision: ProposeApprove),
+         capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
          ownership: minted_ownership()
        )
        == "TapBindsAnotherRequest"
 }
 
-data tap_from_another_request: GateRequestClaim = GateRequestClaim {
-  run_id: GitHubWorkflowRunId { value: 35447067113 },
+data tap_from_another_request: gunbc.auth.deployment_gate_authorization.GateRequestClaim = gunbc.auth.deployment_gate_authorization.GateRequestClaim {
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 },
   environment: gated_env,
   escalation_id: "srv1-gate-35447067113",
   request_revision: "rev-1",
-  attempt: "fleet-converge-99999999999" as AttemptIdentity,
+  attempt: "fleet-converge-99999999999" as std.scoped_authorization.AttemptIdentity,
 }
 
 test fn the_ownership_reason_the_readback_gave_is_the_reason_the_broker_reports() -> Bool {
-  (match broker_answer_decision(
+  (match gunbc.auth.deployment_gate_authorization.broker_answer_decision(
     wait: an_answerable_wait(),
     run: an_in_flight_run(),
     claim: gate_claim,
-    capability: gate_capability(decision: ProposeApprove),
+    capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
     ownership: observe_rule_ownership_for(rules: [], environment_name: gated_env)
   ) {
-    BrokerRefused { because: RuleOwnershipNotEstablished { because: ReadbackCarriedNoRules } } => true
-    BrokerRefused { because: RuleOwnershipNotEstablished { because: _ } } => false
-    BrokerRefused { because: _ } => false
-    BrokerMayAnswer => false
+    gunbc.auth.deployment_gate_authorization.BrokerRefused { because: gunbc.auth.deployment_gate_authorization.RuleOwnershipNotEstablished { because: gunbc.auth.deployment_gate_authorization.ReadbackCarriedNoRules } } => true
+    gunbc.auth.deployment_gate_authorization.BrokerRefused { because: gunbc.auth.deployment_gate_authorization.RuleOwnershipNotEstablished { because: _ } } => false
+    gunbc.auth.deployment_gate_authorization.BrokerRefused { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.BrokerMayAnswer => false
   })
-    && (match broker_answer_decision(
+    && (match gunbc.auth.deployment_gate_authorization.broker_answer_decision(
           wait: an_answerable_wait(),
           run: an_in_flight_run(),
           claim: gate_claim,
-          capability: gate_capability(decision: ProposeApprove),
+          capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
           ownership: observe_rule_ownership_for(
             rules: [
-              EnabledDeploymentProtectionRule {
-                id: GitHubDeploymentProtectionRuleId { value: 900000001 },
+              (extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+                id: (extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000001 }),
                 node_id: "DPPR_1",
                 enabled: false,
-                app: RuleOwningApp { id: gate_app_id, slug: "gunbc-deployment-gate" },
-              }
+                app: (extdeps.github.deployment_protection_rule.RuleOwningApp { id: gate_app_id, slug: "gunbc-deployment-gate" }),
+              })
             ],
             environment_name: gated_env,
           )
         ) {
-          BrokerRefused { because: RuleOwnershipNotEstablished { because: NoEnabledRule } } => true
-          BrokerRefused { because: _ } => false
-          BrokerMayAnswer => false
+          gunbc.auth.deployment_gate_authorization.BrokerRefused { because: gunbc.auth.deployment_gate_authorization.RuleOwnershipNotEstablished { because: gunbc.auth.deployment_gate_authorization.NoEnabledRule } } => true
+          gunbc.auth.deployment_gate_authorization.BrokerRefused { because: _ } => false
+          gunbc.auth.deployment_gate_authorization.BrokerMayAnswer => false
         })
-    && (match broker_answer_decision(
+    && (match gunbc.auth.deployment_gate_authorization.broker_answer_decision(
           wait: an_answerable_wait(),
           run: an_in_flight_run(),
           claim: gate_claim,
-          capability: gate_capability(decision: ProposeApprove),
+          capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
           ownership: observe_rule_ownership_for(
             rules: [
-              EnabledDeploymentProtectionRule {
-                id: GitHubDeploymentProtectionRuleId { value: 900000001 },
+              (extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+                id: (extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000001 }),
                 node_id: "DPPR_1",
                 enabled: true,
-                app: RuleOwningApp { id: other_app_id, slug: "someone-else" },
-              }
+                app: (extdeps.github.deployment_protection_rule.RuleOwningApp { id: other_app_id, slug: "someone-else" }),
+              })
             ],
             environment_name: gated_env,
           )
         ) {
-          BrokerRefused { because: RuleOwnershipNotEstablished { because: NoRuleBelongsToThisApp } } => true
-          BrokerRefused { because: _ } => false
-          BrokerMayAnswer => false
+          gunbc.auth.deployment_gate_authorization.BrokerRefused { because: gunbc.auth.deployment_gate_authorization.RuleOwnershipNotEstablished { because: gunbc.auth.deployment_gate_authorization.NoRuleBelongsToThisApp } } => true
+          gunbc.auth.deployment_gate_authorization.BrokerRefused { because: _ } => false
+          gunbc.auth.deployment_gate_authorization.BrokerMayAnswer => false
         })
 }
 
 test fn a_capability_for_another_request_or_revision_is_refused() -> Bool {
-  capability_binds_request(capability: gate_capability(decision: ProposeApprove), claim: gate_claim)
-    && !capability_binds_request(
-         capability: gate_capability(decision: ProposeApprove),
-         claim: GateRequestClaim {
+  gunbc.auth.deployment_gate_authorization.capability_binds_request(capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove), claim: gate_claim)
+    && !gunbc.auth.deployment_gate_authorization.capability_binds_request(
+         capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
+         claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim {
            run_id: gate_claim.run_id,
            environment: gate_claim.environment,
            escalation_id: "srv1-gate-OTHER",
@@ -961,9 +810,9 @@ test fn a_capability_for_another_request_or_revision_is_refused() -> Bool {
            attempt: gate_claim.attempt,
          }
        )
-    && !capability_binds_request(
-         capability: gate_capability(decision: ProposeApprove),
-         claim: GateRequestClaim {
+    && !gunbc.auth.deployment_gate_authorization.capability_binds_request(
+         capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
+         claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim {
            run_id: gate_claim.run_id,
            environment: gate_claim.environment,
            escalation_id: gate_claim.escalation_id,
@@ -971,140 +820,140 @@ test fn a_capability_for_another_request_or_revision_is_refused() -> Bool {
            attempt: gate_claim.attempt,
          }
        )
-    && !capability_binds_request(
-         capability: gate_capability(decision: ProposeApprove),
-         claim: GateRequestClaim {
+    && !gunbc.auth.deployment_gate_authorization.capability_binds_request(
+         capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
+         claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim {
            run_id: gate_claim.run_id,
            environment: gate_claim.environment,
            escalation_id: gate_claim.escalation_id,
            request_revision: gate_claim.request_revision,
-           attempt: "fleet-converge-99999999999" as AttemptIdentity,
+           attempt: "fleet-converge-99999999999" as std.scoped_authorization.AttemptIdentity,
          }
        )
 }
 
 test fn a_review_body_naming_another_environment_is_not_posted() -> Bool {
-  review_answers_capability(
+  gunbc.auth.deployment_gate_authorization.review_answers_capability(
     review: sanctioned_review(),
     claim: gate_claim,
-    capability: gate_capability(decision: ProposeApprove)
+    capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove)
   )
-    && !review_answers_capability(
-         review: DeploymentProtectionRuleReview {
+    && !gunbc.auth.deployment_gate_authorization.review_answers_capability(
+         review: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
            environment_name: other_env,
-           state: Approved,
-           comment: Present { value: "ntfy tap srv1-gate-35447067113 rev-1" },
+           state: extdeps.github.deployment_protection_rule.Approved,
+           comment: std.optional.Present { value: "ntfy tap srv1-gate-35447067113 rev-1" },
          },
          claim: gate_claim,
-         capability: gate_capability(decision: ProposeApprove)
+         capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove)
        )
 }
 
 test fn a_review_that_flips_the_tapped_decision_is_not_posted() -> Bool {
-  review_matches_decision(review: sanctioned_review(), decision: ProposeApprove)
-    && !review_matches_decision(review: sanctioned_review(), decision: ProposeDeny)
-    && review_matches_decision(
-         review: DeploymentProtectionRuleReview {
+  gunbc.auth.deployment_gate_authorization.review_matches_decision(review: sanctioned_review(), decision: gunbc.auth.approval_capability.ProposeApprove)
+    && !gunbc.auth.deployment_gate_authorization.review_matches_decision(review: sanctioned_review(), decision: gunbc.auth.approval_capability.ProposeDeny)
+    && gunbc.auth.deployment_gate_authorization.review_matches_decision(
+         review: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
            environment_name: gated_env,
-           state: Rejected,
-           comment: Present { value: "tapped no" },
+           state: extdeps.github.deployment_protection_rule.Rejected,
+           comment: std.optional.Present { value: "tapped no" },
          },
-         decision: ProposeDeny
+         decision: gunbc.auth.approval_capability.ProposeDeny
        )
-    && !review_matches_decision(
-         review: DeploymentProtectionRuleReview {
+    && !gunbc.auth.deployment_gate_authorization.review_matches_decision(
+         review: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
            environment_name: gated_env,
-           state: Rejected,
-           comment: Present { value: "tapped no" },
+           state: extdeps.github.deployment_protection_rule.Rejected,
+           comment: std.optional.Present { value: "tapped no" },
          },
-         decision: ProposeApprove
+         decision: gunbc.auth.approval_capability.ProposeApprove
        )
 }
 
-fn sanctioned_review() -> DeploymentProtectionRuleReview {
-  DeploymentProtectionRuleReview {
+fn sanctioned_review() -> extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
+  extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
     environment_name: gated_env,
-    state: Approved,
-    comment: Present { value: "ntfy tap srv1-gate-35447067113 rev-1" },
+    state: extdeps.github.deployment_protection_rule.Approved,
+    comment: std.optional.Present { value: "ntfy tap srv1-gate-35447067113 rev-1" },
   }
 }
 
 
 test fn ownership_is_minted_only_from_an_enabled_rule_attributed_to_this_app() -> Bool {
-  let enabled_rule = EnabledDeploymentProtectionRule {
-    id: GitHubDeploymentProtectionRuleId { value: 900000001 },
+  let enabled_rule = extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+    id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000001 },
     node_id: "DPPR_1",
     enabled: true,
-    app: RuleOwningApp { id: gate_app_id, slug: "gunbc-deployment-gate" },
+    app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: gate_app_id, slug: "gunbc-deployment-gate" },
   }
-  let disabled_rule = EnabledDeploymentProtectionRule {
-    id: GitHubDeploymentProtectionRuleId { value: 900000002 },
+  let disabled_rule = extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+    id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000002 },
     node_id: "DPPR_2",
     enabled: false,
-    app: RuleOwningApp { id: gate_app_id, slug: "gunbc-deployment-gate" },
+    app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: gate_app_id, slug: "gunbc-deployment-gate" },
   }
-  let foreign_rule = EnabledDeploymentProtectionRule {
-    id: GitHubDeploymentProtectionRuleId { value: 900000003 },
+  let foreign_rule = extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+    id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000003 },
     node_id: "DPPR_3",
     enabled: true,
-    app: RuleOwningApp { id: GitHubAppId { value: 2222222222 }, slug: "some-other-integration" },
+    app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: GitHubAppId { value: 2222222222 }, slug: "some-other-integration" },
   }
   match observe_rule_ownership_for(rules: [enabled_rule], environment_name: gated_env) {
-    OwnedByGateApp { observation: o } =>
+    gunbc.auth.deployment_gate_authorization.OwnedByGateApp { observation: o } =>
       o.rule_id.value == 900000001
         && o.app_id.value == gate_app_id.value
         && (o.app_slug as String) == "gunbc-deployment-gate"
         && o.environment_name == gated_env
         && o.installation_id.value == 888800001
-    NotOwnedByGateApp { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: _ } => false
   }
     && (match observe_rule_ownership_for(rules: [disabled_rule], environment_name: gated_env) {
-          NotOwnedByGateApp { because: NoEnabledRule } => true
+          gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: gunbc.auth.deployment_gate_authorization.NoEnabledRule } => true
           _ => false
         })
     && (match observe_rule_ownership_for(rules: [foreign_rule], environment_name: gated_env) {
-          NotOwnedByGateApp { because: NoRuleBelongsToThisApp } => true
+          gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: gunbc.auth.deployment_gate_authorization.NoRuleBelongsToThisApp } => true
           _ => false
         })
     && (match observe_rule_ownership_for(
-          rules: [] as List<EnabledDeploymentProtectionRule>,
+          rules: [] as std.types.List<extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule>,
           environment_name: gated_env,
         ) {
-          NotOwnedByGateApp { because: ReadbackCarriedNoRules } => true
+          gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: gunbc.auth.deployment_gate_authorization.ReadbackCarriedNoRules } => true
           _ => false
         })
     && (match observe_rule_ownership_for(
           rules: [
-            EnabledDeploymentProtectionRule {
-              id: GitHubDeploymentProtectionRuleId { value: 900000004 },
+            (extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+              id: (extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000004 }),
               node_id: "DPPR_4",
               enabled: true,
-              app: RuleOwningApp { id: gate_app_id, slug: "a-different-app" },
-            }
+              app: (extdeps.github.deployment_protection_rule.RuleOwningApp { id: gate_app_id, slug: "a-different-app" }),
+            })
           ],
           environment_name: gated_env,
         ) {
-          NotOwnedByGateApp { because: NoRuleBelongsToThisApp } => true
+          gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: gunbc.auth.deployment_gate_authorization.NoRuleBelongsToThisApp } => true
           _ => false
         })
     && (match observe_rule_ownership_for(
           rules: [enabled_rule], environment_name: other_env
         ) {
-          OwnedByGateApp { observation: o } => o.environment_name == other_env
-          NotOwnedByGateApp { because: _ } => false
+          gunbc.auth.deployment_gate_authorization.OwnedByGateApp { observation: o } => o.environment_name == other_env
+          gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: _ } => false
         })
 }
 
 test fn an_unestablished_or_mismatched_ownership_never_answers() -> Bool {
   (match minted_ownership() {
-    OwnedByGateApp { observation: o } =>
-      o.environment_name == srv1_production_environment_name
+    gunbc.auth.deployment_gate_authorization.OwnedByGateApp { observation: o } =>
+      o.environment_name == gunbc.auth.github_deployment_environment.srv1_production_environment_name
         && o.installation_id.value == 888800001
-    NotOwnedByGateApp { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: _ } => false
   })
     && (match unattributed_ownership() {
-          NotOwnedByGateApp { because: _ } => true
-          OwnedByGateApp { observation: _ } => false
+          gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: _ } => true
+          gunbc.auth.deployment_gate_authorization.OwnedByGateApp { observation: _ } => false
         })
     && refusal_name_for_a_broker_call(
          wait: an_answerable_wait(),
@@ -1119,11 +968,11 @@ test fn an_unestablished_or_mismatched_ownership_never_answers() -> Bool {
          claim: gate_claim,
          ownership: observe_rule_ownership_for(
            rules: [
-             EnabledDeploymentProtectionRule {
-               id: GitHubDeploymentProtectionRuleId { value: 900000001 },
+             extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+               id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000001 },
                node_id: "DPPR_1",
                enabled: true,
-               app: RuleOwningApp { id: other_app_id, slug: "someone-else" },
+               app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: other_app_id, slug: "someone-else" },
              }
            ],
            environment_name: gated_env,
@@ -1131,15 +980,15 @@ test fn an_unestablished_or_mismatched_ownership_never_answers() -> Bool {
        )
        == "RuleOwnershipNotEstablished"
     && (match minted_ownership() {
-          OwnedByGateApp { observation: o } => o.environment_name == gated_env
-          NotOwnedByGateApp { because: _ } => false
+          gunbc.auth.deployment_gate_authorization.OwnedByGateApp { observation: o } => o.environment_name == gated_env
+          gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: _ } => false
         })
     && refusal_name_for_a_broker_call(
          wait: waiting_on(
-           environment_name: other_env, named: [] as List<PendingDeploymentReviewer>
+           environment_name: other_env, named: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
          ),
          run: run_record(run_id: gate_run_id, settled: false, failed: false),
-         claim: GateRequestClaim {
+         claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim {
            run_id: gate_claim.run_id,
            environment: other_env,
            escalation_id: gate_claim.escalation_id,
@@ -1152,104 +1001,104 @@ test fn an_unestablished_or_mismatched_ownership_never_answers() -> Bool {
 }
 
 test fn a_concluded_run_is_never_answered() -> Bool {
-  (match broker_answer_decision(
+  (match gunbc.auth.deployment_gate_authorization.broker_answer_decision(
     wait: an_answerable_wait(),
     run: run_record(run_id: gate_run_id, settled: true, failed: false),
     claim: gate_claim,
-    capability: gate_capability(decision: ProposeApprove),
+    capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
     ownership: minted_ownership()
   ) {
-    BrokerRefused { because: TheRunHasConcluded { conclusion: c } } => c == RunSuccess
-    BrokerRefused { because: _ } => false
-    BrokerMayAnswer => false
+    gunbc.auth.deployment_gate_authorization.BrokerRefused { because: gunbc.auth.deployment_gate_authorization.TheRunHasConcluded { conclusion: c } } => c == extdeps.github.actions_runs.RunSuccess
+    gunbc.auth.deployment_gate_authorization.BrokerRefused { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.BrokerMayAnswer => false
   })
-    && (match broker_answer_decision(
+    && (match gunbc.auth.deployment_gate_authorization.broker_answer_decision(
           wait: an_answerable_wait(),
           run: run_record(run_id: gate_run_id, settled: true, failed: true),
           claim: gate_claim,
-          capability: gate_capability(decision: ProposeApprove),
+          capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
           ownership: minted_ownership()
         ) {
-          BrokerRefused { because: TheRunHasConcluded { conclusion: c } } => c == RunFailure
-          BrokerRefused { because: _ } => false
-          BrokerMayAnswer => false
+          gunbc.auth.deployment_gate_authorization.BrokerRefused { because: gunbc.auth.deployment_gate_authorization.TheRunHasConcluded { conclusion: c } } => c == extdeps.github.actions_runs.RunFailure
+          gunbc.auth.deployment_gate_authorization.BrokerRefused { because: _ } => false
+          gunbc.auth.deployment_gate_authorization.BrokerMayAnswer => false
         })
-    && (match broker_answer_decision(
+    && (match gunbc.auth.deployment_gate_authorization.broker_answer_decision(
           wait: an_answerable_wait(),
           run: an_in_flight_run(),
           claim: gate_claim,
-          capability: gate_capability(decision: ProposeApprove),
+          capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
           ownership: minted_ownership()
         ) {
-          BrokerMayAnswer => true
+          gunbc.auth.deployment_gate_authorization.BrokerMayAnswer => true
           _ => false
         })
 }
 
 test fn the_operators_own_token_is_refused_though_github_accepts_it() -> Bool {
-  (match gate_credential_refusal(credential: InstallationAccessToken) {
+  (match gunbc.auth.deployment_gate_authorization.gate_credential_refusal(credential: extdeps.github.deployment_protection_rule.InstallationAccessToken) {
     none => true
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   })
-    && (match gate_credential_refusal(credential: OAuthClassicWithRepoScope) {
-          Present { value: OperatorOwnedCredential { kind: k } } => k == OAuthClassicWithRepoScope
+    && (match gunbc.auth.deployment_gate_authorization.gate_credential_refusal(credential: extdeps.github.deployment_protection_rule.OAuthClassicWithRepoScope) {
+          std.optional.Present { value: gunbc.auth.deployment_gate_authorization.OperatorOwnedCredential { kind: k } } => k == extdeps.github.deployment_protection_rule.OAuthClassicWithRepoScope
           none => false
         })
 }
 
 test fn the_pattern_comes_from_the_selector_and_redeems_a_tap() -> Bool {
-  for_answer_pending_gate() != none
-    && gate_pattern_redeems_a_human_decision()
+  gunbc.auth.deployment_gate_authorization.for_answer_pending_gate() != none
+    && gunbc.auth.deployment_gate_authorization.gate_pattern_redeems_a_human_decision()
 }
 
 test fn the_selected_route_follows_the_standing_and_adds_no_exposure() -> Bool {
-  match rule_delivery_independence {
+  match gunbc.auth.deployment_gate_authorization.rule_delivery_independence {
     StandingUntested { read_obligation: obligation } => (obligation as String).contains("non-privileged")
     StandingConfirmed { witnessed_run_id: _ } => false
-    StandingRefuted { refused_because: _ } => false
+    gunbc.auth.deployment_gate_authorization.StandingRefuted { refused_because: _ } => false
   }
-    && (match operator_webhook_receiver() {
+    && (match gunbc.auth.deployment_gate_authorization.operator_webhook_receiver() {
           none => true
-          Present { value: _ } => false
+          std.optional.Present { value: _ } => false
         })
-    && (match gate_route_for(standing: StandingRefuted { refused_because: "refused without a delivery" }) {
-          WebhookRelayFallback { relay_ingress: ingress } => (ingress as String).contains("relay")
+    && (match gunbc.auth.deployment_gate_authorization.gate_route_for(standing: (gunbc.auth.deployment_gate_authorization.StandingRefuted { refused_because: "refused without a delivery" })) {
+          gunbc.auth.deployment_gate_authorization.WebhookRelayFallback { relay_ingress: ingress } => (ingress as String).contains("relay")
           NoWebhookPollAndSubmit => false
         })
-    && (match selected_gate_route() {
+    && (match gunbc.auth.deployment_gate_authorization.selected_gate_route() {
           NoWebhookPollAndSubmit => true
-          WebhookRelayFallback { relay_ingress: _ } => false
+          gunbc.auth.deployment_gate_authorization.WebhookRelayFallback { relay_ingress: _ } => false
         })
 }
 
 test fn the_wait_timer_is_minutes_and_not_seconds() -> Bool {
-  measure_le(a: documented_wait_timer_ceiling(), b: rule_gate_approval_ceiling())
-    && measure_le(a: rule_gate_approval_ceiling(), b: documented_wait_timer_ceiling())
-    && gate_ceilings_agree()
+  std.measure.measure_le(a: gunbc.auth.deployment_gate_authorization.documented_wait_timer_ceiling(), b: extdeps.github.deployment_protection_rule.rule_gate_approval_ceiling())
+    && std.measure.measure_le(a: extdeps.github.deployment_protection_rule.rule_gate_approval_ceiling(), b: gunbc.auth.deployment_gate_authorization.documented_wait_timer_ceiling())
+    && gunbc.auth.deployment_gate_authorization.gate_ceilings_agree()
 }
 
 test fn the_documented_example_is_not_our_gate() -> Bool {
-  documented_example_is_not_the_gated_environment()
+  gunbc.auth.deployment_gate_authorization.documented_example_is_not_the_gated_environment()
 }
 
 test fn the_honest_pair_is_admitted_and_carries_the_receipts_it_was_built_from() -> Bool {
-  match fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067113 }, state: Approved) {
-    Present { value: good_approve } => match fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067114 }, state: Rejected) {
-      Present { value: good_reject } =>
-        match admit_reviewer_removal(
-          approved: Present { value: good_approve },
-          rejected: Present { value: good_reject },
-          boundary: srv1_deployment_gate_boundary,
+  match fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }), state: extdeps.github.deployment_protection_rule.Approved) {
+    std.optional.Present { value: good_approve } => match fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 }), state: extdeps.github.deployment_protection_rule.Rejected) {
+      std.optional.Present { value: good_reject } =>
+        match gunbc.auth.deployment_gate_authorization.admit_reviewer_removal(
+          approved: (std.optional.Present { value: good_approve }),
+          rejected: (std.optional.Present { value: good_reject }),
+          boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
         ) {
-          RemovalAdmitted { evidence: e } =>
+          gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: e } =>
             e.approved.run_id.value == 35447067113
               && e.rejected.run_id.value == 35447067114
               && e.boundary.environment_name == gated_env
-              && boundary_repository_label(boundary: e.boundary) == "gunb-ai/gunbc"
-              && (boundary_label(boundary: e.boundary) as String).contains("gunb-ai/gunbc")
-              && e.approved.state == Approved
-              && e.rejected.state == Rejected
-          RemovalRefused { missing: _ } => false
+              && gunbc.auth.deployment_gate_authorization.boundary_repository_label(boundary: e.boundary) == "gunb-ai/gunbc"
+              && (gunbc.auth.deployment_gate_authorization.boundary_label(boundary: e.boundary) as String).contains("gunb-ai/gunbc")
+              && e.approved.state == extdeps.github.deployment_protection_rule.Approved
+              && e.rejected.state == extdeps.github.deployment_protection_rule.Rejected
+          gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: _ } => false
         }
       none => false
     }
@@ -1258,88 +1107,88 @@ test fn the_honest_pair_is_admitted_and_carries_the_receipts_it_was_built_from()
 }
 
 test fn nothing_witnessed_is_admitted_neither_nor_left_unnamed() -> Bool {
-  (match admit_reviewer_removal(
+  (match gunbc.auth.deployment_gate_authorization.admit_reviewer_removal(
         approved: none,
         rejected: none,
-        boundary: srv1_deployment_gate_boundary,
+        boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
       ) {
-        RemovalRefused { missing: NoApprovingReview } => true
-        RemovalRefused { missing: _ } => false
-        RemovalAdmitted { evidence: _ } => false
+        gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: NoApprovingReview } => true
+        gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: _ } => false
+        gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: _ } => false
       })
-    && (match admit_reviewer_removal(
-          approved: fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067113 }, state: Approved),
+    && (match gunbc.auth.deployment_gate_authorization.admit_reviewer_removal(
+          approved: fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }), state: extdeps.github.deployment_protection_rule.Approved),
           rejected: none,
-          boundary: srv1_deployment_gate_boundary,
+          boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
         ) {
-          RemovalRefused { missing: NoRejectingReview } => true
-          RemovalRefused { missing: _ } => false
-          RemovalAdmitted { evidence: _ } => false
+          gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: gunbc.auth.deployment_gate_authorization.NoRejectingReview } => true
+          gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: _ } => false
+          gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: _ } => false
         })
 }
 
 test fn an_approving_arm_dressed_as_the_rejecting_arm_is_refused() -> Bool {
-  match fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067113 }, state: Approved) {
-    Present { value: good_approve } =>
-      match admit_reviewer_removal(
-        approved: Present { value: good_approve },
-        rejected: Present { value: good_approve },
-        boundary: srv1_deployment_gate_boundary,
+  match fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }), state: extdeps.github.deployment_protection_rule.Approved) {
+    std.optional.Present { value: good_approve } =>
+      match gunbc.auth.deployment_gate_authorization.admit_reviewer_removal(
+        approved: (std.optional.Present { value: good_approve }),
+        rejected: (std.optional.Present { value: good_approve }),
+        boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
       ) {
-        RemovalRefused { missing: RejectingArmWasNotARejection } => true
-        RemovalRefused { missing: _ } => false
-        RemovalAdmitted { evidence: _ } => false
+        gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: gunbc.auth.deployment_gate_authorization.RejectingArmWasNotARejection } => true
+        gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: _ } => false
+        gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: _ } => false
       }
     none => false
   }
 }
 
 test fn one_dispatch_dressed_as_two_trials_is_refused() -> Bool {
-  match admit_reviewer_removal(
-    approved: fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067113 }, state: Approved),
-    rejected: fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067113 }, state: Rejected),
-    boundary: srv1_deployment_gate_boundary,
+  match gunbc.auth.deployment_gate_authorization.admit_reviewer_removal(
+    approved: fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }), state: extdeps.github.deployment_protection_rule.Approved),
+    rejected: fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }), state: extdeps.github.deployment_protection_rule.Rejected),
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
   ) {
-    RemovalRefused { missing: BothArmsOneDispatch } => true
-    RemovalRefused { missing: _ } => false
-    RemovalAdmitted { evidence: _ } => false
+    gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: gunbc.auth.deployment_gate_authorization.BothArmsOneDispatch } => true
+    gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: _ } => false
+    gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: _ } => false
   }
 }
 
 test fn a_pair_witnessed_on_another_environment_unlocks_nothing_here() -> Bool {
-  match fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067113 }, state: Approved) {
-    Present { value: good_approve } => match fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067114 }, state: Rejected) {
-      Present { value: good_reject } =>
-        match admit_reviewer_removal(
-          approved: Present { value: good_approve },
-          rejected: Present { value: good_reject },
+  match fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }), state: extdeps.github.deployment_protection_rule.Approved) {
+    std.optional.Present { value: good_approve } => match fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 }), state: extdeps.github.deployment_protection_rule.Rejected) {
+      std.optional.Present { value: good_reject } =>
+        match gunbc.auth.deployment_gate_authorization.admit_reviewer_removal(
+          approved: (std.optional.Present { value: good_approve }),
+          rejected: (std.optional.Present { value: good_reject }),
           boundary: sibling_boundary,
         ) {
-          RemovalRefused {
+          gunbc.auth.deployment_gate_authorization.RemovalRefused {
             missing: TrialArmIsOnAnotherEnvironment {
-              arm: ApprovingArm,
+              arm: gunbc.auth.deployment_gate_authorization.ApprovingArm,
               arm_environment: seen,
               expected_environment: wanted,
             },
           } => (seen as String) == (gated_env as String) && (wanted as String) == (sibling_env as String)
-          RemovalRefused { missing: _ } => false
-          RemovalAdmitted { evidence: _ } => false
+          gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: _ } => false
+          gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: _ } => false
         }
-      && (match admit_reviewer_removal(
-             approved: Present { value: good_approve },
-             rejected: Present { value: good_reject },
+      && (match gunbc.auth.deployment_gate_authorization.admit_reviewer_removal(
+             approved: (std.optional.Present { value: good_approve }),
+             rejected: (std.optional.Present { value: good_reject }),
              boundary: fork_boundary,
            ) {
-             RemovalRefused {
+             gunbc.auth.deployment_gate_authorization.RemovalRefused {
                missing: TrialArmIsOnAnotherRepository {
-                 arm: ApprovingArm,
+                 arm: gunbc.auth.deployment_gate_authorization.ApprovingArm,
                  arm_repository: seen_repo,
                  expected_repository: wanted_repo,
                },
              } => (seen_repo as String) == "gunb-ai/gunbc"
                && (wanted_repo as String) == "gunb-ai/someone-elses-fork"
-             RemovalRefused { missing: _ } => false
-             RemovalAdmitted { evidence: _ } => false
+             gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: _ } => false
+             gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: _ } => false
            })
       none => false
     }
@@ -1351,23 +1200,23 @@ test fn the_mint_refuses_a_body_for_another_environment() -> Bool {
   match fx_mint_probe(
     owner: gate_owner,
     repo: gate_repo,
-    run_id: GitHubWorkflowRunId { value: 35447067113 },
+    run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
     environment_name: gated_env,
-    intended: Approved,
-    review: DeploymentProtectionRuleReview {
+    intended: extdeps.github.deployment_protection_rule.Approved,
+    review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
       environment_name: other_env,
-      state: Approved,
-      comment: Present { value: "wrong environment" },
-    },
+      state: extdeps.github.deployment_protection_rule.Approved,
+      comment: (std.optional.Present { value: "wrong environment" }),
+    }),
     status: 204,
     ownership: minted_ownership(),
     requested_rule_id: 900000001,
   ) {
-    AcceptedReviewRefused {
-      because: BodyNamesAnotherEnvironment { body_environment: b, claimed: c },
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused {
+      because: gunbc.auth.deployment_gate_authorization.BodyNamesAnotherEnvironment { body_environment: b, claimed: c },
     } => b == other_env && c == gated_env
-    AcceptedReviewRefused { because: _ } => false
-    Accepted { receipt: _ } => false
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.Accepted { receipt: _ } => false
   }
 }
 
@@ -1375,21 +1224,21 @@ test fn the_mint_refuses_a_status_it_does_not_accept() -> Bool {
   match fx_mint_probe(
     owner: gate_owner,
     repo: gate_repo,
-    run_id: GitHubWorkflowRunId { value: 35447067113 },
+    run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
     environment_name: gated_env,
-    intended: Approved,
-    review: DeploymentProtectionRuleReview {
+    intended: extdeps.github.deployment_protection_rule.Approved,
+    review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
       environment_name: gated_env,
-      state: Approved,
-      comment: Present { value: "ok" },
-    },
+      state: extdeps.github.deployment_protection_rule.Approved,
+      comment: (std.optional.Present { value: "ok" }),
+    }),
     status: 200,
     ownership: minted_ownership(),
     requested_rule_id: 900000001,
   ) {
-    AcceptedReviewRefused { because: NotAcceptedStatus { status: s } } => s == 200
-    AcceptedReviewRefused { because: _ } => false
-    Accepted { receipt: _ } => false
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: gunbc.auth.deployment_gate_authorization.NotAcceptedStatus { status: s } } => s == 200
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.Accepted { receipt: _ } => false
   }
 }
 
@@ -1397,20 +1246,20 @@ test fn the_mint_refuses_the_right_run_on_an_unread_repository() -> Bool {
   match fx_mint_probe(
     owner: gate_owner,
     repo: other_repo,
-    run_id: GitHubWorkflowRunId { value: 35447067113 },
+    run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
     environment_name: gated_env,
-    intended: Approved,
-    review: DeploymentProtectionRuleReview {
+    intended: extdeps.github.deployment_protection_rule.Approved,
+    review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
       environment_name: gated_env,
-      state: Approved,
-      comment: Present { value: "ok" },
-    },
+      state: extdeps.github.deployment_protection_rule.Approved,
+      comment: (std.optional.Present { value: "ok" }),
+    }),
     status: 204,
     ownership: minted_ownership(),
     requested_rule_id: 900000001,
   ) {
-    AcceptedReviewRefused {
-      because: RequestedRepositoryIsNotTheObservedRepository {
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused {
+      because: gunbc.auth.deployment_gate_authorization.RequestedRepositoryIsNotTheObservedRepository {
         requested_owner: ro,
         requested_repo: rr,
         observed_owner: oo,
@@ -1420,8 +1269,8 @@ test fn the_mint_refuses_the_right_run_on_an_unread_repository() -> Bool {
       && (rr as String) == "someone-elses-fork"
       && (oo as String) == "gunb-ai"
       && (observed_repo_name as String) == "gunbc"
-    AcceptedReviewRefused { because: _ } => false
-    Accepted { receipt: _ } => false
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.Accepted { receipt: _ } => false
   }
 }
 
@@ -1429,39 +1278,39 @@ test fn the_mint_refuses_a_repository_it_cannot_put_in_a_route() -> Bool {
   match fx_mint_probe(
     owner: gate_owner,
     repo: hostile_repo,
-    run_id: GitHubWorkflowRunId { value: 35447067113 },
+    run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
     environment_name: gated_env,
-    intended: Approved,
-    review: DeploymentProtectionRuleReview {
+    intended: extdeps.github.deployment_protection_rule.Approved,
+    review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
       environment_name: gated_env,
-      state: Approved,
-      comment: Present { value: "ok" },
-    },
+      state: extdeps.github.deployment_protection_rule.Approved,
+      comment: (std.optional.Present { value: "ok" }),
+    }),
     status: 204,
     ownership: minted_ownership(),
     requested_rule_id: 900000001,
   ) {
-    AcceptedReviewRefused {
-      because: RouteSegmentsAreNotRouteSafe { refusal: axis, hostile_segment: seg },
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused {
+      because: gunbc.auth.deployment_gate_authorization.RouteSegmentsAreNotRouteSafe { refusal: axis, hostile_segment: seg },
     } =>
       (match axis {
          HostileSegment {  } => true
          RunIdIsNotPositive {  } => false
        })
         && (match seg {
-             RepoSegment { value: v } => (v as String) == "gunbc/../other"
-             OwnerSegment { value: _ } => false
+             extdeps.github.deployment_protection_rule.RepoSegment { value: v } => (v as String) == "gunbc/../other"
+             extdeps.github.deployment_protection_rule.OwnerSegment { value: _ } => false
              RunIdSegment { value: _ } => false
-             EnvironmentSegment { value: _ } => false
+             extdeps.github.deployment_protection_rule.EnvironmentSegment { value: _ } => false
            })
-    AcceptedReviewRefused { because: _ } => false
-    Accepted { receipt: _ } => false
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.Accepted { receipt: _ } => false
   }
 }
 
 test fn the_receipt_carries_the_observed_repository_not_the_callers() -> Bool {
-  match fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067113 }, state: Approved) {
-    Present { value: receipt } =>
+  match fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }), state: extdeps.github.deployment_protection_rule.Approved) {
+    std.optional.Present { value: receipt } =>
       (receipt.owner as String) == "gunb-ai" && (receipt.repo as String) == "gunbc"
     none => false
   }
@@ -1479,7 +1328,7 @@ test fn the_carriers_separate_the_axes_at_construction_and_read_back_their_value
 }
 
 fn fx_claim_axes_are_field_typed() -> Bool {
-  let c = GateInstallationClaim {
+  let c = gunbc.auth.deployment_gate_authorization.GateInstallationClaim {
     installation_id: gate_installation_id,
     app_id: gate_app_id,
   }
@@ -1490,23 +1339,23 @@ test fn the_mint_refuses_a_rule_that_is_not_the_one_read_back() -> Bool {
   match fx_mint_probe(
     owner: gate_owner,
     repo: gate_repo,
-    run_id: GitHubWorkflowRunId { value: 35447067113 },
+    run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
     environment_name: gated_env,
-    intended: Approved,
-    review: DeploymentProtectionRuleReview {
+    intended: extdeps.github.deployment_protection_rule.Approved,
+    review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
       environment_name: gated_env,
-      state: Approved,
-      comment: Present { value: "ok" },
-    },
+      state: extdeps.github.deployment_protection_rule.Approved,
+      comment: (std.optional.Present { value: "ok" }),
+    }),
     status: 204,
     ownership: minted_ownership(),
     requested_rule_id: 900000002,
   ) {
-    AcceptedReviewRefused {
-      because: RuleIsNotTheOneRequested { requested_rule_id: r, observed_rule_id: o },
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused {
+      because: gunbc.auth.deployment_gate_authorization.RuleIsNotTheOneRequested { requested_rule_id: r, observed_rule_id: o },
     } => r.value == 900000002 && o.value == 900000001
-    AcceptedReviewRefused { because: _ } => false
-    Accepted { receipt: _ } => false
+    gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.Accepted { receipt: _ } => false
   }
 }
 
@@ -1514,71 +1363,71 @@ test fn the_receipt_state_is_the_bodys_and_never_the_callers() -> Bool {
   (match fx_mint_probe(
          owner: gate_owner,
          repo: gate_repo,
-         run_id: GitHubWorkflowRunId { value: 35447067113 },
+         run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
          environment_name: gated_env,
-         intended: Rejected,
-         review: DeploymentProtectionRuleReview {
+         intended: extdeps.github.deployment_protection_rule.Rejected,
+         review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
            environment_name: gated_env,
-           state: Approved,
-           comment: Present { value: "GitHub said approved" },
-         },
+           state: extdeps.github.deployment_protection_rule.Approved,
+           comment: (std.optional.Present { value: "GitHub said approved" }),
+         }),
          status: 204,
          ownership: minted_ownership(),
          requested_rule_id: 900000001,
        ) {
-         AcceptedReviewRefused {
+         gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused {
            because: IntendedDecisionIsNotWhatTheBodySaid { intended: i, stated: s_ },
-         } => i == Rejected && s_ == Approved
-         Accepted { receipt: _ } => false
-         AcceptedReviewRefused { because: _ } => false
+         } => i == extdeps.github.deployment_protection_rule.Rejected && s_ == extdeps.github.deployment_protection_rule.Approved
+         gunbc.auth.deployment_gate_authorization.Accepted { receipt: _ } => false
+         gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
        })
     && (match fx_mint_probe(
            owner: gate_owner,
            repo: gate_repo,
-           run_id: GitHubWorkflowRunId { value: 35447067113 },
+           run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
            environment_name: gated_env,
-           intended: Approved,
-           review: DeploymentProtectionRuleReview {
+           intended: extdeps.github.deployment_protection_rule.Approved,
+           review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
              environment_name: gated_env,
-             state: Rejected,
-             comment: Present { value: "GitHub said rejected" },
-           },
+             state: extdeps.github.deployment_protection_rule.Rejected,
+             comment: (std.optional.Present { value: "GitHub said rejected" }),
+           }),
            status: 204,
            ownership: minted_ownership(),
            requested_rule_id: 900000001,
          ) {
-           AcceptedReviewRefused {
+           gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused {
              because: IntendedDecisionIsNotWhatTheBodySaid { intended: i, stated: s_ },
-           } => i == Approved && s_ == Rejected
-           Accepted { receipt: _ } => false
-           AcceptedReviewRefused { because: _ } => false
+           } => i == extdeps.github.deployment_protection_rule.Approved && s_ == extdeps.github.deployment_protection_rule.Rejected
+           gunbc.auth.deployment_gate_authorization.Accepted { receipt: _ } => false
+           gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
          })
     && (match fx_mint_probe(
            owner: gate_owner,
            repo: gate_repo,
-           run_id: GitHubWorkflowRunId { value: 35447067113 },
+           run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
            environment_name: gated_env,
-           intended: Approved,
-           review: DeploymentProtectionRuleReview {
+           intended: extdeps.github.deployment_protection_rule.Approved,
+           review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
              environment_name: gated_env,
-             state: Approved,
-             comment: Present { value: "agreed" },
-           },
+             state: extdeps.github.deployment_protection_rule.Approved,
+             comment: (std.optional.Present { value: "agreed" }),
+           }),
            status: 204,
            ownership: minted_ownership(),
            requested_rule_id: 900000001,
          ) {
-           Accepted { receipt: r } => r.state == Approved
-           AcceptedReviewRefused { because: _ } => false
+           gunbc.auth.deployment_gate_authorization.Accepted { receipt: r } => r.state == extdeps.github.deployment_protection_rule.Approved
+           gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
          })
-    && (match admit_reviewer_removal(
-           boundary: srv1_deployment_gate_boundary,
-           approved: fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067113 }, state: Approved),
-           rejected: fx_receipt(run_id: GitHubWorkflowRunId { value: 35447067114 }, state: Approved),
+    && (match gunbc.auth.deployment_gate_authorization.admit_reviewer_removal(
+           boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
+           approved: fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }), state: extdeps.github.deployment_protection_rule.Approved),
+           rejected: fx_receipt(run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 }), state: extdeps.github.deployment_protection_rule.Approved),
          ) {
-           RemovalRefused { missing: RejectingArmWasNotARejection } => true
-           RemovalRefused { missing: _ } => false
-           RemovalAdmitted { evidence: _ } => false
+           gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: gunbc.auth.deployment_gate_authorization.RejectingArmWasNotARejection } => true
+           gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: _ } => false
+           gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: _ } => false
          })
 }
 
@@ -1586,36 +1435,36 @@ test fn no_receipt_and_no_token_without_an_attributed_ownership() -> Bool {
   (match fx_mint_probe(
          owner: gate_owner,
          repo: gate_repo,
-         run_id: GitHubWorkflowRunId { value: 35447067113 },
+         run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }),
          environment_name: gated_env,
-         intended: Approved,
-         review: DeploymentProtectionRuleReview {
+         intended: extdeps.github.deployment_protection_rule.Approved,
+         review: (extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
            environment_name: gated_env,
-           state: Approved,
-           comment: Present { value: "ok" },
-         },
+           state: extdeps.github.deployment_protection_rule.Approved,
+           comment: (std.optional.Present { value: "ok" }),
+         }),
          status: 204,
          ownership: unattributed_ownership(),
          requested_rule_id: 900000001,
        ) {
-         AcceptedReviewRefused {
-           because: OwnershipNotEstablished { because: NoRuleBelongsToThisApp },
+         gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused {
+           because: gunbc.auth.deployment_gate_authorization.OwnershipNotEstablished { because: gunbc.auth.deployment_gate_authorization.NoRuleBelongsToThisApp },
          } => true
-         AcceptedReviewRefused { because: _ } => false
-         Accepted { receipt: _ } => false
+         gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: _ } => false
+         gunbc.auth.deployment_gate_authorization.Accepted { receipt: _ } => false
        })
-    && (match mintable_installation_id(ownership: minted_ownership()) {
-          Present { value: i } => i.value == 888800001
-          Absent => false
+    && (match gunbc.auth.deployment_gate_authorization.mintable_installation_id(ownership: minted_ownership()) {
+          std.optional.Present { value: i } => i.value == 888800001
+          std.optional.Absent => false
         })
-    && (match mintable_installation_id(ownership: unattributed_ownership()) {
-          Present { value: _ } => false
-          Absent => true
+    && (match gunbc.auth.deployment_gate_authorization.mintable_installation_id(ownership: unattributed_ownership()) {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
         })
 }
 
 test fn the_configured_installation_carries_both_ids_and_no_readback_can() -> Bool {
-  let configured = GateInstallationClaim {
+  let configured = gunbc.auth.deployment_gate_authorization.GateInstallationClaim {
     installation_id: gate_installation_id,
     app_id: gate_app_id,
   }

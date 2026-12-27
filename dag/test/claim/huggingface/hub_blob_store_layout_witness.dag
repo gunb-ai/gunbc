@@ -1,25 +1,23 @@
 module test.claim.huggingface.hub_blob_store_layout_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import extdeps.huggingface.hub { hub_dereferenced_bytes_argv, hub_repo_blob_hard_link_argv }
 
 test fn w_hard_link_of_a_repo_blob_dereferences() -> Bool {
-  join(hub_repo_blob_hard_link_argv(repo_blob: "/c/models--o--m/blobs/ab" as NonEmptyStr, destination: "/f/ab" as NonEmptyStr), " ")
+  join(extdeps.huggingface.hub.hub_repo_blob_hard_link_argv(repo_blob: "/c/models--o--m/blobs/ab" as std.types.NonEmptyStr, destination: "/f/ab" as std.types.NonEmptyStr), " ")
     == "ln -fL /c/models--o--m/blobs/ab /f/ab"
 }
 
-data mixed_cache_entries: List<NonEmptyStr> = [
-  "/c/models--o--m/blobs/linked-into-hub-blobs" as NonEmptyStr,
-  "/c/models--o--m/blobs/repo-local-fallback" as NonEmptyStr,
+data mixed_cache_entries: std.types.List<std.types.NonEmptyStr> = [
+  "/c/models--o--m/blobs/linked-into-hub-blobs" as std.types.NonEmptyStr,
+  "/c/models--o--m/blobs/repo-local-fallback" as std.types.NonEmptyStr,
 ]
 
 test fn w_mixed_cache_entries_all_dereference() -> Bool {
   all(mixed_cache_entries, e => {
-    let argv = hub_repo_blob_hard_link_argv(repo_blob: e, destination: "/f/x" as NonEmptyStr)
+    let argv = extdeps.huggingface.hub.hub_repo_blob_hard_link_argv(repo_blob: e, destination: "/f/x" as std.types.NonEmptyStr)
     join(argv, " ") == join(["ln -fL ", e as String, " /f/x"], "")
   })
 }
 
 test fn w_completed_bytes_are_read_dereferenced() -> Bool {
-  join(hub_dereferenced_bytes_argv(path: "/c/models--o--m" as NonEmptyStr), " ") == "du -sbL /c/models--o--m"
+  join(extdeps.huggingface.hub.hub_dereferenced_bytes_argv(path: "/c/models--o--m" as std.types.NonEmptyStr), " ") == "du -sbL /c/models--o--m"
 }

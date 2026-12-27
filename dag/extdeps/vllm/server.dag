@@ -1,23 +1,19 @@
 module extdeps.vllm.server
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/vllm-project/vllm"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.server",
       decl_name: "VllmRoute",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -25,47 +21,47 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type VllmSourceRevision sole_constructor {
-  repository: NonEmptyStr
-  full_revision: NonEmptyStr
+  repository: std.types.NonEmptyStr
+  full_revision: std.types.NonEmptyStr
 }
 
-fn vllm_source_revision(repository: NonEmptyStr, full_revision: NonEmptyStr) -> VllmSourceRevision {
+fn vllm_source_revision(repository: std.types.NonEmptyStr, full_revision: std.types.NonEmptyStr) -> VllmSourceRevision {
   VllmSourceRevision { repository: repository, full_revision: full_revision }
 }
 
-data vllm_source_revision_read: VllmSourceRevision = vllm_source_revision(repository: "github.com/vllm-project/vllm" as NonEmptyStr, full_revision: "8d09804c877c48165c6ba69bc9dc02d09bae0b83" as NonEmptyStr)
+data vllm_source_revision_read: VllmSourceRevision = vllm_source_revision(repository: "github.com/vllm-project/vllm" as std.types.NonEmptyStr, full_revision: "8d09804c877c48165c6ba69bc9dc02d09bae0b83" as std.types.NonEmptyStr)
 
-data vllm_source_revision_1967a5627: VllmSourceRevision = vllm_source_revision(repository: "github.com/vllm-project/vllm" as NonEmptyStr, full_revision: "1967a5627bc3710b680bbec24ecb99aaddedf22b" as NonEmptyStr)
+data vllm_source_revision_1967a5627: VllmSourceRevision = vllm_source_revision(repository: "github.com/vllm-project/vllm" as std.types.NonEmptyStr, full_revision: "1967a5627bc3710b680bbec24ecb99aaddedf22b" as std.types.NonEmptyStr)
 
 type VllmRoutePopulation
   = OrdinarilyRegistered
   | RegisteredOnlyUnderDevelopmentMode
 
 type VllmRoute sole_constructor {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   population: VllmRoutePopulation
   established_against: VllmSourceRevision
 }
 
-fn vllm_route(path: NonEmptyStr, population: VllmRoutePopulation) -> VllmRoute {
+fn vllm_route(path: std.types.NonEmptyStr, population: VllmRoutePopulation) -> VllmRoute {
   VllmRoute { path: path, population: population, established_against: vllm_source_revision_1967a5627 }
 }
 
-fn vllm_route_path(r: VllmRoute) -> NonEmptyStr {
+fn vllm_route_path(r: VllmRoute) -> std.types.NonEmptyStr {
   r.path
 }
 
-data vllm_route_models: VllmRoute = vllm_route(path: "/v1/models" as NonEmptyStr, population: OrdinarilyRegistered)
-data vllm_route_version: VllmRoute = vllm_route(path: "/version" as NonEmptyStr, population: OrdinarilyRegistered)
-data vllm_route_health: VllmRoute = vllm_route(path: "/health" as NonEmptyStr, population: OrdinarilyRegistered)
-data vllm_route_ping: VllmRoute = vllm_route(path: "/ping" as NonEmptyStr, population: OrdinarilyRegistered)
-data vllm_route_metrics: VllmRoute = vllm_route(path: "/metrics" as NonEmptyStr, population: OrdinarilyRegistered)
-data vllm_route_completions: VllmRoute = vllm_route(path: "/v1/completions" as NonEmptyStr, population: OrdinarilyRegistered)
-data vllm_route_chat_completions: VllmRoute = vllm_route(path: "/v1/chat/completions" as NonEmptyStr, population: OrdinarilyRegistered)
+data vllm_route_models: VllmRoute = vllm_route(path: "/v1/models" as std.types.NonEmptyStr, population: OrdinarilyRegistered)
+data vllm_route_version: VllmRoute = vllm_route(path: "/version" as std.types.NonEmptyStr, population: OrdinarilyRegistered)
+data vllm_route_health: VllmRoute = vllm_route(path: "/health" as std.types.NonEmptyStr, population: OrdinarilyRegistered)
+data vllm_route_ping: VllmRoute = vllm_route(path: "/ping" as std.types.NonEmptyStr, population: OrdinarilyRegistered)
+data vllm_route_metrics: VllmRoute = vllm_route(path: "/metrics" as std.types.NonEmptyStr, population: OrdinarilyRegistered)
+data vllm_route_completions: VllmRoute = vllm_route(path: "/v1/completions" as std.types.NonEmptyStr, population: OrdinarilyRegistered)
+data vllm_route_chat_completions: VllmRoute = vllm_route(path: "/v1/chat/completions" as std.types.NonEmptyStr, population: OrdinarilyRegistered)
 
-data vllm_route_server_info: VllmRoute = vllm_route(path: "/server_info" as NonEmptyStr, population: RegisteredOnlyUnderDevelopmentMode)
-data vllm_route_get_world_size: VllmRoute = vllm_route(path: "/get_world_size" as NonEmptyStr, population: RegisteredOnlyUnderDevelopmentMode)
-data vllm_route_collective_rpc: VllmRoute = vllm_route(path: "/collective_rpc" as NonEmptyStr, population: RegisteredOnlyUnderDevelopmentMode)
+data vllm_route_server_info: VllmRoute = vllm_route(path: "/server_info" as std.types.NonEmptyStr, population: RegisteredOnlyUnderDevelopmentMode)
+data vllm_route_get_world_size: VllmRoute = vllm_route(path: "/get_world_size" as std.types.NonEmptyStr, population: RegisteredOnlyUnderDevelopmentMode)
+data vllm_route_collective_rpc: VllmRoute = vllm_route(path: "/collective_rpc" as std.types.NonEmptyStr, population: RegisteredOnlyUnderDevelopmentMode)
 
 type VllmEvidenceKind
   = ResolvedParallelConfiguration
@@ -94,7 +90,7 @@ fn vllm_parallel_evidence_route_path(route: VllmParallelEvidenceRoute) -> VllmRo
 }
 
 type VllmEvidenceRouteResponse
-  = EvidenceRouteNotServed { http_status: NonEmptyStr }
+  = EvidenceRouteNotServed { http_status: std.types.NonEmptyStr }
   | EvidenceRouteAnsweredWithoutParse
 
 fn vllm_evidence_kind_establishes_configuration(kind: VllmEvidenceKind) -> Bool {
@@ -105,13 +101,13 @@ fn vllm_evidence_kind_establishes_configuration(kind: VllmEvidenceKind) -> Bool 
   }
 }
 
-data vllm_http_parallel_evidence_routes: List<VllmParallelEvidenceRoute> = [
+data vllm_http_parallel_evidence_routes: std.types.List<VllmParallelEvidenceRoute> = [
   ServerInfoRoute,
   GetWorldSizeRoute,
   CollectiveRpcRoute,
 ]
 
-data vllm_routes: List<VllmRoute> = [
+data vllm_routes: std.types.List<VllmRoute> = [
   vllm_route_models, vllm_route_version, vllm_route_health, vllm_route_ping, vllm_route_metrics,
   vllm_route_completions, vllm_route_chat_completions,
   vllm_route_server_info, vllm_route_get_world_size, vllm_route_collective_rpc,

@@ -1,50 +1,15 @@
 module test.claim.ambient_binding_census_dumper
 
-import std.types { Bool, Char, Int, List }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, length, empty_map }
-import v2.std.text { String, string_join, string_split }
-import std.coercion { unicode_scalar_fold }
-import std.resources { Filesystem }
-import v2.compiler.module_acquisition {
-  AcquiredModule,
-  AcquisitionComplete,
-  AcquisitionRefused,
-  SourceRootBinding,
-  acquire_closure_of,
-  census_acquisition_ingest
-}
-import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
-import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
-import v2.compiler.source_root_eval {
-  NativeCensusModule,
-  NativeInferCensusInferred,
-  NativeInferCensusInferRefused,
-  NativeInferCensusResolveRefused,
-  NativeInferCensusFileRefused,
-  NativeTestContext,
-  native_census_module_inference,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.occurrence_resolution_census {
-  OccurrenceResolutionCensusRow,
-  occurrence_resolution_contribution,
-  occurrence_resolution_census_line
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import std.algebra { list_reverse }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data census_field_delimiter: Char = 9
+data census_field_delimiter: std.types.Char = 9
 
 data n7_subject: String = "v2.test.claim.parse.expression_bodied_fn_decl_parse"
 
 data red_subject_module: String = "test.claim.ambient_binding_red_subject"
 
-fn label_is_allowed(label: FreeMonoid<Char>) -> Bool {
+fn label_is_allowed(label: std.algebra.FreeMonoid<std.types.Char>) -> Bool {
   label == "lexical"
     || label == "parameter"
     || label == "type_parameter"
@@ -54,10 +19,10 @@ fn label_is_allowed(label: FreeMonoid<Char>) -> Bool {
     || label == "kernel_name"
 }
 
-fn reading_bindings() -> List<SourceRootBinding> {
+fn reading_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
   [
-    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
-    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.V2Tree) },
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree) }
   ]
 }
 
@@ -71,20 +36,20 @@ type AmbientReading {
   kernel_canonical_symbol_rows: Int
   primitive_authority_rows: Int
   collection_roster_rows: Int
-  lines: List<String>
-  unbound: List<String>
+  lines: std.types.List<String>
+  unbound: std.types.List<String>
 }
 
-fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
-  match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
-    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: source, tail: _ } } } } } => source
-    _ => Empty
+fn row_source(row: v2.compiler.occurrence_resolution_census.OccurrenceResolutionCensusRow) -> std.algebra.FreeMonoid<std.types.Char> {
+  match v2.std.text.string_split(source: v2.compiler.occurrence_resolution_census.occurrence_resolution_census_line(row: row), delimiter: (std.algebra.FreeSemigroup { head: census_field_delimiter, tail: std.algebra.Empty })) {
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: source, tail: _ } } } } } => source
+    _ => std.algebra.Empty
   }
 }
 
 type ReadingTally {
-  lines: List<String>
-  unbound: List<String>
+  lines: std.types.List<String>
+  unbound: std.types.List<String>
   rows: Int
   unlabelled: Int
   kt: Int
@@ -96,9 +61,9 @@ type ReadingTally {
 }
 
 type ReadingStep {
-  context: NativeTestContext
-  lines: List<String>
-  unbound: List<String>
+  context: v2.compiler.source_root_eval.NativeTestContext
+  lines: std.types.List<String>
+  unbound: std.types.List<String>
   rows: Int
   unlabelled: Int
   kt: Int
@@ -117,12 +82,12 @@ fn plus_unless(cond: Bool, n: Int) -> Int {
   if cond { n } else { n + 1 }
 }
 
-fn absorb_rows(acc: ReadingStep, rows: List<OccurrenceResolutionCensusRow>) -> ReadingStep {
-  fold_list(xs: rows, empty: acc, cons: fn(a, row) {
+fn absorb_rows(acc: ReadingStep, rows: std.types.List<v2.compiler.occurrence_resolution_census.OccurrenceResolutionCensusRow>) -> ReadingStep {
+  std.algebra.fold_list(xs: rows, empty: acc, cons: fn(a, row) {
     let src = row_source(row: row)
     ReadingStep {
       context: a.context,
-      lines: Cons { head: occurrence_resolution_census_line(row: row), tail: a.lines },
+      lines: std.algebra.Cons { head: v2.compiler.occurrence_resolution_census.occurrence_resolution_census_line(row: row), tail: a.lines },
       unbound: a.unbound,
       rows: a.rows + 1,
       unlabelled: plus_unless(cond: label_is_allowed(label: src), n: a.unlabelled),
@@ -136,32 +101,32 @@ fn absorb_rows(acc: ReadingStep, rows: List<OccurrenceResolutionCensusRow>) -> R
   })
 }
 
-fn snoc_lines(base: List<String>, add: List<String>) -> List<String> {
-  fold_list(xs: add, empty: base, cons: fn(a, r) { Cons { head: r, tail: a } })
+fn snoc_lines(base: std.types.List<String>, add: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.fold_list(xs: add, empty: base, cons: fn(a, r) { std.algebra.Cons { head: r, tail: a } })
 }
 
-fn reading_rows(modules: List<AcquiredModule>) -> ReadingTally {
-  let ingest = census_acquisition_ingest(modules: modules, blocks: [])
-  match native_test_context_from_ingest(ingest: ingest) {
-    Rejected { diagnostics: _ } => ReadingTally { lines: [], unbound: [], rows: 0, unlabelled: 0, kt: 0, kc: 0, pa: 0, cr: 0, resolved: 0, refused: 0 }
-    Accepted { value: context, diagnostics: _ } =>
-      let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
-      let entries = native_census_modules(ingest: ingest)
-      let fold = fold_list(
+fn reading_rows(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>) -> ReadingTally {
+  let ingest = v2.compiler.module_acquisition.census_acquisition_ingest(modules: modules, blocks: [])
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ReadingTally { lines: [], unbound: [], rows: 0, unlabelled: 0, kt: 0, kc: 0, pa: 0, cr: 0, resolved: 0, refused: 0 }
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+      let refusal_index = v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals)
+      let entries = v2.compiler.source_root_eval.native_census_modules(ingest: ingest)
+      let fold = std.algebra.fold_list(
         xs: entries,
         empty: ReadingStep { context: context, lines: [], unbound: [], rows: 0, unlabelled: 0, kt: 0, kc: 0, pa: 0, cr: 0, resolved: 0, refused: 0 },
         cons: fn(acc, entry) {
-          let step = native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
+          let step = v2.compiler.source_root_eval.native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
           match step.outcome {
-            NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
-              let absorbed = absorb_rows(acc: acc, rows: occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map()).rows)
+            v2.compiler.source_root_eval.NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
+              let absorbed = absorb_rows(acc: acc, rows: v2.compiler.occurrence_resolution_census.occurrence_resolution_contribution(module: entry.module, tree: r, loci: std.algebra.empty_map()).rows)
               ReadingStep { context: step.context, lines: absorbed.lines, unbound: absorbed.unbound, rows: absorbed.rows, unlabelled: absorbed.unlabelled, kt: absorbed.kt, kc: absorbed.kc, pa: absorbed.pa, cr: absorbed.cr, resolved: absorbed.resolved + 1, refused: absorbed.refused }
-            NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
-              let absorbed = absorb_rows(acc: acc, rows: occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map()).rows)
+            v2.compiler.source_root_eval.NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
+              let absorbed = absorb_rows(acc: acc, rows: v2.compiler.occurrence_resolution_census.occurrence_resolution_contribution(module: entry.module, tree: r, loci: std.algebra.empty_map()).rows)
               ReadingStep { context: step.context, lines: absorbed.lines, unbound: absorbed.unbound, rows: absorbed.rows, unlabelled: absorbed.unlabelled, kt: absorbed.kt, kc: absorbed.kc, pa: absorbed.pa, cr: absorbed.cr, resolved: absorbed.resolved + 1, refused: absorbed.refused }
-            NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: ub } =>
+            v2.compiler.source_root_eval.NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: ub } =>
               ReadingStep { context: step.context, lines: acc.lines, unbound: snoc_lines(base: acc.unbound, add: ub), rows: acc.rows, unlabelled: acc.unlabelled, kt: acc.kt, kc: acc.kc, pa: acc.pa, cr: acc.cr, resolved: acc.resolved, refused: acc.refused + 1 }
-            NativeInferCensusFileRefused =>
+            v2.compiler.source_root_eval.NativeInferCensusFileRefused =>
               ReadingStep { context: step.context, lines: acc.lines, unbound: acc.unbound, rows: acc.rows, unlabelled: acc.unlabelled, kt: acc.kt, kc: acc.kc, pa: acc.pa, cr: acc.cr, resolved: acc.resolved, refused: acc.refused + 1 }
           }
         }
@@ -171,11 +136,11 @@ fn reading_rows(modules: List<AcquiredModule>) -> ReadingTally {
 }
 
 fn ambient_reading() -> AmbientReading {
-  match acquire_closure_of(layout: repository_storage_layout(), bindings: reading_bindings(), entries: [n7_subject]) {
-    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+  match v2.compiler.module_acquisition.acquire_closure_of(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: reading_bindings(), entries: [n7_subject]) {
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
       let tally = reading_rows(modules: modules)
       AmbientReading {
-        modules: length(xs: modules),
+        modules: std.algebra.length(xs: modules),
         resolved: tally.resolved,
         refused: tally.refused,
         rows: tally.rows,
@@ -187,26 +152,26 @@ fn ambient_reading() -> AmbientReading {
         lines: tally.lines,
         unbound: tally.unbound
       }
-    AcquisitionRefused { refusal: _, reads: _ } =>
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } =>
       AmbientReading { modules: 0, resolved: 0, refused: 0, rows: 0, unlabelled_rows: 0, kernel_type_spelling_rows: 0, kernel_canonical_symbol_rows: 0, primitive_authority_rows: 0, collection_roster_rows: 0, lines: [], unbound: [] }
   }
 }
 
 test fn the_native_seven_reading_binds_no_site_through_a_table() -> Bool uses fs: std.resources.Filesystem {
   let reading = ambient_reading()
-  let body = string_join(fields: list_reverse(xs: reading.lines), separator: "\n") + "\n"
-    + string_join(fields: list_reverse(xs: reading.unbound), separator: "\n")
+  let body = v2.std.text.string_join(fields: std.algebra.list_reverse(xs: reading.lines), separator: "\n") + "\n"
+    + v2.std.text.string_join(fields: std.algebra.list_reverse(xs: reading.unbound), separator: "\n")
   let header_node =
-    "modules" + "\t" + unicode_scalar_fold(xs: to_string(reading.modules)) + "\n"
-    + "resolved" + "\t" + unicode_scalar_fold(xs: to_string(reading.resolved)) + "\n"
-    + "refused" + "\t" + unicode_scalar_fold(xs: to_string(reading.refused)) + "\n"
-    + "rows" + "\t" + unicode_scalar_fold(xs: to_string(reading.rows)) + "\n"
-    + "unlabelled" + "\t" + unicode_scalar_fold(xs: to_string(reading.unlabelled_rows)) + "\n"
-    + "kt" + "\t" + unicode_scalar_fold(xs: to_string(reading.kernel_type_spelling_rows)) + "\n"
-    + "kc" + "\t" + unicode_scalar_fold(xs: to_string(reading.kernel_canonical_symbol_rows)) + "\n"
-    + "pa" + "\t" + unicode_scalar_fold(xs: to_string(reading.primitive_authority_rows)) + "\n"
-    + "cr" + "\t" + unicode_scalar_fold(xs: to_string(reading.collection_roster_rows)) + "\n"
-  let _dump = Filesystem.Write(path: "/tmp/ambient_binding_census.tsv", content: unicode_scalar_fold(xs: header_node + body))
+    "modules" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.modules)) + "\n"
+    + "resolved" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.resolved)) + "\n"
+    + "refused" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.refused)) + "\n"
+    + "rows" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.rows)) + "\n"
+    + "unlabelled" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.unlabelled_rows)) + "\n"
+    + "kt" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.kernel_type_spelling_rows)) + "\n"
+    + "kc" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.kernel_canonical_symbol_rows)) + "\n"
+    + "pa" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.primitive_authority_rows)) + "\n"
+    + "cr" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.collection_roster_rows)) + "\n"
+  let _dump = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/ambient_binding_census.tsv", content: std.coercion.unicode_scalar_fold(xs: header_node + body))
   reading.modules >= 100 &&
     reading.resolved + reading.refused >= reading.modules - 1 &&
     reading.resolved >= 100 &&
@@ -218,26 +183,26 @@ test fn the_native_seven_reading_binds_no_site_through_a_table() -> Bool uses fs
 }
 
 fn red_site_refuses_as_unbound() -> Bool {
-  match acquire_closure_of(layout: repository_storage_layout(), bindings: reading_bindings(), entries: [red_subject_module]) {
-    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
-      let ingest = census_acquisition_ingest(modules: modules, blocks: [])
-      match native_test_context_from_ingest(ingest: ingest) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: context, diagnostics: _ } =>
-          let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
-          fold_list(
-            xs: native_census_modules(ingest: ingest),
+  match v2.compiler.module_acquisition.acquire_closure_of(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: reading_bindings(), entries: [red_subject_module]) {
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      let ingest = v2.compiler.module_acquisition.census_acquisition_ingest(modules: modules, blocks: [])
+      match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: ingest) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+          let refusal_index = v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals)
+          std.algebra.fold_list(
+            xs: v2.compiler.source_root_eval.native_census_modules(ingest: ingest),
             empty: false,
             cons: fn(acc, entry) {
               acc || (entry.module == red_subject_module
-                && match native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry).outcome {
-                  NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } => f.head.reason == ^resolve_reason_unbound_symbol
+                && match v2.compiler.source_root_eval.native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry).outcome {
+                  v2.compiler.source_root_eval.NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } => f.head.reason == ^resolve_reason_unbound_symbol
                   _ => false
                 })
             }
           )
       }
-    AcquisitionRefused { refusal: _, reads: _ } => false
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => false
   }
 }
 

@@ -1,18 +1,10 @@
 module gunbc.instruments.native_allocation_observation
 
-import std.types { Bool, Int, List }
-import std.optional { Optional, Present, Absent }
-import std.realization_measurement { AllocationCounter, AllocationObservation, AllocationObserved, AllocationOperationsRanBackwards, AllocationBytesRequestedRanBackwards, AllocationProviderNotSelected, allocation_span_observation, allocation_provider_not_selected }
-import std.measure { byte_size_count }
-import std.nat { Nat, nat_to_decimal_string }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld }
-import gunbc.emit_state_threading_specimen { spec_build, spec_walk_tokens }
-import gunbc.emit_dying_base_specimen { DbInner, DbOuter, db_init, db_step, db_opt_absent, db_opt_present, db_opt_step, db_opt_child_k, db_opt_child_xs }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
 type RefAcc {
-  tokens: List<Int>
+  tokens: std.types.List<Int>
   index: Int
   done: Bool
 }
@@ -25,26 +17,26 @@ type WindowSubject
   | SubjectKnownText
 
 type AllocationWindow {
-  tokens: List<Int>
-  observation: AllocationObservation
+  tokens: std.types.List<Int>
+  observation: std.realization_measurement.AllocationObservation
 }
 
-fn reference_walk(src: List<Int>) -> List<Int> {
+fn reference_walk(src: std.types.List<Int>) -> std.types.List<Int> {
   let r = src |> fold(init: RefAcc { tokens: [], index: 0, done: false }, f: (acc, e) =>
     if acc.done { acc } else {
       match get(xs: src, index: acc.index) {
-        Present { value: h } => if h < 0 {
+        std.optional.Present { value: h } => if h < 0 {
           RefAcc { tokens: acc.tokens, index: acc.index, done: true }
         } else {
           RefAcc { tokens: list_push(acc.tokens, h), index: acc.index + 1, done: false }
         }
-        Absent => RefAcc { tokens: acc.tokens, index: acc.index, done: true }
+        std.optional.Absent => RefAcc { tokens: acc.tokens, index: acc.index, done: true }
       }
     })
   r.tokens
 }
 
-fn cloning_walk(src: List<Int>) -> List<Int> {
+fn cloning_walk(src: std.types.List<Int>) -> std.types.List<Int> {
   src |> fold(init: [], f: (toks, e) => concat(toks, [e]) |> map(x => x))
 }
 
@@ -52,26 +44,26 @@ fn grown_text(n: Int) -> String {
   if n == 0 { "" } else { concat(grown_text(n: n - 1), "x") }
 }
 
-fn run_subject(subject: WindowSubject, src: List<Int>) -> List<Int> {
+fn run_subject(subject: WindowSubject, src: std.types.List<Int>) -> std.types.List<Int> {
   match subject {
     SubjectNothing => src
-    SubjectSpecimen => spec_walk_tokens(src: src)
+    SubjectSpecimen => gunbc.emit_state_threading_specimen.spec_walk_tokens(src: src)
     SubjectReference => reference_walk(src: src)
     SubjectCloning => cloning_walk(src: src)
     SubjectKnownText => [string_length(grown_text(n: 4096))]
   }
 }
 
-fn window_around(subject: WindowSubject, src: List<Int>) -> AllocationWindow uses counter: AllocationCounter {
+fn window_around(subject: WindowSubject, src: std.types.List<Int>) -> AllocationWindow uses counter: std.realization_measurement.AllocationCounter {
   if observed_allocation_available("") {
     let ops_before = observed_allocation_operations("")
     let bytes_before = observed_allocation_bytes("")
     let tokens = run_subject(subject: subject, src: src)
     let ops_after = observed_allocation_operations("")
     let bytes_after = observed_allocation_bytes("")
-    AllocationWindow { tokens: tokens, observation: allocation_span_observation(operations_before: ops_before, operations_after: ops_after, bytes_before: bytes_before, bytes_after: bytes_after) }
+    AllocationWindow { tokens: tokens, observation: std.realization_measurement.allocation_span_observation(operations_before: ops_before, operations_after: ops_after, bytes_before: bytes_before, bytes_after: bytes_after) }
   } else {
-    AllocationWindow { tokens: run_subject(subject: subject, src: src), observation: allocation_provider_not_selected() }
+    AllocationWindow { tokens: run_subject(subject: subject, src: src), observation: std.realization_measurement.allocation_provider_not_selected() }
   }
 }
 
@@ -81,57 +73,57 @@ type AllocationCase {
   observed: String
 }
 
-fn span_operations(o: AllocationObservation) -> Nat? {
+fn span_operations(o: std.realization_measurement.AllocationObservation) -> std.nat.Nat? {
   match o {
-    AllocationObserved { operations: n, bytes_requested: _ } => Present { value: n }
-    AllocationOperationsRanBackwards => none
-    AllocationBytesRequestedRanBackwards => none
-    AllocationProviderNotSelected => none
+    std.realization_measurement.AllocationObserved { operations: n, bytes_requested: _ } => std.optional.Present { value: n }
+    std.realization_measurement.AllocationOperationsRanBackwards => none
+    std.realization_measurement.AllocationBytesRequestedRanBackwards => none
+    std.realization_measurement.AllocationProviderNotSelected => none
   }
 }
 
-fn is_observed(o: AllocationObservation) -> Bool {
+fn is_observed(o: std.realization_measurement.AllocationObservation) -> Bool {
   match span_operations(o: o) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn span_is_zero(o: AllocationObservation) -> Bool {
+fn span_is_zero(o: std.realization_measurement.AllocationObservation) -> Bool {
   match o {
-    AllocationObserved { operations: n, bytes_requested: b } => n == 0 && byte_size_count(b: b) == 0
-    AllocationOperationsRanBackwards => false
-    AllocationBytesRequestedRanBackwards => false
-    AllocationProviderNotSelected => false
+    std.realization_measurement.AllocationObserved { operations: n, bytes_requested: b } => n == 0 && std.measure.byte_size_count(b: b) == 0
+    std.realization_measurement.AllocationOperationsRanBackwards => false
+    std.realization_measurement.AllocationBytesRequestedRanBackwards => false
+    std.realization_measurement.AllocationProviderNotSelected => false
   }
 }
 
-fn span_at_least(o: AllocationObservation, operations: Nat, bytes: Nat) -> Bool {
+fn span_at_least(o: std.realization_measurement.AllocationObservation, operations: std.nat.Nat, bytes: std.nat.Nat) -> Bool {
   match o {
-    AllocationObserved { operations: n, bytes_requested: b } => n >= operations && byte_size_count(b: b) >= bytes
-    AllocationOperationsRanBackwards => false
-    AllocationBytesRequestedRanBackwards => false
-    AllocationProviderNotSelected => false
+    std.realization_measurement.AllocationObserved { operations: n, bytes_requested: b } => n >= operations && std.measure.byte_size_count(b: b) >= bytes
+    std.realization_measurement.AllocationOperationsRanBackwards => false
+    std.realization_measurement.AllocationBytesRequestedRanBackwards => false
+    std.realization_measurement.AllocationProviderNotSelected => false
   }
 }
 
-fn operations_above(a: AllocationObservation, b: AllocationObservation) -> Bool {
+fn operations_above(a: std.realization_measurement.AllocationObservation, b: std.realization_measurement.AllocationObservation) -> Bool {
   match span_operations(o: a) {
-    Present { value: x } => match span_operations(o: b) {
-      Present { value: y } => x > y
-      Absent => false
+    std.optional.Present { value: x } => match span_operations(o: b) {
+      std.optional.Present { value: y } => x > y
+      std.optional.Absent => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn operations_within(a: AllocationObservation, b: AllocationObservation) -> Bool {
+fn operations_within(a: std.realization_measurement.AllocationObservation, b: std.realization_measurement.AllocationObservation) -> Bool {
   match span_operations(o: a) {
-    Present { value: x } => match span_operations(o: b) {
-      Present { value: y } => x <= y
-      Absent => false
+    std.optional.Present { value: x } => match span_operations(o: b) {
+      std.optional.Present { value: y } => x <= y
+      std.optional.Absent => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -139,28 +131,28 @@ fn count_text(label: String, n: Int) -> String {
   concat(label, "=", to_string(value: n))
 }
 
-fn span_text(label: String, o: AllocationObservation) -> String {
+fn span_text(label: String, o: std.realization_measurement.AllocationObservation) -> String {
   match o {
-    AllocationObserved { operations: n, bytes_requested: b } => concat(concat(label, "_ops=", nat_to_decimal_string(value: n)), " ", concat(label, "_bytes=", nat_to_decimal_string(value: byte_size_count(b: b))))
-    AllocationOperationsRanBackwards => concat(label, "=unobservable(operations: counter ran backwards)")
-    AllocationBytesRequestedRanBackwards => concat(label, "=unobservable(bytes_requested: counter ran backwards)")
-    AllocationProviderNotSelected => concat(label, "=unobservable(allocation: counting allocator not selected)")
+    std.realization_measurement.AllocationObserved { operations: n, bytes_requested: b } => concat(concat(label, "_ops=", std.nat.nat_to_decimal_string(value: n)), " ", concat(label, "_bytes=", std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: b))))
+    std.realization_measurement.AllocationOperationsRanBackwards => concat(label, "=unobservable(operations: counter ran backwards)")
+    std.realization_measurement.AllocationBytesRequestedRanBackwards => concat(label, "=unobservable(bytes_requested: counter ran backwards)")
+    std.realization_measurement.AllocationProviderNotSelected => concat(label, "=unobservable(allocation: counting allocator not selected)")
   }
 }
 
-fn subject_verdict(specimen: AllocationObservation, reference: AllocationObservation) -> String {
+fn subject_verdict(specimen: std.realization_measurement.AllocationObservation, reference: std.realization_measurement.AllocationObservation) -> String {
   if !is_observed(o: specimen) || !is_observed(o: reference) { "UNOBSERVABLE" }
   else if operations_within(a: specimen, b: reference) { "WITHIN_DECLARED_REFERENCE_OPERATION_COUNT" }
   else { "ABOVE_DECLARED_REFERENCE_OPERATION_COUNT" }
 }
 
-fn negative_stop_input() -> List<Int> {
+fn negative_stop_input() -> std.types.List<Int> {
   list_push(list_push(list_push([], 1), 0 - 1), 2)
 }
 
-fn allocation_cases() -> List<AllocationCase> uses counter: AllocationCounter {
+fn allocation_cases() -> std.types.List<AllocationCase> uses counter: std.realization_measurement.AllocationCounter {
   let n = 2000
-  let src = spec_build(n: n)
+  let src = gunbc.emit_state_threading_specimen.spec_build(n: n)
   let stop_src = negative_stop_input()
   let empty = window_around(subject: SubjectNothing, src: src)
   let known = window_around(subject: SubjectKnownText, src: src)
@@ -172,7 +164,7 @@ fn allocation_cases() -> List<AllocationCase> uses counter: AllocationCounter {
     AllocationCase { identity: "observation_empty_window_reads_zero", held: span_is_zero(o: empty.observation), observed: span_text(label: "empty", o: empty.observation) },
     AllocationCase { identity: "observation_known_allocation_reads_both_axes", held: span_at_least(o: known.observation, operations: 1, bytes: 4096), observed: span_text(label: "known_4096_text", o: known.observation) },
     AllocationCase { identity: "observation_walks_return_the_given_sequence", held: specimen.tokens == src && reference.tokens == src && cloning.tokens == src, observed: count_text(label: "tokens", n: count(src)) },
-    AllocationCase { identity: "observation_negative_head_stops_specimen_and_reference_alike", held: spec_walk_tokens(src: stop_src) == [1] && reference_walk(src: stop_src) == [1], observed: concat("specimen_tokens=", to_string(value: count(spec_walk_tokens(src: stop_src))), " reference_tokens=", to_string(value: count(reference_walk(src: stop_src)))) },
+    AllocationCase { identity: "observation_negative_head_stops_specimen_and_reference_alike", held: gunbc.emit_state_threading_specimen.spec_walk_tokens(src: stop_src) == [1] && reference_walk(src: stop_src) == [1], observed: concat("specimen_tokens=", to_string(value: count(gunbc.emit_state_threading_specimen.spec_walk_tokens(src: stop_src))), " reference_tokens=", to_string(value: count(reference_walk(src: stop_src)))) },
     AllocationCase { identity: "calibration_cloning_control_reads_above_reference", held: operations_above(a: cloning.observation, b: reference.observation), observed: concat(span_text(label: "cloning", o: cloning.observation), " ", span_text(label: "reference", o: reference.observation)) },
     AllocationCase {
       identity: "subject_reading_taken",
@@ -182,20 +174,20 @@ fn allocation_cases() -> List<AllocationCase> uses counter: AllocationCounter {
   ]
 }
 
-fn dying_base_cases() -> List<AllocationCase> {
-  let fresh = db_step(o: db_init())
-  let retained = db_init()
-  let from_retained = db_step(o: retained)
-  let kept = DbInner { xs: [1], k: 1 }
-  let sharing = DbOuter { inner: kept, log: [], n: 3 }
-  let from_sharing = db_step(o: sharing)
-  let opt_a = db_opt_step(o: db_opt_absent())
-  let opt_p = db_opt_step(o: db_opt_present())
+fn dying_base_cases() -> std.types.List<AllocationCase> {
+  let fresh = gunbc.emit_dying_base_specimen.db_step(o: gunbc.emit_dying_base_specimen.db_init())
+  let retained = gunbc.emit_dying_base_specimen.db_init()
+  let from_retained = gunbc.emit_dying_base_specimen.db_step(o: retained)
+  let kept = gunbc.emit_dying_base_specimen.DbInner { xs: [1], k: 1 }
+  let sharing = gunbc.emit_dying_base_specimen.DbOuter { inner: kept, log: [], n: 3 }
+  let from_sharing = gunbc.emit_dying_base_specimen.db_step(o: sharing)
+  let opt_a = gunbc.emit_dying_base_specimen.db_opt_step(o: gunbc.emit_dying_base_specimen.db_opt_absent())
+  let opt_p = gunbc.emit_dying_base_specimen.db_opt_step(o: gunbc.emit_dying_base_specimen.db_opt_present())
   [
     AllocationCase { identity: "dying_base_unique_outer_computes_from_old_fields", held: fresh.inner.xs == [10, 3] && fresh.inner.k == 8 && fresh.log == [5] && fresh.n == 4, observed: concat("k=", to_string(value: fresh.inner.k), " n=", to_string(value: fresh.n)) },
     AllocationCase { identity: "dying_base_retained_outer_is_unchanged", held: retained.inner.xs == [10] && retained.inner.k == 5 && retained.log == [] && retained.n == 3 && from_retained.inner.k == 8 && from_retained.n == 4 && from_retained.log == [5], observed: concat("retained_k=", to_string(value: retained.inner.k), " result_k=", to_string(value: from_retained.inner.k)) },
     AllocationCase { identity: "dying_base_retained_nested_is_preserved", held: kept.xs == [1] && kept.k == 1 && from_sharing.inner.xs == [1, 3] && from_sharing.inner.k == 4 && from_sharing.n == 4, observed: concat("kept_k=", to_string(value: kept.k), " result_k=", to_string(value: from_sharing.inner.k)) },
-    AllocationCase { identity: "dying_base_optional_nested_slot_absent_and_present", held: db_opt_child_k(o: opt_a) == 3 && db_opt_child_xs(o: opt_a) == [3] && db_opt_child_k(o: opt_p) == 3 && db_opt_child_xs(o: opt_p) == [3] && opt_a.n == 4 && opt_p.n == 4, observed: concat("absent_k=", to_string(value: db_opt_child_k(o: opt_a)), " present_k=", to_string(value: db_opt_child_k(o: opt_p))) }
+    AllocationCase { identity: "dying_base_optional_nested_slot_absent_and_present", held: gunbc.emit_dying_base_specimen.db_opt_child_k(o: opt_a) == 3 && gunbc.emit_dying_base_specimen.db_opt_child_xs(o: opt_a) == [3] && gunbc.emit_dying_base_specimen.db_opt_child_k(o: opt_p) == 3 && gunbc.emit_dying_base_specimen.db_opt_child_xs(o: opt_p) == [3] && opt_a.n == 4 && opt_p.n == 4, observed: concat("absent_k=", to_string(value: gunbc.emit_dying_base_specimen.db_opt_child_k(o: opt_a)), " present_k=", to_string(value: gunbc.emit_dying_base_specimen.db_opt_child_k(o: opt_p))) }
   ]
 }
 
@@ -203,10 +195,10 @@ fn case_line(c: AllocationCase) -> String {
   concat("case ", c.identity, if c.held { " held" } else { " not_held" }, " observed=", c.observed, "\n")
 }
 
-fn native_claim_report() -> NativeClaimReport uses counter: AllocationCounter {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport uses counter: std.realization_measurement.AllocationCounter {
   let cases = concat(allocation_cases(), dying_base_cases())
   let failed = cases |> filter(c => !c.held) |> map(c => c.identity)
-  let terminal = if (failed |> count) == 0 { NativeClaimHeld } else { NativeClaimNotHeld { reason: concat("not held: ", failed |> join(separator: ",")) } }
+  let terminal = if (failed |> count) == 0 { std.compiler_entry.NativeClaimHeld } else { std.compiler_entry.NativeClaimNotHeld { reason: concat("not held: ", failed |> join(separator: ",")) } }
   let roster = concat("roster ", cases |> map(c => c.identity) |> join(separator: ","), "\n")
-  NativeClaimReport { stdout: concat(roster, cases |> map(c => case_line(c: c)) |> join(separator: "")), terminal: terminal }
+  std.compiler_entry.NativeClaimReport { stdout: concat(roster, cases |> map(c => case_line(c: c)) |> join(separator: "")), terminal: terminal }
 }

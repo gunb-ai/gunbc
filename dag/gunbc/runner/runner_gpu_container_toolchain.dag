@@ -1,188 +1,5 @@
 module gunbc.runner.runner_gpu_container_toolchain
 
-import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
-import gunbc.runner.runner_user_session_receipt_observed { runner_user_session_receipt_observed }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.algebra { string_contains, trim, zip_map }
-import extdeps.linux.etc_passwd { etc_passwd_entries, etc_passwd_home_of }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import std.env_binding { EnvSet }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { ArgvCommand, argv_words, env_prefixed_command }
-import extdeps.tools.curl { curl_file_download_command, CurlDownloadShowingErrors }
-import extdeps.sudo.elevation { sudo_elevate_as_command, sudo_elevate_command }
-import extdeps.systemd.systemctl {
-  systemctl_daemon_reload_command,
-  systemctl_user_machine_connector,
-  systemctl_enable_verb,
-  systemctl_start_verb,
-  systemctl_restart_verb,
-  systemctl_is_active_verb,
-  systemctl_is_enabled_verb,
-  systemctl_user_status_for_uid_argv,
-}
-import extdeps.tools.gnu_coreutils { dd_overwrite_path_command, readlink_command, readlink_links_command, rm_force_command, ls_one_per_line_command, ls_long_directory_numeric_command }
-import extdeps.posix.getent { getent_passwd_command }
-import extdeps.linux.user_namespaces {
-  unshare_map_root_user_as_uid_argv,
-  user_namespace_map_row_column_count,
-  user_namespace_map_outside_column,
-  user_namespace_map_length_column,
-  user_namespace_link_path,
-  init_user_namespace_link_path,
-}
-import extdeps.docker.cli {
-  docker_gpu_cdi_probe_run_command,
-  docker_info_command,
-  docker_info_root_dir_from_stdout,
-  DockerRootDir,
-  DockerRootDirUnreadable,
-}
-import extdeps.docker.endpoint { docker_rootless_unix_endpoint }
-import extdeps.container.docker_ce {
-  DockerCeAptRepo, docker_ce_apt_source_line, docker_ce_keyrings_directory,
-  docker_ce_keyrings_directory_mode, docker_ce_sources_list_path,
-}
-import extdeps.container.nvidia_container_toolkit {
-  NvidiaContainerToolkitAptRepo,
-  nvidia_ctk_cdi_generate_command,
-  nvidia_ctk_cdi_list_command,
-  nvidia_cdi_all_gpu_device,
-  nvidia_container_toolkit_apt_source_line,
-  nvidia_container_toolkit_sources_list_path,
-}
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_host_deploy {
-  GpuContainerToolchainDesired,
-  GpuContainerToolchainNotWanted,
-  GpuContainerToolchainUnmeasured,
-  RunnerHostGpuToolchainAbsent,
-  RunnerHostGpuToolchainFound,
-  RunnerHostSpec,
-  runner_host_gpu_container_toolchain_for,
-  RunnerHostSubordinateIds,
-  RunnerHostSubordinateIdsDeclared,
-  RunnerHostSubordinateIdsUnmeasured,
-  subordinate_ids_declared_for,
-}
-import extdeps.shadow.subordinate_ids {
-  SubordinateIdFile,
-  SubordinateUids,
-  SubordinateGids,
-  SubordinateRange,
-  SubordinateFileReading,
-  SubordinateFileRead,
-  SubordinateFileUnreadable,
-  SubordinateStep,
-  SubordinatePlan,
-  SubordinatePlanSteps,
-  SubordinatePlanRefused,
-  subordinate_id_file_path,
-  parse_subordinate_file,
-  parse_subordinate_file_exact,
-  subordinate_ranges_for,
-  subordinate_file_ranges,
-  plan_subordinate_file,
-  subordinate_file_bytes,
-  render_subordinate_file,
-  subordinate_plan_text,
-}
-import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerOnly, declared_directory_mode }
-import extdeps.systemd.journalctl { journalctl_user_unit_tail_argv, journalctl_uid_tail_argv }
-import extdeps.procps.sysctl { sysctl_read_value_argv }
-import extdeps.tools.grep { grep_fixed_string_lines_in_files_argv }
-import extdeps.linux.apparmor_userns { apparmor_restrict_unprivileged_userns_sysctl_name }
-import extdeps.systemd.loginctl { loginctl_binary_name, loginctl_enable_linger_argv }
-import extdeps.tools.gnu_coreutils {
-  coreutils_install_directory_argv,
-  ls_one_per_line_command,
-  cat_command,
-  od_hex_file_command,
-  coreutils_install_binary_name,
-  coreutils_install_directory_flag,
-  coreutils_install_mode_flag,
-  coreutils_install_owner_flag,
-  coreutils_directory_mode_operand,
-}
-import gunbc.runner.runner_capability_labels {
-  gpu_docker_labels_dropin_path,
-  host_capability_rows_to_observe, host_capability_row_label, host_capability_row_dropin_path,
-  HostCapabilityDropinPresence, DropinPresent, DropinAbsent, DropinUnreadable,
-  host_capability_dropin_presence, host_capability_witness_of_reads, runner_unit_dropin_search_root,
-}
-import extdeps.tools.findutils { find_entry_at_path_command }
-import gunbc.runner.runner_registration_labels {
-  HostCapabilityWitness, HostCapabilityRow, CapabilityHeld, CapabilityAbsent, CapabilityUnobservable,
-  gunbc_gpu_docker_label,
-}
-import gunbc.runner.runner_unit_file {
-  RunnerJobUserUidReading,
-  JobUserUidObserved,
-  JobUserUidUnobserved,
-  runner_host_gpu_docker_labels_dropin_text,
-  runner_job_user_uid_reading,
-}
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,FleetSshExecutionContext,
-  SshTarget,
-  SshTargetResolution,
-  SshTargetResolved,
-  SshTargetRefused,
-  fleet_ssh_target_at_standard_port,
-  ssh_target_refusal_text,
-}
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
-import gunbc.runner.runner_microvm_host_ready {
-  MicrovmHostBound,
-  MicrovmHostBindingRefused,
-  microvm_host_binding_wet,
-  microvm_host_binding_refusal_text,
-}
-import gunbc.clock_read { clock_now_probed_at, probed_at_word }
-import gunbc.host.host_effect { HostEffectTransport, FleetSsh }
-import gunbc.host.host_effect_realize {
-  RunArgvTransportOutcome,
-  RunArgvTransportObserved,
-  RunArgvTransportRefused,
-  Srv3HostPredicate,
-  Srv3PredicateHolds,
-  Srv3PredicateFails,
-  Srv3PredicateUnobserved,
-  run_argv_over_host_effect_transport,
-  run_argv_transport_succeeded,
-  srv3_ensure_apt,
-  AptPresenceSubject,
-  AptPackageInstalled,
-}
-import gunbc.typed_remote_file_write {
-  converge_typed_remote_file,
-  converge_typed_remote_file_locked,
-  typed_remote_file_write_seal,
-  TypedRemoteFileConverged,
-  TypedRemoteFileConvergenceRefused,
-  RemoteFileMode,
-  RemoteFileModeOwnerReadWrite,
-  RemoteFileModeOwnerReadWriteWorldRead,
-  RemoteFileViaNonInteractiveSudo,
-  NoValidation,
-  DestinationUnchangedUntilRename,
-  FleetHostLock,
-}
-import std.measure { Second, second, byte_size_count }
-import extdeps.exec.exec_arg_limit { host_exec_arg_max_strlen }
-import gunbc.fleet.fleet_generation_execution { fleet_generation_lock }
-import extdeps.procps.pgrep {
-  pgrep_user_argv,
-  pgrep_scan_outcome,
-  pgrep_pid_listing,
-  PgrepMatched,
-  PgrepNoMatch,
-  PgrepScanFailed,
-  PgrepPidsRead,
-  PgrepPidLineUnparseable,
-}import gunbc.file_access { FileTreeScope }
 
 type GpuContainerArm
   = GpuContainerArmOk { detail: String }
@@ -205,13 +22,13 @@ fn gpu_container_arm_text(a: GpuContainerArm) -> String {
   }
 }
 
-fn gpu_container_arm_from(outcome: RunArgvTransportOutcome, what: String, marker: String) -> GpuContainerArm {
+fn gpu_container_arm_from(outcome: gunbc.host.host_effect_realize.RunArgvTransportOutcome, what: String, marker: String) -> GpuContainerArm {
   match outcome {
-    RunArgvTransportRefused { reason: r } => GpuContainerArmUnobserved { reason: concat(what, " leg refused: ", r) }
-    RunArgvTransportObserved { observed: o } =>
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => GpuContainerArmUnobserved { reason: concat(what, " leg refused: ", r) }
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
       if o.success == false {
-        GpuContainerArmMissing { detail: concat(what, " exited ", to_string(o.exit_code), ": ", trim(s: o.stderr)) }
-      } else if marker == "" || string_contains(s: o.stdout, pattern: marker) {
+        GpuContainerArmMissing { detail: concat(what, " exited ", to_string(o.exit_code), ": ", std.algebra.trim(s: o.stderr)) }
+      } else if marker == "" || std.algebra.string_contains(s: o.stdout, pattern: marker) {
         GpuContainerArmOk { detail: first_line(text: o.stdout) }
       } else {
         GpuContainerArmMissing {
@@ -223,98 +40,98 @@ fn gpu_container_arm_from(outcome: RunArgvTransportOutcome, what: String, marker
 
 fn first_line(text: String) -> String {
   match split(s: text, delimiter: "\n").first() {
-    Present { value: l } => trim(s: l)
-    Absent => ""
+    std.optional.Present { value: l } => std.algebra.trim(s: l)
+    std.optional.Absent => ""
   }
 }
 
 type GpuContainerToolchainReadback {
-  job_user: NonEmptyStr
+  job_user: std.types.NonEmptyStr
   toolkit_package: GpuContainerArm
   cdi_spec: GpuContainerArm
   job_user_daemon: GpuContainerArm
   container_sees_device: GpuContainerArm
 }
 
-fn job_user_uid_arm(user: NonEmptyStr, transport: HostEffectTransport) -> RunnerJobUserUidReading {
-  match run_argv_over_host_effect_transport(command: getent_passwd_command(key: user), transport: transport) {
-    RunArgvTransportRefused { reason: r } => JobUserUidUnobserved { cause: r as NonEmptyStr }
-    RunArgvTransportObserved { observed: o } =>
-      runner_job_user_uid_reading(job_user: user, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
+fn job_user_uid_arm(user: std.types.NonEmptyStr, transport: gunbc.host.host_effect.HostEffectTransport) -> gunbc.runner.runner_unit_file.RunnerJobUserUidReading {
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.posix.getent.getent_passwd_command(key: user), transport: transport) {
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: r as std.types.NonEmptyStr }
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
+      gunbc.runner.runner_unit_file.runner_job_user_uid_reading(job_user: user, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
   }
 }
 
-fn toolkit_package_arm(transport: HostEffectTransport) -> GpuContainerArm {
-  match srv3_ensure_apt(
-    subject: AptPackageInstalled { package: ("nvidia-container-toolkit" as NonEmptyStr) },
-    package: ("nvidia-container-toolkit" as NonEmptyStr),
+fn toolkit_package_arm(transport: gunbc.host.host_effect.HostEffectTransport) -> GpuContainerArm {
+  match gunbc.host.host_effect_realize.srv3_ensure_apt(
+    subject: (gunbc.host.host_effect_realize.AptPackageInstalled { package: ("nvidia-container-toolkit" as std.types.NonEmptyStr) }),
+    package: ("nvidia-container-toolkit" as std.types.NonEmptyStr),
     require_version_probe: false,
     transport: transport,
   ) {
-    Srv3PredicateHolds => GpuContainerArmOk { detail: "nvidia-container-toolkit installed" }
-    Srv3PredicateFails => GpuContainerArmMissing { detail: "nvidia-container-toolkit not installed" }
-    Srv3PredicateUnobserved { reason: why } => GpuContainerArmUnobserved { reason: why }
+    gunbc.host.host_effect_realize.Srv3PredicateHolds => GpuContainerArmOk { detail: "nvidia-container-toolkit installed" }
+    gunbc.host.host_effect_realize.Srv3PredicateFails => GpuContainerArmMissing { detail: "nvidia-container-toolkit not installed" }
+    gunbc.host.host_effect_realize.Srv3PredicateUnobserved { reason: why } => GpuContainerArmUnobserved { reason: why }
   }
 }
 
-fn cdi_spec_arm(transport: HostEffectTransport) -> GpuContainerArm {
+fn cdi_spec_arm(transport: gunbc.host.host_effect.HostEffectTransport) -> GpuContainerArm {
   gpu_container_arm_from(
-    outcome: run_argv_over_host_effect_transport(command: nvidia_ctk_cdi_list_command(), transport: transport),
-    what: ("nvidia-ctk cdi list" as NonEmptyStr),
-    marker: nvidia_cdi_all_gpu_device as String,
+    outcome: gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.container.nvidia_container_toolkit.nvidia_ctk_cdi_list_command(), transport: transport),
+    what: ("nvidia-ctk cdi list" as std.types.NonEmptyStr),
+    marker: extdeps.container.nvidia_container_toolkit.nvidia_cdi_all_gpu_device as String,
   )
 }
 
-fn job_user_command(user: NonEmptyStr, socket: String, inner: ArgvCommand) -> ArgvCommand {
-  sudo_elevate_as_command(
+fn job_user_command(user: std.types.NonEmptyStr, socket: String, inner: extdeps.exec.command.ArgvCommand) -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_as_command(
     user: user,
-    command: argv_words(command: env_prefixed_command(
-      bindings: [EnvSet { name: "DOCKER_HOST", value: socket }],
+    command: extdeps.exec.command.argv_words(command: extdeps.exec.command.env_prefixed_command(
+      bindings: [std.env_binding.EnvSet { name: "DOCKER_HOST", value: socket }],
       command: inner,
     )),
   )
 }
 
-data gpu_container_acceptance_image: NonEmptyStr = "ubuntu:24.04"
+data gpu_container_acceptance_image: std.types.NonEmptyStr = "ubuntu:24.04"
 
-data gpu_container_acceptance_probe_argv: List<String> = ["nvidia-smi", "-L"]
+data gpu_container_acceptance_probe_argv: std.types.List<String> = ["nvidia-smi", "-L"]
 
 data gpu_container_provision_rootless_store_suffix: String = "/.local/share/docker"
 
 fn job_user_home_from_passwd(passwd_line: String) -> String {
-  let entries = etc_passwd_entries(text: passwd_line)
+  let entries = extdeps.linux.etc_passwd.etc_passwd_entries(text: passwd_line)
   match entries.first() {
-    Present { value: e } => match etc_passwd_home_of(entries: entries, name: e.name) {
-      Present { value: home } => trim(s: home)
-      Absent => ""
+    std.optional.Present { value: e } => match extdeps.linux.etc_passwd.etc_passwd_home_of(entries: entries, name: e.name) {
+      std.optional.Present { value: home } => std.algebra.trim(s: home)
+      std.optional.Absent => ""
     }
-    Absent => ""
+    std.optional.Absent => ""
   }
 }
 
-fn job_user_daemon_arm(user: NonEmptyStr, uid: Int, home: String, transport: HostEffectTransport) -> GpuContainerArm {
+fn job_user_daemon_arm(user: std.types.NonEmptyStr, uid: Int, home: String, transport: gunbc.host.host_effect.HostEffectTransport) -> GpuContainerArm {
   if home == "" {
     GpuContainerArmUnobserved { reason: "job user home is unknown, so no Docker Root Dir can be accepted as its own" }
   } else {
-  match run_argv_over_host_effect_transport(
-    command: job_user_command(user: user, socket: docker_rootless_unix_endpoint(uid: uid), inner: docker_info_command()),
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(
+    command: job_user_command(user: user, socket: extdeps.docker.endpoint.docker_rootless_unix_endpoint(uid: uid), inner: extdeps.docker.cli.docker_info_command()),
     transport: transport,
   ) {
-    RunArgvTransportRefused { reason: r } => GpuContainerArmUnobserved { reason: r }
-    RunArgvTransportObserved { observed: o } =>
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => GpuContainerArmUnobserved { reason: r }
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
       if o.exit_code != 0 {
         GpuContainerArmMissing {
-          detail: join(["job-user docker info exited ", to_string(o.exit_code), ": ", trim(s: o.stderr)], ""),
+          detail: join(["job-user docker info exited ", to_string(o.exit_code), ": ", std.algebra.trim(s: o.stderr)], ""),
         }
-      } else if !string_contains(s: o.stdout, pattern: "Server Version") {
+      } else if !std.algebra.string_contains(s: o.stdout, pattern: "Server Version") {
         GpuContainerArmMissing {
           detail: concat("job-user docker info succeeded but printed no server version: ", first_line(text: o.stdout)),
         }
       } else {
-        match docker_info_root_dir_from_stdout(stdout: o.stdout) {
-          DockerRootDirUnreadable { cause: c } =>
+        match extdeps.docker.cli.docker_info_root_dir_from_stdout(stdout: o.stdout) {
+          extdeps.docker.cli.DockerRootDirUnreadable { cause: c } =>
             GpuContainerArmUnobserved { reason: concat("docker info root dir: ", c) }
-          DockerRootDir { path: p } =>
+          extdeps.docker.cli.DockerRootDir { path: p } =>
             if ends_with(s: p as String, suffix: gpu_container_provision_rootless_store_suffix)
               && starts_with(s: p as String, prefix: home) {
               GpuContainerArmOk { detail: join(["rootless daemon, Docker Root Dir ", p as String], "") }
@@ -330,28 +147,28 @@ fn job_user_daemon_arm(user: NonEmptyStr, uid: Int, home: String, transport: Hos
   }
 }
 
-fn container_sees_device_arm(user: NonEmptyStr, uid: Int, transport: HostEffectTransport) -> GpuContainerArm {
+fn container_sees_device_arm(user: std.types.NonEmptyStr, uid: Int, transport: gunbc.host.host_effect.HostEffectTransport) -> GpuContainerArm {
   gpu_container_arm_from(
-    outcome: run_argv_over_host_effect_transport(
+    outcome: gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(
       command: job_user_command(
         user: user,
-        socket: docker_rootless_unix_endpoint(uid: uid),
-        inner: docker_gpu_cdi_probe_run_command(
+        socket: extdeps.docker.endpoint.docker_rootless_unix_endpoint(uid: uid),
+        inner: extdeps.docker.cli.docker_gpu_cdi_probe_run_command(
           image: gpu_container_acceptance_image,
-          device: nvidia_cdi_all_gpu_device,
+          device: extdeps.container.nvidia_container_toolkit.nvidia_cdi_all_gpu_device,
           probe_argv: gpu_container_acceptance_probe_argv,
         ),
       ),
       transport: transport,
     ),
-    what: ("job-user GPU container probe" as NonEmptyStr),
+    what: ("job-user GPU container probe" as std.types.NonEmptyStr),
     marker: "GPU",
   )
 }
 
-fn runner_gpu_container_toolchain_readback_wet(job_user: NonEmptyStr, transport: HostEffectTransport) -> GpuContainerToolchainReadback {
+fn runner_gpu_container_toolchain_readback_wet(job_user: std.types.NonEmptyStr, transport: gunbc.host.host_effect.HostEffectTransport) -> GpuContainerToolchainReadback {
   match job_user_uid_arm(user: job_user, transport: transport) {
-    JobUserUidUnobserved { cause: c } =>
+    gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: c } =>
       GpuContainerToolchainReadback {
         job_user: job_user,
         toolkit_package: toolkit_package_arm(transport: transport),
@@ -359,7 +176,7 @@ fn runner_gpu_container_toolchain_readback_wet(job_user: NonEmptyStr, transport:
         job_user_daemon: GpuContainerArmUnobserved { reason: concat("job user uid unobserved: ", c as String) },
         container_sees_device: GpuContainerArmUnobserved { reason: concat("job user uid unobserved: ", c as String) },
       }
-    JobUserUidObserved { uid: uid, passwd_line: line } =>
+    gunbc.runner.runner_unit_file.JobUserUidObserved { uid: uid, passwd_line: line } =>
       GpuContainerToolchainReadback {
         job_user: job_user,
         toolkit_package: toolkit_package_arm(transport: transport),
@@ -381,7 +198,7 @@ fn runner_gpu_container_toolchain_host_ready(
   ensure_ok: Bool,
   cdi_ok: Bool,
   readback: GpuContainerToolchainReadback,
-  provision_steps: List<GpuContainerProvisionStep>,
+  provision_steps: std.types.List<GpuContainerProvisionStep>,
 ) -> Bool {
   ensure_ok
     && cdi_ok
@@ -405,15 +222,15 @@ fn runner_gpu_container_toolchain_readback_text(r: GpuContainerToolchainReadback
 
 type GpuToolchainEnsureStep {
   label: String
-  subject: AptPresenceSubject
-  package: NonEmptyStr
+  subject: gunbc.host.host_effect_realize.AptPresenceSubject
+  package: std.types.NonEmptyStr
 }
 
-fn runner_gpu_container_toolchain_ensure_steps(packages: List<NonEmptyStr>) -> List<GpuToolchainEnsureStep> {
+fn runner_gpu_container_toolchain_ensure_steps(packages: std.types.List<std.types.NonEmptyStr>) -> std.types.List<GpuToolchainEnsureStep> {
   map(packages, p =>
     GpuToolchainEnsureStep {
       label: p as String,
-      subject: AptPackageInstalled { package: p },
+      subject: gunbc.host.host_effect_realize.AptPackageInstalled { package: p },
       package: p,
     }
   )
@@ -425,16 +242,16 @@ type GpuToolchainEnsureOutcome
   | GpuToolchainEnsureUnobserved { label: String, reason: String }
 
 fn runner_gpu_container_toolchain_ensure_wet(
-  packages: List<NonEmptyStr>,
-  transport: HostEffectTransport,
-) -> List<GpuToolchainEnsureOutcome> {
+  packages: std.types.List<std.types.NonEmptyStr>,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+) -> std.types.List<GpuToolchainEnsureOutcome> {
   map(
     runner_gpu_container_toolchain_ensure_steps(packages: packages),
     step =>
-      match srv3_ensure_apt(subject: step.subject, package: step.package, require_version_probe: false, transport: transport) {
-        Srv3PredicateHolds => GpuToolchainEnsureHolds { label: step.label }
-        Srv3PredicateFails => GpuToolchainEnsureFailed { label: step.label, cause: "not installed after ensure" }
-        Srv3PredicateUnobserved { reason: why } => GpuToolchainEnsureUnobserved { label: step.label, reason: why }
+      match gunbc.host.host_effect_realize.srv3_ensure_apt(subject: step.subject, package: step.package, require_version_probe: false, transport: transport) {
+        gunbc.host.host_effect_realize.Srv3PredicateHolds => GpuToolchainEnsureHolds { label: step.label }
+        gunbc.host.host_effect_realize.Srv3PredicateFails => GpuToolchainEnsureFailed { label: step.label, cause: "not installed after ensure" }
+        gunbc.host.host_effect_realize.Srv3PredicateUnobserved { reason: why } => GpuToolchainEnsureUnobserved { label: step.label, reason: why }
       },
   )
 }
@@ -460,17 +277,17 @@ type CdiGenerateOutcome
   | CdiGenerateFailed { cause: String }
   | CdiGenerateSkipped { cause: String }
 
-fn runner_gpu_container_toolchain_generate_cdi_wet(packages_hold: Bool, transport: HostEffectTransport) -> CdiGenerateOutcome {
+fn runner_gpu_container_toolchain_generate_cdi_wet(packages_hold: Bool, transport: gunbc.host.host_effect.HostEffectTransport) -> CdiGenerateOutcome {
   if packages_hold == false {
     CdiGenerateSkipped { cause: "the toolkit packages did not hold, so generating a spec would be reading from a host that has no toolkit" }
   } else {
-    match run_argv_over_host_effect_transport(command: sudo_elevate_command(command: argv_words(command: nvidia_ctk_cdi_generate_command())), transport: transport) {
-      RunArgvTransportRefused { reason: r } => CdiGenerateFailed { cause: r }
-      RunArgvTransportObserved { observed: o } =>
+    match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.container.nvidia_container_toolkit.nvidia_ctk_cdi_generate_command())), transport: transport) {
+      gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => CdiGenerateFailed { cause: r }
+      gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
         if o.success {
           CdiGenerateRan { output: first_line(text: o.stdout) }
         } else {
-          CdiGenerateFailed { cause: concat("nvidia-ctk cdi generate exited ", to_string(o.exit_code), ": ", trim(s: o.stderr)) }
+          CdiGenerateFailed { cause: concat("nvidia-ctk cdi generate exited ", to_string(o.exit_code), ": ", std.algebra.trim(s: o.stderr)) }
         }
     }
   }
@@ -493,32 +310,32 @@ fn cdi_generate_outcome_text(o: CdiGenerateOutcome) -> String {
 }
 
 type GpuDockerLabelsPlan
-  = GpuDockerLabelsGrant { write: ArgvCommand, content: String, reload: ArgvCommand }
-  | GpuDockerLabelsRevoke { remove: ArgvCommand, reload: ArgvCommand }
+  = GpuDockerLabelsGrant { write: extdeps.exec.command.ArgvCommand, content: String, reload: extdeps.exec.command.ArgvCommand }
+  | GpuDockerLabelsRevoke { remove: extdeps.exec.command.ArgvCommand, reload: extdeps.exec.command.ArgvCommand }
   | GpuDockerLabelsUnrenderable { cause: String }
 
-fn gpu_docker_labels_grant_plan(host: HostIdentity, target: NonEmptyStr, witnesses: List<HostCapabilityWitness>, receipt: RunnerUserSessionReceiptInput) -> GpuDockerLabelsPlan {
-  match runner_host_gpu_docker_labels_dropin_text(host: host, witnesses: witnesses, receipt: receipt) {
+fn gpu_docker_labels_grant_plan(host: product.host_identity.HostIdentity, target: std.types.NonEmptyStr, witnesses: std.types.List<gunbc.runner.runner_registration_labels.HostCapabilityWitness>, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> GpuDockerLabelsPlan {
+  match gunbc.runner.runner_unit_file.runner_host_gpu_docker_labels_dropin_text(host: host, witnesses: witnesses, receipt: receipt) {
     RunnerUnitText { text: content } =>
       GpuDockerLabelsGrant {
         write: gpu_docker_labels_write_command(),
         content: content,
-        reload: sudo_elevate_command(command: argv_words(command: systemctl_daemon_reload_command())),
+        reload: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.systemd.systemctl.systemctl_daemon_reload_command())),
       }
     RunnerUnitTextRefused { reason: r } => GpuDockerLabelsUnrenderable { cause: r as String }
   }
 }
 
-fn gpu_docker_labels_write_command() -> ArgvCommand {
-  sudo_elevate_command(command: argv_words(command: dd_overwrite_path_command(path: gpu_docker_labels_dropin_path as String)))
+fn gpu_docker_labels_write_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.dd_overwrite_path_command(path: gunbc.runner.runner_capability_labels.gpu_docker_labels_dropin_path as String)))
 }
 
-data gpu_docker_labels_file_scope: FileTreeScope = FileTreeScope { root_path: "/etc" as NonEmptyStr }
+data gpu_docker_labels_file_scope: gunbc.file_access.FileTreeScope = gunbc.file_access.FileTreeScope { root_path: "/etc" as std.types.NonEmptyStr }
 
-fn gpu_docker_labels_revoke_plan(target: NonEmptyStr) -> GpuDockerLabelsPlan {
+fn gpu_docker_labels_revoke_plan(target: std.types.NonEmptyStr) -> GpuDockerLabelsPlan {
   GpuDockerLabelsRevoke {
-    remove: sudo_elevate_command(command: argv_words(command: rm_force_command(path: target as String))),
-    reload: sudo_elevate_command(command: argv_words(command: systemctl_daemon_reload_command())),
+    remove: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: target as String))),
+    reload: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.systemd.systemctl.systemctl_daemon_reload_command())),
   }
 }
 
@@ -543,21 +360,21 @@ fn gpu_docker_labels_outcome_holds(o: GpuDockerLabelsOutcome, ready: Bool) -> Bo
   }
 }
 
-fn gpu_docker_labels_transport_failure_text(step: String, outcome: RunArgvTransportOutcome) -> String {
+fn gpu_docker_labels_transport_failure_text(step: String, outcome: gunbc.host.host_effect_realize.RunArgvTransportOutcome) -> String {
   match outcome {
-    RunArgvTransportRefused { reason: r } => concat(step, " refused: ", r)
-    RunArgvTransportObserved { observed: o } =>
-      concat(step, " exited ", to_string(o.exit_code), ": ", trim(s: o.stderr))
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => concat(step, " refused: ", r)
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
+      concat(step, " exited ", to_string(o.exit_code), ": ", std.algebra.trim(s: o.stderr))
   }
 }
 
-fn gpu_docker_labels_step_failed(step: String, outcome: RunArgvTransportOutcome) -> GpuDockerLabelsOutcome {
+fn gpu_docker_labels_step_failed(step: String, outcome: gunbc.host.host_effect_realize.RunArgvTransportOutcome) -> GpuDockerLabelsOutcome {
   GpuDockerLabelsFailed { cause: gpu_docker_labels_transport_failure_text(step: step, outcome: outcome) }
 }
 
-fn gpu_docker_labels_reload_then(success: GpuDockerLabelsOutcome, reload: ArgvCommand, transport: HostEffectTransport) -> GpuDockerLabelsOutcome {
-  let reloaded = run_argv_over_host_effect_transport(command: reload, transport: transport)
-  if run_argv_transport_succeeded(outcome: reloaded) {
+fn gpu_docker_labels_reload_then(success: GpuDockerLabelsOutcome, reload: extdeps.exec.command.ArgvCommand, transport: gunbc.host.host_effect.HostEffectTransport) -> GpuDockerLabelsOutcome {
+  let reloaded = gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: reload, transport: transport)
+  if gunbc.host.host_effect_realize.run_argv_transport_succeeded(outcome: reloaded) {
     success
   } else {
     gpu_docker_labels_step_failed(step: "daemon-reload", outcome: reloaded)
@@ -565,21 +382,21 @@ fn gpu_docker_labels_reload_then(success: GpuDockerLabelsOutcome, reload: ArgvCo
 }
 
 fn gpu_docker_labels_converge_wet(
-  host: NonEmptyStr,
+  host: std.types.NonEmptyStr,
   ready: Bool,
-  admin: SshTarget,
-  context: FleetSshExecutionContext,
-  receipt: RunnerUserSessionReceiptInput,
+  admin: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
 ) -> GpuDockerLabelsOutcome {
   let transport = gpu_container_toolchain_admin_transport(target: admin, context: context)
-  let target = gpu_docker_labels_dropin_path
+  let target = gunbc.runner.runner_capability_labels.gpu_docker_labels_dropin_path
   let plan =
     if ready {
       gpu_docker_labels_grant_plan(
-        host: (host as String) as HostIdentity,
+        host: (host as String) as product.host_identity.HostIdentity,
         target: target,
         witnesses: host_capability_rows_observed(
-          own_label: gunbc_gpu_docker_label,
+          own_label: gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label,
           admin: admin,
           context: context,
         ),
@@ -591,22 +408,22 @@ fn gpu_docker_labels_converge_wet(
   match plan {
     GpuDockerLabelsUnrenderable { cause: c } => GpuDockerLabelsFailed { cause: c }
     GpuDockerLabelsGrant { write: write, content: content, reload: reload } =>
-      match converge_typed_remote_file(
+      match gunbc.typed_remote_file_write.converge_typed_remote_file(
         target: admin,
         context: context,
-        admission: typed_remote_file_write_seal(path: gpu_docker_labels_dropin_path as String, content: content, allowed_scope: gpu_docker_labels_file_scope),
-        mode: RemoteFileModeOwnerReadWriteWorldRead,
-        privilege: RemoteFileViaNonInteractiveSudo,
-        validation: NoValidation,
+        admission: gunbc.typed_remote_file_write.typed_remote_file_write_seal(path: gunbc.runner.runner_capability_labels.gpu_docker_labels_dropin_path as String, content: content, allowed_scope: gpu_docker_labels_file_scope),
+        mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+        privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo,
+        validation: gunbc.typed_remote_file_write.NoValidation,
       ) {
-        TypedRemoteFileConvergenceRefused { step: s, reason: r } =>
+        gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: s, reason: r } =>
           GpuDockerLabelsFailed { cause: concat("drop-in write ", s, ": ", r) }
-        TypedRemoteFileConverged { converged: _ } =>
+        gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: _ } =>
           gpu_docker_labels_reload_then(success: GpuDockerLabelsGranted, reload: reload, transport: transport)
       }
     GpuDockerLabelsRevoke { remove: remove, reload: reload } => {
-      let removed = run_argv_over_host_effect_transport(command: remove, transport: transport)
-      if run_argv_transport_succeeded(outcome: removed) == false {
+      let removed = gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: remove, transport: transport)
+      if gunbc.host.host_effect_realize.run_argv_transport_succeeded(outcome: removed) == false {
         gpu_docker_labels_step_failed(step: "drop-in remove", outcome: removed)
       } else {
         gpu_docker_labels_reload_then(success: GpuDockerLabelsRevoked, reload: reload, transport: transport)
@@ -615,42 +432,42 @@ fn gpu_docker_labels_converge_wet(
   }
 }
 
-data runner_gpu_container_toolchain_converge_attempt_raw: NonEmptyStr = "fleet-ci-gpu-container-toolchain"
+data runner_gpu_container_toolchain_converge_attempt_raw: std.types.NonEmptyStr = "fleet-ci-gpu-container-toolchain"
 
 data runner_gpu_container_toolchain_converge_receipt_path: String = "target/runner-gpu-container-toolchain-converge-receipt.txt"
 
-fn gpu_container_toolchain_admin_target(host: NonEmptyStr) -> SshTargetResolution {
-  fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: host as String), principal: executor_bootstrap_principal.login)
+fn gpu_container_toolchain_admin_target(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolution {
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host as String), principal: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login)
 }
 
-fn gpu_container_toolchain_admin_transport(target: SshTarget, context: FleetSshExecutionContext) -> HostEffectTransport {
-  FleetSsh {kind: ActuationLeg, target: target, context: context }
+fn gpu_container_toolchain_admin_transport(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.host.host_effect.HostEffectTransport {
+  gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, target: target, context: context }
 }
 
-fn runner_gpu_container_toolchain_converge_ci_wet() -> ProcessExit {
-  match microvm_host_binding_wet() {
-    MicrovmHostBindingRefused { cause: c } =>
-      exit_failure(reason: join(["runner_gpu_container_toolchain_converge: ", microvm_host_binding_refusal_text(c: c)], ""))
-    MicrovmHostBound { spec: spec, host: host } =>
-      match runner_host_gpu_container_toolchain_for(host: (host as String) as HostIdentity) {
-        RunnerHostGpuToolchainAbsent { host: h } =>
-          exit_failure(reason: concat("runner_gpu_container_toolchain_converge: host ", h as String, " carries no GPU container toolchain row in gunbc.runner.runner_host_deploy; converge installs only what the model declares"))
-        RunnerHostGpuToolchainFound { host: _, toolchain: GpuContainerToolchainNotWanted { reason: r } } =>
-          exit_failure(reason: concat("runner_gpu_container_toolchain_converge: this host does not want the GPU container toolchain: ", r as String))
-        RunnerHostGpuToolchainFound { host: _, toolchain: GpuContainerToolchainUnmeasured { } } =>
-          exit_failure(reason: "runner_gpu_container_toolchain_converge: this host's GPU capability is UNMEASURED, so nothing is installed and nothing is granted; measure it, then declare it")
-        RunnerHostGpuToolchainFound { host: _, toolchain: GpuContainerToolchainDesired { repo: repo, packages: packages } } =>
-          match subordinate_ids_declared_for(host: (host as String) as HostIdentity) {
-            RunnerHostSubordinateIdsUnmeasured { reason: r } =>
-              exit_failure(reason: concat("runner_gpu_container_toolchain_converge: ", r))
-            RunnerHostSubordinateIdsDeclared { spec: ids } =>
-          match prepare_fleet_ssh_agent_context(attempt_raw: runner_gpu_container_toolchain_converge_attempt_raw) {
-            FleetSshContextRefused { cause: c } => exit_failure(reason: c)
-            FleetSshContextReady { context: context, receipt: context_receipt } =>
+fn runner_gpu_container_toolchain_converge_ci_wet() -> std.process.ProcessExit {
+  match gunbc.runner.runner_microvm_host_ready.microvm_host_binding_wet() {
+    gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: c } =>
+      std.process.exit_failure(reason: join(["runner_gpu_container_toolchain_converge: ", gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c)], ""))
+    gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec: spec, host: host } =>
+      match gunbc.runner.runner_host_deploy.runner_host_gpu_container_toolchain_for(host: (host as String) as product.host_identity.HostIdentity) {
+        gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainAbsent { host: h } =>
+          std.process.exit_failure(reason: concat("runner_gpu_container_toolchain_converge: host ", h as String, " carries no GPU container toolchain row in gunbc.runner.runner_host_deploy; converge installs only what the model declares"))
+        gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainNotWanted { reason: r } } =>
+          std.process.exit_failure(reason: concat("runner_gpu_container_toolchain_converge: this host does not want the GPU container toolchain: ", r as String))
+        gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainUnmeasured { } } =>
+          std.process.exit_failure(reason: "runner_gpu_container_toolchain_converge: this host's GPU capability is UNMEASURED, so nothing is installed and nothing is granted; measure it, then declare it")
+        gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainDesired { repo: repo, packages: packages } } =>
+          match gunbc.runner.runner_host_deploy.subordinate_ids_declared_for(host: (host as String) as product.host_identity.HostIdentity) {
+            gunbc.runner.runner_host_deploy.RunnerHostSubordinateIdsUnmeasured { reason: r } =>
+              std.process.exit_failure(reason: concat("runner_gpu_container_toolchain_converge: ", r))
+            gunbc.runner.runner_host_deploy.RunnerHostSubordinateIdsDeclared { spec: ids } =>
+          match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: runner_gpu_container_toolchain_converge_attempt_raw) {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => std.process.exit_failure(reason: c)
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: context_receipt } =>
               match gpu_container_toolchain_admin_target(host: host) {
-                SshTargetRefused { endpoint: e, refusal: why } =>
-                  exit_failure(reason: join(["runner_gpu_container_toolchain_converge: ", ssh_target_refusal_text(endpoint: e, refusal: why)], ""))
-                SshTargetResolved { target: admin } => {
+                gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } =>
+                  std.process.exit_failure(reason: join(["runner_gpu_container_toolchain_converge: ", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why)], ""))
+                gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: admin } => {
                   let transport = gpu_container_toolchain_admin_transport(target: admin, context: context)
                   let provision_first = gpu_container_provision_wet(host: host, spec: spec, ids: ids, admin: admin, context: context)
                   let ensure = runner_gpu_container_toolchain_ensure_wet(packages: packages, transport: transport)
@@ -665,11 +482,11 @@ fn runner_gpu_container_toolchain_converge_ci_wet() -> ProcessExit {
                     readback: readback,
                     provision_steps: provision.steps,
                   )
-                  let labels = gpu_docker_labels_converge_wet(host: host, ready: ready, admin: admin, context: context, receipt: runner_user_session_receipt_observed(host: (host as String) as HostIdentity))
+                  let labels = gpu_docker_labels_converge_wet(host: host, ready: ready, admin: admin, context: context, receipt: gunbc.runner.runner_user_session_receipt_observed.runner_user_session_receipt_observed(host: (host as String) as product.host_identity.HostIdentity))
                   let body = join(
                     [
                       "runner_gpu_container_toolchain_converge host=", host as String,
-                      " probed_at=", probed_at_word(reading: clock_now_probed_at()) as String, "\n",
+                      " probed_at=", gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at()) as String, "\n",
                       context_receipt,
                       "repo=", repo.repo_base as String, "\n",
                       "subordinate: declared ", to_string(ids.job_user_first), "+", to_string(ids.job_user_count),
@@ -688,13 +505,13 @@ fn runner_gpu_container_toolchain_converge_ci_wet() -> ProcessExit {
                     ],
                     "",
                   )
-                  let w = Filesystem.Write(path: runner_gpu_container_toolchain_converge_receipt_path, content: body)
+                  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: runner_gpu_container_toolchain_converge_receipt_path, content: body)
                   if w.success == false {
-                    exit_failure(reason: join(["runner_gpu_container_toolchain_converge: receipt write failed: ", w.error, "\n", body], ""))
+                    std.process.exit_failure(reason: join(["runner_gpu_container_toolchain_converge: receipt write failed: ", w.error, "\n", body], ""))
                   } else if ready && gpu_docker_labels_outcome_holds(o: labels, ready: ready) {
-                    ExitSuccess
+                    std.process.ExitSuccess
                   } else {
-                    exit_failure(reason: body)
+                    std.process.exit_failure(reason: body)
                   }
                 }
               }
@@ -704,33 +521,33 @@ fn runner_gpu_container_toolchain_converge_ci_wet() -> ProcessExit {
   }
 }
 
-data gpu_container_provision_staging_dir: NonEmptyStr = "/tmp/gunbc-gpu-container-toolchain-staging"
+data gpu_container_provision_staging_dir: std.types.NonEmptyStr = "/tmp/gunbc-gpu-container-toolchain-staging"
 
-fn gpu_container_provision_staged_path(name: NonEmptyStr) -> NonEmptyStr {
+fn gpu_container_provision_staged_path(name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   concat(concat(gpu_container_provision_staging_dir as String, "/gpu-"), name as String)
 }
 
-fn gpu_container_provision_install_dir_argv() -> List<String> {
-  coreutils_install_directory_argv(mode: declared_directory_mode(m: DirectoryOwnerOnly), path: gpu_container_provision_staging_dir as String)
+fn gpu_container_provision_install_dir_argv() -> std.types.List<String> {
+  extdeps.tools.gnu_coreutils.coreutils_install_directory_argv(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly), path: gpu_container_provision_staging_dir as String)
 }
 
-fn gpu_container_provision_enable_linger_argv(uid: Int) -> List<String> {
-  loginctl_enable_linger_argv(subject: to_string(uid) as NonEmptyStr)
+fn gpu_container_provision_enable_linger_argv(uid: Int) -> std.types.List<String> {
+  extdeps.systemd.loginctl.loginctl_enable_linger_argv(subject: to_string(uid) as std.types.NonEmptyStr)
 }
 
-fn gpu_container_provision_linger_probe_argv(uid: Int) -> List<String> {
-  [loginctl_binary_name as String, "show-user", to_string(uid) as NonEmptyStr, "-p", "Linger"]
+fn gpu_container_provision_linger_probe_argv(uid: Int) -> std.types.List<String> {
+  [extdeps.systemd.loginctl.loginctl_binary_name as String, "show-user", to_string(uid) as std.types.NonEmptyStr, "-p", "Linger"]
 }
 
 data gpu_container_provision_linger_yes: String = "Linger=yes"
 
 fn gpu_container_provision_linger_holds(stdout: String) -> Bool {
-  string_contains(s: stdout, pattern: gpu_container_provision_linger_yes)
+  std.algebra.string_contains(s: stdout, pattern: gpu_container_provision_linger_yes)
 }
 
-data gpu_container_provision_rootless_unit_name: NonEmptyStr = "docker.service"
+data gpu_container_provision_rootless_unit_name: std.types.NonEmptyStr = "docker.service"
 
-data gpu_container_provision_rootless_exec_start: NonEmptyStr = "/usr/bin/dockerd-rootless.sh"
+data gpu_container_provision_rootless_exec_start: std.types.NonEmptyStr = "/usr/bin/dockerd-rootless.sh"
 
 fn gpu_container_provision_rootless_unit_text() -> String {
   join(
@@ -772,44 +589,44 @@ fn gpu_container_provision_unit_path(home: String) -> String {
   join([gpu_container_provision_unit_dir(home: home), "/", gpu_container_provision_rootless_unit_name as String], "")
 }
 
-fn gpu_container_provision_install_unit_dir_argv(job_user: NonEmptyStr, home: String) -> List<String> {
+fn gpu_container_provision_install_unit_dir_argv(job_user: std.types.NonEmptyStr, home: String) -> std.types.List<String> {
   [
-    coreutils_install_binary_name as String,
-    coreutils_install_directory_flag as String,
-    coreutils_install_mode_flag as String,
-    coreutils_directory_mode_operand(mode: declared_directory_mode(m: DirectoryOwnerOnly)),
-    coreutils_install_owner_flag as String,
+    extdeps.tools.gnu_coreutils.coreutils_install_binary_name as String,
+    extdeps.tools.gnu_coreutils.coreutils_install_directory_flag as String,
+    extdeps.tools.gnu_coreutils.coreutils_install_mode_flag as String,
+    extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly)),
+    extdeps.tools.gnu_coreutils.coreutils_install_owner_flag as String,
     job_user as String,
     gpu_container_provision_unit_dir(home: home),
   ]
 }
 
-fn gpu_container_provision_manager_argv(verb: NonEmptyStr, uid: Int, unit: NonEmptyStr) -> List<String> {
-  ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), verb as String, unit as String]
+fn gpu_container_provision_manager_argv(verb: std.types.NonEmptyStr, uid: Int, unit: std.types.NonEmptyStr) -> std.types.List<String> {
+  ["systemctl", "--user", extdeps.systemd.systemctl.systemctl_user_machine_connector(uid: uid), verb as String, unit as String]
 }
 
-fn gpu_container_provision_reload_argv(uid: Int) -> List<String> {
-  ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), "daemon-reload"]
+fn gpu_container_provision_reload_argv(uid: Int) -> std.types.List<String> {
+  ["systemctl", "--user", extdeps.systemd.systemctl.systemctl_user_machine_connector(uid: uid), "daemon-reload"]
 }
 
-fn gpu_container_provision_enable_argv(uid: Int) -> List<String> {
-  gpu_container_provision_manager_argv(verb: systemctl_enable_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
+fn gpu_container_provision_enable_argv(uid: Int) -> std.types.List<String> {
+  gpu_container_provision_manager_argv(verb: extdeps.systemd.systemctl.systemctl_enable_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
 }
 
-fn gpu_container_provision_start_argv(uid: Int) -> List<String> {
-  gpu_container_provision_manager_argv(verb: systemctl_start_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
+fn gpu_container_provision_start_argv(uid: Int) -> std.types.List<String> {
+  gpu_container_provision_manager_argv(verb: extdeps.systemd.systemctl.systemctl_start_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
 }
 
-fn gpu_container_provision_restart_argv(uid: Int) -> List<String> {
-  gpu_container_provision_manager_argv(verb: systemctl_restart_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
+fn gpu_container_provision_restart_argv(uid: Int) -> std.types.List<String> {
+  gpu_container_provision_manager_argv(verb: extdeps.systemd.systemctl.systemctl_restart_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
 }
 
-fn gpu_container_provision_is_active_argv(uid: Int) -> List<String> {
-  gpu_container_provision_manager_argv(verb: systemctl_is_active_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
+fn gpu_container_provision_is_active_argv(uid: Int) -> std.types.List<String> {
+  gpu_container_provision_manager_argv(verb: extdeps.systemd.systemctl.systemctl_is_active_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
 }
 
-fn gpu_container_provision_is_enabled_argv(uid: Int) -> List<String> {
-  gpu_container_provision_manager_argv(verb: systemctl_is_enabled_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
+fn gpu_container_provision_is_enabled_argv(uid: Int) -> std.types.List<String> {
+  gpu_container_provision_manager_argv(verb: extdeps.systemd.systemctl.systemctl_is_enabled_verb, uid: uid, unit: gpu_container_provision_rootless_unit_name)
 }
 
 data gpu_container_provision_enabled_word: String = "enabled"
@@ -822,59 +639,59 @@ type GpuContainerProvisionStep
 
 type GpuContainerProvisionLeg {
   step: String
-  argv: List<String>
-  on_refusal: List<List<String>>
+  argv: std.types.List<String>
+  on_refusal: std.types.List<std.types.List<String>>
 }
 
-fn gpu_container_provision_leg(step: String, words: List<String>) -> GpuContainerProvisionLeg {
+fn gpu_container_provision_leg(step: String, words: std.types.List<String>) -> GpuContainerProvisionLeg {
   GpuContainerProvisionLeg { step: step, argv: words, on_refusal: [] }
 }
 
 data gpu_container_provision_unit_journal_lines: Int = 100
 
-data gpu_container_provision_uidmap_paths: List<NonEmptyStr> = ["/usr/bin/newuidmap" as NonEmptyStr, "/usr/bin/newgidmap" as NonEmptyStr]
-data gpu_container_provision_subordinate_paths: List<NonEmptyStr> = ["/etc/subuid" as NonEmptyStr, "/etc/subgid" as NonEmptyStr]
+data gpu_container_provision_uidmap_paths: std.types.List<std.types.NonEmptyStr> = ["/usr/bin/newuidmap" as std.types.NonEmptyStr, "/usr/bin/newgidmap" as std.types.NonEmptyStr]
+data gpu_container_provision_subordinate_paths: std.types.List<std.types.NonEmptyStr> = ["/etc/subuid" as std.types.NonEmptyStr, "/etc/subgid" as std.types.NonEmptyStr]
 
-fn gpu_container_provision_start_discriminators(uid: Int, job_user: NonEmptyStr) -> List<List<String>> {
+fn gpu_container_provision_start_discriminators(uid: Int, job_user: std.types.NonEmptyStr) -> std.types.List<std.types.List<String>> {
   append(
   [
-    journalctl_uid_tail_argv(uid: uid, lines: gpu_container_provision_unit_journal_lines),
-    sysctl_read_value_argv(name: apparmor_restrict_unprivileged_userns_sysctl_name),
-    argv_words(command: ls_one_per_line_command(path: "/etc/apparmor.d")),
-    unshare_map_root_user_as_uid_argv(uid: uid),
-    argv_words(command: getent_passwd_command(key: job_user)),
-    grep_fixed_string_lines_in_files_argv(pattern: job_user, paths: gpu_container_provision_subordinate_paths),
+    extdeps.systemd.journalctl.journalctl_uid_tail_argv(uid: uid, lines: gpu_container_provision_unit_journal_lines),
+    extdeps.procps.sysctl.sysctl_read_value_argv(name: extdeps.linux.apparmor_userns.apparmor_restrict_unprivileged_userns_sysctl_name),
+    extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: "/etc/apparmor.d")),
+    extdeps.linux.user_namespaces.unshare_map_root_user_as_uid_argv(uid: uid),
+    extdeps.exec.command.argv_words(command: extdeps.posix.getent.getent_passwd_command(key: job_user)),
+    extdeps.tools.grep.grep_fixed_string_lines_in_files_argv(pattern: job_user, paths: gpu_container_provision_subordinate_paths),
   ],
-  items: map(gpu_container_provision_uidmap_paths, p => argv_words(command: ls_long_directory_numeric_command(path: p as String))),
+  items: map(gpu_container_provision_uidmap_paths, p => extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.ls_long_directory_numeric_command(path: p as String))),
   )
 }
 
-fn gpu_container_provision_start_leg(uid: Int, job_user: NonEmptyStr) -> GpuContainerProvisionLeg {
+fn gpu_container_provision_start_leg(uid: Int, job_user: std.types.NonEmptyStr) -> GpuContainerProvisionLeg {
   GpuContainerProvisionLeg {
     step: "unit start",
     argv: gpu_container_provision_start_argv(uid: uid),
     on_refusal: append(
       [
-        systemctl_user_status_for_uid_argv(unit: gpu_container_provision_rootless_unit_name, uid: uid),
-        journalctl_user_unit_tail_argv(unit: gpu_container_provision_rootless_unit_name, uid: uid, lines: gpu_container_provision_unit_journal_lines),
+        extdeps.systemd.systemctl.systemctl_user_status_for_uid_argv(unit: gpu_container_provision_rootless_unit_name, uid: uid),
+        extdeps.systemd.journalctl.journalctl_user_unit_tail_argv(unit: gpu_container_provision_rootless_unit_name, uid: uid, lines: gpu_container_provision_unit_journal_lines),
       ],
       items: gpu_container_provision_start_discriminators(uid: uid, job_user: job_user),
     ),
   }
 }
 
-fn gpu_container_provision_diagnostic_text(argv: List<String>, transport: HostEffectTransport) -> String {
-  match run_argv_over_host_effect_transport(command: sudo_elevate_command(command: argv), transport: transport) {
-    RunArgvTransportRefused { reason: r } => join(["[", join(argv, " "), ": transport refused: ", r as String, "]"], "")
-    RunArgvTransportObserved { observed: o } =>
-      join(["\n--- ", join(argv, " "), " (exit=", to_string(o.exit_code), ")\n", trim(s: o.stdout), trim(s: o.stderr)], "")
+fn gpu_container_provision_diagnostic_text(argv: std.types.List<String>, transport: gunbc.host.host_effect.HostEffectTransport) -> String {
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.sudo.elevation.sudo_elevate_command(command: argv), transport: transport) {
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => join(["[", join(argv, " "), ": transport refused: ", r as String, "]"], "")
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
+      join(["\n--- ", join(argv, " "), " (exit=", to_string(o.exit_code), ")\n", std.algebra.trim(s: o.stdout), std.algebra.trim(s: o.stderr)], "")
   }
 }
 
-fn gpu_container_provision_run_leg(leg: GpuContainerProvisionLeg, transport: HostEffectTransport) -> GpuContainerProvisionStep {
-  match run_argv_over_host_effect_transport(command: sudo_elevate_command(command: leg.argv), transport: transport) {
-    RunArgvTransportRefused { reason: r } => GpuContainerProvisionRefused { step: leg.step, cause: r as String }
-    RunArgvTransportObserved { observed: o } =>
+fn gpu_container_provision_run_leg(leg: GpuContainerProvisionLeg, transport: gunbc.host.host_effect.HostEffectTransport) -> GpuContainerProvisionStep {
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.sudo.elevation.sudo_elevate_command(command: leg.argv), transport: transport) {
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => GpuContainerProvisionRefused { step: leg.step, cause: r as String }
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
       if o.exit_code == 0 {
         GpuContainerProvisioned { step: leg.step }
       } else {
@@ -882,7 +699,7 @@ fn gpu_container_provision_run_leg(leg: GpuContainerProvisionLeg, transport: Hos
           step: leg.step,
           cause: join(
             append(
-              ["exit=", to_string(o.exit_code), " ", trim(s: o.stderr)],
+              ["exit=", to_string(o.exit_code), " ", std.algebra.trim(s: o.stderr)],
               items: map(leg.on_refusal, a => gpu_container_provision_diagnostic_text(argv: a, transport: transport)),
             ),
             "",
@@ -892,8 +709,8 @@ fn gpu_container_provision_run_leg(leg: GpuContainerProvisionLeg, transport: Hos
   }
 }
 
-fn gpu_container_provision_run_legs(legs: List<GpuContainerProvisionLeg>, transport: HostEffectTransport) -> List<GpuContainerProvisionStep> {
-  fold(legs, init: ([] as List<GpuContainerProvisionStep>), f: (acc, leg) =>
+fn gpu_container_provision_run_legs(legs: std.types.List<GpuContainerProvisionLeg>, transport: gunbc.host.host_effect.HostEffectTransport) -> std.types.List<GpuContainerProvisionStep> {
+  fold(legs, init: ([] as std.types.List<GpuContainerProvisionStep>), f: (acc, leg) =>
     if gpu_container_provision_has_refusal(steps: acc) {
       acc
     } else {
@@ -902,7 +719,7 @@ fn gpu_container_provision_run_legs(legs: List<GpuContainerProvisionLeg>, transp
   )
 }
 
-fn gpu_container_provision_has_refusal(steps: List<GpuContainerProvisionStep>) -> Bool {
+fn gpu_container_provision_has_refusal(steps: std.types.List<GpuContainerProvisionStep>) -> Bool {
   steps.any(s => match s {
     GpuContainerProvisionRefused { step: _, cause: _ } => true
     GpuContainerProvisioned { step: _ } => false
@@ -914,7 +731,7 @@ data gpu_container_provision_subuid_verify_step: String = "subuid verified"
 data gpu_container_provision_subgid_verify_step: String = "subgid verified"
 
 fn gpu_container_subordinate_range_verification_proven(
-  steps: List<GpuContainerProvisionStep>,
+  steps: std.types.List<GpuContainerProvisionStep>,
   step_name: String,
 ) -> Bool {
   let successes = filter(steps, s => match s {
@@ -930,12 +747,12 @@ fn gpu_container_subordinate_range_verification_proven(
   length(successes) > 0 && length(counter_records) == 0
 }
 
-fn gpu_container_subordinate_integrity_holds(steps: List<GpuContainerProvisionStep>) -> Bool {
+fn gpu_container_subordinate_integrity_holds(steps: std.types.List<GpuContainerProvisionStep>) -> Bool {
   gpu_container_subordinate_range_verification_proven(steps: steps, step_name: gpu_container_provision_subuid_verify_step)
     && gpu_container_subordinate_range_verification_proven(steps: steps, step_name: gpu_container_provision_subgid_verify_step)
 }
 
-fn gpu_container_provision_plan_has_refusal(actions: List<GpuContainerProvisionAction>) -> Bool {
+fn gpu_container_provision_plan_has_refusal(actions: std.types.List<GpuContainerProvisionAction>) -> Bool {
   actions.any(a => match a {
     ProvisionRefusal { step: _, cause: _ } => true
     ProvisionOwnedDirectory { step: _, argv: _ } => false
@@ -947,69 +764,69 @@ fn gpu_container_provision_plan_has_refusal(actions: List<GpuContainerProvisionA
 }
 
 fn host_capability_row_observe(
-  row: HostCapabilityRow,
-  admin: SshTarget,
-  context: FleetSshExecutionContext,
-) -> HostCapabilityWitness {
-  let label = host_capability_row_label(row: row)
+  row: gunbc.runner.runner_registration_labels.HostCapabilityRow,
+  admin: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+) -> gunbc.runner.runner_registration_labels.HostCapabilityWitness {
+  let label = gunbc.runner.runner_capability_labels.host_capability_row_label(row: row)
   let transport = gpu_container_toolchain_admin_transport(target: admin, context: context)
-  let probe = run_argv_over_host_effect_transport(command: host_capability_row_presence_command(row: row), transport: transport)
+  let probe = gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: host_capability_row_presence_command(row: row), transport: transport)
   match probe {
-    RunArgvTransportRefused { reason: r } => CapabilityUnobservable { label: label, cause: r as String }
-    RunArgvTransportObserved { observed: po } =>
-      match host_capability_dropin_presence(
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => gunbc.runner.runner_registration_labels.CapabilityUnobservable { label: label, cause: r as String }
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: po } =>
+      match gunbc.runner.runner_capability_labels.host_capability_dropin_presence(
         exit_code: po.exit_code,
         stdout: po.stdout,
         unreadable_cause: gpu_docker_labels_transport_failure_text(step: join(["probe ", label, " drop-in"], ""), outcome: probe),
       ) {
-        DropinPresent => {
-          let read = run_argv_over_host_effect_transport(command: host_capability_row_read_command(row: row), transport: transport)
+        gunbc.runner.runner_capability_labels.DropinPresent => {
+          let read = gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: host_capability_row_read_command(row: row), transport: transport)
           match read {
-            RunArgvTransportRefused { reason: r } => CapabilityUnobservable { label: label, cause: r as String }
-            RunArgvTransportObserved { observed: o } =>
-              host_capability_witness_of_reads(
+            gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => gunbc.runner.runner_registration_labels.CapabilityUnobservable { label: label, cause: r as String }
+            gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
+              gunbc.runner.runner_capability_labels.host_capability_witness_of_reads(
                 label: label,
-                presence: DropinPresent,
+                presence: gunbc.runner.runner_capability_labels.DropinPresent,
                 read_exit_code: o.exit_code,
                 read_stdout: o.stdout,
                 read_cause: gpu_docker_labels_transport_failure_text(step: join(["read ", label, " drop-in"], ""), outcome: read),
               )
           }
         }
-        DropinAbsent => CapabilityAbsent { label: label }
-        DropinUnreadable { cause: c } => CapabilityUnobservable { label: label, cause: c }
+        gunbc.runner.runner_capability_labels.DropinAbsent => gunbc.runner.runner_registration_labels.CapabilityAbsent { label: label }
+        gunbc.runner.runner_capability_labels.DropinUnreadable { cause: c } => gunbc.runner.runner_registration_labels.CapabilityUnobservable { label: label, cause: c }
       }
   }
 }
 
-fn host_capability_row_presence_command(row: HostCapabilityRow) -> ArgvCommand {
-  sudo_elevate_command(
-    command: argv_words(command: env_prefixed_command(
-      bindings: [EnvSet { name: "LC_ALL", value: "C" }],
-      command: find_entry_at_path_command(root: runner_unit_dropin_search_root, path: host_capability_row_dropin_path(row: row) as String, max_depth: 2),
+fn host_capability_row_presence_command(row: gunbc.runner.runner_registration_labels.HostCapabilityRow) -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(
+    command: extdeps.exec.command.argv_words(command: extdeps.exec.command.env_prefixed_command(
+      bindings: [std.env_binding.EnvSet { name: "LC_ALL", value: "C" }],
+      command: extdeps.tools.findutils.find_entry_at_path_command(root: gunbc.runner.runner_capability_labels.runner_unit_dropin_search_root, path: gunbc.runner.runner_capability_labels.host_capability_row_dropin_path(row: row) as String, max_depth: 2),
     )),
   )
 }
 
 fn host_capability_rows_observed(
   own_label: String,
-  admin: SshTarget,
-  context: FleetSshExecutionContext,
-) -> List<HostCapabilityWitness> {
-  map(host_capability_rows_to_observe(own_label: own_label), r =>
+  admin: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+) -> std.types.List<gunbc.runner.runner_registration_labels.HostCapabilityWitness> {
+  map(gunbc.runner.runner_capability_labels.host_capability_rows_to_observe(own_label: own_label), r =>
     host_capability_row_observe(row: r, admin: admin, context: context))
 }
 
-fn host_capability_row_read_command(row: HostCapabilityRow) -> ArgvCommand {
-  sudo_elevate_command(
-    command: argv_words(command: env_prefixed_command(
-      bindings: [EnvSet { name: "LC_ALL", value: "C" }],
-      command: cat_command(path: host_capability_row_dropin_path(row: row) as String),
+fn host_capability_row_read_command(row: gunbc.runner.runner_registration_labels.HostCapabilityRow) -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(
+    command: extdeps.exec.command.argv_words(command: extdeps.exec.command.env_prefixed_command(
+      bindings: [std.env_binding.EnvSet { name: "LC_ALL", value: "C" }],
+      command: extdeps.tools.gnu_coreutils.cat_command(path: gunbc.runner.runner_capability_labels.host_capability_row_dropin_path(row: row) as String),
     )),
   )
 }
 
-fn gpu_container_provision_plan_step_names(actions: List<GpuContainerProvisionAction>) -> List<String> {
+fn gpu_container_provision_plan_step_names(actions: std.types.List<GpuContainerProvisionAction>) -> std.types.List<String> {
   flat_map(actions, a => match a {
     ProvisionRefusal { step: s, cause: _ } => [s]
     ProvisionOwnedDirectory { step: s, argv: _ } => [s]
@@ -1020,11 +837,11 @@ fn gpu_container_provision_plan_step_names(actions: List<GpuContainerProvisionAc
   })
 }
 
-fn gpu_container_provision_step_names_include(names: List<String>, wanted: String) -> Bool {
+fn gpu_container_provision_step_names_include(names: std.types.List<String>, wanted: String) -> Bool {
   names.any(n => n == wanted)
 }
 
-fn gpu_container_provision_plan_check_count(actions: List<GpuContainerProvisionAction>) -> Int {
+fn gpu_container_provision_plan_check_count(actions: std.types.List<GpuContainerProvisionAction>) -> Int {
   length(filter(actions, a => match a {
     ProvisionVerify { step: _, check: _ } => true
     ProvisionRefusal { step: _, cause: _ } => false
@@ -1035,22 +852,22 @@ fn gpu_container_provision_plan_check_count(actions: List<GpuContainerProvisionA
   }))
 }
 
-fn gpu_container_provision_first_refusal(steps: List<GpuContainerProvisionStep>) -> String? {
+fn gpu_container_provision_first_refusal(steps: std.types.List<GpuContainerProvisionStep>) -> String? {
   match filter(steps, s => match s {
     GpuContainerProvisionRefused { step: _, cause: _ } => true
     GpuContainerProvisioned { step: _ } => false
     GpuContainerProvisionSkipped { step: _, reason: _ } => false
   }).first() {
-    Absent => Absent
-    Present { value: s } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } =>
       match s {
-        GpuContainerProvisionRefused { step: st, cause: c } => Present { value: join([st, ": ", c], "") }
-        _ => Absent
+        GpuContainerProvisionRefused { step: st, cause: c } => std.optional.Present { value: join([st, ": ", c], "") }
+        _ => std.optional.Absent
       }
   }
 }
 
-fn gpu_container_provision_step_text(steps: List<GpuContainerProvisionStep>) -> String {
+fn gpu_container_provision_step_text(steps: std.types.List<GpuContainerProvisionStep>) -> String {
   join(map(steps, s => match s {
     GpuContainerProvisioned { step: st } => join(["+", st], "")
     GpuContainerProvisionRefused { step: st, cause: c } => join(["-", st, " (", c, ")"], "")
@@ -1058,8 +875,8 @@ fn gpu_container_provision_step_text(steps: List<GpuContainerProvisionStep>) -> 
   }), " ")
 }
 
-fn gpu_container_provision_read_argv(path: String) -> List<String> {
-  argv_words(command: cat_command(path: path))
+fn gpu_container_provision_read_argv(path: String) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.cat_command(path: path))
 }
 
 type GpuContainerPathObservation
@@ -1067,27 +884,27 @@ type GpuContainerPathObservation
   | GpuContainerPathPresent { path: String }
   | GpuContainerPathUnobservable { path: String, cause: String }
 
-fn gpu_container_provision_locale_pinned_ls(path: String) -> List<String> {
-  argv_words(command: env_prefixed_command(
-    bindings: [EnvSet { name: "LC_ALL", value: "C" }],
-    command: ls_one_per_line_command(path: path),
+fn gpu_container_provision_locale_pinned_ls(path: String) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.exec.command.env_prefixed_command(
+    bindings: [std.env_binding.EnvSet { name: "LC_ALL", value: "C" }],
+    command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: path),
   ))
 }
 
 data gpu_container_provision_absent_marker: String = "No such file or directory"
 
-fn gpu_container_provision_observe_path(path: String, transport: HostEffectTransport) -> GpuContainerPathObservation {
-  match run_argv_over_host_effect_transport(
-    command: sudo_elevate_command(command: gpu_container_provision_locale_pinned_ls(path: path)),
+fn gpu_container_provision_observe_path(path: String, transport: gunbc.host.host_effect.HostEffectTransport) -> GpuContainerPathObservation {
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(
+    command: extdeps.sudo.elevation.sudo_elevate_command(command: gpu_container_provision_locale_pinned_ls(path: path)),
     transport: transport) {
-    RunArgvTransportRefused { reason: r } => GpuContainerPathUnobservable { path: path, cause: r as String }
-    RunArgvTransportObserved { observed: o } =>
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => GpuContainerPathUnobservable { path: path, cause: r as String }
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
       if o.exit_code == 0 {
         GpuContainerPathPresent { path: path }
-      } else if string_contains(s: o.stderr, pattern: gpu_container_provision_absent_marker) {
+      } else if std.algebra.string_contains(s: o.stderr, pattern: gpu_container_provision_absent_marker) {
         GpuContainerPathAbsent { path: path }
       } else {
-        GpuContainerPathUnobservable { path: path, cause: join(["ls exit=", to_string(o.exit_code), " ", trim(s: o.stderr)], "") }
+        GpuContainerPathUnobservable { path: path, cause: join(["ls exit=", to_string(o.exit_code), " ", std.algebra.trim(s: o.stderr)], "") }
       }
   }
 }
@@ -1100,7 +917,7 @@ fn gpu_container_provision_podman_store_path(home: String) -> String {
   join([home, "/.local/share/containers/storage"], "")
 }
 
-fn gpu_container_provision_store_free_text(observations: List<GpuContainerPathObservation>) -> String {
+fn gpu_container_provision_store_free_text(observations: std.types.List<GpuContainerPathObservation>) -> String {
   if observations.any(o => match o {
     GpuContainerPathAbsent { path: _ } => false
     GpuContainerPathPresent { path: _ } => true
@@ -1110,11 +927,11 @@ fn gpu_container_provision_store_free_text(observations: List<GpuContainerPathOb
 
 fn gpu_container_provision_displacee_store_free(
   displacee_home: String?,
-  transport: HostEffectTransport,
+  transport: gunbc.host.host_effect.HostEffectTransport,
 ) -> Bool {
   match displacee_home {
-    Absent => false
-    Present { value: h } =>
+    std.optional.Absent => false
+    std.optional.Present { value: h } =>
       gpu_container_provision_store_free_text(
         observations: [
           gpu_container_provision_observe_path(path: gpu_container_provision_docker_store_path(home: h), transport: transport),
@@ -1127,17 +944,17 @@ fn gpu_container_provision_displacee_store_free(
 data gpu_container_provision_subordinate_write_bound: String =
   "serialized against fleet actuations; a non-fleet useradd/usermod in the read-to-rename window is detected by the re-read compare, except within the final compare-to-rename interval"
 
-data gpu_container_provision_subordinate_lock_wait: Second = second(count: 120)
+data gpu_container_provision_subordinate_lock_wait: std.measure.Second = std.measure.second(count: 120)
 
 data gpu_container_provision_subordinate_lock_conflict_exit_code: Int = 75
 
 data gpu_container_provision_namespace_scan_largest_pid: Int = 4194304
 
 data gpu_container_provision_namespace_scan_word_bytes: Int =
-  string_length(s: user_namespace_link_path(pid: gpu_container_provision_namespace_scan_largest_pid)) + 1
+  string_length(s: extdeps.linux.user_namespaces.user_namespace_link_path(pid: gpu_container_provision_namespace_scan_largest_pid)) + 1
 
 data gpu_container_provision_namespace_scan_pid_limit: Int =
-  (byte_size_count(b: host_exec_arg_max_strlen) as Int / 2) / gpu_container_provision_namespace_scan_word_bytes
+  (std.measure.byte_size_count(b: extdeps.exec.exec_arg_limit.host_exec_arg_max_strlen) as Int / 2) / gpu_container_provision_namespace_scan_word_bytes
 
 type GpuContainerProvisionMapRow
   = GpuContainerProvisionMapRowClear
@@ -1150,23 +967,23 @@ fn gpu_container_provision_map_row(row: String, first: Int, count: Int) -> GpuCo
     init: [],
     f: (acc, piece) =>
       fold(split(s: piece, delimiter: "\t"), init: acc, f: (acc2, word) =>
-        if trim(s: word) == "" { acc2 } else { append(acc2, trim(s: word)) })
+        if std.algebra.trim(s: word) == "" { acc2 } else { append(acc2, std.algebra.trim(s: word)) })
   )
-  if length(words) != user_namespace_map_row_column_count {
+  if length(words) != extdeps.linux.user_namespaces.user_namespace_map_row_column_count {
     GpuContainerProvisionMapRowUnreadable { raw: row }
   } else {
-    match words.skip(n: user_namespace_map_outside_column).first() {
-      Absent => GpuContainerProvisionMapRowUnreadable { raw: row }
-      Present { value: outer_s } =>
-        match words.skip(n: user_namespace_map_length_column).first() {
-          Absent => GpuContainerProvisionMapRowUnreadable { raw: row }
-          Present { value: length_s } =>
+    match words.skip(n: extdeps.linux.user_namespaces.user_namespace_map_outside_column).first() {
+      std.optional.Absent => GpuContainerProvisionMapRowUnreadable { raw: row }
+      std.optional.Present { value: outer_s } =>
+        match words.skip(n: extdeps.linux.user_namespaces.user_namespace_map_length_column).first() {
+          std.optional.Absent => GpuContainerProvisionMapRowUnreadable { raw: row }
+          std.optional.Present { value: length_s } =>
             match parse_int(s: outer_s) {
-              Absent => GpuContainerProvisionMapRowUnreadable { raw: row }
-              Present { value: outer } =>
+              std.optional.Absent => GpuContainerProvisionMapRowUnreadable { raw: row }
+              std.optional.Present { value: outer } =>
                 match parse_int(s: length_s) {
-                  Absent => GpuContainerProvisionMapRowUnreadable { raw: row }
-                  Present { value: span } =>
+                  std.optional.Absent => GpuContainerProvisionMapRowUnreadable { raw: row }
+                  std.optional.Present { value: span } =>
                     if outer < first + count && first < outer + span {
                       GpuContainerProvisionMapRowMapped
                     } else {
@@ -1215,16 +1032,16 @@ type GpuContainerProvisionProcessNamespace {
 type GpuContainerProvisionNamespaceBatch
   = GpuContainerProvisionNamespaceBatchAligned {
       reference: String
-      namespaces: List<GpuContainerProvisionProcessNamespace>
+      namespaces: std.types.List<GpuContainerProvisionProcessNamespace>
       gone: Int
     }
   | GpuContainerProvisionNamespaceBatchUnreadable { cause: String }
 
 fn gpu_container_provision_pair_pid_namespaces(
-  pids: List<Int>,
-  targets: List<String>,
-) -> List<GpuContainerProvisionProcessNamespace> {
-  zip_map(a: pids, b: targets, f: fn(pid, target) { GpuContainerProvisionProcessNamespace { pid: pid, target: target } })
+  pids: std.types.List<Int>,
+  targets: std.types.List<String>,
+) -> std.types.List<GpuContainerProvisionProcessNamespace> {
+  std.algebra.zip_map(a: pids, b: targets, f: fn(pid, target) { GpuContainerProvisionProcessNamespace { pid: pid, target: target } })
 }
 
 type GpuContainerProvisionPidVanished {
@@ -1232,26 +1049,26 @@ type GpuContainerProvisionPidVanished {
   gone: Bool
 }
 
-fn gpu_container_provision_pid_named_gone(pid: Int, stderr_lines: List<String>) -> Bool {
-  stderr_lines.any(line => trim(s: line) == join(["readlink: ", user_namespace_link_path(pid: pid), ": No such file or directory"], ""))
+fn gpu_container_provision_pid_named_gone(pid: Int, stderr_lines: std.types.List<String>) -> Bool {
+  stderr_lines.any(line => std.algebra.trim(s: line) == join(["readlink: ", extdeps.linux.user_namespaces.user_namespace_link_path(pid: pid), ": No such file or directory"], ""))
 }
 
 fn gpu_container_provision_namespace_batch_reading(
   reference: String,
-  pids: List<Int>,
+  pids: std.types.List<Int>,
   exit_code: Int,
   stdout: String,
   stderr: String,
 ) -> GpuContainerProvisionNamespaceBatch {
-  let lines = filter(split(s: stdout, delimiter: "\n"), line => trim(s: line) != "")
-  let stderr_lines = filter(split(s: stderr, delimiter: "\n"), line => trim(s: line) != "")
+  let lines = filter(split(s: stdout, delimiter: "\n"), line => std.algebra.trim(s: line) != "")
+  let stderr_lines = filter(split(s: stderr, delimiter: "\n"), line => std.algebra.trim(s: line) != "")
   let asked = map(pids, pid => GpuContainerProvisionPidVanished { pid: pid, gone: gpu_container_provision_pid_named_gone(pid: pid, stderr_lines: stderr_lines) })
   let gone = map(filter(asked, a => a.gone), a => a.pid)
   let remaining = map(filter(asked, a => !a.gone), a => a.pid)
   let expected_exit = if length(stderr_lines) == 0 { 0 } else { 1 }
   if length(stderr_lines) != length(gone) {
     GpuContainerProvisionNamespaceBatchUnreadable {
-      cause: join(["readlink reported ", to_string(length(stderr_lines) - length(gone)), " failure(s) that are not a vanished pid: ", trim(s: stderr)], "")
+      cause: join(["readlink reported ", to_string(length(stderr_lines) - length(gone)), " failure(s) that are not a vanished pid: ", std.algebra.trim(s: stderr)], "")
     }
   } else if exit_code != expected_exit {
     GpuContainerProvisionNamespaceBatchUnreadable {
@@ -1264,7 +1081,7 @@ fn gpu_container_provision_namespace_batch_reading(
   } else {
     GpuContainerProvisionNamespaceBatchAligned {
       reference: reference,
-      namespaces: gpu_container_provision_pair_pid_namespaces(pids: remaining, targets: map(lines, line => trim(s: line))),
+      namespaces: gpu_container_provision_pair_pid_namespaces(pids: remaining, targets: map(lines, line => std.algebra.trim(s: line))),
       gone: length(gone),
     }
   }
@@ -1272,50 +1089,50 @@ fn gpu_container_provision_namespace_batch_reading(
 
 fn gpu_container_provision_namespace_link_read(
   path: String,
-  transport: HostEffectTransport,
+  transport: gunbc.host.host_effect.HostEffectTransport,
 ) -> GpuContainerProvisionNamespaceLink {
-  match run_argv_over_host_effect_transport(
-    command: sudo_elevate_command(command: gpu_container_provision_link_read_argv(path: path)),
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(
+    command: extdeps.sudo.elevation.sudo_elevate_command(command: gpu_container_provision_link_read_argv(path: path)),
     transport: transport) {
-    RunArgvTransportRefused { reason: r } =>
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } =>
       GpuContainerProvisionNamespaceLinkUnreadable { path: path, cause: r as String }
-    RunArgvTransportObserved { observed: o } =>
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
       if o.exit_code != 0 {
         GpuContainerProvisionNamespaceLinkUnreadable {
           path: path,
-          cause: join(["exit ", to_string(o.exit_code), " ", trim(s: o.stderr)], ""),
+          cause: join(["exit ", to_string(o.exit_code), " ", std.algebra.trim(s: o.stderr)], ""),
         }
-      } else if trim(s: o.stdout) == "" {
+      } else if std.algebra.trim(s: o.stdout) == "" {
         GpuContainerProvisionNamespaceLinkUnreadable {
           path: path,
           cause: "readlink answered an empty target for a path it exited 0 on",
         }
       } else {
-        GpuContainerProvisionNamespaceLinkRead { target: trim(s: o.stdout) }
+        GpuContainerProvisionNamespaceLinkRead { target: std.algebra.trim(s: o.stdout) }
       }
   }
 }
 
-fn gpu_container_provision_link_read_argv(path: String) -> List<String> {
-  argv_words(command: readlink_command(path: path))
+fn gpu_container_provision_link_read_argv(path: String) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.readlink_command(path: path))
 }
 
-fn gpu_container_provision_namespace_batch_argv(paths: List<String>) -> List<String> {
-  argv_words(command: readlink_links_command(paths: paths))
+fn gpu_container_provision_namespace_batch_argv(paths: std.types.List<String>) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.readlink_links_command(paths: paths))
 }
 
 fn gpu_container_provision_namespace_batch(
   reference: String,
-  pids: List<Int>,
-  transport: HostEffectTransport,
+  pids: std.types.List<Int>,
+  transport: gunbc.host.host_effect.HostEffectTransport,
 ) -> GpuContainerProvisionNamespaceBatch {
-  let paths = map(pids, pid => user_namespace_link_path(pid: pid))
-  match run_argv_over_host_effect_transport(
-    command: sudo_elevate_command(command: gpu_container_provision_namespace_batch_argv(paths: paths)),
+  let paths = map(pids, pid => extdeps.linux.user_namespaces.user_namespace_link_path(pid: pid))
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(
+    command: extdeps.sudo.elevation.sudo_elevate_command(command: gpu_container_provision_namespace_batch_argv(paths: paths)),
     transport: transport) {
-    RunArgvTransportRefused { reason: r } =>
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } =>
       GpuContainerProvisionNamespaceBatchUnreadable { cause: r as String }
-    RunArgvTransportObserved { observed: o } =>
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
       gpu_container_provision_namespace_batch_reading(
         reference: reference, pids: pids, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
   }
@@ -1339,14 +1156,14 @@ fn gpu_container_provision_map_scan(
       GpuContainerProvisionMapNamespaceUnreadable { cause: why }
     GpuContainerProvisionNamespaceChild { process_namespace: _, init_namespace: _ } =>
       fold(
-        filter(split(s: text, delimiter: "\n"), line => trim(s: line) != ""),
+        filter(split(s: text, delimiter: "\n"), line => std.algebra.trim(s: line) != ""),
         init: GpuContainerProvisionMapClear,
         f: (acc, line) =>
           match acc {
             GpuContainerProvisionMapClear =>
-              match gpu_container_provision_map_row(row: trim(s: line), first: first, count: count) {
+              match gpu_container_provision_map_row(row: std.algebra.trim(s: line), first: first, count: count) {
                 GpuContainerProvisionMapRowClear => GpuContainerProvisionMapClear
-                GpuContainerProvisionMapRowMapped => GpuContainerProvisionMapMappedFromRange { row: trim(s: line) }
+                GpuContainerProvisionMapRowMapped => GpuContainerProvisionMapMappedFromRange { row: std.algebra.trim(s: line) }
                 GpuContainerProvisionMapRowUnreadable { raw: r } => GpuContainerProvisionMapUnreadableRow { row: r }
               }
             GpuContainerProvisionMapMappedFromRange { row: _ } => acc
@@ -1358,47 +1175,47 @@ fn gpu_container_provision_map_scan(
 }
 
 fn gpu_container_provision_pid_map(
-  account: NonEmptyStr,
+  account: std.types.NonEmptyStr,
   pid: Int,
   map_name: String,
-  ranges: List<SubordinateRange>,
+  ranges: std.types.List<extdeps.shadow.subordinate_ids.SubordinateRange>,
   scope: GpuContainerProvisionNamespaceScope,
-  transport: HostEffectTransport,
+  transport: gunbc.host.host_effect.HostEffectTransport,
 ) -> String? {
   match scope {
     GpuContainerProvisionNamespaceInitial { namespace: _ } => none
     GpuContainerProvisionNamespaceUnreadable { cause: why } =>
-      Present { value: join([account as String, " pid ", to_string(pid), ": cannot tell which user namespace it is in (", why, ")"], "") }
+      std.optional.Present { value: join([account as String, " pid ", to_string(pid), ": cannot tell which user namespace it is in (", why, ")"], "") }
     GpuContainerProvisionNamespaceChild { process_namespace: pns, init_namespace: _ } =>
-      match run_argv_over_host_effect_transport(
-        command: sudo_elevate_command(command: gpu_container_provision_read_argv(
+      match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(
+        command: extdeps.sudo.elevation.sudo_elevate_command(command: gpu_container_provision_read_argv(
           path: join(["/proc/", to_string(pid), "/", map_name], ""))),
         transport: transport) {
-        RunArgvTransportRefused { reason: r } =>
-          Present { value: join([account as String, " pid ", to_string(pid), ": ", r as String], "") }
-        RunArgvTransportObserved { observed: o } =>
-          if o.exit_code != 0 && string_contains(s: o.stderr, pattern: "No such file") {
+        gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } =>
+          std.optional.Present { value: join([account as String, " pid ", to_string(pid), ": ", r as String], "") }
+        gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
+          if o.exit_code != 0 && std.algebra.string_contains(s: o.stderr, pattern: "No such file") {
             none
           } else if o.exit_code != 0 {
-            Present { value: join([account as String, " pid ", to_string(pid), ": cannot read ", map_name, " (exit ", to_string(o.exit_code), " ", trim(s: o.stderr), ")"], "") }
+            std.optional.Present { value: join([account as String, " pid ", to_string(pid), ": cannot read ", map_name, " (exit ", to_string(o.exit_code), " ", std.algebra.trim(s: o.stderr), ")"], "") }
           } else {
             fold(ranges, init: none, f: (acc, r) =>
               match acc {
-                Present { value: _ } => acc
-                Absent =>
+                std.optional.Present { value: _ } => acc
+                std.optional.Absent =>
                   match gpu_container_provision_map_scan(
                     scope: scope, text: o.stdout, first: r.first, count: r.count) {
                     GpuContainerProvisionMapClear => none
                     GpuContainerProvisionMapMappedFromRange { row: row } =>
-                      Present { value: join(
+                      std.optional.Present { value: join(
                         [account as String, " pid ", to_string(pid), " has a namespace mapped from the range being moved (",
                          map_name, " row ", row, " of user namespace ", pns, " overlaps ",
                          to_string(r.first), ":", to_string(r.count), ")"],
                         "") }
                     GpuContainerProvisionMapUnreadableRow { row: row } =>
-                      Present { value: join([account as String, " pid ", to_string(pid), ": unreadable ", map_name, " row ", row], "") }
+                      std.optional.Present { value: join([account as String, " pid ", to_string(pid), ": unreadable ", map_name, " row ", row], "") }
                     GpuContainerProvisionMapNamespaceUnreadable { cause: why } =>
-                      Present { value: join([account as String, " pid ", to_string(pid), ": cannot tell which user namespace it is in (", why, ")"], "") }
+                      std.optional.Present { value: join([account as String, " pid ", to_string(pid), ": cannot tell which user namespace it is in (", why, ")"], "") }
                   }
               })
           }
@@ -1407,51 +1224,51 @@ fn gpu_container_provision_pid_map(
 }
 
 fn gpu_container_provision_displaced_maps(
-  account: NonEmptyStr,
+  account: std.types.NonEmptyStr,
   map_name: String,
-  ranges: List<SubordinateRange>,
-  transport: HostEffectTransport,
+  ranges: std.types.List<extdeps.shadow.subordinate_ids.SubordinateRange>,
+  transport: gunbc.host.host_effect.HostEffectTransport,
 ) -> String? {
   if length(ranges) == 0 {
     none
   } else {
-    match run_argv_over_host_effect_transport(
-      command: sudo_elevate_command(command: pgrep_user_argv(user: account)),
+    match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(
+      command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.procps.pgrep.pgrep_user_argv(user: account)),
       transport: transport) {
-      RunArgvTransportRefused { reason: r } =>
-        Present { value: join(["cannot scan processes of ", account as String, ": ", r as String], "") }
-      RunArgvTransportObserved { observed: o } =>
-        match pgrep_scan_outcome(exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr) {
-          PgrepScanFailed { exit_code: c, stderr: e } =>
-            Present { value: join(["pgrep -u ", account as String, " failed (exit ", to_string(c), " ", trim(s: e), ")"], "") }
-          PgrepNoMatch => none
-          PgrepMatched { listing: listing } =>
-            match pgrep_pid_listing(stdout: listing) {
-              PgrepPidLineUnparseable { line: l } =>
-                Present { value: join([account as String, ": pgrep printed a non-integer pid ", l], "") }
-              PgrepPidsRead { pids: pids } =>
+      gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } =>
+        std.optional.Present { value: join(["cannot scan processes of ", account as String, ": ", r as String], "") }
+      gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
+        match extdeps.procps.pgrep.pgrep_scan_outcome(exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr) {
+          extdeps.procps.pgrep.PgrepScanFailed { exit_code: c, stderr: e } =>
+            std.optional.Present { value: join(["pgrep -u ", account as String, " failed (exit ", to_string(c), " ", std.algebra.trim(s: e), ")"], "") }
+          extdeps.procps.pgrep.PgrepNoMatch => none
+          extdeps.procps.pgrep.PgrepMatched { listing: listing } =>
+            match extdeps.procps.pgrep.pgrep_pid_listing(stdout: listing) {
+              extdeps.procps.pgrep.PgrepPidLineUnparseable { line: l } =>
+                std.optional.Present { value: join([account as String, ": pgrep printed a non-integer pid ", l], "") }
+              extdeps.procps.pgrep.PgrepPidsRead { pids: pids } =>
                 if length(pids) > gpu_container_provision_namespace_scan_pid_limit {
-                  Present { value: join(
+                  std.optional.Present { value: join(
                     [account as String, " has ", to_string(length(pids)), " processes; this converge certifies at most ",
                      to_string(gpu_container_provision_namespace_scan_pid_limit), " and refuses to certify fewer"],
                     "") }
                 } else {
                   match gpu_container_provision_namespace_link_read(
-                    path: init_user_namespace_link_path, transport: transport) {
+                    path: extdeps.linux.user_namespaces.init_user_namespace_link_path, transport: transport) {
                     GpuContainerProvisionNamespaceLinkUnreadable { path: p, cause: why } =>
-                      Present { value: join(
+                      std.optional.Present { value: join(
                         ["cannot read the initial user namespace (", p, ": ", why, "); no process's namespace can be told apart from it"],
                         "") }
                     GpuContainerProvisionNamespaceLinkRead { target: reference } =>
                       match gpu_container_provision_namespace_batch(
                         reference: reference, pids: pids, transport: transport) {
                         GpuContainerProvisionNamespaceBatchUnreadable { cause: why } =>
-                          Present { value: join(["cannot scan the user namespaces of ", account as String, ": ", why], "") }
+                          std.optional.Present { value: join(["cannot scan the user namespaces of ", account as String, ": ", why], "") }
                         GpuContainerProvisionNamespaceBatchAligned { reference: _, namespaces: namespaces, gone: _ } =>
                           fold(namespaces, init: none, f: (acc, at) =>
                             match acc {
-                              Present { value: _ } => acc
-                              Absent => gpu_container_provision_pid_map(
+                              std.optional.Present { value: _ } => acc
+                              std.optional.Absent => gpu_container_provision_pid_map(
                                 account: account, pid: at.pid, map_name: map_name, ranges: ranges,
                                 scope: gpu_container_provision_namespace_scope(
                                   link: GpuContainerProvisionNamespaceLinkRead { target: at.target },
@@ -1470,10 +1287,10 @@ fn gpu_container_provision_displaced_maps(
 fn gpu_container_provision_subordinate_write(
   step: String,
   path: String,
-  steps: List<SubordinateStep>,
-  rows: List<SubordinateRange>,
-  reading: SubordinateFileReading,
-) -> List<GpuContainerProvisionAction> {
+  steps: std.types.List<extdeps.shadow.subordinate_ids.SubordinateStep>,
+  rows: std.types.List<extdeps.shadow.subordinate_ids.SubordinateRange>,
+  reading: extdeps.shadow.subordinate_ids.SubordinateFileReading,
+) -> std.types.List<GpuContainerProvisionAction> {
   if length(steps) == 0 {
     []
   } else {
@@ -1481,8 +1298,8 @@ fn gpu_container_provision_subordinate_write(
       ProvisionSubordinateRangesFile {
         step: step,
         path: path,
-        content: render_subordinate_file(reading: reading, rs: rows),
-        expected: subordinate_file_bytes(reading: reading),
+        content: extdeps.shadow.subordinate_ids.render_subordinate_file(reading: reading, rs: rows),
+        expected: extdeps.shadow.subordinate_ids.subordinate_file_bytes(reading: reading),
       },
     ]
   }
@@ -1490,14 +1307,14 @@ fn gpu_container_provision_subordinate_write(
 
 fn gpu_container_provision_subordinate_writes(
   uid_path: String,
-  uid_steps: List<SubordinateStep>,
-  uid_rows: List<SubordinateRange>,
-  uid_reading: SubordinateFileReading,
+  uid_steps: std.types.List<extdeps.shadow.subordinate_ids.SubordinateStep>,
+  uid_rows: std.types.List<extdeps.shadow.subordinate_ids.SubordinateRange>,
+  uid_reading: extdeps.shadow.subordinate_ids.SubordinateFileReading,
   gid_path: String,
-  gid_steps: List<SubordinateStep>,
-  gid_rows: List<SubordinateRange>,
-  gid_reading: SubordinateFileReading,
-) -> List<GpuContainerProvisionAction> {
+  gid_steps: std.types.List<extdeps.shadow.subordinate_ids.SubordinateStep>,
+  gid_rows: std.types.List<extdeps.shadow.subordinate_ids.SubordinateRange>,
+  gid_reading: extdeps.shadow.subordinate_ids.SubordinateFileReading,
+) -> std.types.List<GpuContainerProvisionAction> {
   append(
     gpu_container_provision_subordinate_write(
       step: "subuid", path: uid_path, steps: uid_steps, rows: uid_rows, reading: uid_reading),
@@ -1506,24 +1323,24 @@ fn gpu_container_provision_subordinate_writes(
 }
 
 type GpuContainerSubordinateReconcile
-  = GpuContainerSubordinatePlanned { actions: List<GpuContainerProvisionAction>, report: String }
+  = GpuContainerSubordinatePlanned { actions: std.types.List<GpuContainerProvisionAction>, report: String }
   | GpuContainerSubordinateRefused { reason: String }
   | GpuContainerSubordinateUnreadable { reason: String }
 
 fn gpu_container_provision_subordinate_reconcile(
-  job_user: NonEmptyStr,
-  ids: RunnerHostSubordinateIds,
+  job_user: std.types.NonEmptyStr,
+  ids: gunbc.runner.runner_host_deploy.RunnerHostSubordinateIds,
   displacee_home: String?,
-  transport: HostEffectTransport,
+  transport: gunbc.host.host_effect.HostEffectTransport,
 ) -> GpuContainerSubordinateReconcile {
-  let uid_path = subordinate_id_file_path(f: SubordinateUids)
-  let gid_path = subordinate_id_file_path(f: SubordinateGids)
+  let uid_path = extdeps.shadow.subordinate_ids.subordinate_id_file_path(f: extdeps.shadow.subordinate_ids.SubordinateUids)
+  let gid_path = extdeps.shadow.subordinate_ids.subordinate_id_file_path(f: extdeps.shadow.subordinate_ids.SubordinateGids)
   let store_free = gpu_container_provision_displacee_store_free(displacee_home: displacee_home, transport: transport)
   let uid_reading = gpu_container_provision_file_reading(
     path: uid_path, transport: transport)
   let gid_reading = gpu_container_provision_file_reading(
     path: gid_path, transport: transport)
-  let uid_plan = plan_subordinate_file(
+  let uid_plan = extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: uid_path,
     reading: uid_reading,
     account: job_user,
@@ -1532,7 +1349,7 @@ fn gpu_container_provision_subordinate_reconcile(
     displaceable: ids.displaceable,
     displaceable_store_free: store_free,
     displacee_regrant_first: ids.displacee_regrant_first)
-  let gid_plan = plan_subordinate_file(
+  let gid_plan = extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: gid_path,
     reading: gid_reading,
     account: job_user,
@@ -1542,11 +1359,11 @@ fn gpu_container_provision_subordinate_reconcile(
     displaceable_store_free: store_free,
     displacee_regrant_first: ids.displacee_regrant_first)
   match uid_plan {
-    SubordinatePlanRefused { reason: r } => GpuContainerSubordinateRefused { reason: concat(uid_path, ": ", r) }
-    SubordinatePlanSteps { steps: us, rows: urs } =>
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: r } => GpuContainerSubordinateRefused { reason: concat(uid_path, ": ", r) }
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: us, rows: urs } =>
       match gid_plan {
-        SubordinatePlanRefused { reason: r } => GpuContainerSubordinateRefused { reason: concat(gid_path, ": ", r) }
-        SubordinatePlanSteps { steps: gs, rows: grs } =>
+        extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: r } => GpuContainerSubordinateRefused { reason: concat(gid_path, ": ", r) }
+        extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: gs, rows: grs } =>
           if length(us) == 0 && length(gs) == 0 {
             GpuContainerSubordinatePlanned {
               actions: [],
@@ -1556,17 +1373,17 @@ fn gpu_container_provision_subordinate_reconcile(
             match gpu_container_provision_displaced_maps(
               account: ids.displaceable,
               map_name: "uid_map",
-              ranges: subordinate_ranges_for(rs: subordinate_file_ranges(reading: uid_reading), account: ids.displaceable),
+              ranges: extdeps.shadow.subordinate_ids.subordinate_ranges_for(rs: extdeps.shadow.subordinate_ids.subordinate_file_ranges(reading: uid_reading), account: ids.displaceable),
               transport: transport) {
-              Present { value: why } => GpuContainerSubordinateRefused { reason: why }
-              Absent =>
+              std.optional.Present { value: why } => GpuContainerSubordinateRefused { reason: why }
+              std.optional.Absent =>
                 match gpu_container_provision_displaced_maps(
                   account: ids.displaceable,
                   map_name: "gid_map",
-                  ranges: subordinate_ranges_for(rs: subordinate_file_ranges(reading: gid_reading), account: ids.displaceable),
+                  ranges: extdeps.shadow.subordinate_ids.subordinate_ranges_for(rs: extdeps.shadow.subordinate_ids.subordinate_file_ranges(reading: gid_reading), account: ids.displaceable),
                   transport: transport) {
-                  Present { value: why } => GpuContainerSubordinateRefused { reason: why }
-                  Absent => GpuContainerSubordinatePlanned {
+                  std.optional.Present { value: why } => GpuContainerSubordinateRefused { reason: why }
+                  std.optional.Absent => GpuContainerSubordinatePlanned {
                     actions: gpu_container_provision_subordinate_writes(
                       uid_path: uid_path,
                       uid_steps: us,
@@ -1577,7 +1394,7 @@ fn gpu_container_provision_subordinate_reconcile(
                       gid_rows: grs,
                       gid_reading: gid_reading),
                     report: join(
-                      [subordinate_plan_text(plan: uid_plan), " | ", subordinate_plan_text(plan: gid_plan), " | ",
+                      [extdeps.shadow.subordinate_ids.subordinate_plan_text(plan: uid_plan), " | ", extdeps.shadow.subordinate_ids.subordinate_plan_text(plan: gid_plan), " | ",
                        gpu_container_provision_subordinate_write_bound],
                       ""),
                   }
@@ -1588,14 +1405,14 @@ fn gpu_container_provision_subordinate_reconcile(
   }
 }
 
-fn gpu_container_provision_file_reading(path: String, transport: HostEffectTransport) -> SubordinateFileReading {
-  match run_argv_over_host_effect_transport(
-    command: sudo_elevate_command(command: argv_words(command: od_hex_file_command(path: path))),
+fn gpu_container_provision_file_reading(path: String, transport: gunbc.host.host_effect.HostEffectTransport) -> extdeps.shadow.subordinate_ids.SubordinateFileReading {
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(
+    command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.od_hex_file_command(path: path))),
     transport: transport) {
-    RunArgvTransportRefused { reason: r } =>
-      SubordinateFileUnreadable { path: path, cause: r as String }
-    RunArgvTransportObserved { observed: o } =>
-      parse_subordinate_file_exact(path: path, exit_code: o.exit_code, od_stdout: o.stdout, stderr: o.stderr)
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } =>
+      extdeps.shadow.subordinate_ids.SubordinateFileUnreadable { path: path, cause: r as String }
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
+      extdeps.shadow.subordinate_ids.parse_subordinate_file_exact(path: path, exit_code: o.exit_code, od_stdout: o.stdout, stderr: o.stderr)
   }
 }
 
@@ -1604,7 +1421,7 @@ type GpuContainerProvisionWriteScope
   = WriteScopeJobUserHome
   | WriteScopeSystemEtc
 
-fn gpu_container_provision_write_scope_tree(scope: GpuContainerProvisionWriteScope) -> FileTreeScope {
+fn gpu_container_provision_write_scope_tree(scope: GpuContainerProvisionWriteScope) -> gunbc.file_access.FileTreeScope {
   match scope {
     WriteScopeJobUserHome => gpu_container_provision_home_scope
     WriteScopeSystemEtc => gpu_docker_labels_file_scope
@@ -1612,10 +1429,10 @@ fn gpu_container_provision_write_scope_tree(scope: GpuContainerProvisionWriteSco
 }
 
 type GpuContainerProvisionAction
-  = ProvisionOwnedDirectory { step: String, argv: List<String> }
+  = ProvisionOwnedDirectory { step: String, argv: std.types.List<String> }
   | ProvisionRootOwnedFile { step: String, path: String, content: String, scope: GpuContainerProvisionWriteScope }
   | ProvisionSubordinateRangesFile { step: String, path: String, content: String, expected: String }
-  | ProvisionLegs { legs: List<GpuContainerProvisionLeg> }
+  | ProvisionLegs { legs: std.types.List<GpuContainerProvisionLeg> }
   | ProvisionVerify { step: String, check: GpuContainerProvisionCheck }
   | ProvisionRefusal { step: String, cause: String }
 
@@ -1625,19 +1442,19 @@ type GpuContainerRangeFile
 
 fn gpu_container_range_file_path(f: GpuContainerRangeFile) -> String {
   match f {
-    RangeSubordinateUids => subordinate_id_file_path(f: SubordinateUids)
-    RangeSubordinateGids => subordinate_id_file_path(f: SubordinateGids)
+    RangeSubordinateUids => extdeps.shadow.subordinate_ids.subordinate_id_file_path(f: extdeps.shadow.subordinate_ids.SubordinateUids)
+    RangeSubordinateGids => extdeps.shadow.subordinate_ids.subordinate_id_file_path(f: extdeps.shadow.subordinate_ids.SubordinateGids)
   }
 }
 
 type GpuContainerProvisionCheck
-  = VerifySubordinateRanges { file: GpuContainerRangeFile, job_user: NonEmptyStr, first: Int, count: Int }
+  = VerifySubordinateRanges { file: GpuContainerRangeFile, job_user: std.types.NonEmptyStr, first: Int, count: Int }
   | VerifyLinger { uid: Int }
   | VerifyUnitEnabled { uid: Int }
   | VerifyUnitActive { uid: Int }
   | VerifyKeyringFingerprint { keyring_path: String, expected_fingerprint: String }
 
-fn gpu_container_provision_check_argv(check: GpuContainerProvisionCheck) -> List<String> {
+fn gpu_container_provision_check_argv(check: GpuContainerProvisionCheck) -> std.types.List<String> {
   match check {
     VerifySubordinateRanges { file: f, job_user: _, first: _, count: _ } => gpu_container_provision_read_argv(path: gpu_container_range_file_path(f: f))
     VerifyLinger { uid: u } => gpu_container_provision_linger_probe_argv(uid: u)
@@ -1647,46 +1464,46 @@ fn gpu_container_provision_check_argv(check: GpuContainerProvisionCheck) -> List
   }
 }
 
-fn gpu_container_provision_show_keys_argv(keyring_path: String) -> List<String> {
+fn gpu_container_provision_show_keys_argv(keyring_path: String) -> std.types.List<String> {
   ["gpg", "--batch", "--with-colons", "--show-keys", keyring_path]
 }
 
 fn gpu_container_provision_check_verdict(
   check: GpuContainerProvisionCheck,
-  job_user: NonEmptyStr,
+  job_user: std.types.NonEmptyStr,
   stdout: String,
 ) -> String? {
   match check {
     VerifySubordinateRanges { file: file, job_user: j, first: f, count: c } => {
-      let rs = parse_subordinate_file(path: gpu_container_range_file_path(f: file), exit_code: 0, stdout: stdout, stderr: "")
+      let rs = extdeps.shadow.subordinate_ids.parse_subordinate_file(path: gpu_container_range_file_path(f: file), exit_code: 0, stdout: stdout, stderr: "")
       match rs {
-        SubordinateFileUnreadable { path: _, cause: cc } => Present { value: cc }
-        SubordinateFileRead { path: _, bytes: _, ranges: ranges } =>
-          if subordinate_ranges_for(rs: ranges, account: j).any(r => r.first == f && r.count == c) {
-            Absent
+        extdeps.shadow.subordinate_ids.SubordinateFileUnreadable { path: _, cause: cc } => std.optional.Present { value: cc }
+        extdeps.shadow.subordinate_ids.SubordinateFileRead { path: _, bytes: _, ranges: ranges } =>
+          if extdeps.shadow.subordinate_ids.subordinate_ranges_for(rs: ranges, account: j).any(r => r.first == f && r.count == c) {
+            std.optional.Absent
           } else {
-            Present { value: join([j as String, " does not hold ", to_string(f), "+", to_string(c), " in ",
+            std.optional.Present { value: join([j as String, " does not hold ", to_string(f), "+", to_string(c), " in ",
                                    gpu_container_range_file_path(f: file), " after the subordinate write"], "") }
           }
       }
     }
     VerifyLinger { uid: _ } =>
       if gpu_container_provision_linger_holds(stdout: stdout) {
-        Absent
+        std.optional.Absent
       } else {
-        Present { value: join(["loginctl did not report ", gpu_container_provision_linger_yes], "") }
+        std.optional.Present { value: join(["loginctl did not report ", gpu_container_provision_linger_yes], "") }
       }
     VerifyUnitEnabled { uid: _ } =>
-      if trim(s: stdout) == gpu_container_provision_enabled_word {
-        Absent
+      if std.algebra.trim(s: stdout) == gpu_container_provision_enabled_word {
+        std.optional.Absent
       } else {
-        Present { value: join([gpu_container_provision_rootless_unit_name as String, " is-enabled printed '", trim(s: stdout), "', not 'enabled'"], "") }
+        std.optional.Present { value: join([gpu_container_provision_rootless_unit_name as String, " is-enabled printed '", std.algebra.trim(s: stdout), "', not 'enabled'"], "") }
       }
     VerifyUnitActive { uid: _ } =>
-      if trim(s: stdout) == gpu_container_provision_active_word {
-        Absent
+      if std.algebra.trim(s: stdout) == gpu_container_provision_active_word {
+        std.optional.Absent
       } else {
-        Present { value: join([gpu_container_provision_rootless_unit_name as String, " is-active printed '", trim(s: stdout), "', not 'active'"], "") }
+        std.optional.Present { value: join([gpu_container_provision_rootless_unit_name as String, " is-active printed '", std.algebra.trim(s: stdout), "', not 'active'"], "") }
       }
     VerifyKeyringFingerprint { keyring_path: path, expected_fingerprint: want } =>
       gpu_container_provision_keyring_verdict(keyring_path: path, expected_fingerprint: want, stdout: stdout)
@@ -1696,95 +1513,95 @@ fn gpu_container_provision_check_verdict(
 fn gpu_container_provision_keyring_verdict(keyring_path: String, expected_fingerprint: String, stdout: String) -> String? {
   let seen = gpu_container_provision_keyring_fingerprints(stdout: stdout)
   if seen.any(f => f == expected_fingerprint) {
-    Absent
+    std.optional.Absent
   } else {
-    Present { value: join(["NvidiaKeyringFingerprintRefusal: fetched keyring ", keyring_path, " printed no fpr record equal to the pinned ", expected_fingerprint, if length(seen) == 0 { " (no fpr record at all)" } else { join([" (saw: ", join(seen, ", "), ")"], "") }], "") }
+    std.optional.Present { value: join(["NvidiaKeyringFingerprintRefusal: fetched keyring ", keyring_path, " printed no fpr record equal to the pinned ", expected_fingerprint, if length(seen) == 0 { " (no fpr record at all)" } else { join([" (saw: ", join(seen, ", "), ")"], "") }], "") }
   }
 }
 
-fn gpu_container_provision_keyring_fingerprints(stdout: String) -> List<String> {
+fn gpu_container_provision_keyring_fingerprints(stdout: String) -> std.types.List<String> {
   let fpr_lines = filter(split(s: stdout, delimiter: "\n"), l => starts_with(s: l, prefix: "fpr:"))
   map(fpr_lines, l => match split(s: l, delimiter: ":").skip(n: 9).first() {
-    Absent => ""
-    Present { value: f } => f
+    std.optional.Absent => ""
+    std.optional.Present { value: f } => f
   })
 }
 
 fn gpu_container_provision_run_action(
   action: GpuContainerProvisionAction,
-  admin: SshTarget,
-  context: FleetSshExecutionContext,
-  job_user: NonEmptyStr,
-) -> List<GpuContainerProvisionStep> {
+  admin: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  job_user: std.types.NonEmptyStr,
+) -> std.types.List<GpuContainerProvisionStep> {
   let transport = gpu_container_toolchain_admin_transport(target: admin, context: context)
   match action {
     ProvisionRefusal { step: s, cause: c } => [GpuContainerProvisionRefused { step: s, cause: c }]
     ProvisionOwnedDirectory { step: s, argv: a } =>
       [gpu_container_provision_run_leg(leg: gpu_container_provision_leg(step: s, words: a), transport: transport)]
     ProvisionRootOwnedFile { step: s, path: p, content: c, scope: sc } =>
-      match converge_typed_remote_file(
+      match gunbc.typed_remote_file_write.converge_typed_remote_file(
         target: admin,
         context: context,
-        admission: typed_remote_file_write_seal(path: p, content: c, allowed_scope: gpu_container_provision_write_scope_tree(scope: sc)),
-        mode: RemoteFileModeOwnerReadWriteWorldRead,
-        privilege: RemoteFileViaNonInteractiveSudo,
-        validation: NoValidation,
+        admission: gunbc.typed_remote_file_write.typed_remote_file_write_seal(path: p, content: c, allowed_scope: gpu_container_provision_write_scope_tree(scope: sc)),
+        mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+        privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo,
+        validation: gunbc.typed_remote_file_write.NoValidation,
       ) {
-        TypedRemoteFileConvergenceRefused { step: st, reason: r } =>
+        gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: st, reason: r } =>
           [GpuContainerProvisionRefused { step: join([s, " ", st], ""), cause: r }]
-        TypedRemoteFileConverged { converged: _ } =>
+        gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: _ } =>
           [GpuContainerProvisioned { step: s }]
       }
     ProvisionSubordinateRangesFile { step: s, path: p, content: c, expected: e } =>
-      match converge_typed_remote_file_locked(
+      match gunbc.typed_remote_file_write.converge_typed_remote_file_locked(
         target: admin,
         context: context,
-        admission: typed_remote_file_write_seal(path: p, content: c, allowed_scope: gpu_container_provision_write_scope_tree(scope: WriteScopeSystemEtc)),
-        mode: RemoteFileModeOwnerReadWriteWorldRead,
-        privilege: RemoteFileViaNonInteractiveSudo,
-        validation: DestinationUnchangedUntilRename { expected: e },
-        lock: FleetHostLock {
-          lock_path: fleet_generation_lock as NonEmptyStr,
+        admission: gunbc.typed_remote_file_write.typed_remote_file_write_seal(path: p, content: c, allowed_scope: gpu_container_provision_write_scope_tree(scope: WriteScopeSystemEtc)),
+        mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+        privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo,
+        validation: (gunbc.typed_remote_file_write.DestinationUnchangedUntilRename { expected: e }),
+        lock: (gunbc.typed_remote_file_write.FleetHostLock {
+          lock_path: gunbc.fleet.fleet_generation_execution.fleet_generation_lock as std.types.NonEmptyStr,
           wait: gpu_container_provision_subordinate_lock_wait,
           conflict_exit_code: gpu_container_provision_subordinate_lock_conflict_exit_code,
-        },
+        }),
       ) {
-        TypedRemoteFileConvergenceRefused { step: st, reason: r } =>
+        gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: st, reason: r } =>
           [GpuContainerProvisionRefused { step: join([s, " ", st], ""), cause: r }]
-        TypedRemoteFileConverged { converged: _ } =>
+        gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: _ } =>
           [GpuContainerProvisioned { step: s }]
       }
     ProvisionLegs { legs: ls } => gpu_container_provision_run_legs(legs: ls, transport: transport)
     ProvisionVerify { step: s, check: k } =>
-      match run_argv_over_host_effect_transport(command: sudo_elevate_command(command: gpu_container_provision_check_argv(check: k)), transport: transport) {
-        RunArgvTransportRefused { reason: r } => [GpuContainerProvisionRefused { step: s, cause: r }]
-        RunArgvTransportObserved { observed: o } =>
+      match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.sudo.elevation.sudo_elevate_command(command: gpu_container_provision_check_argv(check: k)), transport: transport) {
+        gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => [GpuContainerProvisionRefused { step: s, cause: r }]
+        gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
           match gpu_container_provision_check_verdict(check: k, job_user: job_user, stdout: o.stdout) {
-            Present { value: why } => [GpuContainerProvisionRefused { step: s, cause: why }]
-            Absent => [GpuContainerProvisioned { step: s }]
+            std.optional.Present { value: why } => [GpuContainerProvisionRefused { step: s, cause: why }]
+            std.optional.Absent => [GpuContainerProvisioned { step: s }]
           }
       }
   }
 }
 
-data gpu_container_provision_home_scope: FileTreeScope = FileTreeScope { root_path: "/home" as NonEmptyStr }
+data gpu_container_provision_home_scope: gunbc.file_access.FileTreeScope = gunbc.file_access.FileTreeScope { root_path: "/home" as std.types.NonEmptyStr }
 
 fn gpu_container_provision_plan(
-  host: NonEmptyStr,
-  spec: RunnerHostSpec,
-  ids: RunnerHostSubordinateIds,
-  admin: SshTarget,
-  context: FleetSshExecutionContext,
-) -> List<GpuContainerProvisionAction> {
+  host: std.types.NonEmptyStr,
+  spec: gunbc.runner.runner_host_deploy.RunnerHostSpec,
+  ids: gunbc.runner.runner_host_deploy.RunnerHostSubordinateIds,
+  admin: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+) -> std.types.List<GpuContainerProvisionAction> {
   let transport = gpu_container_toolchain_admin_transport(target: admin, context: context)
   let principal = gpu_container_provision_principal(user: spec.job_user, transport: transport)
   match principal {
-    Absent => []
-    Present { value: identity } => {
+    std.optional.Absent => []
+    std.optional.Present { value: identity } => {
       let uid_value = identity.uid
       let home_dir = identity.home
     let displacee_home = gpu_container_displacee_home_lookup(account: ids.displaceable, transport: transport)
-    let repo_actions = gpu_container_provision_repo_actions_for(host: (host as String) as HostIdentity)
+    let repo_actions = gpu_container_provision_repo_actions_for(host: (host as String) as product.host_identity.HostIdentity)
     append(
       append(
         append(
@@ -1830,21 +1647,21 @@ fn gpu_container_provision_plan(
   }
 }
 
-fn gpu_container_provision_repo_actions_for(host: HostIdentity) -> List<GpuContainerProvisionAction> {
-  match runner_host_gpu_container_toolchain_for(host: host) {
-    RunnerHostGpuToolchainFound { host: _, toolchain: GpuContainerToolchainDesired { repo: repo, docker_repo: docker_repo, packages: _ } } =>
+fn gpu_container_provision_repo_actions_for(host: product.host_identity.HostIdentity) -> std.types.List<GpuContainerProvisionAction> {
+  match gunbc.runner.runner_host_deploy.runner_host_gpu_container_toolchain_for(host: host) {
+    gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainDesired { repo: repo, docker_repo: docker_repo, packages: _ } } =>
       append(gpu_container_provision_docker_repo_actions(repo: docker_repo), items: gpu_container_provision_repo_actions(repo: repo))
-    RunnerHostGpuToolchainFound { host: h, toolchain: GpuContainerToolchainNotWanted { reason: r } } =>
+    gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: h, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainNotWanted { reason: r } } =>
       [ProvisionRefusal {
         step: "apt repo install",
         cause: join(["host ", h as String, " declares the GPU container toolchain unwanted in runner_host_deploy (", r as String, "); refusing to install it"], ""),
       }]
-    RunnerHostGpuToolchainFound { host: h, toolchain: GpuContainerToolchainUnmeasured { } } =>
+    gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: h, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainUnmeasured { } } =>
       [ProvisionRefusal {
         step: "apt repo install",
         cause: join(["host ", h as String, " has an UNMEASURED GPU capability row; nothing is installed on a host whose capability has never been read"], ""),
       }]
-    RunnerHostGpuToolchainAbsent { host: h } =>
+    gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainAbsent { host: h } =>
       [ProvisionRefusal {
         step: "apt repo install",
         cause: join(["host ", h as String, " carries no GPU container toolchain row in gunbc.runner.runner_host_deploy; refusing rather than staging an installer for a host the model does not describe"], ""),
@@ -1852,8 +1669,8 @@ fn gpu_container_provision_repo_actions_for(host: HostIdentity) -> List<GpuConta
   }
 }
 
-fn gpu_container_provision_docker_repo_actions(repo: DockerCeAptRepo) -> List<GpuContainerProvisionAction> {
-  let staged_key = gpu_container_provision_staged_path(name: "docker-keyring-asc" as NonEmptyStr)
+fn gpu_container_provision_docker_repo_actions(repo: extdeps.container.docker_ce.DockerCeAptRepo) -> std.types.List<GpuContainerProvisionAction> {
+  let staged_key = gpu_container_provision_staged_path(name: "docker-keyring-asc" as std.types.NonEmptyStr)
   append(
     [
       ProvisionOwnedDirectory {
@@ -1875,8 +1692,8 @@ fn gpu_container_provision_docker_repo_actions(repo: DockerCeAptRepo) -> List<Gp
       },
       ProvisionRootOwnedFile {
         step: "docker apt sources",
-        path: docker_ce_sources_list_path as String,
-        content: docker_ce_apt_source_line(repo: repo),
+        path: extdeps.container.docker_ce.docker_ce_sources_list_path as String,
+        content: extdeps.container.docker_ce.docker_ce_apt_source_line(repo: repo),
         scope: WriteScopeSystemEtc,
       },
       ProvisionLegs {
@@ -1887,12 +1704,12 @@ fn gpu_container_provision_docker_repo_actions(repo: DockerCeAptRepo) -> List<Gp
   )
 }
 
-fn gpu_container_provision_keyring_dir_argv() -> List<String> {
-  coreutils_install_directory_argv(mode: docker_ce_keyrings_directory_mode, path: docker_ce_keyrings_directory as String)
+fn gpu_container_provision_keyring_dir_argv() -> std.types.List<String> {
+  extdeps.tools.gnu_coreutils.coreutils_install_directory_argv(mode: extdeps.container.docker_ce.docker_ce_keyrings_directory_mode, path: extdeps.container.docker_ce.docker_ce_keyrings_directory as String)
 }
 
-fn gpu_container_provision_repo_actions(repo: NvidiaContainerToolkitAptRepo) -> List<GpuContainerProvisionAction> {
-  let staged_key = gpu_container_provision_staged_path(name: "nvidia-keyring-asc" as NonEmptyStr)
+fn gpu_container_provision_repo_actions(repo: extdeps.container.nvidia_container_toolkit.NvidiaContainerToolkitAptRepo) -> std.types.List<GpuContainerProvisionAction> {
+  let staged_key = gpu_container_provision_staged_path(name: "nvidia-keyring-asc" as std.types.NonEmptyStr)
   [
     ProvisionLegs {
       legs: [gpu_container_provision_leg(step: "nvidia keyring fetch", words: gpu_container_provision_keyring_fetch_argv(url: repo.keyring_url, staged_path: staged_key as String))],
@@ -1909,8 +1726,8 @@ fn gpu_container_provision_repo_actions(repo: NvidiaContainerToolkitAptRepo) -> 
     },
     ProvisionRootOwnedFile {
       step: "nvidia apt sources",
-      path: nvidia_container_toolkit_sources_list_path as String,
-      content: nvidia_container_toolkit_apt_source_line(repo: repo),
+      path: extdeps.container.nvidia_container_toolkit.nvidia_container_toolkit_sources_list_path as String,
+      content: extdeps.container.nvidia_container_toolkit.nvidia_container_toolkit_apt_source_line(repo: repo),
       scope: WriteScopeSystemEtc,
     },
     ProvisionLegs {
@@ -1919,19 +1736,19 @@ fn gpu_container_provision_repo_actions(repo: NvidiaContainerToolkitAptRepo) -> 
   ]
 }
 
-fn gpu_container_provision_keyring_fetch_argv(url: NonEmptyStr, staged_path: String) -> List<String> {
-  argv_words(command: curl_file_download_command(url: url as String, destination: staged_path, mode: CurlDownloadShowingErrors))
+fn gpu_container_provision_keyring_fetch_argv(url: std.types.NonEmptyStr, staged_path: String) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.tools.curl.curl_file_download_command(url: url as String, destination: staged_path, mode: extdeps.tools.curl.CurlDownloadShowingErrors))
 }
 
-fn gpu_container_provision_dearmor_argv(source: String, dest: String) -> List<String> {
+fn gpu_container_provision_dearmor_argv(source: String, dest: String) -> std.types.List<String> {
   ["gpg", "--batch", "--yes", "--dearmor", "-o", dest, source]
 }
 
-fn gpu_container_provision_keyring_mode_argv(keyring_path: String) -> List<String> {
+fn gpu_container_provision_keyring_mode_argv(keyring_path: String) -> std.types.List<String> {
   ["chmod", "644", keyring_path]
 }
 
-fn gpu_container_provision_apt_update_argv() -> List<String> {
+fn gpu_container_provision_apt_update_argv() -> std.types.List<String> {
   ["apt-get", "update", "-q"]
 }
 
@@ -1940,11 +1757,11 @@ fn gpu_container_provision_staging_dir_action() -> GpuContainerProvisionAction {
 }
 
 fn gpu_container_provision_subordinate_actions(
-  spec: RunnerHostSpec,
-  ids: RunnerHostSubordinateIds,
+  spec: gunbc.runner.runner_host_deploy.RunnerHostSpec,
+  ids: gunbc.runner.runner_host_deploy.RunnerHostSubordinateIds,
   displacee_home: String?,
-  transport: HostEffectTransport,
-) -> List<GpuContainerProvisionAction> {
+  transport: gunbc.host.host_effect.HostEffectTransport,
+) -> std.types.List<GpuContainerProvisionAction> {
   match gpu_container_provision_subordinate_reconcile(
     job_user: spec.job_user, ids: ids, displacee_home: displacee_home, transport: transport) {
     GpuContainerSubordinatePlanned { actions: actions, report: _ } => actions
@@ -1956,18 +1773,18 @@ fn gpu_container_provision_subordinate_actions(
 }
 
 fn gpu_container_provision_start_plan(
-  spec: RunnerHostSpec,
-  admin: SshTarget,
-  context: FleetSshExecutionContext,
-) -> List<GpuContainerProvisionAction> {
+  spec: gunbc.runner.runner_host_deploy.RunnerHostSpec,
+  admin: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+) -> std.types.List<GpuContainerProvisionAction> {
   let transport = gpu_container_toolchain_admin_transport(target: admin, context: context)
   match gpu_container_provision_principal(user: spec.job_user, transport: transport) {
-    Absent => []
-    Present { value: identity } => gpu_container_provision_start_actions(uid: identity.uid, job_user: spec.job_user)
+    std.optional.Absent => []
+    std.optional.Present { value: identity } => gpu_container_provision_start_actions(uid: identity.uid, job_user: spec.job_user)
   }
 }
 
-fn gpu_container_provision_start_actions(uid: Int, job_user: NonEmptyStr) -> List<GpuContainerProvisionAction> {
+fn gpu_container_provision_start_actions(uid: Int, job_user: std.types.NonEmptyStr) -> std.types.List<GpuContainerProvisionAction> {
   [
     ProvisionLegs { legs: [gpu_container_provision_start_leg(uid: uid, job_user: job_user)] },
     ProvisionVerify { step: "unit active verified", check: VerifyUnitActive { uid: uid } },
@@ -1981,9 +1798,9 @@ fn gpu_container_provision_start_admitted(prior: GpuContainerProvisionRun, ensur
 fn gpu_container_provision_start_wet(
   prior: GpuContainerProvisionRun,
   ensure_ok: Bool,
-  spec: RunnerHostSpec,
-  admin: SshTarget,
-  context: FleetSshExecutionContext,
+  spec: gunbc.runner.runner_host_deploy.RunnerHostSpec,
+  admin: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
 ) -> GpuContainerProvisionRun {
   if !gpu_container_provision_start_admitted(prior: prior, ensure_ok: ensure_ok) {
     prior
@@ -2001,16 +1818,16 @@ fn gpu_container_provision_start_wet(
 }
 
 fn gpu_container_provision_wet(
-  host: NonEmptyStr,
-  spec: RunnerHostSpec,
-  ids: RunnerHostSubordinateIds,
-  admin: SshTarget,
-  context: FleetSshExecutionContext,
+  host: std.types.NonEmptyStr,
+  spec: gunbc.runner.runner_host_deploy.RunnerHostSpec,
+  ids: gunbc.runner.runner_host_deploy.RunnerHostSubordinateIds,
+  admin: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
 ) -> GpuContainerProvisionRun {
   let actions = gpu_container_provision_plan(host: host, spec: spec, ids: ids, admin: admin, context: context)
   let transport = gpu_container_toolchain_admin_transport(target: admin, context: context)
   let job_user = spec.job_user
-  let steps = fold(actions, init: ([] as List<GpuContainerProvisionStep>), f: (acc, action) =>
+  let steps = fold(actions, init: ([] as std.types.List<GpuContainerProvisionStep>), f: (acc, action) =>
     if gpu_container_provision_has_refusal(steps: acc) {
       acc
     } else {
@@ -2028,7 +1845,7 @@ fn gpu_container_provision_wet(
 }
 
 type GpuContainerProvisionRun {
-  steps: List<GpuContainerProvisionStep>
+  steps: std.types.List<GpuContainerProvisionStep>
   planned: Int
 }
 
@@ -2045,37 +1862,37 @@ type GpuContainerPrincipalIdentity {
   home: String
 }
 
-fn gpu_container_provision_principal(user: NonEmptyStr, transport: HostEffectTransport) -> GpuContainerPrincipalIdentity? {
-  match run_argv_over_host_effect_transport(command: getent_passwd_command(key: user), transport: transport) {
-    RunArgvTransportRefused { reason: _ } => Absent
-    RunArgvTransportObserved { observed: o } =>
-      match runner_job_user_uid_reading(job_user: user, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr) {
-        JobUserUidUnobserved { cause: _ } => Absent
-        JobUserUidObserved { uid: u, passwd_line: line } => {
+fn gpu_container_provision_principal(user: std.types.NonEmptyStr, transport: gunbc.host.host_effect.HostEffectTransport) -> GpuContainerPrincipalIdentity? {
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.posix.getent.getent_passwd_command(key: user), transport: transport) {
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: _ } => std.optional.Absent
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
+      match gunbc.runner.runner_unit_file.runner_job_user_uid_reading(job_user: user, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr) {
+        gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: _ } => std.optional.Absent
+        gunbc.runner.runner_unit_file.JobUserUidObserved { uid: u, passwd_line: line } => {
           let h = job_user_home_from_passwd(passwd_line: line)
           if h == "" {
-            Absent
+            std.optional.Absent
           } else {
-            Present { value: GpuContainerPrincipalIdentity { uid: u, home: h } }
+            std.optional.Present { value: GpuContainerPrincipalIdentity { uid: u, home: h } }
           }
         }
       }
   }
 }
 
-fn gpu_container_displacee_home_lookup(account: NonEmptyStr, transport: HostEffectTransport) -> String? {
-  match run_argv_over_host_effect_transport(command: getent_passwd_command(key: account), transport: transport) {
-    RunArgvTransportRefused { reason: _ } => Absent
-    RunArgvTransportObserved { observed: o } =>
+fn gpu_container_displacee_home_lookup(account: std.types.NonEmptyStr, transport: gunbc.host.host_effect.HostEffectTransport) -> String? {
+  match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.posix.getent.getent_passwd_command(key: account), transport: transport) {
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: _ } => std.optional.Absent
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
       if o.exit_code == 0 {
         let h = job_user_home_from_passwd(passwd_line: o.stdout)
         if h == "" {
-          Absent
+          std.optional.Absent
         } else {
-          Present { value: h }
+          std.optional.Present { value: h }
         }
       } else {
-        Absent
+        std.optional.Absent
       }
   }
 }

@@ -1,26 +1,7 @@
 module test.claim.infer_type_name_value_position_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  row_count,
-  rows_all,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  selector_all_rows,
-  severity_blocking,
-  cmp_at_least,
-  cmp_eq,
-}
-import std.types { String, Bool }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.recurring_failure_mode { authored }
-import gunbc.recurring_failure_mode.a_kernel_spelling_imported_from_a_module_that_does_not_export_it {
-  a_kernel_spelling_imported_from_a_module_that_does_not_export_it
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data hole_names_a_kernel_type_source: String = "module tnv.entry\nfn tnv_text() -> String { \"a \{Bool} b\" }\n"
 data bare_coproduct_type_source: String = "module tnv.entry\ntype TnvShade = TnvLight | TnvDark\nfn tnv_shade() -> TnvShade { TnvShade }\n"
@@ -30,38 +11,38 @@ data hole_escaped_source: String = "module tnv.entry\nfn tnv_text() -> String { 
 data hole_names_a_value_source: String = "module tnv.entry\nfn tnv_text(x: String) -> String { \"a \{x} b\" }\n"
 data values_in_value_position_source: String = "module tnv.entry\ntype TnvShade = TnvLight | TnvDark\ndata tnv_default: TnvShade = TnvLight\nfn tnv_shade() -> TnvShade { tnv_default }\nfn tnv_dark() -> TnvShade { TnvDark }\n"
 
-test fn an_interpolation_hole_naming_a_type_refuses() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(hole_names_a_kernel_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn an_interpolation_hole_naming_a_type_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(hole_names_a_kernel_type_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_bare_coproduct_type_name_in_value_position_refuses() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(bare_coproduct_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_bare_coproduct_type_name_in_value_position_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bare_coproduct_type_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_bare_kernel_type_name_in_value_position_refuses() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(bare_kernel_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_bare_kernel_type_name_in_value_position_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bare_kernel_type_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn the_escaped_brace_and_a_value_hole_compile_clean() -> CompileFixtureRow {
-  rows_all([
-    row_count(single_module_fixture(inline_fixture_module(hole_escaped_source)), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(hole_names_a_value_source)), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
+test fn the_escaped_brace_and_a_value_hole_compile_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(hole_escaped_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(hole_names_a_value_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-test fn a_variant_and_a_data_declaration_in_value_position_compile_clean() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(values_in_value_position_source)), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences())
+test fn a_variant_and_a_data_declaration_in_value_position_compile_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(values_in_value_position_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data type_name_at_a_method_receiver_source: String = "module tnv.entry\nimport std.resources \{ Filesystem }\nfn tnv_readable(path: String) -> Bool \{\n  let read = Filesystem.Read(path: path)\n  read.success\n}\n"
 
-test fn a_type_name_at_a_method_receiver_is_not_refused_as_a_value() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(type_name_at_a_method_receiver_source)), selector_classes(["InternalError"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn a_type_name_at_a_method_receiver_is_not_refused_as_a_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(type_name_at_a_method_receiver_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 test fn the_kernel_spelling_row_renders_its_braces_literally() -> Bool {
-  string_contains(
-    s: authored(r: a_kernel_spelling_imported_from_a_module_that_does_not_export_it),
+  std.algebra.string_contains(
+    s: gunbc.recurring_failure_mode.authored(r: gunbc.recurring_failure_mode.a_kernel_spelling_imported_from_a_module_that_does_not_export_it.a_kernel_spelling_imported_from_a_module_that_does_not_export_it),
     pattern: "crate::std_logic::\{Bool};"
   )
 }

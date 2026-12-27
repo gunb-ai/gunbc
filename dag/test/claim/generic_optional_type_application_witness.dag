@@ -1,19 +1,7 @@
 module test.claim.generic_optional_type_application_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-}
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data variant_not_found_class: String = "VariantNotFound"
 
@@ -29,22 +17,22 @@ data nested_int_source: String = "module probe_go_nested_int\ntype GoHolder<L> {
 
 data required_alias_source: String = concat("module probe_go_required_alias\n", concat(alias_decls, "type GoReq<L> { v: L }\nfn f(h: GoReq<GoNatLike>) -> Bool {\n  match h { GoReq { v: l } => match l { Present { value: _ } => true, Absent => false } }\n}\n"))
 
-test fn a_nested_optional_field_at_an_alias_argument_admits_present_and_absent() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nested_alias_source)), selector: selector_classes(classes: [variant_not_found_class], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_nested_optional_field_at_an_alias_argument_admits_present_and_absent() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nested_alias_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [variant_not_found_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_directly_bound_optional_field_at_an_alias_argument_admits_present_and_absent() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: direct_alias_source)), selector: selector_classes(classes: [variant_not_found_class], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_directly_bound_optional_field_at_an_alias_argument_admits_present_and_absent() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: direct_alias_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [variant_not_found_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_generic_optional_returned_over_a_generic_record_admits_present_and_absent() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: returned_optional_source)), selector: selector_classes(classes: [variant_not_found_class], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_generic_optional_returned_over_a_generic_record_admits_present_and_absent() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: returned_optional_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [variant_not_found_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn the_nested_shape_at_a_primitive_argument_still_admits_present_and_absent() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nested_int_source)), selector: selector_classes(classes: [variant_not_found_class], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn the_nested_shape_at_a_primitive_argument_still_admits_present_and_absent() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nested_int_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [variant_not_found_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_required_field_at_an_alias_argument_still_refuses_both_arms() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: required_alias_source)), selector: selector_classes(classes: [variant_not_found_class], severity: severity_blocking()), cmp: cmp_eq(), k: 2, measure: measure_occurrences())
+test fn a_required_field_at_an_alias_argument_still_refuses_both_arms() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: required_alias_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [variant_not_found_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 2, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

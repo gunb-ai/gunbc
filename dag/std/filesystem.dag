@@ -1,20 +1,14 @@
 module std.filesystem
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import std.encoding { Encoding, is_text_encoding }
-import std.types { FilePath, MimeType, String }
-import std.filesystem.types { EntryKind, SymlinkTarget }
-import std.optional { Absent, Present }
-import std.algebra { list_tail, list_head }
 
 type FileEntry {
-  path: FilePath
-  kind: EntryKind
-  encoding: Encoding?
-  symlink_target: SymlinkTarget?
+  path: std.types.FilePath
+  kind: std.filesystem.types.EntryKind
+  encoding: std.encoding.Encoding?
+  symlink_target: std.filesystem.types.SymlinkTarget?
   size: Int
-  mime: MimeType?
+  mime: std.types.MimeType?
 }
 
 type FileClassification = FileEntry
@@ -29,17 +23,17 @@ type PartitionResult {
 fn is_text_readable(entry: FileEntry) -> Bool {
   match entry.kind {
     RegularFile => is_text_encoding_optional(e: entry.encoding)
-    Symlink     => entry.symlink_target == Present { value: TargetFile } && is_text_encoding_optional(e: entry.encoding)
+    Symlink     => entry.symlink_target == std.optional.Present { value: std.filesystem.types.TargetFile } && is_text_encoding_optional(e: entry.encoding)
     Directory   => false
     Missing     => false
     Other       => false
   }
 }
 
-fn is_text_encoding_optional(e: Encoding?) -> Bool {
+fn is_text_encoding_optional(e: std.encoding.Encoding?) -> Bool {
   match e {
-    Present { value: enc } => is_text_encoding(e: enc)
-    Absent => false
+    std.optional.Present { value: enc } => std.encoding.is_text_encoding(e: enc)
+    std.optional.Absent => false
   }
 }
 
@@ -55,23 +49,23 @@ fn skip_reason(entry: FileEntry) -> String {
     Missing     => "missing"
     Other       => "special file"
     Symlink     => match entry.symlink_target {
-      Present { value: target } => match target {
+      std.optional.Present { value: target } => match target {
         TargetDir  => "symlink to directory"
         Broken     => "broken symlink"
-        TargetFile => "binary file (via symlink)"
+        std.filesystem.types.TargetFile => "binary file (via symlink)"
       }
-      Absent => "unknown symlink target"
+      std.optional.Absent => "unknown symlink target"
     }
     RegularFile => "binary file"
   }
 }
 
-data filesystem_is_text_encoding_dissolve_on: DissolutionCondition = unbound_dissolution(description: "dissolve-on: std.filesystem.is_text_encoding — deleted duplicate Optional-lifted predicate; sole authority is std.encoding.is_text_encoding (Encoding, not Encoding?).")
+data filesystem_is_text_encoding_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: std.filesystem.is_text_encoding — deleted duplicate Optional-lifted predicate; sole authority is std.encoding.is_text_encoding (Encoding, not Encoding?).")
 
 fn path_parent_directory(path: String) -> String {
-  match list_tail(xs: reverse(split(s: path, delimiter: "/"))) {
-    Absent => path_parent_when_no_remaining_segments(path: path)
-    Present { value: rest } => {
+  match std.algebra.list_tail(xs: reverse(split(s: path, delimiter: "/"))) {
+    std.optional.Absent => path_parent_when_no_remaining_segments(path: path)
+    std.optional.Present { value: rest } => {
       let joined = join(reverse(rest), "/")
       if joined == "" {
         path_parent_when_no_remaining_segments(path: path)
@@ -86,9 +80,9 @@ fn path_parent_when_no_remaining_segments(path: String) -> String {
   if path == "" {
     "."
   } else {
-    match list_head(xs: split(s: path, delimiter: "/")) {
-      Absent => "."
-      Present { value: first } =>
+    match std.algebra.list_head(xs: split(s: path, delimiter: "/")) {
+      std.optional.Absent => "."
+      std.optional.Present { value: first } =>
         if first == "" {
           "/"
         } else {

@@ -1,18 +1,9 @@
 module gunbc.scm.manifest_merge
 
-import std.types { Bool, List, String, NonEmptyStr }
-import gunbc.scm.object_store {
-  AuthoredSourceTarget,
-  CorpusManifestEntry,
-  CorpusManifestRecord,
-  PathUniqueManifestEntries,
-  empty_path_unique_entries, path_unique_with_path_bound,
-  object_id_eq,
-}
 
 type PathState
   = PathAbsent
-  | PathPresent { source: AuthoredSourceTarget }
+  | PathPresent { source: gunbc.scm.object_store.AuthoredSourceTarget }
 
 fn path_state_eq(left: PathState, right: PathState) -> Bool {
   match left {
@@ -24,34 +15,34 @@ fn path_state_eq(left: PathState, right: PathState) -> Bool {
     PathPresent { source: l } =>
       match right {
         PathAbsent => false
-        PathPresent { source: r } => object_id_eq(left: l.locator, right: r.locator)
+        PathPresent { source: r } => gunbc.scm.object_store.object_id_eq(left: l.locator, right: r.locator)
       }
   }
 }
 
 type ManifestPathConflict {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   base: PathState
   source: PathState
   target: PathState
 }
 
 type MergedManifestEntries sole_constructor {
-  entries: PathUniqueManifestEntries
+  entries: gunbc.scm.object_store.PathUniqueManifestEntries
 }
 
 type ManifestMergeOutcome
   = ManifestMerged { merged: MergedManifestEntries }
-  | ManifestConflicted { conflicts: List<ManifestPathConflict> }
+  | ManifestConflicted { conflicts: std.types.List<ManifestPathConflict> }
 
 type MergeAcc {
-  entries: PathUniqueManifestEntries
-  conflicts: List<ManifestPathConflict>
+  entries: gunbc.scm.object_store.PathUniqueManifestEntries
+  conflicts: std.types.List<ManifestPathConflict>
 }
 
 fn merge_path(
   acc: MergeAcc,
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
   base: PathState,
   source: PathState,
   target: PathState,
@@ -73,12 +64,12 @@ fn merge_path(
   }
 }
 
-fn admit_state(acc: MergeAcc, path: NonEmptyStr, state: PathState) -> MergeAcc {
+fn admit_state(acc: MergeAcc, path: std.types.NonEmptyStr, state: PathState) -> MergeAcc {
   match state {
     PathAbsent => acc
     PathPresent { source: s } =>
       MergeAcc {
-        entries: path_unique_with_path_bound(unique: acc.entries, path: path, source: s),
+        entries: gunbc.scm.object_store.path_unique_with_path_bound(unique: acc.entries, path: path, source: s),
         conflicts: acc.conflicts,
       }
   }
@@ -91,22 +82,22 @@ type ManifestSide
 
 type SidedEntry {
   side: ManifestSide
-  path: NonEmptyStr
-  source: AuthoredSourceTarget
+  path: std.types.NonEmptyStr
+  source: gunbc.scm.object_store.AuthoredSourceTarget
 }
 
-fn sided_entries(side: ManifestSide, entries: List<CorpusManifestEntry>) -> List<SidedEntry> {
+fn sided_entries(side: ManifestSide, entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> std.types.List<SidedEntry> {
   map(entries, e => SidedEntry { side: side, path: e.path, source: e.source })
 }
 
 type PathSlot {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   base: PathState
   source: PathState
   target: PathState
 }
 
-fn empty_slot(path: NonEmptyStr) -> PathSlot {
+fn empty_slot(path: std.types.NonEmptyStr) -> PathSlot {
   PathSlot { path: path, base: PathAbsent, source: PathAbsent, target: PathAbsent }
 }
 
@@ -178,9 +169,9 @@ fn close_groups(acc: GroupAcc) -> MergeAcc {
 }
 
 fn merge_manifests(
-  base: CorpusManifestRecord,
-  source: CorpusManifestRecord,
-  target: CorpusManifestRecord,
+  base: gunbc.scm.object_store.CorpusManifestRecord,
+  source: gunbc.scm.object_store.CorpusManifestRecord,
+  target: gunbc.scm.object_store.CorpusManifestRecord,
 ) -> ManifestMergeOutcome {
   let joined = sort_by(
     concat(
@@ -197,7 +188,7 @@ fn merge_manifests(
       joined,
       init: GroupAcc {
         open: none,
-        decided: MergeAcc { entries: empty_path_unique_entries(), conflicts: [] },
+        decided: MergeAcc { entries: gunbc.scm.object_store.empty_path_unique_entries(), conflicts: [] },
       },
       f: fn(acc, e) { group_step(acc: acc, entry: e) },
     )

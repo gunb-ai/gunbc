@@ -1,35 +1,32 @@
 module gunbc.publication_decision
 
-import std.types { NonEmptyStr, String, brand }
-import std.content_hash { ContentHash }
-import gunbc.public_projection { PublicProjectionSubject }
 
-type PublicationAuthorityId = NonEmptyStr where brand("PublicationAuthorityId")
+type PublicationAuthorityId = std.types.NonEmptyStr where brand("PublicationAuthorityId")
 
 type PublicationAudience
   = UniversalPublicationAudience
   | EnumeratedPublicationAudience { label: String }
 
 type PublicationDecisionReceipt {
-  subject_identity: ContentHash
-  content_identity: ContentHash
+  subject_identity: std.content_hash.ContentHash
+  content_identity: std.content_hash.ContentHash
   audience: PublicationAudience
-  policy_version: NonEmptyStr
+  policy_version: std.types.NonEmptyStr
   authority: PublicationAuthorityId
 }
 
 fn publication_decision_binds_content(
   receipt: PublicationDecisionReceipt,
-  subject_identity: ContentHash,
-  content_identity: ContentHash,
+  subject_identity: std.content_hash.ContentHash,
+  content_identity: std.content_hash.ContentHash,
 ) -> Bool {
   receipt.subject_identity == subject_identity && receipt.content_identity == content_identity
 }
 
 fn publication_decision_authorizes_newly_public(
   receipt: PublicationDecisionReceipt,
-  subject: PublicProjectionSubject,
-  policy_version: NonEmptyStr,
+  subject: gunbc.public_projection.PublicProjectionSubject,
+  policy_version: std.types.NonEmptyStr,
   authority: PublicationAuthorityId,
 ) -> Bool {
   publication_decision_binds_content(
@@ -47,8 +44,8 @@ fn publication_decision_authorizes_newly_public(
 
 fn publication_decision_requires_refresh(
   receipt: PublicationDecisionReceipt,
-  subject_identity: ContentHash,
-  content_identity: ContentHash,
+  subject_identity: std.content_hash.ContentHash,
+  content_identity: std.content_hash.ContentHash,
 ) -> Bool {
   receipt.subject_identity == subject_identity && receipt.content_identity != content_identity
 }

@@ -1,21 +1,15 @@
 module test.claim.shell.shell_dag_codex_app_server_trip_stream_separation_witness
 
-import std.types { Bool, String, Int }
-import std.algebra { length, string_contains }
-import gunbc.command_runner { classify_process_observation, ExitZeroSucceeds }
-import extdeps.shell.exec { ProcessObservation, process_observation }
-import gunbc.codex_app_server_press { parse_account_trip_stdout_for_tests }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data clean_frame: String = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}"
 
 data mux_shaped_stdout: String = "---GUNBC_STDOUT---{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\n---GUNBC_STDERR---boot noise"
 
 test fn exit_policy_refusal_reports_exit_and_stderr_on_own_fields_never_a_merged_present() -> Bool {
-  let observation: ProcessObservation = process_observation(exit_code: 1, stdout: "LEAK-MARKER-STDOUT", stderr: "boom")
-  match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
+  let observation: extdeps.shell.exec.ProcessObservation = extdeps.shell.exec.process_observation(exit_code: 1, stdout: "LEAK-MARKER-STDOUT", stderr: "boom")
+  match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: observation) {
     ProcessRefused { exit_code: e, stderr: err } => (e == 1) && (err == "boom")
     ProcessOutputPresent { text: _ } => false
     ProcessOutputAbsent => false
@@ -23,17 +17,17 @@ test fn exit_policy_refusal_reports_exit_and_stderr_on_own_fields_never_a_merged
 }
 
 test fn channel_selection_admitted_run_presents_stdout_field_only_never_stderr_text() -> Bool {
-  let observation: ProcessObservation = process_observation(exit_code: 0, stdout: "OUT-CHANNEL", stderr: "ERR-CHANNEL")
-  match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
-    ProcessOutputPresent { text: t } => (t == "OUT-CHANNEL") && !string_contains(s: t, pattern: "ERR-CHANNEL")
+  let observation: extdeps.shell.exec.ProcessObservation = extdeps.shell.exec.process_observation(exit_code: 0, stdout: "OUT-CHANNEL", stderr: "ERR-CHANNEL")
+  match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: observation) {
+    ProcessOutputPresent { text: t } => (t == "OUT-CHANNEL") && !std.algebra.string_contains(s: t, pattern: "ERR-CHANNEL")
     ProcessOutputAbsent => false
     ProcessRefused { exit_code: _, stderr: _ } => false
   }
 }
 
 test fn channel_selection_empty_stdout_is_absent_not_a_refusal_and_not_stderr_content() -> Bool {
-  let observation: ProcessObservation = process_observation(exit_code: 0, stdout: "", stderr: "noise-on-stderr")
-  match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
+  let observation: extdeps.shell.exec.ProcessObservation = extdeps.shell.exec.process_observation(exit_code: 0, stdout: "", stderr: "noise-on-stderr")
+  match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: observation) {
     ProcessOutputAbsent => true
     ProcessOutputPresent { text: _ } => false
     ProcessRefused { exit_code: _, stderr: _ } => false
@@ -41,7 +35,7 @@ test fn channel_selection_empty_stdout_is_absent_not_a_refusal_and_not_stderr_co
 }
 
 test fn muxed_sentinels_stay_data_in_the_consumer() -> Bool {
-  let clean_unknown_count: Int = length(xs: parse_account_trip_stdout_for_tests(stdout: clean_frame).unknown_frame_digests)
-  let muxed_unknown_count: Int = length(xs: parse_account_trip_stdout_for_tests(stdout: mux_shaped_stdout).unknown_frame_digests)
+  let clean_unknown_count: Int = std.algebra.length(xs: gunbc.codex_app_server_press.parse_account_trip_stdout_for_tests(stdout: clean_frame).unknown_frame_digests)
+  let muxed_unknown_count: Int = std.algebra.length(xs: gunbc.codex_app_server_press.parse_account_trip_stdout_for_tests(stdout: mux_shaped_stdout).unknown_frame_digests)
   (clean_unknown_count == 0) && (muxed_unknown_count == 2)
 }

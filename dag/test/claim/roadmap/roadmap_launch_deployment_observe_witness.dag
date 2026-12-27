@@ -1,54 +1,18 @@
 module test.claim.roadmap.roadmap_launch_deployment_observe_witness
-import extdeps.units.iso8601_calendar { iso8601_utc_epoch_seconds }
-import std.optional { Absent, Optional, Present }
-import std.types { Bool, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { second, second_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.units.iso8601_calendar { iso8601_utc_text }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.spool_queue { RolePending, RoleHandedOff }
-import gunbc.fleet.fleet_known_hosts_anchor { portable_remote_words }
-import gunbc.live_deploy.belt_cadence { belt_tick_run_bound }
-import gunbc.live_deploy.deployed_tree_observation {
-  DeployedRootTreeMatches, DeployedRootTreeMismatch, DeployedScopeMatchesCommit, DeployedTreeObserved,
-  deployed_root_tree_standing,
-}
-import extdeps.git { git_in_trusted_repository_head_root_tree_command }
-import extdeps.exec.command { argv_words }
-import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltPassRecorded, BeltTickReceipt, BeltTickReceiptAbsent, BeltTickReceiptPresent, BeltTickReceiptUnreadable,
-  belt_tick_receipt_decode, belt_tick_receipt_identity_hex, belt_tick_receipt_json_value,
-  belt_tick_receipt_wire_json_from_read,
-}
 
-import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
-  AttemptSlotsCutoverNotRun,
-}import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.roadmap.roadmap_serve { dashboard_instance_json }
-import gunbc.roadmap.roadmap_launch_deployment_receipt { TickExecuted, StaleBacklog, EventSpoolStalled }
-import gunbc.roadmap.roadmap_launch_deployment_observe {
-  EventBacklogClear, EventBacklogEntry, InstanceDocumentRefused, InstanceDocumentServed,
-  WorkflowDocumentRefused, WorkflowDocumentServed,
-  dashboard_instance_document_decode, event_backlog_drain_bound, event_backlog_judge,
-  event_backlog_queued_bound, event_backlog_text,
-  roadmap_workflow_document_decode,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data observe_fixture_r: String = "0123456789abcdef0123456789abcdef01234567"
 
-fn fixture_v4_tick() -> BeltTickReceipt {
-  BeltTickReceipt {
+fn fixture_v4_tick() -> gunbc.roadmap.roadmap_belt_actuate.BeltTickReceipt {
+  gunbc.roadmap.roadmap_belt_actuate.BeltTickReceipt {
     observed_at: "2026-08-30T12:01:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: observe_fixture_r, spawn_mode: ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: observe_fixture_r, spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
     launches: [],
-    spawn_pass: BeltPassRecorded,
-    teardown_pass: BeltPassRecorded,
-    discovery_pass: BeltPassRecorded,
+    spawn_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
+    teardown_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
+    discovery_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
     slots_cutover_pass: BeltPassDeferred { reason: "witness fixture: the cutover pass did not run" },
   }
 }
@@ -56,55 +20,55 @@ fn fixture_v4_tick() -> BeltTickReceipt {
 data fixture_v3_tick_wire: String = "{\"schema\":\"roadmap-belt-tick-receipt/v3\",\"observed_at\":\"2026-08-30T12:01:00Z\",\"launches\":[],\"spawn_pass\":{\"outcome\":\"recorded\"},\"teardown_pass\":{\"outcome\":\"recorded\"},\"verify_pass\":{\"outcome\":\"recorded\"},\"publish_pass\":{\"outcome\":\"recorded\"}}"
 
 test fn witness_iso8601_utc_epoch_seconds_matches_known_instants() -> Bool {
-  (match iso8601_utc_epoch_seconds(text: "2026-08-30T12:00:00Z") { Present { value: s } => second_count(s) == 1788091200  Absent => false })
-    && (match iso8601_utc_epoch_seconds(text: "2000-03-01T00:00:00Z") { Present { value: s } => second_count(s) == 951868800  Absent => false })
-    && (match iso8601_utc_epoch_seconds(text: "1970-01-01T00:00:00Z") { Present { value: s } => second_count(s) == 0  Absent => false })
-    && (match iso8601_utc_epoch_seconds(text: "2026-08-30 12:00:00") { Present { value: _ } => false  Absent => true })
-    && (match iso8601_utc_epoch_seconds(text: "clock-unreadable") { Present { value: _ } => false  Absent => true })
-    && (match iso8601_utc_epoch_seconds(text: "2026-02-30T00:00:00Z") { Present { value: _ } => false  Absent => true })
-    && (match iso8601_utc_epoch_seconds(text: "2027-04-31T00:00:00Z") { Present { value: _ } => false  Absent => true })
-    && (match iso8601_utc_epoch_seconds(text: "2024-02-29T00:00:00Z") { Present { value: s } => second_count(s) == 1709164800  Absent => false })
-    && (match iso8601_utc_epoch_seconds(text: iso8601_utc_text(unix: 4102444799)) { Present { value: s } => second_count(s) == 4102444799  Absent => false })
+  (match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: "2026-08-30T12:00:00Z") { std.optional.Present { value: s } => std.measure.second_count(s) == 1788091200  std.optional.Absent => false })
+    && (match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: "2000-03-01T00:00:00Z") { std.optional.Present { value: s } => std.measure.second_count(s) == 951868800  std.optional.Absent => false })
+    && (match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: "1970-01-01T00:00:00Z") { std.optional.Present { value: s } => std.measure.second_count(s) == 0  std.optional.Absent => false })
+    && (match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: "2026-08-30 12:00:00") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: "clock-unreadable") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: "2026-02-30T00:00:00Z") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: "2027-04-31T00:00:00Z") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: "2024-02-29T00:00:00Z") { std.optional.Present { value: s } => std.measure.second_count(s) == 1709164800  std.optional.Absent => false })
+    && (match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: extdeps.units.iso8601_calendar.iso8601_utc_text(unix: 4102444799)) { std.optional.Present { value: s } => std.measure.second_count(s) == 4102444799  std.optional.Absent => false })
 }
 
-fn queued_bound_count() -> Nat {
-  match event_backlog_queued_bound() { Present { value: b } => second_count(s: b)  Absent => 0 }
+fn queued_bound_count() -> std.nat.Nat {
+  match gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_queued_bound() { std.optional.Present { value: b } => std.measure.second_count(s: b)  std.optional.Absent => 0 }
 }
 
 test fn witness_event_backlog_arms() -> Bool {
-  let clear = match event_backlog_judge(stalled: [], entries: [
-    EventBacklogEntry { stage: RolePending, entry: "a", age: second(count: 10) },
-    EventBacklogEntry { stage: RoleHandedOff, entry: "b", age: second(count: 1200) },
-  ]) { EventBacklogClear { inbox, queued } => inbox == 1 && queued == 1  _ => false }
-  let stale_inbox = match event_backlog_judge(stalled: [], entries: [
-    EventBacklogEntry { stage: RolePending, entry: "young", age: second(count: 30) },
-    EventBacklogEntry { stage: RolePending, entry: "old", age: second(count: second_count(s: event_backlog_drain_bound) + 1) },
-  ]) { StaleBacklog { stage, entry, age: _, bound } => stage == RolePending && entry == "old" && second_count(s: bound) == second_count(s: event_backlog_drain_bound)  _ => false }
-  let oldest_named = match event_backlog_judge(stalled: [], entries: [
-    EventBacklogEntry { stage: RolePending, entry: "stale-inbox", age: second(count: second_count(s: event_backlog_drain_bound) + 5) },
-    EventBacklogEntry { stage: RoleHandedOff, entry: "stale-queued", age: second(count: queued_bound_count() + 100) },
-  ]) { StaleBacklog { stage, entry, age: _, bound: _ } => stage == RoleHandedOff && entry == "stale-queued"  _ => false }
-  let empty = match event_backlog_judge(stalled: [], entries: []) { EventBacklogClear { inbox, queued } => inbox == 0 && queued == 0  _ => false }
-  let stalled = match event_backlog_judge(stalled: ["head+entry"], entries: [
-    EventBacklogEntry { stage: RolePending, entry: "head+entry", age: second(count: 1) },
-    EventBacklogEntry { stage: RolePending, entry: "behind", age: second(count: 1) },
-    EventBacklogEntry { stage: RoleHandedOff, entry: "queued", age: second(count: 1) },
-  ]) { EventSpoolStalled { waiting, head } => waiting == 3 && head == "head+entry" && event_backlog_text(f: EventSpoolStalled { waiting: waiting, head: head }) == "exit spool stalled: 3 entries waiting behind head+entry"  _ => false }
+  let clear = match gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_judge(stalled: [], entries: [
+    (gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogEntry { stage: gunbc.spool_queue.RolePending, entry: "a", age: std.measure.second(count: 10) }),
+    (gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogEntry { stage: gunbc.spool_queue.RoleHandedOff, entry: "b", age: std.measure.second(count: 1200) }),
+  ]) { gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogClear { inbox, queued } => inbox == 1 && queued == 1  _ => false }
+  let stale_inbox = match gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_judge(stalled: [], entries: [
+    (gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogEntry { stage: gunbc.spool_queue.RolePending, entry: "young", age: std.measure.second(count: 30) }),
+    (gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogEntry { stage: gunbc.spool_queue.RolePending, entry: "old", age: std.measure.second(count: std.measure.second_count(s: gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_drain_bound) + 1) }),
+  ]) { gunbc.roadmap.roadmap_launch_deployment_observe.StaleBacklog { stage, entry, age: _, bound } => stage == gunbc.spool_queue.RolePending && entry == "old" && std.measure.second_count(s: bound) == std.measure.second_count(s: gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_drain_bound)  _ => false }
+  let oldest_named = match gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_judge(stalled: [], entries: [
+    (gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogEntry { stage: gunbc.spool_queue.RolePending, entry: "stale-inbox", age: std.measure.second(count: std.measure.second_count(s: gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_drain_bound) + 5) }),
+    (gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogEntry { stage: gunbc.spool_queue.RoleHandedOff, entry: "stale-queued", age: std.measure.second(count: queued_bound_count() + 100) }),
+  ]) { gunbc.roadmap.roadmap_launch_deployment_observe.StaleBacklog { stage, entry, age: _, bound: _ } => stage == gunbc.spool_queue.RoleHandedOff && entry == "stale-queued"  _ => false }
+  let empty = match gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_judge(stalled: [], entries: []) { gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogClear { inbox, queued } => inbox == 0 && queued == 0  _ => false }
+  let stalled = match gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_judge(stalled: ["head+entry"], entries: [
+    (gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogEntry { stage: gunbc.spool_queue.RolePending, entry: "head+entry", age: std.measure.second(count: 1) }),
+    (gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogEntry { stage: gunbc.spool_queue.RolePending, entry: "behind", age: std.measure.second(count: 1) }),
+    (gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogEntry { stage: gunbc.spool_queue.RoleHandedOff, entry: "queued", age: std.measure.second(count: 1) }),
+  ]) { gunbc.roadmap.roadmap_launch_deployment_observe.EventSpoolStalled { waiting, head } => waiting == 3 && head == "head+entry" && gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_text(f: gunbc.roadmap.roadmap_launch_deployment_observe.EventSpoolStalled { waiting: waiting, head: head }) == "exit spool stalled: 3 entries waiting behind head+entry"  _ => false }
   clear && stale_inbox && oldest_named && empty && stalled
 }
 
 test fn witness_instance_document_decodes_the_served_members() -> Bool {
-  let body = dashboard_instance_json(instance: srv1_live_dashboard_instance())
-  match dashboard_instance_document_decode(raw: body) {
-    InstanceDocumentServed { document: d } => d.instance_id == "srv1-live" && d.host_identity == "srv1" && d.actuation == "actuating"
-    InstanceDocumentRefused { detail: _ } => false
+  let body = gunbc.roadmap.roadmap_serve.dashboard_instance_json(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
+  match gunbc.roadmap.roadmap_launch_deployment_observe.dashboard_instance_document_decode(raw: body) {
+    gunbc.roadmap.roadmap_launch_deployment_observe.InstanceDocumentServed { document: d } => d.instance_id == "srv1-live" && d.host_identity == "srv1" && d.actuation == "actuating"
+    gunbc.roadmap.roadmap_launch_deployment_observe.InstanceDocumentRefused { detail: _ } => false
   }
 }
 
 test fn witness_instance_document_refuses_another_schema() -> Bool {
-  match dashboard_instance_document_decode(raw: "{\"schema\":\"roadmap-dashboard-instance/v0\",\"instance_id\":\"srv1-live\"}") {
-    InstanceDocumentServed { document: _ } => false
-    InstanceDocumentRefused { detail: d } => string_contains(s: d, pattern: "schema is not")
+  match gunbc.roadmap.roadmap_launch_deployment_observe.dashboard_instance_document_decode(raw: "{\"schema\":\"roadmap-dashboard-instance/v0\",\"instance_id\":\"srv1-live\"}") {
+    gunbc.roadmap.roadmap_launch_deployment_observe.InstanceDocumentServed { document: _ } => false
+    gunbc.roadmap.roadmap_launch_deployment_observe.InstanceDocumentRefused { detail: d } => string_contains(s: d, pattern: "schema is not")
   }
 }
 
@@ -113,97 +77,97 @@ fn workflow_wire(observe_refused: String, belt_tick: String) -> String {
 }
 
 test fn witness_workflow_document_decodes_an_embedded_v4_tick() -> Bool {
-  let tick = serialize_json(v: belt_tick_receipt_wire_json_from_read(tick_read: BeltTickReceiptPresent { receipt: fixture_v4_tick() }))
-  match roadmap_workflow_document_decode(raw: workflow_wire(observe_refused: "false", belt_tick: tick)) {
-    WorkflowDocumentServed { document: d } =>
+  let tick = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_wire_json_from_read(tick_read: gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: fixture_v4_tick() }))
+  match gunbc.roadmap.roadmap_launch_deployment_observe.roadmap_workflow_document_decode(raw: workflow_wire(observe_refused: "false", belt_tick: tick)) {
+    gunbc.roadmap.roadmap_launch_deployment_observe.WorkflowDocumentServed { document: d } =>
       !d.observe_refused
         && (match d.belt_tick {
-          BeltTickReceiptPresent { receipt: r } => belt_tick_receipt_identity_hex(receipt: r) == belt_tick_receipt_identity_hex(receipt: fixture_v4_tick())
+          gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: r } => gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: r) == gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: fixture_v4_tick())
           _ => false
         })
-    WorkflowDocumentRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_launch_deployment_observe.WorkflowDocumentRefused { detail: _ } => false
   }
 }
 
 test fn witness_workflow_document_with_embedded_v3_tick_is_unreadable() -> Bool {
   let tick = join(["{\"present\":true,\"receipt\":", fixture_v3_tick_wire, "}"], "")
-  match roadmap_workflow_document_decode(raw: workflow_wire(observe_refused: "false", belt_tick: tick)) {
-    WorkflowDocumentServed { document: d } =>
+  match gunbc.roadmap.roadmap_launch_deployment_observe.roadmap_workflow_document_decode(raw: workflow_wire(observe_refused: "false", belt_tick: tick)) {
+    gunbc.roadmap.roadmap_launch_deployment_observe.WorkflowDocumentServed { document: d } =>
       match d.belt_tick {
-        BeltTickReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "schema is unknown")
+        gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "schema is unknown")
         _ => false
       }
-    WorkflowDocumentRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_launch_deployment_observe.WorkflowDocumentRefused { detail: _ } => false
   }
 }
 
 test fn witness_workflow_document_without_a_tick_is_absent_and_refused_ledger_is_carried() -> Bool {
-  match roadmap_workflow_document_decode(raw: workflow_wire(observe_refused: "true", belt_tick: "{\"present\":false}")) {
-    WorkflowDocumentServed { document: d } =>
-      d.observe_refused && (match d.belt_tick { BeltTickReceiptAbsent => true  _ => false })
-    WorkflowDocumentRefused { detail: _ } => false
+  match gunbc.roadmap.roadmap_launch_deployment_observe.roadmap_workflow_document_decode(raw: workflow_wire(observe_refused: "true", belt_tick: "{\"present\":false}")) {
+    gunbc.roadmap.roadmap_launch_deployment_observe.WorkflowDocumentServed { document: d } =>
+      d.observe_refused && (match d.belt_tick { gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptAbsent => true  _ => false })
+    gunbc.roadmap.roadmap_launch_deployment_observe.WorkflowDocumentRefused { detail: _ } => false
   }
 }
 
 test fn witness_workflow_document_of_another_schema_refuses() -> Bool {
-  match roadmap_workflow_document_decode(raw: "{\"schema\":\"roadmap-workflow/v0\",\"observe_refused\":false}") {
-    WorkflowDocumentServed { document: _ } => false
-    WorkflowDocumentRefused { detail: d } => string_contains(s: d, pattern: "schema is not")
+  match gunbc.roadmap.roadmap_launch_deployment_observe.roadmap_workflow_document_decode(raw: "{\"schema\":\"roadmap-workflow/v0\",\"observe_refused\":false}") {
+    gunbc.roadmap.roadmap_launch_deployment_observe.WorkflowDocumentServed { document: _ } => false
+    gunbc.roadmap.roadmap_launch_deployment_observe.WorkflowDocumentRefused { detail: d } => string_contains(s: d, pattern: "schema is not")
   }
 }
 
 test fn witness_v3_tick_receipt_refuses_the_v4_decoder() -> Bool {
-  match belt_tick_receipt_decode(raw: fixture_v3_tick_wire) {
-    BeltTickReceiptPresent { receipt: _ } => false
-    BeltTickReceiptAbsent => false
-    BeltTickReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "schema is unknown")
+  match gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_decode(raw: fixture_v3_tick_wire) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptAbsent => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "schema is unknown")
   }
 }
 
 test fn witness_v4_tick_receipt_round_trips_execution_and_identity() -> Bool {
   let t = fixture_v4_tick()
-  match belt_tick_receipt_decode(raw: serialize_json(v: belt_tick_receipt_json_value(receipt: t))) {
-    BeltTickReceiptPresent { receipt: back } =>
-      belt_tick_receipt_identity_hex(receipt: back) == belt_tick_receipt_identity_hex(receipt: t)
-        && (match back.execution { TickExecuted { instance_id: i, deployed_revision: r, spawn_mode: ManualReady } => i == "srv1-live" && r == observe_fixture_r  _ => false })
+  match gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_decode(raw: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_json_value(receipt: t))) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: back } =>
+      gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: back) == gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: t)
+        && (match back.execution { gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: i, deployed_revision: r, spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady } => i == "srv1-live" && r == observe_fixture_r  _ => false })
     _ => false
   }
 }
 
 test fn witness_v4_tick_receipt_with_tampered_mode_refuses() -> Bool {
-  let wire = serialize_json(v: belt_tick_receipt_json_value(receipt: fixture_v4_tick()))
+  let wire = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_json_value(receipt: fixture_v4_tick()))
   let tampered = replace(wire, "\"spawn_mode\": \"manual_ready\"", "\"spawn_mode\": \"automatic_ready\"")
   tampered != wire
-    && (match belt_tick_receipt_decode(raw: tampered) {
-      BeltTickReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "identity does not match")
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_decode(raw: tampered) {
+      gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "identity does not match")
       _ => false
     })
 }
 
 test fn witness_root_tree_argv_is_admitted_by_the_portability_wall() -> Bool {
-  match portable_remote_words(raws: argv_words(command: git_in_trusted_repository_head_root_tree_command(repo: "/opt/gunbc/gunbc" as NonEmptyStr))) {
-    Present { value: _ } => true
-    Absent => false
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_root_tree_command(repo: "/opt/gunbc/gunbc" as std.types.NonEmptyStr))) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 test fn witness_root_tree_standing_refuses_a_mismatched_tree() -> Bool {
   let a = "fedcba9876543210fedcba9876543210fedcba98"
   let b = "0000000000000000000000000000000000000001"
-  match git_object_id_from_untagged_hex(hex: observe_fixture_r) {
-    Absent => false
-    Present { value: rev } =>
-      match git_object_id_from_untagged_hex(hex: a) {
-        Absent => false
-        Present { value: tree } => {
-          let obs = DeployedTreeObserved { revision: rev, tree: tree, content: DeployedScopeMatchesCommit }
-          (match deployed_root_tree_standing(candidate_tree_hex: a, observation: obs) { DeployedRootTreeMatches { tree_hex: h } => h == a  _ => false })
-            && (match deployed_root_tree_standing(candidate_tree_hex: b, observation: obs) { DeployedRootTreeMismatch { candidate_hex: c, deployed_hex: d } => c == b && d == a  _ => false })
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: observe_fixture_r) {
+    std.optional.Absent => false
+    std.optional.Present { value: rev } =>
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: a) {
+        std.optional.Absent => false
+        std.optional.Present { value: tree } => {
+          let obs = gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: rev, tree: tree, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit }
+          (match gunbc.live_deploy.deployed_tree_observation.deployed_root_tree_standing(candidate_tree_hex: a, observation: obs) { gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeMatches { tree_hex: h } => h == a  _ => false })
+            && (match gunbc.live_deploy.deployed_tree_observation.deployed_root_tree_standing(candidate_tree_hex: b, observation: obs) { gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeMismatch { candidate_hex: c, deployed_hex: d } => c == b && d == a  _ => false })
         }
       }
   }
 }
 
 test fn witness_queued_bound_is_the_run_bound_plus_the_drain_bound() -> Bool {
-  queued_bound_count() == second_count(s: belt_tick_run_bound) + second_count(s: event_backlog_drain_bound)
+  queued_bound_count() == std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_tick_run_bound) + std.measure.second_count(s: gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_drain_bound)
 }

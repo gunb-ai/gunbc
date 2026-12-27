@@ -1,164 +1,134 @@
 module gunbc.machine_intake.mtcollins1_boot_fan_gate
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import std.optional { Absent, Present }
-import std.decl_ref { decl_ref }
 
-import std.measure { Second, second, second_count }
-import extdeps.tools.gnu_coreutils { coreutils_duration_operand }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import extdeps.bmc.ipmi
-import extdeps.bmc.ipmi { ipmi_cipher_suite_argv, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import extdeps.bmc.ipmi_chassis_control { chassis_power_off_poll_settled, ChassisPowerObservation, IpmiChassisPowerDown, ipmi_chassis_control_verb }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.actions_run_binding { ActionsStepSummaryWrite, ActionsStepSummaryAppended, ActionsStepSummaryNotWritten, actions_step_summary_append }
-import extdeps.github.actions_environment { github_step_summary_variable_name }
-import gunbc.machine_intake.chassis_fan_establishment { FittedFanSet, FittedFanSetOperatorAssumed, PostPowerFanVerdictEstablished, PostPowerFanVerdictRefused, PostPowerFanRefusal, post_power_fan_verdict }
-import gunbc.machine_intake.bmc_fan_observation {
-  FanObservationRound,
-  SdrVerboseCapture,
-  SdrVerboseCaptured,
-  SdrVerboseNotRequired,
-  observe_fan_round,
-  fan_round_ipmi_read_deadline,
-  fan_round_ipmi_kill_after,
-}
-import gunbc.machine_intake.post_power_fan_gate_outcome { PoweredFanGate, PostPowerFanGateAbandoned, any_readback_off, FanGatePowerDownAttempt, FanManagerReadStanding, FanManagerUnread, FanGateSafeStopReceipt, FanGateRepeatNotNeeded, FanGateRepeated, FanGateWrite, FanGateWritten, FanGateWriteFailed, FanGateEvidence, PostPowerFanGateOutcome, PostPowerFanEstablished, PostPowerFanRefused, post_power_fan_gate_pre_stop_text, post_power_fan_gate_stop_section, post_power_fan_gate_text, PostPowerFanGateReached }
-import gunbc.machine_intake.megarac_boot_media_attach { megarac_stale_power_off_samples, megarac_stale_power_off_interval }
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_endpoint, mtcollins1_boot_ipmi_read_deadline, mtcollins1_boot_ipmi_kill_after }
-import gunbc.machine_intake.megarac_boot_diagnostic_bundle { megarac_boot_chassis_power }
-import gunbc.machine_intake.mtcollins1_boot_row { mtcollins1_boot_row_value }
-import gunbc.host.managed_host_boot_handoff { BootHandoffPoweredOn }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
-data mtcollins1_fitted_fan_set: FittedFanSet = FittedFanSetOperatorAssumed {
-  first: "FAN4_0_Speed" as NonEmptyStr,
-  rest: ["FAN4_1_Speed" as NonEmptyStr, "FAN5_0_Speed" as NonEmptyStr, "FAN5_1_Speed" as NonEmptyStr],
-  assumption: "ADMITTED ON THE OPERATOR'S ASSUMPTION, not an established fact: taken once from the committed observation of boot run 39005709187 (round 0, 2026-10-17T05:25:07Z) and the operator's stated-uncertain account; OPEN: four physical fans or two dual-rotor positions, and the SEL Device Present reading for FAN1..FAN6 versus the observed FAN1..FAN3 No Reading; a tach signal is not airflow" as NonEmptyStr,
+data mtcollins1_fitted_fan_set: gunbc.machine_intake.chassis_fan_establishment.FittedFanSet = gunbc.machine_intake.chassis_fan_establishment.FittedFanSetOperatorAssumed {
+  first: "FAN4_0_Speed" as std.types.NonEmptyStr,
+  rest: ["FAN4_1_Speed" as std.types.NonEmptyStr, "FAN5_0_Speed" as std.types.NonEmptyStr, "FAN5_1_Speed" as std.types.NonEmptyStr],
+  assumption: "ADMITTED ON THE OPERATOR'S ASSUMPTION, not an established fact: taken once from the committed observation of boot run 39005709187 (round 0, 2026-10-17T05:25:07Z) and the operator's stated-uncertain account; OPEN: four physical fans or two dual-rotor positions, and the SEL Device Present reading for FAN1..FAN6 versus the observed FAN1..FAN3 No Reading; a tach signal is not airflow" as std.types.NonEmptyStr,
 }
 
-data fan_gate_observation_path: NonEmptyStr = "artifacts/mtcollins1-boot-fan-gate-observation.txt"
+data fan_gate_observation_path: std.types.NonEmptyStr = "artifacts/mtcollins1-boot-fan-gate-observation.txt"
 
-fn boot_fan_gate_power_off_poll(username: NonEmptyStr, password_file: NonEmptyStr, remaining: Int, collected: List<ChassisPowerObservation>) -> List<ChassisPowerObservation>
+fn boot_fan_gate_power_off_poll(username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, remaining: Int, collected: std.types.List<extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation>) -> std.types.List<extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation>
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "boot_fan_gate_power_down"),
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "boot_fan_gate_power_off_poll"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "boot_fan_gate_power_down"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "boot_fan_gate_power_off_poll"),
   ]
 {
-  let _paced = sleep_delay_seconds_second_carrier_projection(duration: megarac_stale_power_off_interval)
-  let sample = megarac_boot_chassis_power(row: mtcollins1_boot_row_value, username: username, password_file: password_file)
+  let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_interval)
+  let sample = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_chassis_power(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: username, password_file: password_file)
   let step = append(collected, items: [sample])
-  if chassis_power_off_poll_settled(sample: sample, remaining: remaining) { step } else { boot_fan_gate_power_off_poll(username: username, password_file: password_file, remaining: remaining - 1, collected: step) }
+  if extdeps.bmc.ipmi_chassis_control.chassis_power_off_poll_settled(sample: sample, remaining: remaining) { step } else { boot_fan_gate_power_off_poll(username: username, password_file: password_file, remaining: remaining - 1, collected: step) }
 }
 
-fn boot_fan_gate_power_down(username: NonEmptyStr, password_file: NonEmptyStr) -> FanGatePowerDownAttempt
+fn boot_fan_gate_power_down(username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.FanGatePowerDownAttempt
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "boot_fan_gate_safe_stop"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "boot_fan_gate_safe_stop"),
   ]
 {
-  let down = diagnostic.ipmi.Tool.ChassisPowerControl(
-    bmc_host: mtcollins1_endpoint.host,
+  let down = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisPowerControl(
+    bmc_host: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host,
     username: username,
     password_file: password_file,
-    action: ipmi_chassis_control_verb(action: IpmiChassisPowerDown),
-    deadline: coreutils_duration_operand(d: mtcollins1_boot_ipmi_read_deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: mtcollins1_boot_ipmi_kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: mtcollins1_boot_row_value.ipmi_cipher_suite),
+    action: extdeps.bmc.ipmi_chassis_control.ipmi_chassis_control_verb(action: extdeps.bmc.ipmi_chassis_control.IpmiChassisPowerDown),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_ipmi_read_deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_ipmi_kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value.ipmi_cipher_suite),
   )
-  FanGatePowerDownAttempt {
+  gunbc.machine_intake.post_power_fan_gate_outcome.FanGatePowerDownAttempt {
     command_success: down.success,
     command_stdout: down.stdout,
     command_exit_code: down.exit_code,
     command_stderr: down.transport_stderr,
-    readbacks: boot_fan_gate_power_off_poll(username: username, password_file: password_file, remaining: megarac_stale_power_off_samples, collected: []),
+    readbacks: boot_fan_gate_power_off_poll(username: username, password_file: password_file, remaining: gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_samples, collected: []),
   }
 }
 
-fn mtcollins1_boot_fan_gate_allowance() -> Second {
-  let boot_read = (second_count(s: mtcollins1_boot_ipmi_read_deadline) + second_count(s: mtcollins1_boot_ipmi_kill_after)) as Int
-  let round_read = (second_count(s: fan_round_ipmi_read_deadline) + second_count(s: fan_round_ipmi_kill_after)) as Int
-  let attempt = boot_read + megarac_stale_power_off_samples * (boot_read + (second_count(s: megarac_stale_power_off_interval) as Int))
-  second(count: 3 * round_read + 2 * attempt)
+fn mtcollins1_boot_fan_gate_allowance() -> std.measure.Second {
+  let boot_read = (std.measure.second_count(s: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_ipmi_read_deadline) + std.measure.second_count(s: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_ipmi_kill_after)) as Int
+  let round_read = (std.measure.second_count(s: gunbc.machine_intake.bmc_fan_observation.fan_round_ipmi_read_deadline) + std.measure.second_count(s: gunbc.machine_intake.bmc_fan_observation.fan_round_ipmi_kill_after)) as Int
+  let attempt = boot_read + gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_samples * (boot_read + (std.measure.second_count(s: gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_interval) as Int))
+  std.measure.second(count: 3 * round_read + 2 * attempt)
 }
 
-fn boot_fan_gate_safe_stop(username: NonEmptyStr, password_file: NonEmptyStr) -> FanGateSafeStopReceipt
+fn boot_fan_gate_safe_stop(username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.FanGateSafeStopReceipt
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "finish_refusal"),
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "mtcollins1_boot_fan_gate_abandon"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "finish_refusal"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "mtcollins1_boot_fan_gate_abandon"),
   ]
 {
   let first = boot_fan_gate_power_down(username: username, password_file: password_file)
-  if any_readback_off(readbacks: first.readbacks) {
-    FanGateSafeStopReceipt { first: first, repeat: FanGateRepeatNotNeeded }
+  if gunbc.machine_intake.post_power_fan_gate_outcome.any_readback_off(readbacks: first.readbacks) {
+    gunbc.machine_intake.post_power_fan_gate_outcome.FanGateSafeStopReceipt { first: first, repeat: gunbc.machine_intake.post_power_fan_gate_outcome.FanGateRepeatNotNeeded }
   } else {
-    FanGateSafeStopReceipt { first: first, repeat: FanGateRepeated { attempt: boot_fan_gate_power_down(username: username, password_file: password_file) } }
+    gunbc.machine_intake.post_power_fan_gate_outcome.FanGateSafeStopReceipt { first: first, repeat: gunbc.machine_intake.post_power_fan_gate_outcome.FanGateRepeated { attempt: boot_fan_gate_power_down(username: username, password_file: password_file) } }
   }
 }
 
-fn fan_gate_write(path: NonEmptyStr, content: String) -> FanGateWrite {
-  let w = Filesystem.Write(path: path as String, content: content)
-  if w.success { FanGateWritten { path: path } } else { FanGateWriteFailed { path: path, error: w.error } }
+fn fan_gate_write(path: std.types.NonEmptyStr, content: String) -> gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWrite {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path as String, content: content)
+  if w.success { gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWritten { path: path } } else { gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWriteFailed { path: path, error: w.error } }
 }
 
-fn fan_gate_summary_append(block: String) -> FanGateWrite {
-  match actions_step_summary_append(block: block) {
-    ActionsStepSummaryAppended { path: _ } => FanGateWritten { path: github_step_summary_variable_name as NonEmptyStr }
-    ActionsStepSummaryNotWritten { reason: r } => FanGateWriteFailed { path: github_step_summary_variable_name as NonEmptyStr, error: r }
+fn fan_gate_summary_append(block: String) -> gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWrite {
+  match gunbc.actions_run_binding.actions_step_summary_append(block: block) {
+    gunbc.actions_run_binding.ActionsStepSummaryAppended { path: _ } => gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWritten { path: extdeps.github.actions_environment.github_step_summary_variable_name as std.types.NonEmptyStr }
+    gunbc.actions_run_binding.ActionsStepSummaryNotWritten { reason: r } => gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWriteFailed { path: extdeps.github.actions_environment.github_step_summary_variable_name as std.types.NonEmptyStr, error: r }
   }
 }
 
-fn fan_gate_refuse(fitted: FittedFanSet, cause: PostPowerFanRefusal, observation: FanObservationRound, username: NonEmptyStr, password_file: NonEmptyStr) -> PostPowerFanGateOutcome
+fn fan_gate_refuse(fitted: gunbc.machine_intake.chassis_fan_establishment.FittedFanSet, cause: gunbc.machine_intake.chassis_fan_establishment.PostPowerFanRefusal, observation: gunbc.machine_intake.bmc_fan_observation.FanObservationRound, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "mtcollins1_boot_fan_gate"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "mtcollins1_boot_fan_gate"),
   ]
 {
-  let manager = FanManagerUnread { read_obligation: "the cooling-manager standing is read only by the operator-session fan-mode GET (extdeps.bmc.megarac); this path executes no REST read and no fan-control write (ruling gunbc#14243); treat as NOT automatic until read" as NonEmptyStr }
-  let pre = post_power_fan_gate_pre_stop_text(fitted: fitted, cause: cause, observation: observation, manager: manager)
+  let manager = gunbc.machine_intake.post_power_fan_gate_outcome.FanManagerUnread { read_obligation: "the cooling-manager standing is read only by the operator-session fan-mode GET (extdeps.bmc.megarac); this path executes no REST read and no fan-control write (ruling gunbc#14243); treat as NOT automatic until read" as std.types.NonEmptyStr }
+  let pre = gunbc.machine_intake.post_power_fan_gate_outcome.post_power_fan_gate_pre_stop_text(fitted: fitted, cause: cause, observation: observation, manager: manager)
   let pre_write = fan_gate_write(path: fan_gate_observation_path, content: pre)
   match pre_write {
-    FanGateWritten { path: _ } => finish_refusal(fitted: fitted, cause: cause, observation: observation, manager: manager, pre: pre, pre_write: pre_write, username: username, password_file: password_file)
-    FanGateWriteFailed { path: _, error: _ } => finish_refusal(fitted: fitted, cause: cause, observation: observation, manager: manager, pre: pre, pre_write: pre_write, username: username, password_file: password_file)
+    gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWritten { path: _ } => finish_refusal(fitted: fitted, cause: cause, observation: observation, manager: manager, pre: pre, pre_write: pre_write, username: username, password_file: password_file)
+    gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWriteFailed { path: _, error: _ } => finish_refusal(fitted: fitted, cause: cause, observation: observation, manager: manager, pre: pre, pre_write: pre_write, username: username, password_file: password_file)
   }
 }
 
-fn finish_refusal(fitted: FittedFanSet, cause: PostPowerFanRefusal, observation: FanObservationRound, manager: FanManagerReadStanding, pre: String, pre_write: FanGateWrite, username: NonEmptyStr, password_file: NonEmptyStr) -> PostPowerFanGateOutcome
+fn finish_refusal(fitted: gunbc.machine_intake.chassis_fan_establishment.FittedFanSet, cause: gunbc.machine_intake.chassis_fan_establishment.PostPowerFanRefusal, observation: gunbc.machine_intake.bmc_fan_observation.FanObservationRound, manager: gunbc.machine_intake.post_power_fan_gate_outcome.FanManagerReadStanding, pre: String, pre_write: gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWrite, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "fan_gate_refuse"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_fan_gate", decl_name: "fan_gate_refuse"),
   ]
 {
   let stop = boot_fan_gate_safe_stop(username: username, password_file: password_file)
-  let full = concat(pre, post_power_fan_gate_stop_section(stop: stop))
+  let full = concat(pre, gunbc.machine_intake.post_power_fan_gate_outcome.post_power_fan_gate_stop_section(stop: stop))
   let file_write = match pre_write {
-    FanGateWritten { path: _ } => fan_gate_write(path: fan_gate_observation_path, content: full)
-    FanGateWriteFailed { path: p, error: e } => FanGateWriteFailed { path: p, error: e }
+    gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWritten { path: _ } => fan_gate_write(path: fan_gate_observation_path, content: full)
+    gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWriteFailed { path: p, error: e } => gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWriteFailed { path: p, error: e }
   }
   let summary = fan_gate_summary_append(block: concat("\n### mtcollins1 boot: post-power-on chassis-fan gate REFUSED\n\n```\n", concat(full, "```\n")))
-  PostPowerFanRefused { cause: cause, observation: observation, stop: stop, manager: manager, evidence: FanGateEvidence { observation_file: file_write, step_summary: summary } }
+  gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanRefused { cause: cause, observation: observation, stop: stop, manager: manager, evidence: gunbc.machine_intake.post_power_fan_gate_outcome.FanGateEvidence { observation_file: file_write, step_summary: summary } }
 }
 
-fn mtcollins1_boot_fan_gate(powered: BootHandoffPoweredOn, password_file: NonEmptyStr) -> PoweredFanGate
+fn mtcollins1_boot_fan_gate(powered: gunbc.host.managed_host_boot_handoff.BootHandoffPoweredOn, password_file: std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
   ]
 {
   let username = powered.account
-  let round = observe_fan_round(bmc_host: mtcollins1_endpoint.host, username: username, password_file: password_file, round_index: 0, cipher_suite: mtcollins1_boot_row_value.ipmi_cipher_suite, observed_at: clock_now_probed_at_or_unknown())
+  let round = gunbc.machine_intake.bmc_fan_observation.observe_fan_round(bmc_host: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host, username: username, password_file: password_file, round_index: 0, cipher_suite: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value.ipmi_cipher_suite, observed_at: gunbc.clock_read.clock_now_probed_at_or_unknown())
   let fitted = mtcollins1_fitted_fan_set
   let typing = match round.verbose {
-    SdrVerboseCaptured { readout: ro } => Present { value: ro }
-    SdrVerboseNotRequired => Absent
+    gunbc.machine_intake.bmc_fan_observation.SdrVerboseCaptured { readout: ro } => std.optional.Present { value: ro }
+    gunbc.machine_intake.bmc_fan_observation.SdrVerboseNotRequired => std.optional.Absent
   }
-  match post_power_fan_verdict(fitted: fitted, chassis: round.chassis, thermal: round.thermal, fans: round.fans, typing: typing) {
-    PostPowerFanVerdictEstablished => PostPowerFanGateReached { fitted: fitted, outcome: PostPowerFanEstablished { observation: round } }
-    PostPowerFanVerdictRefused { cause: cause } => PostPowerFanGateReached { fitted: fitted, outcome: fan_gate_refuse(fitted: fitted, cause: cause, observation: round, username: username, password_file: password_file) }
+  match gunbc.machine_intake.chassis_fan_establishment.post_power_fan_verdict(fitted: fitted, chassis: round.chassis, thermal: round.thermal, fans: round.fans, typing: typing) {
+    gunbc.machine_intake.chassis_fan_establishment.PostPowerFanVerdictEstablished => gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateReached { fitted: fitted, outcome: gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanEstablished { observation: round } }
+    gunbc.machine_intake.chassis_fan_establishment.PostPowerFanVerdictRefused { cause: cause } => gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateReached { fitted: fitted, outcome: fan_gate_refuse(fitted: fitted, cause: cause, observation: round, username: username, password_file: password_file) }
   }
 }
 
-fn mtcollins1_boot_fan_gate_abandon(powered: BootHandoffPoweredOn, password_file: NonEmptyStr, reason: NonEmptyStr) -> PoweredFanGate
+fn mtcollins1_boot_fan_gate_abandon(powered: gunbc.host.managed_host_boot_handoff.BootHandoffPoweredOn, password_file: std.types.NonEmptyStr, reason: std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
   ]
 {
-  PostPowerFanGateAbandoned { reason: reason, stop: boot_fan_gate_safe_stop(username: powered.account, password_file: password_file) }
+  gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateAbandoned { reason: reason, stop: boot_fan_gate_safe_stop(username: powered.account, password_file: password_file) }
 }

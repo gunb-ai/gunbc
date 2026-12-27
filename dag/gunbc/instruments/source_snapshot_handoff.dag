@@ -1,141 +1,30 @@
 module gunbc.instruments.source_snapshot_handoff
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.gunbc
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.roadmap.roadmap_dashboard_instance { isolated_dashboard_instance, DashboardActuating }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import std.fabric_storage {
-  FabricObject,
-  FabricObjectRef,
-  FabricPut,
-  FabricObjectStored,
-  FabricPutRefused,
-  fabric_object_ref_of,
-  fabric_object_ref_wire,
-}
-import gunbc.fabric.fabric_storage_file_store {
-  FabricStorageOperations, FabricStoreReady, FabricStoreUnready, fabric_store_open, fabric_storage_slots,
-  fabric_storage_object_path,
-}
-import gunbc.fabric.fabric_source_snapshot {
-  SourceComposition,
-  PublicOnlyComposition,
-  PublicAndPrivateComposition,
-  SnapshotInclusion,
-  SnapshotCapture,
-  SnapshotCaptured,
-  SnapshotCaptureRefused,
-  SnapshotCaptureRefusal,
-  SnapshotFileUnreadable,
-  SnapshotFileAbsent,
-  SnapshotFileEmpty,
-  SnapshotPathOutsideComposition,
-  SnapshotPathNotRelative,
-  SnapshotStoreRefusedObject,
-  SnapshotManifestNotStored,
-  SnapshotMaterialization,
-  SnapshotMaterialized,
-  SnapshotMaterializeRefused,
-  SnapshotMaterializeRefusal,
-  SnapshotManifestUnavailable,
-  SnapshotCompositionMismatch,
-  SnapshotEntryUnavailable,
-  SnapshotEntryMalformed,
-  SnapshotEntryOutsideComposition,
-  SnapshotEntryPathNotRelative,
-  SnapshotDuplicatePath,
-  SnapshotDestinationNotCreated,
-  ProviderWorkspace,
-  ProviderWorkspaceAllocation,
-  ProviderWorkspaceAllocated,
-  ProviderWorkspaceRefused,
-  ProviderRootAdmission,
-  ProviderRootAdmitted,
-  ProviderRootRefused,
-  ProviderBaseLayout,
-  TrustedOwners,
-  ProviderPrincipal,
-  establish_provider_base,
-  trusted_owners_of,
-  observe_provider_principal,
-  provider_base_layouts,
-  provider_layout,
-  provider_base_leaf,
-  provider_root_default,
-  allocate_provider_workspace,
-  release_provider_workspace,
-  provider_workspace_root,
-  SnapshotDirectoryNotCreated,
-  SnapshotFileNotWritten,
-  snapshot_entry_object,
-  snapshot_manifest_object,
-  capture_source_snapshot,
-  materialize_source_snapshot,
-  snapshot_leaf_object,
-  source_composition_wire,
-}
-import gunbc.ensure { EnsurePolicy, EnsureObserveOnly }
-import gunbc.roadmap.roadmap_execution_contract {
-  ValidationOperation,
-  GunbcClaimValidation,
-  ClaimSourceRootLayout,
-  PinnedPublicPlusLocalRoot,
-  ExecutionCapability,
-  GunbcClaimRunnerCapability,
-  CapabilityRealization,
-  DispatchHostEnvironment,
-  ModeledValidationCommand,
-  ValidationOperationCommandResult,
-  ValidationCommandBuilt,
-  ValidationCommandCapabilityUnrealized,
-  ValidationCommandSubjectUnnameable,
-  validation_operation_command,
-}
-import gunbc.instruments.scm_acceptance_binary {
-  ScmAcceptanceBinary,
-  ScmAcceptanceBinaryAcquisition,
-  ScmAcceptanceBinaryReady,
-  ScmAcceptanceBinaryBuildRefused,
-  ScmAcceptanceBinarySelectionRefused,
-  ScmAcceptanceBinaryDigestRefused,
-  ScmAcceptanceBinaryRetentionRefused,
-  ScmAcceptanceBinaryNotRunnableHere,
-  acquire_scm_acceptance_binary,
-  release_scm_acceptance_binary,
-  scm_acceptance_binary_executable,
-  cargo_selection_detail,
-}
-import std.algebra { trim }
 
 data snapshot_public_probe_source: String = "module gunbc.snapshot_public_probe\n\nfn snapshot_public_answer() -> Int {\n  41\n}\n"
 
 data snapshot_marker_source: String = "module v2.std.snapshot_marker\n\nfn snapshot_marker_answer() -> Int {\n  2\n}\n"
 
-data snapshot_claim_source: String = "module test.claim.snapshot_executed_request\n\nimport gunbc.snapshot_public_probe { snapshot_public_answer }\nimport v2.std.snapshot_marker { snapshot_marker_answer }\n\ntest fn snapshot_request_consumed_every_root() -> Bool {\n  (snapshot_public_answer() + snapshot_marker_answer()) == 43\n}\n"
+data snapshot_claim_source: String = "module test.claim.snapshot_executed_request\n\ntest fn snapshot_request_consumed_every_root() -> Bool {\n  (gunbc.snapshot_public_probe.snapshot_public_answer() + v2.std.snapshot_marker.snapshot_marker_answer()) == 43\n}\n"
 
-data snapshot_public_prefix: NonEmptyStr = "public" as NonEmptyStr
-data snapshot_private_root: NonEmptyStr = "dag" as NonEmptyStr
+data snapshot_public_prefix: std.types.NonEmptyStr = "public" as std.types.NonEmptyStr
+data snapshot_private_root: std.types.NonEmptyStr = "dag" as std.types.NonEmptyStr
 
-fn snapshot_handoff_composition() -> SourceComposition {
-  PublicAndPrivateComposition {
+fn snapshot_handoff_composition() -> gunbc.fabric.fabric_source_snapshot.SourceComposition {
+  gunbc.fabric.fabric_source_snapshot.PublicAndPrivateComposition {
     public_root: snapshot_public_prefix,
     private_root: snapshot_private_root,
   }
 }
 
-fn snapshot_handoff_layout() -> ClaimSourceRootLayout {
-  PinnedPublicPlusLocalRoot { public_prefix: snapshot_public_prefix }
+fn snapshot_handoff_layout() -> gunbc.roadmap.roadmap_execution_contract.ClaimSourceRootLayout {
+  gunbc.roadmap.roadmap_execution_contract.PinnedPublicPlusLocalRoot { public_prefix: snapshot_public_prefix }
 }
 
-fn snapshot_handoff_validation() -> ValidationOperation {
-  GunbcClaimValidation {
-    entry: "dag/test/claim/snapshot_executed_request.dag" as NonEmptyStr,
-    function: "snapshot_request_consumed_every_root" as NonEmptyStr,
+fn snapshot_handoff_validation() -> gunbc.roadmap.roadmap_execution_contract.ValidationOperation {
+  gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+    entry: "dag/test/claim/snapshot_executed_request.dag" as std.types.NonEmptyStr,
+    function: "snapshot_request_consumed_every_root" as std.types.NonEmptyStr,
   }
 }
 
@@ -162,7 +51,7 @@ fn snapshot_scenario_name(scenario: SnapshotScenario) -> String {
   }
 }
 
-fn snapshot_scenarios() -> List<SnapshotScenario> {
+fn snapshot_scenarios() -> std.types.List<SnapshotScenario> {
   [
     ExecutedRequestScenario,
     MissingObjectScenario,
@@ -198,8 +87,8 @@ fn snapshot_outcome_line(outcome: SnapshotScenarioOutcome) -> String {
 type SnapshotWorkspace sole_constructor {
   root: String
   authoring: String
-  store: FabricStorageOperations
-  provider: ProviderWorkspace
+  store: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations
+  provider: gunbc.fabric.fabric_source_snapshot.ProviderWorkspace
 }
 
 type SnapshotWorkspaceStanding
@@ -207,32 +96,32 @@ type SnapshotWorkspaceStanding
   | SnapshotWorkspaceUnavailable { detail: String }
 
 fn prepare_snapshot_workspace() -> SnapshotWorkspaceStanding {
-  let made = shell.Mktemp.Dir()
+  let made = extdeps.shell.shell.Mktemp.Dir()
   if !made.success {
     SnapshotWorkspaceUnavailable { detail: "no temporary directory" }
   } else {
-    let root = trim(s: made.path as String)
-    let scenario_instance = isolated_dashboard_instance(
-      deployment: deployment_id(name: "snapshot-scenario" as NonEmptyStr),
-      instance_id: "snapshot-scenario" as NonEmptyStr,
-      stage: Dev,
-      layout: srv1_host_layout(),
-      root: root as FilePath,
-      serve_function: "fabric_storage_serve_handle" as NonEmptyStr,
+    let root = std.algebra.trim(s: made.path as String)
+    let scenario_instance = gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+      deployment: gunbc.deployment_risk.deployment_id(name: "snapshot-scenario" as std.types.NonEmptyStr),
+      instance_id: "snapshot-scenario" as std.types.NonEmptyStr,
+      stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+      layout: gunbc.host.host_layout.srv1_host_layout(),
+      root: root as std.types.FilePath,
+      serve_function: "fabric_storage_serve_handle" as std.types.NonEmptyStr,
       listen_port: 18099,
-      source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-      actuation: DashboardActuating,
-      actuator_host: srv1_host_layout().host_identity,
+      source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+      actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+      actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
     )
-    match fabric_store_open(members: fabric_storage_slots, instance: scenario_instance, entry_mode: none) {
-      FabricStoreUnready { area: a, detail: d } =>
+    match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: scenario_instance, entry_mode: none) {
+      gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: d } =>
         SnapshotWorkspaceUnavailable { detail: join(["store ", a, ": ", d], "") }
-      FabricStoreReady { store: store } =>
+      gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: store } =>
         let authoring = join([root, "/authored"], "")
-        match allocate_provider_workspace() {
-          ProviderWorkspaceRefused { detail: d } =>
+        match gunbc.fabric.fabric_source_snapshot.allocate_provider_workspace() {
+          gunbc.fabric.fabric_source_snapshot.ProviderWorkspaceRefused { detail: d } =>
             SnapshotWorkspaceUnavailable { detail: d }
-          ProviderWorkspaceAllocated { workspace: provider } =>
+          gunbc.fabric.fabric_source_snapshot.ProviderWorkspaceAllocated { workspace: provider } =>
             SnapshotWorkspaceReady {
               workspace: SnapshotWorkspace {
                 root: root,
@@ -247,14 +136,14 @@ fn prepare_snapshot_workspace() -> SnapshotWorkspaceStanding {
 }
 
 type AuthoredSource
-  = SourceAuthored { inclusions: List<SnapshotInclusion> }
+  = SourceAuthored { inclusions: std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotInclusion> }
   | SourceNotAuthored { path: String, detail: String }
 
 fn author_one(directory: String, name: String, content: String) -> Bool {
-  if !shell.Mkdir.Parents(path: directory as FilePath).success {
+  if !extdeps.shell.shell.Mkdir.Parents(path: directory as std.types.FilePath).success {
     false
   } else {
-    Filesystem.Write(path: join([directory, "/", name], ""), content: content).success
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([directory, "/", name], ""), content: content).success
   }
 }
 
@@ -270,20 +159,20 @@ fn author_snapshot_source(workspace: SnapshotWorkspace) -> AuthoredSource {
       } else {
         SourceAuthored {
           inclusions: [
-            SnapshotInclusion {
-              source_path: join([workspace.authoring, "/probe.dag"], "") as NonEmptyStr,
-              directory: "public/dag/gunbc" as NonEmptyStr,
-              name: "snapshot_public_probe.dag" as NonEmptyStr,
+            gunbc.fabric.fabric_source_snapshot.SnapshotInclusion {
+              source_path: join([workspace.authoring, "/probe.dag"], "") as std.types.NonEmptyStr,
+              directory: "public/dag/gunbc" as std.types.NonEmptyStr,
+              name: "snapshot_public_probe.dag" as std.types.NonEmptyStr,
             },
-            SnapshotInclusion {
-              source_path: join([workspace.authoring, "/marker.dag"], "") as NonEmptyStr,
-              directory: "public/src/v2/std" as NonEmptyStr,
-              name: "snapshot_marker.dag" as NonEmptyStr,
+            gunbc.fabric.fabric_source_snapshot.SnapshotInclusion {
+              source_path: join([workspace.authoring, "/marker.dag"], "") as std.types.NonEmptyStr,
+              directory: "public/src/v2/std" as std.types.NonEmptyStr,
+              name: "snapshot_marker.dag" as std.types.NonEmptyStr,
             },
-            SnapshotInclusion {
-              source_path: join([workspace.authoring, "/claim.dag"], "") as NonEmptyStr,
-              directory: "dag/test/claim" as NonEmptyStr,
-              name: "snapshot_executed_request.dag" as NonEmptyStr,
+            gunbc.fabric.fabric_source_snapshot.SnapshotInclusion {
+              source_path: join([workspace.authoring, "/claim.dag"], "") as std.types.NonEmptyStr,
+              directory: "dag/test/claim" as std.types.NonEmptyStr,
+              name: "snapshot_executed_request.dag" as std.types.NonEmptyStr,
             },
           ],
         }
@@ -296,31 +185,31 @@ type ExecutedRequest
   = RequestRan { exit_code: Int, stderr: String }
   | RequestUnspellable
 
-fn snapshot_request_environment(binary: ScmAcceptanceBinary) -> DispatchHostEnvironment {
-  DispatchHostEnvironment {
+fn snapshot_request_environment(binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment {
+  gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment {
     realizations: [
-      CapabilityRealization {
-        capability: GunbcClaimRunnerCapability,
-        executable: scm_acceptance_binary_executable(binary: binary) as FilePath,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.GunbcClaimRunnerCapability,
+        executable: gunbc.instruments.scm_acceptance_binary.scm_acceptance_binary_executable(binary: binary) as std.types.FilePath,
         identity_args: ["--version"],
-        identity_contains: "gunbc" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "gunbc" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
     ],
   }
 }
 
-fn run_snapshot_request(destination: String, binary: ScmAcceptanceBinary) -> ExecutedRequest {
-  match validation_operation_command(
+fn run_snapshot_request(destination: String, binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> ExecutedRequest {
+  match gunbc.roadmap.roadmap_execution_contract.validation_operation_command(
     validation: snapshot_handoff_validation(),
     environment: snapshot_request_environment(binary: binary),
     source_roots: snapshot_handoff_layout(),
   ) {
-    ValidationCommandCapabilityUnrealized => RequestUnspellable
-    ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => RequestUnspellable
-    ValidationCommandBuilt { command: command } =>
-      let ran = gunbc.WitnessBin.Run(
-        workdir: destination as FilePath,
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandCapabilityUnrealized => RequestUnspellable
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => RequestUnspellable
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandBuilt { command: command } =>
+      let ran = extdeps.gunbc.gunbc.WitnessBin.Run(
+        workdir: destination as std.types.FilePath,
         bin_path: command.program,
         args: command.args,
       )
@@ -329,24 +218,24 @@ fn run_snapshot_request(destination: String, binary: ScmAcceptanceBinary) -> Exe
 }
 
 type CapturedSnapshot
-  = SnapshotReady { manifest: FabricObjectRef, files: Int }
+  = SnapshotReady { manifest: std.fabric_storage.FabricObjectRef, files: Int }
   | SnapshotNotReady { detail: String }
 
-fn capture_refusal_wire(cause: SnapshotCaptureRefusal) -> String {
+fn capture_refusal_wire(cause: gunbc.fabric.fabric_source_snapshot.SnapshotCaptureRefusal) -> String {
   match cause {
-    SnapshotFileUnreadable { path: p, detail: d } =>
+    gunbc.fabric.fabric_source_snapshot.SnapshotFileUnreadable { path: p, detail: d } =>
       join(["capture: ", p, " is unreadable: ", d], "")
-    SnapshotFileAbsent { path: p } =>
+    gunbc.fabric.fabric_source_snapshot.SnapshotFileAbsent { path: p } =>
       join(["capture: ", p, " is not there"], "")
-    SnapshotFileEmpty { path: p } =>
+    gunbc.fabric.fabric_source_snapshot.SnapshotFileEmpty { path: p } =>
       join(["capture: ", p, " is empty, and an empty object has no constructor"], "")
-    SnapshotPathOutsideComposition { path: p, composition: c } =>
+    gunbc.fabric.fabric_source_snapshot.SnapshotPathOutsideComposition { path: p, composition: c } =>
       join(["capture: ", p, " is under no root of ", c], "")
-    SnapshotPathNotRelative { path: p, cause: why } =>
+    gunbc.fabric.fabric_source_snapshot.SnapshotPathNotRelative { path: p, cause: why } =>
       join(["capture: ", p, " is not an admissible relative path: ", why], "")
-    SnapshotStoreRefusedObject { path: p, fault: f } =>
+    gunbc.fabric.fabric_source_snapshot.SnapshotStoreRefusedObject { path: p, fault: f } =>
       join(["capture: the store refused the object for ", p, ": ", f], "")
-    SnapshotManifestNotStored { fault: f } =>
+    gunbc.fabric.fabric_source_snapshot.SnapshotManifestNotStored { fault: f } =>
       join(["capture: the store refused the manifest: ", f], "")
   }
 }
@@ -356,35 +245,35 @@ fn capture_for_scenario(workspace: SnapshotWorkspace) -> CapturedSnapshot {
     SourceNotAuthored { path: p, detail: d } =>
       SnapshotNotReady { detail: join(["authoring ", p, ": ", d], "") }
     SourceAuthored { inclusions: inclusions } =>
-      match capture_source_snapshot(
+      match gunbc.fabric.fabric_source_snapshot.capture_source_snapshot(
         root: workspace.store,
         composition: snapshot_handoff_composition(),
         inclusions: inclusions,
       ) {
-        SnapshotCaptureRefused { cause: c } =>
+        gunbc.fabric.fabric_source_snapshot.SnapshotCaptureRefused { cause: c } =>
           SnapshotNotReady { detail: capture_refusal_wire(cause: c) }
-        SnapshotCaptured { manifest: m, files: f, composition: _ } =>
+        gunbc.fabric.fabric_source_snapshot.SnapshotCaptured { manifest: m, files: f, composition: _ } =>
           SnapshotReady { manifest: m, files: f }
       }
   }
 }
 
-fn snapshot_refusal_wire(cause: SnapshotMaterializeRefusal) -> String {
+fn snapshot_refusal_wire(cause: gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeRefusal) -> String {
   match cause {
-    SnapshotEntryPathNotRelative { path: _, cause: _ } => "entry-path-not-relative"
-    SnapshotDuplicatePath { path: _ } => "duplicate-path"
-    SnapshotDestinationNotCreated { parent: _ } => "destination-not-created"
-    SnapshotManifestUnavailable { manifest: _, fault: f } => join(["manifest-unavailable:", f], "")
-    SnapshotCompositionMismatch { expected: _, found: _ } => "composition-mismatch"
-    SnapshotEntryUnavailable { object: _, fault: f } => join(["entry-unavailable:", f], "")
-    SnapshotEntryMalformed { detail: _ } => "entry-malformed"
-    SnapshotEntryOutsideComposition { path: _, composition: _ } => "entry-outside-composition"
-    SnapshotDirectoryNotCreated { directory: _ } => "directory-not-created"
-    SnapshotFileNotWritten { path: _, detail: _ } => "file-not-written"
+    gunbc.fabric.fabric_source_snapshot.SnapshotEntryPathNotRelative { path: _, cause: _ } => "entry-path-not-relative"
+    gunbc.fabric.fabric_source_snapshot.SnapshotDuplicatePath { path: _ } => "duplicate-path"
+    gunbc.fabric.fabric_source_snapshot.SnapshotDestinationNotCreated { parent: _ } => "destination-not-created"
+    gunbc.fabric.fabric_source_snapshot.SnapshotManifestUnavailable { manifest: _, fault: f } => join(["manifest-unavailable:", f], "")
+    gunbc.fabric.fabric_source_snapshot.SnapshotCompositionMismatch { expected: _, found: _ } => "composition-mismatch"
+    gunbc.fabric.fabric_source_snapshot.SnapshotEntryUnavailable { object: _, fault: f } => join(["entry-unavailable:", f], "")
+    gunbc.fabric.fabric_source_snapshot.SnapshotEntryMalformed { detail: _ } => "entry-malformed"
+    gunbc.fabric.fabric_source_snapshot.SnapshotEntryOutsideComposition { path: _, composition: _ } => "entry-outside-composition"
+    gunbc.fabric.fabric_source_snapshot.SnapshotDirectoryNotCreated { directory: _ } => "directory-not-created"
+    gunbc.fabric.fabric_source_snapshot.SnapshotFileNotWritten { path: _, detail: _ } => "file-not-written"
   }
 }
 
-fn materialize_refused_for_wrong_reason(scenario: String, cause: SnapshotMaterializeRefusal) -> SnapshotScenarioOutcome {
+fn materialize_refused_for_wrong_reason(scenario: String, cause: gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeRefusal) -> SnapshotScenarioOutcome {
   SnapshotScenarioFailed {
     scenario: scenario,
     step: "materialize",
@@ -393,31 +282,31 @@ fn materialize_refused_for_wrong_reason(scenario: String, cause: SnapshotMateria
 }
 
 fn authored_object_path(workspace: SnapshotWorkspace, body: String) -> String {
-  fabric_storage_object_path(
+  gunbc.fabric.fabric_storage_file_store.fabric_storage_object_path(
     root: workspace.store,
-    object: fabric_object_ref_of(object: snapshot_leaf_object(body: body as NonEmptyStr)),
+    object: std.fabric_storage.fabric_object_ref_of(object: gunbc.fabric.fabric_source_snapshot.snapshot_leaf_object(body: body as std.types.NonEmptyStr)),
   )
 }
 
-fn run_executed_request_scenario(workspace: SnapshotWorkspace, binary: ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
+fn run_executed_request_scenario(workspace: SnapshotWorkspace, binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
   match capture_for_scenario(workspace: workspace) {
     SnapshotNotReady { detail: d } =>
       SnapshotScenarioFailed { scenario: "executed-request", step: "capture", detail: d }
     SnapshotReady { manifest: manifest, files: _ } =>
-      match materialize_source_snapshot(
+      match gunbc.fabric.fabric_source_snapshot.materialize_source_snapshot(
         store: workspace.store,
         manifest: manifest,
         workspace: workspace.provider,
         expected: snapshot_handoff_composition(),
       ) {
-        SnapshotMaterializeRefused { cause: c } =>
+        gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeRefused { cause: c } =>
           SnapshotScenarioFailed {
             scenario: "executed-request",
             step: "materialize",
             detail: snapshot_refusal_wire(cause: c),
           }
-        SnapshotMaterialized { manifest: consumed, destination: created, files: files, composition: _ } =>
-          if shell.Test.IsDirectory(path: join([created as String, "/.git"], "") as FilePath).is_directory {
+        gunbc.fabric.fabric_source_snapshot.SnapshotMaterialized { manifest: consumed, destination: created, files: files, composition: _ } =>
+          if extdeps.shell.shell.Test.IsDirectory(path: join([created as String, "/.git"], "") as std.types.FilePath).is_directory {
             SnapshotScenarioFailed {
               scenario: "executed-request",
               step: "no-git",
@@ -437,7 +326,7 @@ fn run_executed_request_scenario(workspace: SnapshotWorkspace, binary: ScmAccept
                     scenario: "executed-request",
                     detail: join([
                       "manifest=",
-                      fabric_object_ref_wire(object: consumed) as String,
+                      std.fabric_storage.fabric_object_ref_wire(object: consumed) as String,
                       " files=",
                       to_string(files),
                       " exit=0",
@@ -456,110 +345,110 @@ fn run_executed_request_scenario(workspace: SnapshotWorkspace, binary: ScmAccept
   }
 }
 
-fn run_corrupted_bytes_scenario(workspace: SnapshotWorkspace, binary: ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
+fn run_corrupted_bytes_scenario(workspace: SnapshotWorkspace, binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
   match capture_for_scenario(workspace: workspace) {
     SnapshotNotReady { detail: d } =>
       SnapshotScenarioFailed { scenario: "corrupted-bytes", step: "capture", detail: d }
     SnapshotReady { manifest: manifest, files: _ } =>
       let target = authored_object_path(workspace: workspace, body: snapshot_public_probe_source)
-      if !Filesystem.Write(path: target, content: "fabric_storage.object;B7:corrupt").success {
+      if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: target, content: "fabric_storage.object;B7:corrupt").success {
         SnapshotScenarioFailed { scenario: "corrupted-bytes", step: "mutate", detail: target }
       } else {
-        match materialize_source_snapshot(
+        match gunbc.fabric.fabric_source_snapshot.materialize_source_snapshot(
           store: workspace.store,
           manifest: manifest,
           workspace: workspace.provider,
           expected: snapshot_handoff_composition(),
         ) {
-          SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
+          gunbc.fabric.fabric_source_snapshot.SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
             SnapshotScenarioFailed {
               scenario: "corrupted-bytes",
               step: "materialize",
               detail: "a snapshot whose bytes moved materialized instead of refusing",
             }
-          SnapshotMaterializeRefused { cause: c } =>
+          gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeRefused { cause: c } =>
             match c {
-              SnapshotEntryUnavailable { object: _, fault: f } =>
+              gunbc.fabric.fabric_source_snapshot.SnapshotEntryUnavailable { object: _, fault: f } =>
                 SnapshotScenarioPassed {
                   scenario: "corrupted-bytes",
                   detail: join(["refused: ", f], ""),
                 }
-              SnapshotEntryPathNotRelative { path: _, cause: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
-              SnapshotDuplicatePath { path: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
-              SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
-              SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
-              SnapshotCompositionMismatch { expected: _, found: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
-              SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
-              SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
-              SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
-              SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotEntryPathNotRelative { path: _, cause: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotDuplicatePath { path: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotCompositionMismatch { expected: _, found: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "corrupted-bytes", cause: c)
             }
         }
       }
   }
 }
 
-fn run_missing_object_scenario(workspace: SnapshotWorkspace, binary: ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
+fn run_missing_object_scenario(workspace: SnapshotWorkspace, binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
   match capture_for_scenario(workspace: workspace) {
     SnapshotNotReady { detail: d } =>
       SnapshotScenarioFailed { scenario: "missing-object", step: "capture", detail: d }
     SnapshotReady { manifest: manifest, files: _ } =>
       let target = authored_object_path(workspace: workspace, body: snapshot_claim_source)
-      if !shell.Remove.FileForce(path: target as FilePath).success {
+      if !extdeps.shell.shell.Remove.FileForce(path: target as std.types.FilePath).success {
         SnapshotScenarioFailed { scenario: "missing-object", step: "remove", detail: target }
       } else {
-        match materialize_source_snapshot(
+        match gunbc.fabric.fabric_source_snapshot.materialize_source_snapshot(
           store: workspace.store,
           manifest: manifest,
           workspace: workspace.provider,
           expected: snapshot_handoff_composition(),
         ) {
-          SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
+          gunbc.fabric.fabric_source_snapshot.SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
             SnapshotScenarioFailed {
               scenario: "missing-object",
               step: "materialize",
               detail: "a snapshot missing an object materialized instead of refusing",
             }
-          SnapshotMaterializeRefused { cause: c } =>
+          gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeRefused { cause: c } =>
             match c {
-              SnapshotEntryUnavailable { object: _, fault: f } =>
+              gunbc.fabric.fabric_source_snapshot.SnapshotEntryUnavailable { object: _, fault: f } =>
                 SnapshotScenarioPassed { scenario: "missing-object", detail: join(["refused: ", f], "") }
-              SnapshotEntryPathNotRelative { path: _, cause: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
-              SnapshotDuplicatePath { path: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
-              SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
-              SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
-              SnapshotCompositionMismatch { expected: _, found: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
-              SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
-              SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
-              SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
-              SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotEntryPathNotRelative { path: _, cause: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotDuplicatePath { path: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotCompositionMismatch { expected: _, found: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
+              gunbc.fabric.fabric_source_snapshot.SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "missing-object", cause: c)
             }
         }
       }
   }
 }
 
-fn run_composition_mismatch_scenario(workspace: SnapshotWorkspace, binary: ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
+fn run_composition_mismatch_scenario(workspace: SnapshotWorkspace, binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
   match capture_for_scenario(workspace: workspace) {
     SnapshotNotReady { detail: d } =>
       SnapshotScenarioFailed { scenario: "composition-mismatch", step: "capture", detail: d }
     SnapshotReady { manifest: manifest, files: _ } =>
-      match materialize_source_snapshot(
+      match gunbc.fabric.fabric_source_snapshot.materialize_source_snapshot(
         store: workspace.store,
         manifest: manifest,
         workspace: workspace.provider,
-        expected: PublicOnlyComposition { public_root: snapshot_public_prefix },
+        expected: (gunbc.fabric.fabric_source_snapshot.PublicOnlyComposition { public_root: snapshot_public_prefix }),
       ) {
-        SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
+        gunbc.fabric.fabric_source_snapshot.SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
           SnapshotScenarioFailed {
             scenario: "composition-mismatch",
             step: "materialize",
             detail: "a public-only executor received a snapshot carrying a private root",
           }
-        SnapshotMaterializeRefused { cause: c } =>
+        gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeRefused { cause: c } =>
           match c {
-            SnapshotCompositionMismatch { expected: e, found: f } =>
-              if length(Filesystem.List(path: provider_workspace_root(workspace: workspace.provider) as String).entries) != 0 {
+            gunbc.fabric.fabric_source_snapshot.SnapshotCompositionMismatch { expected: e, found: f } =>
+              if length(extdeps.filesystem.filesystem_io.Filesystem.List(path: gunbc.fabric.fabric_source_snapshot.provider_workspace_root(workspace: workspace.provider) as String).entries) != 0 {
                 SnapshotScenarioFailed {
                   scenario: "composition-mismatch",
                   step: "materialize",
@@ -571,47 +460,47 @@ fn run_composition_mismatch_scenario(workspace: SnapshotWorkspace, binary: ScmAc
                   detail: join(["refused expected=", e, " found=", f], ""),
                 }
               }
-            SnapshotEntryPathNotRelative { path: _, cause: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
-            SnapshotDuplicatePath { path: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
-            SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
-            SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
-            SnapshotEntryUnavailable { object: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
-            SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
-            SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
-            SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
-            SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryPathNotRelative { path: _, cause: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotDuplicatePath { path: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryUnavailable { object: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "composition-mismatch", cause: c)
           }
       }
   }
 }
 
 
-fn escaping_entry_manifest(workspace: SnapshotWorkspace) -> FabricObjectRef? {
-  match fabric_storage_file_put(root: workspace.store, object: snapshot_leaf_object(body: "outside.dag" as NonEmptyStr)) {
-    FabricPutRefused { fault: _ } => none
-    FabricObjectStored { object: name_ref } =>
-      match fabric_storage_file_put(root: workspace.store, object: snapshot_leaf_object(body: "module escaped\n" as NonEmptyStr)) {
-        FabricPutRefused { fault: _ } => none
-        FabricObjectStored { object: content_ref } =>
+fn escaping_entry_manifest(workspace: SnapshotWorkspace) -> std.fabric_storage.FabricObjectRef? {
+  match fabric_storage_file_put(root: workspace.store, object: gunbc.fabric.fabric_source_snapshot.snapshot_leaf_object(body: "outside.dag" as std.types.NonEmptyStr)) {
+    std.fabric_storage.FabricPutRefused { fault: _ } => none
+    std.fabric_storage.FabricObjectStored { object: name_ref } =>
+      match fabric_storage_file_put(root: workspace.store, object: gunbc.fabric.fabric_source_snapshot.snapshot_leaf_object(body: "module escaped\n" as std.types.NonEmptyStr)) {
+        std.fabric_storage.FabricPutRefused { fault: _ } => none
+        std.fabric_storage.FabricObjectStored { object: content_ref } =>
           match fabric_storage_file_put(
             root: workspace.store,
-            object: snapshot_entry_object(
+            object: gunbc.fabric.fabric_source_snapshot.snapshot_entry_object(
               name: name_ref,
               content: content_ref,
-              directory: "public/../.." as NonEmptyStr,
+              directory: "public/../.." as std.types.NonEmptyStr,
             ),
           ) {
-            FabricPutRefused { fault: _ } => none
-            FabricObjectStored { object: entry_ref } =>
+            std.fabric_storage.FabricPutRefused { fault: _ } => none
+            std.fabric_storage.FabricObjectStored { object: entry_ref } =>
               match fabric_storage_file_put(
                 root: workspace.store,
-                object: snapshot_manifest_object(
+                object: gunbc.fabric.fabric_source_snapshot.snapshot_manifest_object(
                   entries: [entry_ref],
                   composition: snapshot_handoff_composition(),
                 ),
               ) {
-                FabricPutRefused { fault: _ } => none
-                FabricObjectStored { object: manifest } => Present { value: manifest }
+                std.fabric_storage.FabricPutRefused { fault: _ } => none
+                std.fabric_storage.FabricObjectStored { object: manifest } => Present { value: manifest }
               }
           }
       }
@@ -627,23 +516,23 @@ fn run_escaping_path_scenario(workspace: SnapshotWorkspace) -> SnapshotScenarioO
         detail: "the store would not hold the escaping manifest",
       }
     Present { value: manifest } =>
-      match materialize_source_snapshot(
+      match gunbc.fabric.fabric_source_snapshot.materialize_source_snapshot(
         store: workspace.store,
         manifest: manifest,
         workspace: workspace.provider,
         expected: snapshot_handoff_composition(),
       ) {
-        SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
+        gunbc.fabric.fabric_source_snapshot.SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
           SnapshotScenarioFailed {
             scenario: "escaping-path",
             step: "materialize",
             detail: "a manifest whose entry leaves the destination materialized instead of refusing",
           }
-        SnapshotMaterializeRefused { cause: c } =>
+        gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeRefused { cause: c } =>
           match c {
-            SnapshotEntryPathNotRelative { path: p, cause: why } =>
-              if shell.Test.IsFile(
-                path: join([provider_workspace_root(workspace: workspace.provider) as String, "/outside.dag"], "") as FilePath
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryPathNotRelative { path: p, cause: why } =>
+              if extdeps.shell.shell.Test.IsFile(
+                path: join([gunbc.fabric.fabric_source_snapshot.provider_workspace_root(workspace: workspace.provider) as String, "/outside.dag"], "") as std.types.FilePath
               ).is_file {
                 SnapshotScenarioFailed {
                   scenario: "escaping-path",
@@ -656,51 +545,51 @@ fn run_escaping_path_scenario(workspace: SnapshotWorkspace) -> SnapshotScenarioO
                   detail: join(["refused ", p, ": ", why], ""),
                 }
               }
-            SnapshotDuplicatePath { path: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
-            SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
-            SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
-            SnapshotCompositionMismatch { expected: _, found: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
-            SnapshotEntryUnavailable { object: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
-            SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
-            SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
-            SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
-            SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotDuplicatePath { path: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotCompositionMismatch { expected: _, found: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryUnavailable { object: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "escaping-path", cause: c)
           }
       }
   }
 }
 
-fn duplicate_entry_manifest(workspace: SnapshotWorkspace) -> FabricObjectRef? {
-  match fabric_storage_file_put(root: workspace.store, object: snapshot_leaf_object(body: "twice.dag" as NonEmptyStr)) {
-    FabricPutRefused { fault: _ } => none
-    FabricObjectStored { object: name_ref } =>
-      match fabric_storage_file_put(root: workspace.store, object: snapshot_leaf_object(body: "module first\n" as NonEmptyStr)) {
-        FabricPutRefused { fault: _ } => none
-        FabricObjectStored { object: first_content } =>
-          match fabric_storage_file_put(root: workspace.store, object: snapshot_leaf_object(body: "module second\n" as NonEmptyStr)) {
-            FabricPutRefused { fault: _ } => none
-            FabricObjectStored { object: second_content } =>
+fn duplicate_entry_manifest(workspace: SnapshotWorkspace) -> std.fabric_storage.FabricObjectRef? {
+  match fabric_storage_file_put(root: workspace.store, object: gunbc.fabric.fabric_source_snapshot.snapshot_leaf_object(body: "twice.dag" as std.types.NonEmptyStr)) {
+    std.fabric_storage.FabricPutRefused { fault: _ } => none
+    std.fabric_storage.FabricObjectStored { object: name_ref } =>
+      match fabric_storage_file_put(root: workspace.store, object: gunbc.fabric.fabric_source_snapshot.snapshot_leaf_object(body: "module first\n" as std.types.NonEmptyStr)) {
+        std.fabric_storage.FabricPutRefused { fault: _ } => none
+        std.fabric_storage.FabricObjectStored { object: first_content } =>
+          match fabric_storage_file_put(root: workspace.store, object: gunbc.fabric.fabric_source_snapshot.snapshot_leaf_object(body: "module second\n" as std.types.NonEmptyStr)) {
+            std.fabric_storage.FabricPutRefused { fault: _ } => none
+            std.fabric_storage.FabricObjectStored { object: second_content } =>
               match fabric_storage_file_put(
                 root: workspace.store,
-                object: snapshot_entry_object(name: name_ref, content: first_content, directory: "dag" as NonEmptyStr),
+                object: gunbc.fabric.fabric_source_snapshot.snapshot_entry_object(name: name_ref, content: first_content, directory: "dag" as std.types.NonEmptyStr),
               ) {
-                FabricPutRefused { fault: _ } => none
-                FabricObjectStored { object: first_entry } =>
+                std.fabric_storage.FabricPutRefused { fault: _ } => none
+                std.fabric_storage.FabricObjectStored { object: first_entry } =>
                   match fabric_storage_file_put(
                     root: workspace.store,
-                    object: snapshot_entry_object(name: name_ref, content: second_content, directory: "dag" as NonEmptyStr),
+                    object: gunbc.fabric.fabric_source_snapshot.snapshot_entry_object(name: name_ref, content: second_content, directory: "dag" as std.types.NonEmptyStr),
                   ) {
-                    FabricPutRefused { fault: _ } => none
-                    FabricObjectStored { object: second_entry } =>
+                    std.fabric_storage.FabricPutRefused { fault: _ } => none
+                    std.fabric_storage.FabricObjectStored { object: second_entry } =>
                       match fabric_storage_file_put(
                         root: workspace.store,
-                        object: snapshot_manifest_object(
+                        object: gunbc.fabric.fabric_source_snapshot.snapshot_manifest_object(
                           entries: [first_entry, second_entry],
                           composition: snapshot_handoff_composition(),
                         ),
                       ) {
-                        FabricPutRefused { fault: _ } => none
-                        FabricObjectStored { object: manifest } => Present { value: manifest }
+                        std.fabric_storage.FabricPutRefused { fault: _ } => none
+                        std.fabric_storage.FabricObjectStored { object: manifest } => Present { value: manifest }
                       }
                   }
               }
@@ -718,63 +607,63 @@ fn run_duplicate_path_scenario(workspace: SnapshotWorkspace) -> SnapshotScenario
         detail: "the store would not hold the duplicate manifest",
       }
     Present { value: manifest } =>
-      match materialize_source_snapshot(
+      match gunbc.fabric.fabric_source_snapshot.materialize_source_snapshot(
         store: workspace.store,
         manifest: manifest,
         workspace: workspace.provider,
         expected: snapshot_handoff_composition(),
       ) {
-        SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
+        gunbc.fabric.fabric_source_snapshot.SnapshotMaterialized { manifest: _, destination: _, files: _, composition: _ } =>
           SnapshotScenarioFailed {
             scenario: "duplicate-path",
             step: "materialize",
             detail: "two entries naming one path materialized instead of refusing",
           }
-        SnapshotMaterializeRefused { cause: c } =>
+        gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeRefused { cause: c } =>
           match c {
-            SnapshotDuplicatePath { path: p } =>
+            gunbc.fabric.fabric_source_snapshot.SnapshotDuplicatePath { path: p } =>
               SnapshotScenarioPassed { scenario: "duplicate-path", detail: join(["refused ", p], "") }
-            SnapshotEntryPathNotRelative { path: _, cause: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
-            SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
-            SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
-            SnapshotCompositionMismatch { expected: _, found: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
-            SnapshotEntryUnavailable { object: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
-            SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
-            SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
-            SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
-            SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryPathNotRelative { path: _, cause: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotDestinationNotCreated { parent: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotManifestUnavailable { manifest: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotCompositionMismatch { expected: _, found: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryUnavailable { object: _, fault: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryMalformed { detail: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotEntryOutsideComposition { path: _, composition: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotDirectoryNotCreated { directory: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
+            gunbc.fabric.fabric_source_snapshot.SnapshotFileNotWritten { path: _, detail: _ } => materialize_refused_for_wrong_reason(scenario: "duplicate-path", cause: c)
           }
       }
   }
 }
 
 fn author_open_directory(path: String) -> Bool {
-  if !shell.Mkdir.Parents(path: path as FilePath).success {
+  if !extdeps.shell.shell.Mkdir.Parents(path: path as std.types.FilePath).success {
     false
   } else {
-    shell.Chmod.WorldWritableDirectory(path: path as FilePath).success
+    extdeps.shell.shell.Chmod.WorldWritableDirectory(path: path as std.types.FilePath).success
   }
 }
 
-fn admit_a_real_provider_layout() -> ProviderRootAdmission {
-  match observe_provider_principal() {
+fn admit_a_real_provider_layout() -> gunbc.fabric.fabric_source_snapshot.ProviderRootAdmission {
+  match gunbc.fabric.fabric_source_snapshot.observe_provider_principal() {
     Absent =>
-      ProviderRootRefused { root: "", cause: "this process could not name its own principal" }
+      gunbc.fabric.fabric_source_snapshot.ProviderRootRefused { root: "", cause: "this process could not name its own principal" }
     Present { value: principal } =>
       fold(
-        provider_base_layouts(principal: principal),
-        init: ProviderRootRefused { root: "", cause: "no layout was considered" },
+        gunbc.fabric.fabric_source_snapshot.provider_base_layouts(principal: principal),
+        init: gunbc.fabric.fabric_source_snapshot.ProviderRootRefused { root: "", cause: "no layout was considered" },
         f: fn(acc, layout) {
           match acc {
-            ProviderRootAdmitted { root: r } => ProviderRootAdmitted { root: r }
-            ProviderRootRefused { root: _, cause: previous } =>
-              match establish_provider_base(
+            gunbc.fabric.fabric_source_snapshot.ProviderRootAdmitted { root: r } => gunbc.fabric.fabric_source_snapshot.ProviderRootAdmitted { root: r }
+            gunbc.fabric.fabric_source_snapshot.ProviderRootRefused { root: _, cause: previous } =>
+              match gunbc.fabric.fabric_source_snapshot.establish_provider_base(
                 layout: layout,
-                trusted: trusted_owners_of(principal: principal),
+                trusted: gunbc.fabric.fabric_source_snapshot.trusted_owners_of(principal: principal),
               ) {
-                ProviderRootAdmitted { root: r } => ProviderRootAdmitted { root: r }
-                ProviderRootRefused { root: r2, cause: c } =>
-                  ProviderRootRefused { root: r2, cause: join([previous, "; ", c], "") }
+                gunbc.fabric.fabric_source_snapshot.ProviderRootAdmitted { root: r } => gunbc.fabric.fabric_source_snapshot.ProviderRootAdmitted { root: r }
+                gunbc.fabric.fabric_source_snapshot.ProviderRootRefused { root: r2, cause: c } =>
+                  gunbc.fabric.fabric_source_snapshot.ProviderRootRefused { root: r2, cause: join([previous, "; ", c], "") }
               }
           }
         },
@@ -783,7 +672,7 @@ fn admit_a_real_provider_layout() -> ProviderRootAdmission {
 }
 
 fn run_unsafe_allocation_root_scenario(workspace: SnapshotWorkspace) -> SnapshotScenarioOutcome {
-  match observe_provider_principal() {
+  match gunbc.fabric.fabric_source_snapshot.observe_provider_principal() {
     Absent =>
       SnapshotScenarioFailed {
         scenario: "unsafe-allocation-root",
@@ -791,7 +680,7 @@ fn run_unsafe_allocation_root_scenario(workspace: SnapshotWorkspace) -> Snapshot
         detail: "this process could not name its own principal",
       }
     Present { value: principal } =>
-      let trusted = trusted_owners_of(principal: principal)
+      let trusted = gunbc.fabric.fabric_source_snapshot.trusted_owners_of(principal: principal)
       let open_parent = join([workspace.root, "/open-parent"], "")
       if !author_open_directory(path: open_parent) {
         SnapshotScenarioFailed {
@@ -800,19 +689,19 @@ fn run_unsafe_allocation_root_scenario(workspace: SnapshotWorkspace) -> Snapshot
           detail: "the unsafe parent could not be created",
         }
       } else {
-        let layout = provider_layout(
-          chain: ["/", provider_root_default as String, workspace.root, open_parent],
-          leaf: provider_base_leaf,
+        let layout = gunbc.fabric.fabric_source_snapshot.provider_layout(
+          chain: ["/", gunbc.fabric.fabric_source_snapshot.provider_root_default as String, workspace.root, open_parent],
+          leaf: gunbc.fabric.fabric_source_snapshot.provider_base_leaf,
         )
-        match establish_provider_base(layout: layout, trusted: trusted) {
-          ProviderRootAdmitted { root: _ } =>
+        match gunbc.fabric.fabric_source_snapshot.establish_provider_base(layout: layout, trusted: trusted) {
+          gunbc.fabric.fabric_source_snapshot.ProviderRootAdmitted { root: _ } =>
             SnapshotScenarioFailed {
               scenario: "unsafe-allocation-root",
               step: "admit",
               detail: "a base under a world-writable non-sticky parent was admitted",
             }
-          ProviderRootRefused { root: _, cause: why } =>
-            if shell.Test.IsDirectory(path: layout.base as FilePath).is_directory {
+          gunbc.fabric.fabric_source_snapshot.ProviderRootRefused { root: _, cause: why } =>
+            if extdeps.shell.shell.Test.IsDirectory(path: layout.base as std.types.FilePath).is_directory {
               SnapshotScenarioFailed {
                 scenario: "unsafe-allocation-root",
                 step: "admit",
@@ -820,13 +709,13 @@ fn run_unsafe_allocation_root_scenario(workspace: SnapshotWorkspace) -> Snapshot
               }
             } else {
               match admit_a_real_provider_layout() {
-                ProviderRootRefused { root: _, cause: c } =>
+                gunbc.fabric.fabric_source_snapshot.ProviderRootRefused { root: _, cause: c } =>
                   SnapshotScenarioFailed {
                     scenario: "unsafe-allocation-root",
                     step: "admit",
                     detail: join(["no real provider layout was admissible: ", c], ""),
                   }
-                ProviderRootAdmitted { root: _ } =>
+                gunbc.fabric.fabric_source_snapshot.ProviderRootAdmitted { root: _ } =>
                   SnapshotScenarioPassed {
                     scenario: "unsafe-allocation-root",
                     detail: join(["refused before creating anything: ", why], ""),
@@ -839,7 +728,7 @@ fn run_unsafe_allocation_root_scenario(workspace: SnapshotWorkspace) -> Snapshot
 }
 
 fn run_squatted_base_scenario(workspace: SnapshotWorkspace) -> SnapshotScenarioOutcome {
-  match observe_provider_principal() {
+  match gunbc.fabric.fabric_source_snapshot.observe_provider_principal() {
     Absent =>
       SnapshotScenarioFailed {
         scenario: "squatted-base",
@@ -847,7 +736,7 @@ fn run_squatted_base_scenario(workspace: SnapshotWorkspace) -> SnapshotScenarioO
         detail: "this process could not name its own principal",
       }
     Present { value: principal } =>
-      let trusted = trusted_owners_of(principal: principal)
+      let trusted = gunbc.fabric.fabric_source_snapshot.trusted_owners_of(principal: principal)
       let squatted = join([workspace.root, "/squatted-base"], "")
       if !author_open_directory(path: squatted) {
         SnapshotScenarioFailed {
@@ -856,21 +745,21 @@ fn run_squatted_base_scenario(workspace: SnapshotWorkspace) -> SnapshotScenarioO
           detail: "the squatted base could not be created",
         }
       } else {
-        match establish_provider_base(
-          layout: ProviderBaseLayout {
-            base: squatted as NonEmptyStr,
+        match gunbc.fabric.fabric_source_snapshot.establish_provider_base(
+          layout: (gunbc.fabric.fabric_source_snapshot.ProviderBaseLayout {
+            base: squatted as std.types.NonEmptyStr,
             ancestry: [workspace.root],
-          },
+          }),
           trusted: trusted,
         ) {
-          ProviderRootAdmitted { root: _ } =>
+          gunbc.fabric.fabric_source_snapshot.ProviderRootAdmitted { root: _ } =>
             SnapshotScenarioFailed {
               scenario: "squatted-base",
               step: "admit",
               detail: "a pre-created world-writable base was adopted instead of refused",
             }
-          ProviderRootRefused { root: _, cause: why } =>
-            if trim(s: shell.Stat.ModeOf(path: squatted as FilePath).stdout) != "777" {
+          gunbc.fabric.fabric_source_snapshot.ProviderRootRefused { root: _, cause: why } =>
+            if std.algebra.trim(s: extdeps.shell.shell.Stat.ModeOf(path: squatted as std.types.FilePath).stdout) != "777" {
               SnapshotScenarioFailed {
                 scenario: "squatted-base",
                 step: "admit",
@@ -914,7 +803,7 @@ fn finalize_scenario(
   }
 }
 
-fn run_snapshot_scenario(scenario: SnapshotScenario, binary: ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
+fn run_snapshot_scenario(scenario: SnapshotScenario, binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> SnapshotScenarioOutcome {
   match prepare_snapshot_workspace() {
     SnapshotWorkspaceUnavailable { detail: d } =>
       SnapshotScenarioFailed {
@@ -933,47 +822,47 @@ fn run_snapshot_scenario(scenario: SnapshotScenario, binary: ScmAcceptanceBinary
         UnsafeAllocationRootScenario => run_unsafe_allocation_root_scenario(workspace: workspace)
         SquattedBaseScenario => run_squatted_base_scenario(workspace: workspace)
       }
-      let released = release_provider_workspace(workspace: workspace.provider)
-      let cleaned = shell.Remove.RecursiveForce(path: workspace.root as FilePath)
+      let released = gunbc.fabric.fabric_source_snapshot.release_provider_workspace(workspace: workspace.provider)
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: workspace.root as std.types.FilePath)
       finalize_scenario(outcome: outcome, released: released, cleaned: cleaned.success)
   }
 }
 
-fn binary_refusal_detail(acquisition: ScmAcceptanceBinaryAcquisition) -> String {
+fn binary_refusal_detail(acquisition: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryAcquisition) -> String {
   match acquisition {
-    ScmAcceptanceBinaryReady { binary: _ } => ""
-    ScmAcceptanceBinaryBuildRefused { target_name: t, stderr: e } =>
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryReady { binary: _ } => ""
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryBuildRefused { target_name: t, stderr: e } =>
       join(["build refused for ", t, ": ", e], "")
-    ScmAcceptanceBinarySelectionRefused { selection: s } =>
-      join(["selection refused: ", cargo_selection_detail(selection: s)], "")
-    ScmAcceptanceBinaryDigestRefused { detail: d } => join(["digest refused: ", d], "")
-    ScmAcceptanceBinaryRetentionRefused { detail: d } => join(["retention refused: ", d], "")
-    ScmAcceptanceBinaryNotRunnableHere { detail: d } => join(["not runnable here: ", d], "")
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinarySelectionRefused { selection: s } =>
+      join(["selection refused: ", gunbc.instruments.scm_acceptance_binary.cargo_selection_detail(selection: s)], "")
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryDigestRefused { detail: d } => join(["digest refused: ", d], "")
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryRetentionRefused { detail: d } => join(["retention refused: ", d], "")
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryNotRunnableHere { detail: d } => join(["not runnable here: ", d], "")
   }
 }
 
-fn source_snapshot_handoff() -> ProcessExit {
-  let acquisition = acquire_scm_acceptance_binary()
+fn source_snapshot_handoff() -> std.process.ProcessExit {
+  let acquisition = gunbc.instruments.scm_acceptance_binary.acquire_scm_acceptance_binary()
   match acquisition {
-    ScmAcceptanceBinaryReady { binary: binary } =>
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryReady { binary: binary } =>
       let outcomes = map(snapshot_scenarios(), s => run_snapshot_scenario(scenario: s, binary: binary))
       let _emitted = map(outcomes, o => trace_mark(label: snapshot_outcome_line(outcome: o)))
-      let _released = release_scm_acceptance_binary(binary: binary)
+      let _released = gunbc.instruments.scm_acceptance_binary.release_scm_acceptance_binary(binary: binary)
       let report = join(map(outcomes, o => snapshot_outcome_line(outcome: o)), "\n")
       if all(outcomes, o => snapshot_outcome_passed(outcome: o)) {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: report)
+        std.process.exit_failure(reason: report)
       }
-    ScmAcceptanceBinaryBuildRefused { target_name: _, stderr: _ } =>
-      exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
-    ScmAcceptanceBinarySelectionRefused { selection: _ } =>
-      exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
-    ScmAcceptanceBinaryDigestRefused { detail: _ } =>
-      exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
-    ScmAcceptanceBinaryRetentionRefused { detail: _ } =>
-      exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
-    ScmAcceptanceBinaryNotRunnableHere { detail: _ } =>
-      exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryBuildRefused { target_name: _, stderr: _ } =>
+      std.process.exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinarySelectionRefused { selection: _ } =>
+      std.process.exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryDigestRefused { detail: _ } =>
+      std.process.exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryRetentionRefused { detail: _ } =>
+      std.process.exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryNotRunnableHere { detail: _ } =>
+      std.process.exit_failure(reason: join(["[source-snapshot] FAIL binary ", binary_refusal_detail(acquisition: acquisition)], ""))
   }
 }

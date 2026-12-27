@@ -1,24 +1,9 @@
 module v2.std.host_run
 
-import std.types { Bytes, List }
-import std.process_termination { ProcessTermination }
-import v2.std.diagnostic {
-  Outcome,
-  Accepted,
-  Rejected,
-  None,
-  diagnostics_singleton,
-  rejected_with_pending
-}
-import v2.std.machine { Byte }
-import v2.std.host_transport { ByteString }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.text { String }
-import v2.std.witness { Witness, Holds, Violates }
 
 
 type BuildLog {
-  lines: List<String>
+  lines: std.types.List<String>
 }
 
 type EmitHostTransportPhase
@@ -28,7 +13,7 @@ type EmitHostTransportPhase
 
 type EmitHostTransportResult {
   phase: EmitHostTransportPhase
-  termination: ProcessTermination
+  termination: std.process_termination.ProcessTermination
   stdout_bytes: Bytes
   stderr_bytes: Bytes
   build_log: BuildLog
@@ -47,11 +32,11 @@ type ExitOk {
 }
 
 type HostExit {
-  outcome: Outcome<Witness<ExitOk>>
+  outcome: v2.std.diagnostic.Outcome<v2.std.witness.Witness<ExitOk>>
 }
 
 type HostRunStdout {
-  bytes: ByteString
+  bytes: v2.std.host_transport.ByteString
 }
 
 type HostLogicalRun {
@@ -59,35 +44,35 @@ type HostLogicalRun {
 }
 
 type EmitHostRunReceipt {
-  target: TargetModel
+  target: v2.std.compilers.target_model.TargetModel
   source_text: String
   exit: HostExit
-  logical_run: Outcome<HostLogicalRun>
-  stderr_bytes: ByteString
+  logical_run: v2.std.diagnostic.Outcome<HostLogicalRun>
+  stderr_bytes: v2.std.host_transport.ByteString
   build_log: BuildLog
   compile_skipped: Bool
 }
 
-fn host_logical_run_from_exit(exit: HostExit, stdout_bytes: ByteString) -> Outcome<HostLogicalRun> {
+fn host_logical_run_from_exit(exit: HostExit, stdout_bytes: v2.std.host_transport.ByteString) -> v2.std.diagnostic.Outcome<HostLogicalRun> {
   match exit.outcome {
-    Accepted { value: exit_witness, diagnostics: ds } =>
+    v2.std.diagnostic.Accepted { value: exit_witness, diagnostics: ds } =>
       match exit_witness {
-        Holds { value: _ } =>
-          Accepted {
+        v2.std.witness.Holds { value: _ } =>
+          v2.std.diagnostic.Accepted {
             value: HostLogicalRun {
               stdout: HostRunStdout { bytes: stdout_bytes }
             },
             diagnostics: ds
           }
-        Violates { diagnostic: d } =>
-          Rejected {
-            diagnostics: rejected_with_pending(
+        v2.std.witness.Violates { diagnostic: d } =>
+          v2.std.diagnostic.Rejected {
+            diagnostics: v2.std.diagnostic.rejected_with_pending(
               pending: ds,
-              rejected: diagnostics_singleton(d: d)
+              rejected: v2.std.diagnostic.diagnostics_singleton(d: d)
             )
           }
       }
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
   }
 }
 

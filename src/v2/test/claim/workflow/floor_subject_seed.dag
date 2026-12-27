@@ -1,251 +1,179 @@
 module v2.test.claim.workflow.floor_subject_seed
 
-import gunbc.rung_drop.standing { standing_rung_drops }
-import v2.workflow.floor_subject_seed {
-  CheckerDependencyObservation,
-  CheckerDependenciesObserved,
-  CheckerDependenciesUnavailable,
-  CheckerSubjectRule,
-  CheckerInputsUnchanged,
-  EveryAdmittedModule,
-  CheckerSubjectRefused,
-  checker_subject_rule,
-  checker_subject_rule_from_host,
-  CheckerWideningStanding,
-  WideningApplied,
-  WideningWithheldUnderDrop,
-  CheckerSubjectApplication,
-  NarrowSubject,
-  PrepareEveryAdmittedModule,
-  EveryAdmittedModuleWithheld,
-  CheckerSubjectApplicationRefused,
-  checker_subject_application,
-  checker_widening_standing,
-  reach_planned_for_event,
-  SeedCheckerSourceChanged,
-  PreparedSubjectSeedGround,
-  SeedRequiredGatePrefix,
-  SeedRequiredGateAuthoredModule,
-  SeedTouchedEntryModule,
-  SeedDeclarationInterfaceChangedConsumer,
-  InterfaceConsumerBinding,
-  BoundToDeclaringModule,
-  BoundThroughFlatBareChannel,
-  InterfaceReadDisposition,
-  ReadPlanned,
-  ReadBoundToAnotherDeclarer,
-  InterfaceReadChannel,
-  ParserTypeOccurrence,
-  MatchArmHead,
-  NameOccurrence,
-  CallOccurrence,
-  ValueOccurrence,
-  InterfaceReadSite,
-  ReadInInterface,
-  ReadInBody,
-  interface_change_propagates,
-  reach_propagates,
-  ReachConsumer,
-  StrictPreparation,
-  ClaimExecution,
-  InterfaceChangeGround,
-  ArmSetGrown,
-  ArmSetChanged,
-  SignatureChanged,
-  AdmittedCallersNarrowed,
-  InterfaceReaderPopulation,
-  EveryReader,
-  MatchReadersOnly,
-  DroppedCallersOnly,
-  EveryReaderExceptAdmitted,
-  AdmissionIntroduced,
-  interface_reader_population,
-  interface_read_disposition,
-  interface_consumer_binding,
-  ModuleInterfaceBinding,
-  ModulePlanned,
-  ModuleNotPlanned,
-  module_is_planned,
-  module_is_resolved_consumer,
-  read_is_planned,
-  read_is_bound_to_declarer,
-  seed_ground_wire_name,
-  seed_ground_is_textual_prefix,
-}
 
 test fn a_read_whose_candidates_name_the_declarer_is_planned_as_resolved() -> Bool {
-  read_is_bound_to_declarer(
-    read: interface_read_disposition(
+  v2.workflow.floor_subject_seed.read_is_bound_to_declarer(
+    read: v2.workflow.floor_subject_seed.interface_read_disposition(
       declaring_candidates: ["armset.x"],
       changed_module_path: "armset.x",
-      channel: MatchArmHead,
+      channel: v2.workflow.floor_subject_seed.MatchArmHead,
     )
   )
 }
 
 test fn a_read_with_no_candidate_is_planned_through_the_flat_channel_and_counted_apart() -> Bool {
-  let read = interface_read_disposition(
+  let read = v2.workflow.floor_subject_seed.interface_read_disposition(
     declaring_candidates: [],
     changed_module_path: "armset.x",
-    channel: ParserTypeOccurrence,
+    channel: v2.workflow.floor_subject_seed.ParserTypeOccurrence,
   )
-  read_is_planned(read: read) && !read_is_bound_to_declarer(read: read)
+  v2.workflow.floor_subject_seed.read_is_planned(read: read) && !v2.workflow.floor_subject_seed.read_is_bound_to_declarer(read: read)
 }
 
 test fn a_read_bound_to_another_declarer_is_not_planned() -> Bool {
-  !read_is_planned(
-    read: interface_read_disposition(
+  !v2.workflow.floor_subject_seed.read_is_planned(
+    read: v2.workflow.floor_subject_seed.interface_read_disposition(
       declaring_candidates: ["armset.z"],
       changed_module_path: "armset.x",
-      channel: MatchArmHead,
+      channel: v2.workflow.floor_subject_seed.MatchArmHead,
     )
   )
 }
 
 test fn a_module_binding_is_the_strongest_of_its_reads() -> Bool {
-  let flat = ReadPlanned { binding: BoundThroughFlatBareChannel }
-  let resolved = ReadPlanned { binding: BoundToDeclaringModule }
-  let other = ReadBoundToAnotherDeclarer
-  module_is_resolved_consumer(binding: interface_consumer_binding(reads: [flat, resolved, other]))
-    && module_is_planned(binding: interface_consumer_binding(reads: [flat, other]))
-    && !module_is_resolved_consumer(binding: interface_consumer_binding(reads: [flat, other]))
-    && !module_is_planned(binding: interface_consumer_binding(reads: [other]))
+  let flat = v2.workflow.floor_subject_seed.ReadPlanned { binding: v2.workflow.floor_subject_seed.BoundThroughFlatBareChannel }
+  let resolved = v2.workflow.floor_subject_seed.ReadPlanned { binding: v2.workflow.floor_subject_seed.BoundToDeclaringModule }
+  let other = v2.workflow.floor_subject_seed.ReadBoundToAnotherDeclarer
+  v2.workflow.floor_subject_seed.module_is_resolved_consumer(binding: v2.workflow.floor_subject_seed.interface_consumer_binding(reads: [flat, resolved, other]))
+    && v2.workflow.floor_subject_seed.module_is_planned(binding: v2.workflow.floor_subject_seed.interface_consumer_binding(reads: [flat, other]))
+    && !v2.workflow.floor_subject_seed.module_is_resolved_consumer(binding: v2.workflow.floor_subject_seed.interface_consumer_binding(reads: [flat, other]))
+    && !v2.workflow.floor_subject_seed.module_is_planned(binding: v2.workflow.floor_subject_seed.interface_consumer_binding(reads: [other]))
 }
 
 test fn only_the_gate_prefix_ground_is_matched_textually() -> Bool {
-  seed_ground_is_textual_prefix(ground: SeedRequiredGatePrefix { prefix: "v2.test." })
-    && !seed_ground_is_textual_prefix(
-      ground: SeedRequiredGateAuthoredModule { module_path: "test.claim.runner.runner_capacity_plan_witness" }
+  v2.workflow.floor_subject_seed.seed_ground_is_textual_prefix(ground: v2.workflow.floor_subject_seed.SeedRequiredGatePrefix { prefix: "v2.test." })
+    && !v2.workflow.floor_subject_seed.seed_ground_is_textual_prefix(
+      ground: v2.workflow.floor_subject_seed.SeedRequiredGateAuthoredModule { module_path: "test.claim.runner.runner_capacity_plan_witness" }
     )
-    && !seed_ground_is_textual_prefix(
-      ground: SeedTouchedEntryModule { path: "src/v2/workflow/x.dag", module_path: "v2.workflow.x" }
+    && !v2.workflow.floor_subject_seed.seed_ground_is_textual_prefix(
+      ground: v2.workflow.floor_subject_seed.SeedTouchedEntryModule { path: "src/v2/workflow/x.dag", module_path: "v2.workflow.x" }
     )
-    && !seed_ground_is_textual_prefix(
-      ground: SeedDeclarationInterfaceChangedConsumer {
+    && !v2.workflow.floor_subject_seed.seed_ground_is_textual_prefix(
+      ground: v2.workflow.floor_subject_seed.SeedDeclarationInterfaceChangedConsumer {
         changed_module_path: "armset.x",
         changed_declaration: "Signal",
         consumer_module_path: "armset.y",
-        binding: BoundToDeclaringModule,
+        binding: v2.workflow.floor_subject_seed.BoundToDeclaringModule,
       }
     )
 }
 
 test fn the_consumer_ground_prints_under_its_own_name() -> Bool {
-  seed_ground_wire_name(
-    ground: SeedDeclarationInterfaceChangedConsumer {
+  v2.workflow.floor_subject_seed.seed_ground_wire_name(
+    ground: v2.workflow.floor_subject_seed.SeedDeclarationInterfaceChangedConsumer {
       changed_module_path: "armset.x",
       changed_declaration: "Signal",
       consumer_module_path: "armset.y",
-      binding: BoundThroughFlatBareChannel,
+      binding: v2.workflow.floor_subject_seed.BoundThroughFlatBareChannel,
     }
   ) == "SeedDeclarationInterfaceChangedConsumer"
 }
 
 test fn an_unresolved_name_occurrence_plans_nothing_where_a_type_occurrence_does() -> Bool {
-  !read_is_planned(
-    read: interface_read_disposition(
+  !v2.workflow.floor_subject_seed.read_is_planned(
+    read: v2.workflow.floor_subject_seed.interface_read_disposition(
       declaring_candidates: [],
       changed_module_path: "iface.f",
-      channel: NameOccurrence,
+      channel: v2.workflow.floor_subject_seed.NameOccurrence,
     )
   )
-    && read_is_planned(
-      read: interface_read_disposition(
+    && v2.workflow.floor_subject_seed.read_is_planned(
+      read: v2.workflow.floor_subject_seed.interface_read_disposition(
         declaring_candidates: [],
         changed_module_path: "iface.f",
-        channel: ParserTypeOccurrence,
+        channel: v2.workflow.floor_subject_seed.ParserTypeOccurrence,
       )
     )
 }
 
 test fn only_an_interface_read_propagates_a_change() -> Bool {
-  interface_change_propagates(site: ReadInInterface, binding: BoundToDeclaringModule)
-    && interface_change_propagates(site: ReadInInterface, binding: BoundThroughFlatBareChannel)
-    && !interface_change_propagates(site: ReadInBody, binding: BoundToDeclaringModule)
+  v2.workflow.floor_subject_seed.interface_change_propagates(site: v2.workflow.floor_subject_seed.ReadInInterface, binding: v2.workflow.floor_subject_seed.BoundToDeclaringModule)
+    && v2.workflow.floor_subject_seed.interface_change_propagates(site: v2.workflow.floor_subject_seed.ReadInInterface, binding: v2.workflow.floor_subject_seed.BoundThroughFlatBareChannel)
+    && !v2.workflow.floor_subject_seed.interface_change_propagates(site: v2.workflow.floor_subject_seed.ReadInBody, binding: v2.workflow.floor_subject_seed.BoundToDeclaringModule)
 }
 
 test fn a_body_read_propagates_for_claim_execution_and_not_for_strict_preparation() -> Bool {
-  reach_propagates(consumer: ClaimExecution, site: ReadInBody, binding: BoundToDeclaringModule)
-    && reach_propagates(consumer: ClaimExecution, site: ReadInBody, binding: BoundThroughFlatBareChannel)
-    && !reach_propagates(consumer: StrictPreparation, site: ReadInBody, binding: BoundToDeclaringModule)
-    && reach_propagates(consumer: StrictPreparation, site: ReadInInterface, binding: BoundToDeclaringModule)
-    && reach_propagates(consumer: ClaimExecution, site: ReadInInterface, binding: BoundToDeclaringModule)
+  v2.workflow.floor_subject_seed.reach_propagates(consumer: v2.workflow.floor_subject_seed.ClaimExecution, site: v2.workflow.floor_subject_seed.ReadInBody, binding: v2.workflow.floor_subject_seed.BoundToDeclaringModule)
+    && v2.workflow.floor_subject_seed.reach_propagates(consumer: v2.workflow.floor_subject_seed.ClaimExecution, site: v2.workflow.floor_subject_seed.ReadInBody, binding: v2.workflow.floor_subject_seed.BoundThroughFlatBareChannel)
+    && !v2.workflow.floor_subject_seed.reach_propagates(consumer: v2.workflow.floor_subject_seed.StrictPreparation, site: v2.workflow.floor_subject_seed.ReadInBody, binding: v2.workflow.floor_subject_seed.BoundToDeclaringModule)
+    && v2.workflow.floor_subject_seed.reach_propagates(consumer: v2.workflow.floor_subject_seed.StrictPreparation, site: v2.workflow.floor_subject_seed.ReadInInterface, binding: v2.workflow.floor_subject_seed.BoundToDeclaringModule)
+    && v2.workflow.floor_subject_seed.reach_propagates(consumer: v2.workflow.floor_subject_seed.ClaimExecution, site: v2.workflow.floor_subject_seed.ReadInInterface, binding: v2.workflow.floor_subject_seed.BoundToDeclaringModule)
 }
 
 test fn only_growth_and_a_narrowed_roster_plan_less_than_every_reader() -> Bool {
-  let grown = match interface_reader_population(ground: ArmSetGrown { arms_added: ["Amber"] }) {
-    MatchReadersOnly => true
-    EveryReader => false
-    DroppedCallersOnly { removed_callers: _ } => false
-    EveryReaderExceptAdmitted { admitted_callers: _ } => false
+  let grown = match v2.workflow.floor_subject_seed.interface_reader_population(ground: (v2.workflow.floor_subject_seed.ArmSetGrown { arms_added: ["Amber"] })) {
+    v2.workflow.floor_subject_seed.MatchReadersOnly => true
+    v2.workflow.floor_subject_seed.EveryReader => false
+    v2.workflow.floor_subject_seed.DroppedCallersOnly { removed_callers: _ } => false
+    v2.workflow.floor_subject_seed.EveryReaderExceptAdmitted { admitted_callers: _ } => false
   }
-  let changed = match interface_reader_population(ground: ArmSetChanged { arms_added: ["Amber"], arms_removed: ["Red"] }) {
-    EveryReader => true
-    MatchReadersOnly => false
-    DroppedCallersOnly { removed_callers: _ } => false
-    EveryReaderExceptAdmitted { admitted_callers: _ } => false
+  let changed = match v2.workflow.floor_subject_seed.interface_reader_population(ground: (v2.workflow.floor_subject_seed.ArmSetChanged { arms_added: ["Amber"], arms_removed: ["Red"] })) {
+    v2.workflow.floor_subject_seed.EveryReader => true
+    v2.workflow.floor_subject_seed.MatchReadersOnly => false
+    v2.workflow.floor_subject_seed.DroppedCallersOnly { removed_callers: _ } => false
+    v2.workflow.floor_subject_seed.EveryReaderExceptAdmitted { admitted_callers: _ } => false
   }
-  let signature = match interface_reader_population(ground: SignatureChanged) {
-    EveryReader => true
-    MatchReadersOnly => false
-    DroppedCallersOnly { removed_callers: _ } => false
-    EveryReaderExceptAdmitted { admitted_callers: _ } => false
+  let signature = match v2.workflow.floor_subject_seed.interface_reader_population(ground: v2.workflow.floor_subject_seed.SignatureChanged) {
+    v2.workflow.floor_subject_seed.EveryReader => true
+    v2.workflow.floor_subject_seed.MatchReadersOnly => false
+    v2.workflow.floor_subject_seed.DroppedCallersOnly { removed_callers: _ } => false
+    v2.workflow.floor_subject_seed.EveryReaderExceptAdmitted { admitted_callers: _ } => false
   }
-  let narrowed = match interface_reader_population(ground: AdmittedCallersNarrowed { removed_callers: ["adm.b.use_b"] }) {
-    DroppedCallersOnly { removed_callers: removed } => removed == ["adm.b.use_b"]
-    EveryReader => false
-    MatchReadersOnly => false
-    EveryReaderExceptAdmitted { admitted_callers: _ } => false
+  let narrowed = match v2.workflow.floor_subject_seed.interface_reader_population(ground: (v2.workflow.floor_subject_seed.AdmittedCallersNarrowed { removed_callers: ["adm.b.use_b"] })) {
+    v2.workflow.floor_subject_seed.DroppedCallersOnly { removed_callers: removed } => removed == ["adm.b.use_b"]
+    v2.workflow.floor_subject_seed.EveryReader => false
+    v2.workflow.floor_subject_seed.MatchReadersOnly => false
+    v2.workflow.floor_subject_seed.EveryReaderExceptAdmitted { admitted_callers: _ } => false
   }
-  let introduced = match interface_reader_population(ground: AdmissionIntroduced { admitted_callers: ["adm.a.use_a"] }) {
-    EveryReaderExceptAdmitted { admitted_callers: admitted } => admitted == ["adm.a.use_a"]
-    EveryReader => false
-    MatchReadersOnly => false
-    DroppedCallersOnly { removed_callers: _ } => false
+  let introduced = match v2.workflow.floor_subject_seed.interface_reader_population(ground: (v2.workflow.floor_subject_seed.AdmissionIntroduced { admitted_callers: ["adm.a.use_a"] })) {
+    v2.workflow.floor_subject_seed.EveryReaderExceptAdmitted { admitted_callers: admitted } => admitted == ["adm.a.use_a"]
+    v2.workflow.floor_subject_seed.EveryReader => false
+    v2.workflow.floor_subject_seed.MatchReadersOnly => false
+    v2.workflow.floor_subject_seed.DroppedCallersOnly { removed_callers: _ } => false
   }
   grown && changed && signature && narrowed && introduced
 }
 
 test fn an_unresolved_call_plans_its_module_where_an_unresolved_name_does_not() -> Bool {
-  let call = interface_read_disposition(declaring_candidates: [], changed_module_path: "flatfn.a", channel: CallOccurrence)
-  let data = interface_read_disposition(declaring_candidates: [], changed_module_path: "flatfn.a", channel: ValueOccurrence)
-  let name = interface_read_disposition(declaring_candidates: [], changed_module_path: "flatfn.a", channel: NameOccurrence)
-  read_is_planned(read: call) && read_is_planned(read: data) && !read_is_planned(read: name)
+  let call = v2.workflow.floor_subject_seed.interface_read_disposition(declaring_candidates: [], changed_module_path: "flatfn.a", channel: v2.workflow.floor_subject_seed.CallOccurrence)
+  let data = v2.workflow.floor_subject_seed.interface_read_disposition(declaring_candidates: [], changed_module_path: "flatfn.a", channel: v2.workflow.floor_subject_seed.ValueOccurrence)
+  let name = v2.workflow.floor_subject_seed.interface_read_disposition(declaring_candidates: [], changed_module_path: "flatfn.a", channel: v2.workflow.floor_subject_seed.NameOccurrence)
+  v2.workflow.floor_subject_seed.read_is_planned(read: call) && v2.workflow.floor_subject_seed.read_is_planned(read: data) && !v2.workflow.floor_subject_seed.read_is_planned(read: name)
 }
 
-fn checker_record() -> CheckerDependencyObservation {
-  CheckerDependenciesObserved {
+fn checker_record() -> v2.workflow.floor_subject_seed.CheckerDependencyObservation {
+  v2.workflow.floor_subject_seed.CheckerDependenciesObserved {
     dependency_paths: ["src/v1/stage0/src/v1_compiler_infer.rs", "src/v1/stage0/Cargo.toml", "Cargo.lock"]
   }
 }
 
-fn rule_selects_every_admitted_module(rule: CheckerSubjectRule, path: String) -> Bool {
+fn rule_selects_every_admitted_module(rule: v2.workflow.floor_subject_seed.CheckerSubjectRule, path: String) -> Bool {
   match rule {
-    CheckerInputsUnchanged => false
-    EveryAdmittedModule { changed_checker_paths: changed } => changed == [path]
-    CheckerSubjectRefused { reason: _ } => false
+    v2.workflow.floor_subject_seed.CheckerInputsUnchanged => false
+    v2.workflow.floor_subject_seed.EveryAdmittedModule { changed_checker_paths: changed } => changed == [path]
+    v2.workflow.floor_subject_seed.CheckerSubjectRefused { reason: _ } => false
   }
 }
 
-fn rule_is_unchanged(rule: CheckerSubjectRule) -> Bool {
+fn rule_is_unchanged(rule: v2.workflow.floor_subject_seed.CheckerSubjectRule) -> Bool {
   match rule {
-    CheckerInputsUnchanged => true
-    EveryAdmittedModule { changed_checker_paths: _ } => false
-    CheckerSubjectRefused { reason: _ } => false
+    v2.workflow.floor_subject_seed.CheckerInputsUnchanged => true
+    v2.workflow.floor_subject_seed.EveryAdmittedModule { changed_checker_paths: _ } => false
+    v2.workflow.floor_subject_seed.CheckerSubjectRefused { reason: _ } => false
   }
 }
 
-fn rule_is_refused(rule: CheckerSubjectRule) -> Bool {
+fn rule_is_refused(rule: v2.workflow.floor_subject_seed.CheckerSubjectRule) -> Bool {
   match rule {
-    CheckerInputsUnchanged => false
-    EveryAdmittedModule { changed_checker_paths: _ } => false
-    CheckerSubjectRefused { reason: _ } => true
+    v2.workflow.floor_subject_seed.CheckerInputsUnchanged => false
+    v2.workflow.floor_subject_seed.EveryAdmittedModule { changed_checker_paths: _ } => false
+    v2.workflow.floor_subject_seed.CheckerSubjectRefused { reason: _ } => true
   }
 }
 
 test fn a_checker_edit_seeds_every_admitted_module() -> Bool {
   rule_selects_every_admitted_module(
-    rule: checker_subject_rule(
+    rule: v2.workflow.floor_subject_seed.checker_subject_rule(
       observation: checker_record(),
       changed_paths: ["docs/plans/x.md", "src/v1/stage0/src/v1_compiler_infer.rs"]
     ),
@@ -255,7 +183,7 @@ test fn a_checker_edit_seeds_every_admitted_module() -> Bool {
 
 test fn a_change_outside_the_checker_keeps_the_narrow_subject() -> Bool {
   rule_is_unchanged(
-    rule: checker_subject_rule(
+    rule: v2.workflow.floor_subject_seed.checker_subject_rule(
       observation: checker_record(),
       changed_paths: ["src/v2/workflow/x.dag", "docs/plans/x.md"]
     )
@@ -264,14 +192,14 @@ test fn a_change_outside_the_checker_keeps_the_narrow_subject() -> Bool {
 
 test fn an_unobservable_checker_refuses_rather_than_narrowing_or_widening() -> Bool {
   rule_is_refused(
-    rule: checker_subject_rule(
-      observation: CheckerDependenciesUnavailable { reason: "dep-info unreadable" },
+    rule: v2.workflow.floor_subject_seed.checker_subject_rule(
+      observation: v2.workflow.floor_subject_seed.CheckerDependenciesUnavailable { reason: "dep-info unreadable" },
       changed_paths: ["src/v1/stage0/src/v1_compiler_infer.rs"]
     )
   )
     && rule_is_refused(
-      rule: checker_subject_rule(
-        observation: CheckerDependenciesObserved { dependency_paths: [] },
+      rule: v2.workflow.floor_subject_seed.checker_subject_rule(
+        observation: v2.workflow.floor_subject_seed.CheckerDependenciesObserved { dependency_paths: [] },
         changed_paths: ["src/v2/workflow/x.dag"]
       )
     )
@@ -279,7 +207,7 @@ test fn an_unobservable_checker_refuses_rather_than_narrowing_or_widening() -> B
 
 test fn the_host_call_returns_the_rule_itself() -> Bool {
   rule_selects_every_admitted_module(
-    rule: checker_subject_rule_from_host(
+    rule: v2.workflow.floor_subject_seed.checker_subject_rule_from_host(
       observed: true,
       dependency_paths: ["src/v1/stage0/src/v1_compiler_infer.rs"],
       refusal_reason: "",
@@ -288,7 +216,7 @@ test fn the_host_call_returns_the_rule_itself() -> Bool {
     path: "src/v1/stage0/src/v1_compiler_infer.rs"
   )
     && rule_is_unchanged(
-      rule: checker_subject_rule_from_host(
+      rule: v2.workflow.floor_subject_seed.checker_subject_rule_from_host(
         observed: true,
         dependency_paths: ["src/v1/stage0/src/v1_compiler_infer.rs"],
         refusal_reason: "",
@@ -296,7 +224,7 @@ test fn the_host_call_returns_the_rule_itself() -> Bool {
       )
     )
     && rule_is_refused(
-      rule: checker_subject_rule_from_host(
+      rule: v2.workflow.floor_subject_seed.checker_subject_rule_from_host(
         observed: false,
         dependency_paths: ["src/v1/stage0/src/v1_compiler_infer.rs"],
         refusal_reason: "",
@@ -306,14 +234,14 @@ test fn the_host_call_returns_the_rule_itself() -> Bool {
 }
 
 test fn the_checker_ground_prints_under_its_own_name() -> Bool {
-  seed_ground_wire_name(
-    ground: SeedCheckerSourceChanged {
+  v2.workflow.floor_subject_seed.seed_ground_wire_name(
+    ground: v2.workflow.floor_subject_seed.SeedCheckerSourceChanged {
       changed_checker_path: "src/v1/stage0/src/v1_compiler_infer.rs",
       module_path: "v2.test.claim.type_param_binder_frame"
     }
   ) == "SeedCheckerSourceChanged"
-    && !seed_ground_is_textual_prefix(
-      ground: SeedCheckerSourceChanged {
+    && !v2.workflow.floor_subject_seed.seed_ground_is_textual_prefix(
+      ground: v2.workflow.floor_subject_seed.SeedCheckerSourceChanged {
         changed_checker_path: "src/v1/stage0/src/v1_compiler_infer.rs",
         module_path: "v2.test.claim.type_param_binder_frame"
       }
@@ -321,47 +249,47 @@ test fn the_checker_ground_prints_under_its_own_name() -> Bool {
 }
 
 test fn the_widening_is_withheld_only_by_a_standing_that_names_its_drop() -> Bool {
-  let widened = EveryAdmittedModule { changed_checker_paths: ["src/v1/stage0/src/v1_compiler_infer.rs"] }
-  let withheld = WideningWithheldUnderDrop { drop_identity: "compiler_change_refusals_land_outside_every_compiled_closure" }
-  let applied_arm = match checker_subject_application(rule: widened, standing: WideningApplied) {
-    NarrowSubject => false
-    PrepareEveryAdmittedModule { changed_checker_paths: _ } => true
-    EveryAdmittedModuleWithheld { changed_checker_paths: _, drop_identity: _ } => false
-    CheckerSubjectApplicationRefused { reason: _ } => false
+  let widened = v2.workflow.floor_subject_seed.EveryAdmittedModule { changed_checker_paths: ["src/v1/stage0/src/v1_compiler_infer.rs"] }
+  let withheld = v2.workflow.floor_subject_seed.WideningWithheldUnderDrop { drop_identity: "compiler_change_refusals_land_outside_every_compiled_closure" }
+  let applied_arm = match v2.workflow.floor_subject_seed.checker_subject_application(rule: widened, standing: v2.workflow.floor_subject_seed.WideningApplied) {
+    v2.workflow.floor_subject_seed.NarrowSubject => false
+    v2.workflow.floor_subject_seed.PrepareEveryAdmittedModule { changed_checker_paths: _ } => true
+    v2.workflow.floor_subject_seed.EveryAdmittedModuleWithheld { changed_checker_paths: _, drop_identity: _ } => false
+    v2.workflow.floor_subject_seed.CheckerSubjectApplicationRefused { reason: _ } => false
   }
-  let withheld_arm = match checker_subject_application(rule: widened, standing: withheld) {
-    NarrowSubject => false
-    PrepareEveryAdmittedModule { changed_checker_paths: _ } => false
-    EveryAdmittedModuleWithheld { changed_checker_paths: _, drop_identity: d } =>
+  let withheld_arm = match v2.workflow.floor_subject_seed.checker_subject_application(rule: widened, standing: withheld) {
+    v2.workflow.floor_subject_seed.NarrowSubject => false
+    v2.workflow.floor_subject_seed.PrepareEveryAdmittedModule { changed_checker_paths: _ } => false
+    v2.workflow.floor_subject_seed.EveryAdmittedModuleWithheld { changed_checker_paths: _, drop_identity: d } =>
       d == "compiler_change_refusals_land_outside_every_compiled_closure"
-    CheckerSubjectApplicationRefused { reason: _ } => false
+    v2.workflow.floor_subject_seed.CheckerSubjectApplicationRefused { reason: _ } => false
   }
-  let narrow_arm = match checker_subject_application(rule: CheckerInputsUnchanged, standing: withheld) {
-    NarrowSubject => true
-    PrepareEveryAdmittedModule { changed_checker_paths: _ } => false
-    EveryAdmittedModuleWithheld { changed_checker_paths: _, drop_identity: _ } => false
-    CheckerSubjectApplicationRefused { reason: _ } => false
+  let narrow_arm = match v2.workflow.floor_subject_seed.checker_subject_application(rule: v2.workflow.floor_subject_seed.CheckerInputsUnchanged, standing: withheld) {
+    v2.workflow.floor_subject_seed.NarrowSubject => true
+    v2.workflow.floor_subject_seed.PrepareEveryAdmittedModule { changed_checker_paths: _ } => false
+    v2.workflow.floor_subject_seed.EveryAdmittedModuleWithheld { changed_checker_paths: _, drop_identity: _ } => false
+    v2.workflow.floor_subject_seed.CheckerSubjectApplicationRefused { reason: _ } => false
   }
-  let refused_arm = match checker_subject_application(rule: CheckerSubjectRefused { reason: "r" }, standing: WideningApplied) {
-    NarrowSubject => false
-    PrepareEveryAdmittedModule { changed_checker_paths: _ } => false
-    EveryAdmittedModuleWithheld { changed_checker_paths: _, drop_identity: _ } => false
-    CheckerSubjectApplicationRefused { reason: r } => r == "r"
+  let refused_arm = match v2.workflow.floor_subject_seed.checker_subject_application(rule: (v2.workflow.floor_subject_seed.CheckerSubjectRefused { reason: "r" }), standing: v2.workflow.floor_subject_seed.WideningApplied) {
+    v2.workflow.floor_subject_seed.NarrowSubject => false
+    v2.workflow.floor_subject_seed.PrepareEveryAdmittedModule { changed_checker_paths: _ } => false
+    v2.workflow.floor_subject_seed.EveryAdmittedModuleWithheld { changed_checker_paths: _, drop_identity: _ } => false
+    v2.workflow.floor_subject_seed.CheckerSubjectApplicationRefused { reason: r } => r == "r"
   }
   applied_arm && withheld_arm && narrow_arm && refused_arm
 }
 
 test fn the_declared_standing_cites_a_standing_drop() -> Bool {
-  match checker_widening_standing {
-    WideningApplied => true
-    WideningWithheldUnderDrop { drop_identity: d } =>
-      any(xs: standing_rung_drops(), predicate: fn(drop) { (drop.identity as String) == d })
+  match v2.workflow.floor_subject_seed.checker_widening_standing {
+    v2.workflow.floor_subject_seed.WideningApplied => true
+    v2.workflow.floor_subject_seed.WideningWithheldUnderDrop { drop_identity: d } =>
+      any(xs: gunbc.rung_drop.standing.standing_rung_drops(), predicate: fn(drop) { (drop.identity as String) == d })
   }
 }
 
 test fn only_a_merge_group_plans_the_reach_differential() -> Bool {
-  reach_planned_for_event(event_name: "merge_group")
-    && !reach_planned_for_event(event_name: "pull_request")
-    && !reach_planned_for_event(event_name: "push")
-    && !reach_planned_for_event(event_name: "")
+  v2.workflow.floor_subject_seed.reach_planned_for_event(event_name: "merge_group")
+    && !v2.workflow.floor_subject_seed.reach_planned_for_event(event_name: "pull_request")
+    && !v2.workflow.floor_subject_seed.reach_planned_for_event(event_name: "push")
+    && !v2.workflow.floor_subject_seed.reach_planned_for_event(event_name: "")
 }

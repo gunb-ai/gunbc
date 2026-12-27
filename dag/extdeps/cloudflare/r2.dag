@@ -1,128 +1,112 @@
 module extdeps.cloudflare.r2
 
-import std.types { NonEmptyStr, String, List, Timestamp, Map }
-import std.decl_ref { DeclarationRef, WholeDeclaration, NamedField, decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.uri { Uri, Https }
-import extdeps.cloudflare.account_api_tokens {
-  CreatedAccountToken,
-  AccountTokenPolicy,
-  PermissionGroupRef,
-  PermissionGroupGrant,
-  PolicyAllow,
-  CreateAccountTokenRequest,
-  CloudflarePermissionGrant,
-  permission_groups_from_grants
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/r2/api/tokens"
   }
 }
 
-data r2_s3_api_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_s3_api_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/r2/api/s3/api"
   }
 }
 
-data r2_consistency_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_consistency_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/r2/reference/consistency"
   }
 }
 
-data r2_put_object_conditional_standing: CitedFigureStanding = CitedToAuthority { authority: r2_s3_api_citation }
+data r2_put_object_conditional_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: r2_s3_api_citation }
 
-data r2_conditional_put_linearizability: CitedFigureStanding = TranscribedUncited {
+data r2_conditional_put_linearizability: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Run two concurrent If-Match PutObject requests on one entity tag against a live R2 bucket, repeated; exactly one may answer 2xx and every other 412. Until that run is receipted, an R2 head is not cited as a linearization point.",
 }
 
-data r2_data_location_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_data_location_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/r2/reference/data-location"
   }
 }
 
-data r2_how_r2_works_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_how_r2_works_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/r2/how-r2-works"
   }
 }
 
-data r2_us_jurisdiction_changelog_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_us_jurisdiction_changelog_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/changelog/post/2026-08-17-r2-us-jurisdiction"
   }
 }
 
-data r2_create_bucket_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_create_bucket_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/r2/subresources/buckets/methods/create"
   }
 }
 
-data r2_get_bucket_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_get_bucket_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/r2/subresources/buckets/methods/get"
   }
 }
 
-data r2_custom_domains_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_custom_domains_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/r2/buckets/public-buckets/"
   }
 }
 
-data r2_tokens_doc_as_of: Timestamp = "2026-08-18"
+data r2_tokens_doc_as_of: std.types.Timestamp = "2026-08-18"
 
-data workers_r2_storage_bucket_item_read_permission_group_id: NonEmptyStr = "6a018a9f2fc74eb6b293b0c548f38b39"
+data workers_r2_storage_bucket_item_read_permission_group_id: std.types.NonEmptyStr = "6a018a9f2fc74eb6b293b0c548f38b39"
 
-data r2_s3_access_key_is_created_token_id_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_s3_access_key_is_created_token_id_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "R2S3AccessPair",
-    field: NamedField { field_name: "access_key_id" }
+    field: std.decl_ref.NamedField { field_name: "access_key_id" }
   },
   authority: extdeps_external_authority_anchor
 }
 
-data r2_s3_secret_is_sha256_of_create_value_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_s3_secret_is_sha256_of_create_value_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "R2S3AccessPair",
-    field: NamedField { field_name: "secret_derivation" }
+    field: std.decl_ref.NamedField { field_name: "secret_derivation" }
   },
   authority: extdeps_external_authority_anchor
 }
 
-data workers_r2_storage_bucket_item_read_permission_group_id_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data workers_r2_storage_bucket_item_read_permission_group_id_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "workers_r2_storage_bucket_item_read_permission_group_id",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: extdeps_external_authority_anchor
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloudflare.r2",
       decl_name: "R2S3Endpoint",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -156,7 +140,7 @@ fn r2_jurisdiction_wire(jurisdiction: R2Jurisdiction) -> String {
   }
 }
 
-fn r2_jurisdictions() -> List<R2Jurisdiction> {
+fn r2_jurisdictions() -> std.types.List<R2Jurisdiction> {
   [R2JurisdictionDefault, R2JurisdictionEu, R2JurisdictionFedramp, R2JurisdictionFedrampHigh, R2JurisdictionUs]
 }
 
@@ -197,7 +181,7 @@ fn r2_bucket_location_wire_optional(location: R2BucketLocation?) -> String? {
   }
 }
 
-fn r2_bucket_locations() -> List<R2BucketLocation> {
+fn r2_bucket_locations() -> std.types.List<R2BucketLocation> {
   [R2LocationApac, R2LocationEeur, R2LocationEnam, R2LocationWeur, R2LocationWnam, R2LocationOc]
 }
 
@@ -219,14 +203,14 @@ data r2_location_weur: R2BucketLocation = R2LocationWeur
 data r2_location_wnam: R2BucketLocation = R2LocationWnam
 data r2_location_oc: R2BucketLocation = R2LocationOc
 
-fn r2_bucket_location_ref(location: R2BucketLocation) -> DeclarationRef {
+fn r2_bucket_location_ref(location: R2BucketLocation) -> std.decl_ref.DeclarationRef {
   match location {
-    R2LocationApac => decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_apac")
-    R2LocationEeur => decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_eeur")
-    R2LocationEnam => decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_enam")
-    R2LocationWeur => decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_weur")
-    R2LocationWnam => decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_wnam")
-    R2LocationOc => decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_oc")
+    R2LocationApac => std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_apac")
+    R2LocationEeur => std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_eeur")
+    R2LocationEnam => std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_enam")
+    R2LocationWeur => std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_weur")
+    R2LocationWnam => std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_wnam")
+    R2LocationOc => std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_location_oc")
   }
 }
 
@@ -275,34 +259,34 @@ type R2S3SecretDerivation
   = Sha256OfApiTokenValue {}
 
 type R2S3AccessPair {
-  access_key_id: NonEmptyStr
+  access_key_id: std.types.NonEmptyStr
   secret_derivation: R2S3SecretDerivation
 }
 
-fn r2_s3_access_pair_from_created_token(token: CreatedAccountToken) -> R2S3AccessPair {
+fn r2_s3_access_pair_from_created_token(token: extdeps.cloudflare.account_api_tokens.CreatedAccountToken) -> R2S3AccessPair {
   R2S3AccessPair {
     access_key_id: token.id,
     secret_derivation: Sha256OfApiTokenValue {}
   }
 }
 
-fn r2_bucket_item_read_permission_group() -> PermissionGroupRef {
-  PermissionGroupRef { id: workers_r2_storage_bucket_item_read_permission_group_id }
+fn r2_bucket_item_read_permission_group() -> extdeps.cloudflare.account_api_tokens.PermissionGroupRef {
+  extdeps.cloudflare.account_api_tokens.PermissionGroupRef { id: workers_r2_storage_bucket_item_read_permission_group_id }
 }
 
-fn r2_object_read_grant() -> CloudflarePermissionGrant {
-  PermissionGroupGrant { group: r2_bucket_item_read_permission_group() }
+fn r2_object_read_grant() -> extdeps.cloudflare.account_api_tokens.CloudflarePermissionGrant {
+  extdeps.cloudflare.account_api_tokens.PermissionGroupGrant { group: r2_bucket_item_read_permission_group() }
 }
 
-fn r2_object_write_grant(write_group: PermissionGroupRef) -> CloudflarePermissionGrant {
-  PermissionGroupGrant { group: write_group }
+fn r2_object_write_grant(write_group: extdeps.cloudflare.account_api_tokens.PermissionGroupRef) -> extdeps.cloudflare.account_api_tokens.CloudflarePermissionGrant {
+  extdeps.cloudflare.account_api_tokens.PermissionGroupGrant { group: write_group }
 }
 
 fn r2_bucket_item_resources(
   account_id: String,
   jurisdiction: R2Jurisdiction,
   bucket_name: String
-) -> Map<String, String> {
+) -> std.types.Map<String, String> {
   map_insert(
     empty_map(),
     r2_bucket_resource_name(
@@ -315,14 +299,14 @@ fn r2_bucket_item_resources(
 }
 
 fn r2_bucket_item_resources_policy(
-  grant: CloudflarePermissionGrant,
+  grant: extdeps.cloudflare.account_api_tokens.CloudflarePermissionGrant,
   account_id: String,
   jurisdiction: R2Jurisdiction,
   bucket_name: String
-) -> AccountTokenPolicy {
-  AccountTokenPolicy {
-    effect: PolicyAllow,
-    permission_groups: permission_groups_from_grants(grants: [grant]),
+) -> extdeps.cloudflare.account_api_tokens.AccountTokenPolicy {
+  extdeps.cloudflare.account_api_tokens.AccountTokenPolicy {
+    effect: extdeps.cloudflare.account_api_tokens.PolicyAllow,
+    permission_groups: extdeps.cloudflare.account_api_tokens.permission_groups_from_grants(grants: [grant]),
     resources: r2_bucket_item_resources(
       account_id: account_id,
       jurisdiction: jurisdiction,
@@ -333,9 +317,9 @@ fn r2_bucket_item_resources_policy(
 
 fn r2_bucket_item_create_request(
   name: String,
-  policy: AccountTokenPolicy
-) -> CreateAccountTokenRequest {
-  CreateAccountTokenRequest {
+  policy: extdeps.cloudflare.account_api_tokens.AccountTokenPolicy
+) -> extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest {
+  extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest {
     name: name,
     policies: [policy],
     not_before: none,
@@ -347,7 +331,7 @@ fn r2_object_read_token_policy(
   account_id: String,
   jurisdiction: R2Jurisdiction,
   bucket_name: String
-) -> AccountTokenPolicy {
+) -> extdeps.cloudflare.account_api_tokens.AccountTokenPolicy {
   r2_bucket_item_resources_policy(
     grant: r2_object_read_grant(),
     account_id: account_id,
@@ -361,7 +345,7 @@ fn r2_object_read_create_request(
   account_id: String,
   jurisdiction: R2Jurisdiction,
   bucket_name: String
-) -> CreateAccountTokenRequest {
+) -> extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest {
   r2_bucket_item_create_request(
     name: name,
     policy: r2_object_read_token_policy(
@@ -373,11 +357,11 @@ fn r2_object_read_create_request(
 }
 
 fn r2_object_write_token_policy(
-  write_group: PermissionGroupRef,
+  write_group: extdeps.cloudflare.account_api_tokens.PermissionGroupRef,
   account_id: String,
   jurisdiction: R2Jurisdiction,
   bucket_name: String
-) -> AccountTokenPolicy {
+) -> extdeps.cloudflare.account_api_tokens.AccountTokenPolicy {
   r2_bucket_item_resources_policy(
     grant: r2_object_write_grant(write_group: write_group),
     account_id: account_id,
@@ -388,11 +372,11 @@ fn r2_object_write_token_policy(
 
 fn r2_object_write_create_request(
   name: String,
-  write_group: PermissionGroupRef,
+  write_group: extdeps.cloudflare.account_api_tokens.PermissionGroupRef,
   account_id: String,
   jurisdiction: R2Jurisdiction,
   bucket_name: String
-) -> CreateAccountTokenRequest {
+) -> extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest {
   r2_bucket_item_create_request(
     name: name,
     policy: r2_object_write_token_policy(
@@ -404,25 +388,25 @@ fn r2_object_write_create_request(
   )
 }
 
-fn r2_account_storage_grant(storage_group: PermissionGroupRef) -> CloudflarePermissionGrant {
-  PermissionGroupGrant { group: storage_group }
+fn r2_account_storage_grant(storage_group: extdeps.cloudflare.account_api_tokens.PermissionGroupRef) -> extdeps.cloudflare.account_api_tokens.CloudflarePermissionGrant {
+  extdeps.cloudflare.account_api_tokens.PermissionGroupGrant { group: storage_group }
 }
 
-fn r2_account_resources(account_id: String) -> Map<String, String> {
+fn r2_account_resources(account_id: String) -> std.types.Map<String, String> {
   map_insert(empty_map(), r2_account_resource_name(account_id: account_id), "*")
 }
 
 fn r2_account_storage_create_request(
   name: String,
-  storage_group: PermissionGroupRef,
+  storage_group: extdeps.cloudflare.account_api_tokens.PermissionGroupRef,
   account_id: String
-) -> CreateAccountTokenRequest {
-  CreateAccountTokenRequest {
+) -> extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest {
+  extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest {
     name: name,
     policies: [
-      AccountTokenPolicy {
-        effect: PolicyAllow,
-        permission_groups: permission_groups_from_grants(grants: [r2_account_storage_grant(storage_group: storage_group)]),
+      extdeps.cloudflare.account_api_tokens.AccountTokenPolicy {
+        effect: extdeps.cloudflare.account_api_tokens.PolicyAllow,
+        permission_groups: extdeps.cloudflare.account_api_tokens.permission_groups_from_grants(grants: [r2_account_storage_grant(storage_group: storage_group)]),
         resources: r2_account_resources(account_id: account_id)
       }
     ],
@@ -431,12 +415,12 @@ fn r2_account_storage_create_request(
   }
 }
 
-data r2_s3_sigv4_region: NonEmptyStr = "auto"
+data r2_s3_sigv4_region: std.types.NonEmptyStr = "auto"
 
 type R2ObjectLocator {
   endpoint: R2S3Endpoint
-  bucket_name: NonEmptyStr
-  key: NonEmptyStr
+  bucket_name: std.types.NonEmptyStr
+  key: std.types.NonEmptyStr
 }
 
 fn r2_object_url(locator: R2ObjectLocator) -> String {
@@ -446,73 +430,73 @@ fn r2_object_url(locator: R2ObjectLocator) -> String {
   )
 }
 
-data r2_data_location_reading: NonEmptyStr = "When you create a new bucket, the data location is set to Automatic by default. Currently, this option chooses a bucket location in the closest available region to the create bucket request based on the location of the caller. Location Hints are optional parameters you can provide during bucket creation to indicate the primary geographical location you expect data will be accessed from. Location Hints are a best effort and not a guarantee, and they should only be used as a way to optimize performance. Available hints: wnam Western North America, enam Eastern North America, weur Western Europe, eeur Eastern Europe, apac Asia-Pacific, oc Oceania. Jurisdictional Restrictions guarantee objects in a bucket are stored within a specific jurisdiction. Use Jurisdictional Restrictions when you need to ensure data is stored and processed within a jurisdiction to meet data residency requirements. Available jurisdictions: eu European Union, fedramp FedRAMP, us United States. The following services do not interact with R2 resources with assigned jurisdictions: Logpush. Once an R2 bucket is created, the jurisdiction cannot be changed. Page last updated Aug 19, 2026. Read 2026-09-12."
+data r2_data_location_reading: std.types.NonEmptyStr = "When you create a new bucket, the data location is set to Automatic by default. Currently, this option chooses a bucket location in the closest available region to the create bucket request based on the location of the caller. Location Hints are optional parameters you can provide during bucket creation to indicate the primary geographical location you expect data will be accessed from. Location Hints are a best effort and not a guarantee, and they should only be used as a way to optimize performance. Available hints: wnam Western North America, enam Eastern North America, weur Western Europe, eeur Eastern Europe, apac Asia-Pacific, oc Oceania. Jurisdictional Restrictions guarantee objects in a bucket are stored within a specific jurisdiction. Use Jurisdictional Restrictions when you need to ensure data is stored and processed within a jurisdiction to meet data residency requirements. Available jurisdictions: eu European Union, fedramp FedRAMP, us United States. The following services do not interact with R2 resources with assigned jurisdictions: Logpush. Once an R2 bucket is created, the jurisdiction cannot be changed. Page last updated Aug 19, 2026. Read 2026-09-12."
 
-data r2_data_location_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_data_location_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "r2_data_location_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_data_location_authority,
 }
 
-data r2_how_r2_works_reading: NonEmptyStr = "R2 Gateway: The entry point for all API requests that handles authentication and routing logic. This service is deployed across Cloudflare's global network via Cloudflare Workers. Metadata Service: A distributed layer built on Durable Objects used to store and manage object metadata. Distributed Storage Infrastructure: The underlying infrastructure that persistently stores encrypted object data. On write, the Gateway determines which storage cluster to write the encrypted data to within the location set for the bucket. The encrypted data is written and stored in the distributed storage infrastructure, and replicated within the region (e.g. ENAM) for durability. On read, if the object is not in the tiered read cache, it retrieves the object from one of the distributed storage data centers within the region that holds the object data. Page last updated Apr 21, 2026. Read 2026-09-12."
+data r2_how_r2_works_reading: std.types.NonEmptyStr = "R2 Gateway: The entry point for all API requests that handles authentication and routing logic. This service is deployed across Cloudflare's global network via Cloudflare Workers. Metadata Service: A distributed layer built on Durable Objects used to store and manage object metadata. Distributed Storage Infrastructure: The underlying infrastructure that persistently stores encrypted object data. On write, the Gateway determines which storage cluster to write the encrypted data to within the location set for the bucket. The encrypted data is written and stored in the distributed storage infrastructure, and replicated within the region (e.g. ENAM) for durability. On read, if the object is not in the tiered read cache, it retrieves the object from one of the distributed storage data centers within the region that holds the object data. Page last updated Apr 21, 2026. Read 2026-09-12."
 
-data r2_how_r2_works_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_how_r2_works_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "r2_how_r2_works_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_how_r2_works_authority,
 }
 
-data r2_us_jurisdiction_changelog_reading: NonEmptyStr = "New us jurisdiction for R2. R2 now supports a us jurisdiction, which guarantees that bucket data is stored and processed within the United States. Use this jurisdiction when you need explicit US data residency guarantees. Use the jurisdiction-specific S3 endpoint https://<ACCOUNT_ID>.us.r2.cloudflarestorage.com. Once an R2 bucket is created, its jurisdiction cannot be changed. Posted 2026-08-17. Read 2026-09-12."
+data r2_us_jurisdiction_changelog_reading: std.types.NonEmptyStr = "New us jurisdiction for R2. R2 now supports a us jurisdiction, which guarantees that bucket data is stored and processed within the United States. Use this jurisdiction when you need explicit US data residency guarantees. Use the jurisdiction-specific S3 endpoint https://<ACCOUNT_ID>.us.r2.cloudflarestorage.com. Once an R2 bucket is created, its jurisdiction cannot be changed. Posted 2026-08-17. Read 2026-09-12."
 
-data r2_us_jurisdiction_changelog_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_us_jurisdiction_changelog_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "r2_us_jurisdiction_changelog_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_us_jurisdiction_changelog_authority,
 }
 
-data r2_tokens_default_jurisdiction_reading: NonEmptyStr = "A specific bucket is represented as com.cloudflare.edge.r2.bucket.<ACCOUNT_ID>_<JURISDICTION>_<BUCKET_NAME>. JURISDICTION: The jurisdiction where the R2 bucket lives. For buckets not created in a specific jurisdiction this value will be default. Read 2026-09-12."
+data r2_tokens_default_jurisdiction_reading: std.types.NonEmptyStr = "A specific bucket is represented as com.cloudflare.edge.r2.bucket.<ACCOUNT_ID>_<JURISDICTION>_<BUCKET_NAME>. JURISDICTION: The jurisdiction where the R2 bucket lives. For buckets not created in a specific jurisdiction this value will be default. Read 2026-09-12."
 
-data r2_tokens_default_jurisdiction_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_tokens_default_jurisdiction_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "r2_tokens_default_jurisdiction_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: extdeps_external_authority_anchor,
 }
 
-data r2_create_bucket_location_hint_reading: NonEmptyStr = "Create Bucket POST /accounts/\{account_id\}/r2/buckets. Body parameter locationHint, optional, one of apac, eeur, enam, weur, wnam, oc, described as Location of the bucket. Header cf-r2-jurisdiction, optional, one of default, eu, us, fedramp, fedramp-high, described as Jurisdiction where objects in this bucket are guaranteed to be stored. Read 2026-09-13."
+data r2_create_bucket_location_hint_reading: std.types.NonEmptyStr = "Create Bucket POST /accounts/\{account_id\}/r2/buckets. Body parameter locationHint, optional, one of apac, eeur, enam, weur, wnam, oc, described as Location of the bucket. Header cf-r2-jurisdiction, optional, one of default, eu, us, fedramp, fedramp-high, described as Jurisdiction where objects in this bucket are guaranteed to be stored. Read 2026-09-13."
 
-data r2_create_bucket_location_hint_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_create_bucket_location_hint_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "r2_create_bucket_location_hint_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_create_bucket_authority,
 }
 
-data r2_get_bucket_location_reading: NonEmptyStr = "Get Bucket GET /accounts/\{account_id\}/r2/buckets/\{bucket_name\}. Result field location, optional, one of apac, eeur, enam, weur, wnam, oc, described as Location of the bucket. Result field jurisdiction, optional, one of default, eu, us, fedramp, fedramp-high, described as Jurisdiction where objects in this bucket are guaranteed to be stored. Read 2026-09-13."
+data r2_get_bucket_location_reading: std.types.NonEmptyStr = "Get Bucket GET /accounts/\{account_id\}/r2/buckets/\{bucket_name\}. Result field location, optional, one of apac, eeur, enam, weur, wnam, oc, described as Location of the bucket. Result field jurisdiction, optional, one of default, eu, us, fedramp, fedramp-high, described as Jurisdiction where objects in this bucket are guaranteed to be stored. Read 2026-09-13."
 
-data r2_get_bucket_location_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_get_bucket_location_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "r2_get_bucket_location_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_get_bucket_authority,
 }
 
-fn r2_published_location_readings() -> List<NonEmptyStr> {
+fn r2_published_location_readings() -> std.types.List<std.types.NonEmptyStr> {
   [
     r2_data_location_reading,
     r2_how_r2_works_reading,
@@ -523,7 +507,7 @@ fn r2_published_location_readings() -> List<NonEmptyStr> {
   ]
 }
 
-fn r2_published_location_citations() -> List<FactCitation> {
+fn r2_published_location_citations() -> std.types.List<extdeps.external_authority.FactCitation> {
   [
     r2_data_location_citation,
     r2_how_r2_works_citation,
@@ -534,82 +518,82 @@ fn r2_published_location_citations() -> List<FactCitation> {
   ]
 }
 
-data r2_custom_domain_reading: NonEmptyStr = "Public access through r2.dev subdomains is rate-limited and should only be used for development purposes. Domain access through a custom domain allows you to use Cloudflare Cache to accelerate access to your R2 bucket. Last updated Jun 16, 2026. Read 2026-09-18."
+data r2_custom_domain_reading: std.types.NonEmptyStr = "Public access through r2.dev subdomains is rate-limited and should only be used for development purposes. Domain access through a custom domain allows you to use Cloudflare Cache to accelerate access to your R2 bucket. Last updated Jun 16, 2026. Read 2026-09-18."
 
-data r2_custom_domain_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_custom_domain_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "r2_custom_domain_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_custom_domains_authority,
 }
 
 
-data r2_get_started_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_get_started_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/r2/get-started/"
   }
 }
 
-data r2_error_codes_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_error_codes_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/r2/api/error-codes/"
   }
 }
 
-data cloudflare_account_subscription_create_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data cloudflare_account_subscription_create_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/accounts/subresources/subscriptions/methods/create/"
   }
 }
 
-data r2_get_started_subscription_reading: NonEmptyStr = "Before you begin. You need a Cloudflare account with an R2 subscription. If you do not have one: 1. Go to the Cloudflare Dashboard. 2. Select Storage & databases > R2 > Overview 3. Complete the checkout flow to add an R2 subscription to your account. R2 is free to get started with included free monthly usage. You are billed for your usage on a monthly basis. Last updated Apr 21, 2026. Read 2026-09-19."
+data r2_get_started_subscription_reading: std.types.NonEmptyStr = "Before you begin. You need a Cloudflare account with an R2 subscription. If you do not have one: 1. Go to the Cloudflare Dashboard. 2. Select Storage & databases > R2 > Overview 3. Complete the checkout flow to add an R2 subscription to your account. R2 is free to get started with included free monthly usage. You are billed for your usage on a monthly basis. Last updated Apr 21, 2026. Read 2026-09-19."
 
-data r2_get_started_subscription_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_get_started_subscription_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "r2_get_started_subscription_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_get_started_authority,
 }
 
-data cloudflare_account_subscription_rate_plan_reading: NonEmptyStr = "Create Subscription POST/\{accounts_or_zones\}/\{account_or_zone_id\}/subscriptions. rate_plan: optional RatePlan { id, currency, externally_managed, 4 more }. id: optional \"free\"or \"lite\"or \"pro\"or 7 more: \"free\" \"lite\" \"pro\" \"pro_plus\" \"business\" \"enterprise\" \"partners_free\" \"partners_pro\" \"partners_business\" \"partners_enterprise\". Read 2026-09-19."
+data cloudflare_account_subscription_rate_plan_reading: std.types.NonEmptyStr = "Create Subscription POST/\{accounts_or_zones\}/\{account_or_zone_id\}/subscriptions. rate_plan: optional RatePlan { id, currency, externally_managed, 4 more }. id: optional \"free\"or \"lite\"or \"pro\"or 7 more: \"free\" \"lite\" \"pro\" \"pro_plus\" \"business\" \"enterprise\" \"partners_free\" \"partners_pro\" \"partners_business\" \"partners_enterprise\". Read 2026-09-19."
 
-data cloudflare_account_subscription_rate_plan_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data cloudflare_account_subscription_rate_plan_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "cloudflare_account_subscription_rate_plan_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: cloudflare_account_subscription_create_authority,
 }
 
-data r2_error_codes_reading: NonEmptyStr = "| 10042 | NotEntitled | 403 | Account not entitled to this feature. | Ensure your account has an R2 subscription. | | 10006 | NoSuchBucket | 404 | The specified bucket does not exist. | Verify the bucket name is correct and the bucket exists in your account. | Last updated Jul 31, 2026. Read 2026-09-19."
+data r2_error_codes_reading: std.types.NonEmptyStr = "| 10042 | NotEntitled | 403 | Account not entitled to this feature. | Ensure your account has an R2 subscription. | | 10006 | NoSuchBucket | 404 | The specified bucket does not exist. | Verify the bucket name is correct and the bucket exists in your account. | Last updated Jul 31, 2026. Read 2026-09-19."
 
-data r2_error_codes_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_error_codes_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.r2",
     decl_name: "r2_error_codes_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_error_codes_authority,
 }
 
-data r2_not_entitled_error_code: NonEmptyStr = "10042"
+data r2_not_entitled_error_code: std.types.NonEmptyStr = "10042"
 
-data r2_no_such_bucket_error_code: NonEmptyStr = "10006"
+data r2_no_such_bucket_error_code: std.types.NonEmptyStr = "10006"
 
-data cloudflare_r2_frontier_rows: List<FrontierRow> = [
+data cloudflare_r2_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
 
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_tokens_doc_as_of"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "r2_tokens_doc_as_of"),
     reason: "as-of pin is unread outside the claim witness; ExternalAuthority has no as-of field",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when ExternalAuthority or FactCitation carries an as-of date and this pin inhabits that field, or a gunbc executing fold reads r2_tokens_doc_as_of as the cited document date"
     )
   )

@@ -1,66 +1,59 @@
 module v2.test.claim.parse.d5_expression_grammar_parse
 
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, symbol_lexeme }
-import std.optional { Absent, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn d5_tokenize_parse(text: String, file: Symbol) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      bind_outcome(
-        o: tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex()),
+fn d5_tokenize_parse(text: String, file: Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          match parse_module_prepared(
+          match v2.compiler.parse.parse_module_prepared(
             tokens: token_stream,
             prepared: prepared
           ) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } =>
-              Accepted { value: artifact.tree, diagnostics: d }
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } =>
+              v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
         }
       )
   }
 }
 
-fn d5_accepted(parsed: Outcome<Node>) -> Bool {
+fn d5_accepted(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match parsed {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn d5_rejected(parsed: Outcome<Node>) -> Bool {
+fn d5_rejected(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match parsed {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn d5_tree_has_lexeme(root: Node, text: String) -> Bool {
-  match node_atom_identity_optional(node: root) {
-    Present { value: id } =>
-      symbol_lexeme(sym: id) == text || fold(root.children, init: false, f: fn(found, e) {
+fn d5_tree_has_lexeme(root: v2.std.node.Node, text: String) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: root) {
+    std.optional.Present { value: id } =>
+      v2.std.node.symbol_lexeme(sym: id) == text || fold(root.children, init: false, f: fn(found, e) {
         found || d5_tree_has_lexeme(root: e.target, text: text)
       })
-    Absent =>
+    std.optional.Absent =>
       fold(root.children, init: false, f: fn(found, e) {
         found || d5_tree_has_lexeme(root: e.target, text: text)
       })
   }
 }
 
-fn d5_keyword_field_name_is_lexeme(parsed: Outcome<Node>) -> Bool {
+fn d5_keyword_field_name_is_lexeme(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match parsed {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       d5_tree_has_lexeme(root: tree, text: "module")
   }
 }
@@ -83,27 +76,27 @@ data d5_n_brace_map_red_source: String = "module probe.d5n_red\nfn f() -> Int { 
 data d5_q_return_source: String = "module probe.d5q\nfn f() -> Int { return 1 }\n"
 data d5_q_return_red_source: String = "module probe.d5q_red\nfn f() -> Int { return }\n"
 
-fn d5_p_keyword_field_parsed() -> Outcome<Node> {
+fn d5_p_keyword_field_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d5_tokenize_parse(text: d5_p_keyword_field_source, file: ^d5_p_keyword_field)
 }
 
-fn d5_h_as_cast_parsed() -> Outcome<Node> {
+fn d5_h_as_cast_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d5_tokenize_parse(text: d5_h_as_cast_source, file: ^d5_h_as_cast)
 }
 
-fn d5_i_match_infix_parsed() -> Outcome<Node> {
+fn d5_i_match_infix_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d5_tokenize_parse(text: d5_i_match_infix_source, file: ^d5_i_match_infix)
 }
 
-fn d5_o_negative_literal_parsed() -> Outcome<Node> {
+fn d5_o_negative_literal_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d5_tokenize_parse(text: d5_o_negative_literal_source, file: ^d5_o_negative_literal)
 }
 
-fn d5_n_brace_map_parsed() -> Outcome<Node> {
+fn d5_n_brace_map_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d5_tokenize_parse(text: d5_n_brace_map_source, file: ^d5_n_brace_map)
 }
 
-fn d5_q_return_parsed() -> Outcome<Node> {
+fn d5_q_return_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d5_tokenize_parse(text: d5_q_return_source, file: ^d5_q_return)
 }
 

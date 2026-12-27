@@ -1,27 +1,24 @@
 module test.claim.yaml_ingest_witness
 
-import extdeps.languages.yaml.ingest { IngestedYaml, ReadYamlScalar, YamlIngestRejected, YamlScalarRefused, ingest_yaml_source, yaml_flow_plain_entry, yaml_flow_plain_sequence }
-import extdeps.languages.yaml.types { YamlBool, YamlFloat, YamlInt, YamlKeyValue, YamlMapping, YamlNull, YamlSequence, YamlString, YamlValue }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn reads(src: String, v: YamlValue) -> Bool {
-  ingest_yaml_source(src: src) == IngestedYaml { value: v }
+fn reads(src: String, v: extdeps.languages.yaml.types.YamlValue) -> Bool {
+  extdeps.languages.yaml.ingest.ingest_yaml_source(src: src) == extdeps.languages.yaml.ingest.IngestedYaml { value: v }
 }
 
-fn one(key: String, v: YamlValue) -> YamlValue {
-  YamlMapping { entries: [YamlKeyValue { key: key, value: v }] }
+fn one(key: String, v: extdeps.languages.yaml.types.YamlValue) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.YamlMapping { entries: [extdeps.languages.yaml.types.YamlKeyValue { key: key, value: v }] }
 }
 
-fn str(s: String) -> YamlValue {
-  YamlString { value: s }
+fn str(s: String) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.YamlString { value: s }
 }
 
 fn refuses_at(src: String, line: Int, reason_part: String) -> Bool {
-  match ingest_yaml_source(src: src) {
-    IngestedYaml { value: _ } => false
-    YamlIngestRejected { line: l, reason: r } => (l == line) && string_contains(s: r, pattern: reason_part)
+  match extdeps.languages.yaml.ingest.ingest_yaml_source(src: src) {
+    extdeps.languages.yaml.ingest.IngestedYaml { value: _ } => false
+    extdeps.languages.yaml.ingest.YamlIngestRejected { line: l, reason: r } => (l == line) && string_contains(s: r, pattern: reason_part)
   }
 }
 
@@ -32,27 +29,27 @@ test fn plain_text_is_a_string() -> Bool {
 }
 
 test fn core_schema_resolves_null_bool_int_float() -> Bool {
-  reads(src: "a: null\nb: ~\nc:\nd: true\ne: FALSE\nf: 010\ng: -3\nh: 0x1F\ni: 0o17\nj: 1.5\nk: .5e3\nl: -.inf\nm: .NaN\n", v: YamlMapping { entries: [
-    YamlKeyValue { key: "a", value: YamlNull },
-    YamlKeyValue { key: "b", value: YamlNull },
-    YamlKeyValue { key: "c", value: YamlNull },
-    YamlKeyValue { key: "d", value: YamlBool { value: true } },
-    YamlKeyValue { key: "e", value: YamlBool { value: false } },
-    YamlKeyValue { key: "f", value: YamlInt { lexeme: "010" } },
-    YamlKeyValue { key: "g", value: YamlInt { lexeme: "-3" } },
-    YamlKeyValue { key: "h", value: YamlInt { lexeme: "0x1F" } },
-    YamlKeyValue { key: "i", value: YamlInt { lexeme: "0o17" } },
-    YamlKeyValue { key: "j", value: YamlFloat { lexeme: "1.5" } },
-    YamlKeyValue { key: "k", value: YamlFloat { lexeme: ".5e3" } },
-    YamlKeyValue { key: "l", value: YamlFloat { lexeme: "-.inf" } },
-    YamlKeyValue { key: "m", value: YamlFloat { lexeme: ".NaN" } }
+  reads(src: "a: null\nb: ~\nc:\nd: true\ne: FALSE\nf: 010\ng: -3\nh: 0x1F\ni: 0o17\nj: 1.5\nk: .5e3\nl: -.inf\nm: .NaN\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: extdeps.languages.yaml.types.YamlNull },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: extdeps.languages.yaml.types.YamlNull },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "c", value: extdeps.languages.yaml.types.YamlNull },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "d", value: extdeps.languages.yaml.types.YamlBool { value: true } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "e", value: extdeps.languages.yaml.types.YamlBool { value: false } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "f", value: extdeps.languages.yaml.types.YamlInt { lexeme: "010" } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "g", value: extdeps.languages.yaml.types.YamlInt { lexeme: "-3" } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "h", value: extdeps.languages.yaml.types.YamlInt { lexeme: "0x1F" } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "i", value: extdeps.languages.yaml.types.YamlInt { lexeme: "0o17" } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "j", value: extdeps.languages.yaml.types.YamlFloat { lexeme: "1.5" } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "k", value: extdeps.languages.yaml.types.YamlFloat { lexeme: ".5e3" } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "l", value: extdeps.languages.yaml.types.YamlFloat { lexeme: "-.inf" } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "m", value: extdeps.languages.yaml.types.YamlFloat { lexeme: ".NaN" } }
   ] })
 }
 
 test fn red_digits_are_not_a_string_and_yes_is_not_a_bool() -> Bool {
   !reads(src: "a: 123\n", v: one(key: "a", v: str(s: "123")))
-    && reads(src: "a: 123\n", v: one(key: "a", v: YamlInt { lexeme: "123" }))
-    && reads(src: "a: yes\nb: on\n", v: YamlMapping { entries: [YamlKeyValue { key: "a", value: str(s: "yes") }, YamlKeyValue { key: "b", value: str(s: "on") }] })
+    && reads(src: "a: 123\n", v: one(key: "a", v: extdeps.languages.yaml.types.YamlInt { lexeme: "123" }))
+    && reads(src: "a: yes\nb: on\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: str(s: "yes") }, extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: str(s: "on") }] })
 }
 
 test fn red_a_plain_value_holding_a_mapping_indicator_refuses() -> Bool {
@@ -60,10 +57,10 @@ test fn red_a_plain_value_holding_a_mapping_indicator_refuses() -> Bool {
 }
 
 test fn single_quoted_scalar_drops_its_quotes_and_decodes_doubled_quotes() -> Bool {
-  reads(src: "a: 'it''s'\nb: '123'\nc: ''\n", v: YamlMapping { entries: [
-    YamlKeyValue { key: "a", value: str(s: "it's") },
-    YamlKeyValue { key: "b", value: str(s: "123") },
-    YamlKeyValue { key: "c", value: str(s: "") }
+  reads(src: "a: 'it''s'\nb: '123'\nc: ''\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: str(s: "it's") },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: str(s: "123") },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "c", value: str(s: "") }
   ] })
 }
 
@@ -89,9 +86,9 @@ test fn red_a_non_scalar_hex_escape_refuses_typed_and_located() -> Bool {
 }
 
 test fn quoted_keys_decode() -> Bool {
-  reads(src: "\"uses\": x\n'on': y\n", v: YamlMapping { entries: [
-    YamlKeyValue { key: "uses", value: str(s: "x") },
-    YamlKeyValue { key: "on", value: str(s: "y") }
+  reads(src: "\"uses\": x\n'on': y\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "uses", value: str(s: "x") },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "on", value: str(s: "y") }
   ] })
 }
 
@@ -101,24 +98,24 @@ test fn red_a_plain_key_the_core_schema_reads_as_non_string_refuses() -> Bool {
 }
 
 test fn flow_sequences_split_on_commas_outside_quotes() -> Bool {
-  reads(src: "a: [x,y]\nb: [\"x, y\", z]\nc: []\nd: [1, true]\n", v: YamlMapping { entries: [
-    YamlKeyValue { key: "a", value: YamlSequence { elements: [str(s: "x"), str(s: "y")] } },
-    YamlKeyValue { key: "b", value: YamlSequence { elements: [str(s: "x, y"), str(s: "z")] } },
-    YamlKeyValue { key: "c", value: YamlSequence { elements: [] } },
-    YamlKeyValue { key: "d", value: YamlSequence { elements: [YamlInt { lexeme: "1" }, YamlBool { value: true }] } }
+  reads(src: "a: [x,y]\nb: [\"x, y\", z]\nc: []\nd: [1, true]\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "x"), str(s: "y")] } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "x, y"), str(s: "z")] } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "c", value: extdeps.languages.yaml.types.YamlSequence { elements: [] } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "d", value: extdeps.languages.yaml.types.YamlSequence { elements: [extdeps.languages.yaml.types.YamlInt { lexeme: "1" }, extdeps.languages.yaml.types.YamlBool { value: true }] } }
   ] })
 }
 
 test fn a_quote_inside_a_plain_flow_entry_is_content_not_an_opener() -> Bool {
-  reads(src: "a: [a'b,c]\nb: [x\"y, z]\nc: [ \"p, q\" , r]\n", v: YamlMapping { entries: [
-    YamlKeyValue { key: "a", value: YamlSequence { elements: [str(s: "a'b"), str(s: "c")] } },
-    YamlKeyValue { key: "b", value: YamlSequence { elements: [str(s: "x\"y"), str(s: "z")] } },
-    YamlKeyValue { key: "c", value: YamlSequence { elements: [str(s: "p, q"), str(s: "r")] } }
+  reads(src: "a: [a'b,c]\nb: [x\"y, z]\nc: [ \"p, q\" , r]\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "a'b"), str(s: "c")] } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "x\"y"), str(s: "z")] } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "c", value: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "p, q"), str(s: "r")] } }
   ] })
 }
 
 test fn red_an_embedded_quote_does_not_hide_the_separator() -> Bool {
-  !reads(src: "a: [a'b,c]\n", v: one(key: "a", v: YamlSequence { elements: [str(s: "a'b,c")] }))
+  !reads(src: "a: [a'b,c]\n", v: one(key: "a", v: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "a'b,c")] }))
 }
 
 test fn red_nested_and_unclosed_flow_sequences_refuse() -> Bool {
@@ -128,30 +125,30 @@ test fn red_nested_and_unclosed_flow_sequences_refuse() -> Bool {
 
 test fn red_a_flow_mapping_refuses_rather_than_becoming_a_string() -> Bool {
   refuses_at(src: "steps:\n  - \{uses: x}\n", line: 2, reason_part: "flow mappings")
-    && reads(src: "a: \{}\n", v: one(key: "a", v: YamlMapping { entries: [] }))
+    && reads(src: "a: \{}\n", v: one(key: "a", v: extdeps.languages.yaml.types.YamlMapping { entries: [] }))
 }
 
 test fn literal_block_scalars_chomp_as_their_indicator_says() -> Bool {
-  reads(src: "a: |\n  echo x\nb: |-\n  echo y\nc: |+\n  echo z\n\nd: 1\n", v: YamlMapping { entries: [
-    YamlKeyValue { key: "a", value: str(s: "echo x\n") },
-    YamlKeyValue { key: "b", value: str(s: "echo y") },
-    YamlKeyValue { key: "c", value: str(s: "echo z\n\n") },
-    YamlKeyValue { key: "d", value: YamlInt { lexeme: "1" } }
+  reads(src: "a: |\n  echo x\nb: |-\n  echo y\nc: |+\n  echo z\n\nd: 1\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: str(s: "echo x\n") },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: str(s: "echo y") },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "c", value: str(s: "echo z\n\n") },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "d", value: extdeps.languages.yaml.types.YamlInt { lexeme: "1" } }
   ] })
 }
 
 test fn literal_content_keeps_blank_and_hash_lines_and_detects_indentation() -> Bool {
-  reads(src: "run: |\n      echo a\n\n      # kept\n        deeper\nnext: x\n", v: YamlMapping { entries: [
-    YamlKeyValue { key: "run", value: str(s: "echo a\n\n# kept\n  deeper\n") },
-    YamlKeyValue { key: "next", value: str(s: "x") }
+  reads(src: "run: |\n      echo a\n\n      # kept\n        deeper\nnext: x\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "run", value: str(s: "echo a\n\n# kept\n  deeper\n") },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "next", value: str(s: "x") }
   ] })
 }
 
 fn literal_reads(source: String, expected: String) -> Bool {
   if string_contains(s: source, pattern: "\nnext: 1\n") {
-    reads(src: source, v: YamlMapping { entries: [YamlKeyValue { key: "k", value: str(s: expected) }, YamlKeyValue { key: "next", value: YamlInt { lexeme: "1" } }] })
+    reads(src: source, v: extdeps.languages.yaml.types.YamlMapping { entries: [extdeps.languages.yaml.types.YamlKeyValue { key: "k", value: str(s: expected) }, extdeps.languages.yaml.types.YamlKeyValue { key: "next", value: extdeps.languages.yaml.types.YamlInt { lexeme: "1" } }] })
   } else {
-    reads(src: source, v: YamlMapping { entries: [YamlKeyValue { key: "k", value: str(s: expected) }] })
+    reads(src: source, v: extdeps.languages.yaml.types.YamlMapping { entries: [extdeps.languages.yaml.types.YamlKeyValue { key: "k", value: str(s: expected) }] })
   }
 }
 
@@ -183,18 +180,18 @@ test fn literal_keep_chomping_matches_the_independent_reader_for_every_trailing_
 }
 
 test fn a_decoded_u0001_is_content_as_an_item_a_value_and_a_key() -> Bool {
-  reads(src: "a:\n  - \"\\x01\"\n  - b\n", v: one(key: "a", v: YamlSequence { elements: [str(s: "\u{1}"), str(s: "b")] }))
-    && reads(src: "a: \"\\x01\"\nb: c\n", v: YamlMapping { entries: [YamlKeyValue { key: "a", value: str(s: "\u{1}") }, YamlKeyValue { key: "b", value: str(s: "c") }] })
-    && reads(src: "\"\\x01\": a\nb: c\n", v: YamlMapping { entries: [YamlKeyValue { key: "\u{1}", value: str(s: "a") }, YamlKeyValue { key: "b", value: str(s: "c") }] })
+  reads(src: "a:\n  - \"\\x01\"\n  - b\n", v: one(key: "a", v: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "\u{1}"), str(s: "b")] }))
+    && reads(src: "a: \"\\x01\"\nb: c\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: str(s: "\u{1}") }, extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: str(s: "c") }] })
+    && reads(src: "\"\\x01\": a\nb: c\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [extdeps.languages.yaml.types.YamlKeyValue { key: "\u{1}", value: str(s: "a") }, extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: str(s: "c") }] })
 }
 
 test fn red_a_flow_fast_path_refusal_is_typed_without_the_document_precheck() -> Bool {
-  (match yaml_flow_plain_entry(e: "*a") { YamlScalarRefused { reason: r } => string_contains(s: r, pattern: "starts with an indicator")  ReadYamlScalar { value: _ } => false })
-    && (match yaml_flow_plain_entry(e: "!t") { YamlScalarRefused { reason: r } => string_contains(s: r, pattern: "starts with an indicator")  ReadYamlScalar { value: _ } => false })
-    && (match yaml_flow_plain_entry(e: "") { YamlScalarRefused { reason: r } => string_contains(s: r, pattern: "empty flow sequence entry")  ReadYamlScalar { value: _ } => false })
-    && (match yaml_flow_plain_entry(e: "\u{1}") { ReadYamlScalar { value: v } => v == str(s: "\u{1}")  YamlScalarRefused { reason: _ } => false })
-    && (match yaml_flow_plain_sequence(inner: "a, *b, c") { YamlScalarRefused { reason: r } => string_contains(s: r, pattern: "`*b`")  ReadYamlScalar { value: _ } => false })
-    && (match yaml_flow_plain_sequence(inner: concat("a, ", "\u{1}")) { ReadYamlScalar { value: v } => v == YamlSequence { elements: [str(s: "a"), str(s: "\u{1}")] }  YamlScalarRefused { reason: _ } => false })
+  (match extdeps.languages.yaml.ingest.yaml_flow_plain_entry(e: "*a") { extdeps.languages.yaml.ingest.YamlScalarRefused { reason: r } => string_contains(s: r, pattern: "starts with an indicator")  extdeps.languages.yaml.ingest.ReadYamlScalar { value: _ } => false })
+    && (match extdeps.languages.yaml.ingest.yaml_flow_plain_entry(e: "!t") { extdeps.languages.yaml.ingest.YamlScalarRefused { reason: r } => string_contains(s: r, pattern: "starts with an indicator")  extdeps.languages.yaml.ingest.ReadYamlScalar { value: _ } => false })
+    && (match extdeps.languages.yaml.ingest.yaml_flow_plain_entry(e: "") { extdeps.languages.yaml.ingest.YamlScalarRefused { reason: r } => string_contains(s: r, pattern: "empty flow sequence entry")  extdeps.languages.yaml.ingest.ReadYamlScalar { value: _ } => false })
+    && (match extdeps.languages.yaml.ingest.yaml_flow_plain_entry(e: "\u{1}") { extdeps.languages.yaml.ingest.ReadYamlScalar { value: v } => v == str(s: "\u{1}")  extdeps.languages.yaml.ingest.YamlScalarRefused { reason: _ } => false })
+    && (match extdeps.languages.yaml.ingest.yaml_flow_plain_sequence(inner: "a, *b, c") { extdeps.languages.yaml.ingest.YamlScalarRefused { reason: r } => string_contains(s: r, pattern: "`*b`")  extdeps.languages.yaml.ingest.ReadYamlScalar { value: _ } => false })
+    && (match extdeps.languages.yaml.ingest.yaml_flow_plain_sequence(inner: concat("a, ", "\u{1}")) { extdeps.languages.yaml.ingest.ReadYamlScalar { value: v } => v == extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "a"), str(s: "\u{1}")] }  extdeps.languages.yaml.ingest.YamlScalarRefused { reason: _ } => false })
 }
 
 test fn red_folded_scalars_and_indentation_indicators_refuse() -> Bool {
@@ -203,26 +200,26 @@ test fn red_folded_scalars_and_indentation_indicators_refuse() -> Bool {
 }
 
 test fn nested_mappings_and_sequences_decode() -> Bool {
-  reads(src: "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 1\n      - run: make\n", v: one(key: "jobs", v: one(key: "build", v: one(key: "steps", v: YamlSequence { elements: [
-    YamlMapping { entries: [
-      YamlKeyValue { key: "uses", value: str(s: "actions/checkout@v4") },
-      YamlKeyValue { key: "with", value: one(key: "fetch-depth", v: YamlInt { lexeme: "1" }) }
+  reads(src: "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 1\n      - run: make\n", v: one(key: "jobs", v: one(key: "build", v: one(key: "steps", v: extdeps.languages.yaml.types.YamlSequence { elements: [
+    extdeps.languages.yaml.types.YamlMapping { entries: [
+      extdeps.languages.yaml.types.YamlKeyValue { key: "uses", value: str(s: "actions/checkout@v4") },
+      extdeps.languages.yaml.types.YamlKeyValue { key: "with", value: one(key: "fetch-depth", v: extdeps.languages.yaml.types.YamlInt { lexeme: "1" }) }
     ] },
     one(key: "run", v: str(s: "make"))
   ] }))))
 }
 
 test fn a_sequence_at_its_keys_column_and_a_compact_nested_sequence_decode() -> Bool {
-  reads(src: "a:\n- x\n- - y\n  - z\nb: 1\n", v: YamlMapping { entries: [
-    YamlKeyValue { key: "a", value: YamlSequence { elements: [str(s: "x"), YamlSequence { elements: [str(s: "y"), str(s: "z")] }] } },
-    YamlKeyValue { key: "b", value: YamlInt { lexeme: "1" } }
+  reads(src: "a:\n- x\n- - y\n  - z\nb: 1\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "x"), extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "y"), str(s: "z")] }] } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: extdeps.languages.yaml.types.YamlInt { lexeme: "1" } }
   ] })
 }
 
 test fn wider_indentation_decodes() -> Bool {
-  reads(src: "a:\n    b: 1\n    c:\n        - x\n", v: one(key: "a", v: YamlMapping { entries: [
-    YamlKeyValue { key: "b", value: YamlInt { lexeme: "1" } },
-    YamlKeyValue { key: "c", value: YamlSequence { elements: [str(s: "x")] } }
+  reads(src: "a:\n    b: 1\n    c:\n        - x\n", v: one(key: "a", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "b", value: extdeps.languages.yaml.types.YamlInt { lexeme: "1" } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "c", value: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "x")] } }
   ] }))
 }
 
@@ -236,9 +233,9 @@ test fn red_a_duplicate_key_refuses_at_its_second_occurrence() -> Bool {
 }
 
 test fn comments_and_blank_lines_between_nodes_carry_no_content() -> Bool {
-  reads(src: "# header\nname: ci\n\njobs:\n  # about the job\n  build:\n\n      # odd indent\n    steps:\n      - run: a\n\n      # between steps\n      - run: b\n", v: YamlMapping { entries: [
-    YamlKeyValue { key: "name", value: str(s: "ci") },
-    YamlKeyValue { key: "jobs", value: one(key: "build", v: one(key: "steps", v: YamlSequence { elements: [one(key: "run", v: str(s: "a")), one(key: "run", v: str(s: "b"))] })) }
+  reads(src: "# header\nname: ci\n\njobs:\n  # about the job\n  build:\n\n      # odd indent\n    steps:\n      - run: a\n\n      # between steps\n      - run: b\n", v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "name", value: str(s: "ci") },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "jobs", value: one(key: "build", v: one(key: "steps", v: extdeps.languages.yaml.types.YamlSequence { elements: [one(key: "run", v: str(s: "a")), one(key: "run", v: str(s: "b"))] })) }
   ] })
 }
 

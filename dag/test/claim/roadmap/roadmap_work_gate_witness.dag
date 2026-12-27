@@ -1,189 +1,169 @@
 module test.claim.roadmap.roadmap_work_gate_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_spawn_mode {
-  SpawnMode, Paused, ManualReady, AutomaticReady,
-  LaunchCause, Operator, Timer, OperatorOrder,
-  WorkStart, LaunchPass, Launch, AutomaticAttemptWork, OperatorStep, InstanceWork, Discovery, PublicationAnswerDrain, WorkerUnitStart, PublicationRequest,
-  StepCapture,
-  WorkGateStanding, WorkGateVerdict, WorkPassed, WorkWithheldBy, WorkWithheldCause,
-  WithheldByMode, WithheldOrderRefused, WithheldNotTheOrdersAttempt, WithheldNotTheFirstUnit, WithheldOrderExpired,
-  work_gate, work_gate_consultation, WorkGateConsultation, ConsultsNoOrder, ConsultsOrderAtClock, ConsultsOrderAndFirstAttempt,
-}
-import gunbc.roadmap.roadmap_operator_order {
-  OperatorOrderRow, OperatorOrderEvidence, GateClockRead, GateClockUnreadable, GateClockNotRead,
-  FirstAttemptStanding, FirstAttemptUnminted, FirstAttemptOrdered, FirstAttemptUnordered, FirstAttemptNotObserved,
-  OperatorOrderRefusal, OrderAbsent, OrderRowDuplicated, OrderAmbiguous, OrderForOtherInstance, OrderForOtherNode, OrderNotAuthorized, OrderClockUnreadable, OrderFirstAttemptNotOrdered,
-  operator_order_attempt_key,
-}
-import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_order, launch_fixture_instance_id, launch_fixture_clock_at }
 
 data gate_node: String = "rn_gate-node"
 data gate_order: String = "order-1"
 
-fn gate_order_key() -> NonEmptyStr {
-  operator_order_attempt_key(node_id: gate_node as NonEmptyStr as MintedIdentity) as NonEmptyStr
+fn gate_order_key() -> std.types.NonEmptyStr {
+  gunbc.roadmap.roadmap_operator_order.operator_order_attempt_key(node_id: gate_node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity) as std.types.NonEmptyStr
 }
 
-fn gate_orders(orders: List<OperatorOrderRow>) -> OperatorOrderEvidence {
-  OperatorOrderEvidence { orders: orders, clock: GateClockRead { at: launch_fixture_clock_at as NonEmptyStr as Rfc3339Timestamp } }
+fn gate_orders(orders: std.types.List<gunbc.roadmap.roadmap_operator_order.OperatorOrderRow>) -> gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence {
+  gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence { orders: orders, clock: gunbc.roadmap.roadmap_operator_order.GateClockRead { at: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_clock_at as std.types.NonEmptyStr as extdeps.time.rfc3339.Rfc3339Timestamp } }
 }
 
-fn unexpired_order() -> OperatorOrderRow {
-  launch_fixture_order(order_id: gate_order, instance_id: launch_fixture_instance_id() as String, node_id: gate_node, expires_at: "2026-12-03T00:00:00Z")
+fn unexpired_order() -> gunbc.roadmap.roadmap_operator_order.OperatorOrderRow {
+  test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_order(order_id: gate_order, instance_id: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id() as String, node_id: gate_node, expires_at: "2026-12-03T00:00:00Z")
 }
 
-fn expired_order() -> OperatorOrderRow {
-  launch_fixture_order(order_id: gate_order, instance_id: launch_fixture_instance_id() as String, node_id: gate_node, expires_at: "2026-12-02T06:00:00Z")
+fn expired_order() -> gunbc.roadmap.roadmap_operator_order.OperatorOrderRow {
+  test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_order(order_id: gate_order, instance_id: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id() as String, node_id: gate_node, expires_at: "2026-12-02T06:00:00Z")
 }
 
-fn standing(orders: List<OperatorOrderRow>, first: FirstAttemptStanding) -> WorkGateStanding {
-  WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: gate_orders(orders: orders), first_attempt: first }
+fn standing(orders: std.types.List<gunbc.roadmap.roadmap_operator_order.OperatorOrderRow>, first: gunbc.roadmap.roadmap_operator_order.FirstAttemptStanding) -> gunbc.roadmap.roadmap_spawn_mode.WorkGateStanding {
+  gunbc.roadmap.roadmap_spawn_mode.WorkGateStanding { instance_id: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id(), orders: gate_orders(orders: orders), first_attempt: first }
 }
 
-fn ordered() -> FirstAttemptStanding {
-  FirstAttemptOrdered { order_id: gate_order as NonEmptyStr }
+fn ordered() -> gunbc.roadmap.roadmap_operator_order.FirstAttemptStanding {
+  gunbc.roadmap.roadmap_operator_order.FirstAttemptOrdered { order_id: gate_order as std.types.NonEmptyStr }
 }
 
-fn passed(v: WorkGateVerdict) -> Bool {
+fn passed(v: gunbc.roadmap.roadmap_spawn_mode.WorkGateVerdict) -> Bool {
   match v {
-    WorkPassed => true
-    WorkWithheldBy { withheld: _ } => false
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => true
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld: _ } => false
   }
 }
 
-fn withheld_by_mode(v: WorkGateVerdict) -> Bool {
+fn withheld_by_mode(v: gunbc.roadmap.roadmap_spawn_mode.WorkGateVerdict) -> Bool {
   match v {
-    WorkWithheldBy { withheld } => match withheld.cause { WithheldByMode { mode: Paused } => true _ => false }
-    WorkPassed => false
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => match withheld.cause { gunbc.roadmap.roadmap_spawn_mode.WithheldByMode { mode: gunbc.roadmap.roadmap_spawn_mode.Paused } => true _ => false }
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => false
   }
 }
 
-fn order_refused(v: WorkGateVerdict, pick: fn(OperatorOrderRefusal) -> Bool) -> Bool {
+fn order_refused(v: gunbc.roadmap.roadmap_spawn_mode.WorkGateVerdict, pick: fn(gunbc.roadmap.roadmap_operator_order.OperatorOrderRefusal) -> Bool) -> Bool {
   match v {
-    WorkWithheldBy { withheld } => match withheld.cause { WithheldOrderRefused { refusal } => pick(refusal) _ => false }
-    WorkPassed => false
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => match withheld.cause { gunbc.roadmap.roadmap_spawn_mode.WithheldOrderRefused { refusal } => pick(refusal) _ => false }
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => false
   }
 }
 
-fn order_launch() -> WorkStart {
-  Launch { node_id: gate_node as NonEmptyStr as MintedIdentity, cause: OperatorOrder { order_id: gate_order as NonEmptyStr } }
+fn order_launch() -> gunbc.roadmap.roadmap_spawn_mode.WorkStart {
+  gunbc.roadmap.roadmap_spawn_mode.Launch { node_id: gate_node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: gate_order as std.types.NonEmptyStr } }
 }
 
-fn step(attempt_key: NonEmptyStr) -> WorkStart {
-  OperatorStep { node_id: gate_node as NonEmptyStr, attempt_key: attempt_key, step: StepCapture, expected_head: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr }
+fn step(attempt_key: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_spawn_mode.WorkStart {
+  gunbc.roadmap.roadmap_spawn_mode.OperatorStep { node_id: gate_node as std.types.NonEmptyStr, attempt_key: attempt_key, step: gunbc.roadmap.roadmap_spawn_mode.StepCapture, expected_head: "0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr }
 }
 
-fn unit(attempt_key: NonEmptyStr, ordinal: Int) -> WorkStart {
-  WorkerUnitStart { node_id: gate_node as NonEmptyStr, attempt_key: attempt_key, ordinal: ordinal }
+fn unit(attempt_key: std.types.NonEmptyStr, ordinal: Int) -> gunbc.roadmap.roadmap_spawn_mode.WorkStart {
+  gunbc.roadmap.roadmap_spawn_mode.WorkerUnitStart { node_id: gate_node as std.types.NonEmptyStr, attempt_key: attempt_key, ordinal: ordinal }
 }
 
-fn publication(attempt_key: NonEmptyStr) -> WorkStart {
-  PublicationRequest { node_id: gate_node as NonEmptyStr, attempt_key: attempt_key }
+fn publication(attempt_key: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_spawn_mode.WorkStart {
+  gunbc.roadmap.roadmap_spawn_mode.PublicationRequest { node_id: gate_node as std.types.NonEmptyStr, attempt_key: attempt_key }
 }
 
 test fn a_paused_instance_withholds_all_automatic_work_by_mode() -> Bool {
-  let s = standing(orders: [unexpired_order()], first: FirstAttemptNotObserved)
+  let s = standing(orders: [unexpired_order()], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)
   let works = [
-    LaunchPass,
-    Launch { node_id: gate_node as NonEmptyStr as MintedIdentity, cause: Operator },
-    Launch { node_id: gate_node as NonEmptyStr as MintedIdentity, cause: Timer },
-    AutomaticAttemptWork { node_id: gate_node as NonEmptyStr, attempt_key: gate_order_key() },
-    InstanceWork { kind: "metering" as NonEmptyStr },
-    Discovery,
-    PublicationAnswerDrain,
+    gunbc.roadmap.roadmap_spawn_mode.LaunchPass,
+    gunbc.roadmap.roadmap_spawn_mode.Launch { node_id: gate_node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Operator },
+    gunbc.roadmap.roadmap_spawn_mode.Launch { node_id: gate_node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer },
+    gunbc.roadmap.roadmap_spawn_mode.AutomaticAttemptWork { node_id: gate_node as std.types.NonEmptyStr, attempt_key: gate_order_key() },
+    gunbc.roadmap.roadmap_spawn_mode.InstanceWork { kind: "metering" as std.types.NonEmptyStr },
+    gunbc.roadmap.roadmap_spawn_mode.Discovery,
+    gunbc.roadmap.roadmap_spawn_mode.PublicationAnswerDrain,
   ]
-  all(works, w => withheld_by_mode(v: work_gate(mode: Paused, work: w, standing: s)))
-    && all(works |> filter(w => match w { Launch { node_id: _, cause: Timer } => false _ => true }), w => passed(v: work_gate(mode: ManualReady, work: w, standing: s)))
-    && passed(v: work_gate(mode: AutomaticReady, work: Launch { node_id: gate_node as NonEmptyStr as MintedIdentity, cause: Timer }, standing: s))
-    && !passed(v: work_gate(mode: ManualReady, work: Launch { node_id: gate_node as NonEmptyStr as MintedIdentity, cause: Timer }, standing: s))
+  all(works, w => withheld_by_mode(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: w, standing: s)))
+    && all(works |> filter(w => match w { gunbc.roadmap.roadmap_spawn_mode.Launch { node_id: _, cause: gunbc.roadmap.roadmap_spawn_mode.Timer } => false _ => true }), w => passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, work: w, standing: s)))
+    && passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, work: gunbc.roadmap.roadmap_spawn_mode.Launch { node_id: gate_node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer }, standing: s))
+    && !passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, work: gunbc.roadmap.roadmap_spawn_mode.Launch { node_id: gate_node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer }, standing: s))
 }
 
 test fn an_order_launch_passes_a_paused_instance_only_with_a_valid_order() -> Bool {
-  let honoured = passed(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [unexpired_order()], first: FirstAttemptNotObserved)))
-  let absent = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [], first: FirstAttemptNotObserved)), pick: r => match r { OrderAbsent { order_id: _ } => true _ => false })
-  let duplicated = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [unexpired_order(), unexpired_order()], first: FirstAttemptNotObserved)), pick: r => match r { OrderRowDuplicated { order_id: _, rows: 2 } => true _ => false })
-  let other_instance = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [launch_fixture_order(order_id: gate_order, instance_id: "another-instance", node_id: gate_node, expires_at: "2026-12-03T00:00:00Z")], first: FirstAttemptNotObserved)), pick: r => match r { OrderForOtherInstance { order_id: _, instance_id: _ } => true _ => false })
-  let other_node = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [launch_fixture_order(order_id: gate_order, instance_id: launch_fixture_instance_id() as String, node_id: "rn_another-node", expires_at: "2026-12-03T00:00:00Z")], first: FirstAttemptNotObserved)), pick: r => match r { OrderForOtherNode { order_id: _, node_id: _ } => true _ => false })
-  let ambiguous = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [unexpired_order(), launch_fixture_order(order_id: "order-2", instance_id: launch_fixture_instance_id() as String, node_id: "rn_another-node", expires_at: "2026-12-03T00:00:00Z")], first: FirstAttemptNotObserved)), pick: r => match r { OrderAmbiguous { instance_id: _, unexpired: 2 } => true _ => false })
-  let expired = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [expired_order()], first: FirstAttemptNotObserved)), pick: r => match r { OrderNotAuthorized { order_id: _, cause: _ } => true _ => false })
+  let honoured = passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: order_launch(), standing: standing(orders: [unexpired_order()], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)))
+  let absent = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: order_launch(), standing: standing(orders: [], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderAbsent { order_id: _ } => true _ => false })
+  let duplicated = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: order_launch(), standing: standing(orders: [unexpired_order(), unexpired_order()], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderRowDuplicated { order_id: _, rows: 2 } => true _ => false })
+  let other_instance = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: order_launch(), standing: standing(orders: [test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_order(order_id: gate_order, instance_id: "another-instance", node_id: gate_node, expires_at: "2026-12-03T00:00:00Z")], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderForOtherInstance { order_id: _, instance_id: _ } => true _ => false })
+  let other_node = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: order_launch(), standing: standing(orders: [test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_order(order_id: gate_order, instance_id: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id() as String, node_id: "rn_another-node", expires_at: "2026-12-03T00:00:00Z")], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderForOtherNode { order_id: _, node_id: _ } => true _ => false })
+  let ambiguous = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: order_launch(), standing: standing(orders: [unexpired_order(), test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_order(order_id: "order-2", instance_id: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id() as String, node_id: "rn_another-node", expires_at: "2026-12-03T00:00:00Z")], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderAmbiguous { instance_id: _, unexpired: 2 } => true _ => false })
+  let expired = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: order_launch(), standing: standing(orders: [expired_order()], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderNotAuthorized { order_id: _, cause: _ } => true _ => false })
   let clockless = order_refused(
-    v: work_gate(mode: Paused, work: order_launch(), standing: WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: OperatorOrderEvidence { orders: [unexpired_order()], clock: GateClockUnreadable { detail: "fixture: no clock" as NonEmptyStr } }, first_attempt: FirstAttemptNotObserved }),
-    pick: r => match r { OrderClockUnreadable { detail: _ } => true _ => false },
+    v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: order_launch(), standing: gunbc.roadmap.roadmap_spawn_mode.WorkGateStanding { instance_id: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id(), orders: gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence { orders: [unexpired_order()], clock: gunbc.roadmap.roadmap_operator_order.GateClockUnreadable { detail: "fixture: no clock" as std.types.NonEmptyStr } }, first_attempt: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved }),
+    pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderClockUnreadable { detail: _ } => true _ => false },
   )
-  let manual_needs_order_too = order_refused(v: work_gate(mode: ManualReady, work: order_launch(), standing: standing(orders: [], first: FirstAttemptNotObserved)), pick: r => match r { OrderAbsent { order_id: _ } => true _ => false })
+  let manual_needs_order_too = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, work: order_launch(), standing: standing(orders: [], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderAbsent { order_id: _ } => true _ => false })
   honoured && absent && duplicated && other_instance && other_node && ambiguous && expired && clockless && manual_needs_order_too
 }
 
 test fn an_operator_step_passes_a_paused_instance_only_on_the_orders_attempt() -> Bool {
-  let honoured = passed(v: work_gate(mode: Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [expired_order()], first: ordered())))
-  let other_attempt = match work_gate(mode: Paused, work: step(attempt_key: "deadbeefdeadbeef" as NonEmptyStr), standing: standing(orders: [unexpired_order()], first: ordered())) {
-    WorkWithheldBy { withheld } => match withheld.cause { WithheldNotTheOrdersAttempt { attempt_key: _, order_attempt_key: _ } => true _ => false }
-    WorkPassed => false
+  let honoured = passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [expired_order()], first: ordered())))
+  let other_attempt = match gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: step(attempt_key: "deadbeefdeadbeef" as std.types.NonEmptyStr), standing: standing(orders: [unexpired_order()], first: ordered())) {
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => match withheld.cause { gunbc.roadmap.roadmap_spawn_mode.WithheldNotTheOrdersAttempt { attempt_key: _, order_attempt_key: _ } => true _ => false }
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => false
   }
-  let unordered = order_refused(v: work_gate(mode: Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: FirstAttemptUnordered)), pick: r => match r { OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
-  let unminted = order_refused(v: work_gate(mode: Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: FirstAttemptUnminted)), pick: r => match r { OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
-  let other_order = order_refused(v: work_gate(mode: Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: FirstAttemptOrdered { order_id: "order-9" as NonEmptyStr })), pick: r => match r { OrderAbsent { order_id: _ } => true _ => false })
-  let manual = passed(v: work_gate(mode: ManualReady, work: step(attempt_key: "deadbeefdeadbeef" as NonEmptyStr), standing: standing(orders: [], first: FirstAttemptNotObserved)))
+  let unordered = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptUnordered)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
+  let unminted = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptUnminted)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
+  let other_order = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptOrdered { order_id: "order-9" as std.types.NonEmptyStr })), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderAbsent { order_id: _ } => true _ => false })
+  let manual = passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, work: step(attempt_key: "deadbeefdeadbeef" as std.types.NonEmptyStr), standing: standing(orders: [], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)))
   honoured && other_attempt && unordered && unminted && other_order && manual
 }
 
 test fn a_worker_unit_starts_a_paused_instance_only_as_the_orders_first_unexpired_unit() -> Bool {
-  let honoured = passed(v: work_gate(mode: Paused, work: unit(attempt_key: gate_order_key(), ordinal: 0), standing: standing(orders: [unexpired_order()], first: ordered())))
-  let resumed = match work_gate(mode: Paused, work: unit(attempt_key: gate_order_key(), ordinal: 1), standing: standing(orders: [unexpired_order()], first: ordered())) {
-    WorkWithheldBy { withheld } => match withheld.cause { WithheldNotTheFirstUnit { ordinal: 1 } => true _ => false }
-    WorkPassed => false
+  let honoured = passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: unit(attempt_key: gate_order_key(), ordinal: 0), standing: standing(orders: [unexpired_order()], first: ordered())))
+  let resumed = match gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: unit(attempt_key: gate_order_key(), ordinal: 1), standing: standing(orders: [unexpired_order()], first: ordered())) {
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => match withheld.cause { gunbc.roadmap.roadmap_spawn_mode.WithheldNotTheFirstUnit { ordinal: 1 } => true _ => false }
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => false
   }
-  let expired = match work_gate(mode: Paused, work: unit(attempt_key: gate_order_key(), ordinal: 0), standing: standing(orders: [expired_order()], first: ordered())) {
-    WorkWithheldBy { withheld } => match withheld.cause { WithheldOrderExpired { order_id: _ } => true _ => false }
-    WorkPassed => false
+  let expired = match gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: unit(attempt_key: gate_order_key(), ordinal: 0), standing: standing(orders: [expired_order()], first: ordered())) {
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => match withheld.cause { gunbc.roadmap.roadmap_spawn_mode.WithheldOrderExpired { order_id: _ } => true _ => false }
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => false
   }
-  let other_attempt = match work_gate(mode: Paused, work: unit(attempt_key: "deadbeefdeadbeef" as NonEmptyStr, ordinal: 0), standing: standing(orders: [unexpired_order()], first: ordered())) {
-    WorkWithheldBy { withheld } => match withheld.cause { WithheldNotTheOrdersAttempt { attempt_key: _, order_attempt_key: _ } => true _ => false }
-    WorkPassed => false
+  let other_attempt = match gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: unit(attempt_key: "deadbeefdeadbeef" as std.types.NonEmptyStr, ordinal: 0), standing: standing(orders: [unexpired_order()], first: ordered())) {
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => match withheld.cause { gunbc.roadmap.roadmap_spawn_mode.WithheldNotTheOrdersAttempt { attempt_key: _, order_attempt_key: _ } => true _ => false }
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => false
   }
-  let unordered = order_refused(v: work_gate(mode: Paused, work: unit(attempt_key: gate_order_key(), ordinal: 0), standing: standing(orders: [unexpired_order()], first: FirstAttemptUnordered)), pick: r => match r { OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
-  let manual = passed(v: work_gate(mode: ManualReady, work: unit(attempt_key: "deadbeefdeadbeef" as NonEmptyStr, ordinal: 3), standing: standing(orders: [], first: FirstAttemptNotObserved)))
+  let unordered = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: unit(attempt_key: gate_order_key(), ordinal: 0), standing: standing(orders: [unexpired_order()], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptUnordered)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
+  let manual = passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, work: unit(attempt_key: "deadbeefdeadbeef" as std.types.NonEmptyStr, ordinal: 3), standing: standing(orders: [], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved)))
   honoured && resumed && expired && other_attempt && unordered && manual
 }
 
 test fn a_publication_request_passes_a_paused_instance_only_for_the_orders_attempt() -> Bool {
-  let honoured = passed(v: work_gate(mode: Paused, work: publication(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: ordered())))
-  let other_attempt = match work_gate(mode: Paused, work: publication(attempt_key: "deadbeefdeadbeef" as NonEmptyStr), standing: standing(orders: [unexpired_order()], first: ordered())) {
-    WorkWithheldBy { withheld } => match withheld.cause { WithheldNotTheOrdersAttempt { attempt_key: _, order_attempt_key: _ } => true _ => false }
-    WorkPassed => false
+  let honoured = passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: publication(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: ordered())))
+  let other_attempt = match gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: publication(attempt_key: "deadbeefdeadbeef" as std.types.NonEmptyStr), standing: standing(orders: [unexpired_order()], first: ordered())) {
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => match withheld.cause { gunbc.roadmap.roadmap_spawn_mode.WithheldNotTheOrdersAttempt { attempt_key: _, order_attempt_key: _ } => true _ => false }
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => false
   }
-  let unordered = order_refused(v: work_gate(mode: Paused, work: publication(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: FirstAttemptUnordered)), pick: r => match r { OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
+  let unordered = order_refused(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: publication(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: gunbc.roadmap.roadmap_operator_order.FirstAttemptUnordered)), pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
   honoured && other_attempt && unordered
 }
 
-fn consults_nothing(c: WorkGateConsultation) -> Bool {
-  match c { ConsultsNoOrder => true _ => false }
+fn consults_nothing(c: gunbc.roadmap.roadmap_spawn_mode.WorkGateConsultation) -> Bool {
+  match c { gunbc.roadmap.roadmap_spawn_mode.ConsultsNoOrder => true _ => false }
 }
 
 test fn the_gate_consults_a_clock_and_a_slot_only_where_it_decides_over_an_order() -> Bool {
-  let order_launch_clock = match work_gate_consultation(mode: AutomaticReady, work: order_launch()) { ConsultsOrderAtClock => true _ => false }
-  let paused_step_slot = match work_gate_consultation(mode: Paused, work: step(attempt_key: gate_order_key())) { ConsultsOrderAndFirstAttempt { node_id } => (node_id as String) == gate_node _ => false }
-  let manual_step = consults_nothing(c: work_gate_consultation(mode: ManualReady, work: step(attempt_key: gate_order_key())))
-  let paused_discovery = consults_nothing(c: work_gate_consultation(mode: Paused, work: Discovery))
-  let timer_launch = consults_nothing(c: work_gate_consultation(mode: Paused, work: Launch { node_id: gate_node as NonEmptyStr as MintedIdentity, cause: Timer }))
+  let order_launch_clock = match gunbc.roadmap.roadmap_spawn_mode.work_gate_consultation(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, work: order_launch()) { gunbc.roadmap.roadmap_spawn_mode.ConsultsOrderAtClock => true _ => false }
+  let paused_step_slot = match gunbc.roadmap.roadmap_spawn_mode.work_gate_consultation(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: step(attempt_key: gate_order_key())) { gunbc.roadmap.roadmap_spawn_mode.ConsultsOrderAndFirstAttempt { node_id } => (node_id as String) == gate_node _ => false }
+  let manual_step = consults_nothing(c: gunbc.roadmap.roadmap_spawn_mode.work_gate_consultation(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, work: step(attempt_key: gate_order_key())))
+  let paused_discovery = consults_nothing(c: gunbc.roadmap.roadmap_spawn_mode.work_gate_consultation(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: gunbc.roadmap.roadmap_spawn_mode.Discovery))
+  let timer_launch = consults_nothing(c: gunbc.roadmap.roadmap_spawn_mode.work_gate_consultation(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: gunbc.roadmap.roadmap_spawn_mode.Launch { node_id: gate_node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer }))
   order_launch_clock && paused_step_slot && manual_step && paused_discovery && timer_launch
 }
 
 test fn a_clock_that_was_not_read_refuses_every_order_decision() -> Bool {
-  let unread = OperatorOrderEvidence { orders: [unexpired_order()], clock: GateClockNotRead }
+  let unread = gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence { orders: [unexpired_order()], clock: gunbc.roadmap.roadmap_operator_order.GateClockNotRead }
   let launch_refused = order_refused(
-    v: work_gate(mode: Paused, work: order_launch(), standing: WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: unread, first_attempt: FirstAttemptNotObserved }),
-    pick: r => match r { OrderClockUnreadable { detail: _ } => true _ => false },
+    v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: order_launch(), standing: gunbc.roadmap.roadmap_spawn_mode.WorkGateStanding { instance_id: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id(), orders: unread, first_attempt: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved }),
+    pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderClockUnreadable { detail: _ } => true _ => false },
   )
   let unit_refused = order_refused(
-    v: work_gate(mode: Paused, work: WorkerUnitStart { node_id: gate_node as NonEmptyStr, attempt_key: gate_order_key(), ordinal: 0 }, standing: WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: unread, first_attempt: ordered() }),
-    pick: r => match r { OrderClockUnreadable { detail: _ } => true _ => false },
+    v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: gunbc.roadmap.roadmap_spawn_mode.WorkerUnitStart { node_id: gate_node as std.types.NonEmptyStr, attempt_key: gate_order_key(), ordinal: 0 }, standing: gunbc.roadmap.roadmap_spawn_mode.WorkGateStanding { instance_id: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id(), orders: unread, first_attempt: ordered() }),
+    pick: r => match r { gunbc.roadmap.roadmap_operator_order.OrderClockUnreadable { detail: _ } => true _ => false },
   )
-  let unit_control = passed(v: work_gate(mode: Paused, work: WorkerUnitStart { node_id: gate_node as NonEmptyStr, attempt_key: gate_order_key(), ordinal: 0 }, standing: standing(orders: [unexpired_order()], first: ordered())))
-  let ordinary = passed(v: work_gate(mode: AutomaticReady, work: Discovery, standing: WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: unread, first_attempt: FirstAttemptNotObserved }))
+  let unit_control = passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.Paused, work: gunbc.roadmap.roadmap_spawn_mode.WorkerUnitStart { node_id: gate_node as std.types.NonEmptyStr, attempt_key: gate_order_key(), ordinal: 0 }, standing: standing(orders: [unexpired_order()], first: ordered())))
+  let ordinary = passed(v: gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, work: gunbc.roadmap.roadmap_spawn_mode.Discovery, standing: gunbc.roadmap.roadmap_spawn_mode.WorkGateStanding { instance_id: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id(), orders: unread, first_attempt: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved }))
   launch_refused && unit_refused && unit_control && ordinary
 }

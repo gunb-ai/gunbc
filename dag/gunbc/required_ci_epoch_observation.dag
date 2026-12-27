@@ -1,14 +1,5 @@
 module gunbc.required_ci_epoch_observation
 
-import std.types { Bool, FilePath, GitRef, Int, List, NonEmptyStr, String }
-import std.contract_identity { ContractEpoch }
-import gunbc.required_ci_contract_epoch { required_ci_contract_epoch_env_key }
-import extdeps.git.plumbing
-import extdeps.git.plumbing { GitRepositoryAddress, GitWorktreeAt }
-import std.algebra { trim }
-import gunbc.generated_artifact { GeneratedArtifact, WitnessFloorYamlArtifact, artifact_path }
-import extdeps.languages.yaml.types { YamlValue, YamlKeyValue, YamlMapping, YamlString }
-import extdeps.languages.yaml.ingest { ingest_yaml_source, IngestedYaml, YamlIngestRejected }
 
 type RequiredCiEpochUnobserved
   = RequiredCiEpochCommitUnreadable { detail: String }
@@ -18,22 +9,22 @@ type RequiredCiEpochUnobserved
   | RequiredCiEpochMalformed { detail: String }
 
 type RequiredCiEpochObservation
-  = RequiredCiEpochObserved { epoch: ContractEpoch }
+  = RequiredCiEpochObserved { epoch: std.contract_identity.ContractEpoch }
   | RequiredCiEpochUnobservable { cause: RequiredCiEpochUnobserved }
 
-fn yaml_env_entries(entries: List<YamlKeyValue>) -> List<YamlKeyValue> {
+fn yaml_env_entries(entries: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
   fold(
     entries,
     init: [],
     f: fn(acc, kv) {
       if kv.key == "env" {
         match kv.value {
-          YamlMapping { entries: es } => es
+          extdeps.languages.yaml.types.YamlMapping { entries: es } => es
           YamlNull => acc
           YamlBool { value: _ } => acc
           YamlInt { lexeme: _ } => acc
           YamlFloat { lexeme: _ } => acc
-          YamlString { value: _ } => acc
+          extdeps.languages.yaml.types.YamlString { value: _ } => acc
           YamlSequence { elements: _ } => acc
         }
       } else {
@@ -43,33 +34,33 @@ fn yaml_env_entries(entries: List<YamlKeyValue>) -> List<YamlKeyValue> {
   )
 }
 
-fn epoch_entries_in(entries: List<YamlKeyValue>) -> List<YamlKeyValue> {
-  filter(entries, kv => kv.key == (required_ci_contract_epoch_env_key as String))
+fn epoch_entries_in(entries: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  filter(entries, kv => kv.key == (gunbc.required_ci_contract_epoch.required_ci_contract_epoch_env_key as String))
 }
 
-fn epoch_from_entry(kv: YamlKeyValue) -> RequiredCiEpochObservation {
+fn epoch_from_entry(kv: extdeps.languages.yaml.types.YamlKeyValue) -> RequiredCiEpochObservation {
   match kv.value {
-    YamlString { value: s } =>
+    extdeps.languages.yaml.types.YamlString { value: s } =>
       if s == "" {
         RequiredCiEpochUnobservable { cause: RequiredCiEpochMalformed { detail: "epoch member is the empty string" } }
       } else {
-        RequiredCiEpochObserved { epoch: s as ContractEpoch }
+        RequiredCiEpochObserved { epoch: s as std.contract_identity.ContractEpoch }
       }
     YamlNull => RequiredCiEpochUnobservable { cause: RequiredCiEpochMalformed { detail: "epoch member is not a string" } }
     YamlBool { value: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochMalformed { detail: "epoch member is not a string" } }
     YamlInt { lexeme: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochMalformed { detail: "epoch member is not a string" } }
     YamlFloat { lexeme: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochMalformed { detail: "epoch member is not a string" } }
     YamlSequence { elements: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochMalformed { detail: "epoch member is not a string" } }
-    YamlMapping { entries: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochMalformed { detail: "epoch member is not a string" } }
+    extdeps.languages.yaml.types.YamlMapping { entries: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochMalformed { detail: "epoch member is not a string" } }
   }
 }
 
 fn required_ci_epoch_from_workflow_source(src: String) -> RequiredCiEpochObservation {
-  match ingest_yaml_source(src: src) {
-    YamlIngestRejected { line: l, reason: r } => RequiredCiEpochUnobservable { cause: RequiredCiEpochDocumentUnparsable { detail: join(["line ", to_string(l), ": ", r], "") } }
-    IngestedYaml { value: doc } =>
+  match extdeps.languages.yaml.ingest.ingest_yaml_source(src: src) {
+    extdeps.languages.yaml.ingest.YamlIngestRejected { line: l, reason: r } => RequiredCiEpochUnobservable { cause: RequiredCiEpochDocumentUnparsable { detail: join(["line ", to_string(l), ": ", r], "") } }
+    extdeps.languages.yaml.ingest.IngestedYaml { value: doc } =>
       match doc {
-        YamlMapping { entries: es } => {
+        extdeps.languages.yaml.types.YamlMapping { entries: es } => {
           match first(epoch_entries_in(entries: yaml_env_entries(entries: es))) {
             Present { value: kv } => epoch_from_entry(kv: kv)
             Absent => RequiredCiEpochUnobservable { cause: RequiredCiEpochAbsent }
@@ -79,7 +70,7 @@ fn required_ci_epoch_from_workflow_source(src: String) -> RequiredCiEpochObserva
         YamlBool { value: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochDocumentUnparsable { detail: "the workflow document is not a mapping, so it declares no env block at all" } }
         YamlInt { lexeme: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochDocumentUnparsable { detail: "the workflow document is not a mapping, so it declares no env block at all" } }
         YamlFloat { lexeme: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochDocumentUnparsable { detail: "the workflow document is not a mapping, so it declares no env block at all" } }
-        YamlString { value: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochDocumentUnparsable { detail: "the workflow document is not a mapping, so it declares no env block at all" } }
+        extdeps.languages.yaml.types.YamlString { value: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochDocumentUnparsable { detail: "the workflow document is not a mapping, so it declares no env block at all" } }
         YamlSequence { elements: _ } => RequiredCiEpochUnobservable { cause: RequiredCiEpochDocumentUnparsable { detail: "the workflow document is not a mapping, so it declares no env block at all" } }
       }
   }
@@ -101,25 +92,25 @@ fn required_ci_epoch_unobserved_message(cause: RequiredCiEpochUnobserved) -> Str
 }
 
 fn observe_required_ci_epoch_at_commit(
-  address: GitRepositoryAddress,
-  head_sha: GitRef,
+  address: extdeps.git.plumbing.GitRepositoryAddress,
+  head_sha: std.types.GitRef,
 ) -> RequiredCiEpochObservation {
-  let commit_probe = git.Plumbing.CatFileExists(
+  let commit_probe = extdeps.git.plumbing.git.Plumbing.CatFileExists(
     address: address,
     object: concat(head_sha as String, "^\{commit\}"),
   )
   if commit_probe.exit_code != 0 {
     RequiredCiEpochUnobservable {
-      cause: RequiredCiEpochCommitUnreadable { detail: trim(commit_probe.stderr) },
+      cause: RequiredCiEpochCommitUnreadable { detail: std.algebra.trim(commit_probe.stderr) },
     }
   } else {
-    let blob = git.Plumbing.CatFileBlob(
+    let blob = extdeps.git.plumbing.git.Plumbing.CatFileBlob(
       address: address,
       object: concat(head_sha as String, concat(":", required_ci_workflow_file_path() as String)),
     )
     if blob.exit_code != 0 {
       RequiredCiEpochUnobservable {
-        cause: RequiredCiEpochPathUnreadable { detail: trim(blob.stderr) },
+        cause: RequiredCiEpochPathUnreadable { detail: std.algebra.trim(blob.stderr) },
       }
     } else {
       required_ci_epoch_from_workflow_source(src: blob.content)
@@ -127,6 +118,6 @@ fn observe_required_ci_epoch_at_commit(
   }
 }
 
-fn required_ci_workflow_file_path() -> FilePath {
-  artifact_path(a: WitnessFloorYamlArtifact) as FilePath
+fn required_ci_workflow_file_path() -> std.types.FilePath {
+  gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) as std.types.FilePath
 }

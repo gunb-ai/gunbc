@@ -1,49 +1,26 @@
 module v2.test.claim.manual.branch_infer_if_then_else
 
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import v2.compiler.infer {
-  infer,
-}
-import v2.extdeps.languages.dag {
-  dag_int_literal_fixture_one,
-  dag_pick_if_body_fixture,
-  dag_pick_if_body_from_arms,
-  dag_type_atom_node
-}
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected
-}
-import v2.std.node { Node }
-import v2.std.verification {
-  BoolWitness,
-  BoolWitnessClaim,
-  UnifiedTestClaim
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn branch_infer_arm_mismatch_body() -> Node {
-  dag_pick_if_body_from_arms(
-    condition: dag_type_atom_node(identity: ^dag_token_kw_true),
-    then_arm: dag_int_literal_fixture_one(),
-    else_arm: dag_type_atom_node(identity: ^dag_token_ident)
+fn branch_infer_arm_mismatch_body() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_pick_if_body_from_arms(
+    condition: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_true),
+    then_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_one(),
+    else_arm: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_ident)
   )
 }
 
 test fn branch_infer_bool_cond_accepts_holds() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: dag_pick_if_body_fixture)) {
-    Accepted { value: _, diagnostics: d } => d == None
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.extdeps.languages.dag.dag_pick_if_body_fixture)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => d == v2.std.diagnostic.None
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn branch_infer_underived_arm_refuses_before_mismatch_holds() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: branch_infer_arm_mismatch_body())) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.reason == ^infer_grounding_not_derived
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: branch_infer_arm_mismatch_body())) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^infer_grounding_not_derived
   }
 }

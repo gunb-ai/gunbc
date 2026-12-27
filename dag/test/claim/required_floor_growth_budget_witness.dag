@@ -1,48 +1,35 @@
 module test.claim.required_floor_growth_budget_witness
 
-import std.types { Bool }
-import std.algebra { Cons, Empty }
-import v2.workflow.required_floor {
-  RequiredFloorGrowthBudgetBound,
-  NoMeasuredMarginAtRunnerLimiter,
-  RequiredFloorMarginMeasured,
-  CountAndSelectedLiveTreePopulationConfounded,
-  RequiredCiWitnessesLane,
-  MoreRunnerMemory,
-  BoundedTerminalResultRetention,
-  GrowthStagedAgainstMeasuredHeadroom,
-  required_floor_growth_budget_standing,
-}
 
 test fn required_floor_growth_is_budget_bound_without_choosing_a_payment() -> Bool {
-  match required_floor_growth_budget_standing {
-    RequiredFloorGrowthBudgetBound {
-      limiter: NoMeasuredMarginAtRunnerLimiter,
-      attribution: CountAndSelectedLiveTreePopulationConfounded,
-      candidate_payments: Cons {
-        head: MoreRunnerMemory,
-        tail: Cons {
-          head: BoundedTerminalResultRetention,
-          tail: Cons {
-            head: GrowthStagedAgainstMeasuredHeadroom,
-            tail: Empty
+  match v2.workflow.required_floor.required_floor_growth_budget_standing {
+    v2.workflow.required_floor.RequiredFloorGrowthBudgetBound {
+      limiter: v2.workflow.required_floor.NoMeasuredMarginAtRunnerLimiter,
+      attribution: v2.workflow.required_floor.CountAndSelectedLiveTreePopulationConfounded,
+      candidate_payments: std.algebra.Cons {
+        head: v2.workflow.required_floor.MoreRunnerMemory,
+        tail: std.algebra.Cons {
+          head: v2.workflow.required_floor.BoundedTerminalResultRetention,
+          tail: std.algebra.Cons {
+            head: v2.workflow.required_floor.GrowthStagedAgainstMeasuredHeadroom,
+            tail: std.algebra.Empty
           }
         }
       },
-      instrument: RequiredCiWitnessesLane { workflow_run, invocation },
+      instrument: v2.workflow.required_floor.RequiredCiWitnessesLane { workflow_run, invocation },
       dissolution: _
     } =>
       string_contains(s: workflow_run, pattern: "33026738418")
         && string_contains(s: invocation, pattern: "--required-ci")
         && string_contains(s: invocation, pattern: "--required-lane witnesses")
-    RequiredFloorGrowthBudgetBound {
-      limiter: RequiredFloorMarginMeasured { instrument: _ },
+    v2.workflow.required_floor.RequiredFloorGrowthBudgetBound {
+      limiter: v2.workflow.required_floor.RequiredFloorMarginMeasured { instrument: _ },
       attribution: _,
       candidate_payments: _,
       instrument: _,
       dissolution: _
     } => false
-    RequiredFloorGrowthBudgetBound {
+    v2.workflow.required_floor.RequiredFloorGrowthBudgetBound {
       limiter: _,
       attribution: _,
       candidate_payments: _,

@@ -1,98 +1,90 @@
 module gunbc.serving.flash_next_roofline
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.measure { ByteSize, byte_size, byte_size_count, bandwidth_count, Microsecond, microsecond, microsecond_count, Second, second_count, token_count_value, BasisPoint, basis_point_count, Permille, permille, permille_count, giga_tensor_operations_per_second_count }
-import extdeps.external_authority { CitedFigureStanding }
-import extdeps.gpu.types { GpuDeviceCatalogRow, TensorDatatype, TensorFp4, TensorBf16, DenseTensorThroughput, gpu_dense_tensor_throughput, GpuBandwidthFigure, gpu_catalog_bandwidth }
-import extdeps.qwen.qwen3_8_flash_next { FlashNextArchitecture, flash_next_qsa_kv_bytes_per_token, flash_next_params_per_routed_expert }
-import gunbc.serving.flash_next_maxq_run_receipt { FlashNextMaxQRunReceipt }
 
 type RooflineCard {
-  catalog: GpuDeviceCatalogRow
-  bandwidth_override: GpuBandwidthFigure?
-  memory_bytes: ByteSize
-  weights_bytes: ByteSize
-  overhead_bytes: ByteSize
-  gpu_memory_utilization: BasisPoint
-  main_kv_element_bytes: ByteSize
-  math_datatype: TensorDatatype
+  catalog: extdeps.gpu.types.GpuDeviceCatalogRow
+  bandwidth_override: extdeps.gpu.types.GpuBandwidthFigure?
+  memory_bytes: std.measure.ByteSize
+  weights_bytes: std.measure.ByteSize
+  overhead_bytes: std.measure.ByteSize
+  gpu_memory_utilization: std.measure.BasisPoint
+  main_kv_element_bytes: std.measure.ByteSize
+  math_datatype: extdeps.gpu.types.TensorDatatype
 }
 
-fn roofline_bandwidth(card: RooflineCard) -> GpuBandwidthFigure? {
+fn roofline_bandwidth(card: RooflineCard) -> extdeps.gpu.types.GpuBandwidthFigure? {
   match card.catalog.memory_bandwidth {
-    Present { value: _ } => gpu_catalog_bandwidth(row: card.catalog)
+    Present { value: _ } => extdeps.gpu.types.gpu_catalog_bandwidth(row: card.catalog)
     none => card.bandwidth_override
   }
 }
 
-fn roofline_math(card: RooflineCard) -> DenseTensorThroughput? {
-  gpu_dense_tensor_throughput(row: card.catalog, datatype: card.math_datatype)
+fn roofline_math(card: RooflineCard) -> extdeps.gpu.types.DenseTensorThroughput? {
+  extdeps.gpu.types.gpu_dense_tensor_throughput(row: card.catalog, datatype: card.math_datatype)
 }
 
-fn ratio_permille(num: Nat, den: Nat) -> Permille? {
-  if den == 0 { none } else { Present { value: permille(count: num * 1000 / den) } }
+fn ratio_permille(num: std.nat.Nat, den: std.nat.Nat) -> std.measure.Permille? {
+  if den == 0 { none } else { Present { value: std.measure.permille(count: num * 1000 / den) } }
 }
 
-fn kv_capacity_tokens(card: RooflineCard, kv_bytes_per_token: ByteSize) -> Nat? {
-  let budget = byte_size_count(b: card.memory_bytes) * basis_point_count(bp: card.gpu_memory_utilization) / 10000
-  let reserve = byte_size_count(b: card.weights_bytes) + byte_size_count(b: card.overhead_bytes)
-  if byte_size_count(b: kv_bytes_per_token) == 0 || reserve >= budget {
+fn kv_capacity_tokens(card: RooflineCard, kv_bytes_per_token: std.measure.ByteSize) -> std.nat.Nat? {
+  let budget = std.measure.byte_size_count(b: card.memory_bytes) * std.measure.basis_point_count(bp: card.gpu_memory_utilization) / 10000
+  let reserve = std.measure.byte_size_count(b: card.weights_bytes) + std.measure.byte_size_count(b: card.overhead_bytes)
+  if std.measure.byte_size_count(b: kv_bytes_per_token) == 0 || reserve >= budget {
     none
   } else {
-    Present { value: (budget - reserve) / byte_size_count(b: kv_bytes_per_token) }
+    Present { value: (budget - reserve) / std.measure.byte_size_count(b: kv_bytes_per_token) }
   }
 }
 
-fn maxq_kv_bytes_per_token(receipt: FlashNextMaxQRunReceipt) -> ByteSize? {
-  let tokens = token_count_value(t: receipt.kv_cache_tokens)
-  if tokens == 0 { none } else { Present { value: byte_size(count: byte_size_count(b: receipt.kv_cache_bytes) / tokens) } }
+fn maxq_kv_bytes_per_token(receipt: gunbc.serving.flash_next_maxq_run_receipt.FlashNextMaxQRunReceipt) -> std.measure.ByteSize? {
+  let tokens = std.measure.token_count_value(t: receipt.kv_cache_tokens)
+  if tokens == 0 { none } else { Present { value: std.measure.byte_size(count: std.measure.byte_size_count(b: receipt.kv_cache_bytes) / tokens) } }
 }
 
-fn kv_bytes_per_token_at_width(arch: FlashNextArchitecture, calibration_bytes_per_token: ByteSize, element_bytes: ByteSize) -> ByteSize {
-  byte_size(count: byte_size_count(b: calibration_bytes_per_token) + byte_size_count(b: flash_next_qsa_kv_bytes_per_token(arch: arch, element_bytes: element_bytes)) - byte_size_count(b: flash_next_qsa_kv_bytes_per_token(arch: arch, element_bytes: byte_size(count: 1))))
+fn kv_bytes_per_token_at_width(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture, calibration_bytes_per_token: std.measure.ByteSize, element_bytes: std.measure.ByteSize) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.byte_size_count(b: calibration_bytes_per_token) + std.measure.byte_size_count(b: extdeps.qwen.qwen3_8_flash_next.flash_next_qsa_kv_bytes_per_token(arch: arch, element_bytes: element_bytes)) - std.measure.byte_size_count(b: extdeps.qwen.qwen3_8_flash_next.flash_next_qsa_kv_bytes_per_token(arch: arch, element_bytes: std.measure.byte_size(count: 1))))
 }
 
-fn mean_prompt_tokens(receipt: FlashNextMaxQRunReceipt) -> Nat? {
-  if receipt.requests == 0 { none } else { Present { value: token_count_value(t: receipt.prompt_tokens) / receipt.requests } }
+fn mean_prompt_tokens(receipt: gunbc.serving.flash_next_maxq_run_receipt.FlashNextMaxQRunReceipt) -> std.nat.Nat? {
+  if receipt.requests == 0 { none } else { Present { value: std.measure.token_count_value(t: receipt.prompt_tokens) / receipt.requests } }
 }
 
-fn sessions_resident(capacity_tokens: Nat, receipt: FlashNextMaxQRunReceipt) -> Nat? {
+fn sessions_resident(capacity_tokens: std.nat.Nat, receipt: gunbc.serving.flash_next_maxq_run_receipt.FlashNextMaxQRunReceipt) -> std.nat.Nat? {
   match mean_prompt_tokens(receipt: receipt) {
     Present { value: m } => if m == 0 { none } else { Present { value: capacity_tokens / m } }
     none => none
   }
 }
 
-fn expert_bytes(arch: FlashNextArchitecture) -> ByteSize {
-  byte_size(count: flash_next_params_per_routed_expert(arch: arch) * 9 / 16)
+fn expert_bytes(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture) -> std.measure.ByteSize {
+  std.measure.byte_size(count: extdeps.qwen.qwen3_8_flash_next.flash_next_params_per_routed_expert(arch: arch) * 9 / 16)
 }
 
-fn shared_expert_bytes(arch: FlashNextArchitecture) -> ByteSize {
-  byte_size(count: 3 * arch.hidden_size * arch.shared_expert_intermediate_size * 9 / 16)
+fn shared_expert_bytes(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture) -> std.measure.ByteSize {
+  std.measure.byte_size(count: 3 * arch.hidden_size * arch.shared_expert_intermediate_size * 9 / 16)
 }
 
-fn mandatory_step_bytes(arch: FlashNextArchitecture) -> ByteSize {
-  byte_size(count: arch.layer_count * (arch.experts_per_token * byte_size_count(b: expert_bytes(arch: arch)) + byte_size_count(b: shared_expert_bytes(arch: arch))))
+fn mandatory_step_bytes(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture) -> std.measure.ByteSize {
+  std.measure.byte_size(count: arch.layer_count * (arch.experts_per_token * std.measure.byte_size_count(b: expert_bytes(arch: arch)) + std.measure.byte_size_count(b: shared_expert_bytes(arch: arch))))
 }
 
-fn mandatory_operations_per_token(arch: FlashNextArchitecture) -> Nat {
-  2 * arch.layer_count * (arch.experts_per_token * flash_next_params_per_routed_expert(arch: arch) + 3 * arch.hidden_size * arch.shared_expert_intermediate_size)
+fn mandatory_operations_per_token(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture) -> std.nat.Nat {
+  2 * arch.layer_count * (arch.experts_per_token * extdeps.qwen.qwen3_8_flash_next.flash_next_params_per_routed_expert(arch: arch) + 3 * arch.hidden_size * arch.shared_expert_intermediate_size)
 }
 
 type RooflineFloor {
-  time: Microsecond
-  rate_standing: CitedFigureStanding
+  time: std.measure.Microsecond
+  rate_standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn bandwidth_floor(bytes: ByteSize, bw: GpuBandwidthFigure) -> RooflineFloor? {
-  if bandwidth_count(b: bw.rate) == 0 { none } else {
-    Present { value: RooflineFloor { time: microsecond(count: byte_size_count(b: bytes) * 1000000 / bandwidth_count(b: bw.rate)), rate_standing: bw.standing } }
+fn bandwidth_floor(bytes: std.measure.ByteSize, bw: extdeps.gpu.types.GpuBandwidthFigure) -> RooflineFloor? {
+  if std.measure.bandwidth_count(b: bw.rate) == 0 { none } else {
+    Present { value: RooflineFloor { time: std.measure.microsecond(count: std.measure.byte_size_count(b: bytes) * 1000000 / std.measure.bandwidth_count(b: bw.rate)), rate_standing: bw.standing } }
   }
 }
 
-fn decode_step_floor(arch: FlashNextArchitecture, card: RooflineCard) -> RooflineFloor? {
+fn decode_step_floor(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture, card: RooflineCard) -> RooflineFloor? {
   match roofline_bandwidth(card: card) {
     Present { value: bw } => bandwidth_floor(bytes: mandatory_step_bytes(arch: arch), bw: bw)
     none => none
@@ -114,18 +106,18 @@ fn prefill_floor(f: PrefillChunkFloor) -> RooflineFloor {
   }
 }
 
-fn prefill_chunk_floor(arch: FlashNextArchitecture, card: RooflineCard, chunk_tokens: Nat) -> PrefillChunkFloor? {
+fn prefill_chunk_floor(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture, card: RooflineCard, chunk_tokens: std.nat.Nat) -> PrefillChunkFloor? {
   match roofline_math(card: card) {
     Present { value: math } => match decode_step_floor(arch: arch, card: card) {
       Present { value: bw_floor } => {
-        let rate = giga_tensor_operations_per_second_count(r: math.rate)
+        let rate = std.measure.giga_tensor_operations_per_second_count(r: math.rate)
         if rate == 0 { none } else {
           let compute_us = mandatory_operations_per_token(arch: arch) * chunk_tokens / 1000000000 * 1000000 / rate
           Present {
             value: PrefillChunkFloor {
-              compute: RooflineFloor { time: microsecond(count: compute_us), rate_standing: math.standing },
+              compute: RooflineFloor { time: std.measure.microsecond(count: compute_us), rate_standing: math.standing },
               bandwidth: bw_floor,
-              bound: if compute_us >= microsecond_count(m: bw_floor.time) { ComputeBound } else { BandwidthBound },
+              bound: if compute_us >= std.measure.microsecond_count(m: bw_floor.time) { ComputeBound } else { BandwidthBound },
             }
           }
         }
@@ -137,20 +129,20 @@ fn prefill_chunk_floor(arch: FlashNextArchitecture, card: RooflineCard, chunk_to
 }
 
 type CeilingRatio {
-  permille: Permille
-  card_rate_standing: CitedFigureStanding
-  baseline_rate_standing: CitedFigureStanding
-  workload_standing: CitedFigureStanding
+  permille: std.measure.Permille
+  card_rate_standing: extdeps.external_authority.CitedFigureStanding
+  baseline_rate_standing: extdeps.external_authority.CitedFigureStanding
+  workload_standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn ceiling_ratio(arch: FlashNextArchitecture, baseline: RooflineFloor, card: RooflineFloor) -> CeilingRatio? {
-  match ratio_permille(num: microsecond_count(m: baseline.time), den: microsecond_count(m: card.time)) {
+fn ceiling_ratio(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture, baseline: RooflineFloor, card: RooflineFloor) -> CeilingRatio? {
+  match ratio_permille(num: std.measure.microsecond_count(m: baseline.time), den: std.measure.microsecond_count(m: card.time)) {
     Present { value: r } => Present { value: CeilingRatio { permille: r, card_rate_standing: card.rate_standing, baseline_rate_standing: baseline.rate_standing, workload_standing: arch.transcribed_standing } }
     none => none
   }
 }
 
-fn p4_ceiling_ratio(arch: FlashNextArchitecture, baseline: RooflineCard, card: RooflineCard, chunk_tokens: Nat) -> CeilingRatio? {
+fn p4_ceiling_ratio(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture, baseline: RooflineCard, card: RooflineCard, chunk_tokens: std.nat.Nat) -> CeilingRatio? {
   match prefill_chunk_floor(arch: arch, card: baseline, chunk_tokens: chunk_tokens) {
     Present { value: b } => match prefill_chunk_floor(arch: arch, card: card, chunk_tokens: chunk_tokens) {
       Present { value: c } => ceiling_ratio(arch: arch, baseline: prefill_floor(f: b), card: prefill_floor(f: c))
@@ -160,7 +152,7 @@ fn p4_ceiling_ratio(arch: FlashNextArchitecture, baseline: RooflineCard, card: R
   }
 }
 
-fn p3_ceiling_ratio(arch: FlashNextArchitecture, baseline: RooflineCard, card: RooflineCard) -> CeilingRatio? {
+fn p3_ceiling_ratio(arch: extdeps.qwen.qwen3_8_flash_next.FlashNextArchitecture, baseline: RooflineCard, card: RooflineCard) -> CeilingRatio? {
   match decode_step_floor(arch: arch, card: baseline) {
     Present { value: b } => match decode_step_floor(arch: arch, card: card) {
       Present { value: c } => ceiling_ratio(arch: arch, baseline: b, card: c)
@@ -170,20 +162,20 @@ fn p3_ceiling_ratio(arch: FlashNextArchitecture, baseline: RooflineCard, card: R
   }
 }
 
-fn p5_composed_permille(receipt: FlashNextMaxQRunReceipt, r3: Permille, r4: Permille) -> Permille? {
-  let prefill = second_count(s: receipt.prefill_time_sum_seconds)
-  let decode = second_count(s: receipt.decode_time_sum_seconds)
+fn p5_composed_permille(receipt: gunbc.serving.flash_next_maxq_run_receipt.FlashNextMaxQRunReceipt, r3: std.measure.Permille, r4: std.measure.Permille) -> std.measure.Permille? {
+  let prefill = std.measure.second_count(s: receipt.prefill_time_sum_seconds)
+  let decode = std.measure.second_count(s: receipt.decode_time_sum_seconds)
   let total = prefill + decode
-  let r3_permille = permille_count(p: r3)
-  let r4_permille = permille_count(p: r4)
+  let r3_permille = std.measure.permille_count(p: r3)
+  let r4_permille = std.measure.permille_count(p: r4)
   if total == 0 || r3_permille == 0 || r4_permille == 0 {
     none
   } else {
     let time_ppm = prefill * 1000000 / total * 1000 / r4_permille + decode * 1000000 / total * 1000 / r3_permille
-    if time_ppm == 0 { none } else { Present { value: permille(count: 1000000000 / time_ppm) } }
+    if time_ppm == 0 { none } else { Present { value: std.measure.permille(count: 1000000000 / time_ppm) } }
   }
 }
 
-data flash_next_roofline_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "gunbc.design_argument::consumption: the roofline folds are consumed by gunbc.serving.flash_next_predictions (P1 to P6 scoring against ceilings) and executed by test.claim.flash_next_serving_witness. Declared frontiers, each with its trigger: (1) the step floors count only the routed and shared experts every token must read; attention, GDN and projection weights, KV and indexer reads and the further experts a step touches are left out, which keeps them floors and makes them loose. A per-layer expert count and step-bytes counter from an H200 or B200 run would tighten them, as mandatory bytes only if they bound every step. (2) The weight storage width is the checkpoint's NVFP4 4.5 bits; a path that stores experts wider only raises its true floor. (3) No kernel efficiency is modeled; efficiency is the ratio a measured row has to its ceiling." as NonEmptyStr
+data flash_next_roofline_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: the roofline folds are consumed by gunbc.serving.flash_next_predictions (P1 to P6 scoring against ceilings) and executed by test.claim.flash_next_serving_witness. Declared frontiers, each with its trigger: (1) the step floors count only the routed and shared experts every token must read; attention, GDN and projection weights, KV and indexer reads and the further experts a step touches are left out, which keeps them floors and makes them loose. A per-layer expert count and step-bytes counter from an H200 or B200 run would tighten them, as mandatory bytes only if they bound every step. (2) The weight storage width is the checkpoint's NVFP4 4.5 bits; a path that stores experts wider only raises its true floor. (3) No kernel efficiency is modeled; efficiency is the ratio a measured row has to its ceiling." as std.types.NonEmptyStr
 )

@@ -1,16 +1,11 @@
 module extdeps.git.worktree_enumeration
 
-import std.types { String, List, Bool, Int }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.git { git_worktree_external_authority_anchor }
-import std.algebra { length }
 
-data extdeps_external_authority_anchor: ExternalAuthority = git_worktree_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.git.git_worktree_external_authority_anchor
 
 type GitWorktreeCheckout
-  = GitWorktreeOnBranch { head: GitObjectId, branch: String }
-  | GitWorktreeDetachedAt { head: GitObjectId }
+  = GitWorktreeOnBranch { head: extdeps.git.object_store.GitObjectId, branch: String }
+  | GitWorktreeDetachedAt { head: extdeps.git.object_store.GitObjectId }
   | GitWorktreeBare
 
 type GitWorktreeIdentity {
@@ -21,16 +16,16 @@ type GitWorktreeIdentity {
 }
 
 type GitWorktreeSetObservation
-  = GitWorktreeSetObserved { primary: GitWorktreeIdentity, linked: List<GitWorktreeIdentity> }
+  = GitWorktreeSetObserved { primary: GitWorktreeIdentity, linked: std.types.List<GitWorktreeIdentity> }
   | GitWorktreeSetReadRefused { exit_code: Int, stderr: String }
   | GitWorktreeSetUndecodable { entry_index: Int, raw_entry: String, reason: String }
 
 type GitWorktreeDecodeObservation
-  = GitWorktreeDecodeObserved { worktrees: List<GitWorktreeIdentity> }
+  = GitWorktreeDecodeObserved { worktrees: std.types.List<GitWorktreeIdentity> }
   | GitWorktreeDecodeReadRefused { exit_code: Int, stderr: String }
   | GitWorktreeDecodeUndecodable { entry_index: Int, raw_entry: String, reason: String }
 
-fn git_worktree_records(raw: String) -> List<String> {
+fn git_worktree_records(raw: String) -> std.types.List<String> {
   let records = split(s: raw, delimiter: "\0")
   match records.last() {
     Present { value: final_record } =>
@@ -40,7 +35,7 @@ fn git_worktree_records(raw: String) -> List<String> {
 }
 
 type GitWorktreeAttributes {
-  head: GitObjectId?
+  head: extdeps.git.object_store.GitObjectId?
   branch: String?
   detached: Bool
   bare: Bool
@@ -70,8 +65,8 @@ fn git_worktree_attribute_step(
   attribute: String,
 ) -> GitWorktreeAttributes {
   if starts_with(s: attribute, prefix: "HEAD ") {
-    let hex = substring(s: attribute, start: 5, end: length(attribute))
-    match git_object_id_from_untagged_hex(hex: hex) {
+    let hex = substring(s: attribute, start: 5, end: std.algebra.length(attribute))
+    match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex) {
       Absent =>
         git_worktree_first_fault(
           attributes: attributes,
@@ -104,7 +99,7 @@ fn git_worktree_attribute_step(
         Absent =>
           GitWorktreeAttributes {
             head: attributes.head,
-            branch: Present { value: substring(s: attribute, start: 7, end: length(attribute)) },
+            branch: Present { value: substring(s: attribute, start: 7, end: std.algebra.length(attribute)) },
             detached: attributes.detached,
             bare: attributes.bare,
             locked: attributes.locked,
@@ -229,11 +224,11 @@ fn git_worktree_checkout_of(attributes: GitWorktreeAttributes) -> GitWorktreeChe
   }
 }
 
-fn git_worktree_entry_text(attributes_list: List<String>) -> String {
+fn git_worktree_entry_text(attributes_list: std.types.List<String>) -> String {
   join(attributes_list, "\0")
 }
 
-fn git_worktree_decode_entry(entry_index: Int, attributes_list: List<String>) -> GitWorktreeDecodeObservation {
+fn git_worktree_decode_entry(entry_index: Int, attributes_list: std.types.List<String>) -> GitWorktreeDecodeObservation {
   match attributes_list.first() {
     Absent =>
       GitWorktreeDecodeUndecodable {
@@ -243,7 +238,7 @@ fn git_worktree_decode_entry(entry_index: Int, attributes_list: List<String>) ->
       }
     Present { value: head_attribute } =>
       if starts_with(s: head_attribute, prefix: "worktree ") {
-        let path = substring(s: head_attribute, start: 9, end: length(head_attribute))
+        let path = substring(s: head_attribute, start: 9, end: std.algebra.length(head_attribute))
         let attributes = fold(
           attributes_list.skip(n: 1),
           init: GitWorktreeAttributes {
@@ -310,7 +305,7 @@ type GitWorktreeDecodeState {
 
 fn git_worktree_decode_step(
   state: GitWorktreeDecodeState,
-  attributes_list: List<String>,
+  attributes_list: std.types.List<String>,
 ) -> GitWorktreeDecodeState {
   match state.observation {
     GitWorktreeDecodeReadRefused { exit_code: _, stderr: _ } => state
@@ -380,7 +375,7 @@ fn git_worktree_set_observation_in_order(
 
 type GitWorktreeScanState {
   observation: GitWorktreeDecodeObservation
-  current_reversed: List<String>
+  current_reversed: std.types.List<String>
   entry_index: Int
 }
 

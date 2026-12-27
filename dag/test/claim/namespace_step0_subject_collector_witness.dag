@@ -1,54 +1,7 @@
 module test.claim.namespace_step0_subject_collector_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import extdeps.git.object_store { GitObjectId, git_sha1_object_id, git_object_id_eq }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  inline_fixture_module_at,
-  manifest_fixture,
-  selector_classes,
-  severity_either,
-  selector_all_blocking,
-  cmp_at_least,
-  cmp_eq,
-  row_completed_emission,
-  row_refused, measure_occurrences,
-}
-import gunbc.namespace_cut.namespace_step0_subject_collector {
-  Step0SubjectVector,
-  Step0SubjectMember,
-  Step0TreeEntryDecoded,
-  Step0TreeEntryUndecodable,
-  Step0DeclaredRootAbsent,
-  Step0TreeEntryUnreadable,
-  Step0UnsupportedTreeEntryKind,
-  Step0BlobIdentityUnreadable,
-  Step0BlobNotText,
-  Step0SourceUnreadableAtTree,
-  Step0TreeEntry,
-  step0_decode_tree_entry,
-  step0_entry_is_regular_blob,
-    Step0SubjectPinRefusal,
-  Step0SubjectVectorEmpty,
-  Step0CommitIdentityUnreadable,
-  Step0TreeIdentityUnreadable,
-  Step0HeadCommitUnreadable,
-  Step0HeadTreeUnreadable,
-  Step0TreePathsUnreadable,
-  Step0SubjectObservation,
-  Step0SubjectObservationAdmissible,
-  Step0SubjectObservationRefused,
-  classify_step0_subject_observation,
-  step0_subject_paths_at,
-  step0_subject_vector_paths,
-  step0_subject_vector_size
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn well_formed_commit_hex() -> String {
   "20caf4eb0477c5a46d5b0d1302e337db14fcbd59"
@@ -58,17 +11,17 @@ fn well_formed_tree_hex() -> String {
   "a6a6e0a531e23cc88fbbe01a2fa582b84867c625"
 }
 
-fn member_at(path: String, hex: String) -> List<Step0SubjectMember> {
-  match git_sha1_object_id(hex: hex) {
+fn member_at(path: String, hex: String) -> std.types.List<gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectMember> {
+  match extdeps.git.object_store.git_sha1_object_id(hex: hex) {
     Absent => []
     Present { value: blob } =>
-      [Step0SubjectMember { path: path as NonEmptyStr, blob: blob, content: "module std.types\n" }]
+      [gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectMember { path: path as std.types.NonEmptyStr, blob: blob, content: "module std.types\n" }]
   }
 }
 
 fn blob_hex() -> String { "1111111111111111111111111111111111111111" }
 
-fn one_member_per_root() -> List<Step0SubjectMember> {
+fn one_member_per_root() -> std.types.List<gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectMember> {
   concat(
     member_at(path: "dag/std/types.dag", hex: blob_hex()),
     concat(
@@ -78,67 +31,67 @@ fn one_member_per_root() -> List<Step0SubjectMember> {
   )
 }
 
-fn refusal_is_empty_subject(c: Step0SubjectObservation) -> Bool {
+fn refusal_is_empty_subject(c: gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservation) -> Bool {
   match c {
-    Step0SubjectObservationAdmissible => false
-    Step0SubjectObservationRefused { cause: cause } => match cause {
-      Step0SubjectVectorEmpty { tree_hex: _ } => true
-      Step0CommitIdentityUnreadable { hex: _ } => false
-      Step0TreeIdentityUnreadable { hex: _ } => false
-      Step0HeadCommitUnreadable { detail: _ } => false
-      Step0HeadTreeUnreadable { detail: _ } => false
-      Step0TreePathsUnreadable { detail: _ } => false
-      Step0SourceUnreadableAtTree { path: _, detail: _ } => false
-      Step0TreeEntryUnreadable { record: _ } => false
-      Step0UnsupportedTreeEntryKind { path: _, mode: _, kind: _ } => false
-      Step0BlobIdentityUnreadable { path: _, hex: _ } => false
-      Step0BlobNotText { path: _ } => false
-      Step0DeclaredRootAbsent { root: _ } => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationAdmissible => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationRefused { cause: cause } => match cause {
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectVectorEmpty { tree_hex: _ } => true
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0CommitIdentityUnreadable { hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeIdentityUnreadable { hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0HeadCommitUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0HeadTreeUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreePathsUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0SourceUnreadableAtTree { path: _, detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryUnreadable { record: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0UnsupportedTreeEntryKind { path: _, mode: _, kind: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0BlobIdentityUnreadable { path: _, hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0BlobNotText { path: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0DeclaredRootAbsent { root: _ } => false
     }
   }
 }
 
-fn refusal_is_unreadable_commit(c: Step0SubjectObservation) -> Bool {
+fn refusal_is_unreadable_commit(c: gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservation) -> Bool {
   match c {
-    Step0SubjectObservationAdmissible => false
-    Step0SubjectObservationRefused { cause: cause } => match cause {
-      Step0CommitIdentityUnreadable { hex: _ } => true
-      Step0SubjectVectorEmpty { tree_hex: _ } => false
-      Step0TreeIdentityUnreadable { hex: _ } => false
-      Step0HeadCommitUnreadable { detail: _ } => false
-      Step0HeadTreeUnreadable { detail: _ } => false
-      Step0TreePathsUnreadable { detail: _ } => false
-      Step0SourceUnreadableAtTree { path: _, detail: _ } => false
-      Step0TreeEntryUnreadable { record: _ } => false
-      Step0UnsupportedTreeEntryKind { path: _, mode: _, kind: _ } => false
-      Step0BlobIdentityUnreadable { path: _, hex: _ } => false
-      Step0BlobNotText { path: _ } => false
-      Step0DeclaredRootAbsent { root: _ } => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationAdmissible => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationRefused { cause: cause } => match cause {
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0CommitIdentityUnreadable { hex: _ } => true
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectVectorEmpty { tree_hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeIdentityUnreadable { hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0HeadCommitUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0HeadTreeUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreePathsUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0SourceUnreadableAtTree { path: _, detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryUnreadable { record: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0UnsupportedTreeEntryKind { path: _, mode: _, kind: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0BlobIdentityUnreadable { path: _, hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0BlobNotText { path: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0DeclaredRootAbsent { root: _ } => false
     }
   }
 }
 
-fn refusal_is_unreadable_tree(c: Step0SubjectObservation) -> Bool {
+fn refusal_is_unreadable_tree(c: gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservation) -> Bool {
   match c {
-    Step0SubjectObservationAdmissible => false
-    Step0SubjectObservationRefused { cause: cause } => match cause {
-      Step0TreeIdentityUnreadable { hex: _ } => true
-      Step0CommitIdentityUnreadable { hex: _ } => false
-      Step0SubjectVectorEmpty { tree_hex: _ } => false
-      Step0HeadCommitUnreadable { detail: _ } => false
-      Step0HeadTreeUnreadable { detail: _ } => false
-      Step0TreePathsUnreadable { detail: _ } => false
-      Step0SourceUnreadableAtTree { path: _, detail: _ } => false
-      Step0TreeEntryUnreadable { record: _ } => false
-      Step0UnsupportedTreeEntryKind { path: _, mode: _, kind: _ } => false
-      Step0BlobIdentityUnreadable { path: _, hex: _ } => false
-      Step0BlobNotText { path: _ } => false
-      Step0DeclaredRootAbsent { root: _ } => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationAdmissible => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationRefused { cause: cause } => match cause {
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeIdentityUnreadable { hex: _ } => true
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0CommitIdentityUnreadable { hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectVectorEmpty { tree_hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0HeadCommitUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0HeadTreeUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreePathsUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0SourceUnreadableAtTree { path: _, detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryUnreadable { record: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0UnsupportedTreeEntryKind { path: _, mode: _, kind: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0BlobIdentityUnreadable { path: _, hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0BlobNotText { path: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0DeclaredRootAbsent { root: _ } => false
     }
   }
 }
 
-fn paths_contain(xs: List<String>, want: String) -> Bool {
+fn paths_contain(xs: std.types.List<String>, want: String) -> Bool {
   fold(xs, init: false, f: fn(acc, x) { acc || x == want })
 }
 
@@ -159,7 +112,7 @@ test fn the_subject_filter_takes_dag_sources_under_the_contract_roots_only() -> 
       )
     )
   )
-  let selected = step0_subject_paths_at(paths_nul: blob)
+  let selected = gunbc.namespace_cut.namespace_step0_subject_collector.step0_subject_paths_at(paths_nul: blob)
   count(selected) == 3
     && paths_contain(xs: selected, want: "dag/std/types.dag")
     && paths_contain(xs: selected, want: "src/v2/std/algebra.dag")
@@ -167,7 +120,7 @@ test fn the_subject_filter_takes_dag_sources_under_the_contract_roots_only() -> 
 }
 
 test fn an_empty_read_refuses_instead_of_reporting_an_empty_subject() -> Bool {
-  refusal_is_empty_subject(c: classify_step0_subject_observation(
+  refusal_is_empty_subject(c: gunbc.namespace_cut.namespace_step0_subject_collector.classify_step0_subject_observation(
     head_commit_hex: well_formed_commit_hex(),
     head_tree_hex: well_formed_tree_hex(),
     members: []
@@ -175,7 +128,7 @@ test fn an_empty_read_refuses_instead_of_reporting_an_empty_subject() -> Bool {
 }
 
 test fn an_unreadable_revision_refuses_before_any_vector_is_built() -> Bool {
-  refusal_is_unreadable_commit(c: classify_step0_subject_observation(
+  refusal_is_unreadable_commit(c: gunbc.namespace_cut.namespace_step0_subject_collector.classify_step0_subject_observation(
     head_commit_hex: "not-a-sha",
     head_tree_hex: well_formed_tree_hex(),
     members: one_member_per_root()
@@ -183,7 +136,7 @@ test fn an_unreadable_revision_refuses_before_any_vector_is_built() -> Bool {
 }
 
 test fn an_unreadable_tree_refuses_before_any_vector_is_built() -> Bool {
-  refusal_is_unreadable_tree(c: classify_step0_subject_observation(
+  refusal_is_unreadable_tree(c: gunbc.namespace_cut.namespace_step0_subject_collector.classify_step0_subject_observation(
     head_commit_hex: well_formed_commit_hex(),
     head_tree_hex: "",
     members: one_member_per_root()
@@ -191,44 +144,44 @@ test fn an_unreadable_tree_refuses_before_any_vector_is_built() -> Bool {
 }
 
 test fn a_well_formed_observation_is_admissible() -> Bool {
-  match classify_step0_subject_observation(
+  match gunbc.namespace_cut.namespace_step0_subject_collector.classify_step0_subject_observation(
     head_commit_hex: well_formed_commit_hex(),
     head_tree_hex: well_formed_tree_hex(),
     members: one_member_per_root()
   ) {
-    Step0SubjectObservationRefused { cause: _ } => false
-    Step0SubjectObservationAdmissible => true
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationRefused { cause: _ } => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationAdmissible => true
   }
 }
 
 test fn a_declared_root_with_no_members_refuses_rather_than_narrowing_the_subject() -> Bool {
-  match classify_step0_subject_observation(
+  match gunbc.namespace_cut.namespace_step0_subject_collector.classify_step0_subject_observation(
     head_commit_hex: well_formed_commit_hex(),
     head_tree_hex: well_formed_tree_hex(),
     members: member_at(path: "dag/std/types.dag", hex: blob_hex())
   ) {
-    Step0SubjectObservationAdmissible => false
-    Step0SubjectObservationRefused { cause: cause } => match cause {
-      Step0DeclaredRootAbsent { root: root } => root == "src/v2" || root == "src/v1"
-      Step0SubjectVectorEmpty { tree_hex: _ } => false
-      Step0CommitIdentityUnreadable { hex: _ } => false
-      Step0TreeIdentityUnreadable { hex: _ } => false
-      Step0HeadCommitUnreadable { detail: _ } => false
-      Step0HeadTreeUnreadable { detail: _ } => false
-      Step0TreePathsUnreadable { detail: _ } => false
-      Step0SourceUnreadableAtTree { path: _, detail: _ } => false
-      Step0TreeEntryUnreadable { record: _ } => false
-      Step0UnsupportedTreeEntryKind { path: _, mode: _, kind: _ } => false
-      Step0BlobIdentityUnreadable { path: _, hex: _ } => false
-      Step0BlobNotText { path: _ } => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationAdmissible => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectObservationRefused { cause: cause } => match cause {
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0DeclaredRootAbsent { root: root } => root == "src/v2" || root == "src/v1"
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0SubjectVectorEmpty { tree_hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0CommitIdentityUnreadable { hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeIdentityUnreadable { hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0HeadCommitUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0HeadTreeUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreePathsUnreadable { detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0SourceUnreadableAtTree { path: _, detail: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryUnreadable { record: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0UnsupportedTreeEntryKind { path: _, mode: _, kind: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0BlobIdentityUnreadable { path: _, hex: _ } => false
+      gunbc.namespace_cut.namespace_step0_subject_collector.Step0BlobNotText { path: _ } => false
     }
   }
 }
 
 test fn a_tree_record_decodes_into_mode_kind_object_and_path() -> Bool {
-  match step0_decode_tree_entry(record: concat("100644 blob 1111111111111111111111111111111111111111", concat("\u{9}", "dag/std/types.dag"))) {
-    Step0TreeEntryUndecodable { record: _ } => false
-    Step0TreeEntryDecoded { entry: entry } =>
+  match gunbc.namespace_cut.namespace_step0_subject_collector.step0_decode_tree_entry(record: concat("100644 blob 1111111111111111111111111111111111111111", concat("\u{9}", "dag/std/types.dag"))) {
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryUndecodable { record: _ } => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryDecoded { entry: entry } =>
       entry.mode == "100644"
         && entry.kind == "blob"
         && entry.object_hex == "1111111111111111111111111111111111111111"
@@ -237,22 +190,22 @@ test fn a_tree_record_decodes_into_mode_kind_object_and_path() -> Bool {
 }
 
 test fn a_record_with_no_path_separator_is_undecodable_rather_than_a_pathless_entry() -> Bool {
-  match step0_decode_tree_entry(record: "100644 blob 1111111111111111111111111111111111111111") {
-    Step0TreeEntryDecoded { entry: _ } => false
-    Step0TreeEntryUndecodable { record: _ } => true
+  match gunbc.namespace_cut.namespace_step0_subject_collector.step0_decode_tree_entry(record: "100644 blob 1111111111111111111111111111111111111111") {
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryDecoded { entry: _ } => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryUndecodable { record: _ } => true
   }
 }
 
 test fn only_a_regular_file_blob_is_a_source_a_symlink_and_a_gitlink_are_not() -> Bool {
-  step0_entry_is_regular_blob(entry: Step0TreeEntry { mode: "100644", kind: "blob", object_hex: blob_hex(), path: "dag/std/types.dag" })
-    && step0_entry_is_regular_blob(entry: Step0TreeEntry { mode: "100755", kind: "blob", object_hex: blob_hex(), path: "dag/std/types.dag" })
-    && !step0_entry_is_regular_blob(entry: Step0TreeEntry { mode: "120000", kind: "blob", object_hex: blob_hex(), path: "dag/std/types.dag" })
-    && !step0_entry_is_regular_blob(entry: Step0TreeEntry { mode: "160000", kind: "commit", object_hex: blob_hex(), path: "dag/std/types.dag" })
+  gunbc.namespace_cut.namespace_step0_subject_collector.step0_entry_is_regular_blob(entry: gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntry { mode: "100644", kind: "blob", object_hex: blob_hex(), path: "dag/std/types.dag" })
+    && gunbc.namespace_cut.namespace_step0_subject_collector.step0_entry_is_regular_blob(entry: gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntry { mode: "100755", kind: "blob", object_hex: blob_hex(), path: "dag/std/types.dag" })
+    && !gunbc.namespace_cut.namespace_step0_subject_collector.step0_entry_is_regular_blob(entry: gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntry { mode: "120000", kind: "blob", object_hex: blob_hex(), path: "dag/std/types.dag" })
+    && !gunbc.namespace_cut.namespace_step0_subject_collector.step0_entry_is_regular_blob(entry: gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntry { mode: "160000", kind: "commit", object_hex: blob_hex(), path: "dag/std/types.dag" })
 }
 
-fn dc_provider_path() -> NonEmptyStr { "dc/provider.dag" as NonEmptyStr }
+fn dc_provider_path() -> std.types.NonEmptyStr { "dc/provider.dag" as std.types.NonEmptyStr }
 
-fn dc_entry_path() -> NonEmptyStr { "dc/entry.dag" as NonEmptyStr }
+fn dc_entry_path() -> std.types.NonEmptyStr { "dc/entry.dag" as std.types.NonEmptyStr }
 
 fn dc_provider_source() -> String {
   "module dc.provider\n\nfn dc_provided() -> Bool {\n  true\n}\n"
@@ -265,24 +218,24 @@ fn dc_entry_source() -> String {
 
 
 
-test fn dc_probe_complete_population_compiles() -> CompileFixtureRow {
-  row_completed_emission(manifest_fixture([inline_fixture_module_at("dc/provider.dag", dc_provider_source()), inline_fixture_module_at("dc/entry.dag", dc_entry_source())], "dc/entry.dag"))
+test fn dc_probe_complete_population_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dc/provider.dag", dc_provider_source()), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dc/entry.dag", dc_entry_source())], "dc/entry.dag"))
 }
 
-test fn dc_probe_omitting_one_whole_module_refuses() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("dc/entry.dag", dc_entry_source())], "dc/entry.dag"), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn dc_probe_omitting_one_whole_module_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("dc/entry.dag", dc_entry_source())], "dc/entry.dag"), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data outside_caller_of_the_mint_source: String = "module probe_step0_mint_outside_caller\nimport gunbc.namespace_cut.namespace_step0_subject_collector { Step0SubjectVector, Step0SubjectMember, step0_mint_subject_vector }\nimport extdeps.git.object_store { GitObjectId }\nfn probe_forge(commit: GitObjectId, tree: GitObjectId, members: List<Step0SubjectMember>) -> Step0SubjectVector {\n  step0_mint_subject_vector(source_commit: commit, source_tree: tree, members: members)\n}\n"
 
 data outside_caller_of_a_public_fn_source: String = "module probe_step0_public_outside_caller\nimport gunbc.namespace_cut.namespace_step0_subject_collector { step0_subject_paths_at }\nimport std.types { List, String }\nfn probe_paths(blob: String) -> List<String> {\n  step0_subject_paths_at(paths_nul: blob)\n}\n"
 
-test fn an_outside_module_has_no_admitted_call_path_to_the_vector_mint() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(outside_caller_of_the_mint_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn an_outside_module_has_no_admitted_call_path_to_the_vector_mint() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(outside_caller_of_the_mint_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn an_outside_module_calling_a_public_collector_fn_is_not_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(outside_caller_of_a_public_fn_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_eq(), 0, measure: measure_occurrences())
+test fn an_outside_module_calling_a_public_collector_fn_is_not_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(outside_caller_of_a_public_fn_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn tabbed_path() -> String {
@@ -294,16 +247,16 @@ fn tabbed_record() -> String {
 }
 
 test fn a_pathname_containing_a_tab_decodes_whole_rather_than_truncating() -> Bool {
-  match step0_decode_tree_entry(record: tabbed_record()) {
-    Step0TreeEntryUndecodable { record: _ } => false
-    Step0TreeEntryDecoded { entry: entry } =>
+  match gunbc.namespace_cut.namespace_step0_subject_collector.step0_decode_tree_entry(record: tabbed_record()) {
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryUndecodable { record: _ } => false
+    gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryDecoded { entry: entry } =>
       entry.path == tabbed_path() && entry.mode == "100644" && entry.kind == "blob"
   }
 }
 
 test fn a_pathname_containing_a_tab_stays_in_the_subject() -> Bool {
   paths_contain(
-    xs: step0_subject_paths_at(paths_nul: concat(tabbed_path(), "\u{0}")),
+    xs: gunbc.namespace_cut.namespace_step0_subject_collector.step0_subject_paths_at(paths_nul: concat(tabbed_path(), "\u{0}")),
     want: tabbed_path()
   )
 }

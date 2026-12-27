@@ -1,22 +1,18 @@
 module gunbc.rung_drop.partition_moving_heal_at_the_timeout_limit
 
-import std.types { NonEmptyStr }
-import std.algebra { FreeSemigroup }
-import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, ReplacementStaged, Enumerated }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-data partition_moving_heal_at_the_timeout_limit: RungDrop = RungDrop {
-  identity: "partition_moving_heal_at_the_timeout_limit" as NonEmptyStr,
+data partition_moving_heal_at_the_timeout_limit: gunbc.rung_drop.RungDrop = gunbc.rung_drop.RungDrop {
+  identity: "partition_moving_heal_at_the_timeout_limit" as std.types.NonEmptyStr,
 
   subject: "heal converging a partition-moving change within its 90m timeout: the loop converges, but heal's wall time can end it first, in which case nothing is pushed",
 
   declared: "2026-10-19",
 
-  standing: Standing { declaration: TypedDeclaration {
-    previous: MechanicallyPreventable,
-    temporary: Mitigatable,
-    reason: ReplacementStaged { replacement: "a producer identity finer than the v1-compiler crate, or fewer fixed-point stages, so a partition-moving converge demands fewer producer-changed regens (per-stage rebuild incrementality was measured and is not the cost)" },
-    population: Enumerated { members: FreeSemigroup { head: "partition-moving changes (a change that moves partition_generated.rs, such as adding a seed module) run under gunbc.heal_workflow", tail: [] } },
+  standing: gunbc.rung_drop.Standing { declaration: gunbc.rung_drop.TypedDeclaration {
+    previous: gunbc.guarantee_rung.MechanicallyPreventable,
+    temporary: gunbc.guarantee_rung.Mitigatable,
+    reason: gunbc.rung_drop.ReplacementStaged { replacement: "a producer identity finer than the v1-compiler crate, or fewer fixed-point stages, so a partition-moving converge demands fewer producer-changed regens (per-stage rebuild incrementality was measured and is not the cost)" },
+    population: gunbc.rung_drop.Enumerated { members: std.algebra.FreeSemigroup { head: "partition-moving changes (a change that moves partition_generated.rs, such as adding a seed module) run under gunbc.heal_workflow", tail: [] } },
     restoration_trigger: "THE CAPABILITY, either of two: (1) a producer identity finer than the v1-compiler crate, such as the emitter and frontend split into their own crate, so a stage whose install leaves the emit path unchanged has a provably equal producer and its regen can be reused keyed on module input plus emitter identity; OR (2) fewer fixed-point stages for a partition-moving change. Landed AND MEASURED on a partition-moving heal run (the saving is measured before it is claimed), with that heal finishing inside its limit with stated margin."
   } }
 }

@@ -1,11 +1,8 @@
 module v2.test.claim.cargo_build_run_argv_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import std.operation_argv { operation_argv_bind_text, operation_argv_bind_text_list, operation_argv_tokens_or_refusal_label, shell_materialize_operation_argv }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data cargo_build_run_path: String = "dag/extdeps/rust/cargo_build.dag"
 data cargo_build_run_service: String = "cargo.Build"
@@ -16,21 +13,21 @@ data cargo_build_run_args: List<String> = ["compile", "--help"]
 
 fn argv_token_at(argv: List<String>, index: Int) -> String {
   match argv.skip(n: index).first() {
-    Present { value: token } => token
-    Absent => ""
+    std.optional.Present { value: token } => token
+    std.optional.Absent => ""
   }
 }
 
 fn witness_cargo_build_run_argv_materializes() -> Bool {
-  let argv = operation_argv_tokens_or_refusal_label(
-    m: shell_materialize_operation_argv(
+  let argv = std.operation_argv.operation_argv_tokens_or_refusal_label(
+    m: std.operation_argv.shell_materialize_operation_argv(
       cargo_build_run_path,
       cargo_build_run_service,
       cargo_build_run_operation,
       [
-        operation_argv_bind_text(name: "package", text: cargo_build_run_package),
-        operation_argv_bind_text(name: "bin", text: cargo_build_run_bin),
-        operation_argv_bind_text_list(name: "args", items: cargo_build_run_args)
+        std.operation_argv.operation_argv_bind_text(name: "package", text: cargo_build_run_package),
+        std.operation_argv.operation_argv_bind_text(name: "bin", text: cargo_build_run_bin),
+        std.operation_argv.operation_argv_bind_text_list(name: "args", items: cargo_build_run_args)
       ]
     )
   )

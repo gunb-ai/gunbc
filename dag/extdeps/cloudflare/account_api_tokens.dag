@@ -1,57 +1,44 @@
 module extdeps.cloudflare.account_api_tokens
-import std.types { Bearer }
-import std.resources { Network }
 
-import std.types { NonEmptyStr, Secret, Timestamp, List, Map, Bool }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl, frontier_row_path }
-import std.dissolution { unbound_dissolution }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.cloudflare.client_v4 {
-  cloudflare_client_v4_base,
-  CloudflareApiError
-}
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens"
   }
 }
 
-data create_via_api_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data create_via_api_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/fundamentals/api/how-to/create-via-api"
   }
 }
 
-data create_account_token_api_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data create_account_token_api_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/create"
   }
 }
 
-data token_formats_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data token_formats_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/fundamentals/api/get-started/token-formats"
   }
 }
 
-data create_account_token_api_as_of: Timestamp = "2026-08-11"
+data create_account_token_api_as_of: std.types.Timestamp = "2026-08-11"
 
-data account_owned_tokens_doc_as_of: Timestamp = "2026-09-02"
+data account_owned_tokens_doc_as_of: std.types.Timestamp = "2026-09-02"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloudflare.account_api_tokens",
       decl_name: "CloudflareAccountTokenShape",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -62,14 +49,14 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ]
 }
 
-data account_api_tokens_write_permission_name: NonEmptyStr = "Account API Tokens Write"
+data account_api_tokens_write_permission_name: std.types.NonEmptyStr = "Account API Tokens Write"
 
-data account_token_value_prefix: NonEmptyStr = "cfat_"
-data user_token_value_prefix: NonEmptyStr = "cfut_"
-data global_api_key_value_prefix: NonEmptyStr = "cfk_"
+data account_token_value_prefix: std.types.NonEmptyStr = "cfat_"
+data user_token_value_prefix: std.types.NonEmptyStr = "cfut_"
+data global_api_key_value_prefix: std.types.NonEmptyStr = "cfk_"
 
 type PermissionGroupRef {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
 }
 
 type CloudflareCredentialKind
@@ -87,7 +74,7 @@ type CloudflareCredentialAcquisition
 
 type CloudflareCredentialLifetime
   = NoExpiryUntilRevoked
-  | OptionalTokenExpiry { expires_on: Timestamp }
+  | OptionalTokenExpiry { expires_on: std.types.Timestamp }
 
 type CloudflareCredentialRevocation
   = AccountApiTokensSurface
@@ -96,7 +83,7 @@ type CloudflareCredentialRevocation
 
 type CloudflareAccountTokenShape {
   kind: CloudflareCredentialKind
-  grants: List<CloudflarePermissionGrant>
+  grants: std.types.List<CloudflarePermissionGrant>
   acquisition: CloudflareCredentialAcquisition
   lifetime: CloudflareCredentialLifetime
   revocation: CloudflareCredentialRevocation
@@ -158,14 +145,14 @@ fn token_policy_effect_wire(effect: TokenPolicyEffect) -> String {
 
 type AccountTokenPolicy {
   effect: TokenPolicyEffect
-  permission_groups: List<PermissionGroupRef>
-  resources: Map<String, String>
+  permission_groups: std.types.List<PermissionGroupRef>
+  resources: std.types.Map<String, String>
 }
 
 type AccountTokenPolicyCreateWire {
   effect: String
-  permission_groups: List<PermissionGroupRef>
-  resources: Map<String, String>
+  permission_groups: std.types.List<PermissionGroupRef>
+  resources: std.types.Map<String, String>
 }
 
 fn account_token_policy_create_wire(policy: AccountTokenPolicy) -> AccountTokenPolicyCreateWire {
@@ -177,34 +164,34 @@ fn account_token_policy_create_wire(policy: AccountTokenPolicy) -> AccountTokenP
 }
 
 fn account_token_policies_create_wire(
-  policies: List<AccountTokenPolicy>
-) -> List<AccountTokenPolicyCreateWire> {
+  policies: std.types.List<AccountTokenPolicy>
+) -> std.types.List<AccountTokenPolicyCreateWire> {
   map(policies, p => account_token_policy_create_wire(policy: p))
 }
 
 type CreateAccountTokenRequest {
   name: String
-  policies: List<AccountTokenPolicy>
-  not_before: Timestamp?
-  expires_on: Timestamp?
+  policies: std.types.List<AccountTokenPolicy>
+  not_before: std.types.Timestamp?
+  expires_on: std.types.Timestamp?
 }
 
 type CreatedAccountToken {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   name: String
   status: AccountTokenStatus
   value: Secret
-  expires_on: Timestamp?
-  not_before: Timestamp?
+  expires_on: std.types.Timestamp?
+  not_before: std.types.Timestamp?
 }
 
 type CreatedAccountTokenCreateResponse {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   name: String
   status: String
   value: Secret
-  expires_on: Timestamp?
-  not_before: Timestamp?
+  expires_on: std.types.Timestamp?
+  not_before: std.types.Timestamp?
 }
 
 fn created_account_token_from_create_response(
@@ -227,70 +214,70 @@ fn created_account_token_from_create_response(
 }
 
 type AccountPermissionGroupRow {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   name: String
-  scopes: List<String>
+  scopes: std.types.List<String>
 }
 
 type AccountPermissionGroupsListResponse {
-  result: List<AccountPermissionGroupRow>
+  result: std.types.List<AccountPermissionGroupRow>
 }
 
 type AccountTokenMetadata {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   name: String
   status: AccountTokenStatus
-  expires_on: Timestamp?
-  not_before: Timestamp?
+  expires_on: std.types.Timestamp?
+  not_before: std.types.Timestamp?
 }
 
 type AccountTokenListRow {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   name: String
   status: String
 }
 
 type AccountTokensListResponse {
-  result: List<AccountTokenListRow>
+  result: std.types.List<AccountTokenListRow>
 }
 
 type AccountTokenDeleteResponse {
   success: Bool
 }
 
-data cloudflare_account_api_tokens_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.cloudflare.account_api_tokens", decl_name: "AccountTokenMetadata"),
+data cloudflare_account_api_tokens_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.account_api_tokens", decl_name: "AccountTokenMetadata"),
     reason: "list/get response shape has no executing consumer; Create returns CreatedAccountToken",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when a gunbc declaration consumes AccountTokenMetadata as the list or get response on an executing converge or gunbc-run entry; a witness that the type exists does not fire this"
     )
   ),
-  frontier_row_path(
+  std.roster_frontier.frontier_row_path(
     path: "extdeps.cloudflare.account_api_tokens.ListPermissionGroupsRaw",
     reason: "ListPermissionGroupsRaw has no executing caller in this change",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when a gunbc declaration invokes cloudflare.AccountTokens.ListPermissionGroupsRaw on an executing converge or gunbc-run entry; a witness that the operation exists does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.cloudflare.account_api_tokens", decl_name: "classify_cloudflare_credential_format"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.account_api_tokens", decl_name: "classify_cloudflare_credential_format"),
     reason: "format classifier has no executing custody/scan caller in this change",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when a gunbc declaration classifies a held Cloudflare credential via classify_cloudflare_credential_format on an executing converge or gunbc-run entry; a witness that the fold exists does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.cloudflare.account_api_tokens", decl_name: "create_account_token_api_as_of"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.account_api_tokens", decl_name: "create_account_token_api_as_of"),
     reason: "as-of pin has no reader; ExternalAuthority has no as-of field",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when ExternalAuthority or FactCitation carries an as-of date and this pin inhabits that field, or a gunbc executing fold reads create_account_token_api_as_of as the cited document date"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.cloudflare.account_api_tokens", decl_name: "account_owned_tokens_doc_as_of"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.account_api_tokens", decl_name: "account_owned_tokens_doc_as_of"),
     reason: "as-of pin has no reader; ExternalAuthority has no as-of field",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when ExternalAuthority or FactCitation carries an as-of date and this pin inhabits that field, or a gunbc executing fold reads account_owned_tokens_doc_as_of as the cited document date"
     )
   )
@@ -308,8 +295,8 @@ fn account_token_mint_route(shape: CloudflareAccountTokenShape) -> AccountTokenM
 }
 
 fn permission_groups_from_grants(
-  grants: List<CloudflarePermissionGrant>
-) -> List<PermissionGroupRef> {
+  grants: std.types.List<CloudflarePermissionGrant>
+) -> std.types.List<PermissionGroupRef> {
   flat_map(grants, g => match g {
     PermissionGroupGrant { group: grp } => [grp]
     AccountApiTokensWrite => []
@@ -317,14 +304,14 @@ fn permission_groups_from_grants(
 }
 
 fn permission_groups_from_policies(
-  policies: List<AccountTokenPolicy>
-) -> List<PermissionGroupRef> {
+  policies: std.types.List<AccountTokenPolicy>
+) -> std.types.List<PermissionGroupRef> {
   flat_map(policies, p => p.permission_groups)
 }
 
 fn permission_group_ids_agree(
-  left: List<PermissionGroupRef>,
-  right: List<PermissionGroupRef>
+  left: std.types.List<PermissionGroupRef>,
+  right: std.types.List<PermissionGroupRef>
 ) -> Bool {
   all(left, l => any(right, r => r.id == l.id))
     && all(right, r => any(left, l => l.id == r.id))
@@ -391,13 +378,13 @@ fn admit_account_token_api_mint(
 
 service cloudflare.AccountTokens {
   config {
-    endpoint: cloudflare_client_v4_base
-    auth: Bearer
+    endpoint: extdeps.cloudflare.client_v4.cloudflare_client_v4_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation ListPermissionGroupsRaw {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       account_id: String
@@ -412,20 +399,20 @@ service cloudflare.AccountTokens {
     }
     response {
       200 => String
-      401 => CloudflareApiError
-      403 => CloudflareApiError
-      5xx => CloudflareApiError
+      401 => extdeps.cloudflare.client_v4.CloudflareApiError
+      403 => extdeps.cloudflare.client_v4.CloudflareApiError
+      5xx => extdeps.cloudflare.client_v4.CloudflareApiError
     }
   }
 
   operation ListPermissionGroups {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       account_id: String
     }
     output {
-      groups: List<AccountPermissionGroupRow> from "result"
+      groups: std.types.List<AccountPermissionGroupRow> from "result"
     }
     readonly
     transport rest {
@@ -434,29 +421,29 @@ service cloudflare.AccountTokens {
     }
     response {
       200 => AccountPermissionGroupsListResponse
-      401 => CloudflareApiError
-      403 => CloudflareApiError
-      5xx => CloudflareApiError
+      401 => extdeps.cloudflare.client_v4.CloudflareApiError
+      403 => extdeps.cloudflare.client_v4.CloudflareApiError
+      5xx => extdeps.cloudflare.client_v4.CloudflareApiError
     }
   }
 
   operation Create {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       account_id: String
       name: String
-      policies: List<AccountTokenPolicy>
-      not_before: Timestamp?
-      expires_on: Timestamp?
+      policies: std.types.List<AccountTokenPolicy>
+      not_before: std.types.Timestamp?
+      expires_on: std.types.Timestamp?
     }
     output {
-      id: NonEmptyStr from "result/id"
+      id: std.types.NonEmptyStr from "result/id"
       value: Secret from "result/value"
       name: String from "result/name"
       status: String from "result/status"
-      expires_on: Timestamp? from "result/expires_on"
-      not_before: Timestamp? from "result/not_before"
+      expires_on: std.types.Timestamp? from "result/expires_on"
+      not_before: std.types.Timestamp? from "result/not_before"
     }
     transport rest {
       method: POST,
@@ -470,21 +457,21 @@ service cloudflare.AccountTokens {
     }
     response {
       200 => CreatedAccountTokenCreateResponse
-      401 => CloudflareApiError
-      403 => CloudflareApiError
-      422 => CloudflareApiError
-      5xx => CloudflareApiError
+      401 => extdeps.cloudflare.client_v4.CloudflareApiError
+      403 => extdeps.cloudflare.client_v4.CloudflareApiError
+      422 => extdeps.cloudflare.client_v4.CloudflareApiError
+      5xx => extdeps.cloudflare.client_v4.CloudflareApiError
     }
   }
 
   operation List {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       account_id: String
     }
     output {
-      tokens: List<AccountTokenListRow> from "result"
+      tokens: std.types.List<AccountTokenListRow> from "result"
     }
     readonly
     transport rest {
@@ -493,14 +480,14 @@ service cloudflare.AccountTokens {
     }
     response {
       200 => AccountTokensListResponse
-      401 => CloudflareApiError
-      403 => CloudflareApiError
-      5xx => CloudflareApiError
+      401 => extdeps.cloudflare.client_v4.CloudflareApiError
+      403 => extdeps.cloudflare.client_v4.CloudflareApiError
+      5xx => extdeps.cloudflare.client_v4.CloudflareApiError
     }
   }
 
   operation Delete {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       account_id: String
@@ -515,10 +502,10 @@ service cloudflare.AccountTokens {
     }
     response {
       200 => AccountTokenDeleteResponse
-      401 => CloudflareApiError
-      403 => CloudflareApiError
-      404 => CloudflareApiError
-      5xx => CloudflareApiError
+      401 => extdeps.cloudflare.client_v4.CloudflareApiError
+      403 => extdeps.cloudflare.client_v4.CloudflareApiError
+      404 => extdeps.cloudflare.client_v4.CloudflareApiError
+      5xx => extdeps.cloudflare.client_v4.CloudflareApiError
     }
   }
 }

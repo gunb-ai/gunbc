@@ -1,52 +1,37 @@
 module gunbc.fleet.fleet_capacity_panel
 
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.markup { Fragment }
-import std.measure { ByteSize, byte_size_count, gibibyte_scale_factor_bytes }
-import gunbc.site.markup { txt, el_class }
-import extdeps.languages.css.values { css_ch, css_length_wire }
-import product.host_identity { HostIdentity }
-import extdeps.llm.cli_lifecycle { ProviderKind, provider_kind_label }
-import gunbc.runner.runner_slot_allocation { gunbc_runner_committed_width, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved, host_width_binding_label }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.fleet.fleet_capacity_control {
-  capacity_controlled_hosts, capacity_controlled_providers,
-  host_withdrawal_for, provider_withdrawal_for,
-  withdrawal_cause_label, withdrawal_cause_detail,
-  active_host_count, active_provider_count,
+
+fn gib_label(bytes: std.measure.ByteSize) -> String {
+  join([to_string(std.measure.byte_size_count(b: bytes) / std.measure.gibibyte_scale_factor_bytes()), " GiB"], "")
 }
 
-fn gib_label(bytes: ByteSize) -> String {
-  join([to_string(byte_size_count(b: bytes) / gibibyte_scale_factor_bytes()), " GiB"], "")
-}
-
-fn host_standing_label(host: HostIdentity) -> String {
-  match host_withdrawal_for(host: host) {
+fn host_standing_label(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.fleet.fleet_capacity_control.host_withdrawal_for(host: host) {
     Present { value: w } =>
-      join(["withdrawn · ", withdrawal_cause_label(cause: w.cause), " · ",
-            withdrawal_cause_detail(cause: w.cause) as String], "")
+      join(["withdrawn · ", gunbc.fleet.fleet_capacity_control.withdrawal_cause_label(cause: w.cause), " · ",
+            gunbc.fleet.fleet_capacity_control.withdrawal_cause_detail(cause: w.cause) as String], "")
     Absent => "active"
   }
 }
 
-fn provider_standing_label(provider: ProviderKind) -> String {
-  match provider_withdrawal_for(provider: provider) {
+fn provider_standing_label(provider: extdeps.llm.cli_lifecycle.ProviderKind) -> String {
+  match gunbc.fleet.fleet_capacity_control.provider_withdrawal_for(provider: provider) {
     Present { value: w } =>
-      join(["withdrawn · ", withdrawal_cause_label(cause: w.cause), " · ",
-            withdrawal_cause_detail(cause: w.cause) as String], "")
+      join(["withdrawn · ", gunbc.fleet.fleet_capacity_control.withdrawal_cause_label(cause: w.cause), " · ",
+            gunbc.fleet.fleet_capacity_control.withdrawal_cause_detail(cause: w.cause) as String], "")
     Absent => "active"
   }
 }
 
-fn host_standing_class(host: HostIdentity) -> String {
-  match host_withdrawal_for(host: host) {
+fn host_standing_class(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.fleet.fleet_capacity_control.host_withdrawal_for(host: host) {
     Present { value: _ } => "capacity-row capacity-withdrawn"
     Absent => "capacity-row capacity-active"
   }
 }
 
-fn provider_standing_class(provider: ProviderKind) -> String {
-  match provider_withdrawal_for(provider: provider) {
+fn provider_standing_class(provider: extdeps.llm.cli_lifecycle.ProviderKind) -> String {
+  match gunbc.fleet.fleet_capacity_control.provider_withdrawal_for(provider: provider) {
     Present { value: _ } => "capacity-row capacity-withdrawn"
     Absent => "capacity-row capacity-active"
   }
@@ -54,24 +39,24 @@ fn provider_standing_class(provider: ProviderKind) -> String {
 
 type FleetCommittedSlotTotal {
   slots: Int
-  unresolved_hosts: List<HostIdentity>
+  unresolved_hosts: std.types.List<product.host_identity.HostIdentity>
 }
 
-fn accumulate_committed_total(acc: FleetCommittedSlotTotal, host: HostIdentity) -> FleetCommittedSlotTotal {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: _ } =>
+fn accumulate_committed_total(acc: FleetCommittedSlotTotal, host: product.host_identity.HostIdentity) -> FleetCommittedSlotTotal {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } =>
       FleetCommittedSlotTotal {
         slots: acc.slots,
         unresolved_hosts: concat(acc.unresolved_hosts, [host]),
       }
-    RunnerWidthDerived { slots: n } =>
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } =>
       FleetCommittedSlotTotal { slots: acc.slots + n, unresolved_hosts: acc.unresolved_hosts }
   }
 }
 
 fn fleet_committed_slot_total() -> FleetCommittedSlotTotal {
-  fold(capacity_controlled_hosts(), init: FleetCommittedSlotTotal { slots: 0, unresolved_hosts: [] }, f: (acc, h) => {
-    match host_withdrawal_for(host: h) {
+  fold(gunbc.fleet.fleet_capacity_control.capacity_controlled_hosts(), init: FleetCommittedSlotTotal { slots: 0, unresolved_hosts: [] }, f: (acc, h) => {
+    match gunbc.fleet.fleet_capacity_control.host_withdrawal_for(host: h) {
       Present { value: _ } => acc
       Absent => accumulate_committed_total(acc: acc, host: h)
     }
@@ -79,35 +64,35 @@ fn fleet_committed_slot_total() -> FleetCommittedSlotTotal {
 }
 
 fn fleet_committed_slot_total_ignoring_withdrawals() -> FleetCommittedSlotTotal {
-  fold(capacity_controlled_hosts(), init: FleetCommittedSlotTotal { slots: 0, unresolved_hosts: [] }, f: (acc, h) => {
+  fold(gunbc.fleet.fleet_capacity_control.capacity_controlled_hosts(), init: FleetCommittedSlotTotal { slots: 0, unresolved_hosts: [] }, f: (acc, h) => {
     accumulate_committed_total(acc: acc, host: h)
   })
 }
 
-fn host_committed_slot_label(host: HostIdentity) -> String {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: _ } => "width unresolved"
-    RunnerWidthDerived { slots: n } => join([to_string(n), " slots committed"], "")
+fn host_committed_slot_label(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => "width unresolved"
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => join([to_string(n), " slots committed"], "")
   }
 }
 
-fn host_capacity_row(host: HostIdentity) -> Fragment {
-  el_class("div", host_standing_class(host: host), [
-    el_class("span", "capacity-subject", [txt(host as String)]),
-    el_class("span", "capacity-metric", [txt(host_committed_slot_label(host: host))]),
-    el_class("span", "capacity-metric", [
-      txt(join([gib_label(bytes: gunbc_runner_slot_desired().memory_max), "/slot"], "")),
+fn host_capacity_row(host: product.host_identity.HostIdentity) -> std.markup.Fragment {
+  gunbc.site.markup.el_class("div", host_standing_class(host: host), [
+    gunbc.site.markup.el_class("span", "capacity-subject", [gunbc.site.markup.txt(host as String)]),
+    gunbc.site.markup.el_class("span", "capacity-metric", [gunbc.site.markup.txt(host_committed_slot_label(host: host))]),
+    gunbc.site.markup.el_class("span", "capacity-metric", [
+      gunbc.site.markup.txt(join([gib_label(bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max), "/slot"], "")),
     ]),
-    el_class("span", "capacity-metric", [txt(host_width_binding_label(host: host))]),
-    el_class("span", "capacity-standing", [txt(host_standing_label(host: host))]),
+    gunbc.site.markup.el_class("span", "capacity-metric", [gunbc.site.markup.txt(gunbc.runner.runner_slot_allocation.host_width_binding_label(host: host))]),
+    gunbc.site.markup.el_class("span", "capacity-standing", [gunbc.site.markup.txt(host_standing_label(host: host))]),
   ])
 }
 
-fn provider_capacity_row(provider: ProviderKind) -> Fragment {
-  el_class("div", provider_standing_class(provider: provider), [
-    el_class("span", "capacity-subject", [txt(provider_kind_label(kind: provider))]),
-    el_class("span", "capacity-metric", [txt("runtime")]),
-    el_class("span", "capacity-standing", [txt(provider_standing_label(provider: provider))]),
+fn provider_capacity_row(provider: extdeps.llm.cli_lifecycle.ProviderKind) -> std.markup.Fragment {
+  gunbc.site.markup.el_class("div", provider_standing_class(provider: provider), [
+    gunbc.site.markup.el_class("span", "capacity-subject", [gunbc.site.markup.txt(extdeps.llm.cli_lifecycle.provider_kind_label(kind: provider))]),
+    gunbc.site.markup.el_class("span", "capacity-metric", [gunbc.site.markup.txt("runtime")]),
+    gunbc.site.markup.el_class("span", "capacity-standing", [gunbc.site.markup.txt(provider_standing_label(provider: provider))]),
   ])
 }
 
@@ -124,10 +109,10 @@ fn fleet_committed_total_label(total: FleetCommittedSlotTotal) -> String {
 
 fn fleet_capacity_summary_line() -> String {
   join([
-    to_string(active_host_count()), " of ",
-    to_string(capacity_controlled_hosts() |> count), " hosts · ",
-    to_string(active_provider_count()), " of ",
-    to_string(capacity_controlled_providers() |> count), " runtimes · ",
+    to_string(gunbc.fleet.fleet_capacity_control.active_host_count()), " of ",
+    to_string(gunbc.fleet.fleet_capacity_control.capacity_controlled_hosts() |> count), " hosts · ",
+    to_string(gunbc.fleet.fleet_capacity_control.active_provider_count()), " of ",
+    to_string(gunbc.fleet.fleet_capacity_control.capacity_controlled_providers() |> count), " runtimes · ",
     fleet_committed_total_label(total: fleet_committed_slot_total()),
   ], "")
 }
@@ -160,60 +145,60 @@ fn fleet_capacity_withdrawn_line_over(
   }
 }
 
-fn fleet_capacity_withdrawn_nodes() -> List<Fragment> {
+fn fleet_capacity_withdrawn_nodes() -> std.types.List<std.markup.Fragment> {
   match fleet_capacity_withdrawn_line() {
-    Present { value: line } => [el_class("div", "capacity-withdrawn-total", [txt(line)])]
+    Present { value: line } => [gunbc.site.markup.el_class("div", "capacity-withdrawn-total", [gunbc.site.markup.txt(line)])]
     Absent => []
   }
 }
 
 data capacity_column_ch_gutter: Int = 2
 
-fn capacity_longest_len(labels: List<String>) -> Int {
+fn capacity_longest_len(labels: std.types.List<String>) -> Int {
   fold(labels, init: 0, f: (acc, l) =>
     if string_length(s: l) > acc { string_length(s: l) } else { acc })
 }
 
-fn capacity_subject_labels() -> List<String> {
+fn capacity_subject_labels() -> std.types.List<String> {
   concat(
-    map(capacity_controlled_hosts(), h => h as String),
-    map(capacity_controlled_providers(), p => provider_kind_label(kind: p)),
+    map(gunbc.fleet.fleet_capacity_control.capacity_controlled_hosts(), h => h as String),
+    map(gunbc.fleet.fleet_capacity_control.capacity_controlled_providers(), p => extdeps.llm.cli_lifecycle.provider_kind_label(kind: p)),
   )
 }
 
-fn capacity_metric_labels() -> List<String> {
+fn capacity_metric_labels() -> std.types.List<String> {
   concat(
-    map(capacity_controlled_hosts(), h =>
+    map(gunbc.fleet.fleet_capacity_control.capacity_controlled_hosts(), h =>
       host_committed_slot_label(host: h)),
-    map(capacity_controlled_hosts(), h => host_width_binding_label(host: h)),
+    map(gunbc.fleet.fleet_capacity_control.capacity_controlled_hosts(), h => gunbc.runner.runner_slot_allocation.host_width_binding_label(host: h)),
   )
 }
 
 fn capacity_subject_reserved_width() -> String {
-  css_length_wire(l: css_ch(n: capacity_longest_len(labels: capacity_subject_labels())
+  extdeps.languages.css.values.css_length_wire(l: extdeps.languages.css.values.css_ch(n: capacity_longest_len(labels: capacity_subject_labels())
     + capacity_column_ch_gutter))
 }
 
 fn capacity_metric_reserved_width() -> String {
-  css_length_wire(l: css_ch(n: capacity_longest_len(labels: capacity_metric_labels())
+  extdeps.languages.css.values.css_length_wire(l: extdeps.languages.css.values.css_ch(n: capacity_longest_len(labels: capacity_metric_labels())
     + capacity_column_ch_gutter))
 }
 
-fn fleet_capacity_panel() -> Fragment {
-  el_class("section", "fleet-capacity-panel", concat(
+fn fleet_capacity_panel() -> std.markup.Fragment {
+  gunbc.site.markup.el_class("section", "fleet-capacity-panel", concat(
     [
-      el_class("h2", "capacity-title", [txt("fleet capacity")]),
-      el_class("div", "capacity-summary", [txt(fleet_capacity_summary_line())]),
+      gunbc.site.markup.el_class("h2", "capacity-title", [gunbc.site.markup.txt("fleet capacity")]),
+      gunbc.site.markup.el_class("div", "capacity-summary", [gunbc.site.markup.txt(fleet_capacity_summary_line())]),
     ],
     concat(
       fleet_capacity_withdrawn_nodes(),
       concat(
-        map(capacity_controlled_hosts(), h => host_capacity_row(host: h)),
+        map(gunbc.fleet.fleet_capacity_control.capacity_controlled_hosts(), h => host_capacity_row(host: h)),
         concat(
-          map(capacity_controlled_providers(), p => provider_capacity_row(provider: p)),
+          map(gunbc.fleet.fleet_capacity_control.capacity_controlled_providers(), p => provider_capacity_row(provider: p)),
           [
-            el_class("div", "capacity-declared-note", [
-              txt("committed allocations, not observed incarnations — srv3/srv4 commit 6 while running 5"),
+            gunbc.site.markup.el_class("div", "capacity-declared-note", [
+              gunbc.site.markup.txt("committed allocations, not observed incarnations — srv3/srv4 commit 6 while running 5"),
             ]),
           ],
         ),

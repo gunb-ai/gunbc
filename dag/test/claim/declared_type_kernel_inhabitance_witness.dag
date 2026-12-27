@@ -1,18 +1,5 @@
 module test.claim.declared_type_kernel_inhabitance_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  row_count,
-  selector_classes,
-  severity_blocking,
-  cmp_at_least,
-  cmp_eq,
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture,
-  measure_occurrences
-}
 
 fn kernel_inhabitance_fn_return_fixture_source() -> String {
   "module kin.ret\n\nimport std.types { Int }\n\ntype KInner { value: Int }\n\ntype KOuter\n  = KWrapped { inner: KInner }\n\nfn kin_ret() -> KOuter {\n  5\n}\n"
@@ -38,23 +25,23 @@ fn kernel_inhabitance_positive_control_source() -> String {
   "module kin.control\n\nimport std.types { Int, List }\n\ntype KInner { value: Int }\n\ntype KOuter\n  = KWrapped { inner: KInner }\n\nfn kin_wrapped() -> KOuter {\n  KWrapped { inner: KInner { value: 7 } }\n}\n\ndata kin_ok_data: KOuter = KWrapped { inner: KInner { value: 7 } }\n\ndata kin_ok_list: List<KOuter> = [KWrapped { inner: KInner { value: 7 } }]\n\nfn kin_ok_let() -> Int {\n  let x: KOuter = kin_wrapped()\n  1\n}\n"
 }
 
-test data kernel_where_coproduct_declared_return_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_fn_return_fixture_source())), "src/kin_ret.rs")
+test data kernel_where_coproduct_declared_return_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_inhabitance_fn_return_fixture_source())), "src/kin_ret.rs")
 
-test data kernel_where_coproduct_declared_data_annotation_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_data_annotation_fixture_source())), "src/kin_data.rs")
+test data kernel_where_coproduct_declared_data_annotation_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_inhabitance_data_annotation_fixture_source())), "src/kin_data.rs")
 
-test data kernel_where_coproduct_declared_annotated_let_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_annotated_let_fixture_source())), "src/kin_let.rs")
+test data kernel_where_coproduct_declared_annotated_let_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_inhabitance_annotated_let_fixture_source())), "src/kin_let.rs")
 
-test data kernel_where_coproduct_declared_list_element_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_list_element_fixture_source())), "src/kin_list.rs")
+test data kernel_where_coproduct_declared_list_element_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_inhabitance_list_element_fixture_source())), "src/kin_list.rs")
 
-test data kernel_in_named_field_still_refuses: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_named_field_fixture_source())), "src/kin_field.rs")
+test data kernel_in_named_field_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_inhabitance_named_field_fixture_source())), "src/kin_field.rs")
 
-test data correct_value_at_every_closed_position_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(kernel_inhabitance_positive_control_source())), "src/kin_control.rs", [], [])
+test data correct_value_at_every_closed_position_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_inhabitance_positive_control_source())), "src/kin_control.rs", [], [])
 
 fn alias_inhabitance_fn_return_fixture_source() -> String {
   "module ka.ret\n\nimport std.types \{ Int \}\n\ntype KInner \{ value: Int \}\n\ntype KOuter\n  = KWrapped \{ inner: KInner \}\n\ntype KAlias = KOuter\n\nfn ka_ret() -> KAlias \{\n  5\n\}\n"
@@ -88,154 +75,154 @@ fn alias_over_kernel_positive_control_source() -> String {
   "module ka.kernel\n\nimport std.types \{ Int \}\n\ntype KIntAlias = Int\n\ntype KIntHold \{ subject: KIntAlias \}\n\nfn ka_kernel_take(subject: KIntAlias) -> Int \{\n  subject\n\}\n\ndata ka_kernel_data: KIntAlias = 5\n\nfn ka_kernel_field() -> KIntHold \{\n  KIntHold \{ subject: ka_kernel_take(subject: 5) \}\n\}\n"
 }
 
-test data kernel_at_aliased_declared_return_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_fn_return_fixture_source())), "src/ka_ret.rs")
+test data kernel_at_aliased_declared_return_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_inhabitance_fn_return_fixture_source())), "src/ka_ret.rs")
 
-test data kernel_at_aliased_data_annotation_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_data_annotation_fixture_source())), "src/ka_data.rs")
+test data kernel_at_aliased_data_annotation_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_inhabitance_data_annotation_fixture_source())), "src/ka_data.rs")
 
-test data kernel_at_aliased_named_field_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_named_field_fixture_source())), "src/ka_field.rs")
+test data kernel_at_aliased_named_field_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_inhabitance_named_field_fixture_source())), "src/ka_field.rs")
 
-test data kernel_at_aliased_direct_call_argument_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_direct_call_argument_fixture_source())), "src/ka_call.rs")
+test data kernel_at_aliased_direct_call_argument_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_inhabitance_direct_call_argument_fixture_source())), "src/ka_call.rs")
 
-test data kernel_at_chained_alias_declared_return_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_chained_alias_fixture_source())), "src/ka_chain.rs")
+test data kernel_at_chained_alias_declared_return_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_inhabitance_chained_alias_fixture_source())), "src/ka_chain.rs")
 
-test data conforming_value_through_an_alias_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(alias_inhabitance_positive_control_source())), "src/ka_control.rs", [], [])
+test data conforming_value_through_an_alias_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_inhabitance_positive_control_source())), "src/ka_control.rs", [], [])
 
-test data kernel_value_at_an_alias_over_that_kernel_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(alias_over_kernel_positive_control_source())), "src/ka_kernel.rs", [], [])
+test data kernel_value_at_an_alias_over_that_kernel_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_over_kernel_positive_control_source())), "src/ka_kernel.rs", [], [])
 
-test data kernel_at_applied_alias_named_field_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(applied_alias_inhabitance_named_field_fixture_source())), "src/ka_applied.rs")
+test data kernel_at_applied_alias_named_field_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(applied_alias_inhabitance_named_field_fixture_source())), "src/ka_applied.rs")
 
 fn sv5_arg_bool_var_source() -> String {
   "module sv5.arg_bool_var\n\nimport std.types { Int, Bool }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(q: Bool) -> Int {\n  takes(x: q)\n}\n"
 }
 
-test fn a_bool_variable_at_an_int_direct_call_argument_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_arg_bool_var_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_bool_variable_at_an_int_direct_call_argument_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_arg_bool_var_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_arg_bool_literal_source() -> String {
   "module sv5.arg_bool_literal\n\nimport std.types { Int, Bool }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe() -> Int {\n  takes(x: true)\n}\n"
 }
 
-test fn a_bool_literal_at_an_int_direct_call_argument_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_arg_bool_literal_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_bool_literal_at_an_int_direct_call_argument_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_arg_bool_literal_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_return_bool_var_source() -> String {
   "module sv5.return_bool_var\n\nimport std.types { Int, Bool }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(q: Bool) -> Int {\n  q\n}\n"
 }
 
-test fn a_bool_variable_at_an_int_declared_return_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_return_bool_var_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_bool_variable_at_an_int_declared_return_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_return_bool_var_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_field_bool_var_source() -> String {
   "module sv5.field_bool_var\n\nimport std.types { Int, Bool }\n\ntype Box { n: Int }\n\nfn probe(q: Bool) -> Box {\n  Box { n: q }\n}\n"
 }
 
-test fn a_bool_variable_at_an_int_record_field_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_field_bool_var_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_bool_variable_at_an_int_record_field_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_field_bool_var_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_let_bool_var_source() -> String {
   "module sv5.let_bool_var\n\nimport std.types { Int, Bool }\n\nfn probe(q: Bool) -> Int {\n  let z: Int = q\n  z\n}\n"
 }
 
-test fn a_bool_variable_at_an_int_let_annotation_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_let_bool_var_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_bool_variable_at_an_int_let_annotation_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_let_bool_var_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_bool_at_free_monoid_int_source() -> String {
   "module sv5.bool_at_fm_int\n\nimport std.types { Int, Bool }\nimport std.algebra { FreeMonoid }\n\nfn takes(x: FreeMonoid<Int>) -> Int {\n  1\n}\n\nfn probe(q: Bool) -> Int {\n  takes(x: q)\n}\n"
 }
 
-test fn a_bool_variable_at_a_free_monoid_of_int_formal_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_bool_at_free_monoid_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_bool_variable_at_a_free_monoid_of_int_formal_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_bool_at_free_monoid_int_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_free_monoid_bool_at_free_monoid_int_source() -> String {
   "module sv5.fm_bool_at_fm_int\n\nimport std.types { Int, Bool }\nimport std.algebra { FreeMonoid }\n\nfn takes(x: FreeMonoid<Int>) -> Int {\n  1\n}\n\nfn probe(q: FreeMonoid<Bool>) -> Int {\n  takes(x: q)\n}\n"
 }
 
-test fn free_monoid_of_bool_at_a_free_monoid_of_int_formal_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_free_monoid_bool_at_free_monoid_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn free_monoid_of_bool_at_a_free_monoid_of_int_formal_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_free_monoid_bool_at_free_monoid_int_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_harm_through_int_source() -> String {
   "module sv5.harm_through_int\n\nimport std.types { Int, Bool }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(q: Bool) -> Int {\n  takes(x: q)\n}\n\nfn entry() -> Int {\n  probe(q: true)\n}\n"
 }
 
-test fn the_bool_through_int_harm_chain_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_harm_through_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn the_bool_through_int_harm_chain_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_harm_through_int_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_bool_at_float_source() -> String {
   "module sv5.bool_at_float\n\nimport std.types { Int, Bool, Float }\n\nfn takes(x: Float) -> Float {\n  x\n}\n\nfn probe(q: Bool) -> Float {\n  takes(x: q)\n}\n"
 }
 
-test fn a_bool_variable_at_a_float_formal_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_bool_at_float_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_bool_variable_at_a_float_formal_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_bool_at_float_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_green_float_var_at_int_source() -> String {
   "module sv5.green_float_var\n\nimport std.types { Int, Float }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(f: Float) -> Int {\n  takes(x: f)\n}\n"
 }
 
-test fn a_float_variable_at_an_int_formal_stays_admitted_by_the_declared_cast_route() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_float_var_at_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn a_float_variable_at_an_int_formal_stays_admitted_by_the_declared_cast_route() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_green_float_var_at_int_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_green_int_at_float_source() -> String {
   "module sv5.green_int_at_float\n\nimport std.types { Int, Float }\n\nfn takes(x: Float) -> Float {\n  x\n}\n\nfn probe(n: Int) -> Float {\n  takes(x: n)\n}\n"
 }
 
-test fn an_int_variable_at_a_float_formal_stays_admitted_by_the_declared_cast_route() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_int_at_float_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn an_int_variable_at_a_float_formal_stays_admitted_by_the_declared_cast_route() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_green_int_at_float_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_green_int_at_nat_source() -> String {
   "module sv5.green_int_at_nat\n\nimport std.types { Int }\nimport std.nat { Nat }\n\nfn takes(x: Nat) -> Nat {\n  x\n}\n\nfn probe(n: Int) -> Nat {\n  takes(x: n)\n}\n"
 }
 
-test fn an_int_variable_at_a_nat_formal_stays_admitted_by_the_grounded_identity_row() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_int_at_nat_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn an_int_variable_at_a_nat_formal_stays_admitted_by_the_grounded_identity_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_green_int_at_nat_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_green_string_at_free_monoid_char_source() -> String {
   "module sv5.green_string_at_fm_char\n\nimport std.types { Int, String, Char }\nimport std.algebra { FreeMonoid }\n\nfn takes(x: FreeMonoid<Char>) -> Int {\n  1\n}\n\nfn probe(s: String) -> Int {\n  takes(x: s)\n}\n"
 }
 
-test fn a_string_at_a_free_monoid_of_char_formal_stays_admitted_by_the_declared_text_unfold() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_string_at_free_monoid_char_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn a_string_at_a_free_monoid_of_char_formal_stays_admitted_by_the_declared_text_unfold() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_green_string_at_free_monoid_char_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_green_alias_of_int_source() -> String {
   "module sv5.green_alias_of_int\n\nimport std.types { Int }\n\ntype IntAlias = Int\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(v: IntAlias) -> Int {\n  takes(x: v)\n}\n"
 }
 
-test fn an_alias_of_int_at_an_int_formal_stays_admitted_by_name_equality() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_alias_of_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn an_alias_of_int_at_an_int_formal_stays_admitted_by_name_equality() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_green_alias_of_int_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_green_free_monoid_int_source() -> String {
   "module sv5.green_fm_int\n\nimport std.types { Int }\nimport std.algebra { FreeMonoid }\n\nfn takes(x: FreeMonoid<Int>) -> Int {\n  1\n}\n\nfn probe(q: FreeMonoid<Int>) -> Int {\n  takes(x: q)\n}\n"
 }
 
-test fn a_free_monoid_of_int_at_its_own_formal_stays_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_free_monoid_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn a_free_monoid_of_int_at_its_own_formal_stays_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_green_free_monoid_int_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn sv5_green_bool_at_bool_source() -> String {
   "module sv5.green_bool_at_bool\n\nimport std.types { Int, Bool }\n\nfn takes(x: Bool) -> Bool {\n  x\n}\n\nfn probe(q: Bool) -> Bool {\n  takes(x: q)\n}\n"
 }
 
-test fn a_bool_variable_at_a_bool_formal_stays_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_bool_at_bool_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn a_bool_variable_at_a_bool_formal_stays_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sv5_green_bool_at_bool_source())), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

@@ -1,42 +1,38 @@
 module gunbc.roadmap.roadmap_observation_index
 
-import std.types { String, List, Map }
-import gunbc.roadmap.roadmap_event_log { NodeStandingRow, RoadmapStandings, StandingsObserved, StandingsUnobserved }
-import std.algebra { empty_map, map_insert, map_lookup }
-import gunbc.planning.piece { MintedIdentity }
 
-fn index_node_rows<T>(rows: List<T>, node: fn(T) -> String) -> Map<String, List<T>> {
-  let empty: Map<String, List<T>> = empty_map()
+fn index_node_rows<T>(rows: std.types.List<T>, node: fn(T) -> String) -> std.types.Map<String, std.types.List<T>> {
+  let empty: std.types.Map<String, std.types.List<T>> = std.algebra.empty_map()
   fold(rows, init: empty, f: fn(acc, row) {
     let key = node(row)
-    match map_lookup(m: acc, key: key) {
-      Present { value: prior } => map_insert(m: acc, key: key, value: concat(prior, [row]))
-      Absent => map_insert(m: acc, key: key, value: [row])
+    match std.algebra.map_lookup(m: acc, key: key) {
+      Present { value: prior } => std.algebra.map_insert(m: acc, key: key, value: concat(prior, [row]))
+      Absent => std.algebra.map_insert(m: acc, key: key, value: [row])
     }
   })
 }
 
-fn indexed_node_rows<T>(index: Map<String, List<T>>, node_id: String) -> List<T> {
-  match map_lookup(m: index, key: node_id) {
+fn indexed_node_rows<T>(index: std.types.Map<String, std.types.List<T>>, node_id: String) -> std.types.List<T> {
+  match std.algebra.map_lookup(m: index, key: node_id) {
     Present { value: rows } => rows
     Absent => []
   }
 }
 
 type StandingIndex
-  = StandingsIndexed { rows: Map<String, List<NodeStandingRow>> }
+  = StandingsIndexed { rows: std.types.Map<String, std.types.List<gunbc.roadmap.roadmap_event_log.NodeStandingRow>> }
   | StandingIndexUnobserved { reason: String }
 
-fn index_standings(standings: RoadmapStandings) -> StandingIndex {
+fn index_standings(standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings) -> StandingIndex {
   match standings {
-    StandingsObserved { rows } => StandingsIndexed { rows: index_node_rows(rows: rows, node: r => r.identity as String) }
-    StandingsUnobserved { reason } => StandingIndexUnobserved { reason: reason }
+    gunbc.roadmap.roadmap_event_log.StandingsObserved { rows } => StandingsIndexed { rows: index_node_rows(rows: rows, node: r => r.identity as String) }
+    gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason } => StandingIndexUnobserved { reason: reason }
   }
 }
 
-fn indexed_standings_for_node(index: StandingIndex, identity: MintedIdentity) -> RoadmapStandings {
+fn indexed_standings_for_node(index: StandingIndex, identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_event_log.RoadmapStandings {
   match index {
-    StandingsIndexed { rows } => StandingsObserved { rows: indexed_node_rows(index: rows, node_id: identity as String) }
-    StandingIndexUnobserved { reason } => StandingsUnobserved { reason: reason }
+    StandingsIndexed { rows } => gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: indexed_node_rows(index: rows, node_id: identity as String) }
+    StandingIndexUnobserved { reason } => gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: reason }
   }
 }

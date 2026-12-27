@@ -1,29 +1,25 @@
 module product.fabric.route_readiness
 
-import std.types { Bool, List, EpochSecs }
-import std.decl_ref { DeclarationRef }
-import product.fabric.identity { FabricIdentity, WorkKey, fabric_identity_eq }
-import product.fabric.provider_route { ProviderRoute, provider_route_eq }
 
 type RouteExercise {
-  route: ProviderRoute
-  exercised_at: EpochSecs
-  valid_through: EpochSecs
-  receipt: DeclarationRef
+  route: product.fabric.provider_route.ProviderRoute
+  exercised_at: std.types.EpochSecs
+  valid_through: std.types.EpochSecs
+  receipt: std.decl_ref.DeclarationRef
 }
 
 type RouteReadinessRequirement<P>
   = RequireExercisedRoute
-  | ExerciseOfRoute { route: ProviderRoute, work: FabricIdentity<P, WorkKey> }
+  | ExerciseOfRoute { route: product.fabric.provider_route.ProviderRoute, work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey> }
 
 type RouteReadiness
   = RouteReady { exercise: RouteExercise }
-  | RouteAdmittedForItsOwnExercise { route: ProviderRoute }
-  | RouteNeverExercised { route: ProviderRoute }
-  | RouteExerciseExpired { route: ProviderRoute, latest_valid_through: EpochSecs, at: EpochSecs }
+  | RouteAdmittedForItsOwnExercise { route: product.fabric.provider_route.ProviderRoute }
+  | RouteNeverExercised { route: product.fabric.provider_route.ProviderRoute }
+  | RouteExerciseExpired { route: product.fabric.provider_route.ProviderRoute, latest_valid_through: std.types.EpochSecs, at: std.types.EpochSecs }
 
-fn exercises_of(exercises: List<RouteExercise>, route: ProviderRoute) -> List<RouteExercise> {
-  filter(exercises, e => provider_route_eq(a: e.route, b: route))
+fn exercises_of(exercises: std.types.List<RouteExercise>, route: product.fabric.provider_route.ProviderRoute) -> std.types.List<RouteExercise> {
+  filter(exercises, e => product.fabric.provider_route.provider_route_eq(a: e.route, b: route))
 }
 
 fn later_valid_through(held: RouteExercise, next: RouteExercise) -> RouteExercise {
@@ -31,15 +27,15 @@ fn later_valid_through(held: RouteExercise, next: RouteExercise) -> RouteExercis
 }
 
 fn route_readiness<P>(
-  exercises: List<RouteExercise>,
+  exercises: std.types.List<RouteExercise>,
   requirement: RouteReadinessRequirement<P>,
-  route: ProviderRoute,
-  work: FabricIdentity<P, WorkKey>,
-  at: EpochSecs,
+  route: product.fabric.provider_route.ProviderRoute,
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+  at: std.types.EpochSecs,
 ) -> RouteReadiness {
   match requirement {
     ExerciseOfRoute { route: exercised, work: exercising } =>
-      if provider_route_eq(a: exercised, b: route) && fabric_identity_eq(left: exercising, right: work) {
+      if product.fabric.provider_route.provider_route_eq(a: exercised, b: route) && product.fabric.identity.fabric_identity_eq(left: exercising, right: work) {
         RouteAdmittedForItsOwnExercise { route: route }
       } else {
         readiness_from_exercises(exercises: exercises, route: route, at: at)
@@ -48,7 +44,7 @@ fn route_readiness<P>(
   }
 }
 
-fn readiness_from_exercises(exercises: List<RouteExercise>, route: ProviderRoute, at: EpochSecs) -> RouteReadiness {
+fn readiness_from_exercises(exercises: std.types.List<RouteExercise>, route: product.fabric.provider_route.ProviderRoute, at: std.types.EpochSecs) -> RouteReadiness {
   let mine = exercises_of(exercises: exercises, route: route)
   match mine.first() {
     Absent => RouteNeverExercised { route: route }

@@ -1,416 +1,378 @@
 module test.claim.host.managed_host_unit_hold_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef, HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable,
-  HoldReleaseAgainstAnotherGeneration, HoldReleaseHeldByAnotherOwner, HoldReleaseAlreadyFree,
-  hold_fence_of, DurableHoldRef,
-}
-import std.durable_compare_and_set { CasGeneration, cas_generation_first }
-import gunbc.durable_exclusive_hold_file_store {
-  FileHoldAcquireOutcome, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldSlotUndecodable,
-  FileHoldReleased, FileHoldReleaseLost, file_hold_ref,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1, operator_host_srv1 }
-import gunbc.host.managed_host { ManagedHost, managed_host_fixture, managed_hosts }
-import gunbc.host.host_maintenance_hold_reason { ResetNoUnitHold, ResetUnitHoldRequired, unit_hold_decision }
-import gunbc.host.managed_host_unit_hold {
-  UnitHoldOwner, OperatorMaintenance, ProcessHeldRun, BootRunKind, KvmObserverProbeKind, QualificationRunKind, HostResetReturn, UnitHoldOwnerDecoded, UnitHoldOwnerUnrecognized,
-  unit_hold_owner_ref, decode_unit_hold_owner, unit_hold_owner_label,
-  unit_hold_refusal, operator_maintenance_owner, boot_run_owner, host_reset_owner,
-  ProbeHoldReleaseDecision, ProbeHoldReleaseAt, ProbeHoldFreeNoop, ProbeHoldForeignNoop, ProbeHoldUnobservable,
-  ProbeHoldReleaseOutcome, ProbeHoldReleased, ProbeHoldAlreadyFree, ProbeHoldNotOurs, ProbeHoldStale, ProbeHoldUnreleased,
-  probe_hold_release_decision, probe_hold_release_refused, probe_hold_release_step_exit,
-  HolderLivenessRoute, HolderObserveProcess, HolderNotObservable, holder_liveness_route,
-  UnitHoldAdmission, UnitHoldSubjectAdmitted, UnitHoldNotRequired, UnitHoldUndecided, admit_unit_hold_subject, unit_hold_subject_under,
-  UnitHoldHostAdmitted, UnitHoldHostNotManaged, UnitHoldHostNotRequired, UnitHoldHostUndecided,
-  unit_hold_admission_in, unit_hold_admission_for, unit_hold_host_admission_refusal,
-  unit_hold_store_hosts, unit_hold_store_hosts_of,
-  MaintenanceHoldAdmitted, MaintenanceHoldHostRefused, MaintenanceHoldNoReasonVariable, admit_maintenance_hold_in,
-  maintenance_hold_take, maintenance_hold_release,
-  UnitHoldExecutorIsStoreHost, UnitHoldExecutorElsewhere, UnitHoldStoreHostUnallocated, UnitHoldExecutorUnread,
-  unit_hold_store_executor_decision, unit_hold_store_executor_refusal,
-  UnitHoldOnStoreHost, UnitHoldNotOnStoreHost, unit_hold_store_executor,
-  UnitHoldStoreUnreadyOnExecutor,
-}
-import gunbc.host_state_root { host_state_tree }
-import std.optional { Present, Absent }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_the_managed_row_is_admitted_to_its_hold_with_its_own_key_and_store() -> Bool {
-  let stores = unit_hold_store_hosts()
-  (match unit_hold_admission_for(host: operator_host_mtcollins1 as NonEmptyStr) {
-    UnitHoldHostAdmitted { subject: s } =>
-      (s.key as String) == (operator_host_mtcollins1 as String)
-        && (s.store_host as String) == (operator_host_srv1 as String)
-        && (s.host.host as String) == (operator_host_mtcollins1 as String)
-    UnitHoldHostNotManaged { host: _ } => false
-    UnitHoldHostNotRequired { host: _ } => false
-    UnitHoldHostUndecided { host: _ } => false
+  let stores = gunbc.host.managed_host_unit_hold.unit_hold_store_hosts()
+  (match gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+    gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: s } =>
+      (s.key as String) == "mtcollins1"
+        && (s.store_host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
+        && (s.host.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
+    gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
   })
     && count(stores) == 1
-    && stores |> all(h => (h as String) == (operator_host_srv1 as String))
-    && (match admit_maintenance_hold_in(admissions: admissions_of(hosts: managed_hosts()), host: operator_host_mtcollins1 as NonEmptyStr) {
-      MaintenanceHoldAdmitted { hold: m } => (m.reason_env as String) == "GUNBC_MTCOLLINS1_MAINTENANCE_REASON" && (m.subject.key as String) == (operator_host_mtcollins1 as String)
-      MaintenanceHoldHostRefused { admission: _ } => false
-      MaintenanceHoldNoReasonVariable { host: _ } => false
+    && stores |> all(h => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
+    && (match gunbc.host.managed_host_unit_hold.admit_maintenance_hold_in(admissions: admissions_of(hosts: gunbc.host.managed_host.managed_hosts()), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldAdmitted { hold: m } => (m.reason_env as String) == "GUNBC_MTCOLLINS1_MAINTENANCE_REASON" && (m.subject.key as String) == "mtcollins1"
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldHostRefused { admission: _ } => false
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldNoReasonVariable { host: _ } => false
     })
 }
 
-fn admissions_of(hosts: List<ManagedHost>) -> List<UnitHoldAdmission> {
-  map(hosts, h => admit_unit_hold_subject(host: h))
+fn admissions_of(hosts: std.types.List<gunbc.host.managed_host.ManagedHost>) -> std.types.List<gunbc.host.managed_host_unit_hold.UnitHoldAdmission> {
+  map(hosts, h => gunbc.host.managed_host_unit_hold.admit_unit_hold_subject(host: h))
 }
 
-fn refusal_names(admission_text: NonEmptyStr?, pattern: String) -> Bool {
+fn refusal_names(admission_text: std.types.NonEmptyStr?, pattern: String) -> Bool {
   match admission_text {
-    Present { value: t } => string_contains(s: t as String, pattern: pattern)
-    Absent => false
+    std.optional.Present { value: t } => string_contains(s: t as String, pattern: pattern)
+    std.optional.Absent => false
   }
 }
 
 test fn w_a_host_that_is_not_a_managed_host_is_refused_by_name() -> Bool {
-  let unmanaged = unit_hold_admission_for(host: "mtjade1" as NonEmptyStr)
+  let unmanaged = gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: "mtjade1" as std.types.NonEmptyStr)
   (match unmanaged {
-    UnitHoldHostNotManaged { host: h } => (h as String) == "mtjade1"
-    UnitHoldHostAdmitted { subject: _ } => false
-    UnitHoldHostNotRequired { host: _ } => false
-    UnitHoldHostUndecided { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: h } => (h as String) == "mtjade1"
+    gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
   })
-    && refusal_names(admission_text: unit_hold_host_admission_refusal(admission: unmanaged), pattern: "'mtjade1' is not a managed host")
-    && (match unit_hold_admission_in(admissions: [], host: operator_host_mtcollins1 as NonEmptyStr) {
-      UnitHoldHostNotManaged { host: h } => (h as String) == (operator_host_mtcollins1 as String)
-      UnitHoldHostAdmitted { subject: _ } => false
-      UnitHoldHostNotRequired { host: _ } => false
-      UnitHoldHostUndecided { host: _ } => false
+    && refusal_names(admission_text: gunbc.host.managed_host_unit_hold.unit_hold_host_admission_refusal(admission: unmanaged), pattern: "'mtjade1' is not a managed host")
+    && (match gunbc.host.managed_host_unit_hold.unit_hold_admission_in(admissions: [], host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
+      gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
     })
-    && (match admit_maintenance_hold_in(admissions: admissions_of(hosts: managed_hosts()), host: "mtjade1" as NonEmptyStr) {
-      MaintenanceHoldHostRefused { admission: a } => refusal_names(admission_text: unit_hold_host_admission_refusal(admission: a), pattern: "'mtjade1' is not a managed host")
-      MaintenanceHoldAdmitted { hold: _ } => false
-      MaintenanceHoldNoReasonVariable { host: _ } => false
+    && (match gunbc.host.managed_host_unit_hold.admit_maintenance_hold_in(admissions: admissions_of(hosts: gunbc.host.managed_host.managed_hosts()), host: "mtjade1" as std.types.NonEmptyStr) {
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldHostRefused { admission: a } => refusal_names(admission_text: gunbc.host.managed_host_unit_hold.unit_hold_host_admission_refusal(admission: a), pattern: "'mtjade1' is not a managed host")
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldAdmitted { hold: _ } => false
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldNoReasonVariable { host: _ } => false
     })
 }
 
 test fn w_a_managed_host_with_no_unit_hold_is_refused_and_has_no_store() -> Bool {
-  managed_hosts() |> all(h => {
-    let other = managed_host_fixture(host: "fixture-unheld-host", access: h.access, secure: h.secure, smpro: h.smpro)
-    let unheld = unit_hold_subject_under(host: h, decision: Present { value: ResetNoUnitHold })
-    let other_unheld = unit_hold_subject_under(host: other, decision: Present { value: ResetNoUnitHold })
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
+    let other = gunbc.host.managed_host.managed_host_fixture(host: "fixture-unheld-host", access: h.access, secure: h.secure, smpro: h.smpro)
+    let unheld = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: h, decision: std.optional.optional_present(value: gunbc.host.host_maintenance_hold_reason.ResetNoUnitHold))
+    let other_unheld = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: other, decision: std.optional.optional_present(value: gunbc.host.host_maintenance_hold_reason.ResetNoUnitHold))
     let direct = match unheld {
-      UnitHoldNotRequired { host: x } => (x as String) == (h.host as String)
-      UnitHoldSubjectAdmitted { subject: _ } => false
-      UnitHoldUndecided { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldNotRequired { host: x } => (x as String) == (h.host as String)
+      gunbc.host.managed_host_unit_hold.UnitHoldSubjectAdmitted { subject: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldUndecided { host: _ } => false
     }
-    let by_label = unit_hold_admission_in(admissions: [unheld], host: h.host as NonEmptyStr)
+    let by_label = gunbc.host.managed_host_unit_hold.unit_hold_admission_in(admissions: [unheld], host: h.host as std.types.NonEmptyStr)
     let refused = match by_label {
-      UnitHoldHostNotRequired { host: x } => (x as String) == (h.host as String)
-      UnitHoldHostAdmitted { subject: _ } => false
-      UnitHoldHostNotManaged { host: _ } => false
-      UnitHoldHostUndecided { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: x } => (x as String) == (h.host as String)
+      gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
     }
-    let beside_a_held_row = match unit_hold_admission_in(admissions: [other_unheld, admit_unit_hold_subject(host: h)], host: "fixture-unheld-host" as NonEmptyStr) {
-      UnitHoldHostNotRequired { host: x } => (x as String) == "fixture-unheld-host"
-      UnitHoldHostAdmitted { subject: _ } => false
-      UnitHoldHostNotManaged { host: _ } => false
-      UnitHoldHostUndecided { host: _ } => false
+    let beside_a_held_row = match gunbc.host.managed_host_unit_hold.unit_hold_admission_in(admissions: [other_unheld, gunbc.host.managed_host_unit_hold.admit_unit_hold_subject(host: h)], host: "fixture-unheld-host" as std.types.NonEmptyStr) {
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: x } => (x as String) == "fixture-unheld-host"
+      gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
     }
-    let maintenance = match admit_maintenance_hold_in(admissions: [unheld], host: h.host as NonEmptyStr) {
-      MaintenanceHoldHostRefused { admission: a } => refusal_names(admission_text: unit_hold_host_admission_refusal(admission: a), pattern: "declares no unit hold")
-      MaintenanceHoldAdmitted { hold: _ } => false
-      MaintenanceHoldNoReasonVariable { host: _ } => false
+    let maintenance = match gunbc.host.managed_host_unit_hold.admit_maintenance_hold_in(admissions: [unheld], host: h.host as std.types.NonEmptyStr) {
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldHostRefused { admission: a } => refusal_names(admission_text: gunbc.host.managed_host_unit_hold.unit_hold_host_admission_refusal(admission: a), pattern: "declares no unit hold")
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldAdmitted { hold: _ } => false
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldNoReasonVariable { host: _ } => false
     }
-    let stores = unit_hold_store_hosts_of(admissions: [other_unheld, admit_unit_hold_subject(host: h)])
+    let stores = gunbc.host.managed_host_unit_hold.unit_hold_store_hosts_of(admissions: [other_unheld, gunbc.host.managed_host_unit_hold.admit_unit_hold_subject(host: h)])
     direct && refused && beside_a_held_row && maintenance
-      && refusal_names(admission_text: unit_hold_host_admission_refusal(admission: by_label), pattern: "declares no unit hold")
-      && count(unit_hold_store_hosts_of(admissions: [unheld, other_unheld])) == 0
+      && refusal_names(admission_text: gunbc.host.managed_host_unit_hold.unit_hold_host_admission_refusal(admission: by_label), pattern: "declares no unit hold")
+      && count(gunbc.host.managed_host_unit_hold.unit_hold_store_hosts_of(admissions: [unheld, other_unheld])) == 0
       && count(stores) == 1
-      && stores |> all(s => (s as String) == (operator_host_srv1 as String))
-  }) && count(managed_hosts()) == 1
+      && stores |> all(s => (s as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_a_managed_host_with_no_hold_decision_is_undecided_and_refused() -> Bool {
-  managed_hosts() |> all(h => {
-    let renamed = managed_host_fixture(host: "fixture-undecided-host", access: h.access, secure: h.secure, smpro: h.smpro)
-    let undecided = admit_unit_hold_subject(host: renamed)
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
+    let renamed = gunbc.host.managed_host.managed_host_fixture(host: "fixture-undecided-host", access: h.access, secure: h.secure, smpro: h.smpro)
+    let undecided = gunbc.host.managed_host_unit_hold.admit_unit_hold_subject(host: renamed)
     let direct = match undecided {
-      UnitHoldUndecided { host: x } => (x as String) == "fixture-undecided-host"
-      UnitHoldNotRequired { host: _ } => false
-      UnitHoldSubjectAdmitted { subject: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldUndecided { host: x } => (x as String) == "fixture-undecided-host"
+      gunbc.host.managed_host_unit_hold.UnitHoldNotRequired { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldSubjectAdmitted { subject: _ } => false
     }
-    let withheld = match unit_hold_subject_under(host: h, decision: none) {
-      UnitHoldUndecided { host: x } => (x as String) == (h.host as String)
-      UnitHoldNotRequired { host: _ } => false
-      UnitHoldSubjectAdmitted { subject: _ } => false
+    let withheld = match gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: h, decision: none) {
+      gunbc.host.managed_host_unit_hold.UnitHoldUndecided { host: x } => (x as String) == (h.host as String)
+      gunbc.host.managed_host_unit_hold.UnitHoldNotRequired { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldSubjectAdmitted { subject: _ } => false
     }
-    let by_label = unit_hold_admission_in(admissions: [undecided, admit_unit_hold_subject(host: h)], host: "fixture-undecided-host" as NonEmptyStr)
+    let by_label = gunbc.host.managed_host_unit_hold.unit_hold_admission_in(admissions: [undecided, gunbc.host.managed_host_unit_hold.admit_unit_hold_subject(host: h)], host: "fixture-undecided-host" as std.types.NonEmptyStr)
     let refused = match by_label {
-      UnitHoldHostUndecided { host: x } => (x as String) == "fixture-undecided-host"
-      UnitHoldHostNotRequired { host: _ } => false
-      UnitHoldHostAdmitted { subject: _ } => false
-      UnitHoldHostNotManaged { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: x } => (x as String) == "fixture-undecided-host"
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: _ } => false
     }
-    let maintenance = match admit_maintenance_hold_in(admissions: [undecided], host: "fixture-undecided-host" as NonEmptyStr) {
-      MaintenanceHoldHostRefused { admission: a } => refusal_names(admission_text: unit_hold_host_admission_refusal(admission: a), pattern: "has no unit hold decision")
-      MaintenanceHoldAdmitted { hold: _ } => false
-      MaintenanceHoldNoReasonVariable { host: _ } => false
+    let maintenance = match gunbc.host.managed_host_unit_hold.admit_maintenance_hold_in(admissions: [undecided], host: "fixture-undecided-host" as std.types.NonEmptyStr) {
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldHostRefused { admission: a } => refusal_names(admission_text: gunbc.host.managed_host_unit_hold.unit_hold_host_admission_refusal(admission: a), pattern: "has no unit hold decision")
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldAdmitted { hold: _ } => false
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldNoReasonVariable { host: _ } => false
     }
     direct && withheld && refused && maintenance
-      && refusal_names(admission_text: unit_hold_host_admission_refusal(admission: by_label), pattern: "has no unit hold decision")
-      && count(unit_hold_store_hosts_of(admissions: [undecided])) == 0
-  }) && count(managed_hosts()) == 1
+      && refusal_names(admission_text: gunbc.host.managed_host_unit_hold.unit_hold_host_admission_refusal(admission: by_label), pattern: "has no unit hold decision")
+      && count(gunbc.host.managed_host_unit_hold.unit_hold_store_hosts_of(admissions: [undecided])) == 0
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_a_held_host_with_no_reason_variable_is_refused_for_maintenance() -> Bool {
-  managed_hosts() |> all(h => {
-    let unnamed = unit_hold_subject_under(
-      host: managed_host_fixture(host: "fixture-no-reason-host", access: h.access, secure: h.secure, smpro: h.smpro),
-      decision: unit_hold_decision(host: h.host),
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
+    let unnamed = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(
+      host: gunbc.host.managed_host.managed_host_fixture(host: "fixture-no-reason-host", access: h.access, secure: h.secure, smpro: h.smpro),
+      decision: gunbc.host.host_maintenance_hold_reason.unit_hold_decision(host: h.host),
     )
-    let held = match unit_hold_admission_in(admissions: [unnamed], host: "fixture-no-reason-host" as NonEmptyStr) {
-      UnitHoldHostAdmitted { subject: _ } => true
-      UnitHoldHostNotManaged { host: _ } => false
-      UnitHoldHostNotRequired { host: _ } => false
-      UnitHoldHostUndecided { host: _ } => false
+    let held = match gunbc.host.managed_host_unit_hold.unit_hold_admission_in(admissions: [unnamed], host: "fixture-no-reason-host" as std.types.NonEmptyStr) {
+      gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: _ } => true
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
     }
-    let maintenance = match admit_maintenance_hold_in(admissions: [unnamed], host: "fixture-no-reason-host" as NonEmptyStr) {
-      MaintenanceHoldNoReasonVariable { host: x } => (x as String) == "fixture-no-reason-host"
-      MaintenanceHoldAdmitted { hold: _ } => false
-      MaintenanceHoldHostRefused { admission: _ } => false
+    let maintenance = match gunbc.host.managed_host_unit_hold.admit_maintenance_hold_in(admissions: [unnamed], host: "fixture-no-reason-host" as std.types.NonEmptyStr) {
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldNoReasonVariable { host: x } => (x as String) == "fixture-no-reason-host"
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldAdmitted { hold: _ } => false
+      gunbc.host.managed_host_unit_hold.MaintenanceHoldHostRefused { admission: _ } => false
     }
-    let shared = unit_hold_store_hosts_of(admissions: [unnamed, admit_unit_hold_subject(host: h), unnamed])
+    let shared = gunbc.host.managed_host_unit_hold.unit_hold_store_hosts_of(admissions: [unnamed, gunbc.host.managed_host_unit_hold.admit_unit_hold_subject(host: h), unnamed])
     held && maintenance
       && count(shared) == 1
-      && shared |> all(x => (x as String) == (operator_host_srv1 as String))
-  }) && count(managed_hosts()) == 1
+      && shared |> all(x => (x as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
-fn exit_refused_naming(e: ProcessExit, pattern: String) -> Bool {
+fn exit_refused_naming(e: std.process.ProcessExit, pattern: String) -> Bool {
   match e {
-    ExitSuccess => false
-    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: pattern)
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: pattern)
   }
 }
 
 test fn w_the_operator_entries_refuse_an_unnamed_or_unmanaged_host() -> Bool {
-  exit_refused_naming(e: maintenance_hold_take(host: ""), pattern: "no host named")
-    && exit_refused_naming(e: maintenance_hold_release(host: " "), pattern: "no host named")
-    && exit_refused_naming(e: maintenance_hold_take(host: "mtjade1"), pattern: "'mtjade1' is not a managed host")
-    && exit_refused_naming(e: maintenance_hold_release(host: "mtjade1"), pattern: "'mtjade1' is not a managed host")
+  exit_refused_naming(e: gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: ""), pattern: "no host named")
+    && exit_refused_naming(e: gunbc.host.managed_host_unit_hold.maintenance_hold_release(host: " "), pattern: "no host named")
+    && exit_refused_naming(e: gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: "mtjade1"), pattern: "'mtjade1' is not a managed host")
+    && exit_refused_naming(e: gunbc.host.managed_host_unit_hold.maintenance_hold_release(host: "mtjade1"), pattern: "'mtjade1' is not a managed host")
 }
 
 test fn w_a_process_observed_off_the_store_host_is_refused_and_one_on_it_is_admitted() -> Bool {
-  match unit_hold_admission_for(host: operator_host_mtcollins1 as NonEmptyStr) {
-    UnitHoldHostNotManaged { host: _ } => false
-    UnitHoldHostNotRequired { host: _ } => false
-    UnitHoldHostUndecided { host: _ } => false
-    UnitHoldHostAdmitted { subject: s } => {
-      let elsewhere = unit_hold_store_executor_decision(subject: s, observed: Present { value: "srv2\n" })
-      let here = unit_hold_store_executor_decision(subject: s, observed: Present { value: "srv1\n" })
+  match gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+    gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: s } => {
+      let elsewhere = gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: std.optional.optional_present(value: "srv2\n"))
+      let here = gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: std.optional.optional_present(value: "srv1\n"))
       (match elsewhere {
-        UnitHoldExecutorElsewhere { observed: o, store_host: h, allocated: a } => (o as String) == "srv2" && (h as String) == (operator_host_srv1 as String) && (a as String) == "srv1"
-        UnitHoldExecutorIsStoreHost { observed: _ } => false
-        UnitHoldStoreHostUnallocated { store_host: _ } => false
-        UnitHoldExecutorUnread { store_host: _ } => false
+        gunbc.host.managed_host_unit_hold.UnitHoldExecutorElsewhere { observed: o, store_host: h, allocated: a } => (o as String) == "srv2" && (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) && (a as String) == "srv1"
+        gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: _ } => false
+        gunbc.host.managed_host_unit_hold.UnitHoldStoreHostUnallocated { store_host: _ } => false
+        gunbc.host.managed_host_unit_hold.UnitHoldExecutorUnread { store_host: _ } => false
       })
-        && refusal_names(admission_text: unit_hold_store_executor_refusal(key: s.key, decision: elsewhere), pattern: "this process observes its own host as 'srv2'")
-        && refusal_names(admission_text: unit_hold_store_executor_refusal(key: s.key, decision: elsewhere), pattern: "nothing was read or written")
+        && refusal_names(admission_text: gunbc.host.managed_host_unit_hold.unit_hold_store_executor_refusal(key: s.key, decision: elsewhere), pattern: "this process observes its own host as 'srv2'")
+        && refusal_names(admission_text: gunbc.host.managed_host_unit_hold.unit_hold_store_executor_refusal(key: s.key, decision: elsewhere), pattern: "nothing was read or written")
         && (match here {
-          UnitHoldExecutorIsStoreHost { observed: o } => (o as String) == "srv1"
-          UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
-          UnitHoldStoreHostUnallocated { store_host: _ } => false
-          UnitHoldExecutorUnread { store_host: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: o } => (o as String) == "srv1"
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldStoreHostUnallocated { store_host: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorUnread { store_host: _ } => false
         })
-        && not_refused(r: unit_hold_store_executor_refusal(key: s.key, decision: here))
-        && (match unit_hold_store_executor_decision(subject: s, observed: none) {
-          UnitHoldExecutorUnread { store_host: _ } => true
-          UnitHoldExecutorIsStoreHost { observed: _ } => false
-          UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
-          UnitHoldStoreHostUnallocated { store_host: _ } => false
+        && not_refused(r: gunbc.host.managed_host_unit_hold.unit_hold_store_executor_refusal(key: s.key, decision: here))
+        && (match gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: none) {
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorUnread { store_host: _ } => true
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldStoreHostUnallocated { store_host: _ } => false
         })
-        && (match unit_hold_store_executor_decision(subject: s, observed: Present { value: " \n" }) {
-          UnitHoldExecutorUnread { store_host: _ } => true
-          UnitHoldExecutorIsStoreHost { observed: _ } => false
-          UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
-          UnitHoldStoreHostUnallocated { store_host: _ } => false
+        && (match gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: (std.optional.optional_present(value: " \n"))) {
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorUnread { store_host: _ } => true
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldStoreHostUnallocated { store_host: _ } => false
         })
     }
   }
 }
 
 test fn w_the_executor_carrier_is_minted_only_from_this_process_own_hostname() -> Bool {
-  match unit_hold_admission_for(host: operator_host_mtcollins1 as NonEmptyStr) {
-    UnitHoldHostNotManaged { host: _ } => false
-    UnitHoldHostNotRequired { host: _ } => false
-    UnitHoldHostUndecided { host: _ } => false
-    UnitHoldHostAdmitted { subject: s } =>
-      match unit_hold_store_executor(subject: s, tree: host_state_tree()) {
-        UnitHoldOnStoreHost { executor: e } => (e.observed_hostname as String) == "srv1" && (e.subject.key as String) == (s.key as String)
-        UnitHoldNotOnStoreHost { reason: r } => string_contains(s: r as String, pattern: "nothing was read or written")
-        UnitHoldStoreUnreadyOnExecutor { detail: _ } => false
+  match gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+    gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
+    gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: s } =>
+      match gunbc.host.managed_host_unit_hold.unit_hold_store_executor(subject: s, tree: gunbc.host_state_root.host_state_tree()) {
+        gunbc.host.managed_host_unit_hold.UnitHoldOnStoreHost { executor: e } => (e.observed_hostname as String) == "srv1" && (e.subject.key as String) == (s.key as String)
+        gunbc.host.managed_host_unit_hold.UnitHoldNotOnStoreHost { reason: r } => string_contains(s: r as String, pattern: "nothing was read or written")
+        gunbc.host.managed_host_unit_hold.UnitHoldStoreUnreadyOnExecutor { detail: _ } => false
       }
   }
 }
 
 test fn w_a_store_host_with_no_allocated_hostname_refuses_the_executor() -> Bool {
-  managed_hosts() |> all(h => {
-    let adrift = unit_hold_subject_under(host: h, decision: Present { value: ResetUnitHoldRequired { key: h.host as NonEmptyStr, store_host: "fixture-unallocated-store" as NonEmptyStr } })
-    match unit_hold_admission_in(admissions: [adrift], host: h.host as NonEmptyStr) {
-      UnitHoldHostNotManaged { host: _ } => false
-      UnitHoldHostNotRequired { host: _ } => false
-      UnitHoldHostUndecided { host: _ } => false
-      UnitHoldHostAdmitted { subject: s } => {
-        let d = unit_hold_store_executor_decision(subject: s, observed: Present { value: "fixture-unallocated-store" })
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
+    let adrift = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: h, decision: std.optional.optional_present(value: gunbc.host.host_maintenance_hold_reason.ResetUnitHoldRequired { key: h.host as std.types.NonEmptyStr, store_host: "fixture-unallocated-store" as std.types.NonEmptyStr }))
+    match gunbc.host.managed_host_unit_hold.unit_hold_admission_in(admissions: [adrift], host: h.host as std.types.NonEmptyStr) {
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
+      gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: s } => {
+        let d = gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: std.optional.optional_present(value: "fixture-unallocated-store"))
         (match d {
-          UnitHoldStoreHostUnallocated { store_host: x } => (x as String) == "fixture-unallocated-store"
-          UnitHoldExecutorIsStoreHost { observed: _ } => false
-          UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
-          UnitHoldExecutorUnread { store_host: _ } => false
-        }) && refusal_names(admission_text: unit_hold_store_executor_refusal(key: s.key, decision: d), pattern: "no hostname allocated")
+          gunbc.host.managed_host_unit_hold.UnitHoldStoreHostUnallocated { store_host: x } => (x as String) == "fixture-unallocated-store"
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldExecutorUnread { store_host: _ } => false
+        }) && refusal_names(admission_text: gunbc.host.managed_host_unit_hold.unit_hold_store_executor_refusal(key: s.key, decision: d), pattern: "no hostname allocated")
       }
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
-data fixture_slot_key: NonEmptyStr = "fixture-unit" as NonEmptyStr
+data fixture_slot_key: std.types.NonEmptyStr = "fixture-unit" as std.types.NonEmptyStr
 
-data holder_process: ProcessIdentity = ProcessIdentity { boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr, pid: 3975, start_time: "81234" as NonEmptyStr }
+data holder_process: gunbc.build_cache.build_cache_instance.ProcessIdentity = gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr, pid: 3975, start_time: "81234" as std.types.NonEmptyStr }
 
-fn first_generation() -> CasGeneration {
-  cas_generation_first()
+fn first_generation() -> std.durable_compare_and_set.CasGeneration {
+  std.durable_compare_and_set.cas_generation_first()
 }
 
-fn refused_naming(r: NonEmptyStr?, pattern: String) -> Bool {
+fn refused_naming(r: std.types.NonEmptyStr?, pattern: String) -> Bool {
   match r {
-    Present { value: why } => string_contains(s: why as String, pattern: pattern) && string_contains(s: why as String, pattern: "controller untouched")
-    Absent => false
+    std.optional.Present { value: why } => string_contains(s: why as String, pattern: pattern) && string_contains(s: why as String, pattern: "controller untouched")
+    std.optional.Absent => false
   }
 }
 
-fn not_refused(r: NonEmptyStr?) -> Bool {
+fn not_refused(r: std.types.NonEmptyStr?) -> Bool {
   match r {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn the_boot_refuses_under_an_active_maintenance_hold_and_names_the_holder() -> Bool {
-  let held = FileHoldOccupied {
+  let held = gunbc.durable_exclusive_hold_file_store.FileHoldOccupied {
     slot_key: fixture_slot_key,
-    holder: operator_maintenance_owner(reason: "reseating DIMMs"),
+    holder: gunbc.host.managed_host_unit_hold.operator_maintenance_owner(reason: "reseating DIMMs"),
     generation: first_generation(),
   }
-  refused_naming(r: unit_hold_refusal(outcome: held), pattern: "operator-maintenance:reseating DIMMs")
-    && not_refused(r: unit_hold_refusal(outcome: FileHoldAcquired { slot_key: fixture_slot_key, owner: boot_run_owner(run_id: "42", process: holder_process, pid_namespace: "pid:[4026531836]"), generation: first_generation(), acquisition_fence: hold_fence_of(hold: file_hold_ref(root: "managed-host-witness-store" as NonEmptyStr, slot_key: fixture_slot_key), generation: first_generation()) }))
+  refused_naming(r: gunbc.host.managed_host_unit_hold.unit_hold_refusal(outcome: held), pattern: "operator-maintenance:reseating DIMMs")
+    && not_refused(r: gunbc.host.managed_host_unit_hold.unit_hold_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: fixture_slot_key, owner: gunbc.host.managed_host_unit_hold.boot_run_owner(run_id: "42", process: holder_process, pid_namespace: "pid:[4026531836]"), generation: first_generation(), acquisition_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "managed-host-witness-store" as std.types.NonEmptyStr, slot_key: fixture_slot_key), generation: first_generation()) }))
 }
 
 test fn a_second_writer_refuses_while_another_run_holds_the_unit() -> Bool {
-  refused_naming(r: unit_hold_refusal(outcome: FileHoldOccupied { slot_key: fixture_slot_key, holder: boot_run_owner(run_id: "41", process: holder_process, pid_namespace: "pid:[4026531836]"), generation: first_generation() }), pattern: "boot-run:41")
-    && refused_naming(r: unit_hold_refusal(outcome: FileHoldOccupied { slot_key: fixture_slot_key, holder: host_reset_owner(attempt: "srv1-mtcollins1"), generation: first_generation() }), pattern: "host-reset-return:srv1-mtcollins1")
+  refused_naming(r: gunbc.host.managed_host_unit_hold.unit_hold_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: fixture_slot_key, holder: gunbc.host.managed_host_unit_hold.boot_run_owner(run_id: "41", process: holder_process, pid_namespace: "pid:[4026531836]"), generation: first_generation() }), pattern: "boot-run:41")
+    && refused_naming(r: gunbc.host.managed_host_unit_hold.unit_hold_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: fixture_slot_key, holder: gunbc.host.managed_host_unit_hold.host_reset_owner(attempt: "srv1-mtcollins1"), generation: first_generation() }), pattern: "host-reset-return:srv1-mtcollins1")
 }
 
 test fn an_unreadable_or_contended_hold_refuses_rather_than_proceeding() -> Bool {
-  refused_naming(r: unit_hold_refusal(outcome: FileHoldAcquireLost { slot_key: fixture_slot_key }), pattern: "lost the race")
-    && refused_naming(r: unit_hold_refusal(outcome: FileHoldSlotUndecodable { slot_key: fixture_slot_key, generation: first_generation(), detail: "garbage" }), pattern: "undecodable")
+  refused_naming(r: gunbc.host.managed_host_unit_hold.unit_hold_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: fixture_slot_key }), pattern: "lost the race")
+    && refused_naming(r: gunbc.host.managed_host_unit_hold.unit_hold_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: fixture_slot_key, generation: first_generation(), detail: "garbage" }), pattern: "undecodable")
 }
 
-fn round_trips(o: UnitHoldOwner, label: String) -> Bool {
-  match decode_unit_hold_owner(owner: unit_hold_owner_ref(o: o)) {
-    UnitHoldOwnerDecoded { owner: d } => unit_hold_owner_label(o: d) == label
-    UnitHoldOwnerUnrecognized { raw: _ } => false
+fn round_trips(o: gunbc.host.managed_host_unit_hold.UnitHoldOwner, label: String) -> Bool {
+  match gunbc.host.managed_host_unit_hold.decode_unit_hold_owner(owner: gunbc.host.managed_host_unit_hold.unit_hold_owner_ref(o: o)) {
+    gunbc.host.managed_host_unit_hold.UnitHoldOwnerDecoded { owner: d } => gunbc.host.managed_host_unit_hold.unit_hold_owner_label(o: d) == label
+    gunbc.host.managed_host_unit_hold.UnitHoldOwnerUnrecognized { raw: _ } => false
   }
 }
 
 test fn every_holder_kind_round_trips_and_a_foreign_owner_is_refused() -> Bool {
-  round_trips(o: OperatorMaintenance { reason: "reseating DIMMs" as NonEmptyStr }, label: "operator maintenance: reseating DIMMs")
-    && round_trips(o: ProcessHeldRun { kind: BootRunKind, run_id: "41" as NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as NonEmptyStr }, label: "the boot run 41 (process 3975 on boot 73c8153e-0e0e-4480-a36c-bc7560c50e8b)")
-    && round_trips(o: HostResetReturn { attempt: "srv1-mtcollins1" as NonEmptyStr }, label: "host reset-return attempt srv1-mtcollins1")
-    && round_trips(o: ProcessHeldRun { kind: KvmObserverProbeKind, run_id: "36800000000" as NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as NonEmptyStr }, label: "the KVM observer probe run 36800000000 (process 3975 on boot 73c8153e-0e0e-4480-a36c-bc7560c50e8b)")
-    && round_trips(o: ProcessHeldRun { kind: QualificationRunKind, run_id: "40500000000" as NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as NonEmptyStr }, label: "the qualification run 40500000000 (process 3975 on boot 73c8153e-0e0e-4480-a36c-bc7560c50e8b)")
-    && match decode_unit_hold_owner(owner: "someone-else:x" as DurableHoldOwnerRef) {
-      UnitHoldOwnerUnrecognized { raw: _ } => true
-      UnitHoldOwnerDecoded { owner: _ } => false
+  round_trips(o: gunbc.host.managed_host_unit_hold.OperatorMaintenance { reason: "reseating DIMMs" as std.types.NonEmptyStr }, label: "operator maintenance: reseating DIMMs")
+    && round_trips(o: gunbc.host.managed_host_unit_hold.ProcessHeldRun { kind: gunbc.host.managed_host_unit_hold.BootRunKind, run_id: "41" as std.types.NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as std.types.NonEmptyStr }, label: "the boot run 41 (process 3975 on boot 73c8153e-0e0e-4480-a36c-bc7560c50e8b)")
+    && round_trips(o: gunbc.host.managed_host_unit_hold.HostResetReturn { attempt: "srv1-mtcollins1" as std.types.NonEmptyStr }, label: "host reset-return attempt srv1-mtcollins1")
+    && round_trips(o: gunbc.host.managed_host_unit_hold.ProcessHeldRun { kind: gunbc.host.managed_host_unit_hold.KvmObserverProbeKind, run_id: "36800000000" as std.types.NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as std.types.NonEmptyStr }, label: "the KVM observer probe run 36800000000 (process 3975 on boot 73c8153e-0e0e-4480-a36c-bc7560c50e8b)")
+    && round_trips(o: gunbc.host.managed_host_unit_hold.ProcessHeldRun { kind: gunbc.host.managed_host_unit_hold.QualificationRunKind, run_id: "40500000000" as std.types.NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as std.types.NonEmptyStr }, label: "the qualification run 40500000000 (process 3975 on boot 73c8153e-0e0e-4480-a36c-bc7560c50e8b)")
+    && match gunbc.host.managed_host_unit_hold.decode_unit_hold_owner(owner: "someone-else:x" as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+      gunbc.host.managed_host_unit_hold.UnitHoldOwnerUnrecognized { raw: _ } => true
+      gunbc.host.managed_host_unit_hold.UnitHoldOwnerDecoded { owner: _ } => false
     }
-    && match decode_unit_hold_owner(owner: "host-reset-return:" as DurableHoldOwnerRef) {
-      UnitHoldOwnerUnrecognized { raw: _ } => true
-      UnitHoldOwnerDecoded { owner: _ } => false
+    && match gunbc.host.managed_host_unit_hold.decode_unit_hold_owner(owner: "host-reset-return:" as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+      gunbc.host.managed_host_unit_hold.UnitHoldOwnerUnrecognized { raw: _ } => true
+      gunbc.host.managed_host_unit_hold.UnitHoldOwnerDecoded { owner: _ } => false
     }
 }
 
-fn probe_owner(run_id: NonEmptyStr) -> DurableHoldOwnerRef {
-  unit_hold_owner_ref(o: ProcessHeldRun { kind: KvmObserverProbeKind, run_id: run_id, process: holder_process, pid_namespace: "pid:[4026531836]" as NonEmptyStr })
+fn probe_owner(run_id: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  gunbc.host.managed_host_unit_hold.unit_hold_owner_ref(o: gunbc.host.managed_host_unit_hold.ProcessHeldRun { kind: gunbc.host.managed_host_unit_hold.KvmObserverProbeKind, run_id: run_id, process: holder_process, pid_namespace: "pid:[4026531836]" as std.types.NonEmptyStr })
 }
 
 test fn the_release_targets_only_this_runs_probe_hold_at_its_observed_generation() -> Bool {
-  match probe_hold_release_decision(observed: HoldSlotHeld { generation: first_generation(), owner: probe_owner(run_id: "36800000000") }, run_id: "36800000000") {
-    ProbeHoldReleaseAt { owner: o, generation: g } => (o as String) == (probe_owner(run_id: "36800000000") as String) && g == first_generation()
+  match gunbc.host.managed_host_unit_hold.probe_hold_release_decision(observed: (std.durable_exclusive_hold.HoldSlotHeld { generation: first_generation(), owner: probe_owner(run_id: "36800000000") }), run_id: "36800000000") {
+    gunbc.host.managed_host_unit_hold.ProbeHoldReleaseAt { owner: o, generation: g } => (o as String) == (probe_owner(run_id: "36800000000") as String) && g == first_generation()
     _ => false
   }
 }
 
-fn foreign(observed_owner: DurableHoldOwnerRef, pattern: String) -> Bool {
-  match probe_hold_release_decision(observed: HoldSlotHeld { generation: first_generation(), owner: observed_owner }, run_id: "36800000000") {
-    ProbeHoldForeignNoop { holder: h } => string_contains(s: h, pattern: pattern)
+fn foreign(observed_owner: std.durable_exclusive_hold.DurableHoldOwnerRef, pattern: String) -> Bool {
+  match gunbc.host.managed_host_unit_hold.probe_hold_release_decision(observed: (std.durable_exclusive_hold.HoldSlotHeld { generation: first_generation(), owner: observed_owner }), run_id: "36800000000") {
+    gunbc.host.managed_host_unit_hold.ProbeHoldForeignNoop { holder: h } => string_contains(s: h, pattern: pattern)
     _ => false
   }
 }
 
 test fn a_foreign_holder_is_never_released() -> Bool {
   foreign(observed_owner: probe_owner(run_id: "36800000001"), pattern: "36800000001")
-    && foreign(observed_owner: boot_run_owner(run_id: "36800000000", process: holder_process, pid_namespace: "pid:[4026531836]"), pattern: "boot run 36800000000")
-    && foreign(observed_owner: host_reset_owner(attempt: "srv1-mtcollins1"), pattern: "reset-return")
-    && foreign(observed_owner: operator_maintenance_owner(reason: "reseating DIMMs"), pattern: "reseating DIMMs")
-    && foreign(observed_owner: "someone-else:36800000000" as DurableHoldOwnerRef, pattern: "someone-else")
-    && foreign(observed_owner: unit_hold_owner_ref(o: ProcessHeldRun { kind: QualificationRunKind, run_id: "36800000000" as NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as NonEmptyStr }), pattern: "qualification run 36800000000")
+    && foreign(observed_owner: gunbc.host.managed_host_unit_hold.boot_run_owner(run_id: "36800000000", process: holder_process, pid_namespace: "pid:[4026531836]"), pattern: "boot run 36800000000")
+    && foreign(observed_owner: gunbc.host.managed_host_unit_hold.host_reset_owner(attempt: "srv1-mtcollins1"), pattern: "reset-return")
+    && foreign(observed_owner: gunbc.host.managed_host_unit_hold.operator_maintenance_owner(reason: "reseating DIMMs"), pattern: "reseating DIMMs")
+    && foreign(observed_owner: "someone-else:36800000000" as std.durable_exclusive_hold.DurableHoldOwnerRef, pattern: "someone-else")
+    && foreign(observed_owner: gunbc.host.managed_host_unit_hold.unit_hold_owner_ref(o: gunbc.host.managed_host_unit_hold.ProcessHeldRun { kind: gunbc.host.managed_host_unit_hold.QualificationRunKind, run_id: "36800000000" as std.types.NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as std.types.NonEmptyStr }), pattern: "qualification run 36800000000")
 }
 
 test fn each_process_held_kind_keeps_its_store_tag() -> Bool {
-  starts_with(s: unit_hold_owner_ref(o: ProcessHeldRun { kind: BootRunKind, run_id: "41" as NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as NonEmptyStr }) as String, prefix: "boot-run:41")
-    && starts_with(s: unit_hold_owner_ref(o: ProcessHeldRun { kind: KvmObserverProbeKind, run_id: "41" as NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as NonEmptyStr }) as String, prefix: "kvm-observer:41")
-    && starts_with(s: unit_hold_owner_ref(o: ProcessHeldRun { kind: QualificationRunKind, run_id: "41" as NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as NonEmptyStr }) as String, prefix: "qualification-run:41")
+  starts_with(s: gunbc.host.managed_host_unit_hold.unit_hold_owner_ref(o: gunbc.host.managed_host_unit_hold.ProcessHeldRun { kind: gunbc.host.managed_host_unit_hold.BootRunKind, run_id: "41" as std.types.NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as std.types.NonEmptyStr }) as String, prefix: "boot-run:41")
+    && starts_with(s: gunbc.host.managed_host_unit_hold.unit_hold_owner_ref(o: gunbc.host.managed_host_unit_hold.ProcessHeldRun { kind: gunbc.host.managed_host_unit_hold.KvmObserverProbeKind, run_id: "41" as std.types.NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as std.types.NonEmptyStr }) as String, prefix: "kvm-observer:41")
+    && starts_with(s: gunbc.host.managed_host_unit_hold.unit_hold_owner_ref(o: gunbc.host.managed_host_unit_hold.ProcessHeldRun { kind: gunbc.host.managed_host_unit_hold.QualificationRunKind, run_id: "41" as std.types.NonEmptyStr, process: holder_process, pid_namespace: "pid:[4026531836]" as std.types.NonEmptyStr }) as String, prefix: "qualification-run:41")
 }
 
 test fn a_free_or_unreadable_slot_is_not_released() -> Bool {
-  (match probe_hold_release_decision(observed: HoldSlotAbsent, run_id: "36800000000") { ProbeHoldFreeNoop => true  _ => false })
-    && (match probe_hold_release_decision(observed: HoldSlotFree { generation: first_generation(), released_by: "x" as DurableHoldReleaseRef }, run_id: "36800000000") { ProbeHoldFreeNoop => true  _ => false })
-    && (match probe_hold_release_decision(observed: HoldSlotUndecodable { generation: first_generation(), detail: "garbage" }, run_id: "36800000000") { ProbeHoldUnobservable { cause: c } => string_contains(s: c, pattern: "garbage")  _ => false })
+  (match gunbc.host.managed_host_unit_hold.probe_hold_release_decision(observed: std.durable_exclusive_hold.HoldSlotAbsent, run_id: "36800000000") { gunbc.host.managed_host_unit_hold.ProbeHoldFreeNoop => true  _ => false })
+    && (match gunbc.host.managed_host_unit_hold.probe_hold_release_decision(observed: (std.durable_exclusive_hold.HoldSlotFree { generation: first_generation(), released_by: "x" as std.durable_exclusive_hold.DurableHoldReleaseRef }), run_id: "36800000000") { gunbc.host.managed_host_unit_hold.ProbeHoldFreeNoop => true  _ => false })
+    && (match gunbc.host.managed_host_unit_hold.probe_hold_release_decision(observed: (std.durable_exclusive_hold.HoldSlotUndecodable { generation: first_generation(), detail: "garbage" }), run_id: "36800000000") { gunbc.host.managed_host_unit_hold.ProbeHoldUnobservable { cause: c } => string_contains(s: c, pattern: "garbage")  _ => false })
 }
 
 test fn a_stale_generation_is_left_alone() -> Bool {
-  (match probe_hold_release_refused(refusal: HoldReleaseAgainstAnotherGeneration { acquired: first_generation(), observed: first_generation() }) { ProbeHoldStale { detail: _ } => true  _ => false })
-    && (match probe_hold_release_refused(refusal: HoldReleaseHeldByAnotherOwner { generation: first_generation(), holder: boot_run_owner(run_id: "41", process: holder_process, pid_namespace: "pid:[4026531836]") }) { ProbeHoldNotOurs { holder: h } => string_contains(s: h, pattern: "boot-run:41")  _ => false })
-    && (match probe_hold_release_refused(refusal: HoldReleaseAlreadyFree { generation: first_generation(), released_by: "x" as DurableHoldReleaseRef }) { ProbeHoldAlreadyFree => true  _ => false })
+  (match gunbc.host.managed_host_unit_hold.probe_hold_release_refused(refusal: (std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: first_generation(), observed: first_generation() })) { gunbc.host.managed_host_unit_hold.ProbeHoldStale { detail: _ } => true  _ => false })
+    && (match gunbc.host.managed_host_unit_hold.probe_hold_release_refused(refusal: (std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner { generation: first_generation(), holder: gunbc.host.managed_host_unit_hold.boot_run_owner(run_id: "41", process: holder_process, pid_namespace: "pid:[4026531836]") })) { gunbc.host.managed_host_unit_hold.ProbeHoldNotOurs { holder: h } => string_contains(s: h, pattern: "boot-run:41")  _ => false })
+    && (match gunbc.host.managed_host_unit_hold.probe_hold_release_refused(refusal: (std.durable_exclusive_hold.HoldReleaseAlreadyFree { generation: first_generation(), released_by: "x" as std.durable_exclusive_hold.DurableHoldReleaseRef })) { gunbc.host.managed_host_unit_hold.ProbeHoldAlreadyFree => true  _ => false })
 }
 
 test fn a_probe_holder_is_observed_by_its_process_and_a_processless_one_is_not() -> Bool {
   let rendered = probe_owner(run_id: "36800000000") as String
   rendered == "kvm-observer:36800000000@boot=73c8153e-0e0e-4480-a36c-bc7560c50e8b,pid=3975,start=81234,pidns=pid:[4026531836]"
-    && (match holder_liveness_route(holder: rendered as DurableHoldOwnerRef) {
-      HolderObserveProcess { process: p, pid_namespace: n } => p.pid == 3975 && (p.start_time as String) == "81234" && (n as String) == "pid:[4026531836]"
+    && (match gunbc.host.managed_host_unit_hold.holder_liveness_route(holder: rendered as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+      gunbc.host.managed_host_unit_hold.HolderObserveProcess { process: p, pid_namespace: n } => p.pid == 3975 && (p.start_time as String) == "81234" && (n as String) == "pid:[4026531836]"
       _ => false
     })
-    && (match holder_liveness_route(holder: "kvm-observer:36800000000" as DurableHoldOwnerRef) {
-      HolderNotObservable { cause: _ } => true
+    && (match gunbc.host.managed_host_unit_hold.holder_liveness_route(holder: "kvm-observer:36800000000" as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+      gunbc.host.managed_host_unit_hold.HolderNotObservable { cause: _ } => true
       _ => false
     })
-    && (match holder_liveness_route(holder: operator_maintenance_owner(reason: "reseating DIMMs")) {
-      HolderNotObservable { cause: c } => string_contains(s: c as String, pattern: "only the operator")
+    && (match gunbc.host.managed_host_unit_hold.holder_liveness_route(holder: gunbc.host.managed_host_unit_hold.operator_maintenance_owner(reason: "reseating DIMMs")) {
+      gunbc.host.managed_host_unit_hold.HolderNotObservable { cause: c } => string_contains(s: c as String, pattern: "only the operator")
       _ => false
     })
 }
 
 test fn an_unreleased_hold_fails_loudly_with_the_run_context() -> Bool {
-  match probe_hold_release_step_exit(o: ProbeHoldUnreleased { cause: "the unit is still held" }, context_line: "megarac kvm observer release: unit hold NOT released: the unit is still held") {
-    ExitFailure { code: _, reason: r } => r == "megarac kvm observer release: unit hold NOT released: the unit is still held"
+  match gunbc.host.managed_host_unit_hold.probe_hold_release_step_exit(o: (gunbc.host.managed_host_unit_hold.ProbeHoldUnreleased { cause: "the unit is still held" }), context_line: "megarac kvm observer release: unit hold NOT released: the unit is still held") {
+    std.process.ExitFailure { code: _, reason: r } => r == "megarac kvm observer release: unit hold NOT released: the unit is still held"
     _ => false
   }
 }
 
 test fn released_and_no_op_holds_still_pass() -> Bool {
-  probe_hold_release_step_exit(o: ProbeHoldReleased, context_line: "unused on success") == ExitSuccess
-    && probe_hold_release_step_exit(o: ProbeHoldAlreadyFree, context_line: "unused on success") == ExitSuccess
-    && probe_hold_release_step_exit(o: ProbeHoldNotOurs { holder: "another-run" }, context_line: "unused on success") == ExitSuccess
-    && probe_hold_release_step_exit(o: ProbeHoldStale { detail: "the slot moved to another generation" }, context_line: "unused on success") == ExitSuccess
+  gunbc.host.managed_host_unit_hold.probe_hold_release_step_exit(o: gunbc.host.managed_host_unit_hold.ProbeHoldReleased, context_line: "unused on success") == std.process.ExitSuccess
+    && gunbc.host.managed_host_unit_hold.probe_hold_release_step_exit(o: gunbc.host.managed_host_unit_hold.ProbeHoldAlreadyFree, context_line: "unused on success") == std.process.ExitSuccess
+    && gunbc.host.managed_host_unit_hold.probe_hold_release_step_exit(o: gunbc.host.managed_host_unit_hold.ProbeHoldNotOurs { holder: "another-run" }, context_line: "unused on success") == std.process.ExitSuccess
+    && gunbc.host.managed_host_unit_hold.probe_hold_release_step_exit(o: gunbc.host.managed_host_unit_hold.ProbeHoldStale { detail: "the slot moved to another generation" }, context_line: "unused on success") == std.process.ExitSuccess
 }

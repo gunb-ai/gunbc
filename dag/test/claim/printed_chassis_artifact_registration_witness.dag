@@ -1,50 +1,41 @@
 module test.claim.printed_chassis_artifact_registration_witness
 
-import gunbc.generated_artifact { GeneratedArtifact, CouponCadQueryProgramArtifact, artifact_eq, artifact_path, artifact_commit_policy, CommitPolicy, CommitRequired, NotCommitted, artifact_is_committed }
-import gunbc.generated_artifact_registry { generated_artifact_registry, committed_generated_artifacts }
-import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerated, ArtifactGenerationRefused }
-import product.printed_chassis.cadquery_realization { coupon_cad_query_program_artifact_production,
-  CouponProgramGeneration, CouponProgramGenerated, CouponProgramRefused,
-  expected_coupon_cadquery_program
-}
-import std.types { Bool, Int, String, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn registry_contains(a: GeneratedArtifact) -> Bool {
-  fold(generated_artifact_registry, init: false, f: fn(acc, r) { acc || artifact_eq(a: r, b: a) })
+fn registry_contains(a: gunbc.generated_artifact.GeneratedArtifact) -> Bool {
+  fold(gunbc.generated_artifact_registry.generated_artifact_registry, init: false, f: fn(acc, r) { acc || gunbc.generated_artifact.artifact_eq(a: r, b: a) })
 }
 
 test fn w_the_coupon_program_artifact_is_registered() -> Bool {
-  registry_contains(a: CouponCadQueryProgramArtifact)
+  registry_contains(a: gunbc.generated_artifact.CouponCadQueryProgramArtifact)
 }
 
 test fn w_the_coupon_program_artifact_is_not_committed() -> Bool {
-  let policy_says = match artifact_commit_policy(a: CouponCadQueryProgramArtifact) {
-    NotCommitted => true
-    CommitRequired { consumer: _ } => false
+  let policy_says = match gunbc.generated_artifact.artifact_commit_policy(a: gunbc.generated_artifact.CouponCadQueryProgramArtifact) {
+    gunbc.generated_artifact.NotCommitted => true
+    gunbc.generated_artifact.CommitRequired { consumer: _ } => false
   }
-  let derived_says = fold(committed_generated_artifacts(), init: true, f: fn(acc, r) {
-    acc && !artifact_eq(a: r, b: CouponCadQueryProgramArtifact)
+  let derived_says = fold(gunbc.generated_artifact_registry.committed_generated_artifacts(), init: true, f: fn(acc, r) {
+    acc && !gunbc.generated_artifact.artifact_eq(a: r, b: gunbc.generated_artifact.CouponCadQueryProgramArtifact)
   })
-  policy_says && derived_says && !artifact_is_committed(a: CouponCadQueryProgramArtifact)
+  policy_says && derived_says && !gunbc.generated_artifact.artifact_is_committed(a: gunbc.generated_artifact.CouponCadQueryProgramArtifact)
 }
 
 test fn w_the_central_dispatch_produces_the_judged_handler_content() -> Bool {
-  match coupon_cad_query_program_artifact_production.generate() {
-    ArtifactGenerationRefused { reason: _ } => false
-    ArtifactGenerated { content: dispatched } =>
-      match expected_coupon_cadquery_program() {
-        CouponProgramRefused { reason: _ } => false
-        CouponProgramGenerated { content: handled } => dispatched == handled
+  match product.printed_chassis.cadquery_realization.coupon_cad_query_program_artifact_production.generate() {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
+    gunbc.generated_artifact_production.ArtifactGenerated { content: dispatched } =>
+      match product.printed_chassis.cadquery_realization.expected_coupon_cadquery_program() {
+        product.printed_chassis.cadquery_realization.CouponProgramRefused { reason: _ } => false
+        product.printed_chassis.cadquery_realization.CouponProgramGenerated { content: handled } => dispatched == handled
       }
   }
 }
 
 test fn w_the_generated_content_is_a_real_program() -> Bool {
-  match coupon_cad_query_program_artifact_production.generate() {
-    ArtifactGenerationRefused { reason: _ } => false
-    ArtifactGenerated { content: c } =>
+  match product.printed_chassis.cadquery_realization.coupon_cad_query_program_artifact_production.generate() {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
+    gunbc.generated_artifact_production.ArtifactGenerated { content: c } =>
       c.contains("import cadquery as cq")
         && c.contains("result = cq.Workplane(\"XY\").box(")
         && c.contains("result = result.cut(")
@@ -53,5 +44,5 @@ test fn w_the_generated_content_is_a_real_program() -> Bool {
 }
 
 test fn w_the_artifact_has_one_declared_location() -> Bool {
-  artifact_path(a: CouponCadQueryProgramArtifact) == "manufacturing/hole_diameter_ladder_r1.py"
+  gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.CouponCadQueryProgramArtifact) == "manufacturing/hole_diameter_ladder_r1.py"
 }

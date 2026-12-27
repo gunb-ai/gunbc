@@ -1,56 +1,47 @@
 module gunbc.host.bmc_cold_reset
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.optional { Present, Absent, Optional }
-import extdeps.bmc.ipmi_chassis_control { ChassisPowerObservation, ChassisPowerRead, ChassisStatusUndecodable, ChassisUnreadable, chassis_observation_text }
-import extdeps.bmc.ipmitool_mc_info { IpmiMcInfoReport, McInfoReported, McInfoUnreadable, ipmitool_mc_info_of, ipmitool_mc_info_firmware_text }
-import std.algebra { trim }
-import std.measure { Millisecond, millisecond, millisecond_count, MeasureSubtraction, MeasureDifference, MeasureSubtrahendExceedsMinuend, measure_sub, measure_le, measure_add }
-import extdeps.linux.proc_uptime { ProcUptimeRead, UptimeObserved, UptimeRefused }
-import extdeps.bmc.ipmi_session { IpmitoolReadDeadlineExpired, ipmitool_read_failure, ipmitool_lanplus_stderr_shows_an_answer, ipmitool_lanplus_verbose_no_answer_stage, IpmitoolVerbosity, IpmitoolDefaultVerbosity, IpmitoolVerboseOnce }
-import extdeps.bmc.ipmitool_mc_reset { IpmitoolMcResetColdReply, McResetColdReportedSent, McResetColdExitedNonzero, McResetColdUnrecognised, ipmitool_mc_reset_cold_reply_text }
 
-type ColdResetWatchBounds { drop_polls: Int, answer_polls: Int, sustain: Millisecond, pace: Millisecond, sustain_polls_at_most: Int }
+type ColdResetWatchBounds { drop_polls: Int, answer_polls: Int, sustain: std.measure.Millisecond, pace: std.measure.Millisecond, sustain_polls_at_most: Int }
 
 type ColdResetPoll
-  = ControllerAvailable { report: IpmiMcInfoReport }
-  | ControllerInitializing { report: IpmiMcInfoReport }
-  | ControllerNoResponse { cause: NonEmptyStr }
-  | ControllerProbeFailed { exit_code: Int, cause: NonEmptyStr }
-  | ControllerUndecodable { cause: NonEmptyStr }
+  = ControllerAvailable { report: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReport }
+  | ControllerInitializing { report: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReport }
+  | ControllerNoResponse { cause: std.types.NonEmptyStr }
+  | ControllerProbeFailed { exit_code: Int, cause: std.types.NonEmptyStr }
+  | ControllerUndecodable { cause: std.types.NonEmptyStr }
 
-fn cold_reset_poll_of(verbosity: IpmitoolVerbosity, success: Bool, exit_code: Int, stdout: String, stderr: String) -> ColdResetPoll {
+fn cold_reset_poll_of(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerbosity, success: Bool, exit_code: Int, stdout: String, stderr: String) -> ColdResetPoll {
   if success == false {
     cold_reset_failed_poll(verbosity: verbosity, exit_code: exit_code, stderr: stderr)
   } else {
-    match ipmitool_mc_info_of(stdout: stdout) {
-      McInfoUnreadable { cause: c } => ControllerUndecodable { cause: join(["mc info exited 0 but did not decode: ", c as String], "") as NonEmptyStr }
-      McInfoReported { report: r } =>
+    match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: stdout) {
+      extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: c } => ControllerUndecodable { cause: join(["mc info exited 0 but did not decode: ", c as String], "") as std.types.NonEmptyStr }
+      extdeps.bmc.ipmitool_mc_info.McInfoReported { report: r } =>
         if r.device_available { ControllerAvailable { report: r } } else { ControllerInitializing { report: r } }
     }
   }
 }
 
-fn cold_reset_failed_poll(verbosity: IpmitoolVerbosity, exit_code: Int, stderr: String) -> ColdResetPoll {
-  let said = if trim(s: stderr) == "" { "no stderr" } else { trim(s: stderr) }
+fn cold_reset_failed_poll(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerbosity, exit_code: Int, stderr: String) -> ColdResetPoll {
+  let said = if std.algebra.trim(s: stderr) == "" { "no stderr" } else { std.algebra.trim(s: stderr) }
   let code = to_string(exit_code)
-  if ipmitool_lanplus_stderr_shows_an_answer(stderr: stderr) {
-    ControllerProbeFailed { exit_code: exit_code, cause: join(["mc info failed after the controller answered (exit ", code, "): ", said], "") as NonEmptyStr }
+  if extdeps.bmc.ipmi_session.ipmitool_lanplus_stderr_shows_an_answer(stderr: stderr) {
+    ControllerProbeFailed { exit_code: exit_code, cause: join(["mc info failed after the controller answered (exit ", code, "): ", said], "") as std.types.NonEmptyStr }
   } else {
-    match ipmitool_read_failure(exit_code: exit_code, stderr: stderr) {
-      IpmitoolReadDeadlineExpired =>
+    match extdeps.bmc.ipmi_session.ipmitool_read_failure(exit_code: exit_code, stderr: stderr) {
+      extdeps.bmc.ipmi_session.IpmitoolReadDeadlineExpired =>
         match verbosity {
-          IpmitoolDefaultVerbosity => ControllerNoResponse { cause: join(["mc info got no answer within its read deadline (timeout exit ", code, ")"], "") as NonEmptyStr }
-          IpmitoolVerboseOnce =>
-            match ipmitool_lanplus_verbose_no_answer_stage(stderr: stderr) {
-              Present { value: stage } => ControllerNoResponse { cause: join([stage as String, " (exit ", code, "): ", said], "") as NonEmptyStr }
-              Absent => ControllerProbeFailed { exit_code: exit_code, cause: join(["-v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit ", code, "): ", said], "") as NonEmptyStr }
+          extdeps.bmc.ipmi_session.IpmitoolDefaultVerbosity => ControllerNoResponse { cause: join(["mc info got no answer within its read deadline (timeout exit ", code, ")"], "") as std.types.NonEmptyStr }
+          extdeps.bmc.ipmi_session.IpmitoolVerboseOnce =>
+            match extdeps.bmc.ipmi_session.ipmitool_lanplus_verbose_no_answer_stage(stderr: stderr) {
+              std.optional.Present { value: stage } => ControllerNoResponse { cause: join([stage as String, " (exit ", code, "): ", said], "") as std.types.NonEmptyStr }
+              std.optional.Absent => ControllerProbeFailed { exit_code: exit_code, cause: join(["-v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit ", code, "): ", said], "") as std.types.NonEmptyStr }
             }
         }
       _ =>
-        match ipmitool_lanplus_verbose_no_answer_stage(stderr: stderr) {
-          Present { value: stage } => ControllerNoResponse { cause: join([stage as String, " (exit ", code, "): ", said], "") as NonEmptyStr }
-          Absent => ControllerProbeFailed { exit_code: exit_code, cause: join(["mc info failed without naming an unanswered stage (exit ", code, "): ", said], "") as NonEmptyStr }
+        match extdeps.bmc.ipmi_session.ipmitool_lanplus_verbose_no_answer_stage(stderr: stderr) {
+          std.optional.Present { value: stage } => ControllerNoResponse { cause: join([stage as String, " (exit ", code, "): ", said], "") as std.types.NonEmptyStr }
+          std.optional.Absent => ControllerProbeFailed { exit_code: exit_code, cause: join(["mc info failed without naming an unanswered stage (exit ", code, "): ", said], "") as std.types.NonEmptyStr }
         }
     }
   }
@@ -65,8 +56,8 @@ fn cold_reset_poll_available(poll: ColdResetPoll) -> Bool {
 
 fn cold_reset_poll_text(poll: ColdResetPoll) -> String {
   match poll {
-    ControllerAvailable { report: r } => join(["available, firmware ", ipmitool_mc_info_firmware_text(report: r) as String], "")
-    ControllerInitializing { report: r } => join(["answered Device Available: no (initializing), firmware ", ipmitool_mc_info_firmware_text(report: r) as String], "")
+    ControllerAvailable { report: r } => join(["available, firmware ", extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_firmware_text(report: r) as String], "")
+    ControllerInitializing { report: r } => join(["answered Device Available: no (initializing), firmware ", extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_firmware_text(report: r) as String], "")
     ControllerNoResponse { cause: c } => concat("no response: ", c as String)
     ControllerProbeFailed { exit_code: _, cause: c } => concat("probe failed: ", c as String)
     ControllerUndecodable { cause: c } => concat("undecodable: ", c as String)
@@ -82,8 +73,8 @@ fn cold_reset_baseline_text(poll: ColdResetPoll) -> String {
 }
 
 type ColdResetLoss
-  = LossNoResponse { cause: NonEmptyStr }
-  | LossInitializing { report: IpmiMcInfoReport }
+  = LossNoResponse { cause: std.types.NonEmptyStr }
+  | LossInitializing { report: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReport }
 
 fn cold_reset_loss_text(loss: ColdResetLoss) -> String {
   match loss {
@@ -95,10 +86,10 @@ fn cold_reset_loss_text(loss: ColdResetLoss) -> String {
 type ColdResetWatch
   = WatchingForLoss { polls: Int }
   | WatchingForRecovery { polls_to_loss: Int, loss: ColdResetLoss, polls: Int }
-  | WatchingSustained { polls_to_loss: Int, loss: ColdResetLoss, polls_to_recovery: Int, last: Millisecond, elapsed: Millisecond, polls: Int }
+  | WatchingSustained { polls_to_loss: Int, loss: ColdResetLoss, polls_to_recovery: Int, last: std.measure.Millisecond, elapsed: std.measure.Millisecond, polls: Int }
 
 type ColdResetWatchEnd
-  = WatchRecoveredSustained { polls_to_loss: Int, loss: ColdResetLoss, polls_to_recovery: Int, sustained_polls: Int, elapsed: Millisecond, report: IpmiMcInfoReport }
+  = WatchRecoveredSustained { polls_to_loss: Int, loss: ColdResetLoss, polls_to_recovery: Int, sustained_polls: Int, elapsed: std.measure.Millisecond, report: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReport }
   | WatchRecoveredThenLost { polls_to_loss: Int, loss: ColdResetLoss, polls_to_recovery: Int, answered_polls: Int, relapse: ColdResetLoss }
   | WatchSustainNotEstablished { polls_to_loss: Int, loss: ColdResetLoss, polls_to_recovery: Int, answered_polls: Int, last: ColdResetPoll }
   | WatchLossNotObserved { polls: Int, last: ColdResetPoll }
@@ -120,23 +111,23 @@ type ColdResetWatchStep
 
 data cold_reset_watch_start: ColdResetWatch = WatchingForLoss { polls: 0 }
 
-fn cold_reset_uptime(read: ProcUptimeRead) -> Millisecond? {
+fn cold_reset_uptime(read: extdeps.linux.proc_uptime.ProcUptimeRead) -> std.measure.Millisecond? {
   match read {
-    UptimeObserved { uptime: u } => Present { value: u }
-    UptimeRefused { detail: _ } => none
+    extdeps.linux.proc_uptime.UptimeObserved { uptime: u } => std.optional.Present { value: u }
+    extdeps.linux.proc_uptime.UptimeRefused { detail: _ } => none
   }
 }
 
-fn cold_reset_ms_text(m: Millisecond) -> String { concat(to_string(millisecond_count(m: m)), " ms") }
+fn cold_reset_ms_text(m: std.measure.Millisecond) -> String { concat(to_string(std.measure.millisecond_count(m: m)), " ms") }
 
-fn cold_reset_uptime_refusal(read: ProcUptimeRead) -> String {
+fn cold_reset_uptime_refusal(read: extdeps.linux.proc_uptime.ProcUptimeRead) -> String {
   match read {
-    UptimeObserved { uptime: _ } => "the clock was read"
-    UptimeRefused { detail: d } => concat("the monotonic clock could not be read: ", d)
+    extdeps.linux.proc_uptime.UptimeObserved { uptime: _ } => "the clock was read"
+    extdeps.linux.proc_uptime.UptimeRefused { detail: d } => concat("the monotonic clock could not be read: ", d)
   }
 }
 
-fn cold_reset_watch_step(watch: ColdResetWatch, poll: ColdResetPoll, before: ProcUptimeRead, after: ProcUptimeRead, bounds: ColdResetWatchBounds) -> ColdResetWatchStep {
+fn cold_reset_watch_step(watch: ColdResetWatch, poll: ColdResetPoll, before: extdeps.linux.proc_uptime.ProcUptimeRead, after: extdeps.linux.proc_uptime.ProcUptimeRead, bounds: ColdResetWatchBounds) -> ColdResetWatchStep {
   match watch {
     WatchingForLoss { polls: n } =>
       match poll {
@@ -153,8 +144,8 @@ fn cold_reset_watch_step(watch: ColdResetWatch, poll: ColdResetPoll, before: Pro
       match poll {
         ControllerAvailable { report: _ } =>
           match cold_reset_uptime(read: after) {
-            Absent => WatchEnded { end: WatchClockNotEstablished { watch: watch, detail: concat("at the recovering answer, ", cold_reset_uptime_refusal(read: after)) } }
-            Present { value: t } => WatchContinues { watch: WatchingSustained { polls_to_loss: d, loss: l, polls_to_recovery: n + 1, last: t, elapsed: millisecond(count: 0), polls: 0 } }
+            std.optional.Absent => WatchEnded { end: WatchClockNotEstablished { watch: watch, detail: concat("at the recovering answer, ", cold_reset_uptime_refusal(read: after)) } }
+            std.optional.Present { value: t } => WatchContinues { watch: WatchingSustained { polls_to_loss: d, loss: l, polls_to_recovery: n + 1, last: t, elapsed: std.measure.millisecond(count: 0), polls: 0 } }
           }
         _ =>
           if n + 1 >= bounds.answer_polls {
@@ -167,16 +158,16 @@ fn cold_reset_watch_step(watch: ColdResetWatch, poll: ColdResetPoll, before: Pro
       match poll {
         ControllerAvailable { report: r } =>
           match cold_reset_uptime(read: before) {
-            Absent => WatchEnded { end: WatchClockNotEstablished { watch: watch, detail: concat("before a window poll, ", cold_reset_uptime_refusal(read: before)) } }
-            Present { value: t } =>
-              match measure_sub(a: t, b: t0) {
-                MeasureSubtrahendExceedsMinuend => WatchEnded { end: WatchClockNotEstablished { watch: watch, detail: join(["the monotonic clock read ", cold_reset_ms_text(m: t), ", earlier than its previous reading ", cold_reset_ms_text(m: t0)], "") } }
-                MeasureDifference { value: step } =>
-                  if !measure_le(a: bounds.pace, b: step) {
+            std.optional.Absent => WatchEnded { end: WatchClockNotEstablished { watch: watch, detail: concat("before a window poll, ", cold_reset_uptime_refusal(read: before)) } }
+            std.optional.Present { value: t } =>
+              match std.measure.measure_sub(a: t, b: t0) {
+                std.measure.MeasureSubtrahendExceedsMinuend => WatchEnded { end: WatchClockNotEstablished { watch: watch, detail: join(["the monotonic clock read ", cold_reset_ms_text(m: t), ", earlier than its previous reading ", cold_reset_ms_text(m: t0)], "") } }
+                std.measure.MeasureDifference { value: step } =>
+                  if !std.measure.measure_le(a: bounds.pace, b: step) {
                     WatchEnded { end: WatchClockNotEstablished { watch: watch, detail: join(["the monotonic clock advanced only ", cold_reset_ms_text(m: step), " across a pacing interval of ", cold_reset_ms_text(m: bounds.pace)], "") } }
                   } else {
-                    let e = measure_add(a: e0, b: step)
-                    if measure_le(a: bounds.sustain, b: e) {
+                    let e = std.measure.measure_add(a: e0, b: step)
+                    if std.measure.measure_le(a: bounds.sustain, b: e) {
                       WatchEnded { end: WatchRecoveredSustained { polls_to_loss: d, loss: l, polls_to_recovery: a, sustained_polls: n + 1, elapsed: e, report: r } }
                     } else if n + 1 >= bounds.sustain_polls_at_most {
                       WatchEnded { end: WatchClockNotEstablished { watch: watch, detail: join(["after ", to_string(n + 1), " paced window poll(s) the monotonic clock had advanced only ", cold_reset_ms_text(m: e), " of the window's ", cold_reset_ms_text(m: bounds.sustain)], "") } }
@@ -194,18 +185,18 @@ fn cold_reset_watch_step(watch: ColdResetWatch, poll: ColdResetPoll, before: Pro
 }
 
 type ColdResetVerdict
-  = ColdResetSustainedPowerEqual { power_on: Bool, loss: ColdResetLoss, polls_to_loss: Int, polls_to_recovery: Int, sustained_polls: Int, elapsed: Millisecond, report: IpmiMcInfoReport }
+  = ColdResetSustainedPowerEqual { power_on: Bool, loss: ColdResetLoss, polls_to_loss: Int, polls_to_recovery: Int, sustained_polls: Int, elapsed: std.measure.Millisecond, report: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReport }
   | ColdResetRecoveredUnattributed { baseline: ColdResetPoll, power_on: Bool, loss: ColdResetLoss, polls_to_loss: Int, polls_to_recovery: Int, sustained_polls: Int }
   | ColdResetRecoveredThenLost { loss: ColdResetLoss, polls_to_loss: Int, polls_to_recovery: Int, answered_polls: Int, relapse: ColdResetLoss }
   | ColdResetSustainNotEstablished { loss: ColdResetLoss, polls_to_loss: Int, polls_to_recovery: Int, answered_polls: Int, last: ColdResetPoll }
   | ColdResetPacingNotEstablished { watch: ColdResetWatch }
   | ColdResetClockNotEstablished { watch: ColdResetWatch, detail: String }
   | ColdResetPowerChanged { before_on: Bool, after_on: Bool }
-  | ColdResetPowerUnreadAfter { before_on: Bool, after: ChassisPowerObservation }
+  | ColdResetPowerUnreadAfter { before_on: Bool, after: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation }
   | ColdResetRecoveryNotObserved { loss: ColdResetLoss, polls_to_loss: Int, polls: Int, last: ColdResetPoll }
   | ColdResetLossNotObserved { polls: Int, last: ColdResetPoll }
 
-fn cold_reset_verdict(baseline: ColdResetPoll, before_on: Bool, end: ColdResetWatchEnd, after: ChassisPowerObservation?) -> ColdResetVerdict {
+fn cold_reset_verdict(baseline: ColdResetPoll, before_on: Bool, end: ColdResetWatchEnd, after: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation?) -> ColdResetVerdict {
   match end {
     WatchLossNotObserved { polls: n, last: p } => ColdResetLossNotObserved { polls: n, last: p }
     WatchRecoveryNotObserved { polls_to_loss: d, loss: l, polls: n, last: p } => ColdResetRecoveryNotObserved { loss: l, polls_to_loss: d, polls: n, last: p }
@@ -215,10 +206,10 @@ fn cold_reset_verdict(baseline: ColdResetPoll, before_on: Bool, end: ColdResetWa
     WatchClockNotEstablished { watch: w, detail: x } => ColdResetClockNotEstablished { watch: w, detail: x }
     WatchRecoveredSustained { polls_to_loss: d, loss: l, polls_to_recovery: a, sustained_polls: k, elapsed: e, report: r } =>
       match after {
-        Absent => ColdResetPowerUnreadAfter { before_on: before_on, after: ChassisUnreadable }
-        Present { value: obs } =>
+        std.optional.Absent => ColdResetPowerUnreadAfter { before_on: before_on, after: extdeps.bmc.ipmi_chassis_control.ChassisUnreadable }
+        std.optional.Present { value: obs } =>
           match obs {
-            ChassisPowerRead { power_on: p } =>
+            extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: p } =>
               if p != before_on {
                 ColdResetPowerChanged { before_on: before_on, after_on: p }
               } else if cold_reset_poll_available(poll: baseline) {
@@ -226,8 +217,8 @@ fn cold_reset_verdict(baseline: ColdResetPoll, before_on: Bool, end: ColdResetWa
               } else {
                 ColdResetRecoveredUnattributed { baseline: baseline, power_on: p, loss: l, polls_to_loss: d, polls_to_recovery: a, sustained_polls: k }
               }
-            ChassisStatusUndecodable { cause: _ } => ColdResetPowerUnreadAfter { before_on: before_on, after: obs }
-            ChassisUnreadable => ColdResetPowerUnreadAfter { before_on: before_on, after: obs }
+            extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => ColdResetPowerUnreadAfter { before_on: before_on, after: obs }
+            extdeps.bmc.ipmi_chassis_control.ChassisUnreadable => ColdResetPowerUnreadAfter { before_on: before_on, after: obs }
           }
       }
   }
@@ -238,7 +229,7 @@ fn cold_reset_power_text(on: Bool) -> String { if on { "on" } else { "off" } }
 fn cold_reset_verdict_text(verdict: ColdResetVerdict) -> String {
   match verdict {
     ColdResetSustainedPowerEqual { power_on: p, loss: l, polls_to_loss: d, polls_to_recovery: a, sustained_polls: k, elapsed: e, report: r } =>
-      join(["recovered after the attempt and stayed available through the window: available before; availability lost after ", to_string(d), " poll(s) (", cold_reset_loss_text(loss: l), "); available again after ", to_string(a), " more, then available on all ", to_string(k), " poll(s) of the window over ", cold_reset_ms_text(m: e), " on the monotonic clock (firmware ", ipmitool_mc_info_firmware_text(report: r) as String, "); host power read ", cold_reset_power_text(on: p), " at both endpoints (two readings, which cannot see an off-on cycle between them); availability after the window is not observed"], "")
+      join(["recovered after the attempt and stayed available through the window: available before; availability lost after ", to_string(d), " poll(s) (", cold_reset_loss_text(loss: l), "); available again after ", to_string(a), " more, then available on all ", to_string(k), " poll(s) of the window over ", cold_reset_ms_text(m: e), " on the monotonic clock (firmware ", extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_firmware_text(report: r) as String, "); host power read ", cold_reset_power_text(on: p), " at both endpoints (two readings, which cannot see an off-on cycle between them); availability after the window is not observed"], "")
     ColdResetRecoveredUnattributed { baseline: b, power_on: p, loss: l, polls_to_loss: d, polls_to_recovery: a, sustained_polls: k } =>
       join(["REFUSED: ", cold_reset_baseline_text(poll: b), " before the attempt, so its later recovery (lost after ", to_string(d), " poll(s), ", cold_reset_loss_text(loss: l), "; available after ", to_string(a), " more and on all ", to_string(k), " poll(s) of the window; power ", cold_reset_power_text(on: p), " at both endpoints) is not attributable to the attempt"], "")
     ColdResetRecoveredThenLost { loss: l, polls_to_loss: d, polls_to_recovery: a, answered_polls: k, relapse: x } =>
@@ -252,7 +243,7 @@ fn cold_reset_verdict_text(verdict: ColdResetVerdict) -> String {
     ColdResetPowerChanged { before_on: b, after_on: a } =>
       join(["REFUSED: host power read differently at the two endpoints (", cold_reset_power_text(on: b), " before, ", cold_reset_power_text(on: a), " after)"], "")
     ColdResetPowerUnreadAfter { before_on: b, after: o } =>
-      join(["REFUSED: host power read ", cold_reset_power_text(on: b), " before and could not be read after the controller recovered: ", chassis_observation_text(observation: o)], "")
+      join(["REFUSED: host power read ", cold_reset_power_text(on: b), " before and could not be read after the controller recovered: ", extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: o)], "")
     ColdResetRecoveryNotObserved { loss: l, polls_to_loss: d, polls: n, last: p } =>
       join(["REFUSED: availability was lost after ", to_string(d), " poll(s) (", cold_reset_loss_text(loss: l), ") and not recovered within the bound (", to_string(n), " polls); last: ", cold_reset_poll_text(poll: p)], "")
     ColdResetLossNotObserved { polls: n, last: p } =>
@@ -262,16 +253,16 @@ fn cold_reset_verdict_text(verdict: ColdResetVerdict) -> String {
 
 type ColdResetAcceptance
   = ColdResetAttemptAccepted
-  | ColdResetAttemptNotAccepted { reason: NonEmptyStr }
+  | ColdResetAttemptNotAccepted { reason: std.types.NonEmptyStr }
 
-fn cold_reset_attempt_acceptance(reply: IpmitoolMcResetColdReply, verdict: ColdResetVerdict) -> ColdResetAcceptance {
+fn cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.IpmitoolMcResetColdReply, verdict: ColdResetVerdict) -> ColdResetAcceptance {
   let observed = cold_reset_verdict_text(verdict: verdict)
   match reply {
-    McResetColdReportedSent =>
+    extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent =>
       match verdict {
         ColdResetSustainedPowerEqual { power_on: _, loss: _, polls_to_loss: _, polls_to_recovery: _, sustained_polls: _, elapsed: _, report: _ } => ColdResetAttemptAccepted
-        _ => ColdResetAttemptNotAccepted { reason: observed as NonEmptyStr }
+        _ => ColdResetAttemptNotAccepted { reason: observed as std.types.NonEmptyStr }
       }
-    _ => ColdResetAttemptNotAccepted { reason: join(["the reset was attempted and its effect is UNCERTAIN: ", ipmitool_mc_reset_cold_reply_text(reply: reply), "; observed afterwards: ", observed], "") as NonEmptyStr }
+    _ => ColdResetAttemptNotAccepted { reason: join(["the reset was attempted and its effect is UNCERTAIN: ", extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_text(reply: reply), "; observed afterwards: ", observed], "") as std.types.NonEmptyStr }
   }
 }

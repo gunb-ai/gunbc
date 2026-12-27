@@ -1,36 +1,19 @@
 module extdeps.memory.training
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.measure { ByteSize, BitWidth, bit_width, byte_size, byte_size_count, bit_width_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef, ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.memory.types {
-  DimmBuffering,
-  DramGeneration,
-  DramModuleCatalogRow,
-  JedecDdrGenerationCatalogRow,
-  LoadReduced,
-  MonolithicDie,
-  Registered,
-  Unbuffered,
-  dram_data_chips_per_rank,
-  dram_module_is_realizable,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.jedec.org/standards-documents/docs/jesd79-4a"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.memory.training",
       decl_name: "MemoryTrainingStep",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -46,66 +29,66 @@ type MemoryTrainingStep
   | LrdimmDataBufferWriteLeveling
   | LrdimmDataBufferReadTraining
 
-data phy_training_steps: List<MemoryTrainingStep> = [
+data phy_training_steps: std.types.List<MemoryTrainingStep> = [
   PhyWriteLeveling,
   PhyReadGateLeveling,
   PhyReadLeveling,
   PhyVrefdqCalibration,
 ]
 
-data lrdimm_data_buffer_training_steps: List<MemoryTrainingStep> = [
+data lrdimm_data_buffer_training_steps: std.types.List<MemoryTrainingStep> = [
   LrdimmDataBufferMrep,
   LrdimmDataBufferWriteLeveling,
   LrdimmDataBufferReadTraining,
 ]
 
-fn training_steps_required(module: DramModuleCatalogRow) -> List<MemoryTrainingStep> {
+fn training_steps_required(module: extdeps.memory.types.DramModuleCatalogRow) -> std.types.List<MemoryTrainingStep> {
   match module.buffering {
-    LoadReduced => concat(phy_training_steps, lrdimm_data_buffer_training_steps)
-    Registered => phy_training_steps
-    Unbuffered => phy_training_steps
+    extdeps.memory.types.LoadReduced => concat(phy_training_steps, lrdimm_data_buffer_training_steps)
+    extdeps.memory.types.Registered => phy_training_steps
+    extdeps.memory.types.Unbuffered => phy_training_steps
   }
 }
 
-fn memory_training_step_label(step: MemoryTrainingStep) -> NonEmptyStr {
+fn memory_training_step_label(step: MemoryTrainingStep) -> std.types.NonEmptyStr {
   match step {
-    PhyWriteLeveling => "PHY write leveling" as NonEmptyStr
-    PhyReadGateLeveling => "PHY read gate leveling" as NonEmptyStr
-    PhyReadLeveling => "PHY read leveling" as NonEmptyStr
-    PhyVrefdqCalibration => "PHY VREFDQ calibration" as NonEmptyStr
-    LrdimmDataBufferMrep => "LRDIMM data-buffer read-phase calibration (MREP)" as NonEmptyStr
-    LrdimmDataBufferWriteLeveling => "LRDIMM data-buffer write leveling" as NonEmptyStr
-    LrdimmDataBufferReadTraining => "LRDIMM data-buffer read training" as NonEmptyStr
+    PhyWriteLeveling => "PHY write leveling" as std.types.NonEmptyStr
+    PhyReadGateLeveling => "PHY read gate leveling" as std.types.NonEmptyStr
+    PhyReadLeveling => "PHY read leveling" as std.types.NonEmptyStr
+    PhyVrefdqCalibration => "PHY VREFDQ calibration" as std.types.NonEmptyStr
+    LrdimmDataBufferMrep => "LRDIMM data-buffer read-phase calibration (MREP)" as std.types.NonEmptyStr
+    LrdimmDataBufferWriteLeveling => "LRDIMM data-buffer write leveling" as std.types.NonEmptyStr
+    LrdimmDataBufferReadTraining => "LRDIMM data-buffer read training" as std.types.NonEmptyStr
   }
 }
 
-fn module_executes_step(module: DramModuleCatalogRow, step: MemoryTrainingStep) -> Bool {
+fn module_executes_step(module: extdeps.memory.types.DramModuleCatalogRow, step: MemoryTrainingStep) -> Bool {
   any(training_steps_required(module: module), s => s == step)
 }
 
 fn hypothetical_module_at_rank_count(
-  module: DramModuleCatalogRow,
+  module: extdeps.memory.types.DramModuleCatalogRow,
   rank_count: Int,
-) -> DramModuleCatalogRow {
-  DramModuleCatalogRow {
+) -> extdeps.memory.types.DramModuleCatalogRow {
+  extdeps.memory.types.DramModuleCatalogRow {
     part_number: module.part_number,
     manufacturer: module.manufacturer,
     generation: module.generation,
     capacity_bytes: module.capacity_bytes,
     data_rate_mts: module.data_rate_mts,
     ecc: module.ecc,
-    buffering: Registered,
-    die_stacking: MonolithicDie,
+    buffering: extdeps.memory.types.Registered,
+    die_stacking: extdeps.memory.types.MonolithicDie,
     chip_width: module.chip_width,
     rank_count: rank_count,
   }
 }
 
 fn capacity_reachable_as_dual_rank_registered(
-  module: DramModuleCatalogRow,
-  jedec: JedecDdrGenerationCatalogRow,
+  module: extdeps.memory.types.DramModuleCatalogRow,
+  jedec: extdeps.memory.types.JedecDdrGenerationCatalogRow,
 ) -> Bool {
-  dram_module_is_realizable(
+  extdeps.memory.types.dram_module_is_realizable(
     module: hypothetical_module_at_rank_count(module: module, rank_count: 2),
     jedec: jedec,
   )

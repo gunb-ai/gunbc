@@ -1,48 +1,41 @@
 module test.claim.bignat_montgomery_witness
 
-import std.types { Int }
-import std.measure { bit_width }
-import std.bignat {
-  BigNat, MontgomeryModulus,
-  bignat_small, bignat_compare, bignat_is_zero,
-  montgomery_field_modulus, montgomery_to, montgomery_from, montgomery_mul, montgomery_add,
-}
 
-fn with_modulus(f: fn(MontgomeryModulus) -> Bool) -> Bool {
-  match bignat_small(n: 97) {
+fn with_modulus(f: fn(std.bignat.MontgomeryModulus) -> Bool) -> Bool {
+  match std.bignat.bignat_small(n: 97) {
     Absent => false
-    Present { value: m } => f(montgomery_field_modulus(m: m, bits: bit_width(count: 72)))
+    Present { value: m } => f(std.bignat.montgomery_field_modulus(m: m, bits: std.measure.bit_width(count: 72)))
   }
 }
 
-fn with2(a: Int, b: Int, f: fn(BigNat, BigNat) -> Bool) -> Bool {
-  match bignat_small(n: a) {
+fn with2(a: Int, b: Int, f: fn(std.bignat.BigNat, std.bignat.BigNat) -> Bool) -> Bool {
+  match std.bignat.bignat_small(n: a) {
     Absent => false
     Present { value: x } =>
-      match bignat_small(n: b) {
+      match std.bignat.bignat_small(n: b) {
         Absent => false
         Present { value: y } => f(x, y)
       }
   }
 }
 
-fn with3(a: Int, b: Int, c: Int, f: fn(BigNat, BigNat, BigNat) -> Bool) -> Bool {
+fn with3(a: Int, b: Int, c: Int, f: fn(std.bignat.BigNat, std.bignat.BigNat, std.bignat.BigNat) -> Bool) -> Bool {
   with2(a: a, b: b, f: fn(x, y) {
-    match bignat_small(n: c) {
+    match std.bignat.bignat_small(n: c) {
       Absent => false
       Present { value: z } => f(x, y, z)
     }
   })
 }
 
-fn residues_equal(a: BigNat, b: BigNat) -> Bool {
-  bignat_compare(a: a, b: b) == 0
+fn residues_equal(a: std.bignat.BigNat, b: std.bignat.BigNat) -> Bool {
+  std.bignat.bignat_compare(a: a, b: b) == 0
 }
 
 test fn montgomery_form_round_trips_a_residue() -> Bool {
   with_modulus(f: fn(ctx) {
     with2(a: 5, b: 5, f: fn(five, same) {
-      residues_equal(a: montgomery_from(ctx: ctx, a: montgomery_to(ctx: ctx, a: five)), b: same)
+      residues_equal(a: std.bignat.montgomery_from(ctx: ctx, a: std.bignat.montgomery_to(ctx: ctx, a: five)), b: same)
     })
   })
 }
@@ -50,8 +43,8 @@ test fn montgomery_form_round_trips_a_residue() -> Bool {
 test fn montgomery_multiplication_answers_the_residue() -> Bool {
   with_modulus(f: fn(ctx) {
     with3(a: 5, b: 7, c: 35, f: fn(five, seven, expected) {
-      let product = montgomery_mul(ctx: ctx, a: montgomery_to(ctx: ctx, a: five), b: montgomery_to(ctx: ctx, a: seven))
-      residues_equal(a: montgomery_from(ctx: ctx, a: product), b: expected)
+      let product = std.bignat.montgomery_mul(ctx: ctx, a: std.bignat.montgomery_to(ctx: ctx, a: five), b: std.bignat.montgomery_to(ctx: ctx, a: seven))
+      residues_equal(a: std.bignat.montgomery_from(ctx: ctx, a: product), b: expected)
     })
   })
 }
@@ -59,8 +52,8 @@ test fn montgomery_multiplication_answers_the_residue() -> Bool {
 test fn montgomery_multiplication_reduces_past_the_modulus() -> Bool {
   with_modulus(f: fn(ctx) {
     with3(a: 20, b: 30, c: 18, f: fn(twenty, thirty, expected) {
-      let product = montgomery_mul(ctx: ctx, a: montgomery_to(ctx: ctx, a: twenty), b: montgomery_to(ctx: ctx, a: thirty))
-      residues_equal(a: montgomery_from(ctx: ctx, a: product), b: expected)
+      let product = std.bignat.montgomery_mul(ctx: ctx, a: std.bignat.montgomery_to(ctx: ctx, a: twenty), b: std.bignat.montgomery_to(ctx: ctx, a: thirty))
+      residues_equal(a: std.bignat.montgomery_from(ctx: ctx, a: product), b: expected)
     })
   })
 }
@@ -68,7 +61,7 @@ test fn montgomery_multiplication_reduces_past_the_modulus() -> Bool {
 test fn montgomery_addition_wraps_at_the_modulus() -> Bool {
   with_modulus(f: fn(ctx) {
     with3(a: 90, b: 20, c: 13, f: fn(ninety, twenty, expected) {
-      residues_equal(a: montgomery_add(ctx: ctx, a: ninety, b: twenty), b: expected)
+      residues_equal(a: std.bignat.montgomery_add(ctx: ctx, a: ninety, b: twenty), b: expected)
     })
   })
 }
@@ -76,13 +69,13 @@ test fn montgomery_addition_wraps_at_the_modulus() -> Bool {
 test fn zero_survives_montgomery_form_and_is_recognised() -> Bool {
   with_modulus(f: fn(ctx) {
     with2(a: 0, b: 0, f: fn(zero, _unused) {
-      bignat_is_zero(a: montgomery_from(ctx: ctx, a: montgomery_to(ctx: ctx, a: zero)))
+      std.bignat.bignat_is_zero(a: std.bignat.montgomery_from(ctx: ctx, a: std.bignat.montgomery_to(ctx: ctx, a: zero)))
     })
   })
 }
 
 test fn bignat_small_refuses_a_negative_and_admits_the_largest_int() -> Bool {
-  let negative = match bignat_small(n: 0 - 1) { Absent => true Present { value: _ } => false }
-  let largest = match bignat_small(n: 9223372036854775807) { Absent => false Present { value: _ } => true }
+  let negative = match std.bignat.bignat_small(n: 0 - 1) { Absent => true Present { value: _ } => false }
+  let largest = match std.bignat.bignat_small(n: 9223372036854775807) { Absent => false Present { value: _ } => true }
   negative && largest
 }

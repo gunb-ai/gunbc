@@ -1,80 +1,58 @@
 module test.claim.access_token_lifetime_seal_witness
 
-import std.optional { Absent, Present }
-import std.measure { second, second_count }
-import std.types { Bool, List, Secret, String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  rows_all,
-  row_located_blocking_eq,
-  row_census_pair,
-  single_module_fixture,
-  inline_fixture_module,
-  census_relation_differ_by_exactly_key,
-}
-import extdeps.cloud.gcp.iam {
-  admit_token_lifetime,
-  hermetic_generate_access_token,
-  hermetic_generate_access_token_expire_time,
-}
-import gunbc.auth.optional_impersonation {
-  optional_impersonation,
-  OptionalImpersonationToken,
-  OptionalImpersonationLifetimeRefused,
-}
 
 test fn witness_the_api_model_refuses_an_illegal_lifetime_before_any_call() -> Bool {
-  let refused_above_max = match optional_impersonation(
+  let refused_above_max = match gunbc.auth.optional_impersonation.optional_impersonation(
     access_token: "witness-operator-token" as Secret,
-    service_account: Absent,
-    lifetime: second(count: 3601)
+    service_account: std.optional.Absent,
+    lifetime: std.measure.second(count: 3601)
   ) {
-    OptionalImpersonationLifetimeRefused { lifetime: refused } =>
-      second_count(s: refused) == 3601
+    gunbc.auth.optional_impersonation.OptionalImpersonationLifetimeRefused { lifetime: refused } =>
+      std.measure.second_count(s: refused) == 3601
     _ => false
   }
-  let refused_unset = match optional_impersonation(
+  let refused_unset = match gunbc.auth.optional_impersonation.optional_impersonation(
     access_token: "witness-operator-token" as Secret,
-    service_account: Absent,
-    lifetime: second(count: 0)
+    service_account: std.optional.Absent,
+    lifetime: std.measure.second(count: 0)
   ) {
-    OptionalImpersonationLifetimeRefused { lifetime: _ } => true
+    gunbc.auth.optional_impersonation.OptionalImpersonationLifetimeRefused { lifetime: _ } => true
     _ => false
   }
-  let admitted_at_the_ordinary_maximum = match admit_token_lifetime(s: second(count: 3600)) {
-    Present { value: admitted } => second_count(s: admitted.seconds) == 3600
-    Absent => false
+  let admitted_at_the_ordinary_maximum = match extdeps.cloud.gcp.iam.admit_token_lifetime(s: std.measure.second(count: 3600)) {
+    std.optional.Present { value: admitted } => std.measure.second_count(s: admitted.seconds) == 3600
+    std.optional.Absent => false
   }
-  let refused_one_second_above = match admit_token_lifetime(s: second(count: 3601)) {
-    Absent => true
-    Present { value: _ } => false
+  let refused_one_second_above = match extdeps.cloud.gcp.iam.admit_token_lifetime(s: std.measure.second(count: 3601)) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
-  let admitted_leg_mints_through_the_api_model = match optional_impersonation(
+  let admitted_leg_mints_through_the_api_model = match gunbc.auth.optional_impersonation.optional_impersonation(
     access_token: "witness-operator-token" as Secret,
-    service_account: Present {
+    service_account: (std.optional.Present {
       value: "witness-operator@v1-compiler-prod.iam.gserviceaccount.com"
-    },
-    lifetime: second(count: 3600)
+    }),
+    lifetime: std.measure.second(count: 3600)
   ) {
-    OptionalImpersonationToken { token: minted, expire_time: observed } =>
-      (minted as String) == (hermetic_generate_access_token as String)
+    gunbc.auth.optional_impersonation.OptionalImpersonationToken { token: minted, expire_time: observed } =>
+      (minted as String) == (extdeps.cloud.gcp.iam.hermetic_generate_access_token as String)
         && (match observed {
-             Present { value: expiry } =>
-               expiry == hermetic_generate_access_token_expire_time
-             Absent => false
+             std.optional.Present { value: expiry } =>
+               expiry == extdeps.cloud.gcp.iam.hermetic_generate_access_token_expire_time
+             std.optional.Absent => false
            })
     _ => false
   }
-  let unimpersonated_arm_observed_no_expiry = match optional_impersonation(
+  let unimpersonated_arm_observed_no_expiry = match gunbc.auth.optional_impersonation.optional_impersonation(
     access_token: "witness-operator-token" as Secret,
-    service_account: Absent,
-    lifetime: second(count: 3600)
+    service_account: std.optional.Absent,
+    lifetime: std.measure.second(count: 3600)
   ) {
-    OptionalImpersonationToken { token: passed_through, expire_time: observed } =>
+    gunbc.auth.optional_impersonation.OptionalImpersonationToken { token: passed_through, expire_time: observed } =>
       (passed_through as String) == ("witness-operator-token" as String)
         && (match observed {
-             Absent => true
-             Present { value: _ } => false
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
            })
     _ => false
   }
@@ -113,22 +91,22 @@ fn the_admitted_lifetime_probe() -> String {
 
 data lifetime_forged_bare_source: String = "module probe_lifetime_forged_bare\nimport std.measure { second }\nimport extdeps.cloud.gcp.iam { AccessTokenLifetime }\npattern probe_forged_bare() -> AccessTokenLifetime {\n  return AccessTokenLifetime { seconds: second(count: 43200) }\n}\n"
 
-test fn the_admitted_lifetime_has_one_constructor() -> CompileFixtureRow {
-  rows_all([
-    row_located_blocking_eq(
-      fixture: single_module_fixture(source: inline_fixture_module(content: the_forged_lifetime_probe())),
+test fn the_admitted_lifetime_has_one_constructor() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: the_forged_lifetime_probe())),
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "AccessTokenLifetime",
       k: 1
     ),
-    row_located_blocking_eq(
-      fixture: single_module_fixture(source: inline_fixture_module(content: lifetime_forged_bare_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lifetime_forged_bare_source)),
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "AccessTokenLifetime",
       k: 1
     ),
-    row_located_blocking_eq(
-      fixture: single_module_fixture(source: inline_fixture_module(content: the_admitted_lifetime_probe())),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: the_admitted_lifetime_probe())),
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "AccessTokenLifetime",
       k: 0
@@ -136,11 +114,11 @@ test fn the_admitted_lifetime_has_one_constructor() -> CompileFixtureRow {
   ])
 }
 
-test fn the_forgery_probe_breaks_only_the_seal() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: the_forged_lifetime_probe())),
+test fn the_forgery_probe_breaks_only_the_seal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: the_forged_lifetime_probe())),
     source_b: the_admitted_lifetime_probe(),
-    relation: census_relation_differ_by_exactly_key(
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_differ_by_exactly_key(
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "AccessTokenLifetime"
     )

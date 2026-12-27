@@ -1,47 +1,38 @@
 module test.manual.emission_provenance_specimen_red
 
-import std.content_hash { as_content_hash_structural, content_hash_atom }
-import std.decl_ref { decl_ref, declaration_ref_eq, declaration_ref_display_key }
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
-import std.types { NonEmptyStr, String }
-import std.emission_provenance {
-  EmissionAuthoredFragment, EmissionSourceComposition, EmissionUnobservedFragment,
-  EmissionOriginsObserved, EmissionOriginsIncomplete,
-  emission_contribution_read, emission_contribution_source, emission_contribution_origins
-}
 
 fn emission_combined_read_preserves_content_order_and_origin_multiplicity() -> Bool {
-  let root = decl_ref(module_path: "fixture.runtime", decl_name: "root")
-  let empty = decl_ref(module_path: "fixture.runtime", decl_name: "empty")
-  let leaf = decl_ref(module_path: "fixture.runtime", decl_name: "leaf")
-  let nested = decl_ref(module_path: "fixture.runtime", decl_name: "nested")
-  let unknown = decl_ref(module_path: "fixture.runtime", decl_name: "unknown")
-  let contribution = EmissionSourceComposition {
+  let root = std.decl_ref.decl_ref(module_path: "fixture.runtime", decl_name: "root")
+  let empty = std.decl_ref.decl_ref(module_path: "fixture.runtime", decl_name: "empty")
+  let leaf = std.decl_ref.decl_ref(module_path: "fixture.runtime", decl_name: "leaf")
+  let nested = std.decl_ref.decl_ref(module_path: "fixture.runtime", decl_name: "nested")
+  let unknown = std.decl_ref.decl_ref(module_path: "fixture.runtime", decl_name: "unknown")
+  let contribution = std.emission_provenance.EmissionSourceComposition {
     origin: root,
     parts: [
-      EmissionSourceComposition { origin: empty, parts: [] },
-      EmissionAuthoredFragment { origin: leaf, source: "A" },
-      EmissionSourceComposition {
+      std.emission_provenance.EmissionSourceComposition { origin: empty, parts: [] },
+      std.emission_provenance.EmissionAuthoredFragment { origin: leaf, source: "A" },
+      std.emission_provenance.EmissionSourceComposition {
         origin: nested,
         parts: [
-          EmissionUnobservedFragment { producer: unknown, cause: "first" as NonEmptyStr, source: "B" },
-          EmissionAuthoredFragment { origin: leaf, source: "C" }
+          std.emission_provenance.EmissionUnobservedFragment { producer: unknown, cause: "first" as std.types.NonEmptyStr, source: "B" },
+          std.emission_provenance.EmissionAuthoredFragment { origin: leaf, source: "C" }
         ]
       },
-      EmissionUnobservedFragment { producer: unknown, cause: "second" as NonEmptyStr, source: "D" }
+      std.emission_provenance.EmissionUnobservedFragment { producer: unknown, cause: "second" as std.types.NonEmptyStr, source: "D" }
     ]
   }
-  let result = emission_contribution_read(contribution: contribution)
-  result.source == emission_contribution_source(contribution: contribution)
-    && result.origins == emission_contribution_origins(contribution: contribution)
+  let result = std.emission_provenance.emission_contribution_read(contribution: contribution)
+  result.source == std.emission_provenance.emission_contribution_source(contribution: contribution)
+    && result.origins == std.emission_provenance.emission_contribution_origins(contribution: contribution)
     && result.source == "ABCD" && match result.origins {
-    EmissionOriginsIncomplete { observed, missing } =>
-      (observed |> map(origin => declaration_ref_display_key(ref: origin)) |> join(separator: "|")) == "fixture.runtime::root|fixture.runtime::empty|fixture.runtime::leaf|fixture.runtime::nested|fixture.runtime::leaf"
-        && declaration_ref_eq(a: missing.head.producer, b: unknown)
-        && missing.head.cause == ("first" as NonEmptyStr)
+    std.emission_provenance.EmissionOriginsIncomplete { observed, missing } =>
+      (observed |> map(origin => std.decl_ref.declaration_ref_display_key(ref: origin)) |> join(separator: "|")) == "fixture.runtime::root|fixture.runtime::empty|fixture.runtime::leaf|fixture.runtime::nested|fixture.runtime::leaf"
+        && std.decl_ref.declaration_ref_eq(a: missing.head.producer, b: unknown)
+        && missing.head.cause == ("first" as std.types.NonEmptyStr)
         && (missing.tail |> count == 1)
-        && (missing.tail |> all(gap => declaration_ref_eq(a: gap.producer, b: unknown)
-          && gap.cause == ("second" as NonEmptyStr)))
-    EmissionOriginsObserved { origins: _ } => false
+        && (missing.tail |> all(gap => std.decl_ref.declaration_ref_eq(a: gap.producer, b: unknown)
+          && gap.cause == ("second" as std.types.NonEmptyStr)))
+    std.emission_provenance.EmissionOriginsObserved { origins: _ } => false
   }
 }

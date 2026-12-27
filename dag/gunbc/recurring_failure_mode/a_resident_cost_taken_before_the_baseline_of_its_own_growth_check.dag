@@ -1,12 +1,10 @@
 module gunbc.recurring_failure_mode.a_resident_cost_taken_before_the_baseline_of_its_own_growth_check
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { CeilingNotStated, RecurringFailureMode, RungUnread }
 
-data a_resident_cost_taken_before_the_baseline_of_its_own_growth_check: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_resident_cost_taken_before_the_baseline_of_its_own_growth_check" as NonEmptyStr,
+data a_resident_cost_taken_before_the_baseline_of_its_own_growth_check: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_resident_cost_taken_before_the_baseline_of_its_own_growth_check" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: CeilingNotStated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.CeilingNotStated },
 
   receipts: [
     "INVALID STATE: a growth-bounded resident check reads its baseline at the first point it measures, so any cost the SAME process acquired before that point is folded into the baseline instead of being measured against it. In the heal regen round the one-resident-generation admission (v2.workflow.regen_convergence_transaction.regen_admit_generation_begin) compares orchestrator_resident_bytes_now against orchestrator_resident_bytes_at_first_generation plus a ceiling, and the round driver run_regen_round_cost (v1 seed, src/v1/stage0/src/required_regen_host.rs) can acquire whole-tree resolve indices in the orchestrator process before generation 0 is admitted, when its affected_scope selection is requested through claim_executor --regen-affected-scope. That selection reaches regen_emission_scope_for_diff, which reaches regen_scope_worktree_admitted, render_scope_selection, and affected_set_bound_for (through regen_module_edges and render_affected_set_bound), each building the whole-tree index whose cost the same file measures elsewhere. None of it can trip the bound, because all of it lands in the floor the bound is added to.",

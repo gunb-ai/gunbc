@@ -1,9 +1,8 @@
 module examples.blackjack.hand
 
-import examples.blackjack.cards { Card, Rank, Ace, rank_pips, is_ace }
 
 type Hand {
-    cards: List<Card>
+    cards: List<examples.blackjack.cards.Card>
     }
 
 type HandValue {
@@ -20,12 +19,12 @@ fn soften(total: Int, aces: Int) -> Int {
 }
 
 fn hard_total(hand: Hand) -> Int {
-    fold(hand.cards, init: 0, f: (acc, c) => acc + rank_pips(r: c.rank))
+    fold(hand.cards, init: 0, f: (acc, c) => acc + examples.blackjack.cards.rank_pips(r: c.rank))
 }
 
 fn hand_value(hand: Hand) -> HandValue {
     let raw_total = hard_total(hand: hand)
-    let ace_count = length(hand.cards |> filter(c => is_ace(c: c)))
+    let ace_count = length(hand.cards |> filter(c => examples.blackjack.cards.is_ace(c: c)))
     let total = soften(total: raw_total, aces: ace_count)
     let all_aces_low_total = raw_total - ace_count * 10
 
@@ -43,6 +42,6 @@ fn is_blackjack(hand: Hand) -> Bool {
     (length(hand.cards) == 2) && (hand_value(hand: hand).total == 21)
 }
 
-fn add_card(hand: Hand, card: Card) -> Hand {
+fn add_card(hand: Hand, card: examples.blackjack.cards.Card) -> Hand {
     Hand { cards: concat(hand.cards, [card]) }
 }

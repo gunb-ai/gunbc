@@ -1,51 +1,39 @@
 module extdeps.nvidia.ranger_tray
 
-import std.types { List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority }
-import extdeps.uri { Uri, File }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.vendor.nvidia { nvidia }
-import extdeps.nvidia.p4261 { p4261_e1 }
-import extdeps.nvidia.p4261.population { P4261Position, p4261_position }
-import extdeps.bmc.aspeed_ast2600 { AspeedAst2600CatalogRow, aspeed_ast2600 }
-import extdeps.zt_systems.ranger_front_io_board { RangerFrontIoBoard, ranger_front_io_board, FrontIoPosition, FioJ12, FioJ13, FioJ18, FioJ19, FioJ20, front_io_position_text, front_io_print_at }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: File
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.File
     locator: "docs/extdeps/nvidia_ranger_tray/owner_account_2026-11.md"
   }
 }
 
-data ranger_cited: CitedFigureStanding = CitedToAuthority { authority: extdeps_external_authority_anchor }
+data ranger_cited: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor }
 
 type RangerTray {
-  manufacturer: Vendor<Hardware>
-  name: NonEmptyStr
-  part_number: NonEmptyStr
-  cable_map_label: NonEmptyStr
-  front_io_board: RangerFrontIoBoard
-  standing: CitedFigureStanding
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  name: std.types.NonEmptyStr
+  part_number: std.types.NonEmptyStr
+  cable_map_label: std.types.NonEmptyStr
+  front_io_board: extdeps.zt_systems.ranger_front_io_board.RangerFrontIoBoard
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data ranger_tray: RangerTray = RangerTray {
-  manufacturer: nvidia,
+  manufacturer: extdeps.vendor.nvidia.nvidia,
   name: "TS1C RANGER COMPUTE",
   part_number: "675-24265-2020-T1C",
   cable_map_label: "H88-1516-001 REV X02",
-  front_io_board: ranger_front_io_board,
+  front_io_board: extdeps.zt_systems.ranger_front_io_board.ranger_front_io_board,
   standing: ranger_cited,
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.nvidia.ranger_tray",
       decl_name: "ranger_tray",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -53,20 +41,20 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type RangerController {
-  slot: FrontIoPosition
-  processor: AspeedAst2600CatalogRow
-  standing: CitedFigureStanding
+  slot: extdeps.zt_systems.ranger_front_io_board.FrontIoPosition
+  processor: extdeps.bmc.aspeed_ast2600.AspeedAst2600CatalogRow
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data ranger_controller: RangerController = RangerController {
-  slot: FioJ18,
-  processor: aspeed_ast2600,
+  slot: extdeps.zt_systems.ranger_front_io_board.FioJ18,
+  processor: extdeps.bmc.aspeed_ast2600.aspeed_ast2600,
   standing: ranger_cited,
 }
 
 type RangerFarEnd
-  = OnFrontIoBoard { position: FrontIoPosition }
-  | OnPowerBoard { socket: NonEmptyStr }
+  = OnFrontIoBoard { position: extdeps.zt_systems.ranger_front_io_board.FrontIoPosition }
+  | OnPowerBoard { socket: std.types.NonEmptyStr }
 
 type RangerLinkKind
   = HighSpeedLink
@@ -74,37 +62,37 @@ type RangerLinkKind
   | PowerFeed
 
 type RangerCable {
-  part_number: NonEmptyStr
-  baseboard: P4261Position
+  part_number: std.types.NonEmptyStr
+  baseboard: extdeps.nvidia.p4261.population.P4261Position
   far_end: RangerFarEnd
   kind: RangerLinkKind
-  standing: CitedFigureStanding
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn ranger_cable(part_number: NonEmptyStr, baseboard: NonEmptyStr, far_end: RangerFarEnd, kind: RangerLinkKind) -> RangerCable {
+fn ranger_cable(part_number: std.types.NonEmptyStr, baseboard: std.types.NonEmptyStr, far_end: RangerFarEnd, kind: RangerLinkKind) -> RangerCable {
   RangerCable {
     part_number: part_number,
-    baseboard: p4261_position(revision: p4261_e1, designator: baseboard),
+    baseboard: extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: baseboard),
     far_end: far_end,
     kind: kind,
     standing: ranger_cited,
   }
 }
 
-data ranger_management_cables: List<RangerCable> = [
-  ranger_cable(part_number: "CA-03379-001", baseboard: "J7", far_end: OnFrontIoBoard { position: FioJ12 }, kind: HighSpeedLink),
-  ranger_cable(part_number: "CA-03428-001", baseboard: "J8", far_end: OnFrontIoBoard { position: FioJ13 }, kind: HighSpeedLink),
-  ranger_cable(part_number: "CA-03429-001", baseboard: "J13", far_end: OnFrontIoBoard { position: FioJ20 }, kind: ManagementLink),
-  ranger_cable(part_number: "CA-03378-001", baseboard: "J14", far_end: OnFrontIoBoard { position: FioJ19 }, kind: ManagementLink),
+data ranger_management_cables: std.types.List<RangerCable> = [
+  ranger_cable(part_number: "CA-03379-001", baseboard: "J7", far_end: OnFrontIoBoard { position: extdeps.zt_systems.ranger_front_io_board.FioJ12 }, kind: HighSpeedLink),
+  ranger_cable(part_number: "CA-03428-001", baseboard: "J8", far_end: OnFrontIoBoard { position: extdeps.zt_systems.ranger_front_io_board.FioJ13 }, kind: HighSpeedLink),
+  ranger_cable(part_number: "CA-03429-001", baseboard: "J13", far_end: OnFrontIoBoard { position: extdeps.zt_systems.ranger_front_io_board.FioJ20 }, kind: ManagementLink),
+  ranger_cable(part_number: "CA-03378-001", baseboard: "J14", far_end: OnFrontIoBoard { position: extdeps.zt_systems.ranger_front_io_board.FioJ19 }, kind: ManagementLink),
 ]
 
 data ranger_power_cable: RangerCable = ranger_cable(part_number: "CA-03382-001", baseboard: "J20", far_end: OnPowerBoard { socket: "J4" }, kind: PowerFeed)
 
-data ranger_power_board_feed_volts: Nat = 48
+data ranger_power_board_feed_volts: std.nat.Nat = 48
 
 fn ranger_far_end_text(e: RangerFarEnd) -> String {
   match e {
-    OnFrontIoBoard { position } => join(["the front IO board's ", front_io_position_text(p: position), " (", front_io_print_at(p: position), ")"], "")
+    OnFrontIoBoard { position } => join(["the front IO board's ", extdeps.zt_systems.ranger_front_io_board.front_io_position_text(p: position), " (", extdeps.zt_systems.ranger_front_io_board.front_io_print_at(p: position), ")"], "")
     OnPowerBoard { socket } => join(["the power board's ", socket as String], "")
   }
 }
@@ -122,13 +110,13 @@ fn is_high_speed_link(c: RangerCable) -> Bool {
 }
 
 type RangerCorroboration
-  = BoardPrintAgrees { position: FrontIoPosition }
-  | CableTracedByHand { baseboard: P4261Position, far: FrontIoPosition }
+  = BoardPrintAgrees { position: extdeps.zt_systems.ranger_front_io_board.FrontIoPosition }
+  | CableTracedByHand { baseboard: extdeps.nvidia.p4261.population.P4261Position, far: extdeps.zt_systems.ranger_front_io_board.FrontIoPosition }
 
-data ranger_corroborations: List<RangerCorroboration> = [
-  BoardPrintAgrees { position: FioJ13 },
-  BoardPrintAgrees { position: FioJ20 },
-  CableTracedByHand { baseboard: p4261_position(revision: p4261_e1, designator: "J8"), far: FioJ13 },
+data ranger_corroborations: std.types.List<RangerCorroboration> = [
+  BoardPrintAgrees { position: extdeps.zt_systems.ranger_front_io_board.FioJ13 },
+  BoardPrintAgrees { position: extdeps.zt_systems.ranger_front_io_board.FioJ20 },
+  CableTracedByHand { baseboard: extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: "J8"), far: extdeps.zt_systems.ranger_front_io_board.FioJ13 },
 ]
 
 type RangerPowerChannel
@@ -142,9 +130,9 @@ type RangerPowerState
   | RunningAtOwnerLimits
 
 type ReportedWatts
-  = WattsRead { watts: Nat }
-  | WattsBetween { low: Nat, high: Nat }
-  | WattsUpTo { ceiling: Nat }
+  = WattsRead { watts: std.nat.Nat }
+  | WattsBetween { low: std.nat.Nat, high: std.nat.Nat }
+  | WattsUpTo { ceiling: std.nat.Nat }
 
 type RangerPowerReading {
   channel: RangerPowerChannel
@@ -152,7 +140,7 @@ type RangerPowerReading {
   figure: ReportedWatts
 }
 
-data ranger_power_readings: List<RangerPowerReading> = [
+data ranger_power_readings: std.types.List<RangerPowerReading> = [
   RangerPowerReading { channel: Hsc0, state: StandbyHostOff, figure: WattsRead { watts: 7 } },
   RangerPowerReading { channel: StandbyHsc0, state: StandbyHostOff, figure: WattsRead { watts: 27 } },
   RangerPowerReading { channel: Hsc0, state: JustAfterPowerOn, figure: WattsRead { watts: 162 } },
@@ -164,9 +152,9 @@ data ranger_power_readings: List<RangerPowerReading> = [
 ]
 
 type RangerTelemetryConditions {
-  module_part_number: NonEmptyStr
-  owner_module_limit_watts: Nat
-  owner_gpu_limit_watts: Nat
+  module_part_number: std.types.NonEmptyStr
+  owner_module_limit_watts: std.nat.Nat
+  owner_gpu_limit_watts: std.nat.Nat
 }
 
 data ranger_telemetry_conditions: RangerTelemetryConditions = RangerTelemetryConditions {
@@ -175,7 +163,7 @@ data ranger_telemetry_conditions: RangerTelemetryConditions = RangerTelemetryCon
   owner_gpu_limit_watts: 300,
 }
 
-fn power_state_index(s: RangerPowerState) -> Nat {
+fn power_state_index(s: RangerPowerState) -> std.nat.Nat {
   match s {
     StandbyHostOff => 0
     JustAfterPowerOn => 1
@@ -184,7 +172,7 @@ fn power_state_index(s: RangerPowerState) -> Nat {
   }
 }
 
-fn watts_at_most(f: ReportedWatts) -> Nat {
+fn watts_at_most(f: ReportedWatts) -> std.nat.Nat {
   match f {
     WattsRead { watts } => watts
     WattsBetween { low: _, high } => high
@@ -192,7 +180,7 @@ fn watts_at_most(f: ReportedWatts) -> Nat {
   }
 }
 
-fn ranger_watts_at_most(state: RangerPowerState) -> Nat {
+fn ranger_watts_at_most(state: RangerPowerState) -> std.nat.Nat {
   fold(filter(ranger_power_readings, r => power_state_index(s: r.state) == power_state_index(s: state)), init: 0, f: (acc, r) => acc + watts_at_most(f: r.figure))
 }
 
@@ -207,7 +195,7 @@ type RangerSourceGap
   | PowerOffAndResetScriptFiles
   | Photographs
 
-data ranger_source_gaps: List<RangerSourceGap> = [
+data ranger_source_gaps: std.types.List<RangerSourceGap> = [
   ManagementModulePartNumber, BaseboardContactMap, SignallingVoltage, WholeTrayInputCurrent, HscVoltageAndCurrent,
   I2cRegistersAndBytes, WhetherBusWorkIsNeeded, PowerOffAndResetScriptFiles, Photographs,
 ]

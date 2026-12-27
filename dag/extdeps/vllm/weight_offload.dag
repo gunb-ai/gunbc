@@ -1,26 +1,19 @@
 module extdeps.vllm.weight_offload
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.runtime_defaults { defaults_source_revision, Vllm8d09804 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
-    locator: join(["github.com/vllm-project/vllm/blob/", defaults_source_revision(r: Vllm8d09804).full_revision as String, "/vllm/model_executor/offloader"], "")
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: join(["github.com/vllm-project/vllm/blob/", extdeps.vllm.runtime_defaults.defaults_source_revision(r: extdeps.vllm.runtime_defaults.Vllm8d09804).full_revision as String, "/vllm/model_executor/offloader"], "")
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.weight_offload",
       decl_name: "VllmWeightOffloadSplitLaw",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -69,16 +62,16 @@ fn vllm_fp8_moe_backend_relays_out_weights(b: VllmFp8MoeBackend) -> Bool {
 }
 
 type VllmPrefetchStep sole_constructor {
-  count: Nat
+  count: std.nat.Nat
 }
 
 type VllmPrefetchStepMint
   = VllmPrefetchStepAdmitted { step: VllmPrefetchStep }
-  | VllmPrefetchStepRefused { cause: NonEmptyStr }
+  | VllmPrefetchStepRefused { cause: std.types.NonEmptyStr }
 
-fn vllm_prefetch_step(count: Nat) -> VllmPrefetchStepMint {
+fn vllm_prefetch_step(count: std.nat.Nat) -> VllmPrefetchStepMint {
   if count == 0 {
-    VllmPrefetchStepRefused { cause: "offload_prefetch_step must be at least one when prefetch offloading is enabled (vllm.config.offload OffloadConfig.validate_offload_config refuses it)" as NonEmptyStr }
+    VllmPrefetchStepRefused { cause: "offload_prefetch_step must be at least one when prefetch offloading is enabled (vllm.config.offload OffloadConfig.validate_offload_config refuses it)" as std.types.NonEmptyStr }
   } else {
     VllmPrefetchStepAdmitted { step: VllmPrefetchStep { count: count } }
   }
@@ -101,22 +94,22 @@ type VllmWeightOffloadRealization
 
 type VllmWeightOffloadSplitLaw sole_constructor {
   realization: VllmWeightOffloadRealization
-  device_copies_per_offloaded_parameter: Nat
+  device_copies_per_offloaded_parameter: std.nat.Nat
 }
 
 type VllmWeightOffloadSplitStanding
   = WeightOffloadSplitEstablished { law: VllmWeightOffloadSplitLaw }
-  | WeightOffloadSplitUnestablished { obligations: List<NonEmptyStr> }
-  | WeightOffloadSplitRefused { cause: NonEmptyStr }
+  | WeightOffloadSplitUnestablished { obligations: std.types.List<std.types.NonEmptyStr> }
+  | WeightOffloadSplitRefused { cause: std.types.NonEmptyStr }
 
-fn unread_obligation(present: Bool, what: String) -> List<NonEmptyStr> {
-  if present { [] as List<NonEmptyStr> } else { [join(["unread: ", what], "") as NonEmptyStr] }
+fn unread_obligation(present: Bool, what: String) -> std.types.List<std.types.NonEmptyStr> {
+  if present { [] as std.types.List<std.types.NonEmptyStr> } else { [join(["unread: ", what], "") as std.types.NonEmptyStr] }
 }
 
 fn vllm_uva_split_standing(r: VllmUvaOffloadReading) -> VllmWeightOffloadSplitStanding {
-  let available_read = match r.uva_available { Present { value: _ } => true Absent => false }
-  let disable_read = match r.disable_uva_env_set { Present { value: _ } => true Absent => false }
-  let backend_read = match r.realized_moe_backend { Present { value: _ } => true Absent => false }
+  let available_read = match r.uva_available { std.optional.Present { value: _ } => true std.optional.Absent => false }
+  let disable_read = match r.disable_uva_env_set { std.optional.Present { value: _ } => true std.optional.Absent => false }
+  let backend_read = match r.realized_moe_backend { std.optional.Present { value: _ } => true std.optional.Absent => false }
   let obligations = concat(
     unread_obligation(present: available_read, what: "is_uva_available() on the serving host (pinned memory available)"),
     concat(
@@ -125,11 +118,11 @@ fn vllm_uva_split_standing(r: VllmUvaOffloadReading) -> VllmWeightOffloadSplitSt
   if count(obligations) > 0 {
     WeightOffloadSplitUnestablished { obligations: obligations }
   } else {
-    let zero_copy = (match r.uva_available { Present { value: v } => v Absent => false })
-      && !(match r.disable_uva_env_set { Present { value: v } => v Absent => true })
-    let relays_out = match r.realized_moe_backend { Present { value: b } => vllm_fp8_moe_backend_relays_out_weights(b: b) Absent => true }
+    let zero_copy = (match r.uva_available { std.optional.Present { value: v } => v std.optional.Absent => false })
+      && !(match r.disable_uva_env_set { std.optional.Present { value: v } => v std.optional.Absent => true })
+    let relays_out = match r.realized_moe_backend { std.optional.Present { value: b } => vllm_fp8_moe_backend_relays_out_weights(b: b) std.optional.Absent => true }
     if relays_out {
-      WeightOffloadSplitRefused { cause: "the engine selected an FP8 MoE backend whose load-time conversion allocates new weight tensors on the device (convert_to_fp8_moe_kernel_format), so every offloaded expert store is re-materialised there and no device/host split exists" as NonEmptyStr }
+      WeightOffloadSplitRefused { cause: "the engine selected an FP8 MoE backend whose load-time conversion allocates new weight tensors on the device (convert_to_fp8_moe_kernel_format), so every offloaded expert store is re-materialised there and no device/host split exists" as std.types.NonEmptyStr }
     } else if zero_copy {
       WeightOffloadSplitEstablished { law: VllmWeightOffloadSplitLaw { realization: UvaZeroCopyView, device_copies_per_offloaded_parameter: 0 } }
     } else {
@@ -146,10 +139,10 @@ fn vllm_weight_offload_split_standing(backend: VllmWeightOffloadBackend) -> Vllm
   }
 }
 
-fn vllm_weight_offload_realization_wire(r: VllmWeightOffloadRealization) -> NonEmptyStr {
+fn vllm_weight_offload_realization_wire(r: VllmWeightOffloadRealization) -> std.types.NonEmptyStr {
   match r {
-    UvaZeroCopyView => "uva-zero-copy" as NonEmptyStr
-    UvaFunctionalCallFallback => "uva-functional-call-fallback" as NonEmptyStr
-    PrefetchStaticBuffers { step: _ } => "prefetch" as NonEmptyStr
+    UvaZeroCopyView => "uva-zero-copy" as std.types.NonEmptyStr
+    UvaFunctionalCallFallback => "uva-functional-call-fallback" as std.types.NonEmptyStr
+    PrefetchStaticBuffers { step: _ } => "prefetch" as std.types.NonEmptyStr
   }
 }

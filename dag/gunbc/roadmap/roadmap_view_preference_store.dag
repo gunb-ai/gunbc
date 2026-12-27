@@ -1,57 +1,48 @@
 module gunbc.roadmap.roadmap_view_preference_store
 
-import std.types { String, List, Int, Bool, NonEmptyStr }
-import gunbc.roadmap.roadmap_view_preferences { IssueViewPreferences, issue_view_preferences_json, issue_view_preferences_of }
-import gunbc.principal_projection { PrincipalRef, principal_ref_label }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_private_directory }
-import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_path }
-import extdeps.tools.sha256sum { sha256sum_stdin_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.durable_cas_file_store { observe_cas_slot_state, admit_cas_attempt_for_derived_payload, file_compare_and_set, OwnerOnlyCreateOnly, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable }
-import std.durable_compare_and_set { CasExpectation, CasObservedUnreadable, CasObservedReadable, CasReadableAbsent, CasReadablePresent, ExpectSlotAbsent, ExpectSlotGeneration, cas_generation_count, CasCommitted, CasPreconditionFailed, CasStoreRefused }
 
-type IssueViewStored = IssueViewAbsent | IssueViewFound { prefs: IssueViewPreferences, revision: Int, expected: CasExpectation } | IssueViewUnread
+type IssueViewStored = IssueViewAbsent | IssueViewFound { prefs: gunbc.roadmap.roadmap_view_preferences.IssueViewPreferences, revision: Int, expected: std.durable_compare_and_set.CasExpectation } | IssueViewUnread
 type IssueViewSaved = IssueViewSaveOk { revision: Int } | IssueViewSaveConflict | IssueViewSaveRefused
 
-fn issue_view_store_key(principal: PrincipalRef) -> NonEmptyStr? {
-  match sha256sum_stdin_digest_via_shell(content: principal_ref_label(p: principal)) {
-    Sha256FileDigestUnavailable { path: _, reason: _ } => none
-    Sha256FileDigest { digest } => Present { value: digest.hex as NonEmptyStr }
+fn issue_view_store_key(principal: gunbc.principal_projection.PrincipalRef) -> std.types.NonEmptyStr? {
+  match extdeps.tools.sha256sum.sha256sum_stdin_digest_via_shell(content: gunbc.principal_projection.principal_ref_label(p: principal)) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => none
+    extdeps.tools.sha256sum.Sha256FileDigest { digest } => Present { value: digest.hex as std.types.NonEmptyStr }
   }
 }
-fn issue_view_store_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  dashboard_instance_private_directory(instance: instance, member: "issue-view-preferences" as NonEmptyStr, child: "issue-view-preferences")
+fn issue_view_store_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_private_directory(instance: instance, member: "issue-view-preferences" as std.types.NonEmptyStr, child: "issue-view-preferences")
 }
 
-fn issue_view_store_root(instance: HostDashboardInstance) -> NonEmptyStr {
-  owned_directory_path(t: issue_view_store_directory(instance: instance)) as String as NonEmptyStr
+fn issue_view_store_root(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  gunbc.owned_directory.owned_directory_path(t: issue_view_store_directory(instance: instance)) as String as std.types.NonEmptyStr
 }
-fn issue_view_store_read(root: NonEmptyStr, key: NonEmptyStr) -> IssueViewStored {
-  match observe_cas_slot_state(root: root, key: key) {
-    CasObservedUnreadable { cause: _ } => IssueViewUnread
-    CasObservedReadable { readable } => match readable {
-      CasReadableAbsent => IssueViewAbsent
-      CasReadablePresent { version } => match issue_view_preferences_of(text: version.value as String) {
+fn issue_view_store_read(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr) -> IssueViewStored {
+  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: key) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => IssueViewUnread
+    std.durable_compare_and_set.CasObservedReadable { readable } => match readable {
+      std.durable_compare_and_set.CasReadableAbsent => IssueViewAbsent
+      std.durable_compare_and_set.CasReadablePresent { version } => match gunbc.roadmap.roadmap_view_preferences.issue_view_preferences_of(text: version.value as String) {
         Absent => IssueViewUnread
-        Present { value: prefs } => IssueViewFound { prefs: prefs, revision: cas_generation_count(g: version.generation), expected: ExpectSlotGeneration { generation: version.generation } }
+        Present { value: prefs } => IssueViewFound { prefs: prefs, revision: std.durable_compare_and_set.cas_generation_count(g: version.generation), expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: version.generation } }
       }
     }
   }
 }
-fn issue_view_store_save(root: NonEmptyStr, key: NonEmptyStr, prefs: IssueViewPreferences, revision: String) -> IssueViewSaved {
+fn issue_view_store_save(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, prefs: gunbc.roadmap.roadmap_view_preferences.IssueViewPreferences, revision: String) -> IssueViewSaved {
   match issue_view_store_read(root: root, key: key) {
     IssueViewUnread => IssueViewSaveRefused
-    IssueViewAbsent => if revision != "0" { IssueViewSaveConflict } else { issue_view_store_commit(root: root, key: key, prefs: prefs, expected: ExpectSlotAbsent) }
+    IssueViewAbsent => if revision != "0" { IssueViewSaveConflict } else { issue_view_store_commit(root: root, key: key, prefs: prefs, expected: std.durable_compare_and_set.ExpectSlotAbsent) }
     IssueViewFound { prefs: _, revision: current, expected } => if revision != to_string(current) { IssueViewSaveConflict } else { issue_view_store_commit(root: root, key: key, prefs: prefs, expected: expected) }
   }
 }
-fn issue_view_store_commit(root: NonEmptyStr, key: NonEmptyStr, prefs: IssueViewPreferences, expected: CasExpectation) -> IssueViewSaved {
-  match admit_cas_attempt_for_derived_payload(key: key, expected: expected, proposed: serialize_json(v: issue_view_preferences_json(prefs: prefs)) as NonEmptyStr) {
-    DerivedPayloadKeyNotSlotAddressable { key: _ } => IssueViewSaveRefused
-    DerivedPayloadAdmitted { verified } => match file_compare_and_set(root: root, publication: OwnerOnlyCreateOnly, verified: verified) {
-      CasCommitted { committed } => IssueViewSaveOk { revision: cas_generation_count(g: committed.generation) }
-      CasPreconditionFailed { expected: _, observed: _ } => IssueViewSaveConflict
-      CasStoreRefused { cause: _ } => IssueViewSaveRefused
+fn issue_view_store_commit(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, prefs: gunbc.roadmap.roadmap_view_preferences.IssueViewPreferences, expected: std.durable_compare_and_set.CasExpectation) -> IssueViewSaved {
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: expected, proposed: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_view_preferences.issue_view_preferences_json(prefs: prefs)) as std.types.NonEmptyStr) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => IssueViewSaveRefused
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified } => match gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: verified) {
+      std.durable_compare_and_set.CasCommitted { committed } => IssueViewSaveOk { revision: std.durable_compare_and_set.cas_generation_count(g: committed.generation) }
+      std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => IssueViewSaveConflict
+      std.durable_compare_and_set.CasStoreRefused { cause: _ } => IssueViewSaveRefused
     }
   }
 }

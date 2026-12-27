@@ -1,14 +1,9 @@
 module test.claim.record_field_distinct_product_witness
 
-import std.types { String, Bool, Int }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, CensusSelector, single_module_fixture, inline_fixture_module,
-  row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, measure_occurrences,
-}
 
-fn distinct_product_selector() -> CensusSelector {
-  selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking())
+fn distinct_product_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
+  gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
 }
 
 data field_call_red_source: String = "module probe_record_field_call_red\ntype RfA { a: Int }\ntype RfB { b: String }\ntype RfHolderB { f: RfB }\nfn rf_a() -> RfA { RfA { a: 1 } }\nfn rf_field_distinct_product() -> RfHolderB { RfHolderB { f: rf_a() } }\n"
@@ -21,37 +16,37 @@ data optional_field_red_source: String = "module probe_optional_field_red\ntype 
 data optional_field_green_source: String = "module probe_optional_field_green\ntype RfA { a: Int }\ntype RfB { b: Int }\ntype RfHolderOpt { f: RfB? }\nfn rf_hold(t: RfB) -> RfHolderOpt { RfHolderOpt { f: t } }\n"
 data alias_field_green_source: String = "module probe_alias_field_green\ntype RfB { b: Int }\ntype RfBAlias = RfB\ntype RfHolderB { f: RfB }\nfn rf_hold(t: RfBAlias) -> RfHolderB { RfHolderB { f: t } }\n"
 
-test data record_field_call_of_distinct_product_refuses_at_the_field: CompileFixtureRow =
-  rows_all([
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: field_call_red_source)), selector: distinct_product_selector(), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: field_call_red_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences())])
+test data record_field_call_of_distinct_product_refuses_at_the_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_call_red_source)), selector: distinct_product_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_call_red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())])
 
-test data record_field_call_of_declared_product_is_clean: CompileFixtureRow =
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: field_call_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test data record_field_call_of_declared_product_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_call_green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data record_field_binding_of_distinct_product_refuses_at_the_field: CompileFixtureRow =
-  rows_all([
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: field_binding_red_source)), selector: distinct_product_selector(), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: field_binding_red_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences())])
+test data record_field_binding_of_distinct_product_refuses_at_the_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_binding_red_source)), selector: distinct_product_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_binding_red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())])
 
-test data record_field_binding_of_declared_product_is_clean: CompileFixtureRow =
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: field_binding_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test data record_field_binding_of_declared_product_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_binding_green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data variant_field_of_distinct_product_refuses_at_the_field: CompileFixtureRow =
-  rows_all([
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: variant_field_red_source)), selector: distinct_product_selector(), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: variant_field_red_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences())])
+test data variant_field_of_distinct_product_refuses_at_the_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: variant_field_red_source)), selector: distinct_product_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: variant_field_red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())])
 
-test data variant_field_of_declared_product_is_clean: CompileFixtureRow =
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: variant_field_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test data variant_field_of_declared_product_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: variant_field_green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data optional_field_of_distinct_product_refuses_at_the_field: CompileFixtureRow =
-  rows_all([
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: optional_field_red_source)), selector: distinct_product_selector(), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: optional_field_red_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences())])
+test data optional_field_of_distinct_product_refuses_at_the_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: optional_field_red_source)), selector: distinct_product_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: optional_field_red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())])
 
-test data optional_field_of_declared_product_is_clean: CompileFixtureRow =
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: optional_field_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test data optional_field_of_declared_product_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: optional_field_green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data record_field_of_transparent_alias_is_clean: CompileFixtureRow =
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_field_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test data record_field_of_transparent_alias_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: alias_field_green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())

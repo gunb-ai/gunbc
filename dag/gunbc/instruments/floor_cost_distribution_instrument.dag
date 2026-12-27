@@ -1,115 +1,43 @@
 module gunbc.instruments.floor_cost_distribution_instrument
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.measure { Millisecond, millisecond, millisecond_count, eval_step_count_value }
-import std.types { Bool, Int, String, NonEmptyStr }
-import v2.workflow.floor_eval_step_calibration {
-  SpecimenStepsGrounding,
-  SpecimenStepsMatchThePin,
-  SpecimenStepsDiffer,
-  floor_eval_step_calibration,
-  calibration_specimen_identity,
-  calibration_specimen_eval_steps,
-  specimen_steps_grounding,
-  specimen_steps_grounding_holds
-}
-import gunbc.floor_cost_distribution {
-  FloorCostRow,
-  observed_eval_steps,
-  eval_steps_at_least,
-  IdentityEnvelope,
-  RunCost,
-  RunExtremeCount,
-  CostBand,
-  LadderStep,
-  parse_claim_cost_tsv,
-  cost_bands,
-  rows_at_or_above,
-  runs_refused,
-  worst_over_runs,
-  module_max_cpu,
-  repair_ladder,
-  identity_inflation,
-  permille_percentile,
-  implied_clean_run_budget,
-  WorstCost,
-  WorstObserved,
-  WorstIsLowerBound,
-  censored_rows,
-  runs_crossing_undecidable,
-  ClaimCostArtifact,
-  ArtifactRows,
-  ArtifactRefused,
-  ArtifactRefusalCause,
-  NoHeaderLine,
-  UnsupportedSharedCpuMsVintage,
-  UnsupportedArtifactSchema,
-  MalformedDataRow,
-  identity_envelopes,
-  complete_envelopes,
-  work_invariant_envelopes,
-  envelope_permille,
-  envelope_permilles,
-  worst_envelope_permille,
-  run_extreme_census,
-  CrossingPopulationCensus,
-  CrossingPopulationRow,
-  CrossingPopulationSplit,
-  crossing_population_census,
-  crossing_census_partition_closes,
-  completed_crossing_rows,
-  split_crossing_rows,
-  crossing_population_identities,
-  IdentityDisposition,
-  split_disposition_identities,
-  SameHeadAttemptPair,
-  EvalStepDeterminismViolation,
-  AttemptHeadsDiffer,
-  CompletedIdentityAbsent,
-  CompletedIdentityUnavailable,
-  CompletedIdentityStepsDiffer,
-  CompletedIdentityStepsNotPerformed,
-  same_head_eval_step_violations
-}
 
-data floor_cost_ceiling: Millisecond = millisecond(count: 500)
+data floor_cost_ceiling: std.measure.Millisecond = std.measure.millisecond(count: 500)
 
 data floor_cost_artifact_root: String = "/tmp/floor-cost"
 data floor_cost_artifact_file: String = "required_floor_claim_cost.tsv"
 
 type RunLoad
-  = RunLoaded { run: RunCost }
-  | RunUnreadable { run: NonEmptyStr, path: String }
-  | RunEmpty { run: NonEmptyStr, path: String }
-  | RunRefused { run: NonEmptyStr, path: String, cause: ArtifactRefusalCause }
+  = RunLoaded { run: gunbc.floor_cost_distribution.RunCost }
+  | RunUnreadable { run: std.types.NonEmptyStr, path: String }
+  | RunEmpty { run: std.types.NonEmptyStr, path: String }
+  | RunRefused { run: std.types.NonEmptyStr, path: String, cause: gunbc.floor_cost_distribution.ArtifactRefusalCause }
 
-fn run_cost_path(root: String, run: NonEmptyStr) -> String {
+fn run_cost_path(root: String, run: std.types.NonEmptyStr) -> String {
   concat(concat(root, concat("/", run as String)), concat("/", floor_cost_artifact_file))
 }
 
-fn load_cost_at(path: String, label: NonEmptyStr) -> RunLoad {
-  let read = Filesystem.Read(path: path)
+fn load_cost_at(path: String, label: std.types.NonEmptyStr) -> RunLoad {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !read.success {
     RunUnreadable { run: label, path: path }
   } else {
-    match parse_claim_cost_tsv(text: read.content) {
-      ArtifactRefused { cause: c } => RunRefused { run: label, path: path, cause: c }
-      ArtifactRows { rows: rows } =>
+    match gunbc.floor_cost_distribution.parse_claim_cost_tsv(text: read.content) {
+      gunbc.floor_cost_distribution.ArtifactRefused { cause: c } => RunRefused { run: label, path: path, cause: c }
+      gunbc.floor_cost_distribution.ArtifactRows { rows: rows } =>
         if count(rows) == 0 {
           RunEmpty { run: label, path: path }
         } else {
-          RunLoaded { run: RunCost { run: label, rows: rows } }
+          RunLoaded { run: gunbc.floor_cost_distribution.RunCost { run: label, rows: rows } }
         }
     }
   }
 }
 
-fn load_run_cost(root: String, run: NonEmptyStr) -> RunLoad {
+fn load_run_cost(root: String, run: std.types.NonEmptyStr) -> RunLoad {
   load_cost_at(path: run_cost_path(root: root, run: run), label: run)
 }
 
-fn loaded_runs(loads: List<RunLoad>) -> List<RunCost> {
+fn loaded_runs(loads: List<RunLoad>) -> List<gunbc.floor_cost_distribution.RunCost> {
   loads |> flat_map(l => match l {
     RunLoaded { run: r } => [r]
     RunUnreadable { run: _, path: _ } => []
@@ -129,35 +57,35 @@ fn refused_load_lines(loads: List<RunLoad>) -> List<String> {
   })
 }
 
-fn artifact_refusal_phrase(cause: ArtifactRefusalCause) -> String {
+fn artifact_refusal_phrase(cause: gunbc.floor_cost_distribution.ArtifactRefusalCause) -> String {
   match cause {
-    NoHeaderLine => "no header line"
-    UnsupportedSharedCpuMsVintage { header_line: _ } =>
+    gunbc.floor_cost_distribution.NoHeaderLine => "no header line"
+    gunbc.floor_cost_distribution.UnsupportedSharedCpuMsVintage { header_line: _ } =>
       "pre-split artifact vintage, positively recognized and DELIBERATELY UNSUPPORTED: one `cpu_ms` column held both completions and bounds, and this instrument declines to reconstruct that legacy encoding rather than being unable to read it -- re-point the sample at a newer run"
-    UnsupportedArtifactSchema { header_line: _, missing_columns: m } =>
+    gunbc.floor_cost_distribution.UnsupportedArtifactSchema { header_line: _, missing_columns: m } =>
       concat("unsupported artifact schema, missing columns: ", join(m, ", "))
-    MalformedDataRow { line: l } => concat("malformed data row: ", l)
+    gunbc.floor_cost_distribution.MalformedDataRow { line: l } => concat("malformed data row: ", l)
   }
 }
 
-fn band_line(b: CostBand) -> String {
+fn band_line(b: gunbc.floor_cost_distribution.CostBand) -> String {
   concat(
-    concat(to_string(millisecond_count(m: b.lower_ms)), concat("-", to_string(millisecond_count(m: b.upper_ms)))),
+    concat(to_string(std.measure.millisecond_count(m: b.lower_ms)), concat("-", to_string(std.measure.millisecond_count(m: b.upper_ms)))),
     concat("\t", to_string(b.rows))
   )
 }
 
-fn worst_phrase(w: WorstCost) -> String {
+fn worst_phrase(w: gunbc.floor_cost_distribution.WorstCost) -> String {
   match w {
-    WorstObserved { cpu_ms: c } => concat(to_string(millisecond_count(m: c)), "ms")
-    WorstIsLowerBound { at_least_ms: b, censored_rows: n } => concat(
-      concat(">=", concat(to_string(millisecond_count(m: b)), "ms")),
+    gunbc.floor_cost_distribution.WorstObserved { cpu_ms: c } => concat(to_string(std.measure.millisecond_count(m: c)), "ms")
+    gunbc.floor_cost_distribution.WorstIsLowerBound { at_least_ms: b, censored_rows: n } => concat(
+      concat(">=", concat(to_string(std.measure.millisecond_count(m: b)), "ms")),
       concat(" (LOWER BOUND, unbounded above; ", concat(to_string(n), " censored row(s) carry no cost)"))
     )
   }
 }
 
-fn ladder_line(s: LadderStep) -> String {
+fn ladder_line(s: gunbc.floor_cost_distribution.LadderStep) -> String {
   concat(
     s.removed,
     concat(concat("\tworst=", worst_phrase(w: s.worst)), concat("\trefused=", to_string(s.runs_refused)))
@@ -167,18 +95,18 @@ fn ladder_line(s: LadderStep) -> String {
 fn percentile_line(values: List<Int>, percent: Int) -> String {
   concat(
     concat("p", to_string(percent)),
-    match permille_percentile(values: values, percent: percent) {
+    match gunbc.floor_cost_distribution.permille_percentile(values: values, percent: percent) {
       Absent => "\tno-observation"
       Present { value: v } => concat(
         concat("\t", concat(to_string(v), " permille")),
-        concat("\tclean-run budget ", concat(to_string(millisecond_count(m: implied_clean_run_budget(ceiling_ms: floor_cost_ceiling, inflation_permille: v))), "ms"))
+        concat("\tclean-run budget ", concat(to_string(std.measure.millisecond_count(m: gunbc.floor_cost_distribution.implied_clean_run_budget(ceiling_ms: floor_cost_ceiling, inflation_permille: v))), "ms"))
       )
     }
   )
 }
 
 type RunSampleAdmission
-  = RunSampleAdmitted { runs: List<RunCost> }
+  = RunSampleAdmitted { runs: List<gunbc.floor_cost_distribution.RunCost> }
   | RunSampleRefused { failures: List<String> }
 
 fn run_sample_admission(loads: List<RunLoad>) -> RunSampleAdmission {
@@ -192,12 +120,12 @@ fn run_sample_admission(loads: List<RunLoad>) -> RunSampleAdmission {
 
 fn floor_cost_distribution_lines(
   loads: List<RunLoad>,
-  baseline: NonEmptyStr,
-  contended: NonEmptyStr,
+  baseline: std.types.NonEmptyStr,
+  contended: std.types.NonEmptyStr,
   repaired: List<String>,
   order: List<String>,
-  band_edges: List<Millisecond>,
-  min_base_ms: Millisecond
+  band_edges: List<std.measure.Millisecond>,
+  min_base_ms: std.measure.Millisecond
 ) -> List<String> {
   match run_sample_admission(loads: loads) {
     RunSampleRefused { failures: f } =>
@@ -215,13 +143,13 @@ fn floor_cost_distribution_lines(
 }
 
 fn floor_cost_distribution_figures(
-  runs: List<RunCost>,
-  baseline: NonEmptyStr,
-  contended: NonEmptyStr,
+  runs: List<gunbc.floor_cost_distribution.RunCost>,
+  baseline: std.types.NonEmptyStr,
+  contended: std.types.NonEmptyStr,
   repaired: List<String>,
   order: List<String>,
-  band_edges: List<Millisecond>,
-  min_base_ms: Millisecond
+  band_edges: List<std.measure.Millisecond>,
+  min_base_ms: std.measure.Millisecond
 ) -> List<String> {
   let latest = runs |> filter(r => (r.run as String) == (contended as String)) |> first
   concat(
@@ -236,33 +164,33 @@ fn floor_cost_distribution_figures(
           concat(
             [
               concat("band histogram for run ", c.run as String),
-              concat("rows excluded from the bands as right-censored\t", to_string(censored_rows(rows: c.rows)))
+              concat("rows excluded from the bands as right-censored\t", to_string(gunbc.floor_cost_distribution.censored_rows(rows: c.rows)))
             ],
-            cost_bands(rows: c.rows, edges: band_edges) |> map(b => band_line(b: b))
+            gunbc.floor_cost_distribution.cost_bands(rows: c.rows, edges: band_edges) |> map(b => band_line(b: b))
           ),
           [
-            concat("rows at or above 300ms\t", to_string(rows_at_or_above(rows: c.rows, ms: millisecond(count: 300)))),
-            concat("rows at or above 400ms\t", to_string(rows_at_or_above(rows: c.rows, ms: millisecond(count: 400))))
+            concat("rows at or above 300ms\t", to_string(gunbc.floor_cost_distribution.rows_at_or_above(rows: c.rows, ms: std.measure.millisecond(count: 300)))),
+            concat("rows at or above 400ms\t", to_string(gunbc.floor_cost_distribution.rows_at_or_above(rows: c.rows, ms: std.measure.millisecond(count: 400))))
           ]
         )
       }
     ),
     concat(
       [
-        concat("runs refused as observed\t", to_string(runs_refused(runs: runs, ceiling_ms: floor_cost_ceiling, excluded_modules: []))),
-        concat("rows undecidable for crossing\t", to_string(count(runs_crossing_undecidable(runs: runs, ceiling_ms: floor_cost_ceiling, excluded_modules: [])))),
-        concat("runs refused with the repaired modules excluded\t", to_string(runs_refused(runs: runs, ceiling_ms: floor_cost_ceiling, excluded_modules: repaired))),
-        concat("worst row over all runs, repaired excluded\t", worst_phrase(w: worst_over_runs(runs: runs, excluded_modules: repaired)))
+        concat("runs refused as observed\t", to_string(gunbc.floor_cost_distribution.runs_refused(runs: runs, ceiling_ms: floor_cost_ceiling, excluded_modules: []))),
+        concat("rows undecidable for crossing\t", to_string(count(gunbc.floor_cost_distribution.runs_crossing_undecidable(runs: runs, ceiling_ms: floor_cost_ceiling, excluded_modules: [])))),
+        concat("runs refused with the repaired modules excluded\t", to_string(gunbc.floor_cost_distribution.runs_refused(runs: runs, ceiling_ms: floor_cost_ceiling, excluded_modules: repaired))),
+        concat("worst row over all runs, repaired excluded\t", worst_phrase(w: gunbc.floor_cost_distribution.worst_over_runs(runs: runs, excluded_modules: repaired)))
       ],
       concat(
-        repair_ladder(runs: runs, ceiling_ms: floor_cost_ceiling, already_excluded: repaired, order: order)
+        gunbc.floor_cost_distribution.repair_ladder(runs: runs, ceiling_ms: floor_cost_ceiling, already_excluded: repaired, order: order)
           |> map(s => ladder_line(s: s)),
         match runs |> filter(r => (r.run as String) == (baseline as String)) |> first {
           Absent => [concat("REFUSED no population for baseline run ", baseline as String)]
           Present { value: b } => match latest {
             Absent => []
             Present { value: c } => {
-              let obs = identity_inflation(base: b, other: c, min_base_ms: min_base_ms)
+              let obs = gunbc.floor_cost_distribution.identity_inflation(base: b, other: c, min_base_ms: min_base_ms)
               concat(
                 [
                   concat("paired inflation observations\t", to_string(count(obs.permille))),
@@ -281,9 +209,9 @@ fn floor_cost_distribution_figures(
 
 fn floor_cost_distribution_report_for(
   root: String,
-  run_ids: List<NonEmptyStr>,
-  baseline: NonEmptyStr,
-  contended: NonEmptyStr,
+  run_ids: List<std.types.NonEmptyStr>,
+  baseline: std.types.NonEmptyStr,
+  contended: std.types.NonEmptyStr,
   repaired: List<String>,
   order: List<String>
 ) -> String {
@@ -294,28 +222,28 @@ fn floor_cost_distribution_report_for(
       contended: contended,
       repaired: repaired,
       order: order,
-      band_edges: [0, 10, 50, 100, 200, 300, 400, 500, 1000000] |> map(e => millisecond(count: e)),
-      min_base_ms: millisecond(count: 50)
+      band_edges: [0, 10, 50, 100, 200, 300, 400, 500, 1000000] |> map(e => std.measure.millisecond(count: e)),
+      min_base_ms: std.measure.millisecond(count: 50)
     ),
     "\n"
   )
 }
 
-data floor_cost_sampled_runs: List<NonEmptyStr> = [
-  "33668368846" as NonEmptyStr,
-  "33670164259" as NonEmptyStr,
-  "33673806092" as NonEmptyStr,
-  "33680659583" as NonEmptyStr,
-  "33681059548" as NonEmptyStr,
-  "33682522296" as NonEmptyStr,
-  "33683651328" as NonEmptyStr,
-  "33688140761" as NonEmptyStr,
-  "33690512169" as NonEmptyStr,
-  "33691893294" as NonEmptyStr
+data floor_cost_sampled_runs: List<std.types.NonEmptyStr> = [
+  "33668368846" as std.types.NonEmptyStr,
+  "33670164259" as std.types.NonEmptyStr,
+  "33673806092" as std.types.NonEmptyStr,
+  "33680659583" as std.types.NonEmptyStr,
+  "33681059548" as std.types.NonEmptyStr,
+  "33682522296" as std.types.NonEmptyStr,
+  "33683651328" as std.types.NonEmptyStr,
+  "33688140761" as std.types.NonEmptyStr,
+  "33690512169" as std.types.NonEmptyStr,
+  "33691893294" as std.types.NonEmptyStr
 ]
 
-data floor_cost_baseline_run: NonEmptyStr = "33690512169" as NonEmptyStr
-data floor_cost_contended_run: NonEmptyStr = "33691893294" as NonEmptyStr
+data floor_cost_baseline_run: std.types.NonEmptyStr = "33690512169" as std.types.NonEmptyStr
+data floor_cost_contended_run: std.types.NonEmptyStr = "33691893294" as std.types.NonEmptyStr
 
 data floor_cost_repaired_modules: List<String> = [
   "test.claim.self_host_compile_phase_live_gate_witness",
@@ -347,38 +275,38 @@ fn floor_cost_distribution_report() -> String {
   )
 }
 
-fn floor_cost_distribution_check() -> ProcessExit {
+fn floor_cost_distribution_check() -> std.process.ProcessExit {
   let loads = floor_cost_sampled_runs |> map(r => load_run_cost(root: floor_cost_artifact_root, run: r))
   match run_sample_admission(loads: loads) {
     RunSampleRefused { failures: f } =>
-      exit_failure(reason: join(concat(["floor cost distribution: refusing an incomplete sample"], f), "\n"))
-    RunSampleAdmitted { runs: _ } => ExitSuccess
+      std.process.exit_failure(reason: join(concat(["floor cost distribution: refusing an incomplete sample"], f), "\n"))
+    RunSampleAdmitted { runs: _ } => std.process.ExitSuccess
   }
 }
 
 type FloorRunProvenance {
-  run: NonEmptyStr
-  runner: NonEmptyStr
+  run: std.types.NonEmptyStr
+  runner: std.types.NonEmptyStr
 }
 
 data floor_cost_envelope_sampled_runs: List<FloorRunProvenance> = [
-  FloorRunProvenance { run: "33778067165" as NonEmptyStr, runner: "srv4-06-1788452232-1908277" as NonEmptyStr },
-  FloorRunProvenance { run: "33776747244" as NonEmptyStr, runner: "srv4-14-1788451568-1822397" as NonEmptyStr },
-  FloorRunProvenance { run: "33775106554" as NonEmptyStr, runner: "srv1-19-1788450638-2019208" as NonEmptyStr },
-  FloorRunProvenance { run: "33774684988" as NonEmptyStr, runner: "srv3-11-1788449654-3251019" as NonEmptyStr },
-  FloorRunProvenance { run: "33772569940" as NonEmptyStr, runner: "srv1-13-1788448111-660445" as NonEmptyStr },
-  FloorRunProvenance { run: "33772503574" as NonEmptyStr, runner: "srv4-01-1788448102-1586464" as NonEmptyStr },
-  FloorRunProvenance { run: "33772224705" as NonEmptyStr, runner: "srv3-13-1788442800-3072494" as NonEmptyStr },
-  FloorRunProvenance { run: "33772122416" as NonEmptyStr, runner: "srv3-21-1788448106-3180404" as NonEmptyStr },
-  FloorRunProvenance { run: "33766436293" as NonEmptyStr, runner: "srv4-09-1788443674-1514295" as NonEmptyStr },
-  FloorRunProvenance { run: "33754393519" as NonEmptyStr, runner: "srv3-04-1788436534-2520344" as NonEmptyStr },
-  FloorRunProvenance { run: "33749762586" as NonEmptyStr, runner: "srv3-14-1788435102-2419101" as NonEmptyStr },
-  FloorRunProvenance { run: "33747598822" as NonEmptyStr, runner: "srv1-03-1788434224-1059575" as NonEmptyStr }
+  FloorRunProvenance { run: "33778067165" as std.types.NonEmptyStr, runner: "srv4-06-1788452232-1908277" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33776747244" as std.types.NonEmptyStr, runner: "srv4-14-1788451568-1822397" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33775106554" as std.types.NonEmptyStr, runner: "srv1-19-1788450638-2019208" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33774684988" as std.types.NonEmptyStr, runner: "srv3-11-1788449654-3251019" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33772569940" as std.types.NonEmptyStr, runner: "srv1-13-1788448111-660445" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33772503574" as std.types.NonEmptyStr, runner: "srv4-01-1788448102-1586464" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33772224705" as std.types.NonEmptyStr, runner: "srv3-13-1788442800-3072494" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33772122416" as std.types.NonEmptyStr, runner: "srv3-21-1788448106-3180404" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33766436293" as std.types.NonEmptyStr, runner: "srv4-09-1788443674-1514295" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33754393519" as std.types.NonEmptyStr, runner: "srv3-04-1788436534-2520344" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33749762586" as std.types.NonEmptyStr, runner: "srv3-14-1788435102-2419101" as std.types.NonEmptyStr },
+  FloorRunProvenance { run: "33747598822" as std.types.NonEmptyStr, runner: "srv1-03-1788434224-1059575" as std.types.NonEmptyStr }
 ]
 
 data floor_cost_envelope_subject: String = "v2.test.claim.emit.rust_produced_decl_emit.rust_produced_decl_name_discriminates"
 
-fn envelope_runner_line(prov: FloorRunProvenance, census: List<RunExtremeCount>) -> String {
+fn envelope_runner_line(prov: FloorRunProvenance, census: List<gunbc.floor_cost_distribution.RunExtremeCount>) -> String {
   concat(
     concat(prov.run as String, concat("\t", prov.runner as String)),
     match census |> filter(c => (c.run as String) == (prov.run as String)) |> first {
@@ -391,15 +319,15 @@ fn envelope_runner_line(prov: FloorRunProvenance, census: List<RunExtremeCount>)
   )
 }
 
-fn envelope_subject_line(envelopes: List<IdentityEnvelope>, subject: String) -> String {
+fn envelope_subject_line(envelopes: List<gunbc.floor_cost_distribution.IdentityEnvelope>, subject: String) -> String {
   match envelopes |> filter(e => e.identity == subject) |> first {
     Absent => concat("subject absent from the complete population\t", subject)
     Present { value: e } => concat(
       concat(subject, concat("\truns=", to_string(e.runs_observed))),
       concat(
-        concat(concat("\tmin=", to_string(millisecond_count(m: e.min_ms))), concat("ms\tmax=", concat(to_string(millisecond_count(m: e.max_ms)), "ms"))),
+        concat(concat("\tmin=", to_string(std.measure.millisecond_count(m: e.min_ms))), concat("ms\tmax=", concat(to_string(std.measure.millisecond_count(m: e.max_ms)), "ms"))),
         concat(
-          concat("\tenvelope=", match envelope_permille(e: e) {
+          concat("\tenvelope=", match gunbc.floor_cost_distribution.envelope_permille(e: e) {
             Absent => "unmeasurable-at-a-zero-baseline"
             Present { value: v } => concat(to_string(v), " permille")
           }),
@@ -413,7 +341,7 @@ fn envelope_subject_line(envelopes: List<IdentityEnvelope>, subject: String) -> 
 fn floor_cost_envelope_lines(
   loads: List<RunLoad>,
   provenance: List<FloorRunProvenance>,
-  min_ms: Millisecond,
+  min_ms: std.measure.Millisecond,
   subject: String
 ) -> List<String> {
   match run_sample_admission(loads: loads) {
@@ -429,15 +357,15 @@ fn floor_cost_envelope_lines(
 }
 
 fn floor_cost_envelope_figures(
-  runs: List<RunCost>,
+  runs: List<gunbc.floor_cost_distribution.RunCost>,
   provenance: List<FloorRunProvenance>,
-  min_ms: Millisecond,
+  min_ms: std.measure.Millisecond,
   subject: String
 ) -> List<String> {
-  let all = identity_envelopes(runs: runs)
-  let complete = complete_envelopes(envelopes: all, runs_expected: count(provenance), min_ms: min_ms)
-  let controlled = work_invariant_envelopes(envelopes: complete)
-  let census = run_extreme_census(runs: runs, envelopes: controlled)
+  let all = gunbc.floor_cost_distribution.identity_envelopes(runs: runs)
+  let complete = gunbc.floor_cost_distribution.complete_envelopes(envelopes: all, runs_expected: count(provenance), min_ms: min_ms)
+  let controlled = gunbc.floor_cost_distribution.work_invariant_envelopes(envelopes: complete)
+  let census = gunbc.floor_cost_distribution.run_extreme_census(runs: runs, envelopes: controlled)
   concat(
     concat(
       [
@@ -448,10 +376,10 @@ fn floor_cost_envelope_figures(
       ],
       concat(
         [
-          concat("worst between-run inflation observed\t", concat(to_string(worst_envelope_permille(envelopes: controlled)), " permille")),
+          concat("worst between-run inflation observed\t", concat(to_string(gunbc.floor_cost_distribution.worst_envelope_permille(envelopes: controlled)), " permille")),
           envelope_subject_line(envelopes: controlled, subject: subject)
         ],
-        [50, 90, 95, 99] |> map(p => percentile_line(values: envelope_permilles(envelopes: controlled), percent: p))
+        [50, 90, 95, 99] |> map(p => percentile_line(values: gunbc.floor_cost_distribution.envelope_permilles(envelopes: controlled), percent: p))
       )
     ),
     concat(
@@ -466,38 +394,38 @@ fn floor_cost_envelope_report() -> String {
     floor_cost_envelope_lines(
       loads: floor_cost_envelope_sampled_runs |> map(p => load_run_cost(root: floor_cost_artifact_root, run: p.run)),
       provenance: floor_cost_envelope_sampled_runs,
-      min_ms: millisecond(count: 50),
+      min_ms: std.measure.millisecond(count: 50),
       subject: floor_cost_envelope_subject
     ),
     "\n"
   )
 }
 
-fn floor_cost_envelope_check() -> ProcessExit {
+fn floor_cost_envelope_check() -> std.process.ProcessExit {
   let loads = floor_cost_envelope_sampled_runs |> map(p => load_run_cost(root: floor_cost_artifact_root, run: p.run))
   match run_sample_admission(loads: loads) {
     RunSampleRefused { failures: f } =>
-      exit_failure(reason: join(concat(["floor cost envelope: refusing an incomplete sample"], f), "\n"))
-    RunSampleAdmitted { runs: _ } => ExitSuccess
+      std.process.exit_failure(reason: join(concat(["floor cost envelope: refusing an incomplete sample"], f), "\n"))
+    RunSampleAdmitted { runs: _ } => std.process.ExitSuccess
   }
 }
 
 
-data floor_cost_crossing_sampled_runs: List<NonEmptyStr> = [
-  "33846875188" as NonEmptyStr,
-  "33840420183" as NonEmptyStr,
-  "33839967352" as NonEmptyStr,
-  "33836628401" as NonEmptyStr,
-  "33832675896" as NonEmptyStr,
-  "33832137832" as NonEmptyStr,
-  "33826628566" as NonEmptyStr,
-  "33825929937" as NonEmptyStr,
-  "33824144660" as NonEmptyStr,
-  "33823603404" as NonEmptyStr,
-  "33817080219" as NonEmptyStr
+data floor_cost_crossing_sampled_runs: List<std.types.NonEmptyStr> = [
+  "33846875188" as std.types.NonEmptyStr,
+  "33840420183" as std.types.NonEmptyStr,
+  "33839967352" as std.types.NonEmptyStr,
+  "33836628401" as std.types.NonEmptyStr,
+  "33832675896" as std.types.NonEmptyStr,
+  "33832137832" as std.types.NonEmptyStr,
+  "33826628566" as std.types.NonEmptyStr,
+  "33825929937" as std.types.NonEmptyStr,
+  "33824144660" as std.types.NonEmptyStr,
+  "33823603404" as std.types.NonEmptyStr,
+  "33817080219" as std.types.NonEmptyStr
 ]
 
-fn crossing_run_line(run: NonEmptyStr, census: CrossingPopulationCensus) -> String {
+fn crossing_run_line(run: std.types.NonEmptyStr, census: gunbc.floor_cost_distribution.CrossingPopulationCensus) -> String {
   concat(
     concat(run as String, "\t"),
     join(
@@ -522,7 +450,7 @@ fn crossing_identity_lines(label: String, identities: List<String>) -> List<Stri
   )
 }
 
-fn disposition_split_line(d: IdentityDisposition) -> String {
+fn disposition_split_line(d: gunbc.floor_cost_distribution.IdentityDisposition) -> String {
   concat(
     concat("\t", d.identity),
     concat(
@@ -532,33 +460,33 @@ fn disposition_split_line(d: IdentityDisposition) -> String {
   )
 }
 
-fn disposition_split_lines(runs: List<RunCost>) -> List<String> {
-  let split = split_disposition_identities(runs: runs)
+fn disposition_split_lines(runs: List<gunbc.floor_cost_distribution.RunCost>) -> List<String> {
+  let split = gunbc.floor_cost_distribution.split_disposition_identities(runs: runs)
   concat(
     [concat("identities observed on BOTH sides of the deadline\t", to_string(count(split)))],
     split |> map(d => disposition_split_line(d: d))
   )
 }
 
-fn floor_cost_crossing_figures(loads: List<RunLoad>, ceiling_ms: Millisecond) -> List<String> {
+fn floor_cost_crossing_figures(loads: List<RunLoad>, ceiling_ms: std.measure.Millisecond) -> List<String> {
   let runs = loaded_runs(loads: loads)
-  let rows = completed_crossing_rows(runs: runs, ceiling_ms: ceiling_ms, excluded_modules: [])
-  let split = split_crossing_rows(rows: rows)
-  let total = crossing_population_census(runs: runs, ceiling_ms: ceiling_ms, excluded_modules: [])
+  let rows = gunbc.floor_cost_distribution.completed_crossing_rows(runs: runs, ceiling_ms: ceiling_ms, excluded_modules: [])
+  let split = gunbc.floor_cost_distribution.split_crossing_rows(rows: rows)
+  let total = gunbc.floor_cost_distribution.crossing_population_census(runs: runs, ceiling_ms: ceiling_ms, excluded_modules: [])
   concat(
     concat(
       [
-        concat("ceiling\t", concat(to_string(millisecond_count(m: ceiling_ms)), "ms cpu")),
+        concat("ceiling\t", concat(to_string(std.measure.millisecond_count(m: ceiling_ms)), "ms cpu")),
         concat("runs sampled\t", to_string(count(loads))),
         concat("runs loaded\t", to_string(count(runs))),
         concat("runs unreadable -- these measured NOTHING and are not a zero\t",
                to_string(count(refused_load_lines(loads: loads)))),
-        concat("partition closes\t", if crossing_census_partition_closes(census: total) { "yes" } else { "NO -- an arm was dropped" })
+        concat("partition closes\t", if gunbc.floor_cost_distribution.crossing_census_partition_closes(census: total) { "yes" } else { "NO -- an arm was dropped" })
       ],
       concat(
         ["run\tcrossing populations"],
         loads |> flat_map(l => match l {
-          RunLoaded { run: r } => [crossing_run_line(run: r.run, census: crossing_population_census(runs: [r], ceiling_ms: ceiling_ms, excluded_modules: []))]
+          RunLoaded { run: r } => [crossing_run_line(run: r.run, census: gunbc.floor_cost_distribution.crossing_population_census(runs: [r], ceiling_ms: ceiling_ms, excluded_modules: []))]
           RunUnreadable { run: _, path: _ } => []
           RunEmpty { run: _, path: _ } => []
           RunRefused { run: _, path: _, cause: _ } => []
@@ -567,12 +495,12 @@ fn floor_cost_crossing_figures(loads: List<RunLoad>, ceiling_ms: Millisecond) ->
     ),
     concat(
       concat(
-        [crossing_run_line(run: "TOTAL over loaded runs" as NonEmptyStr, census: total)],
-        crossing_identity_lines(label: "overshoot charge", identities: crossing_population_identities(rows: split.overshoot_charge))
+        [crossing_run_line(run: "TOTAL over loaded runs" as std.types.NonEmptyStr, census: total)],
+        crossing_identity_lines(label: "overshoot charge", identities: gunbc.floor_cost_distribution.crossing_population_identities(rows: split.overshoot_charge))
       ),
       concat(
         concat(
-          crossing_identity_lines(label: "missed interrupt", identities: crossing_population_identities(rows: split.missed_interrupt)),
+          crossing_identity_lines(label: "missed interrupt", identities: gunbc.floor_cost_distribution.crossing_population_identities(rows: split.missed_interrupt)),
           disposition_split_lines(runs: runs)
         ),
         refused_load_lines(loads: loads)
@@ -581,7 +509,7 @@ fn floor_cost_crossing_figures(loads: List<RunLoad>, ceiling_ms: Millisecond) ->
   )
 }
 
-fn floor_cost_crossing_lines(loads: List<RunLoad>, ceiling_ms: Millisecond) -> List<String> {
+fn floor_cost_crossing_lines(loads: List<RunLoad>, ceiling_ms: std.measure.Millisecond) -> List<String> {
   if count(loaded_runs(loads: loads)) == 0 {
     concat(
       ["floor cost crossing census: REFUSING a sample in which no run could be read -- nothing was measured"],
@@ -602,24 +530,24 @@ fn floor_cost_crossing_report() -> String {
   )
 }
 
-fn floor_cost_crossing_check() -> ProcessExit {
+fn floor_cost_crossing_check() -> std.process.ProcessExit {
   let loads = floor_cost_crossing_sampled_runs |> map(r => load_run_cost(root: floor_cost_artifact_root, run: r))
   if count(loaded_runs(loads: loads)) == 0 {
-    exit_failure(reason: join(
+    std.process.exit_failure(reason: join(
       concat(["floor cost crossing census: no run in the sample could be read"], refused_load_lines(loads: loads)),
       "\n"
     ))
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
 
 type FloorAttemptRef {
-  run: NonEmptyStr
-  attempt: NonEmptyStr
-  head: NonEmptyStr
-  artifact_id: NonEmptyStr
+  run: std.types.NonEmptyStr
+  attempt: std.types.NonEmptyStr
+  head: std.types.NonEmptyStr
+  artifact_id: std.types.NonEmptyStr
 }
 
 type FloorAttemptPair {
@@ -630,22 +558,22 @@ type FloorAttemptPair {
 data floor_cost_attempt_pairs: List<FloorAttemptPair> = [
   FloorAttemptPair {
     left: FloorAttemptRef {
-      run: "33846875188" as NonEmptyStr,
-      attempt: "1" as NonEmptyStr,
-      head: "ceb7aea829fa73bedc7ad38d38523d81a8c7a2dc" as NonEmptyStr,
-      artifact_id: "9928032537" as NonEmptyStr
+      run: "33846875188" as std.types.NonEmptyStr,
+      attempt: "1" as std.types.NonEmptyStr,
+      head: "ceb7aea829fa73bedc7ad38d38523d81a8c7a2dc" as std.types.NonEmptyStr,
+      artifact_id: "9928032537" as std.types.NonEmptyStr
     },
     right: FloorAttemptRef {
-      run: "33846875188" as NonEmptyStr,
-      attempt: "2" as NonEmptyStr,
-      head: "ceb7aea829fa73bedc7ad38d38523d81a8c7a2dc" as NonEmptyStr,
-      artifact_id: "9931292338" as NonEmptyStr
+      run: "33846875188" as std.types.NonEmptyStr,
+      attempt: "2" as std.types.NonEmptyStr,
+      head: "ceb7aea829fa73bedc7ad38d38523d81a8c7a2dc" as std.types.NonEmptyStr,
+      artifact_id: "9931292338" as std.types.NonEmptyStr
     }
   }
 ]
 
-fn attempt_label(ref: FloorAttemptRef) -> NonEmptyStr {
-  concat(concat(ref.run as String, "/attempt-"), ref.attempt as String) as NonEmptyStr
+fn attempt_label(ref: FloorAttemptRef) -> std.types.NonEmptyStr {
+  concat(concat(ref.run as String, "/attempt-"), ref.attempt as String) as std.types.NonEmptyStr
 }
 
 fn attempt_cost_path(root: String, ref: FloorAttemptRef) -> String {
@@ -670,23 +598,23 @@ fn attempt_ref_line(ref: FloorAttemptRef) -> String {
   )
 }
 
-fn eval_step_violation_line(v: EvalStepDeterminismViolation) -> String {
+fn eval_step_violation_line(v: gunbc.floor_cost_distribution.EvalStepDeterminismViolation) -> String {
   match v {
-    AttemptHeadsDiffer { left_head: lh, left_attempt: la, right_head: rh, right_attempt: ra } =>
+    gunbc.floor_cost_distribution.AttemptHeadsDiffer { left_head: lh, left_attempt: la, right_head: rh, right_attempt: ra } =>
       concat(
         "\tHEADS-DIFFER -- this is not one tree and no determinism reading is available: ",
         concat(concat(la as String, concat("=", lh as String)), concat(" vs ", concat(ra as String, concat("=", rh as String))))
       )
-    CompletedIdentityAbsent { identity: i, module: _, completed_attempt: c, absent_attempt: a } =>
+    gunbc.floor_cost_distribution.CompletedIdentityAbsent { identity: i, module: _, completed_attempt: c, absent_attempt: a } =>
       concat("\tABSENT ", concat(i, concat(" completed on ", concat(c as String, concat(", not present on ", a as String)))))
-    CompletedIdentityUnavailable { identity: i, module: _, completed_attempt: c, unavailable_attempt: u } =>
+    gunbc.floor_cost_distribution.CompletedIdentityUnavailable { identity: i, module: _, completed_attempt: c, unavailable_attempt: u } =>
       concat("\tUNAVAILABLE ", concat(i, concat(" completed on ", concat(c as String, concat(", reached no verdict on ", u as String)))))
-    CompletedIdentityStepsNotPerformed { identity: i, module: _, attempt: a } =>
+    gunbc.floor_cost_distribution.CompletedIdentityStepsNotPerformed { identity: i, module: _, attempt: a } =>
       concat(
         "\tSTEPS-NOT-PERFORMED ",
         concat(i, concat(concat(" on ", a as String), " reached a verdict but its step count is a bound, not work performed -- the two attempts cannot be compared"))
       )
-    CompletedIdentityStepsDiffer { identity: i, module: _, left_attempt: la, left_steps: ls, right_attempt: ra, right_steps: rs } =>
+    gunbc.floor_cost_distribution.CompletedIdentityStepsDiffer { identity: i, module: _, left_attempt: la, left_steps: ls, right_attempt: ra, right_steps: rs } =>
       concat(
         "\tSTEPS-DIFFER ",
         concat(i, concat(concat(concat(" ", la as String), concat("=", to_string(ls))), concat(concat(" ", ra as String), concat("=", to_string(rs)))))
@@ -694,23 +622,23 @@ fn eval_step_violation_line(v: EvalStepDeterminismViolation) -> String {
   }
 }
 
-fn attempt_pair_envelope_lines(runs: List<RunCost>, min_ms: Millisecond) -> List<String> {
-  let all = identity_envelopes(runs: runs)
-  let complete = complete_envelopes(envelopes: all, runs_expected: 2, min_ms: min_ms)
-  let controlled = work_invariant_envelopes(envelopes: complete)
+fn attempt_pair_envelope_lines(runs: List<gunbc.floor_cost_distribution.RunCost>, min_ms: std.measure.Millisecond) -> List<String> {
+  let all = gunbc.floor_cost_distribution.identity_envelopes(runs: runs)
+  let complete = gunbc.floor_cost_distribution.complete_envelopes(envelopes: all, runs_expected: 2, min_ms: min_ms)
+  let controlled = gunbc.floor_cost_distribution.work_invariant_envelopes(envelopes: complete)
   concat(
     [
       concat("identities observed\t", to_string(count(all))),
       concat("identities completing on BOTH attempts at or above the floor\t", to_string(count(complete))),
       concat("of those, step-count IDENTICAL on both attempts\t", to_string(count(controlled))),
-      concat("worst cpu envelope over the identical-work population\t", concat(to_string(worst_envelope_permille(envelopes: controlled)), " permille"))
+      concat("worst cpu envelope over the identical-work population\t", concat(to_string(gunbc.floor_cost_distribution.worst_envelope_permille(envelopes: controlled)), " permille"))
     ],
-    [50, 90, 99] |> map(p => percentile_line(values: envelope_permilles(envelopes: controlled), percent: p))
+    [50, 90, 99] |> map(p => percentile_line(values: gunbc.floor_cost_distribution.envelope_permilles(envelopes: controlled), percent: p))
   )
 }
 
-fn attempt_pair_figures(pair: FloorAttemptPair, left: RunCost, right: RunCost, min_ms: Millisecond) -> List<String> {
-  let violations = same_head_eval_step_violations(pair: SameHeadAttemptPair {
+fn attempt_pair_figures(pair: FloorAttemptPair, left: gunbc.floor_cost_distribution.RunCost, right: gunbc.floor_cost_distribution.RunCost, min_ms: std.measure.Millisecond) -> List<String> {
+  let violations = gunbc.floor_cost_distribution.same_head_eval_step_violations(pair: gunbc.floor_cost_distribution.SameHeadAttemptPair {
     left_head: pair.left.head,
     left_attempt: attempt_label(ref: pair.left),
     left_rows: left.rows,
@@ -730,7 +658,7 @@ fn attempt_pair_figures(pair: FloorAttemptPair, left: RunCost, right: RunCost, m
   )
 }
 
-fn attempt_pair_lines(pair: FloorAttemptPair, left: RunLoad, right: RunLoad, min_ms: Millisecond) -> List<String> {
+fn attempt_pair_lines(pair: FloorAttemptPair, left: RunLoad, right: RunLoad, min_ms: std.measure.Millisecond) -> List<String> {
   match left {
     RunLoaded { run: l } => match right {
       RunLoaded { run: r } => attempt_pair_figures(pair: pair, left: l, right: r, min_ms: min_ms)
@@ -744,7 +672,7 @@ fn attempt_pair_lines(pair: FloorAttemptPair, left: RunLoad, right: RunLoad, min
   }
 }
 
-fn floor_cost_attempt_pair_lines(root: String, pairs: List<FloorAttemptPair>, min_ms: Millisecond) -> List<String> {
+fn floor_cost_attempt_pair_lines(root: String, pairs: List<FloorAttemptPair>, min_ms: std.measure.Millisecond) -> List<String> {
   pairs |> flat_map(pair => attempt_pair_lines(
     pair: pair,
     left: load_attempt_cost(root: root, ref: pair.left),
@@ -758,35 +686,35 @@ fn floor_cost_attempt_pair_report() -> String {
     floor_cost_attempt_pair_lines(
       root: floor_cost_artifact_root,
       pairs: floor_cost_attempt_pairs,
-      min_ms: millisecond(count: 50)
+      min_ms: std.measure.millisecond(count: 50)
     ),
     "\n"
   )
 }
 
-fn floor_cost_attempt_pair_check() -> ProcessExit {
+fn floor_cost_attempt_pair_check() -> std.process.ProcessExit {
   let lines = floor_cost_attempt_pair_lines(
     root: floor_cost_artifact_root,
     pairs: floor_cost_attempt_pairs,
-    min_ms: millisecond(count: 50)
+    min_ms: std.measure.millisecond(count: 50)
   )
   let refusals = lines |> filter(l => starts_with(s: l, prefix: "attempt pair: REFUSING"))
   let heads = lines |> filter(l => starts_with(s: l, prefix: "\tHEADS-DIFFER"))
   if count(refusals) + count(heads) > 0 {
-    exit_failure(reason: join(concat(refusals, heads), "\n"))
+    std.process.exit_failure(reason: join(concat(refusals, heads), "\n"))
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
 type CalibrationSpecimenGrounding
-  = SpecimenJoined { grounding: SpecimenStepsGrounding }
-  | SpecimenAbsentFromRun { identity: String, run: NonEmptyStr }
+  = SpecimenJoined { grounding: v2.workflow.floor_eval_step_calibration.SpecimenStepsGrounding }
+  | SpecimenAbsentFromRun { identity: String, run: std.types.NonEmptyStr }
   | SpecimenStepsNotDeterministic { identity: String, low: Int, high: Int }
   | SpecimenStepsRightCensored { identity: String, lower_bound: Int }
   | SpecimenRunUnavailable { load: RunLoad }
 
-fn calibration_specimen_grounding_for(root: String, run: NonEmptyStr) -> CalibrationSpecimenGrounding {
+fn calibration_specimen_grounding_for(root: String, run: std.types.NonEmptyStr) -> CalibrationSpecimenGrounding {
   match load_run_cost(root: root, run: run) {
     RunLoaded { run: r } => specimen_row_grounding(rows: r.rows, run: run)
     RunUnreadable { run: l, path: p } => SpecimenRunUnavailable { load: RunUnreadable { run: l, path: p } }
@@ -795,19 +723,19 @@ fn calibration_specimen_grounding_for(root: String, run: NonEmptyStr) -> Calibra
   }
 }
 
-fn specimen_row_grounding(rows: List<FloorCostRow>, run: NonEmptyStr) -> CalibrationSpecimenGrounding {
-  let wanted = calibration_specimen_identity(calibration: floor_eval_step_calibration) as String
+fn specimen_row_grounding(rows: List<gunbc.floor_cost_distribution.FloorCostRow>, run: std.types.NonEmptyStr) -> CalibrationSpecimenGrounding {
+  let wanted = v2.workflow.floor_eval_step_calibration.calibration_specimen_identity(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration) as String
   let all_matched = rows |> filter(r => r.identity == wanted)
-  let matched = all_matched |> flat_map(r => match observed_eval_steps(reading: r.cost) {
+  let matched = all_matched |> flat_map(r => match gunbc.floor_cost_distribution.observed_eval_steps(reading: r.cost) {
     Absent => []
-    Present { value: s } => [eval_step_count_value(s: s)]
+    Present { value: s } => [std.measure.eval_step_count_value(s: s)]
   })
   if count(all_matched) == 0 {
     SpecimenAbsentFromRun { identity: wanted, run: run }
   } else if count(matched) == 0 {
     match first(reverse(
       all_matched
-        |> map(r => eval_step_count_value(s: eval_steps_at_least(reading: r.cost)))
+        |> map(r => std.measure.eval_step_count_value(s: gunbc.floor_cost_distribution.eval_steps_at_least(reading: r.cost)))
         |> sort_by(n => n)
     )) {
       Absent => SpecimenAbsentFromRun { identity: wanted, run: run }
@@ -825,8 +753,8 @@ fn specimen_row_grounding(rows: List<FloorCostRow>, run: NonEmptyStr) -> Calibra
               SpecimenStepsNotDeterministic { identity: wanted, low: low, high: high }
             } else {
               SpecimenJoined {
-                grounding: specimen_steps_grounding(
-                  calibration: floor_eval_step_calibration,
+                grounding: v2.workflow.floor_eval_step_calibration.specimen_steps_grounding(
+                  calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration,
                   observed_eval_steps: high,
                 )
               }
@@ -839,9 +767,9 @@ fn specimen_row_grounding(rows: List<FloorCostRow>, run: NonEmptyStr) -> Calibra
 fn calibration_specimen_grounding_line(g: CalibrationSpecimenGrounding) -> String {
   match g {
     SpecimenJoined { grounding: gr } => match gr {
-      SpecimenStepsMatchThePin =>
-        concat("[calibration-specimen] PINNED steps=", to_string(eval_step_count_value(s: calibration_specimen_eval_steps(calibration: floor_eval_step_calibration))))
-      SpecimenStepsDiffer { declared_steps: d, observed_steps: o } =>
+      v2.workflow.floor_eval_step_calibration.SpecimenStepsMatchThePin =>
+        concat("[calibration-specimen] PINNED steps=", to_string(std.measure.eval_step_count_value(s: v2.workflow.floor_eval_step_calibration.calibration_specimen_eval_steps(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration))))
+      v2.workflow.floor_eval_step_calibration.SpecimenStepsDiffer { declared_steps: d, observed_steps: o } =>
         concat("[calibration-specimen] REFUSED declared=", concat(to_string(d), concat(" observed=", to_string(o))))
     }
     SpecimenAbsentFromRun { identity: i, run: r } =>
@@ -857,7 +785,7 @@ fn calibration_specimen_grounding_line(g: CalibrationSpecimenGrounding) -> Strin
 
 fn calibration_specimen_grounding_holds(g: CalibrationSpecimenGrounding) -> Bool {
   match g {
-    SpecimenJoined { grounding: gr } => specimen_steps_grounding_holds(grounding: gr)
+    SpecimenJoined { grounding: gr } => v2.workflow.floor_eval_step_calibration.specimen_steps_grounding_holds(grounding: gr)
     SpecimenAbsentFromRun { identity: _, run: _ } => false
     SpecimenStepsNotDeterministic { identity: _, low: _, high: _ } => false
     SpecimenStepsRightCensored { identity: _, lower_bound: _ } => false
@@ -865,11 +793,11 @@ fn calibration_specimen_grounding_holds(g: CalibrationSpecimenGrounding) -> Bool
   }
 }
 
-fn calibration_specimen_grounding(root: String, run: String) -> ProcessExit {
-  let g = calibration_specimen_grounding_for(root: root, run: run as NonEmptyStr)
+fn calibration_specimen_grounding(root: String, run: String) -> std.process.ProcessExit {
+  let g = calibration_specimen_grounding_for(root: root, run: run as std.types.NonEmptyStr)
   if calibration_specimen_grounding_holds(g: g) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: calibration_specimen_grounding_line(g: g))
+    std.process.exit_failure(reason: calibration_specimen_grounding_line(g: g))
   }
 }

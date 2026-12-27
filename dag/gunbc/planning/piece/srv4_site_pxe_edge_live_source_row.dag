@@ -1,19 +1,15 @@
 module gunbc.planning.piece.srv4_site_pxe_edge_live_source_row
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, seed_tests }
-import gunbc.planning.piece.srv4_staging_artifact_ownership { srv4_staging_artifact_ownership }
-import gunbc.planning.piece.srv4_install_client_user_data_drift { srv4_install_client_user_data_drift }
-import gunbc.planning.piece.operator_srv4_site_pxe_edge_apply_go { operator_srv4_site_pxe_edge_apply_go }
 
-data srv4_site_pxe_edge_live_source_row: Piece = Piece {
-  id: pid(s: "srv4-site-pxe-edge-live-source-row"),
-  identity: minted(s: "rn_5TRQ8ZKD2VX7N4JY6WHM9BC3FP"),
-  owner: FleetOwner,
+data srv4_site_pxe_edge_live_source_row: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "srv4-site-pxe-edge-live-source-row"),
+  identity: gunbc.planning.piece.minted(s: "rn_5TRQ8ZKD2VX7N4JY6WHM9BC3FP"),
+  owner: gunbc.planning.piece.FleetOwner,
   name: "srv4's edge has live-source rows read from the host, so its roster is non-empty",
-  produces: [changes(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_live_sources")],
+  produces: [gunbc.planning.piece.changes(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_live_sources")],
   delivers: [],
-  needs: [srv4_staging_artifact_ownership.id, srv4_install_client_user_data_drift.id, operator_srv4_site_pxe_edge_apply_go.id],
+  needs: [gunbc.planning.piece.srv4_staging_artifact_ownership.srv4_staging_artifact_ownership.id, gunbc.planning.piece.srv4_install_client_user_data_drift.srv4_install_client_user_data_drift.id, gunbc.planning.piece.operator_srv4_site_pxe_edge_apply_go.operator_srv4_site_pxe_edge_apply_go.id],
   checks: [
-    seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "a_live_client_off_the_roster_or_unparseable_is_refused"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "a_live_client_off_the_roster_or_unparseable_is_refused"),
   ],
 }

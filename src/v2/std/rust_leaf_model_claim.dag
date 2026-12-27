@@ -1,11 +1,5 @@
 module v2.std.rust_leaf_model_claim
 
-import v2.std.grammar { GrammarProduction }
-import v2.std.leaf_model_verification { TargetInvocation }
-import v2.std.compilers.lexing { LexRule }
-import v2.std.model_core { AlgebraInhabitanceDecl }
-import v2.std.node { Node, Symbol }
-import v2.std.runtime { RuntimeOutcome }
 
 type RustPrimitive
   = RustPrimitiveI32 {}
@@ -14,17 +8,17 @@ data rust_leaf_phase1_primitive_i32: RustPrimitive = RustPrimitiveI32 {}
 
 type RustClaimSubject
   = RustPrimitiveTypeSubject { primitive: RustPrimitive }
-  | RustAlgebraInhabitanceSubject { inhabitance_decl: AlgebraInhabitanceDecl }
-  | RustAtomRealizationSubject { atom: Node }
+  | RustAlgebraInhabitanceSubject { inhabitance_decl: v2.std.model_core.AlgebraInhabitanceDecl }
+  | RustAtomRealizationSubject { atom: v2.std.node.Node }
 
   | RustAtomRealizationProjectionMismatchSubject {
-      atom: Node
-      declared_type_form: Symbol
-      exercised_value_form: Symbol
+      atom: v2.std.node.Node
+      declared_type_form: v2.std.node.Symbol
+      exercised_value_form: v2.std.node.Symbol
     }
-  | RustCollectionRealizationSubject { collection: Node }
-  | RustGrammarProductionSubject { production: GrammarProduction }
-  | RustLexRuleSubject { rule: LexRule }
+  | RustCollectionRealizationSubject { collection: v2.std.node.Node }
+  | RustGrammarProductionSubject { production: v2.std.grammar.GrammarProduction }
+  | RustLexRuleSubject { rule: v2.std.compilers.lexing.LexRule }
 
 type Rustc_ErrorCode_Phase1
   = E0107
@@ -38,18 +32,18 @@ data rust_leaf_phase1_err_e0423: Rustc_ErrorCode_Phase1 = E0423
 data rust_leaf_phase1_err_e0599: Rustc_ErrorCode_Phase1 = E0599
 
 type RustClaimExpectation
-  = RustcAcceptsExpectation { invocation_form: TargetInvocation }
+  = RustcAcceptsExpectation { invocation_form: v2.std.leaf_model_verification.TargetInvocation }
   | RustcRejectsExpectation {
-      invocation_form: TargetInvocation
+      invocation_form: v2.std.leaf_model_verification.TargetInvocation
       expected_error_code: Rustc_ErrorCode_Phase1
     }
   | RustRuntimeBehaviorExpectation {
-      invocation_form: TargetInvocation
-      expected_outcome: RuntimeOutcome
+      invocation_form: v2.std.leaf_model_verification.TargetInvocation
+      expected_outcome: v2.std.runtime.RuntimeOutcome
     }
   | RustEmitProjectionEqualityExpectation {
-      atom_realization_row: Node
+      atom_realization_row: v2.std.node.Node
       type_emit_must_change: Bool
       value_emit_must_change: Bool
     }
-  | RustGrammarRoundTripExpectation { production: GrammarProduction }
+  | RustGrammarRoundTripExpectation { production: v2.std.grammar.GrammarProduction }

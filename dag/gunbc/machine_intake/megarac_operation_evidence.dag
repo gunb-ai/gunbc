@@ -1,134 +1,114 @@
 module gunbc.machine_intake.megarac_operation_evidence
 
-import std.types { EpochMs, List }
-import std.content_hash { Sha256Digest, Sha256Hash }
-import std.decl_ref { decl_ref }
-import extdeps.bmc.ipmitool_observed_output {
-  mtcollins1_boot_run_40082618814_hpm_check_artifact_path, mtcollins1_boot_run_40082618814_hpm_check_digest,
-}
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.host.megarac_operation_standing {
-  MegaRacOperationEvidence, megarac_operation_evidence_of, MegaRacVirtualMediaAttach, MegaRacKvmCanvasStill, MegaRacSdrSocketNaming,
-  megarac_build_reading, megarac_operation_receipt, megarac_firmware_transition,
-}
-import gunbc.machine_intake.mtcollins1_access_observation {
-  mtcollins1_boot_run_40258937016_diagnostics_hash,
-  mtcollins1_endpoint, mtcollins1_firmware, mtcollins1_identity, mtcollins1_evidence_manifest_digest, mtcollins1_observed_at,
-  mtcollins1_current_build_firmware, mtcollins1_current_build_identity,
-}
-import gunbc.machine_intake.mtcollins1_diskless_boot_receipt {
-  mtcollins1_diskless_boot_artifact_path, mtcollins1_diskless_boot_capture_digest, mtcollins1_diskless_boot_observed_at,
-}
-import gunbc.machine_intake.mtcollins1_32dimm_bringup_observation { mtcollins1_sdr_capture }
 
 fn megarac_operation_evidence_fixture_for(
-  endpoint: BmcControllerEndpoint,
-  identity: BmcObservedIdentity,
-  evidence: EvidenceRef,
-  observed_at: EpochMs,
-) -> MegaRacOperationEvidence
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  identity: extdeps.bmc.access_profile.BmcObservedIdentity,
+  evidence: gunbc.machine_intake.receipt.EvidenceRef,
+  observed_at: std.types.EpochMs,
+) -> gunbc.host.megarac_operation_standing.MegaRacOperationEvidence
   admit_callers: [
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "fixture_evidence_at"),
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "witness_evidence_reporting"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_build_reading_for_another_controller_grounds_no_capability_row"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "fixture_evidence_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "witness_evidence_reporting"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_build_reading_for_another_controller_grounds_no_capability_row"),
   ]
 {
-  megarac_operation_evidence_of(
-    readings: [megarac_build_reading(endpoint: endpoint, identity: identity, evidence: evidence, observed_at: observed_at)],
+  gunbc.host.megarac_operation_standing.megarac_operation_evidence_of(
+    readings: [gunbc.host.megarac_operation_standing.megarac_build_reading(endpoint: endpoint, identity: identity, evidence: evidence, observed_at: observed_at)],
     receipts: [],
     transitions: [],
   )
 }
 
-fn megarac_operation_evidence_fixture_none() -> MegaRacOperationEvidence
+fn megarac_operation_evidence_fixture_none() -> gunbc.host.megarac_operation_standing.MegaRacOperationEvidence
   admit_callers: [
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "fixture_evidence_at"),
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "witness_evidence_reporting"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_admitted_machine_boots_off_the_current_release_and_not_the_probed_one"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_build_reading_for_another_controller_grounds_no_capability_row"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "fixture_evidence_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "witness_evidence_reporting"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_admitted_machine_boots_off_the_current_release_and_not_the_probed_one"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_build_reading_for_another_controller_grounds_no_capability_row"),
   ]
 {
-  megarac_operation_evidence_of(readings: [], receipts: [], transitions: [])
+  gunbc.host.megarac_operation_standing.megarac_operation_evidence_of(readings: [], receipts: [], transitions: [])
 }
 
-data mtcollins1_intake_reading_evidence: EvidenceRef = EvidenceRef {
+data mtcollins1_intake_reading_evidence: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
   label: "mtcollins1 intake capture and write exercise (gunbc.machine_intake.mtcollins1_access_observation mtcollins1_evidence_manifest_digest)",
-  digest: mtcollins1_evidence_manifest_digest,
+  digest: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_evidence_manifest_digest,
 }
 
-data mtcollins1_diskless_boot_evidence: EvidenceRef = EvidenceRef {
-  label: mtcollins1_diskless_boot_artifact_path,
-  digest: mtcollins1_diskless_boot_capture_digest,
+data mtcollins1_diskless_boot_evidence: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
+  label: gunbc.machine_intake.mtcollins1_diskless_boot_receipt.mtcollins1_diskless_boot_artifact_path,
+  digest: gunbc.machine_intake.mtcollins1_diskless_boot_receipt.mtcollins1_diskless_boot_capture_digest,
 }
 
-data mtcollins1_sdr_32dimm_evidence: EvidenceRef = EvidenceRef {
-  label: mtcollins1_sdr_capture.artifact_path,
-  digest: mtcollins1_sdr_capture.digest,
+data mtcollins1_sdr_32dimm_evidence: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
+  label: gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.mtcollins1_sdr_capture.artifact_path,
+  digest: gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.mtcollins1_sdr_capture.digest,
 }
 
-data mtcollins1_sdr_32dimm_read_on: EpochMs = 1789084800000
+data mtcollins1_sdr_32dimm_read_on: std.types.EpochMs = 1789084800000
 
 
-data mtcollins1_run_37102391062_diagnostics: EvidenceRef = EvidenceRef {
+data mtcollins1_run_37102391062_diagnostics: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
   label: "artifacts/bmc/mtcollins1-boot-run-37102391062/mtcollins1-boot-diagnostics.txt",
-  digest: Sha256Hash(Sha256Digest { hex: "d76d874395e4b809a6d70ccbccb4d941012391feeb14e7a8a2241befbf56b2d2" }),
+  digest: std.content_hash.as_content_hash_cryptographic(digest: std.content_hash.Sha256Digest { hex: "d76d874395e4b809a6d70ccbccb4d941012391feeb14e7a8a2241befbf56b2d2" }),
 }
 
-data mtcollins1_run_37102391062_kvm_journal: EvidenceRef = EvidenceRef {
+data mtcollins1_run_37102391062_kvm_journal: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
   label: "artifacts/bmc/mtcollins1-boot-run-37102391062/kvm/journal",
-  digest: Sha256Hash(Sha256Digest { hex: "357c2410a75c2f46e5679bc17f2c5fa46d2444e3379756037adfa57aaf75557c" }),
+  digest: std.content_hash.as_content_hash_cryptographic(digest: std.content_hash.Sha256Digest { hex: "357c2410a75c2f46e5679bc17f2c5fa46d2444e3379756037adfa57aaf75557c" }),
 }
 
-data mtcollins1_run_37102391062_media_at: EpochMs = 1791016730385
-data mtcollins1_run_37102391062_kvm_at: EpochMs = 1791016710837
-data mtcollins1_run_37102391062_sensors_by: EpochMs = 1791016934906
+data mtcollins1_run_37102391062_media_at: std.types.EpochMs = 1791016730385
+data mtcollins1_run_37102391062_kvm_at: std.types.EpochMs = 1791016710837
+data mtcollins1_run_37102391062_sensors_by: std.types.EpochMs = 1791016934906
 
-data mtcollins1_reflash_not_before: EpochMs = 1790899200000
-data mtcollins1_reflash_not_after: EpochMs = 1790985600000
+data mtcollins1_reflash_not_before: std.types.EpochMs = 1790899200000
+data mtcollins1_reflash_not_after: std.types.EpochMs = 1790985600000
 
-data mtcollins1_current_build_hpm_check_evidence: EvidenceRef = EvidenceRef {
-  label: mtcollins1_boot_run_40082618814_hpm_check_artifact_path,
-  digest: Sha256Hash(mtcollins1_boot_run_40082618814_hpm_check_digest),
+data mtcollins1_current_build_hpm_check_evidence: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
+  label: extdeps.bmc.ipmitool_observed_output.mtcollins1_boot_run_40082618814_hpm_check_artifact_path,
+  digest: std.content_hash.as_content_hash_cryptographic(digest: extdeps.bmc.ipmitool_observed_output.mtcollins1_boot_run_40082618814_hpm_check_digest),
 }
 
-data mtcollins1_current_build_read_at: EpochMs = 1792864843000
+data mtcollins1_current_build_read_at: std.types.EpochMs = 1792864843000
 
-data mtcollins1_run_40258937016_diagnostics: EvidenceRef = EvidenceRef {
+data mtcollins1_run_40258937016_diagnostics: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
   label: "artifacts/bmc/mtcollins1-boot-run-40258937016/mtcollins1-boot-diagnostics.txt",
-  digest: mtcollins1_boot_run_40258937016_diagnostics_hash,
+  digest: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_run_40258937016_diagnostics_hash,
 }
 
-data mtcollins1_run_40258937016_media_at: EpochMs = 1792983327734
+data mtcollins1_run_40258937016_media_at: std.types.EpochMs = 1792983327734
 
 
-fn mtcollins1_megarac_operation_evidence() -> MegaRacOperationEvidence {
-  megarac_operation_evidence_of(
-    readings: match mtcollins1_current_build_identity {
+fn mtcollins1_megarac_operation_evidence() -> gunbc.host.megarac_operation_standing.MegaRacOperationEvidence {
+  gunbc.host.megarac_operation_standing.megarac_operation_evidence_of(
+    readings: match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_identity {
       Present { value: current_build_identity } => [
-        megarac_build_reading(endpoint: mtcollins1_endpoint, identity: mtcollins1_identity, evidence: mtcollins1_intake_reading_evidence, observed_at: mtcollins1_observed_at),
-        megarac_build_reading(endpoint: mtcollins1_endpoint, identity: current_build_identity, evidence: mtcollins1_current_build_hpm_check_evidence, observed_at: mtcollins1_current_build_read_at),
+        gunbc.host.megarac_operation_standing.megarac_build_reading(endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint, identity: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity, evidence: mtcollins1_intake_reading_evidence, observed_at: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_observed_at),
+        gunbc.host.megarac_operation_standing.megarac_build_reading(endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint, identity: current_build_identity, evidence: mtcollins1_current_build_hpm_check_evidence, observed_at: mtcollins1_current_build_read_at),
       ]
       Absent => [
-        megarac_build_reading(endpoint: mtcollins1_endpoint, identity: mtcollins1_identity, evidence: mtcollins1_intake_reading_evidence, observed_at: mtcollins1_observed_at),
+        gunbc.host.megarac_operation_standing.megarac_build_reading(endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint, identity: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity, evidence: mtcollins1_intake_reading_evidence, observed_at: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_observed_at),
       ]
     },
     receipts: [
-      megarac_operation_receipt(operation: MegaRacVirtualMediaAttach, endpoint: mtcollins1_endpoint, receipt: mtcollins1_diskless_boot_evidence, executed_at: mtcollins1_diskless_boot_observed_at),
-      megarac_operation_receipt(operation: MegaRacSdrSocketNaming, endpoint: mtcollins1_endpoint, receipt: mtcollins1_sdr_32dimm_evidence, executed_at: mtcollins1_sdr_32dimm_read_on),
-      megarac_operation_receipt(operation: MegaRacVirtualMediaAttach, endpoint: mtcollins1_endpoint, receipt: mtcollins1_run_37102391062_diagnostics, executed_at: mtcollins1_run_37102391062_media_at),
-      megarac_operation_receipt(operation: MegaRacKvmCanvasStill, endpoint: mtcollins1_endpoint, receipt: mtcollins1_run_37102391062_kvm_journal, executed_at: mtcollins1_run_37102391062_kvm_at),
-      megarac_operation_receipt(operation: MegaRacSdrSocketNaming, endpoint: mtcollins1_endpoint, receipt: mtcollins1_run_37102391062_diagnostics, executed_at: mtcollins1_run_37102391062_sensors_by),
-      megarac_operation_receipt(operation: MegaRacVirtualMediaAttach, endpoint: mtcollins1_endpoint, receipt: mtcollins1_run_40258937016_diagnostics, executed_at: mtcollins1_run_40258937016_media_at),
+      gunbc.host.megarac_operation_standing.megarac_operation_receipt(operation: gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach, endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint, receipt: mtcollins1_diskless_boot_evidence, executed_at: gunbc.machine_intake.mtcollins1_diskless_boot_receipt.mtcollins1_diskless_boot_observed_at),
+      gunbc.host.megarac_operation_standing.megarac_operation_receipt(operation: gunbc.host.megarac_operation_standing.MegaRacSdrSocketNaming, endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint, receipt: mtcollins1_sdr_32dimm_evidence, executed_at: mtcollins1_sdr_32dimm_read_on),
+      gunbc.host.megarac_operation_standing.megarac_operation_receipt(operation: gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach, endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint, receipt: mtcollins1_run_37102391062_diagnostics, executed_at: mtcollins1_run_37102391062_media_at),
+      gunbc.host.megarac_operation_standing.megarac_operation_receipt(operation: gunbc.host.megarac_operation_standing.MegaRacKvmCanvasStill, endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint, receipt: mtcollins1_run_37102391062_kvm_journal, executed_at: mtcollins1_run_37102391062_kvm_at),
+      gunbc.host.megarac_operation_standing.megarac_operation_receipt(operation: gunbc.host.megarac_operation_standing.MegaRacSdrSocketNaming, endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint, receipt: mtcollins1_run_37102391062_diagnostics, executed_at: mtcollins1_run_37102391062_sensors_by),
+      gunbc.host.megarac_operation_standing.megarac_operation_receipt(operation: gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach, endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint, receipt: mtcollins1_run_40258937016_diagnostics, executed_at: mtcollins1_run_40258937016_media_at),
     ],
-    transitions: match mtcollins1_current_build_firmware {
+    transitions: match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
       Present { value: current_build_firmware } => [
-        megarac_firmware_transition(
-          endpoint: mtcollins1_endpoint,
-          from: mtcollins1_firmware,
+        gunbc.host.megarac_operation_standing.megarac_firmware_transition(
+          endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint,
+          from: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware,
           to: current_build_firmware,
           not_before: mtcollins1_reflash_not_before,
           not_after: mtcollins1_reflash_not_after,
-          record: decl_ref(module_path: "gunbc.fleet.mtcollins_firmware_converge", decl_name: "credential_effect_of"),
+          record: std.decl_ref.decl_ref(module_path: "gunbc.fleet.mtcollins_firmware_converge", decl_name: "credential_effect_of"),
         ),
       ]
       Absent => []

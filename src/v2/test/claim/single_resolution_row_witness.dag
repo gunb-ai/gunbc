@@ -1,68 +1,58 @@
 module v2.test.claim.single_resolution_row_witness
 
-import std.types { Bool }
-import v2.std.node { node_same_occurrence, Node }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.witness { Holds, Violates }
-import v2.std.grammar { derive_grammar_relation_row_for_lhs, derive_grammar_relation_row_node, formal_production_for_lhs_exact }
-import v2.compiler.target_serialize { target_serialize_derived_row_bounded, target_serialize_relation_row_from_model_bounded }
-import v2.std.compilers.target_model { render_target_text }
-import v2.extdeps.languages.verilog {
-  verilog_emission_formal_productions, verilog_interlock_emitted, verilog_target_model_with_single_row, verilog_conj
-}
 
-fn two_resolution_row() -> Node {
-  let productions = verilog_emission_formal_productions()
-  match formal_production_for_lhs_exact(productions: productions, lhs: ^verilog_production_ansi_module_decl, child: verilog_interlock_emitted()) {
-    Holds { value: selected } =>
-      match derive_grammar_relation_row_node(production: selected, productions: productions, emitted: verilog_interlock_emitted()) {
-        Holds { value: row } => row
-        Violates { diagnostic: _ } => verilog_conj(children: [])
+fn two_resolution_row() -> v2.std.node.Node {
+  let productions = v2.extdeps.languages.verilog.verilog_emission_formal_productions()
+  match v2.std.grammar.formal_production_for_lhs_exact(productions: productions, lhs: ^verilog_production_ansi_module_decl, child: v2.extdeps.languages.verilog.verilog_interlock_emitted()) {
+    v2.std.witness.Holds { value: selected } =>
+      match v2.std.grammar.derive_grammar_relation_row_node(production: selected, productions: productions, emitted: v2.extdeps.languages.verilog.verilog_interlock_emitted()) {
+        v2.std.witness.Holds { value: row } => row
+        v2.std.witness.Violates { diagnostic: _ } => v2.extdeps.languages.verilog.verilog_conj(children: [])
       }
-    Violates { diagnostic: _ } => verilog_conj(children: [])
+    v2.std.witness.Violates { diagnostic: _ } => v2.extdeps.languages.verilog.verilog_conj(children: [])
   }
 }
 
-fn one_resolution_row() -> Node {
-  match derive_grammar_relation_row_for_lhs(productions: verilog_emission_formal_productions(), lhs: ^verilog_production_ansi_module_decl, emitted: verilog_interlock_emitted()) {
-    Holds { value: row } => row
-    Violates { diagnostic: _ } => verilog_conj(children: [])
+fn one_resolution_row() -> v2.std.node.Node {
+  match v2.std.grammar.derive_grammar_relation_row_for_lhs(productions: v2.extdeps.languages.verilog.verilog_emission_formal_productions(), lhs: ^verilog_production_ansi_module_decl, emitted: v2.extdeps.languages.verilog.verilog_interlock_emitted()) {
+    v2.std.witness.Holds { value: row } => row
+    v2.std.witness.Violates { diagnostic: _ } => v2.extdeps.languages.verilog.verilog_conj(children: [])
   }
 }
 
 test fn one_resolution_derives_the_row_two_resolutions_derived() -> Bool {
-  node_same_occurrence(a: one_resolution_row(), b: two_resolution_row()) && !node_same_occurrence(a: one_resolution_row(), b: verilog_conj(children: []))
+  v2.std.node.node_same_occurrence(a: one_resolution_row(), b: two_resolution_row()) && !v2.std.node.node_same_occurrence(a: one_resolution_row(), b: v2.extdeps.languages.verilog.verilog_conj(children: []))
 }
 
 test fn serializing_the_derived_row_gives_the_reselecting_serializers_bytes() -> Bool {
   let row = one_resolution_row()
-  let target = verilog_target_model_with_single_row(row: row)
-  match target_serialize_derived_row_bounded(remaining: 4096, target: target, row: row) {
-    Accepted { value: direct, diagnostics: _ } =>
-      match target_serialize_relation_row_from_model_bounded(4096, target, verilog_interlock_emitted()) {
-        Accepted { value: reselected, diagnostics: _ } => render_target_text(t: direct) == render_target_text(t: reselected) && render_target_text(t: direct) != ""
-        Rejected { diagnostics: _ } => false
+  let target = v2.extdeps.languages.verilog.verilog_target_model_with_single_row(row: row)
+  match v2.compiler.target_serialize.target_serialize_derived_row_bounded(remaining: 4096, target: target, row: row) {
+    v2.std.diagnostic.Accepted { value: direct, diagnostics: _ } =>
+      match v2.compiler.target_serialize.target_serialize_relation_row_from_model_bounded(4096, target, v2.extdeps.languages.verilog.verilog_interlock_emitted()) {
+        v2.std.diagnostic.Accepted { value: reselected, diagnostics: _ } => v2.std.compilers.target_model.render_target_text(t: direct) == v2.std.compilers.target_model.render_target_text(t: reselected) && v2.std.compilers.target_model.render_target_text(t: direct) != ""
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn one_resolution_refuses_where_selection_refused() -> Bool {
-  match derive_grammar_relation_row_for_lhs(productions: verilog_emission_formal_productions(), lhs: ^verilog_production_expr, emitted: verilog_interlock_emitted()) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+  match v2.std.grammar.derive_grammar_relation_row_for_lhs(productions: v2.extdeps.languages.verilog.verilog_emission_formal_productions(), lhs: ^verilog_production_expr, emitted: v2.extdeps.languages.verilog.verilog_interlock_emitted()) {
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 fn exhausted_budget_refuses_on_both_routes(remaining: Int) -> Bool {
   let row = one_resolution_row()
-  let target = verilog_target_model_with_single_row(row: row)
-  match target_serialize_derived_row_bounded(remaining: remaining, target: target, row: row) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: direct } =>
-      match target_serialize_relation_row_from_model_bounded(remaining, target, verilog_interlock_emitted()) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: reselected } =>
+  let target = v2.extdeps.languages.verilog.verilog_target_model_with_single_row(row: row)
+  match v2.compiler.target_serialize.target_serialize_derived_row_bounded(remaining: remaining, target: target, row: row) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: direct } =>
+      match v2.compiler.target_serialize.target_serialize_relation_row_from_model_bounded(remaining, target, v2.extdeps.languages.verilog.verilog_interlock_emitted()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: reselected } =>
           direct.head.reason == ^translate_serialize_recursion_limit_exhausted
             && reselected.head.reason == direct.head.reason
       }

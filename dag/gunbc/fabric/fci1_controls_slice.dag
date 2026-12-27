@@ -1,38 +1,26 @@
 module gunbc.fabric.fci1_controls_slice
 
-import std.types { String, NonEmptyStr, FilePath }
-import gunbc.live_deploy.slice_bounds {
-  fci1_controls_slice_unit_name,
-  fci1_controls_slice_memory_max,
-  fci1_controls_slice_memory_high,
-  fci1_controls_slice_memory_swap_max,
-}
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, SliceUnitFile, Description, NotInstallable,
-  slice_memory_max, slice_memory_high, slice_memory_swap_max,
-  serialize_systemd_unit_file,
-}
 
-fn fci1_controls_slice_unit_file() -> SystemdUnitFile {
-  SliceUnitFile {
+fn fci1_controls_slice_unit_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.SliceUnitFile {
     unit: [
-      Description { text: "gunbc FCI-1 control cgroup bound (installed by the control run, removed at its exit)" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc FCI-1 control cgroup bound (installed by the control run, removed at its exit)" as std.types.NonEmptyStr },
     ],
     slice: [
-      slice_memory_max(bytes: fci1_controls_slice_memory_max()),
-      slice_memory_high(bytes: fci1_controls_slice_memory_high()),
-      slice_memory_swap_max(bytes: fci1_controls_slice_memory_swap_max),
+      extdeps.systemd.unit_file.slice_memory_max(bytes: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_max()),
+      extdeps.systemd.unit_file.slice_memory_high(bytes: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_high()),
+      extdeps.systemd.unit_file.slice_memory_swap_max(bytes: gunbc.live_deploy.slice_bounds.fci1_controls_slice_memory_swap_max),
     ],
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
 fn fci1_controls_slice_unit_text() -> String {
-  serialize_systemd_unit_file(file: fci1_controls_slice_unit_file())
+  extdeps.systemd.unit_file.serialize_systemd_unit_file(file: fci1_controls_slice_unit_file())
 }
 
-data fci1_controls_slice_unit_directory: FilePath = "/run/systemd/system"
+data fci1_controls_slice_unit_directory: std.types.FilePath = "/run/systemd/system"
 
 fn fci1_controls_slice_unit_path() -> String {
-  join([fci1_controls_slice_unit_directory as String, "/", fci1_controls_slice_unit_name as String], "")
+  join([fci1_controls_slice_unit_directory as String, "/", gunbc.live_deploy.slice_bounds.fci1_controls_slice_unit_name as String], "")
 }

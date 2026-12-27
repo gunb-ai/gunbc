@@ -1,39 +1,34 @@
 module gunbc.fleet.hetzner_cloud_server_reading
 
-import std.types { Bool, Int, String }
-import std.optional { Present, Absent }
-import extdeps.transports.rest { RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
-import extdeps.cloud.hetzner_cloud_api { HetznerServerResponse, HetznerServerRead, HetznerServerObserved, HetznerServerReadRefused }
-import gunbc.fleet.provider_acquisition { ProviderResourceAcquisition }
 
 type AcquiredServerRead
-  = AcquiredServerObserved { acquisition: ProviderResourceAcquisition, server: HetznerServerResponse }
-  | AcquiredServerIdUnparsed { acquisition: ProviderResourceAcquisition }
-  | AcquiredServerAnsweredForAnother { acquisition: ProviderResourceAcquisition, observed: Int }
-  | AcquiredServerReadRefused { acquisition: ProviderResourceAcquisition, refusal: RestRefusal }
+  = AcquiredServerObserved { acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition, server: extdeps.cloud.hetzner_cloud_api.HetznerServerResponse }
+  | AcquiredServerIdUnparsed { acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition }
+  | AcquiredServerAnsweredForAnother { acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition, observed: Int }
+  | AcquiredServerReadRefused { acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition, refusal: extdeps.transports.rest.RestRefusal }
 
-fn acquired_server_id(acquisition: ProviderResourceAcquisition) -> Int? {
+fn acquired_server_id(acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition) -> Int? {
   parse_int(s: acquisition.resource_id as String)
 }
 
-fn judge_acquired_server_read(acquisition: ProviderResourceAcquisition, id: Int, read: HetznerServerRead) -> AcquiredServerRead {
+fn judge_acquired_server_read(acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition, id: Int, read: extdeps.cloud.hetzner_cloud_api.HetznerServerRead) -> AcquiredServerRead {
   match read {
-    HetznerServerReadRefused { refusal: r } => AcquiredServerReadRefused { acquisition: acquisition, refusal: r }
-    HetznerServerObserved { server: s } =>
+    extdeps.cloud.hetzner_cloud_api.HetznerServerReadRefused { refusal: r } => AcquiredServerReadRefused { acquisition: acquisition, refusal: r }
+    extdeps.cloud.hetzner_cloud_api.HetznerServerObserved { server: s } =>
       if s.id == id { AcquiredServerObserved { acquisition: acquisition, server: s } }
       else { AcquiredServerAnsweredForAnother { acquisition: acquisition, observed: s.id } }
   }
 }
 
-fn rest_refusal_line(r: RestRefusal) -> String {
+fn rest_refusal_line(r: extdeps.transports.rest.RestRefusal) -> String {
   match r {
-    RestStatusRefused { status, body } => join(["status ", to_string(status as Int), ": ", body], "")
-    RestTransportRefused { cause } => concat("no response: ", cause as String)
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = rest_credential_refusal_cause(refusal: credential_refusal)
+    extdeps.transports.rest.RestStatusRefused { status, body } => join(["status ", to_string(status as Int), ": ", body], "")
+    extdeps.transports.rest.RestTransportRefused { cause } => concat("no response: ", cause as String)
+    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+      let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
       cause as String
     }
-    RestBodyUndecodable { status, cause } => join(["status ", to_string(status as Int), " undecodable: ", cause as String], "")
+    extdeps.transports.rest.RestBodyUndecodable { status, cause } => join(["status ", to_string(status as Int), " undecodable: ", cause as String], "")
   }
 }
 

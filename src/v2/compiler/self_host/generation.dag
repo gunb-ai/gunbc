@@ -1,17 +1,5 @@
 module v2.compiler.self_host.generation
 
-import std.types { List }
-import std.algebra { freemonoid_empty, list_snoc_item, fold_list, for_all }
-import v2.std.diagnostic {
-  Diagnostic,
-  ExternalContractUnknown,
-  Unavailable,
-  invariant_port_locus
-}
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import std.content_hash { Sha512Digest, content_hash_eq_sha512, Sha256Digest, Sha256DigestHex, sha256_hex_of_text }
-import std.judgment_contract { length_prefixed_encode }
 
 type GenerationAxis
   = ProducerCompilerAxis
@@ -23,10 +11,10 @@ type GenerationAxis
   | RequiredLensContractAxis
 
 type ObservedArtifactDigest sole_constructor {
-  observed: Sha512Digest
+  observed: std.content_hash.Sha512Digest
 }
 
-fn observed_artifact_digest(observed: Sha512Digest) -> ObservedArtifactDigest {
+fn observed_artifact_digest(observed: std.content_hash.Sha512Digest) -> ObservedArtifactDigest {
   ObservedArtifactDigest { observed: observed }
 }
 
@@ -35,22 +23,22 @@ type GeneratedArtifactIdentity
   | ArtifactNotMaterialized
 
 type GenerationIdentity {
-  producer_compiler: Sha256Digest
-  source_closure: Sha256Digest
-  target_model: Sha256Digest
-  toolchain: Sha256Digest
-  build_configuration: Sha256Digest
-  required_lens_contract: Sha256Digest
+  producer_compiler: std.content_hash.Sha256Digest
+  source_closure: std.content_hash.Sha256Digest
+  target_model: std.content_hash.Sha256Digest
+  toolchain: std.content_hash.Sha256Digest
+  build_configuration: std.content_hash.Sha256Digest
+  required_lens_contract: std.content_hash.Sha256Digest
   materialized_artifact: GeneratedArtifactIdentity
 }
 
 type PreMaterializationIdentity {
-  producer_compiler: Sha256Digest
-  source_closure: Sha256Digest
-  target_model: Sha256Digest
-  toolchain: Sha256Digest
-  build_configuration: Sha256Digest
-  required_lens_contract: Sha256Digest
+  producer_compiler: std.content_hash.Sha256Digest
+  source_closure: std.content_hash.Sha256Digest
+  target_model: std.content_hash.Sha256Digest
+  toolchain: std.content_hash.Sha256Digest
+  build_configuration: std.content_hash.Sha256Digest
+  required_lens_contract: std.content_hash.Sha256Digest
 }
 
 fn pre_materialization_identity(identity: GenerationIdentity) -> PreMaterializationIdentity {
@@ -80,11 +68,11 @@ type SuccessorGeneration {
 
 type SourceClosureMember {
   identity: String
-  content: Sha256Digest
+  content: std.content_hash.Sha256Digest
 }
 
 type SourceClosureRoster {
-  members: List<SourceClosureMember>
+  members: std.types.List<SourceClosureMember>
 }
 
 type RosterOrderVerdict
@@ -155,7 +143,7 @@ fn roster_scan_step(acc: RosterScanAcc, member: SourceClosureMember) -> RosterSc
 }
 
 fn roster_order_verdict(roster: SourceClosureRoster) -> RosterOrderVerdict {
-  fold_list(
+  std.algebra.fold_list(
     xs: roster.members,
     empty: RosterScanAcc {
       verdict: RosterCanonicallyOrdered,
@@ -166,31 +154,31 @@ fn roster_order_verdict(roster: SourceClosureRoster) -> RosterOrderVerdict {
   ).verdict
 }
 
-fn sha256_digest_text(text: String) -> Sha256Digest {
-  Sha256Digest { hex: sha256_hex_of_text(text: text) as Sha256DigestHex }
+fn sha256_digest_text(text: String) -> std.content_hash.Sha256Digest {
+  std.content_hash.Sha256Digest { hex: std.content_hash.sha256_hex_of_text(text: text) as std.content_hash.Sha256DigestHex }
 }
 
-fn source_closure_member_sha256(member: SourceClosureMember) -> Sha256Digest {
+fn source_closure_member_sha256(member: SourceClosureMember) -> std.content_hash.Sha256Digest {
   sha256_digest_text(text: join([
-    length_prefixed_encode(s: "source_closure_member"),
-    length_prefixed_encode(s: member.identity),
-    length_prefixed_encode(s: member.content.hex as String)
+    std.judgment_contract.length_prefixed_encode(s: "source_closure_member"),
+    std.judgment_contract.length_prefixed_encode(s: member.identity),
+    std.judgment_contract.length_prefixed_encode(s: member.content.hex as String)
   ], ""))
 }
 
-fn source_closure_roster_sha256_fold(roster: SourceClosureRoster) -> Sha256Digest {
-  let body = fold_list(
+fn source_closure_roster_sha256_fold(roster: SourceClosureRoster) -> std.content_hash.Sha256Digest {
+  let body = std.algebra.fold_list(
     xs: roster.members,
-    empty: length_prefixed_encode(s: "source_closure_roster"),
+    empty: std.judgment_contract.length_prefixed_encode(s: "source_closure_roster"),
     cons: fn(acc, member) {
-      join([acc, length_prefixed_encode(s: source_closure_member_sha256(member: member).hex as String)], "")
+      join([acc, std.judgment_contract.length_prefixed_encode(s: source_closure_member_sha256(member: member).hex as String)], "")
     }
   )
   sha256_digest_text(text: body)
 }
 
 type SourceClosureAxisOutcome
-  = SourceClosureAxisDigest { digest: Sha256Digest }
+  = SourceClosureAxisDigest { digest: std.content_hash.Sha256Digest }
   | SourceClosureAxisRefused { verdict: RosterOrderVerdict }
 
 fn source_closure_axis_digest(roster: SourceClosureRoster) -> SourceClosureAxisOutcome {
@@ -211,7 +199,7 @@ fn artifact_identity_agrees(left: GeneratedArtifactIdentity, right: GeneratedArt
     ArtifactMaterialized { digest: l } =>
       match right {
         ArtifactMaterialized { digest: r } =>
-          content_hash_eq_sha512(left: l.observed, right: r.observed)
+          std.content_hash.content_hash_eq_sha512(left: l.observed, right: r.observed)
         ArtifactNotMaterialized => false
       }
     ArtifactNotMaterialized =>
@@ -242,7 +230,7 @@ fn generation_axis_agrees(
   }
 }
 
-data generation_axes: List<GenerationAxis> = [
+data generation_axes: std.types.List<GenerationAxis> = [
   ProducerCompilerAxis,
   SourceClosureAxis,
   TargetModelAxis,
@@ -255,21 +243,21 @@ data generation_axes: List<GenerationAxis> = [
 fn generation_identity_mismatched_axes(
   left: GenerationIdentity,
   right: GenerationIdentity
-) -> List<GenerationAxis> {
-  fold_list(
+) -> std.types.List<GenerationAxis> {
+  std.algebra.fold_list(
     xs: generation_axes,
-    empty: freemonoid_empty(),
+    empty: std.algebra.freemonoid_empty(),
     cons: fn(acc, axis) {
       if generation_axis_agrees(left: left, right: right, axis: axis) {
         acc
       } else {
-        list_snoc_item(xs: acc, item: axis)
+        std.algebra.list_snoc_item(xs: acc, item: axis)
       }
     }
   )
 }
 
-fn generation_axis_symbol(axis: GenerationAxis) -> Symbol {
+fn generation_axis_symbol(axis: GenerationAxis) -> v2.std.node.Symbol {
   match axis {
     ProducerCompilerAxis => ^generation_axis_producer_compiler
     SourceClosureAxis => ^generation_axis_source_closure
@@ -281,11 +269,11 @@ fn generation_axis_symbol(axis: GenerationAxis) -> Symbol {
   }
 }
 
-fn generation_axis_stale_diagnostic(axis: GenerationAxis) -> Diagnostic {
-  Diagnostic {
+fn generation_axis_stale_diagnostic(axis: GenerationAxis) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: generation_axis_symbol(axis: axis),
-    at: invariant_port_locus(port: ^generation_identity_axis_port, invariant: generation_axis_symbol(axis: axis)),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^generation_identity_axis_port, invariant: generation_axis_symbol(axis: axis)),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
@@ -293,7 +281,7 @@ fn generation_identity_agrees(
   left: GenerationIdentity,
   right: GenerationIdentity
 ) -> Bool {
-  for_all(
+  std.algebra.for_all(
     xs: generation_axes,
     predicate: fn(axis) {
       generation_axis_agrees(left: left, right: right, axis: axis)

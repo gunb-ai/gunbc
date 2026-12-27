@@ -1,103 +1,85 @@
 module test.probe.jit_deregistration_forged_probe
 
-import std.types { Int, List, NonEmptyStr, String }
-import extdeps.transports.rest { RestAnswered }
-import extdeps.github.app { GitHubAppInstallationId }
-import extdeps.github.effect { GitHubOrganizationRef }
-import extdeps.github.actions_jit_runner { JitRunnerConfigRequest, JitRunnerName, JitRunnerGroupId, JitWorkFolder }
-import extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire }
-import gunbc.auth.github_apps { DeclaredGitHubApp, GitHubAppControlPlaneState }
-import gunbc.auth.github_credential { GitHubCredentialAuthority }
-import gunbc.runner.runner_jit_mint_binding { JitMintBinding, JitBindingStopDeregistration, deregister_binding_stopping_unit }
-import std.resources { Network }
-import gunbc.runner.jit_registration_subject { JitRegistrationSubject }
-import gunbc.runner.runner_jit_perform { JitMintDispatch, JitMintDispatchAuthorized, AuthorizedJitMintDispatch }
-import gunbc.github_effect_perform { OrganizationRunnerListRead }
-import gunbc.runner.runner_jit_deregistration {
-  JitRegistration, JitDeregistrationSubject, AuthorizedDispatchRegistration, RecoveredReservedRegistration, RecoveredReservedServiceRegistration,
-  StoppingServiceRegistration, StoppingServiceUnitRegistration, stopping_service_registration_of, JitDeregistration, JitDeregistrationReceipt, JitRunnerDeregistered, JitSlotExit, SlotListenerExitedClean,
-  jit_registration_of, conclude_from_readback,
-}
 
-fn victim_request() -> JitRunnerConfigRequest {
-  JitRunnerConfigRequest {
-    name: JitRunnerName { value: "victim-runner" },
-    runner_group_id: JitRunnerGroupId { value: 1 },
+fn victim_request() -> extdeps.github.actions_jit_runner.JitRunnerConfigRequest {
+  extdeps.github.actions_jit_runner.JitRunnerConfigRequest {
+    name: extdeps.github.actions_jit_runner.JitRunnerName { value: "victim-runner" },
+    runner_group_id: extdeps.github.actions_jit_runner.JitRunnerGroupId { value: 1 },
     labels: [],
-    work_folder: JitWorkFolder { value: "_work" },
+    work_folder: extdeps.github.actions_jit_runner.JitWorkFolder { value: "_work" },
   }
 }
 
-fn forged_dispatch(slot: JitRegistrationSubject, app: DeclaredGitHubApp, installation: GitHubAppInstallationId) -> JitMintDispatch {
-  JitMintDispatchAuthorized {
-    dispatch: AuthorizedJitMintDispatch {
+fn forged_dispatch(slot: gunbc.runner.jit_registration_subject.JitRegistrationSubject, app: gunbc.auth.github_apps.DeclaredGitHubApp, installation: extdeps.github.app.GitHubAppInstallationId) -> gunbc.runner.runner_jit_perform.JitMintDispatch {
+  gunbc.runner.runner_jit_perform.JitMintDispatchAuthorized {
+    dispatch: gunbc.runner.runner_jit_perform.AuthorizedJitMintDispatch {
       subject: slot,
       app: app,
       installation: installation,
-      organization: GitHubOrganizationRef { login: "gunb-ai" },
+      organization: extdeps.github.effect.GitHubOrganizationRef { login: "gunb-ai" },
       request: victim_request(),
     },
   }
 }
 
-fn forged_registration(slot: JitRegistrationSubject, app: DeclaredGitHubApp, installation: GitHubAppInstallationId) -> JitRegistration {
-  JitRegistration {
-    organization: GitHubOrganizationRef { login: "gunb-ai" },
-    name: JitRunnerName { value: "victim-runner" },
+fn forged_registration(slot: gunbc.runner.jit_registration_subject.JitRegistrationSubject, app: gunbc.auth.github_apps.DeclaredGitHubApp, installation: extdeps.github.app.GitHubAppInstallationId) -> gunbc.runner.runner_jit_deregistration.JitRegistration {
+  gunbc.runner.runner_jit_deregistration.JitRegistration {
+    organization: extdeps.github.effect.GitHubOrganizationRef { login: "gunb-ai" },
+    name: extdeps.github.actions_jit_runner.JitRunnerName { value: "victim-runner" },
     subject: slot,
     app: app,
     installation: installation,
   }
 }
 
-fn forged_subject() -> JitRegistrationSubject {
-  JitRegistrationSubject { name: JitRunnerName { value: "victim-runner" }, workflow: "gunb-ai/gunbc/x.yml@refs/heads/main", labels: [] }
+fn forged_subject() -> gunbc.runner.jit_registration_subject.JitRegistrationSubject {
+  gunbc.runner.jit_registration_subject.JitRegistrationSubject { name: extdeps.github.actions_jit_runner.JitRunnerName { value: "victim-runner" }, workflow: "gunb-ai/gunbc/x.yml@refs/heads/main", labels: [] }
 }
 
-fn forged_listing(app: DeclaredGitHubApp, installation: GitHubAppInstallationId) -> OrganizationRunnerListRead {
-  OrganizationRunnerListRead {
+fn forged_listing(app: gunbc.auth.github_apps.DeclaredGitHubApp, installation: extdeps.github.app.GitHubAppInstallationId) -> gunbc.github_effect_perform.OrganizationRunnerListRead {
+  gunbc.github_effect_perform.OrganizationRunnerListRead {
     organization: "gunb-ai",
     name: "victim-runner",
     app: app,
     installation: installation,
-    listing: RestAnswered { answer: OrganizationRunnerListWire { total_count: 0, runners: [] } },
+    listing: extdeps.transports.rest.RestAnswered { answer: extdeps.github.actions_self_hosted_runners.OrganizationRunnerListWire { total_count: 0, runners: [] } },
   }
 }
 
-fn unadmitted_conclusion(registration: JitRegistration, readback: OrganizationRunnerListRead) -> JitDeregistration {
-  conclude_from_readback(subject: AuthorizedDispatchRegistration { registration: registration }, exit: SlotListenerExitedClean, deletes: [], readback: readback)
+fn unadmitted_conclusion(registration: gunbc.runner.runner_jit_deregistration.JitRegistration, readback: gunbc.github_effect_perform.OrganizationRunnerListRead) -> gunbc.runner.runner_jit_deregistration.JitDeregistration {
+  gunbc.runner.runner_jit_deregistration.conclude_from_readback(subject: gunbc.runner.runner_jit_deregistration.AuthorizedDispatchRegistration { registration: registration }, exit: gunbc.runner.runner_jit_deregistration.SlotListenerExitedClean, deletes: [], readback: readback)
 }
 
-fn forged_receipt(registration: JitRegistration, readback: OrganizationRunnerListRead) -> JitDeregistration {
-  JitRunnerDeregistered { receipt: JitDeregistrationReceipt { subject: AuthorizedDispatchRegistration { registration: registration }, exit: SlotListenerExitedClean, deletes: [], readback: readback } }
+fn forged_receipt(registration: gunbc.runner.runner_jit_deregistration.JitRegistration, readback: gunbc.github_effect_perform.OrganizationRunnerListRead) -> gunbc.runner.runner_jit_deregistration.JitDeregistration {
+  gunbc.runner.runner_jit_deregistration.JitRunnerDeregistered { receipt: gunbc.runner.runner_jit_deregistration.JitDeregistrationReceipt { subject: gunbc.runner.runner_jit_deregistration.AuthorizedDispatchRegistration { registration: registration }, exit: gunbc.runner.runner_jit_deregistration.SlotListenerExitedClean, deletes: [], readback: readback } }
 }
 
-fn forged_recovered(app: DeclaredGitHubApp, installation: GitHubAppInstallationId) -> JitDeregistrationSubject {
-  RecoveredReservedServiceRegistration {
-    recovered: RecoveredReservedRegistration {
-      organization: GitHubOrganizationRef { login: "gunb-ai" },
-      name: JitRunnerName { value: "victim-runner" },
+fn forged_recovered(app: gunbc.auth.github_apps.DeclaredGitHubApp, installation: extdeps.github.app.GitHubAppInstallationId) -> gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject {
+  gunbc.runner.runner_jit_deregistration.RecoveredReservedServiceRegistration {
+    recovered: gunbc.runner.runner_jit_deregistration.RecoveredReservedRegistration {
+      organization: extdeps.github.effect.GitHubOrganizationRef { login: "gunb-ai" },
+      name: extdeps.github.actions_jit_runner.JitRunnerName { value: "victim-runner" },
       app: app,
       installation: installation,
     },
   }
 }
 
-fn forged_stopping(app: DeclaredGitHubApp, installation: GitHubAppInstallationId) -> JitDeregistrationSubject {
-  StoppingServiceUnitRegistration {
-    stopping: StoppingServiceRegistration {
-      organization: GitHubOrganizationRef { login: "gunb-ai" },
-      name: JitRunnerName { value: "victim-runner" },
+fn forged_stopping(app: gunbc.auth.github_apps.DeclaredGitHubApp, installation: extdeps.github.app.GitHubAppInstallationId) -> gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject {
+  gunbc.runner.runner_jit_deregistration.StoppingServiceUnitRegistration {
+    stopping: gunbc.runner.runner_jit_deregistration.StoppingServiceRegistration {
+      organization: extdeps.github.effect.GitHubOrganizationRef { login: "gunb-ai" },
+      name: extdeps.github.actions_jit_runner.JitRunnerName { value: "victim-runner" },
       app: app,
       installation: installation,
     },
   }
 }
 
-fn outside_stopping_mint(subject: JitRegistrationSubject, authority: GitHubCredentialAuthority) -> StoppingServiceRegistration? {
-  stopping_service_registration_of(organization: GitHubOrganizationRef { login: "gunb-ai" }, subject: subject, authority: authority)
+fn outside_stopping_mint(subject: gunbc.runner.jit_registration_subject.JitRegistrationSubject, authority: gunbc.auth.github_credential.GitHubCredentialAuthority) -> gunbc.runner.runner_jit_deregistration.StoppingServiceRegistration? {
+  gunbc.runner.runner_jit_deregistration.stopping_service_registration_of(organization: extdeps.github.effect.GitHubOrganizationRef { login: "gunb-ai" }, subject: subject, authority: authority)
 }
 
-fn outside_stop(binding: JitMintBinding, state: GitHubAppControlPlaneState) -> JitBindingStopDeregistration uses net: Network {
-  deregister_binding_stopping_unit(binding: binding, state: state, exit: SlotListenerExitedClean)
+fn outside_stop(binding: gunbc.runner.runner_jit_mint_binding.JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState) -> gunbc.runner.runner_jit_mint_binding.JitBindingStopDeregistration uses net: std.resources.Network {
+  gunbc.runner.runner_jit_mint_binding.deregister_binding_stopping_unit(binding: binding, state: state, exit: gunbc.runner.runner_jit_deregistration.SlotListenerExitedClean)
 }

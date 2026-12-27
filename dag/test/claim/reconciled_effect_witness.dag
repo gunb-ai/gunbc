@@ -1,59 +1,38 @@
 module test.claim.reconciled_effect_witness
 
-import std.types { String, Bool, NonEmptyStr }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import std.realization_reconcile {
-  ReconciledEffect,
-  ShowEffectiveRead,
-  ReadObserved,
-  ReadAbsent,
-  Grounding,
-  Grounds,
-  DoesNotGround,
-  reconcile_effect,
-  classify_reconciled,
-  EffectConverged,
-  EffectNotConverged,
-  ConvergedEffect,
-  ReconciledOutcome,
-  Application,
-  NotApplied,
-  Applied,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn reported_grounding_read() -> ShowEffectiveRead<String> {
-  ReadObserved { value: "observed" }
+fn reported_grounding_read() -> std.realization_reconcile.ShowEffectiveRead<String> {
+  std.realization_reconcile.ReadObserved { value: "observed" }
 }
 
-fn grounds() -> Grounding<String> {
-  Grounds { evidence: "observed" }
+fn grounds() -> std.realization_reconcile.Grounding<String> {
+  std.realization_reconcile.Grounds { evidence: "observed" }
 }
 
-fn does_not_ground() -> Grounding<String> {
-  DoesNotGround { reason: "reported effective read does not satisfy the desired relation" }
+fn does_not_ground() -> std.realization_reconcile.Grounding<String> {
+  std.realization_reconcile.DoesNotGround { reason: "reported effective read does not satisfy the desired relation" }
 }
 
-fn apply_decision() -> UpsertDecision<String> {
-  Apply { plan: "the plan" }
+fn apply_decision() -> std.upsert_decision.UpsertDecision<String> {
+  std.upsert_decision.Apply { plan: "the plan" }
 }
 
-fn reported_application() -> Application {
-  Applied
+fn reported_application() -> std.realization_reconcile.Application {
+  std.realization_reconcile.Applied
 }
 
-fn converged(r: ReconciledEffect<String, String>) -> Bool {
-  match classify_reconciled(r: r) {
-    EffectConverged { converged: _ } => true
-    EffectNotConverged { reason: _, attempt: _ } => false
+fn converged(r: std.realization_reconcile.ReconciledEffect<String, String>) -> Bool {
+  match std.realization_reconcile.classify_reconciled(r: r) {
+    std.realization_reconcile.EffectConverged { converged: _ } => true
+    std.realization_reconcile.EffectNotConverged { reason: _, attempt: _ } => false
   }
 }
 
 test fn an_application_reported_with_a_non_grounding_read_is_not_converged() -> Bool {
   !converged(
-    r: reconcile_effect(
+    r: std.realization_reconcile.reconcile_effect(
       decision: apply_decision(),
       application: reported_application(),
       show_read: reported_grounding_read(),
@@ -64,7 +43,7 @@ test fn an_application_reported_with_a_non_grounding_read_is_not_converged() -> 
 
 test fn an_application_reported_with_a_grounding_read_is_converged() -> Bool {
   converged(
-    r: reconcile_effect(
+    r: std.realization_reconcile.reconcile_effect(
       decision: apply_decision(),
       application: reported_application(),
       show_read: reported_grounding_read(),
@@ -75,8 +54,8 @@ test fn an_application_reported_with_a_grounding_read_is_converged() -> Bool {
 
 test fn a_refused_decision_cannot_be_laundered_into_convergence_by_a_reported_grounding_read() -> Bool {
   !converged(
-    r: reconcile_effect(
-      decision: Refuse { reason: "policy is observe-only" as NonEmptyStr },
+    r: std.realization_reconcile.reconcile_effect(
+      decision: std.upsert_decision.Refuse { reason: "policy is observe-only" as std.types.NonEmptyStr },
       application: reported_application(),
       show_read: reported_grounding_read(),
       grounding: grounds(),
@@ -86,9 +65,9 @@ test fn a_refused_decision_cannot_be_laundered_into_convergence_by_a_reported_gr
 
 test fn an_apply_reported_as_not_applied_is_not_converged() -> Bool {
   !converged(
-    r: reconcile_effect(
+    r: std.realization_reconcile.reconcile_effect(
       decision: apply_decision(),
-      application: NotApplied,
+      application: std.realization_reconcile.NotApplied,
       show_read: reported_grounding_read(),
       grounding: grounds(),
     )
@@ -97,9 +76,9 @@ test fn an_apply_reported_as_not_applied_is_not_converged() -> Bool {
 
 test fn a_noop_over_a_grounding_read_is_converged() -> Bool {
   converged(
-    r: reconcile_effect(
-      decision: Noop,
-      application: NotApplied,
+    r: std.realization_reconcile.reconcile_effect(
+      decision: std.upsert_decision.Noop,
+      application: std.realization_reconcile.NotApplied,
       show_read: reported_grounding_read(),
       grounding: grounds(),
     )
@@ -108,74 +87,74 @@ test fn a_noop_over_a_grounding_read_is_converged() -> Bool {
 
 test fn a_noop_whose_read_is_absent_is_not_converged() -> Bool {
   !converged(
-    r: reconcile_effect(
-      decision: Noop,
-      application: NotApplied,
-      show_read: ReadAbsent { reason: "target absent" },
+    r: std.realization_reconcile.reconcile_effect(
+      decision: std.upsert_decision.Noop,
+      application: std.realization_reconcile.NotApplied,
+      show_read: std.realization_reconcile.ReadAbsent { reason: "target absent" },
       grounding: does_not_ground(),
     )
   )
 }
 
 test fn an_absent_read_does_not_ground_even_when_the_grounding_report_says_it_does() -> Bool {
-  match classify_reconciled(
-    r: reconcile_effect(
-      decision: Noop,
-      application: NotApplied,
-      show_read: ReadAbsent { reason: "target absent" },
-      grounding: Grounds { evidence: "caller claims it grounds" },
+  match std.realization_reconcile.classify_reconciled(
+    r: std.realization_reconcile.reconcile_effect(
+      decision: std.upsert_decision.Noop,
+      application: std.realization_reconcile.NotApplied,
+      show_read: (std.realization_reconcile.ReadAbsent { reason: "target absent" }),
+      grounding: (std.realization_reconcile.Grounds { evidence: "caller claims it grounds" }),
     )
   ) {
-    EffectNotConverged { reason: why, attempt: _ } => why == "target absent"
-    EffectConverged { converged: _ } => false
+    std.realization_reconcile.EffectNotConverged { reason: why, attempt: _ } => why == "target absent"
+    std.realization_reconcile.EffectConverged { converged: _ } => false
   }
 }
 
 test fn the_receipt_carries_the_decision_that_produced_it() -> Bool {
-  match reconcile_effect(
+  match std.realization_reconcile.reconcile_effect(
     decision: apply_decision(),
     application: reported_application(),
     show_read: reported_grounding_read(),
     grounding: grounds(),
   ).decision {
-    Apply { plan: p } => p == "the plan"
-    Noop => false
-    Refuse { reason: _ } => false
+    std.upsert_decision.Apply { plan: p } => p == "the plan"
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Refuse { reason: _ } => false
   }
 }
 
 test fn a_refusing_reconciliation_classifies_to_the_non_converged_arm() -> Bool {
-  match classify_reconciled(
-    r: reconcile_effect(
+  match std.realization_reconcile.classify_reconciled(
+    r: std.realization_reconcile.reconcile_effect(
       decision: apply_decision(),
       application: reported_application(),
       show_read: reported_grounding_read(),
       grounding: does_not_ground(),
     )
   ) {
-    EffectNotConverged { reason: _, attempt: _ } => true
-    EffectConverged { converged: _ } => false
+    std.realization_reconcile.EffectNotConverged { reason: _, attempt: _ } => true
+    std.realization_reconcile.EffectConverged { converged: _ } => false
   }
 }
 
 test fn a_converged_reconciliation_classifies_to_a_success_carrier_holding_its_evidence() -> Bool {
-  match classify_reconciled(
-    r: reconcile_effect(
+  match std.realization_reconcile.classify_reconciled(
+    r: std.realization_reconcile.reconcile_effect(
       decision: apply_decision(),
       application: reported_application(),
       show_read: reported_grounding_read(),
       grounding: grounds(),
     )
   ) {
-    EffectConverged { converged: c } => c.evidence == "observed"
-    EffectNotConverged { reason: _, attempt: _ } => false
+    std.realization_reconcile.EffectConverged { converged: c } => c.evidence == "observed"
+    std.realization_reconcile.EffectNotConverged { reason: _, attempt: _ } => false
   }
 }
 
 test fn a_noop_reported_beside_an_application_does_not_converge() -> Bool {
   !converged(
-    r: reconcile_effect(
-      decision: Noop,
+    r: std.realization_reconcile.reconcile_effect(
+      decision: std.upsert_decision.Noop,
       application: reported_application(),
       show_read: reported_grounding_read(),
       grounding: grounds(),
@@ -185,8 +164,8 @@ test fn a_noop_reported_beside_an_application_does_not_converge() -> Bool {
 
 test fn a_refusal_reported_beside_an_application_does_not_converge() -> Bool {
   !converged(
-    r: reconcile_effect(
-      decision: Refuse { reason: "policy is observe-only" as NonEmptyStr },
+    r: std.realization_reconcile.reconcile_effect(
+      decision: std.upsert_decision.Refuse { reason: "policy is observe-only" as std.types.NonEmptyStr },
       application: reported_application(),
       show_read: reported_grounding_read(),
       grounding: grounds(),
@@ -195,15 +174,15 @@ test fn a_refusal_reported_beside_an_application_does_not_converge() -> Bool {
 }
 
 test fn a_lifecycle_violation_classifies_to_the_non_converged_arm() -> Bool {
-  match classify_reconciled(
-    r: reconcile_effect(
-      decision: Noop,
+  match std.realization_reconcile.classify_reconciled(
+    r: std.realization_reconcile.reconcile_effect(
+      decision: std.upsert_decision.Noop,
       application: reported_application(),
       show_read: reported_grounding_read(),
       grounding: grounds(),
     )
   ) {
-    EffectNotConverged { reason: _, attempt: _ } => true
-    EffectConverged { converged: _ } => false
+    std.realization_reconcile.EffectNotConverged { reason: _, attempt: _ } => true
+    std.realization_reconcile.EffectConverged { converged: _ } => false
   }
 }

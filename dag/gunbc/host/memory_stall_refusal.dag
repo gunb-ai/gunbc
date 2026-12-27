@@ -1,30 +1,7 @@
 module gunbc.host.memory_stall_refusal
 
-import gunbc.host.memory_policy {
-  stall_minimum_wall_ms, stall_faults_per_minute, stall_cpu_floor_basis_points,
-  stall_window_open, stall_is_page_thrash,
-}
-import std.types { Int, String, NonEmptyStr, Bool }
-import std.disposition { Disposition, Terminal }
-import extdeps.linux.procfs { ProcSelfStat, procfs_path_literal }
-import extdeps.linux.psi { PsiStallInterval, PsiStallMeasured, PsiStallUnmeasurable, parse_psi, psi_full_stall_interval }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.measure {
-  EventsPerMinute,
-  events_per_minute,
-  events_per_minute_count,
-  Millisecond,
-  millisecond,
-  millisecond_count,
-  BasisPoint,
-  basis_point,
-  basis_point_count,
-  microsecond,
-  microsecond_count,
-}
 
-data memory_stall_refusal_authority_disposition: Disposition = Terminal {
+data memory_stall_refusal_authority_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Single authority for the STALL half of the memory governor: the decision that a resolve which is thrashing -- spending its wall time refaulting its own evicted pages rather than computing -- must stop the line with a typed refusal instead of holding indefinitely. The budget half (what bound to admit against) is gunbc.host.host_budget_source; the capacity half (how many typed modules the cache may hold) is gunbc.typed_module_cache_capacity; this module owns what happens when both of those were satisfied and the run still cannot make progress, which is the state neither of them can see: the budget was readable and admitted, the cap was derived and enforced, and the machine underneath cannot actually deliver the budget the operator declared."
 }
 
@@ -32,35 +9,35 @@ data memory_stall_signal_choice_note: String = "WHY THE SIGNAL IS THE PROCESS'S 
 
 data memory_stall_admitted_under_pressure_receipt_note: String = "THE MEASURED CONTROL THAT FORCED THE CPU CONJUNCT, found by this refusal's own first execution rather than by reasoning. On the first CI run carrying a rate-only form of this verdict (gunbc PR #9755, run 33319823294, required-witnesses-floor, srv3 actions-runner slice, budget 15 GiB from cgroup memory.high), the arm fired at 12431 major faults/minute sustained over a 788-second window -- one 13-minute typecheck of std.constructors under the slice's memory.high reclaim throttle. That configuration is not a treadmill: the same floor completes green on main on the same runners day after day. A resolve can sustain hundreds of refaults per second under a reclaim throttle and still be spending most of its wall COMPUTING -- which is exactly the slow-but-progressing state this module is forbidden to refuse. Rate alone cannot separate the two; what separates them is where the wall goes. A progressing run under pressure still burns CPU between faults; the treadmill's defining property is that its CPU share of wall is near zero, because the process sits in disk wait re-reading its own text. So the refusal is a CONJUNCTION: the fault rate above its line AND the process's own CPU share of the window below its floor. Both halves are the process observing itself; neither is host-shared; neither is a timeout."
 
-data memory_stall_progress_cpu_share_floor: BasisPoint = basis_point(count: stall_cpu_floor_basis_points)
+data memory_stall_progress_cpu_share_floor: std.measure.BasisPoint = std.measure.basis_point(count: gunbc.host.memory_policy.stall_cpu_floor_basis_points)
 
-data memory_stall_major_fault_rate_threshold: EventsPerMinute = events_per_minute(count: stall_faults_per_minute)
+data memory_stall_major_fault_rate_threshold: std.measure.EventsPerMinute = std.measure.events_per_minute(count: gunbc.host.memory_policy.stall_faults_per_minute)
 
-data memory_stall_verdict_window_minimum_wall: Millisecond = millisecond(count: stall_minimum_wall_ms)
+data memory_stall_verdict_window_minimum_wall: std.measure.Millisecond = std.measure.millisecond(count: gunbc.host.memory_policy.stall_minimum_wall_ms)
 
 type MemoryStallObservation = MemoryStallObservation {
-  window_wall: Millisecond,
+  window_wall: std.measure.Millisecond,
   major_faults_in_window: Int,
-  self_user_cpu_in_window: Millisecond,
+  self_user_cpu_in_window: std.measure.Millisecond,
   cache_evictions_in_window: Int,
   cache_readmissions_in_window: Int,
 }
 
 type MemoryStallVerdict
-  = StallWindowOpen { window_wall: Millisecond, minimum_wall: Millisecond }
+  = StallWindowOpen { window_wall: std.measure.Millisecond, minimum_wall: std.measure.Millisecond }
   | ProgressUnderMemoryAdmissible {
-      major_fault_rate: EventsPerMinute,
-      self_cpu_share: BasisPoint,
+      major_fault_rate: std.measure.EventsPerMinute,
+      self_cpu_share: std.measure.BasisPoint,
     }
   | StallRefusedPageThrash {
-      major_fault_rate: EventsPerMinute,
-      rate_threshold: EventsPerMinute,
-      self_cpu_share: BasisPoint,
-      cpu_share_floor: BasisPoint,
+      major_fault_rate: std.measure.EventsPerMinute,
+      rate_threshold: std.measure.EventsPerMinute,
+      self_cpu_share: std.measure.BasisPoint,
+      cpu_share_floor: std.measure.BasisPoint,
       observation: MemoryStallObservation,
     }
 
-fn memory_stall_major_fault_rate(o: MemoryStallObservation) -> EventsPerMinute {
+fn memory_stall_major_fault_rate(o: MemoryStallObservation) -> std.measure.EventsPerMinute {
   match o {
     MemoryStallObservation {
       window_wall: wall,
@@ -68,11 +45,11 @@ fn memory_stall_major_fault_rate(o: MemoryStallObservation) -> EventsPerMinute {
       self_user_cpu_in_window: _,
       cache_evictions_in_window: _,
       cache_readmissions_in_window: _,
-    } => events_per_minute(count: faults * 60000 / millisecond_count(m: wall))
+    } => std.measure.events_per_minute(count: faults * 60000 / std.measure.millisecond_count(m: wall))
   }
 }
 
-fn memory_stall_self_cpu_share(o: MemoryStallObservation) -> BasisPoint {
+fn memory_stall_self_cpu_share(o: MemoryStallObservation) -> std.measure.BasisPoint {
   match o {
     MemoryStallObservation {
       window_wall: wall,
@@ -80,7 +57,7 @@ fn memory_stall_self_cpu_share(o: MemoryStallObservation) -> BasisPoint {
       self_user_cpu_in_window: cpu,
       cache_evictions_in_window: _,
       cache_readmissions_in_window: _,
-    } => basis_point(count: millisecond_count(m: cpu) * 10000 / millisecond_count(m: wall))
+    } => std.measure.basis_point(count: std.measure.millisecond_count(m: cpu) * 10000 / std.measure.millisecond_count(m: wall))
   }
 }
 
@@ -93,15 +70,15 @@ fn memory_stall_verdict(o: MemoryStallObservation) -> MemoryStallVerdict {
       cache_evictions_in_window: _,
       cache_readmissions_in_window: _,
     } =>
-      if stall_window_open(wall_ms: millisecond_count(m: wall)) {
+      if gunbc.host.memory_policy.stall_window_open(wall_ms: std.measure.millisecond_count(m: wall)) {
         StallWindowOpen {
           window_wall: wall,
           minimum_wall: memory_stall_verdict_window_minimum_wall,
         }
       } else {
-        let rate_count = events_per_minute_count(r: memory_stall_major_fault_rate(o: o))
-        let share_count = basis_point_count(bp: memory_stall_self_cpu_share(o: o))
-        if stall_is_page_thrash(faults_per_minute: rate_count, cpu_basis_points: share_count) {
+        let rate_count = std.measure.events_per_minute_count(r: memory_stall_major_fault_rate(o: o))
+        let share_count = std.measure.basis_point_count(bp: memory_stall_self_cpu_share(o: o))
+        if gunbc.host.memory_policy.stall_is_page_thrash(faults_per_minute: rate_count, cpu_basis_points: share_count) {
           StallRefusedPageThrash {
             major_fault_rate: memory_stall_major_fault_rate(o: o),
             rate_threshold: memory_stall_major_fault_rate_threshold,
@@ -156,19 +133,19 @@ fn memory_stall_refusal_pressure_text(v: MemoryStallVerdict) -> String {
         } =>
           join([
             concat(memory_stall_refusal_page_thrash_class_name, ": this process refaulted its own evicted pages at "),
-            to_string(events_per_minute_count(r: rate)),
+            to_string(std.measure.events_per_minute_count(r: rate)),
             " major faults/minute while computing for only ",
-            to_string(basis_point_count(bp: cpu_share) / 100),
+            to_string(std.measure.basis_point_count(bp: cpu_share) / 100),
             "% of the wall, over the last ",
-            to_string(millisecond_count(m: wall)),
+            to_string(std.measure.millisecond_count(m: wall)),
             " ms (",
             to_string(faults),
             " major faults; rate line ",
-            to_string(events_per_minute_count(r: line)),
+            to_string(std.measure.events_per_minute_count(r: line)),
             "/minute, CPU-share floor ",
-            to_string(basis_point_count(bp: cpu_floor) / 100),
+            to_string(std.measure.basis_point_count(bp: cpu_floor) / 100),
             "%; source ",
-            procfs_path_literal(p: ProcSelfStat) as String,
+            extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcSelfStat) as String,
             " majflt and utime; typed-cache evictions in window ",
             to_string(evictions),
             ", readmissions ",
@@ -179,33 +156,33 @@ fn memory_stall_refusal_pressure_text(v: MemoryStallVerdict) -> String {
   }
 }
 
-data supervised_subject_no_progress_window_minimum_wall: Millisecond = millisecond(count: 900000)
+data supervised_subject_no_progress_window_minimum_wall: std.measure.Millisecond = std.measure.millisecond(count: 900000)
 
-data supervised_subject_envelope_pressure_full_share_floor: BasisPoint = basis_point(count: 5000)
+data supervised_subject_envelope_pressure_full_share_floor: std.measure.BasisPoint = std.measure.basis_point(count: 5000)
 
 type SupervisedSubjectWindow = SupervisedSubjectWindow {
   since_progress: MemoryStallObservation,
-  pressure: PsiStallInterval,
+  pressure: extdeps.linux.psi.PsiStallInterval,
   envelope_events_in_window: Int,
 }
 
 type SupervisedSubjectVerdict
-  = SupervisedSubjectProgressing { since_progress_wall: Millisecond, minimum_wall: Millisecond }
+  = SupervisedSubjectProgressing { since_progress_wall: std.measure.Millisecond, minimum_wall: std.measure.Millisecond }
   | SupervisedSubjectSilentWithoutEnvelopeEvidence {
-      since_progress_wall: Millisecond,
-      pressure: PsiStallInterval,
+      since_progress_wall: std.measure.Millisecond,
+      pressure: extdeps.linux.psi.PsiStallInterval,
       envelope_events_in_window: Int,
       page_thrash: MemoryStallVerdict,
     }
   | SupervisedSubjectRefusedEnvelopeThrottle {
-      since_progress_wall: Millisecond,
-      pressure_full_share: BasisPoint,
-      pressure_full_share_floor: BasisPoint,
+      since_progress_wall: std.measure.Millisecond,
+      pressure_full_share: std.measure.BasisPoint,
+      pressure_full_share_floor: std.measure.BasisPoint,
       envelope_events_in_window: Int,
     }
-  | SupervisedSubjectRefusedPageThrash { since_progress_wall: Millisecond, page_thrash: MemoryStallVerdict }
+  | SupervisedSubjectRefusedPageThrash { since_progress_wall: std.measure.Millisecond, page_thrash: MemoryStallVerdict }
 
-fn supervised_subject_window_wall(w: SupervisedSubjectWindow) -> Millisecond {
+fn supervised_subject_window_wall(w: SupervisedSubjectWindow) -> std.measure.Millisecond {
   match w {
     SupervisedSubjectWindow { since_progress: o, pressure: _, envelope_events_in_window: _ } => match o {
       MemoryStallObservation {
@@ -219,11 +196,11 @@ fn supervised_subject_window_wall(w: SupervisedSubjectWindow) -> Millisecond {
   }
 }
 
-fn supervised_subject_pressure_full_share(p: PsiStallInterval) -> BasisPoint? {
+fn supervised_subject_pressure_full_share(p: extdeps.linux.psi.PsiStallInterval) -> std.measure.BasisPoint? {
   match p {
-    PsiStallMeasured { stalled: stalled, window: window } =>
-      Present { value: basis_point(count: microsecond_count(m: stalled) * 10000 / microsecond_count(m: window)) }
-    PsiStallUnmeasurable { cause: _ } => Absent
+    extdeps.linux.psi.PsiStallMeasured { stalled: stalled, window: window } =>
+      std.optional.Present { value: std.measure.basis_point(count: std.measure.microsecond_count(m: stalled) * 10000 / std.measure.microsecond_count(m: window)) }
+    extdeps.linux.psi.PsiStallUnmeasurable { cause: _ } => std.optional.Absent
   }
 }
 
@@ -247,14 +224,14 @@ fn supervised_subject_page_thrash_or_silent(w: SupervisedSubjectWindow) -> Super
 
 fn supervised_subject_verdict(w: SupervisedSubjectWindow) -> SupervisedSubjectVerdict {
   let wall = supervised_subject_window_wall(w: w)
-  if millisecond_count(m: wall) < millisecond_count(m: supervised_subject_no_progress_window_minimum_wall) {
+  if std.measure.millisecond_count(m: wall) < std.measure.millisecond_count(m: supervised_subject_no_progress_window_minimum_wall) {
     SupervisedSubjectProgressing { since_progress_wall: wall, minimum_wall: supervised_subject_no_progress_window_minimum_wall }
   } else {
     match w {
       SupervisedSubjectWindow { since_progress: _, pressure: p, envelope_events_in_window: e } =>
         match supervised_subject_pressure_full_share(p: p) {
-          Present { value: share } =>
-            if basis_point_count(bp: share) >= basis_point_count(bp: supervised_subject_envelope_pressure_full_share_floor) && e > 0 {
+          std.optional.Present { value: share } =>
+            if std.measure.basis_point_count(bp: share) >= std.measure.basis_point_count(bp: supervised_subject_envelope_pressure_full_share_floor) && e > 0 {
               SupervisedSubjectRefusedEnvelopeThrottle {
                 since_progress_wall: wall,
                 pressure_full_share: share,
@@ -264,7 +241,7 @@ fn supervised_subject_verdict(w: SupervisedSubjectWindow) -> SupervisedSubjectVe
             } else {
               supervised_subject_page_thrash_or_silent(w: w)
             }
-          Absent => supervised_subject_page_thrash_or_silent(w: w)
+          std.optional.Absent => supervised_subject_page_thrash_or_silent(w: w)
         }
     }
   }
@@ -294,11 +271,11 @@ fn supervised_subject_refusal_text(v: SupervisedSubjectVerdict) -> String {
       join([
         supervised_subject_refusal_envelope_throttle_class_name,
         ": the subject made no progress for ",
-        to_string(millisecond_count(m: wall)),
+        to_string(std.measure.millisecond_count(m: wall)),
         " ms while every non-idle task in its slot was stalled on memory for ",
-        to_string(basis_point_count(bp: share) / 100),
+        to_string(std.measure.basis_point_count(bp: share) / 100),
         "% of that wall (cgroup memory.pressure full; floor ",
-        to_string(basis_point_count(bp: floor) / 100),
+        to_string(std.measure.basis_point_count(bp: floor) / 100),
         "%) and the slot crossed its memory envelope ",
         to_string(e),
         " time(s) (memory.events high + max). The slot is holding the subject under its memory.high throttle below memory.max: with swap refused there is no OOM kill and no swap to end the run, so it would hold until the step timeout. Refusing rather than holding.",
@@ -307,7 +284,7 @@ fn supervised_subject_refusal_text(v: SupervisedSubjectVerdict) -> String {
       join([
         memory_stall_refusal_page_thrash_class_name,
         ": the subject made no progress for ",
-        to_string(millisecond_count(m: wall)),
+        to_string(std.measure.millisecond_count(m: wall)),
         " ms while its slot ",
         supervised_subject_page_thrash_clause(v: thrash),
         " Refusing rather than holding.",
@@ -328,13 +305,13 @@ fn supervised_subject_page_thrash_clause(v: MemoryStallVerdict) -> String {
     } =>
       join([
         "refaulted at ",
-        to_string(events_per_minute_count(r: rate)),
+        to_string(std.measure.events_per_minute_count(r: rate)),
         " major faults/minute (line ",
-        to_string(events_per_minute_count(r: line)),
+        to_string(std.measure.events_per_minute_count(r: line)),
         ") while computing for ",
-        to_string(basis_point_count(bp: cpu_share) / 100),
+        to_string(std.measure.basis_point_count(bp: cpu_share) / 100),
         "% of the wall (floor ",
-        to_string(basis_point_count(bp: cpu_floor) / 100),
+        to_string(std.measure.basis_point_count(bp: cpu_floor) / 100),
         "%; cgroup memory.stat pgmajfault and cpu.stat user_usec).",
       ], "")
   }
@@ -342,7 +319,7 @@ fn supervised_subject_page_thrash_clause(v: MemoryStallVerdict) -> String {
 
 type SupervisedSlotReading = SupervisedSlotReading {
   major_faults: Int,
-  user_cpu: Millisecond,
+  user_cpu: std.measure.Millisecond,
   envelope_events: Int,
   pressure_body: String,
 }
@@ -351,21 +328,21 @@ fn supervised_counter_delta(before: Int, now: Int) -> Int {
   if now < before { 0 } else { now - before }
 }
 
-fn supervised_subject_window_between(base: SupervisedSlotReading, now: SupervisedSlotReading, wall: Millisecond) -> SupervisedSubjectWindow {
-  let cpu_before = millisecond_count(m: base.user_cpu)
-  let cpu_now = millisecond_count(m: now.user_cpu)
+fn supervised_subject_window_between(base: SupervisedSlotReading, now: SupervisedSlotReading, wall: std.measure.Millisecond) -> SupervisedSubjectWindow {
+  let cpu_before = std.measure.millisecond_count(m: base.user_cpu)
+  let cpu_now = std.measure.millisecond_count(m: now.user_cpu)
   SupervisedSubjectWindow {
     since_progress: MemoryStallObservation {
       window_wall: wall,
       major_faults_in_window: supervised_counter_delta(before: base.major_faults, now: now.major_faults),
-      self_user_cpu_in_window: millisecond(count: if cpu_now < cpu_before { 0 } else { cpu_now - cpu_before }),
+      self_user_cpu_in_window: std.measure.millisecond(count: if cpu_now < cpu_before { 0 } else { cpu_now - cpu_before }),
       cache_evictions_in_window: 0,
       cache_readmissions_in_window: 0,
     },
-    pressure: psi_full_stall_interval(
-      before: parse_psi(body: base.pressure_body),
-      after: parse_psi(body: now.pressure_body),
-      window: microsecond(count: millisecond_count(m: wall) * 1000)
+    pressure: extdeps.linux.psi.psi_full_stall_interval(
+      before: extdeps.linux.psi.parse_psi(body: base.pressure_body),
+      after: extdeps.linux.psi.parse_psi(body: now.pressure_body),
+      window: std.measure.microsecond(count: std.measure.millisecond_count(m: wall) * 1000)
     ),
     envelope_events_in_window: supervised_counter_delta(before: base.envelope_events, now: now.envelope_events),
   }
@@ -382,18 +359,18 @@ fn supervised_subject_window_text(w: SupervisedSubjectWindow) -> String {
         cache_readmissions_in_window: _,
       } =>
         join([
-          "since_progress_ms=", to_string(millisecond_count(m: wall)),
+          "since_progress_ms=", to_string(std.measure.millisecond_count(m: wall)),
           " psi_full_share_bp=",
           match supervised_subject_pressure_full_share(p: p) {
-            Present { value: share } => to_string(basis_point_count(bp: share))
-            Absent => match p {
-              PsiStallMeasured { stalled: _, window: _ } => "unmeasurable"
-              PsiStallUnmeasurable { cause: c } => concat("unmeasurable(", concat(c as String, ")"))
+            std.optional.Present { value: share } => to_string(std.measure.basis_point_count(bp: share))
+            std.optional.Absent => match p {
+              extdeps.linux.psi.PsiStallMeasured { stalled: _, window: _ } => "unmeasurable"
+              extdeps.linux.psi.PsiStallUnmeasurable { cause: c } => concat("unmeasurable(", concat(c as String, ")"))
             }
           },
           " envelope_events_in_window=", to_string(e),
           " major_faults_in_window=", to_string(faults),
-          " user_cpu_ms_in_window=", to_string(millisecond_count(m: cpu)),
+          " user_cpu_ms_in_window=", to_string(std.measure.millisecond_count(m: cpu)),
         ], "")
     }
   }

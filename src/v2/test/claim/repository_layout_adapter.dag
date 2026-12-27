@@ -1,89 +1,72 @@
 module v2.test.claim.repository_layout_adapter
 
-import std.optional { Absent, Present }
-import v2.std.cross_tree.import_model { DagTree, V2Tree }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.source_authority {
-  ModuleFileDerived,
-  ModuleFileRef,
-  ModuleNameUnderivable,
-  module_file,
-  module_file_ref_eq
-}
-import v2.cli.repository_layout {
-  repository_module_file_of_path,
-  repository_path_of_module_file,
-  repository_storage_layout,
-  repository_tree_of_root_argument
-}
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn adapter_derives_a_v2_module_into_the_v2_tree_with_the_namespace_elided() -> Bool {
-  match module_file(layout: repository_storage_layout(), name: "v2.std.text") {
-    ModuleFileDerived { file: file } =>
-      module_file_ref_eq(a: file, b: ModuleFileRef { tree: V2Tree {}, relative_path: "std/text.dag" })
-    ModuleNameUnderivable { name: _, cause: _ } => false
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: "v2.std.text") {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } =>
+      v2.compiler.source_authority.module_file_ref_eq(a: file, b: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: "std/text.dag" })
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => false
   }
 }
 
 test fn adapter_derives_every_other_module_into_the_dag_tree() -> Bool {
-  match module_file(layout: repository_storage_layout(), name: "gunbc.source_layout") {
-    ModuleFileDerived { file: file } =>
-      module_file_ref_eq(a: file, b: ModuleFileRef { tree: DagTree {}, relative_path: "gunbc/source_layout.dag" })
-    ModuleNameUnderivable { name: _, cause: _ } => false
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: "gunbc.source_layout") {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } =>
+      v2.compiler.source_authority.module_file_ref_eq(a: file, b: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: "gunbc/source_layout.dag" })
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => false
   }
 }
 
 test fn adapter_path_and_logical_file_round_trip_in_both_trees() -> Bool {
-  let v2_round_trip = match repository_module_file_of_path(path: "src/v2/std/text.dag") {
-    Present { value: file } =>
-      module_file_ref_eq(a: file, b: ModuleFileRef { tree: V2Tree {}, relative_path: "std/text.dag" })
-        && repository_path_of_module_file(file: file) == "src/v2/std/text.dag"
-    Absent => false
+  let v2_round_trip = match v2.cli.repository_layout.repository_module_file_of_path(path: "src/v2/std/text.dag") {
+    std.optional.Present { value: file } =>
+      v2.compiler.source_authority.module_file_ref_eq(a: file, b: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: "std/text.dag" })
+        && v2.cli.repository_layout.repository_path_of_module_file(file: file) == "src/v2/std/text.dag"
+    std.optional.Absent => false
   }
-  let dag_round_trip = match repository_module_file_of_path(path: "dag/gunbc/x.dag") {
-    Present { value: file } =>
-      module_file_ref_eq(a: file, b: ModuleFileRef { tree: DagTree {}, relative_path: "gunbc/x.dag" })
-        && repository_path_of_module_file(file: file) == "dag/gunbc/x.dag"
-    Absent => false
+  let dag_round_trip = match v2.cli.repository_layout.repository_module_file_of_path(path: "dag/gunbc/x.dag") {
+    std.optional.Present { value: file } =>
+      v2.compiler.source_authority.module_file_ref_eq(a: file, b: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: "gunbc/x.dag" })
+        && v2.cli.repository_layout.repository_path_of_module_file(file: file) == "dag/gunbc/x.dag"
+    std.optional.Absent => false
   }
   v2_round_trip && dag_round_trip
 }
 
 test fn adapter_path_outside_the_governed_trees_has_no_logical_file() -> Bool {
-  let outside_is_absent = match repository_module_file_of_path(path: "docs/x.dag") {
-    Present { value: _ } => false
-    Absent => true
+  let outside_is_absent = match v2.cli.repository_layout.repository_module_file_of_path(path: "docs/x.dag") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
-  let sibling_prefix_is_absent = match repository_module_file_of_path(path: "dagger/x.dag") {
-    Present { value: _ } => false
-    Absent => true
+  let sibling_prefix_is_absent = match v2.cli.repository_layout.repository_module_file_of_path(path: "dagger/x.dag") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
   outside_is_absent && sibling_prefix_is_absent
 }
 
 fn root_argument_is_dag_tree(argument: String) -> Bool {
-  match repository_tree_of_root_argument(argument: argument) {
-    Present { value: DagTree } => true
-    Present { value: V2Tree } => false
-    Absent => false
+  match v2.cli.repository_layout.repository_tree_of_root_argument(argument: argument) {
+    std.optional.Present { value: v2.std.cross_tree.import_model.DagTree } => true
+    std.optional.Present { value: v2.std.cross_tree.import_model.V2Tree } => false
+    std.optional.Absent => false
   }
 }
 
 fn root_argument_is_v2_tree(argument: String) -> Bool {
-  match repository_tree_of_root_argument(argument: argument) {
-    Present { value: V2Tree } => true
-    Present { value: DagTree } => false
-    Absent => false
+  match v2.cli.repository_layout.repository_tree_of_root_argument(argument: argument) {
+    std.optional.Present { value: v2.std.cross_tree.import_model.V2Tree } => true
+    std.optional.Present { value: v2.std.cross_tree.import_model.DagTree } => false
+    std.optional.Absent => false
   }
 }
 
 fn root_argument_names_no_tree(argument: String) -> Bool {
-  match repository_tree_of_root_argument(argument: argument) {
-    Present { value: _ } => false
-    Absent => true
+  match v2.cli.repository_layout.repository_tree_of_root_argument(argument: argument) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 

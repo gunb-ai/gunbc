@@ -1,24 +1,19 @@
 module gunbc.auth.approval_writer_authority
 
-import std.types { NonEmptyStr, String, Bool }
-import gunbc.auth.approval_cutover_posture {
-  ApprovalCutoverPosture, RoadmapServesAndWrites, BrokerServesAndWrites, BrokerOwnsAlone,
-  approval_cutover_posture,
-}
 
 type ApprovalWriterAuthority
   = RoadmapWriter
   | BrokerWriter
 
-fn approval_writer_authority_for(posture: ApprovalCutoverPosture) -> ApprovalWriterAuthority {
+fn approval_writer_authority_for(posture: gunbc.auth.approval_cutover_posture.ApprovalCutoverPosture) -> ApprovalWriterAuthority {
   match posture {
-    RoadmapServesAndWrites => RoadmapWriter
-    BrokerServesAndWrites => BrokerWriter
-    BrokerOwnsAlone => BrokerWriter
+    gunbc.auth.approval_cutover_posture.RoadmapServesAndWrites => RoadmapWriter
+    gunbc.auth.approval_cutover_posture.BrokerServesAndWrites => BrokerWriter
+    gunbc.auth.approval_cutover_posture.BrokerOwnsAlone => BrokerWriter
   }
 }
 
-data approval_writer_authority: ApprovalWriterAuthority = approval_writer_authority_for(posture: approval_cutover_posture)
+data approval_writer_authority: ApprovalWriterAuthority = approval_writer_authority_for(posture: gunbc.auth.approval_cutover_posture.approval_cutover_posture)
 
 type ApprovalServingProcess
   = RoadmapProcess
@@ -35,10 +30,10 @@ fn approval_writer_process(authority: ApprovalWriterAuthority) -> ApprovalServin
   }
 }
 
-fn approval_serving_process_label(p: ApprovalServingProcess) -> NonEmptyStr {
+fn approval_serving_process_label(p: ApprovalServingProcess) -> std.types.NonEmptyStr {
   match p {
-    RoadmapProcess => "the roadmap serve process (gunbc-roadmap.service)" as NonEmptyStr
-    BrokerProcess => "the approval broker process (gunbc-approval-broker.service)" as NonEmptyStr
+    RoadmapProcess => "the roadmap serve process (gunbc-roadmap.service)" as std.types.NonEmptyStr
+    BrokerProcess => "the approval broker process (gunbc-approval-broker.service)" as std.types.NonEmptyStr
   }
 }
 
@@ -64,7 +59,7 @@ fn approval_write_admission_under(
   }
 }
 
-fn approval_write_refusal_reason(holder: ApprovalWriterAuthority, asker: ApprovalServingProcess) -> NonEmptyStr {
+fn approval_write_refusal_reason(holder: ApprovalWriterAuthority, asker: ApprovalServingProcess) -> std.types.NonEmptyStr {
   join([
     "approval store write refused: writer authority is held by ",
     approval_serving_process_label(p: approval_writer_process(authority: holder)) as String,
@@ -74,5 +69,5 @@ fn approval_write_refusal_reason(holder: ApprovalWriterAuthority, asker: Approva
     "not a slower cutover but a different store -- a request filed by one process and redeemed by ",
     "the other, or two redemptions each believing they won. Authority moves in one modeled ",
     "transaction (gunbc.auth.approval_broker_cutover), never by a request arriving somewhere new.",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }

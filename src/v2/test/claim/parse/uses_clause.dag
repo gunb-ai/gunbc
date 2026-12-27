@@ -1,21 +1,15 @@
 module v2.test.claim.parse.uses_clause
 
-import v2.compiler.reference_conservation_admission { conservation_subject_of_text }
 
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected, diagnostics_fatal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data uses_source: String = "module probe.uses\n\nfn fetch(n: Int) -> Int\n  uses net: Network, fs: Filesystem\n  = n\n"
 
 fn uses_parsed() -> Bool {
-  match conservation_subject_of_text(path: "probe_uses.dag", text: uses_source).parsed {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_uses.dag", text: uses_source).parsed {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -25,16 +19,16 @@ type UsesRefusal {
 }
 
 fn uses_refusal() -> UsesRefusal {
-  match conservation_subject_of_text(path: "probe_uses.dag", text: uses_source).normalized {
-    Accepted { value: _, diagnostics: _ } => UsesRefusal { is_unmodeled: false, at_clause: false }
-    Rejected { diagnostics: d } =>
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_uses.dag", text: uses_source).normalized {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => UsesRefusal { is_unmodeled: false, at_clause: false }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       UsesRefusal {
-        is_unmodeled: diagnostics_fatal(d: d).reason == ^body_lowering_reason_uses_clause_unmodeled,
-        at_clause: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } =>
-            match parse_production_emitted_identity_optional(node: a.at.node) {
-              Present { value: id } => id == ^dag_surface_uses_clause
-              Absent => false
+        is_unmodeled: v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^body_lowering_reason_uses_clause_unmodeled,
+        at_clause: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } =>
+            match v2.std.grammar.parse_production_emitted_identity_optional(node: a.at.node) {
+              std.optional.Present { value: id } => id == ^dag_surface_uses_clause
+              std.optional.Absent => false
             }
           _ => false
         }
@@ -53,16 +47,16 @@ data restatement_without_uses_source: String = "module probe.derived_restatement
 data restatement_with_uses_source: String = "module probe.derived_restatement_uses\n\nresource Network {\n  kind: Capability\n  mode: Read\n}\n\nservice H {\n  operation Get {\n    requires Network\n  }\n}\n\nfn restates(p: Int) -> Int uses net: Network {\n  let r = H.Get()\n  p\n}\n"
 
 fn restatement_without_uses_lowers() -> Bool {
-  match conservation_subject_of_text(path: "probe_derived_restatement.dag", text: restatement_without_uses_source).normalized {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_derived_restatement.dag", text: restatement_without_uses_source).normalized {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn restatement_with_uses_refuses_unmodeled() -> Bool {
-  match conservation_subject_of_text(path: "probe_derived_restatement_uses.dag", text: restatement_with_uses_source).normalized {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal(d: d).reason == ^body_lowering_reason_uses_clause_unmodeled
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_derived_restatement_uses.dag", text: restatement_with_uses_source).normalized {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^body_lowering_reason_uses_clause_unmodeled
   }
 }
 

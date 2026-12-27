@@ -1,100 +1,73 @@
 module gunbc.fleet.printer_workflow_run
 
-import gunbc.fleet.printer_tool_readiness { printer_mqtt_tool_ready }
-import gunbc.fleet.printer_workflow_artifact { printer_workflow_receipt_path }
-import std.types { String, NonEmptyStr, Bool, Secret }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.content_hash { sha256_hex_digest }
-import std.decimal { decimal_digits_only }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.cloud.gcp.secret_manager { sm_version_id_is_number, sm_resolved_version_id, SmVersionIdProjected, SmVersionIdNotAVersionResource }
-import gunbc.secret_provision { secret_ref_pin_version }
-import gunbc.fleet.fleet_asset_identity { PhysicalAssetIdentity, printer_01, printer_02 }
-import gunbc.fleet.fleet_printer_access {
-  printer_access_code_locus, PrinterAccessCodeDesiredLocusFound,
-  PrinterAccessCodeLocusUnknown, PrinterAccessCodeLocusConflict,
-}
-import gunbc.auth.secret_ref_credential {
-  fetch_secret_ref_credential_with_token, SecretCredentialReady, SecretCredentialAccessUpsertRequired,
-  SecretCredentialWireDecodeRefused, SecretCredentialFetchRefused, SecretCredentialResolvedVersionMismatch,
-}
-import gunbc.actions_run_binding { actions_variable_trimmed }
-import extdeps.languages.json.emit { json_object, json_kv, json_string, serialize_json }
-import gunbc.fleet.printer_selection {select_printer,PrinterSelected,PrinterSelectionRefused}
-import gunbc.fleet.printer_receipt {write_receipt}
-import gunbc.host_state_root {host_state_tree}
-import gunbc.fleet.print_converge {converge_print}
-import gunbc.fleet.printer_credential_source { PrinterCredentialSource, SecretManagerCredentialSource, MintAtUseCredentialSource, HostCustodyCredentialSource, GooglePrinterCredentialSource, PrinterGoogleTokenSource, PrinterGoogleMintAtUse, read_printer_custody_version, PrinterCustodyVersionPresent, PrinterCustodyVersionRefused }
-import gunbc.fleet.printer_mint_at_use { resolve_printer_google_token, MintAtUseTokenPresent, MintAtUseTokenRefused, printer_federated_workload_mint }
-import gunbc.fleet.print_request {PrintRequest, plates_from_wire}
 
-fn observe_credential(printer: PhysicalAssetIdentity, credential_source: PrinterCredentialSource) -> ProcessExit {
+fn observe_credential(printer: product.placement_supply.PhysicalAssetIdentity, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> std.process.ProcessExit {
   match credential_source {
-    HostCustodyCredentialSource { run_id: _ } => match read_printer_custody_version(printer: printer) {
-      PrinterCustodyVersionPresent { version: v, record: _ } => write_receipt(printer: printer, standing: "credential-observed; printer not contacted", version: v as String, remote: "", digest: "", credential_source: credential_source)
-      PrinterCustodyVersionRefused { cause: c } => exit_failure(reason: c)
+    gunbc.fleet.printer_credential_source.HostCustodyCredentialSource { run_id: _ } => match gunbc.fleet.printer_credential_source.read_printer_custody_version(printer: printer) {
+      gunbc.fleet.printer_credential_source.PrinterCustodyVersionPresent { version: v, record: _ } => gunbc.fleet.printer_receipt.write_receipt(printer: printer, standing: "credential-observed; printer not contacted", version: v as String, remote: "", digest: "", credential_source: credential_source)
+      gunbc.fleet.printer_credential_source.PrinterCustodyVersionRefused { cause: c } => std.process.exit_failure(reason: c)
     }
-    SecretManagerCredentialSource { token_source } =>
-      observe_credential_with_google_source(printer: printer, credential_source: credential_source, source: PrinterGoogleTokenSource { token_source: token_source })
-    MintAtUseCredentialSource { mint } =>
-      observe_credential_with_google_source(printer: printer, credential_source: credential_source, source: PrinterGoogleMintAtUse { mint: mint })
+    gunbc.fleet.printer_credential_source.SecretManagerCredentialSource { token_source } =>
+      observe_credential_with_google_source(printer: printer, credential_source: credential_source, source: gunbc.fleet.printer_credential_source.PrinterGoogleTokenSource { token_source: token_source })
+    gunbc.fleet.printer_credential_source.MintAtUseCredentialSource { mint } =>
+      observe_credential_with_google_source(printer: printer, credential_source: credential_source, source: gunbc.fleet.printer_credential_source.PrinterGoogleMintAtUse { mint: mint })
   }
 }
 
-fn observe_credential_with_google_source(printer: PhysicalAssetIdentity, credential_source: PrinterCredentialSource, source: GooglePrinterCredentialSource) -> ProcessExit {
-  match resolve_printer_google_token(source: source) {
-    MintAtUseTokenPresent { token: token } => observe_credential_with_token(printer: printer, token: token, credential_source: credential_source)
-    MintAtUseTokenRefused { cause: c } => exit_failure(reason: c)
+fn observe_credential_with_google_source(printer: product.placement_supply.PhysicalAssetIdentity, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource, source: gunbc.fleet.printer_credential_source.GooglePrinterCredentialSource) -> std.process.ProcessExit {
+  match gunbc.fleet.printer_mint_at_use.resolve_printer_google_token(source: source) {
+    gunbc.fleet.printer_mint_at_use.MintAtUseTokenPresent { token: token } => observe_credential_with_token(printer: printer, token: token, credential_source: credential_source)
+    gunbc.fleet.printer_mint_at_use.MintAtUseTokenRefused { cause: c } => std.process.exit_failure(reason: c)
   }
 }
 
-fn observe_credential_with_token(printer: PhysicalAssetIdentity, token: Secret, credential_source: PrinterCredentialSource) -> ProcessExit {
-  match printer_access_code_locus(printer: printer) {
-    PrinterAccessCodeLocusUnknown { printer: _ } => exit_failure(reason: "Printer credential locus is absent")
-    PrinterAccessCodeLocusConflict { printer: _, matches: _ } => exit_failure(reason: "Printer credential locus is ambiguous")
-    PrinterAccessCodeDesiredLocusFound { locus: locus } =>
-      match fetch_secret_ref_credential_with_token(secret_ref: secret_ref_pin_version(ref: locus.secret, version: "latest"), access_token: token) {
-        SecretCredentialReady { credential: c, resolved_version: version } =>
-          if (c as String) == "" { exit_failure(reason: "Printer credential is empty") }
-          else { match sm_resolved_version_id(identity: version) {
-            SmVersionIdProjected { version: v } => write_receipt(printer: printer, standing: "credential-observed; printer not contacted", version: v as String, remote: "", digest: "", credential_source: credential_source)
-            SmVersionIdNotAVersionResource { supplied: _ } => exit_failure(reason: "Credential version identity cannot be projected")
+fn observe_credential_with_token(printer: product.placement_supply.PhysicalAssetIdentity, token: Secret, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_printer_access.printer_access_code_locus(printer: printer) {
+    gunbc.fleet.fleet_printer_access.PrinterAccessCodeLocusUnknown { printer: _ } => std.process.exit_failure(reason: "Printer credential locus is absent")
+    gunbc.fleet.fleet_printer_access.PrinterAccessCodeLocusConflict { printer: _, matches: _ } => std.process.exit_failure(reason: "Printer credential locus is ambiguous")
+    gunbc.fleet.fleet_printer_access.PrinterAccessCodeDesiredLocusFound { locus: locus } =>
+      match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential_with_token(secret_ref: gunbc.secret_provision.secret_ref_pin_version(ref: locus.secret, version: "latest"), access_token: token) {
+        gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: c, resolved_version: version } =>
+          if (c as String) == "" { std.process.exit_failure(reason: "Printer credential is empty") }
+          else { match extdeps.cloud.gcp.secret_manager.sm_resolved_version_id(identity: version) {
+            extdeps.cloud.gcp.secret_manager.SmVersionIdProjected { version: v } => gunbc.fleet.printer_receipt.write_receipt(printer: printer, standing: "credential-observed; printer not contacted", version: v as String, remote: "", digest: "", credential_source: credential_source)
+            extdeps.cloud.gcp.secret_manager.SmVersionIdNotAVersionResource { supplied: _ } => std.process.exit_failure(reason: "Credential version identity cannot be projected")
           } }
-        SecretCredentialAccessUpsertRequired { plan: _ } => exit_failure(reason: "Printer federation needs the ntfy-approved IAM converge")
-        SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } => exit_failure(reason: "Printer credential response did not decode")
-        SecretCredentialFetchRefused { reason: r } => exit_failure(reason: r as String)
-        SecretCredentialResolvedVersionMismatch { requested: _, resolved: _ } => exit_failure(reason: "Printer credential response names another resource")
+        gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } => std.process.exit_failure(reason: "Printer federation needs the ntfy-approved IAM converge")
+        gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } => std.process.exit_failure(reason: "Printer credential response did not decode")
+        gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: r } => std.process.exit_failure(reason: r as String)
+        gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: _, resolved: _ } => std.process.exit_failure(reason: "Printer credential response names another resource")
       }
   }
 }
 
-fn printer_operation(operation: String, printer: PhysicalAssetIdentity, credential_source: PrinterCredentialSource, request_id: String, root: String, plate: String, recipe: String, revision: String, run_id: String) -> ProcessExit {
+fn printer_operation(operation: String, printer: product.placement_supply.PhysicalAssetIdentity, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource, request_id: String, root: String, plate: String, recipe: String, revision: String, run_id: String) -> std.process.ProcessExit {
   if operation == "observe" { observe_credential(printer: printer, credential_source: credential_source) }
-  else if operation != "converge" { exit_failure(reason: "Unknown printer operation; use observe or converge") }
+  else if operation != "converge" { std.process.exit_failure(reason: "Unknown printer operation; use observe or converge") }
   else if request_id == "" || root == "" || plate == "" || recipe == "" || revision == "" {
-    exit_failure(reason: "Converge requires request_id, root, plate and recipe, and an attributed revision")
-  } else { match plates_from_wire(s: plate) {
-    Absent => exit_failure(reason: "PRINTER_PLATE names one plate, or several in print order separated by commas; each is lowercase letters, digits and hyphens")
-    Present { value: plates } => converge_print(
-      tree: host_state_tree(),
-      request: PrintRequest { request_id: request_id as NonEmptyStr, root: root as NonEmptyStr, plates: plates, recipe: recipe as NonEmptyStr, printer: printer },
-      source_revision: revision as NonEmptyStr, run_id: run_id, credential_source: credential_source)
+    std.process.exit_failure(reason: "Converge requires request_id, root, plate and recipe, and an attributed revision")
+  } else { match gunbc.fleet.print_request.plates_from_wire(s: plate) {
+    Absent => std.process.exit_failure(reason: "PRINTER_PLATE names one plate, or several in print order separated by commas; each is lowercase letters, digits and hyphens")
+    Present { value: plates } => gunbc.fleet.print_converge.converge_print(
+      tree: gunbc.host_state_root.host_state_tree(),
+      request: gunbc.fleet.print_request.PrintRequest { request_id: request_id as std.types.NonEmptyStr, root: root as std.types.NonEmptyStr, plates: plates, recipe: recipe as std.types.NonEmptyStr, printer: printer },
+      source_revision: revision as std.types.NonEmptyStr, run_id: run_id, credential_source: credential_source)
   } }
 }
 
-fn run() -> ProcessExit {
-  let run_id = actions_variable_trimmed(name: "GITHUB_RUN_ID")
-  if run_id == "" || !decimal_digits_only(s: run_id) {
-    exit_failure(reason: "Printer workflow requires an attributed Actions run")
+fn run() -> std.process.ProcessExit {
+  let run_id = gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_RUN_ID")
+  if run_id == "" || !std.decimal.decimal_digits_only(s: run_id) {
+    std.process.exit_failure(reason: "Printer workflow requires an attributed Actions run")
   } else {
-    match select_printer(name: actions_variable_trimmed(name: "PRINTER_TARGET")) {
-      PrinterSelectionRefused => exit_failure(reason: "Printer identity is not in the fleet roster")
-      PrinterSelected { printer: printer } => printer_operation(
-        operation: actions_variable_trimmed(name: "PRINTER_OPERATION"), printer: printer,
-        credential_source: MintAtUseCredentialSource { mint: printer_federated_workload_mint() },
-        request_id: actions_variable_trimmed(name: "PRINTER_REQUEST_ID"), root: actions_variable_trimmed(name: "PRINTER_ROOT"),
-        plate: actions_variable_trimmed(name: "PRINTER_PLATE"),
-        recipe: actions_variable_trimmed(name: "PRINTER_RECIPE"), revision: actions_variable_trimmed(name: "GITHUB_SHA"), run_id: run_id)
+    match gunbc.fleet.printer_selection.select_printer(name: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_TARGET")) {
+      gunbc.fleet.printer_selection.PrinterSelectionRefused => std.process.exit_failure(reason: "Printer identity is not in the fleet roster")
+      gunbc.fleet.printer_selection.PrinterSelected { printer: printer } => printer_operation(
+        operation: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_OPERATION"), printer: printer,
+        credential_source: gunbc.fleet.printer_credential_source.MintAtUseCredentialSource { mint: gunbc.fleet.printer_mint_at_use.printer_federated_workload_mint() },
+        request_id: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_REQUEST_ID"), root: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_ROOT"),
+        plate: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_PLATE"),
+        recipe: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_RECIPE"), revision: gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_SHA"), run_id: run_id)
     }
   }
 }

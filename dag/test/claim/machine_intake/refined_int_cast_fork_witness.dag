@@ -1,19 +1,5 @@
 module test.claim.machine_intake.refined_int_cast_fork_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  rows_all,
-  row_census_pair,
-  census_relation_count_delta,
-  census_relation_total_blocking_delta,
-  selector_classes,
-  severity_blocking,
-  delta_cmp_at_least,
-  delta_cmp_eq, measure_occurrences,
-}
 
 data probe_header: String =
   "module p\nimport extdeps.bmc.ipmi_channel { IpmiChannelNumber, IpmiUserId }\n"
@@ -56,69 +42,69 @@ data probe_same_leaf_source: String = concat(
 
 data arm_refusal_class: String = "RefinementCastRefused"
 
-test fn cross_refinement_cast_into_a_refined_int_carrier_is_refused_by_the_checker() -> CompileFixtureRow {
-  rows_all([
-    row_census_pair(
-      single_module_fixture(inline_fixture_module(probe_crossref_source)),
+test fn cross_refinement_cast_into_a_refined_int_carrier_is_refused_by_the_checker() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(probe_crossref_source)),
       probe_base_source,
-      census_relation_total_blocking_delta(delta_cmp_at_least(), 1)
+      gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), 1)
     ),
-    row_census_pair(
-      single_module_fixture(inline_fixture_module(probe_crossref_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(probe_crossref_source)),
       probe_base_source,
-      census_relation_count_delta(
-        selector_classes([arm_refusal_class], severity_blocking()),
-        delta_cmp_at_least(),
+      gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(
+        gunbc.instruments.multi_module_compile_fixture.selector_classes([arm_refusal_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+        gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(),
         1,
-      measure: measure_occurrences())
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
     )
   ])
 }
 
-test fn call_expression_identity_cast_onto_its_own_carrier_is_not_refused() -> CompileFixtureRow {
-  rows_all([
-    row_census_pair(
-      single_module_fixture(inline_fixture_module(probe_identity_call_source)),
+test fn call_expression_identity_cast_onto_its_own_carrier_is_not_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(probe_identity_call_source)),
       probe_base_source,
-      census_relation_total_blocking_delta(delta_cmp_eq(), 0)
+      gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), 0)
     ),
-    row_census_pair(
-      single_module_fixture(inline_fixture_module(probe_identity_call_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(probe_identity_call_source)),
       probe_base_source,
-      census_relation_count_delta(
-        selector_classes([arm_refusal_class], severity_blocking()),
-        delta_cmp_eq(),
+      gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(
+        gunbc.instruments.multi_module_compile_fixture.selector_classes([arm_refusal_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+        gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(),
         0,
-      measure: measure_occurrences())
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
     )
   ])
 }
 
-test fn widening_a_refined_int_value_back_to_int_is_not_refused() -> CompileFixtureRow {
-  rows_all([
-    row_census_pair(
-      single_module_fixture(inline_fixture_module(probe_as_int_source)),
+test fn widening_a_refined_int_value_back_to_int_is_not_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(probe_as_int_source)),
       probe_base_source,
-      census_relation_total_blocking_delta(delta_cmp_eq(), 0)
+      gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), 0)
     )
   ])
 }
 
-test fn same_leaf_name_different_declaration_cast_is_refused_by_the_checker() -> CompileFixtureRow {
-  rows_all([
-    row_census_pair(
-      single_module_fixture(inline_fixture_module(probe_same_leaf_source)),
+test fn same_leaf_name_different_declaration_cast_is_refused_by_the_checker() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(probe_same_leaf_source)),
       probe_same_leaf_base_source,
-      census_relation_total_blocking_delta(delta_cmp_at_least(), 1)
+      gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), 1)
     ),
-    row_census_pair(
-      single_module_fixture(inline_fixture_module(probe_same_leaf_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(probe_same_leaf_source)),
       probe_same_leaf_base_source,
-      census_relation_count_delta(
-        selector_classes([arm_refusal_class], severity_blocking()),
-        delta_cmp_at_least(),
+      gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(
+        gunbc.instruments.multi_module_compile_fixture.selector_classes([arm_refusal_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+        gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(),
         1,
-      measure: measure_occurrences())
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
     )
   ])
 }

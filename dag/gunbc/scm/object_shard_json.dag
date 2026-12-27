@@ -1,54 +1,38 @@
 module gunbc.scm.object_shard_json
 
-import std.types { String, Int, List, NonEmptyStr }
-import std.content_hash { content_hash_atom }
-import extdeps.languages.json.emit { JsonValue, json_string, json_array, json_object, json_kv, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-}
-import gunbc.scm.json_member {
-  read_string_member, read_member_value, read_member,
-  MemberString, MemberArray, MemberObject, MemberFailed, MemberValue, MemberLookupFailed,
-}
-import gunbc.scm.object_store {
-  ScmObject, ObjectId, scm_object_identity, store_admission_store,
-  SemanticNodeObject, AuthoredSourceObject, CorpusManifestObject,
-  RosteredObject, scm_object_kind,
-}
-import gunbc.scm.object_table_json { encode_object, EncodePositions, decode_object_table, DecodeAcc }
 
-data object_shard_format_tag: NonEmptyStr = "gunbc-scm-object-shard/v2" as NonEmptyStr
+data object_shard_format_tag: std.types.NonEmptyStr = "gunbc-scm-object-shard/v2" as std.types.NonEmptyStr
 
-data object_shard_format_tag_v1: NonEmptyStr = "gunbc-scm-object-shard/v1" as NonEmptyStr
+data object_shard_format_tag_v1: std.types.NonEmptyStr = "gunbc-scm-object-shard/v1" as std.types.NonEmptyStr
 
 data shard_batch_size: Int = 512
 
-fn shard_identity_of(member_digests: List<String>) -> String {
-  content_hash_atom(
+fn shard_identity_of(member_digests: std.types.List<String>) -> String {
+  std.content_hash.content_hash_atom(
     value: join([
       object_shard_format_tag as String,
       "|",
       join(member_digests, ","),
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   ).digest as String
 }
 
-fn shard_members_of(objects: List<ScmObject>) -> List<String> {
-  map(objects, o => (scm_object_identity(object: o)).digest as String)
+fn shard_members_of(objects: std.types.List<gunbc.scm.object_store.ScmObject>) -> std.types.List<String> {
+  map(objects, o => (gunbc.scm.object_store.scm_object_identity(object: o)).digest as String)
 }
 
-fn encode_object_shard(objects: List<ScmObject>) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "format", value: json_string(s: object_shard_format_tag as String)),
-    json_kv(
+fn encode_object_shard(objects: std.types.List<gunbc.scm.object_store.ScmObject>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: object_shard_format_tag as String)),
+    extdeps.languages.json.emit.json_kv(
       key: "identity",
-      value: json_string(s: shard_identity_of(member_digests: shard_members_of(objects: objects))),
+      value: extdeps.languages.json.emit.json_string(s: shard_identity_of(member_digests: shard_members_of(objects: objects))),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "objects",
-      value: json_array(
-        elements: map(objects, o => encode_object(
-          positions: EncodePositions {
+      value: extdeps.languages.json.emit.json_array(
+        elements: map(objects, o => gunbc.scm.object_table_json.encode_object(
+          positions: gunbc.scm.object_table_json.EncodePositions {
             nodes_by_identity: empty_map(),
             sources_by_identity: empty_map(),
             manifests_by_identity: empty_map(),
@@ -61,22 +45,22 @@ fn encode_object_shard(objects: List<ScmObject>) -> JsonValue {
   ])
 }
 
-fn object_shard_json_text(objects: List<ScmObject>) -> String {
-  serialize_json(v: encode_object_shard(objects: objects))
+fn object_shard_json_text(objects: std.types.List<gunbc.scm.object_store.ScmObject>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: encode_object_shard(objects: objects))
 }
 
 type ObjectShardDecode
-  = ObjectShardDecoded { objects: List<ScmObject> }
+  = ObjectShardDecoded { objects: std.types.List<gunbc.scm.object_store.ScmObject> }
   | ObjectShardNotDecodable { reason: String }
 
-fn decode_object_shard_doc(named_identity: String, values: List<JsonValue>) -> ObjectShardDecode {
-  match decode_object_table(object_values: values) {
-    DecodeAcc { admission, positions: _, next: _, refusal } =>
+fn decode_object_shard_doc(named_identity: String, values: std.types.List<extdeps.languages.json.emit.JsonValue>) -> ObjectShardDecode {
+  match gunbc.scm.object_table_json.decode_object_table(object_values: values) {
+    gunbc.scm.object_table_json.DecodeAcc { admission, positions: _, next: _, refusal } =>
       match refusal {
         Present { value: _ } =>
           ObjectShardNotDecodable { reason: "the shard's objects member refused the table decoder" }
         Absent => {
-          let store = store_admission_store(admission: admission)
+          let store = gunbc.scm.object_store.store_admission_store(admission: admission)
           if shard_identity_of(member_digests: shard_members_of(objects: store.objects)) == named_identity {
             ObjectShardDecoded { objects: store.objects }
           } else {
@@ -92,19 +76,19 @@ fn decode_object_shard_doc(named_identity: String, values: List<JsonValue>) -> O
   }
 }
 
-fn decode_object_shard_v1_doc(named_identity: String, doc: JsonValue) -> ObjectShardDecode {
-  match decode_object_table(object_values: [doc]) {
-    DecodeAcc { admission, positions: _, next: _, refusal } =>
+fn decode_object_shard_v1_doc(named_identity: String, doc: extdeps.languages.json.emit.JsonValue) -> ObjectShardDecode {
+  match gunbc.scm.object_table_json.decode_object_table(object_values: [doc]) {
+    gunbc.scm.object_table_json.DecodeAcc { admission, positions: _, next: _, refusal } =>
       match refusal {
         Present { value: _ } =>
           ObjectShardNotDecodable { reason: "the v1 shard's object member refused the table decoder" }
         Absent => {
-          let store = store_admission_store(admission: admission)
+          let store = gunbc.scm.object_store.store_admission_store(admission: admission)
           if count(store.objects) == 1 {
             match store.objects.first() {
               Absent => ObjectShardNotDecodable { reason: "the v1 shard decoded to no object" }
               Present { value: object } =>
-                if ((scm_object_identity(object: object)).digest as String) == named_identity {
+                if ((gunbc.scm.object_store.scm_object_identity(object: object)).digest as String) == named_identity {
                   ObjectShardDecoded { objects: [object] }
                 } else {
                   ObjectShardNotDecodable {
@@ -123,54 +107,54 @@ fn decode_object_shard_v1_doc(named_identity: String, doc: JsonValue) -> ObjectS
   }
 }
 
-fn decode_object_shard_v1(named_identity: String, doc: JsonValue) -> ObjectShardDecode {
-  match read_member_value(v: doc, key: "object") {
-    MemberLookupFailed { cause: _ } =>
+fn decode_object_shard_v1(named_identity: String, doc: extdeps.languages.json.emit.JsonValue) -> ObjectShardDecode {
+  match gunbc.scm.json_member.read_member_value(v: doc, key: "object") {
+    gunbc.scm.json_member.MemberLookupFailed { cause: _ } =>
       ObjectShardNotDecodable { reason: "the v1 shard carries no object member" }
-    MemberValue { value: object_value } =>
+    gunbc.scm.json_member.MemberValue { value: object_value } =>
       decode_object_shard_v1_doc(named_identity: named_identity, doc: object_value)
   }
 }
 
 fn decode_object_shard(text: String) -> ObjectShardDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
       ObjectShardNotDecodable {
-        reason: concat("the object shard is ", json_document_gap_text(gap: gap)),
+        reason: concat("the object shard is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)),
       }
-    JsonDocumentParsed { value: doc } =>
-      match read_string_member(v: doc, key: "format") {
-        MemberFailed { cause: _ } =>
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match gunbc.scm.json_member.read_string_member(v: doc, key: "format") {
+        gunbc.scm.json_member.MemberFailed { cause: _ } =>
           ObjectShardNotDecodable { reason: "the object shard carries no readable format member" }
-        MemberArray { elements: _ } =>
+        gunbc.scm.json_member.MemberArray { elements: _ } =>
           ObjectShardNotDecodable { reason: "the object shard's format member is not a string" }
-        MemberObject { value: _ } =>
+        gunbc.scm.json_member.MemberObject { value: _ } =>
           ObjectShardNotDecodable { reason: "the object shard's format member is not a string" }
-        MemberString { value: format } =>
+        gunbc.scm.json_member.MemberString { value: format } =>
           if format != (object_shard_format_tag as String) && format != (object_shard_format_tag_v1 as String) {
             ObjectShardNotDecodable {
               reason: join(["object shard format is ", format, ", not ", object_shard_format_tag as String], ""),
             }
           } else {
-            match read_string_member(v: doc, key: "identity") {
-              MemberFailed { cause: _ } =>
+            match gunbc.scm.json_member.read_string_member(v: doc, key: "identity") {
+              gunbc.scm.json_member.MemberFailed { cause: _ } =>
                 ObjectShardNotDecodable { reason: "the object shard carries no readable identity member" }
-              MemberArray { elements: _ } =>
+              gunbc.scm.json_member.MemberArray { elements: _ } =>
                 ObjectShardNotDecodable { reason: "the object shard's identity member is not a string" }
-              MemberObject { value: _ } =>
+              gunbc.scm.json_member.MemberObject { value: _ } =>
                 ObjectShardNotDecodable { reason: "the object shard's identity member is not a string" }
-              MemberString { value: identity } =>
+              gunbc.scm.json_member.MemberString { value: identity } =>
                 if format == (object_shard_format_tag_v1 as String) {
                   decode_object_shard_v1(named_identity: identity, doc: doc)
                 } else {
-                  match read_member(v: doc, key: "objects") {
-                    MemberFailed { cause: _ } =>
+                  match gunbc.scm.json_member.read_member(v: doc, key: "objects") {
+                    gunbc.scm.json_member.MemberFailed { cause: _ } =>
                       ObjectShardNotDecodable { reason: "the object shard carries no objects member" }
-                    MemberString { value: _ } =>
+                    gunbc.scm.json_member.MemberString { value: _ } =>
                       ObjectShardNotDecodable { reason: "the object shard's objects member is not an array" }
-                    MemberObject { value: _ } =>
+                    gunbc.scm.json_member.MemberObject { value: _ } =>
                       ObjectShardNotDecodable { reason: "the object shard's objects member is not an array" }
-                    MemberArray { elements } =>
+                    gunbc.scm.json_member.MemberArray { elements } =>
                       decode_object_shard_doc(named_identity: identity, values: elements)
                   }
                 }
@@ -182,7 +166,7 @@ fn decode_object_shard(text: String) -> ObjectShardDecode {
 
 type ShardPathAcc {
   skipped: Bool
-  kept: List<String>
+  kept: std.types.List<String>
 }
 
 fn envelope_parent_dir(path: String) -> String {
@@ -237,19 +221,19 @@ fn object_shard_path_for(envelope_path: String, identity_digest: String) -> Stri
 }
 
 type ShardPartitionAcc {
-  current: List<ScmObject>
-  sealed: List<List<ScmObject>>
+  current: std.types.List<gunbc.scm.object_store.ScmObject>
+  sealed: std.types.List<std.types.List<gunbc.scm.object_store.ScmObject>>
 }
 
-fn shard_partition_is_singleton(object: ScmObject) -> Bool {
+fn shard_partition_is_singleton(object: gunbc.scm.object_store.ScmObject) -> Bool {
   match object {
-    CorpusManifestObject(_) => true
-    AuthoredSourceObject(_) => false
-    SemanticNodeObject(_) => false
+    gunbc.scm.object_store.CorpusManifestObject(_) => true
+    gunbc.scm.object_store.AuthoredSourceObject(_) => false
+    gunbc.scm.object_store.SemanticNodeObject(_) => false
   }
 }
 
-fn shard_partition(objects: List<ScmObject>) -> List<List<ScmObject>> {
+fn shard_partition(objects: std.types.List<gunbc.scm.object_store.ScmObject>) -> std.types.List<std.types.List<gunbc.scm.object_store.ScmObject>> {
   let acc = fold(
     objects,
     init: ShardPartitionAcc { current: [], sealed: [] },
@@ -276,15 +260,15 @@ fn shard_partition(objects: List<ScmObject>) -> List<List<ScmObject>> {
   }
 }
 
-fn shard_rostered_rows(shard: List<ScmObject>) -> List<RosteredObject> {
+fn shard_rostered_rows(shard: std.types.List<gunbc.scm.object_store.ScmObject>) -> std.types.List<gunbc.scm.object_store.RosteredObject> {
   let digest = shard_identity_of(member_digests: shard_members_of(objects: shard))
-  map(shard, o => RosteredObject { identity: scm_object_identity(object: o), kind: scm_object_kind(object: o), shard: digest })
+  map(shard, o => gunbc.scm.object_store.RosteredObject { identity: gunbc.scm.object_store.scm_object_identity(object: o), kind: gunbc.scm.object_store.scm_object_kind(object: o), shard: digest })
 }
 
-fn partition_rostered_rows(partition: List<List<ScmObject>>) -> List<RosteredObject> {
+fn partition_rostered_rows(partition: std.types.List<std.types.List<gunbc.scm.object_store.ScmObject>>) -> std.types.List<gunbc.scm.object_store.RosteredObject> {
   partition |> flat_map(shard => shard_rostered_rows(shard: shard))
 }
 
-fn shard_roster_of(objects: List<ScmObject>) -> List<String> {
+fn shard_roster_of(objects: std.types.List<gunbc.scm.object_store.ScmObject>) -> std.types.List<String> {
   map(shard_partition(objects: objects), shard => shard_identity_of(member_digests: shard_members_of(objects: shard)))
 }

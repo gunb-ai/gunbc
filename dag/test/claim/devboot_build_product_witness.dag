@@ -1,58 +1,10 @@
 module test.claim.devboot_build_product_witness
 
-import std.types { String, Bool, NonEmptyStr }
-import std.measure { second }
 
-import gunbc.devboot.program {
-  ProgramSelected,
-  ProgramNotOffered,
-  select_program,
-  offered_programs_rendering,
-}
-import std.content_hash { Sha256Digest, sha256_hex_digest, Sha256DigestHex }
-import gunbc.devboot.build {
-  BuildOutcome,
-  Built,
-  BuildRefused,
-  BuiltArtifact,
-  BuildReceipt,
-  BuildRefusal,
-  ProgramNotBuildable,
-  WorktreeNotSnapshotted,
-  ToolchainNotObserved,
-  SourceTreeOidUnusable,
-  SubjectNotAdmitted,
-  ProducerUnreachable,
-  ProducerDidNotAnswer,
-  ProducerRefusedRequest,
-  SubjectMismatch,
-  ArtifactNotRetrievable,
-  ArtifactDigestMismatch,
-  build_refusal_sentence,
-  outcome_delivers_executable,
-  PollState,
-  PollAnswered,
-  PollWaiting,
-  PollUnreachable,
-  poll_settled,
-  request_ref_of,
-  produced_ref_of,
-  exchange_materialization_coordinate,
-}
-import gunbc.devboot.subject { FeatureNameEmpty, BuildSubjectRefusalCause }
-import gunbc.devboot.lease { request_ref_namespace, produced_ref_namespace }
-import extdeps.gnu.libc {
-  PlatformCLibrary,
-  GnuLibc,
-  LibcUnobserved,
-  platform_c_library_identity_tag,
-}
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.build_identity { materialized_tree_build_identity_text }
 
 test fn a_refusal_never_reports_a_delivered_executable() -> Bool {
-  !outcome_delivers_executable(
-    outcome: BuildRefused { cause: ProducerDidNotAnswer { waited: second(count: 300) } },
+  !gunbc.devboot.build.outcome_delivers_executable(
+    outcome: gunbc.devboot.build.BuildRefused { cause: gunbc.devboot.build.ProducerDidNotAnswer { waited: std.measure.second(count: 300) } },
   )
 }
 
@@ -60,37 +12,37 @@ data witness_fixture_digest_hex: String = "5af0bd8e00000000000000000000000000000
 
 data witness_other_digest_hex: String = "0000000000000000000000000000000000000000000000000000000000000000"
 
-fn witness_fixture_digest() -> Sha256Digest {
-  match sha256_hex_digest(hex: witness_fixture_digest_hex) {
+fn witness_fixture_digest() -> std.content_hash.Sha256Digest {
+  match std.content_hash.sha256_hex_digest(hex: witness_fixture_digest_hex) {
     Present { value: digest } => digest
-    Absent => Sha256Digest { hex: witness_fixture_digest_hex as Sha256DigestHex }
+    Absent => std.content_hash.Sha256Digest { hex: witness_fixture_digest_hex as std.content_hash.Sha256DigestHex }
   }
 }
 
 test fn a_built_outcome_carrying_a_digest_reports_an_executable() -> Bool {
-  outcome_delivers_executable(
-    outcome: Built {
+  gunbc.devboot.build.outcome_delivers_executable(
+    outcome: gunbc.devboot.build.Built {
       program_subject: "program=gunbc\n",
-      artifact: BuiltArtifact { path: "/tmp/gunbc", sha256: witness_fixture_digest() },
-      receipt: BuildReceipt { invocation: "devboot_build", producer_host: "srv3", reused: false },
+      artifact: gunbc.devboot.build.BuiltArtifact { path: "/tmp/gunbc", sha256: witness_fixture_digest() },
+      receipt: gunbc.devboot.build.BuildReceipt { invocation: "devboot_build", producer_host: "srv3", reused: false },
     },
   )
 }
 
 test fn an_invalid_digest_hex_is_not_admitted() -> Bool {
-  match sha256_hex_digest(hex: "5af0bd8e") {
+  match std.content_hash.sha256_hex_digest(hex: "5af0bd8e") {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn a_digest_mismatch_names_both_digests() -> Bool {
-  match sha256_hex_digest(hex: witness_fixture_digest_hex) {
+  match std.content_hash.sha256_hex_digest(hex: witness_fixture_digest_hex) {
     Present { value: expected } =>
-      match sha256_hex_digest(hex: witness_other_digest_hex) {
+      match std.content_hash.sha256_hex_digest(hex: witness_other_digest_hex) {
         Present { value: observed } =>
-          let sentence = build_refusal_sentence(
-            cause: ArtifactDigestMismatch { expected: expected, observed: observed },
+          let sentence = gunbc.devboot.build.build_refusal_sentence(
+            cause: gunbc.devboot.build.ArtifactDigestMismatch { expected: expected, observed: observed },
           )
           string_contains(s: sentence, pattern: "5af0bd8e") && string_contains(s: sentence, pattern: "00000000")
         Absent => false
@@ -100,38 +52,38 @@ test fn a_digest_mismatch_names_both_digests() -> Bool {
 }
 
 test fn a_subject_mismatch_names_both_subjects() -> Bool {
-  let sentence = build_refusal_sentence(
-    cause: SubjectMismatch { requested: "toolchain=1.93.0", produced: "toolchain=1.90.0" },
+  let sentence = gunbc.devboot.build.build_refusal_sentence(
+    cause: gunbc.devboot.build.SubjectMismatch { requested: "toolchain=1.93.0", produced: "toolchain=1.90.0" },
   )
   string_contains(s: sentence, pattern: "1.93.0") && string_contains(s: sentence, pattern: "1.90.0")
 }
 
 test fn a_poll_that_was_answered_is_settled() -> Bool {
-  poll_settled(acc: PollAnswered { ref_name: "refs/devboot/produced/fnv1a64-deadbeef" })
+  gunbc.devboot.build.poll_settled(acc: gunbc.devboot.build.PollAnswered { ref_name: "refs/devboot/produced/fnv1a64-deadbeef" })
 }
 
 test fn a_poll_that_could_not_reach_the_producer_is_settled() -> Bool {
-  poll_settled(acc: PollUnreachable { detail: "connection refused" })
+  gunbc.devboot.build.poll_settled(acc: gunbc.devboot.build.PollUnreachable { detail: "connection refused" })
 }
 
 test fn a_poll_still_waiting_is_not_settled() -> Bool {
-  !poll_settled(acc: PollWaiting)
+  !gunbc.devboot.build.poll_settled(acc: gunbc.devboot.build.PollWaiting)
 }
 
 test fn the_request_ref_is_built_from_the_declared_namespace() -> Bool {
-  request_ref_of(token: "fnv1a64-deadbeef") == concat(request_ref_namespace, "fnv1a64-deadbeef")
+  gunbc.devboot.build.request_ref_of(token: "fnv1a64-deadbeef") == concat(gunbc.devboot.lease.request_ref_namespace, "fnv1a64-deadbeef")
 }
 
 test fn the_produced_ref_is_built_from_the_declared_namespace() -> Bool {
-  produced_ref_of(token: "fnv1a64-deadbeef") == concat(produced_ref_namespace, "fnv1a64-deadbeef")
+  gunbc.devboot.build.produced_ref_of(token: "fnv1a64-deadbeef") == concat(gunbc.devboot.lease.produced_ref_namespace, "fnv1a64-deadbeef")
 }
 
 test fn a_request_and_an_answer_never_share_a_ref() -> Bool {
-  !(request_ref_of(token: "fnv1a64-deadbeef") == produced_ref_of(token: "fnv1a64-deadbeef"))
+  !(gunbc.devboot.build.request_ref_of(token: "fnv1a64-deadbeef") == gunbc.devboot.build.produced_ref_of(token: "fnv1a64-deadbeef"))
 }
 
 test fn answer_materialization_writer_and_reader_share_one_scratch_repository_coordinate() -> Bool {
-  let coordinate = exchange_materialization_coordinate(
+  let coordinate = gunbc.devboot.build.exchange_materialization_coordinate(
     exchange_repo: ".gunbc/devboot-work/exchange.git",
     token: "fnv1a64-deadbeef",
   )
@@ -141,44 +93,44 @@ test fn answer_materialization_writer_and_reader_share_one_scratch_repository_co
 }
 
 test fn materialized_tree_build_identity_is_tree_and_object_format_tagged() -> Bool {
-  match git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
     Absent => false
     Present { value: tree } =>
-      materialized_tree_build_identity_text(tree: tree)
+      gunbc.build_identity.materialized_tree_build_identity_text(tree: tree)
         == "tree:sha1:0123456789abcdef0123456789abcdef01234567"
   }
 }
 
 test fn an_offered_program_selects_its_bin() -> Bool {
-  match select_program(program: "gunbc") {
-    ProgramNotOffered { program } => false
-    ProgramSelected { package, cargo_target, bin_name } => bin_name == "gunbc" && package == "v1-compiler"
+  match gunbc.devboot.program.select_program(program: "gunbc") {
+    gunbc.devboot.program.ProgramNotOffered { program } => false
+    gunbc.devboot.program.ProgramSelected { package, cargo_target, bin_name } => bin_name == "gunbc" && package == "v1-compiler"
   }
 }
 
 test fn an_unoffered_program_refuses_and_lists_what_is_offered() -> Bool {
-  match select_program(program: "not-a-real-program") {
-    ProgramSelected { package, cargo_target, bin_name } => false
-    ProgramNotOffered { program } =>
-      program == "not-a-real-program" && string_contains(s: offered_programs_rendering(), pattern: "gunbc")
+  match gunbc.devboot.program.select_program(program: "not-a-real-program") {
+    gunbc.devboot.program.ProgramSelected { package, cargo_target, bin_name } => false
+    gunbc.devboot.program.ProgramNotOffered { program } =>
+      program == "not-a-real-program" && string_contains(s: gunbc.devboot.program.offered_programs_rendering(), pattern: "gunbc")
   }
 }
 
 
 test fn two_c_library_versions_have_distinct_identities() -> Bool {
-  let newer = platform_c_library_identity_tag(library: GnuLibc { version: "2.39" as NonEmptyStr })
-  let older = platform_c_library_identity_tag(library: GnuLibc { version: "2.36" as NonEmptyStr })
+  let newer = extdeps.gnu.libc.platform_c_library_identity_tag(library: extdeps.gnu.libc.GnuLibc { version: "2.39" as std.types.NonEmptyStr })
+  let older = extdeps.gnu.libc.platform_c_library_identity_tag(library: extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr })
   !(newer == older)
 }
 
 test fn one_c_library_version_has_a_stable_identity() -> Bool {
-  let once = platform_c_library_identity_tag(library: GnuLibc { version: "2.36" as NonEmptyStr })
-  let again = platform_c_library_identity_tag(library: GnuLibc { version: "2.36" as NonEmptyStr })
+  let once = extdeps.gnu.libc.platform_c_library_identity_tag(library: extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr })
+  let again = extdeps.gnu.libc.platform_c_library_identity_tag(library: extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr })
   once == again
 }
 
 test fn an_unobserved_c_library_is_distinct_from_every_observed_one() -> Bool {
-  let unobserved = platform_c_library_identity_tag(library: LibcUnobserved)
-  let observed = platform_c_library_identity_tag(library: GnuLibc { version: "2.36" as NonEmptyStr })
+  let unobserved = extdeps.gnu.libc.platform_c_library_identity_tag(library: extdeps.gnu.libc.LibcUnobserved)
+  let observed = extdeps.gnu.libc.platform_c_library_identity_tag(library: extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr })
   !(unobserved == observed)
 }

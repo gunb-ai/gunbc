@@ -1,53 +1,35 @@
 module v2.test.claim.parse.parse_test_weather_g0_prefix_parse_probe
 
-import std.algebra { empty_map, Cons, Empty }
-import std.occurrence_identity { LexicalValueOccurrence, OccurrenceSynthetic }
-import v2.compiler.parse { parse_module }
-import v2.std.declaration_marker { test_code_index_empty }
-import v2.compiler.resolve { empty_module_outcome_index, NotDeclaring, Namespace, ResolveContext, empty_canonical_symbol_set, resolve_node, scope_from_namespace }
-import v2.compiler.program_assembly { dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag { dag_float_literal_node_from_lexeme, dag_language_model }
-import v2.std.compilers.lexing { TokenStream }
-import v2.std.diagnostic { Accepted, ByteRange, CorrectionNotModeled, Diagnostic, Outcome, Rejected, Textual, Unavailable }
-import v2.std.language_model { LanguageModel }
-import v2.std.lens_verdict { lens_verdict_diagnostic_locus_module, lens_verdict_diagnostic_locus_text }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, Node, TypeNode, canonicalize_node_strip_provenance, content_hash, symbol_intern_lexeme }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
-import v2.std.resolution_policy { NamespaceOnlyY }
-import v2.std.symbol_index { empty_symbol_index }
-import v2.std.text { String }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data probe_cached_lm: LanguageModel = dag_language_model()
+data probe_cached_lm: v2.std.language_model.LanguageModel = v2.extdeps.languages.dag.dag_language_model()
 
 fn parses(src: String) -> Bool {
   let lm = probe_cached_lm
-  match tokenize_prepared(text: src, file: ^probe, prepared: dag_prepared_lex()) {
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn lexed_tokens(src: String) -> Outcome<TokenStream> {
-  tokenize_prepared(text: src, file: ^probe, prepared: dag_prepared_lex())
+fn lexed_tokens(src: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream> {
+  v2.compiler.tokenize.tokenize_prepared(text: src, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex())
 }
 
 fn three_classes(src: String, a: Symbol, b: Symbol, c: Symbol) -> Bool {
   match lexed_tokens(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: ts, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
       match ts.all {
-        Cons {
+        std.algebra.Cons {
           head: t0,
-          tail: Cons { head: t1, tail: Cons { head: t2, tail: Empty } }
+          tail: std.algebra.Cons { head: t1, tail: std.algebra.Cons { head: t2, tail: std.algebra.Empty } }
         } => (t0.class == a) && (t1.class == b) && (t2.class == c)
         _ => false
       }
@@ -56,14 +38,14 @@ fn three_classes(src: String, a: Symbol, b: Symbol, c: Symbol) -> Bool {
 
 fn four_classes(src: String, a: Symbol, b: Symbol, c: Symbol, d: Symbol) -> Bool {
   match lexed_tokens(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: ts, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
       match ts.all {
-        Cons {
+        std.algebra.Cons {
           head: t0,
-          tail: Cons {
+          tail: std.algebra.Cons {
             head: t1,
-            tail: Cons { head: t2, tail: Cons { head: t3, tail: Empty } }
+            tail: std.algebra.Cons { head: t2, tail: std.algebra.Cons { head: t3, tail: std.algebra.Empty } }
           }
         } => (t0.class == a) && (t1.class == b) && (t2.class == c) && (t3.class == d)
         _ => false
@@ -73,10 +55,10 @@ fn four_classes(src: String, a: Symbol, b: Symbol, c: Symbol, d: Symbol) -> Bool
 
 fn one_class(src: String, a: Symbol) -> Bool {
   match lexed_tokens(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: ts, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
       match ts.all {
-        Cons { head: t0, tail: Empty } => t0.class == a
+        std.algebra.Cons { head: t0, tail: std.algebra.Empty } => t0.class == a
         _ => false
       }
   }
@@ -93,18 +75,18 @@ test fn float_literal_alone_parses_holds() -> Bool {
 }
 
 test fn distinct_float_literals_keep_distinct_lexemes_holds() -> Bool {
-  content_hash(
-    n: canonicalize_node_strip_provenance(
-      n: dag_float_literal_node_from_lexeme(
+  v2.std.node.content_hash(
+    n: v2.std.node.canonicalize_node_strip_provenance(
+      n: v2.extdeps.languages.dag.dag_float_literal_node_from_lexeme(
         lexeme: "1.8",
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       )
     )
-  ) != content_hash(
-    n: canonicalize_node_strip_provenance(
-      n: dag_float_literal_node_from_lexeme(
+  ) != v2.std.node.content_hash(
+    n: v2.std.node.canonicalize_node_strip_provenance(
+      n: v2.extdeps.languages.dag.dag_float_literal_node_from_lexeme(
         lexeme: second_float_lexeme,
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       )
     )
   )
@@ -125,52 +107,52 @@ test fn trailing_dot_float_still_refuses_holds() -> Bool {
   }
 }
 
-fn float_literal_resolve_ctx() -> ResolveContext {
-  let namespace = Namespace {
-    bindings: empty_map(),
-    canonical_symbols: empty_canonical_symbol_set(),
-    symbol_index: empty_symbol_index(),
-    module_qn: qualified_name_from_dotted_string(dotted: "m"),
-    test_code: test_code_index_empty(),
-    declared_in: qualified_name_from_dotted_string(dotted: "m"),
-    imported_origins: empty_map(),
-    module_outcomes: empty_module_outcome_index()
+fn float_literal_resolve_ctx() -> v2.compiler.resolve.ResolveContext {
+  let namespace = v2.compiler.resolve.Namespace {
+    bindings: std.algebra.empty_map(),
+    canonical_symbols: v2.compiler.resolve.empty_canonical_symbol_set(),
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
+    module_qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "m"),
+    test_code: v2.std.declaration_marker.test_code_index_empty(),
+    declared_in: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "m"),
+    imported_origins: std.algebra.empty_map(),
+    module_outcomes: v2.compiler.resolve.empty_module_outcome_index()
   }
-  ResolveContext {
-    scope: scope_from_namespace(namespace: namespace),
-    type_scope: scope_from_namespace(namespace: namespace),
+  v2.compiler.resolve.ResolveContext {
+    scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
+    type_scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
     namespace: namespace,
-    policy: NamespaceOnlyY,
-    position: qualified_name_from_dotted_string(dotted: "m"),
+    policy: v2.std.resolution_policy.NamespaceOnlyY,
+    position: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "m"),
     lm: probe_cached_lm,
     under_module_root: false,
-    declaring: NotDeclaring,
-    reference_category: LexicalValueOccurrence
+    declaring: v2.compiler.resolve.NotDeclaring,
+    reference_category: std.occurrence_identity.LexicalValueOccurrence
   }
 }
 
-data float_literal_resolve_probe: Node = dag_float_literal_node_from_lexeme(
+data float_literal_resolve_probe: v2.std.node.Node = v2.extdeps.languages.dag.dag_float_literal_node_from_lexeme(
   lexeme: "1.8",
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 )
 
-data int_literal_resolve_probe: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^dag_token_int_literal } },
+data int_literal_resolve_probe: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: Atom { identity: ^dag_token_int_literal } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 test fn float_literal_resolve_accepts_whole_holds() -> Bool {
-  match resolve_node(ctx: float_literal_resolve_ctx(), n: float_literal_resolve_probe) {
-    Accepted { value: n, diagnostics: _ } => node_same_occurrence(a: n, b: float_literal_resolve_probe)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.resolve.resolve_node(ctx: float_literal_resolve_ctx(), n: float_literal_resolve_probe) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => v2.std.node.node_same_occurrence(a: n, b: float_literal_resolve_probe)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn int_literal_atom_still_resolves_holds() -> Bool {
-  match resolve_node(ctx: float_literal_resolve_ctx(), n: int_literal_resolve_probe) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.resolve.resolve_node(ctx: float_literal_resolve_ctx(), n: int_literal_resolve_probe) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -206,23 +188,23 @@ test fn digit_led_dotted_triple_is_float_then_dot_then_int_holds() -> Bool {
   )
 }
 
-fn weather_fn_token_locus_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn weather_fn_token_locus_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^parse_g0_tokens_remain,
-    at: Textual {
-      file: symbol_intern_lexeme(lexeme: "dag/examples/weather.dag"),
-      extent: ByteRange { start: 267, end: 269 }
+    at: v2.std.diagnostic.Textual {
+      file: v2.std.node.symbol_intern_lexeme(lexeme: "dag/examples/weather.dag"),
+      extent: v2.std.diagnostic.ByteRange { start: 267, end: 269 }
     },
-    correction: Unavailable { reason: CorrectionNotModeled }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
 test fn weather_fatal_locus_text_keeps_file_and_bytes_holds() -> Bool {
-  lens_verdict_diagnostic_locus_text(d: weather_fn_token_locus_diagnostic())
+  v2.std.lens_verdict.lens_verdict_diagnostic_locus_text(d: weather_fn_token_locus_diagnostic())
     == "dag/examples/weather.dag bytes 267..269"
 }
 
 test fn weather_fatal_locus_text_is_not_the_module_name_fold_holds() -> Bool {
-  lens_verdict_diagnostic_locus_text(d: weather_fn_token_locus_diagnostic())
-    != lens_verdict_diagnostic_locus_module(d: weather_fn_token_locus_diagnostic())
+  v2.std.lens_verdict.lens_verdict_diagnostic_locus_text(d: weather_fn_token_locus_diagnostic())
+    != v2.std.lens_verdict.lens_verdict_diagnostic_locus_module(d: weather_fn_token_locus_diagnostic())
 }

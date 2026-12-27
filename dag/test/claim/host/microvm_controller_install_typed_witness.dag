@@ -1,100 +1,81 @@
 module test.claim.host.microvm_controller_install_typed_witness
 
-import std.types { Bool, String, List, NonEmptyStr, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { list_at_optional, length }
-import std.content_hash { content_hash_validate_lower_hex_length }
-import gunbc.host.host_effect_realize {
-  MicrovmControllerInstallStep, MicrovmControllerInstallReady, MicrovmControllerInstallRefused,
-  MicrovmControllerArgvStep, MicrovmControllerVerifyStep, MicrovmControllerReceiptStep, MicrovmControllerTreeStep,
-  microvm_controller_install_staging, microvm_controller_starts_no_instance_refusal,
-  microvm_controller_step_text, microvm_controller_step_name, microvm_controller_step_stdin,
-  microvm_controller_step_words, microvm_controller_argv_step,
-  HostEffectElevationRoute, elevation_route_transport,
-}
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell }
-import extdeps.sudo.elevation { sudo_elevate_command, argv_command_is_sudo_elevated }
-import extdeps.exec.command { argv_words }
-import extdeps.tools.gnu_coreutils { coreutils_install_file_owned_argv }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import gunbc.live_deploy.release_locus { ReleaseRevisionBinding, RevisionBoundAtEmission }
-import extdeps.systemd.systemctl { systemctl_start_command }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data microvm_w5_shell_control_words: List<String> = ["||", "&&", ";", "set -e", "2>/dev/null", "`", "$("]
+data microvm_w5_shell_control_words: std.types.List<String> = ["||", "&&", ";", "set -e", "2>/dev/null", "`", "$("]
 
 data microvm_w5_digest_width: Int = 64
 
-fn microvm_w5_revision() -> ReleaseRevisionBinding {
-  RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr }
+fn microvm_w5_revision() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr }
 }
 
-fn microvm_w5_steps() -> List<MicrovmControllerInstallStep> {
-  match microvm_controller_install_staging(revision: microvm_w5_revision(), checkout_root: "/fixture/checkout") {
-    MicrovmControllerInstallReady { steps: steps } => steps
-    MicrovmControllerInstallRefused { reason: _ } => []
+fn microvm_w5_steps() -> std.types.List<gunbc.host.host_effect_realize.MicrovmControllerInstallStep> {
+  match gunbc.host.host_effect_realize.microvm_controller_install_staging(revision: microvm_w5_revision(), checkout_root: "/fixture/checkout") {
+    gunbc.host.host_effect_realize.MicrovmControllerInstallReady { steps: steps } => steps
+    gunbc.host.host_effect_realize.MicrovmControllerInstallRefused { reason: _ } => []
   }
 }
 
-fn microvm_w5_names() -> List<String> {
-  map(microvm_w5_steps(), s => microvm_controller_step_name(step: s))
+fn microvm_w5_names() -> std.types.List<String> {
+  map(microvm_w5_steps(), s => gunbc.host.host_effect_realize.microvm_controller_step_name(step: s))
 }
 
-fn microvm_w5_named(fragment: String) -> List<MicrovmControllerInstallStep> {
-  filter(microvm_w5_steps(), s => string_contains(s: microvm_controller_step_name(step: s), pattern: fragment))
+fn microvm_w5_named(fragment: String) -> std.types.List<gunbc.host.host_effect_realize.MicrovmControllerInstallStep> {
+  filter(microvm_w5_steps(), s => string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_name(step: s), pattern: fragment))
 }
 
 fn microvm_w5_nth_name(index: Int) -> String {
-  match list_at_optional(xs: microvm_w5_names(), index: index) {
+  match std.algebra.list_at_optional(xs: microvm_w5_names(), index: index) {
     Present { value: n } => n
     Absent => ""
   }
 }
 
 test fn microvm_w5_plan_is_constructible_with_every_leg() -> Bool {
-  length(xs: microvm_w5_steps()) >= 28
+  std.algebra.length(xs: microvm_w5_steps()) >= 28
 }
 
 test fn microvm_w5_no_step_carries_a_shell_control_word() -> Bool {
-  let surface = join(map(microvm_w5_steps(), s => microvm_controller_step_text(step: s)), "\n")
+  let surface = join(map(microvm_w5_steps(), s => gunbc.host.host_effect_realize.microvm_controller_step_text(step: s)), "\n")
   !any(microvm_w5_shell_control_words, w => string_contains(s: surface, pattern: w))
 }
 
 test fn microvm_w5_file_bodies_are_stdin_payloads_not_words() -> Bool {
-  let with_stdin = filter(microvm_w5_steps(), s => microvm_controller_step_stdin(step: s) != "")
+  let with_stdin = filter(microvm_w5_steps(), s => gunbc.host.host_effect_realize.microvm_controller_step_stdin(step: s) != "")
   let unit_bodies_in_argv = any(microvm_w5_steps(), s =>
-    string_contains(s: microvm_controller_step_text(step: s), pattern: "[Unit]")
-      || string_contains(s: microvm_controller_step_text(step: s), pattern: "[Service]"))
-  length(xs: with_stdin) >= 6 && !unit_bodies_in_argv
+    string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: "[Unit]")
+      || string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: "[Service]"))
+  std.algebra.length(xs: with_stdin) >= 6 && !unit_bodies_in_argv
 }
 
 test fn microvm_w5_starts_no_instance_but_reloads() -> Bool {
-  let clean = all(microvm_w5_steps(), s => microvm_controller_starts_no_instance_refusal(step: s) == "")
-  let reloaded = any(microvm_w5_steps(), s => string_contains(s: microvm_controller_step_text(step: s), pattern: "daemon-reload"))
+  let clean = all(microvm_w5_steps(), s => gunbc.host.host_effect_realize.microvm_controller_starts_no_instance_refusal(step: s) == "")
+  let reloaded = any(microvm_w5_steps(), s => string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: "daemon-reload"))
   clean && reloaded
 }
 
 test fn microvm_w5_invariant_check_reports_an_injected_start() -> Bool {
   let injected = map(
-    [systemctl_start_command(unit: "gunbc-microvm-slot@7.service" as NonEmptyStr)],
-    c => microvm_controller_argv_step(name: "injected start", command: c),
+    [extdeps.systemd.systemctl.systemctl_start_command(unit: "gunbc-microvm-slot@7.service" as std.types.NonEmptyStr)],
+    c => gunbc.host.host_effect_realize.microvm_controller_argv_step(name: "injected start", command: c),
   )
-  !all(injected, s => microvm_controller_starts_no_instance_refusal(step: s) == "")
+  !all(injected, s => gunbc.host.host_effect_realize.microvm_controller_starts_no_instance_refusal(step: s) == "")
 }
 
 test fn microvm_w5_installs_are_elevated_and_the_download_is_not() -> Bool {
-  let installs = filter(microvm_w5_named("install"), s => length(xs: microvm_controller_step_words(step: s)) > 0)
-  let downloads = filter(microvm_w5_steps(), s => microvm_controller_step_name(step: s) == "vmm tarball download")
-  length(xs: installs) >= 6
-    && length(xs: downloads) == 1
-    && all(installs, s => string_contains(s: microvm_controller_step_text(step: s), pattern: "sudo"))
-    && all(downloads, s => !string_contains(s: microvm_controller_step_text(step: s), pattern: "sudo"))
+  let installs = filter(microvm_w5_named("install"), s => std.algebra.length(xs: gunbc.host.host_effect_realize.microvm_controller_step_words(step: s)) > 0)
+  let downloads = filter(microvm_w5_steps(), s => gunbc.host.host_effect_realize.microvm_controller_step_name(step: s) == "vmm tarball download")
+  std.algebra.length(xs: installs) >= 6
+    && std.algebra.length(xs: downloads) == 1
+    && all(installs, s => string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: "sudo"))
+    && all(downloads, s => !string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: "sudo"))
 }
 
 test fn microvm_w5_grant_keeps_all_six_legs_in_order() -> Bool {
   let grant = filter(microvm_w5_names(), n => string_contains(s: n, pattern: "dispatch grant"))
-  length(xs: grant) == 6
+  std.algebra.length(xs: grant) == 6
     && string_contains(s: nth_text(items: grant, index: 0), pattern: "(stage)")
     && string_contains(s: nth_text(items: grant, index: 1), pattern: "visudo check")
     && string_contains(s: nth_text(items: grant, index: 2), pattern: "install (pending)")
@@ -104,109 +85,109 @@ test fn microvm_w5_grant_keeps_all_six_legs_in_order() -> Bool {
 }
 
 test fn microvm_w5_grant_is_installed_0440() -> Bool {
-  any(microvm_w5_named("install (pending)"), s => string_contains(s: microvm_controller_step_text(step: s), pattern: "0440"))
+  any(microvm_w5_named("install (pending)"), s => string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: "0440"))
 }
 
 test fn microvm_w5_daemon_reload_is_last() -> Bool {
-  let n = length(xs: microvm_w5_steps())
+  let n = std.algebra.length(xs: microvm_w5_steps())
   n > 0 && string_contains(s: microvm_w5_nth_name(index: n - 1), pattern: "daemon-reload")
 }
 
 test fn microvm_w5_carries_no_second_tree_copy() -> Bool {
-  let words = fold(microvm_w5_steps(), init: [], f: (acc, s) => concat(acc, microvm_controller_step_words(step: s)))
+  let words = fold(microvm_w5_steps(), init: [], f: (acc, s) => concat(acc, gunbc.host.host_effect_realize.microvm_controller_step_words(step: s)))
   !any(words, w => w == "find" || w == "xargs" || w == "-print0" || w == "-type")
 }
 
 test fn microvm_w5_vmm_receipt_observes_both_binaries() -> Bool {
-  let receipt = filter(microvm_w5_steps(), s => microvm_controller_step_name(step: s) == "vmm receipt")
-  length(xs: receipt) == 1
+  let receipt = filter(microvm_w5_steps(), s => gunbc.host.host_effect_realize.microvm_controller_step_name(step: s) == "vmm receipt")
+  std.algebra.length(xs: receipt) == 1
     && all(receipt, s =>
-      string_contains(s: microvm_controller_step_text(step: s), pattern: "firecracker")
-      && string_contains(s: microvm_controller_step_text(step: s), pattern: "jailer"))
+      string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: "firecracker")
+      && string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: "jailer"))
 }
 
 test fn microvm_w5_digest_checks_carry_no_expected_hex_in_words() -> Bool {
   let checks = microvm_w5_named("digest")
-  length(xs: checks) >= 3
-    && all(checks, s => !any(microvm_controller_step_words(step: s), w =>
-      content_hash_validate_lower_hex_length(text: w, expected_hex_digits: microvm_w5_digest_width)))
+  std.algebra.length(xs: checks) >= 3
+    && all(checks, s => !any(gunbc.host.host_effect_realize.microvm_controller_step_words(step: s), w =>
+      std.content_hash.content_hash_validate_lower_hex_length(text: w, expected_hex_digits: microvm_w5_digest_width)))
 }
 
-data microvm_w5_cataloged_programs: List<String> = [
+data microvm_w5_cataloged_programs: std.types.List<String> = [
   "install", "mkdir", "curl", "tar", "sha256sum", "dd", "mv", "/usr/bin/sudo",
 ]
 
 test fn microvm_w5_every_leg_inhabits_a_cataloged_argv_program() -> Bool {
-  let legs = filter(microvm_w5_steps(), s => length(xs: microvm_controller_step_words(step: s)) > 0)
-  let programs = map(legs, s => nth_text(items: microvm_controller_step_words(step: s), index: 0))
-  length(xs: legs) >= 20
+  let legs = filter(microvm_w5_steps(), s => std.algebra.length(xs: gunbc.host.host_effect_realize.microvm_controller_step_words(step: s)) > 0)
+  let programs = map(legs, s => nth_text(items: gunbc.host.host_effect_realize.microvm_controller_step_words(step: s), index: 0))
+  std.algebra.length(xs: legs) >= 20
     && all(programs, pr => any(microvm_w5_cataloged_programs, c => c == pr))
     && !any(programs, pr => pr == "sh" || pr == "bash" || pr == "dash" || pr == "env")
 }
 
-fn nth_text(items: List<String>, index: Int) -> String {
-  match list_at_optional(xs: items, index: index) {
+fn nth_text(items: std.types.List<String>, index: Int) -> String {
+  match std.algebra.list_at_optional(xs: items, index: index) {
     Present { value: v } => v
     Absent => ""
   }
 }
 
-fn microvm_w5_elevated_relative_words(step: MicrovmControllerInstallStep) -> List<String> {
+fn microvm_w5_elevated_relative_words(step: gunbc.host.host_effect_realize.MicrovmControllerInstallStep) -> std.types.List<String> {
   match step {
-    MicrovmControllerArgvStep { command: c } =>
-      if argv_command_is_sudo_elevated(command: c) { filter(argv_words(command: c), w => starts_with(s: w, prefix: "target/")) } else { [] }
-    MicrovmControllerVerifyStep { name: _ } => []
-    MicrovmControllerReceiptStep { name: _ } => []
-    MicrovmControllerTreeStep { name: _ } => []
+    gunbc.host.host_effect_realize.MicrovmControllerArgvStep { command: c } =>
+      if extdeps.sudo.elevation.argv_command_is_sudo_elevated(command: c) { filter(extdeps.exec.command.argv_words(command: c), w => starts_with(s: w, prefix: "target/")) } else { [] }
+    gunbc.host.host_effect_realize.MicrovmControllerVerifyStep { name: _ } => []
+    gunbc.host.host_effect_realize.MicrovmControllerReceiptStep { name: _ } => []
+    gunbc.host.host_effect_realize.MicrovmControllerTreeStep { name: _ } => []
   }
 }
 
 test fn microvm_w5_no_elevated_leg_names_a_checkout_relative_path() -> Bool {
   let elevated_sources = flat_map(microvm_w5_steps(), s => match s {
-    MicrovmControllerArgvStep { command: c } => if argv_command_is_sudo_elevated(command: c) { filter(argv_words(command: c), w => starts_with(s: w, prefix: "/fixture/checkout/")) } else { [] }
+    gunbc.host.host_effect_realize.MicrovmControllerArgvStep { command: c } => if extdeps.sudo.elevation.argv_command_is_sudo_elevated(command: c) { filter(extdeps.exec.command.argv_words(command: c), w => starts_with(s: w, prefix: "/fixture/checkout/")) } else { [] }
     _ => []
   })
-  length(xs: microvm_w5_steps()) > 0
-    && all(microvm_w5_steps(), s => length(xs: microvm_w5_elevated_relative_words(step: s)) == 0)
-    && length(xs: elevated_sources) >= 3
+  std.algebra.length(xs: microvm_w5_steps()) > 0
+    && all(microvm_w5_steps(), s => std.algebra.length(xs: microvm_w5_elevated_relative_words(step: s)) == 0)
+    && std.algebra.length(xs: elevated_sources) >= 3
 }
 
 test fn microvm_w5_an_elevated_relative_source_is_reported() -> Bool {
-  let planted = microvm_controller_argv_step(
+  let planted = gunbc.host.host_effect_realize.microvm_controller_argv_step(
     name: "planted relative install",
-    command: sudo_elevate_command(command: coreutils_install_file_owned_argv(
-      mode: "0644" as NonEmptyStr, owner: "root" as NonEmptyStr, group: "root" as NonEmptyStr,
+    command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.tools.gnu_coreutils.coreutils_install_file_owned_argv(
+      mode: "0644" as std.types.NonEmptyStr, owner: "root" as std.types.NonEmptyStr, group: "root" as std.types.NonEmptyStr,
       source: "target/microvm-controller-stage/firecracker", dest: "/opt/gunbc/x")),
   )
-  length(xs: microvm_w5_elevated_relative_words(step: planted)) == 1
+  std.algebra.length(xs: microvm_w5_elevated_relative_words(step: planted)) == 1
 }
 
 test fn microvm_w5_a_relative_checkout_root_refuses_the_plan() -> Bool {
-  match microvm_controller_install_staging(revision: microvm_w5_revision(), checkout_root: "fixture/checkout") {
-    MicrovmControllerInstallRefused { reason: r } => string_contains(s: r, pattern: "is not absolute")
-    MicrovmControllerInstallReady { steps: _ } => false
+  match gunbc.host.host_effect_realize.microvm_controller_install_staging(revision: microvm_w5_revision(), checkout_root: "fixture/checkout") {
+    gunbc.host.host_effect_realize.MicrovmControllerInstallRefused { reason: r } => string_contains(s: r, pattern: "is not absolute")
+    gunbc.host.host_effect_realize.MicrovmControllerInstallReady { steps: _ } => false
   }
 }
 
-fn microvm_w5_is_local(t: HostEffectTransport) -> Bool {
+fn microvm_w5_is_local(t: gunbc.host.host_effect.HostEffectTransport) -> Bool {
   match t {
-    LocalShell => true
+    gunbc.host.host_effect.LocalShell => true
     _ => false
   }
 }
 
 test fn microvm_w5_the_route_sends_only_elevated_legs_to_the_elevated_side() -> Bool {
-  let route = HostEffectElevationRoute { unelevated: LocalShell, elevated: SshShell { ssh_host: "elevated.invalid" as NonEmptyStr } }
-  let elevated = sudo_elevate_command(command: argv_words(command: mkdir_parents_command(path: "/opt/gunbc/x")))
-  !microvm_w5_is_local(t: elevation_route_transport(route: route, command: elevated))
-    && microvm_w5_is_local(t: elevation_route_transport(route: route, command: mkdir_parents_command(path: "/tmp/x")))
+  let route = gunbc.host.host_effect_realize.HostEffectElevationRoute { unelevated: gunbc.host.host_effect.LocalShell, elevated: gunbc.host.host_effect.SshShell { ssh_host: "elevated.invalid" as std.types.NonEmptyStr } }
+  let elevated = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.mkdir.mkdir_parents_command(path: "/opt/gunbc/x")))
+  !microvm_w5_is_local(t: gunbc.host.host_effect_realize.elevation_route_transport(route: route, command: elevated))
+    && microvm_w5_is_local(t: gunbc.host.host_effect_realize.elevation_route_transport(route: route, command: extdeps.tools.mkdir.mkdir_parents_command(path: "/tmp/x")))
 }
 
 test fn microvm_w5_no_content_write_leaves_a_stage_file() -> Bool {
-  let staging = filter(microvm_w5_steps(), s => string_contains(s: microvm_controller_step_text(step: s), pattern: ".gunbc-stage"))
+  let staging = filter(microvm_w5_steps(), s => string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: ".gunbc-stage"))
   let unit_and_script_writes = filter(microvm_w5_steps(), s =>
-    microvm_controller_step_stdin(step: s) != "" && !string_contains(s: microvm_controller_step_name(step: s), pattern: "dispatch grant"))
-  all(staging, s => string_contains(s: microvm_controller_step_name(step: s), pattern: "dispatch grant"))
-    && length(xs: unit_and_script_writes) >= 5
-    && all(unit_and_script_writes, s => string_contains(s: microvm_controller_step_text(step: s), pattern: "/dev/stdin"))
+    gunbc.host.host_effect_realize.microvm_controller_step_stdin(step: s) != "" && !string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_name(step: s), pattern: "dispatch grant"))
+  all(staging, s => string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_name(step: s), pattern: "dispatch grant"))
+    && std.algebra.length(xs: unit_and_script_writes) >= 5
+    && all(unit_and_script_writes, s => string_contains(s: gunbc.host.host_effect_realize.microvm_controller_step_text(step: s), pattern: "/dev/stdin"))
 }

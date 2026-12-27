@@ -1,42 +1,17 @@
 module gunbc.runner.runner_jit_perform
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.decl_ref { decl_ref }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.github.app { GitHubAppInstallationId }
-import gunbc.auth.github_apps { DeclaredGitHubApp }
-import extdeps.github.effect { GitHubOrganizationRef }
-import extdeps.github.actions_jit_runner {
-  JitRunnerConfigRequest, JitRunnerGroupId, EncodedJitConfig,
-  JitConfigMintOutcome, JitConfigMinted, JitConfigMintRefused, JitConfigMintNotFound,
-  JitConfigMintConflict, JitConfigMintValidationFailed,
-}
-import gunbc.auth.github_apps { GitHubAppControlPlaneState }
-import gunbc.auth.github_credential {
-  GitHubCredentialAuthority, ActionsJobCredential, ManagedAppInstallationCredential,
-  CredentialCapability,
-}
-import gunbc.runner.runner_jit_admission { JitAdmissionAxisStanding }
-import gunbc.runner.jit_registration_subject { JitRegistrationSubject, JitRegistrationSubjectStanding, JitRegistrationSubjectRefusal }
-import gunbc.runner.runner_group_restriction_observation { MicrovmRunnerGroupStanding, RunnerGroupRestrictionRefusal }
-import gunbc.runner.runner_jit_mint {
-  JitMintRefusedSubject,
-  JitMintPlan, JitMintAuthorized, JitMintRefusedRunnerGroupForAnotherWorkflow, JitMintRefusedCredential,
-  JitMintRefusedAttemptUnbound, JitMintRefusedRunnerGroupUnrestricted, plan_jit_mint,
-}
 
-data runner_jit_perform_disposition: ConstructionMechanism = SingleAuthority
+data runner_jit_perform_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type JitDispatchRefusal
-  = DispatchRefusedSubject { refusal: JitRegistrationSubjectRefusal }
+  = DispatchRefusedSubject { refusal: gunbc.runner.jit_registration_subject.JitRegistrationSubjectRefusal }
   | DispatchRefusedCredential {
-      organization: NonEmptyStr
-      unsatisfied: List<CredentialCapability>
+      organization: std.types.NonEmptyStr
+      unsatisfied: std.types.List<gunbc.auth.github_credential.CredentialCapability>
     }
   | DispatchRefusedAttemptUnbound { cause: String }
-  | DispatchRefusedRunnerGroupUnrestricted { group: NonEmptyStr, cause: RunnerGroupRestrictionRefusal }
-  | DispatchRefusedRunnerGroupForAnotherWorkflow { group: NonEmptyStr, selected: NonEmptyStr, intended: NonEmptyStr }
+  | DispatchRefusedRunnerGroupUnrestricted { group: std.types.NonEmptyStr, cause: gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionRefusal }
+  | DispatchRefusedRunnerGroupForAnotherWorkflow { group: std.types.NonEmptyStr, selected: std.types.NonEmptyStr, intended: std.types.NonEmptyStr }
   | DispatchRefusedNoInstallationCredential { cause: String }
 
 type JitMintDispatch
@@ -44,46 +19,46 @@ type JitMintDispatch
   | JitMintDispatchRefused { refusal: JitDispatchRefusal }
 
 type AuthorizedJitMintDispatch sole_constructor {
-  subject: JitRegistrationSubject
-  app: DeclaredGitHubApp
-  installation: GitHubAppInstallationId
-  organization: GitHubOrganizationRef
-  request: JitRunnerConfigRequest
+  subject: gunbc.runner.jit_registration_subject.JitRegistrationSubject
+  app: gunbc.auth.github_apps.DeclaredGitHubApp
+  installation: extdeps.github.app.GitHubAppInstallationId
+  organization: extdeps.github.effect.GitHubOrganizationRef
+  request: extdeps.github.actions_jit_runner.JitRunnerConfigRequest
 }
 
 type AuthorityInstallation {
-  app: DeclaredGitHubApp
-  installation: GitHubAppInstallationId
+  app: gunbc.auth.github_apps.DeclaredGitHubApp
+  installation: extdeps.github.app.GitHubAppInstallationId
 }
 
-fn authority_installation(authority: GitHubCredentialAuthority) -> AuthorityInstallation? {
+fn authority_installation(authority: gunbc.auth.github_credential.GitHubCredentialAuthority) -> AuthorityInstallation? {
   match authority {
-    ActionsJobCredential { grant: _ } => none
-    ManagedAppInstallationCredential { app: a, installation: i, profile: _ } =>
+    gunbc.auth.github_credential.ActionsJobCredential { grant: _ } => none
+    gunbc.auth.github_credential.ManagedAppInstallationCredential { app: a, installation: i, profile: _ } =>
       Present { value: AuthorityInstallation { app: a, installation: i } }
   }
 }
 
 fn dispatch_jit_mint(
-  subject: JitRegistrationSubjectStanding,
-  authority: GitHubCredentialAuthority,
-  control_plane: GitHubAppControlPlaneState,
-  organization: GitHubOrganizationRef,
-  runner_group: MicrovmRunnerGroupStanding,
-  attempt_binding: JitAdmissionAxisStanding
+  subject: gunbc.runner.jit_registration_subject.JitRegistrationSubjectStanding,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
+  control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
+  organization: extdeps.github.effect.GitHubOrganizationRef,
+  runner_group: gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding,
+  attempt_binding: gunbc.runner.runner_jit_admission.JitAdmissionAxisStanding
 ) -> JitMintDispatch admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "binding_dispatch"),
-  decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "delivering_mint"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "dispatched"),
-  decl_ref(module_path: "test.claim.runner.runner_qualification_attempt_pass_witness", decl_name: "delivering_mint"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_refuses_when_the_attempt_binding_is_deferred"),
-  decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_real_mint_admits_the_attempt_through_the_sealed_subject"),
-  decl_ref(module_path: "test.claim.runner.runner_attempt_launch_witness", decl_name: "planned_with"),
-  decl_ref(module_path: "test.claim.runner.runner_microvm_slot_controller_witness", decl_name: "delivered_mint"),
-  decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "a_delivery_from_another_dispatch_on_the_same_slot_refuses"),
-  decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_production_mint_over_the_generated_fleet_converge_workflow_admits_its_floor_job"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "binding_dispatch"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "delivering_mint"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "dispatched"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_attempt_pass_witness", decl_name: "delivering_mint"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_refuses_when_the_attempt_binding_is_deferred"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_real_mint_admits_the_attempt_through_the_sealed_subject"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_attempt_launch_witness", decl_name: "planned_with"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_microvm_slot_controller_witness", decl_name: "delivered_mint"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "a_delivery_from_another_dispatch_on_the_same_slot_refuses"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_production_mint_over_the_generated_fleet_converge_workflow_admits_its_floor_job"),
 ] {
-  match plan_jit_mint(
+  match gunbc.runner.runner_jit_mint.plan_jit_mint(
     subject: subject,
     authority: authority,
     control_plane: control_plane,
@@ -91,19 +66,19 @@ fn dispatch_jit_mint(
     runner_group: runner_group,
     attempt_binding: attempt_binding,
   ) {
-    JitMintRefusedSubject { refusal: r } =>
+    gunbc.runner.runner_jit_mint.JitMintRefusedSubject { refusal: r } =>
       JitMintDispatchRefused { refusal: DispatchRefusedSubject { refusal: r } }
-    JitMintRefusedAttemptUnbound { cause: c } =>
+    gunbc.runner.runner_jit_mint.JitMintRefusedAttemptUnbound { cause: c } =>
       JitMintDispatchRefused { refusal: DispatchRefusedAttemptUnbound { cause: c } }
-    JitMintRefusedRunnerGroupUnrestricted { group: g, cause: c } =>
+    gunbc.runner.runner_jit_mint.JitMintRefusedRunnerGroupUnrestricted { group: g, cause: c } =>
       JitMintDispatchRefused { refusal: DispatchRefusedRunnerGroupUnrestricted { group: g, cause: c } }
-    JitMintRefusedRunnerGroupForAnotherWorkflow { group: g, selected: s, intended: i } =>
+    gunbc.runner.runner_jit_mint.JitMintRefusedRunnerGroupForAnotherWorkflow { group: g, selected: s, intended: i } =>
       JitMintDispatchRefused { refusal: DispatchRefusedRunnerGroupForAnotherWorkflow { group: g, selected: s, intended: i } }
-    JitMintRefusedCredential { organization: org, unsatisfied: u } =>
+    gunbc.runner.runner_jit_mint.JitMintRefusedCredential { organization: org, unsatisfied: u } =>
       JitMintDispatchRefused {
         refusal: DispatchRefusedCredential { organization: org, unsatisfied: u },
       }
-    JitMintAuthorized {
+    gunbc.runner.runner_jit_mint.JitMintAuthorized {
       subject: subject,
       request: request,
     } =>
@@ -130,54 +105,54 @@ fn dispatch_jit_mint(
 
 type BoundJitCredential sole_constructor {
   dispatch: AuthorizedJitMintDispatch
-  credential: EncodedJitConfig
+  credential: extdeps.github.actions_jit_runner.EncodedJitConfig
   runner_id: Int
 }
 
-fn bound_jit_subject(bound: BoundJitCredential) -> JitRegistrationSubject {
+fn bound_jit_subject(bound: BoundJitCredential) -> gunbc.runner.jit_registration_subject.JitRegistrationSubject {
   bound.dispatch.subject
 }
 
 type JitCredentialDelivery
   = JitCredentialBoundToAttempt { bound: BoundJitCredential }
   | JitCredentialNotDispatched { refusal: JitDispatchRefusal }
-  | JitCredentialMintNotCreated { outcome: JitConfigMintOutcome }
+  | JitCredentialMintNotCreated { outcome: extdeps.github.actions_jit_runner.JitConfigMintOutcome }
 
 fn receive_jit_mint(
   dispatch: JitMintDispatch,
-  outcome: JitConfigMintOutcome
+  outcome: extdeps.github.actions_jit_runner.JitConfigMintOutcome
 ) -> JitCredentialDelivery admit_callers: [
-  decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "delivering_mint"),
-  decl_ref(module_path: "gunbc.github_effect_perform", decl_name: "jit_mint_performance_of_generate"),
-  decl_ref(module_path: "test.claim.runner.runner_qualification_attempt_pass_witness", decl_name: "delivering_mint"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_refused_dispatch_delivers_nothing_even_from_a_minted_credential"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_an_authorized_dispatch_delivers_nothing_when_the_mint_was_not_created"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_minted_credential_is_bound_to_the_dispatched_attempt"),
-  decl_ref(module_path: "test.claim.runner.runner_microvm_slot_controller_witness", decl_name: "delivered_mint"),
-  decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_real_mint_admits_the_attempt_through_the_sealed_subject"),
-  decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_production_mint_over_the_generated_fleet_converge_workflow_admits_its_floor_job"),
-  decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "a_delivery_from_another_dispatch_on_the_same_slot_refuses"),
-  decl_ref(module_path: "test.claim.runner.runner_attempt_launch_witness", decl_name: "planned_with"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "delivering_mint"),
+  std.decl_ref.decl_ref(module_path: "gunbc.github_effect_perform", decl_name: "jit_mint_performance_of_generate"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_attempt_pass_witness", decl_name: "delivering_mint"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_refused_dispatch_delivers_nothing_even_from_a_minted_credential"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_an_authorized_dispatch_delivers_nothing_when_the_mint_was_not_created"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_minted_credential_is_bound_to_the_dispatched_attempt"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_microvm_slot_controller_witness", decl_name: "delivered_mint"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_real_mint_admits_the_attempt_through_the_sealed_subject"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_production_mint_over_the_generated_fleet_converge_workflow_admits_its_floor_job"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "a_delivery_from_another_dispatch_on_the_same_slot_refuses"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_attempt_launch_witness", decl_name: "planned_with"),
 ] {
   match dispatch {
     JitMintDispatchRefused { refusal: r } => JitCredentialNotDispatched { refusal: r }
     JitMintDispatchAuthorized { dispatch: authorized } => {
       match outcome {
-        JitConfigMinted { config: config, runner_id: runner_id } =>
+        extdeps.github.actions_jit_runner.JitConfigMinted { config: config, runner_id: runner_id } =>
           JitCredentialBoundToAttempt {
             bound: BoundJitCredential { dispatch: authorized, credential: config, runner_id: runner_id },
           }
-        JitConfigMintRefused { status: s, reason: reason } =>
+        extdeps.github.actions_jit_runner.JitConfigMintRefused { status: s, reason: reason } =>
           JitCredentialMintNotCreated {
-            outcome: JitConfigMintRefused { status: s, reason: reason },
+            outcome: extdeps.github.actions_jit_runner.JitConfigMintRefused { status: s, reason: reason },
           }
-        JitConfigMintNotFound { reason: reason } =>
-          JitCredentialMintNotCreated { outcome: JitConfigMintNotFound { reason: reason } }
-        JitConfigMintConflict { reason: reason } =>
-          JitCredentialMintNotCreated { outcome: JitConfigMintConflict { reason: reason } }
-        JitConfigMintValidationFailed { reason: reason } =>
+        extdeps.github.actions_jit_runner.JitConfigMintNotFound { reason: reason } =>
+          JitCredentialMintNotCreated { outcome: extdeps.github.actions_jit_runner.JitConfigMintNotFound { reason: reason } }
+        extdeps.github.actions_jit_runner.JitConfigMintConflict { reason: reason } =>
+          JitCredentialMintNotCreated { outcome: extdeps.github.actions_jit_runner.JitConfigMintConflict { reason: reason } }
+        extdeps.github.actions_jit_runner.JitConfigMintValidationFailed { reason: reason } =>
           JitCredentialMintNotCreated {
-            outcome: JitConfigMintValidationFailed { reason: reason },
+            outcome: extdeps.github.actions_jit_runner.JitConfigMintValidationFailed { reason: reason },
           }
       }
     }
@@ -192,4 +167,4 @@ fn jit_credential_delivered(delivery: JitCredentialDelivery) -> Bool {
   }
 }
 
-data host_side_jit_fetch_deletion_frontier: DissolutionCondition = unbound_dissolution(description: "NAMED SUCCESSOR: the Mt. Collins host boot path stops fetching a JIT credential, and no endpoint on the segment serves one. TRIGGER: the boot script is recovered into source control and the fetch is deleted from it, SUFFICIENT FOR the pull surface being gone rather than merely unused. NOT satisfied by this module's push existing beside it." as NonEmptyStr)
+data host_side_jit_fetch_deletion_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "NAMED SUCCESSOR: the Mt. Collins host boot path stops fetching a JIT credential, and no endpoint on the segment serves one. TRIGGER: the boot script is recovered into source control and the fetch is deleted from it, SUFFICIENT FOR the pull surface being gone rather than merely unused. NOT satisfied by this module's push existing beside it." as std.types.NonEmptyStr)

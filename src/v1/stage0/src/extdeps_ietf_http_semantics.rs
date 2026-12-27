@@ -4,20 +4,11 @@
 use self::HttpMethod::*;
 use self::HttpRetryAfter::*;
 use self::HttpStatusClass::*;
-pub use crate::extdeps_external_authority::{
-    ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::collection_join_shape;
-pub use crate::std_checked_arithmetic::checked_int_to_nat;
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-pub use crate::std_integer::{int_to_decimal_string, nat_to_int};
-pub use crate::std_measure::{second, second_count, Second};
-pub use crate::std_nat::{nat_range_inclusive, Nat};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, HttpStatus, Port};
+pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -28,8 +19,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.rfc-editor.org/rfc/rfc9110#section-9".to_string(),
     }),
@@ -42,9 +33,9 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
-        subject: Rc::new(ExternalSubjectRef {
-        declaration: Rc::new(DeclarationRef {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
+        subject: Rc::new(crate::extdeps_external_authority::ExternalSubjectRef {
+        declaration: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "extdeps.ietf.http_semantics".to_string(),
         decl_name: "HttpMethod".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -61,8 +52,8 @@ pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
 pub fn rfc9110_https_default_port_authority() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.rfc-editor.org/rfc/rfc9110#section-4.2.2".to_string(),
     }),
@@ -72,15 +63,15 @@ pub fn rfc9110_https_default_port_authority() -> Rc<ExternalAuthority> {
     CACHED.with(|c: &Rc<ExternalAuthority>| c.clone())
 }
 
-pub fn https_scheme_default_port() -> Port {
+pub fn https_scheme_default_port() -> crate::std_types::Port {
     443
 }
 
 pub fn rfc5789_patch_authority() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.rfc-editor.org/rfc/rfc5789".to_string(),
     }),
@@ -109,8 +100,8 @@ pub enum HttpMethod {
 pub fn rfc9110_status_codes_authority() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.rfc-editor.org/rfc/rfc9110#section-15".to_string(),
     }),
@@ -165,8 +156,8 @@ pub fn http_status_class_of(status: i64) -> HttpStatusClass {
 pub fn rfc9110_retry_after_authority() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.rfc-editor.org/rfc/rfc9110#section-10.2.3".to_string(),
     }),
@@ -179,7 +170,7 @@ pub fn rfc9110_retry_after_authority() -> Rc<ExternalAuthority> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum HttpRetryAfter {
-    RetryAfterSeconds { seconds: Second },
+    RetryAfterSeconds { seconds: crate::std_measure::Second },
     RetryAfterUnparsed { text: String },
     RetryAfterAbsent,
     RetryAfterUnread { cause: String },

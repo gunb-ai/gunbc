@@ -1,142 +1,48 @@
 module gunbc.codex_app_server_press
 
-import std.types { NonEmptyStr, String, FilePath, List, Bool, Int, EpochSecs }
-import std.content_hash { ContentHash, content_hash_of_value }
-import gunbc.provider_interface_binding {
-  ProviderInterfaceBinding,
-  ProviderInterfaceResolved,
-  RequiredProviderInterfaceUnavailable,
-  project_codex_app_server_stdio_binding,
-}
-import gunbc.package_delivery { CodexRuntimeBundle }
-import gunbc.codex_runtime_bundle { codex_bundle_identity }
-import gunbc.provider_wire_evidence {
-  ProviderWireEvidenceReceipt,
-  ProviderWireCaptureOk,
-  ProviderWireCaptureRefused,
-  retain_provider_wire_capture,
-  retain_private_evidence_bytes_detailed,
-  PrivateEvidenceBytesRetained,
-  PrivateEvidenceBytesRetentionRefused,
-}
-import extdeps.llm.codex_app_server {
-  CodexAppServerMethod,
-  CodexAppServerInitialize,
-  CodexAppServerAccountRead,
-  CodexAppServerAccountRateLimitsRead,
-  CodexAppServerThreadStart,
-  CodexAppServerTurnStart,
-  CodexAppServerStdio,
-  codex_app_server_initialize_request_line,
-  codex_app_server_initialized_notification_line,
-  codex_app_server_account_read_request_line,
-  codex_app_server_rate_limits_read_request_line,
-  codex_initialize_result_user_agent_key,
-  codex_account_read_result_requires_openai_auth_key,
-  codex_account_read_result_account_key,
-  codex_account_type_key,
-  codex_account_plan_type_key,
-  codex_account_type_wire_name,
-  codex_plan_type_wire_name,
-  CodexAccountType,
-  CodexAccountTypeApiKey,
-  CodexAccountTypeChatgpt,
-  CodexAccountTypeAmazonBedrock,
-  CodexPlanType,
-  CodexPlanFree,
-  CodexPlanGo,
-  CodexPlanPlus,
-  CodexPlanPro,
-  CodexPlanProlite,
-  CodexPlanTeam,
-  CodexPlanSelfServeBusinessUsageBased,
-  CodexPlanBusiness,
-  CodexPlanEnt26,
-  CodexPlanEnterpriseCbpUsageBased,
-  CodexPlanEnterprise,
-  CodexPlanEdu,
-  CodexPlanUnknown,
-  codex_rate_limits_result_rate_limits_key,
-  codex_rate_limits_result_by_limit_id_key,
-  codex_rate_limits_snapshot_limit_id_key,
-  codex_rate_limits_snapshot_primary_key,
-  codex_rate_limits_snapshot_secondary_key,
-  codex_rate_limits_snapshot_spend_control_reached_key,
-  codex_rate_limits_snapshot_rate_limit_reached_type_key,
-  codex_rate_limits_window_used_percent_key,
-  codex_rate_limits_window_resets_at_key,
-  codex_default_rate_limit_id,
-  codex_structured_error_code_rate_limit_reached,
-  codex_structured_error_code_quota_exceeded,
-  codex_structured_error_code_authentication_required,
-}
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.tools.env { env_path_resolved_program, env_prefixed_args }
-import extdeps.tools.util_linux_flock { flock_program, flock_exclusive_nonblocking_words }
-import std.env_binding { EnvSet }
-import v2.std.compilers.cli_surface {
-  ProcessArgvExpansion,
-  process_argv_expansion,
-  cli_surface_of_literal_words,
-}
-import extdeps.languages.json.emit {
-  JsonValue, JsonObject, JsonString, JsonNumber, JsonBool, JsonArray, JsonNull,
-  JsonKeyValue,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
 
-data codex_press_hermetic_evidence_root: FilePath = "/tmp/gunbc-codex-press-evidence" as FilePath
+data codex_press_hermetic_evidence_root: std.types.FilePath = "/tmp/gunbc-codex-press-evidence" as std.types.FilePath
 
 type AccountTripDigestMode
   = AccountTripDigestStructural
   | AccountTripDigestRetainPrivateSha512
 
 type CodexRuntimeBundleReceiptRef {
-  receipt_identity: ContentHash
+  receipt_identity: std.content_hash.ContentHash
 }
 
-type ProviderProbeKey = NonEmptyStr
+type ProviderProbeKey = std.types.NonEmptyStr
 
 type AmbientCodexCredentialContext {
-  codex_home: FilePath
+  codex_home: std.types.FilePath
 }
 
 type CodexAccountPreflightSubject {
   runtime: CodexRuntimeBundleReceiptRef
-  interface: ProviderInterfaceBinding
+  interface: gunbc.provider_interface_binding.ProviderInterfaceBinding
   probe_key: ProviderProbeKey
   credential: AmbientCodexCredentialContext
 }
 
-type CodexPressItinerary = List<CodexAppServerMethod>
+type CodexPressItinerary = std.types.List<extdeps.llm.codex_app_server.CodexAppServerMethod>
 
 fn codex_press_account_trip_methods() -> CodexPressItinerary {
   [
-    CodexAppServerInitialize,
-    CodexAppServerAccountRead,
-    CodexAppServerAccountRateLimitsRead,
+    extdeps.llm.codex_app_server.CodexAppServerInitialize,
+    extdeps.llm.codex_app_server.CodexAppServerAccountRead,
+    extdeps.llm.codex_app_server.CodexAppServerAccountRateLimitsRead,
   ]
 }
 
 type CodexCredentialLiveness
   = CodexCredentialLive { bucket_count: Int }
-  | CodexCredentialDead { reason: NonEmptyStr }
-  | CodexCredentialLivenessUnobserved { reason: NonEmptyStr }
+  | CodexCredentialDead { reason: std.types.NonEmptyStr }
+  | CodexCredentialLivenessUnobserved { reason: std.types.NonEmptyStr }
 
 fn codex_press_turn_itinerary_target() -> CodexPressItinerary {
   concat(
     codex_press_account_trip_methods(),
-    [CodexAppServerThreadStart, CodexAppServerTurnStart],
+    [extdeps.llm.codex_app_server.CodexAppServerThreadStart, extdeps.llm.codex_app_server.CodexAppServerTurnStart],
   )
 }
 
@@ -150,7 +56,7 @@ type AccountTripFrameDisposition
   | AccountTripQuotaSignal
   | AccountTripMissing
   | AccountTripResultUnusable
-  | AccountTripNativeCauseUnknown { message: NonEmptyStr }
+  | AccountTripNativeCauseUnknown { message: std.types.NonEmptyStr }
   | AccountTripNativeCauseNumericCode { code: Int }
   | AccountTripNativeCauseMessageUnreadable
 
@@ -168,154 +74,154 @@ type AccountStandingClassification
   | AccountStandingIncomplete
 
 type CodexRateLimitBucketVerdict
-  = CodexBucketCapacityAvailable { limit_id: NonEmptyStr }
+  = CodexBucketCapacityAvailable { limit_id: std.types.NonEmptyStr }
   | CodexBucketUnavailableUntilReset {
-      limit_id: NonEmptyStr
-      reached_type: NonEmptyStr?
-      resets_at: EpochSecs?
+      limit_id: std.types.NonEmptyStr
+      reached_type: std.types.NonEmptyStr?
+      resets_at: std.types.EpochSecs?
     }
-  | CodexBucketCapacityUnknown { limit_id: NonEmptyStr }
+  | CodexBucketCapacityUnknown { limit_id: std.types.NonEmptyStr }
 
 type CodexPlanTypeReading
-  = CodexPlanTypeObserved { plan: CodexPlanType }
-  | CodexPlanTypeUnrecognized { native: NonEmptyStr }
-  | CodexPlanTypeMalformed { cause: NonEmptyStr }
+  = CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanType }
+  | CodexPlanTypeUnrecognized { native: std.types.NonEmptyStr }
+  | CodexPlanTypeMalformed { cause: std.types.NonEmptyStr }
 
 type CodexAccountRealm
   = CodexApiKeyRealm
   | CodexAmazonBedrockRealm
   | CodexChatgptRealm { plan: CodexPlanTypeReading }
   | CodexAccountRealmAbsent
-  | CodexAccountRealmUnrecognizedType { native: NonEmptyStr }
-  | CodexAccountRealmUnobserved { reason: NonEmptyStr }
+  | CodexAccountRealmUnrecognizedType { native: std.types.NonEmptyStr }
+  | CodexAccountRealmUnobserved { reason: std.types.NonEmptyStr }
 
 fn codex_plan_type_from_wire(native: String) -> CodexPlanTypeReading {
   if native == "" {
     CodexPlanTypeMalformed {
-      cause: "account/read chatgpt planType is an empty string" as NonEmptyStr,
+      cause: "account/read chatgpt planType is an empty string" as std.types.NonEmptyStr,
     }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanFree) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanFree }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanGo) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanGo }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanPlus) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanPlus }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanPro) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanPro }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanProlite) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanProlite }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanTeam) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanTeam }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanSelfServeBusinessUsageBased) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanSelfServeBusinessUsageBased }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanBusiness) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanBusiness }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanEnt26) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanEnt26 }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanEnterpriseCbpUsageBased) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanEnterpriseCbpUsageBased }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanEnterprise) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanEnterprise }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanEdu) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanEdu }
-  } else if native == (codex_plan_type_wire_name(p: CodexPlanUnknown) as String) {
-    CodexPlanTypeObserved { plan: CodexPlanUnknown }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanFree) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanFree }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanGo) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanGo }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanPlus) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanPlus }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanPro) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanPro }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanProlite) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanProlite }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanTeam) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanTeam }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanSelfServeBusinessUsageBased) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanSelfServeBusinessUsageBased }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanBusiness) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanBusiness }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanEnt26) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanEnt26 }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanEnterpriseCbpUsageBased) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanEnterpriseCbpUsageBased }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanEnterprise) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanEnterprise }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanEdu) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanEdu }
+  } else if native == (extdeps.llm.codex_app_server.codex_plan_type_wire_name(p: extdeps.llm.codex_app_server.CodexPlanUnknown) as String) {
+    CodexPlanTypeObserved { plan: extdeps.llm.codex_app_server.CodexPlanUnknown }
   } else {
-    CodexPlanTypeUnrecognized { native: native as NonEmptyStr }
+    CodexPlanTypeUnrecognized { native: native as std.types.NonEmptyStr }
   }
 }
 
-fn codex_chatgpt_plan_reading(account: JsonValue) -> CodexPlanTypeReading {
-  match json_object_unique_member(v: account, key: codex_account_plan_type_key as String) {
-    JsonMemberFound { value: JsonString { value: p } } => codex_plan_type_from_wire(native: p)
-    JsonMemberFound { value: _ } =>
+fn codex_chatgpt_plan_reading(account: extdeps.languages.json.emit.JsonValue) -> CodexPlanTypeReading {
+  match extdeps.languages.json.parse.json_object_unique_member(v: account, key: extdeps.llm.codex_app_server.codex_account_plan_type_key as String) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: p } } => codex_plan_type_from_wire(native: p)
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } =>
       CodexPlanTypeMalformed {
-        cause: "account/read chatgpt planType is not a JSON string" as NonEmptyStr,
+        cause: "account/read chatgpt planType is not a JSON string" as std.types.NonEmptyStr,
       }
-    JsonMemberAbsent =>
+    extdeps.languages.json.parse.JsonMemberAbsent =>
       CodexPlanTypeMalformed {
-        cause: "account/read chatgpt account omits the required planType member" as NonEmptyStr,
+        cause: "account/read chatgpt account omits the required planType member" as std.types.NonEmptyStr,
       }
-    JsonMemberDuplicated { count: _ } =>
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
       CodexPlanTypeMalformed {
-        cause: "account/read chatgpt account carries duplicate planType members" as NonEmptyStr,
+        cause: "account/read chatgpt account carries duplicate planType members" as std.types.NonEmptyStr,
       }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       CodexPlanTypeMalformed {
-        cause: "account/read account member is not a JSON object" as NonEmptyStr,
+        cause: "account/read account member is not a JSON object" as std.types.NonEmptyStr,
       }
   }
 }
 
 fn codex_account_not_an_object_realm() -> CodexAccountRealm {
   CodexAccountRealmUnobserved {
-    reason: "account/read account member is neither an object nor null" as NonEmptyStr,
+    reason: "account/read account member is neither an object nor null" as std.types.NonEmptyStr,
   }
 }
 
-fn codex_account_realm_from_account_value(account: JsonValue) -> CodexAccountRealm {
+fn codex_account_realm_from_account_value(account: extdeps.languages.json.emit.JsonValue) -> CodexAccountRealm {
   match account {
-    JsonNull => CodexAccountRealmAbsent
-    JsonObject { members: _ } =>
-      match json_object_unique_member(v: account, key: codex_account_type_key as String) {
-        JsonMemberFound { value: JsonString { value: t } } =>
-          if t == (codex_account_type_wire_name(t: CodexAccountTypeChatgpt) as String) {
+    extdeps.languages.json.emit.JsonNull => CodexAccountRealmAbsent
+    extdeps.languages.json.emit.JsonObject { members: _ } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: account, key: extdeps.llm.codex_app_server.codex_account_type_key as String) {
+        extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: t } } =>
+          if t == (extdeps.llm.codex_app_server.codex_account_type_wire_name(t: extdeps.llm.codex_app_server.CodexAccountTypeChatgpt) as String) {
             CodexChatgptRealm { plan: codex_chatgpt_plan_reading(account: account) }
-          } else if t == (codex_account_type_wire_name(t: CodexAccountTypeApiKey) as String) {
+          } else if t == (extdeps.llm.codex_app_server.codex_account_type_wire_name(t: extdeps.llm.codex_app_server.CodexAccountTypeApiKey) as String) {
             CodexApiKeyRealm
-          } else if t == (codex_account_type_wire_name(t: CodexAccountTypeAmazonBedrock) as String) {
+          } else if t == (extdeps.llm.codex_app_server.codex_account_type_wire_name(t: extdeps.llm.codex_app_server.CodexAccountTypeAmazonBedrock) as String) {
             CodexAmazonBedrockRealm
           } else if t == "" {
             CodexAccountRealmUnobserved {
-              reason: "account/read account type is an empty string" as NonEmptyStr,
+              reason: "account/read account type is an empty string" as std.types.NonEmptyStr,
             }
           } else {
-            CodexAccountRealmUnrecognizedType { native: t as NonEmptyStr }
+            CodexAccountRealmUnrecognizedType { native: t as std.types.NonEmptyStr }
           }
-        JsonMemberFound { value: _ } =>
+        extdeps.languages.json.parse.JsonMemberFound { value: _ } =>
           CodexAccountRealmUnobserved {
-            reason: "account/read account type is not a JSON string" as NonEmptyStr,
+            reason: "account/read account type is not a JSON string" as std.types.NonEmptyStr,
           }
-        JsonMemberAbsent =>
+        extdeps.languages.json.parse.JsonMemberAbsent =>
           CodexAccountRealmUnobserved {
-            reason: "account/read account omits the required type discriminant" as NonEmptyStr,
+            reason: "account/read account omits the required type discriminant" as std.types.NonEmptyStr,
           }
-        JsonMemberDuplicated { count: _ } =>
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
           CodexAccountRealmUnobserved {
-            reason: "account/read account carries duplicate type members" as NonEmptyStr,
+            reason: "account/read account carries duplicate type members" as std.types.NonEmptyStr,
           }
-        JsonMemberNotAnObject =>
+        extdeps.languages.json.parse.JsonMemberNotAnObject =>
           CodexAccountRealmUnobserved {
-            reason: "account/read account member is not a JSON object" as NonEmptyStr,
+            reason: "account/read account member is not a JSON object" as std.types.NonEmptyStr,
           }
       }
-    JsonString { value: _ } => codex_account_not_an_object_realm()
-    JsonNumber { lexeme: _ } => codex_account_not_an_object_realm()
-    JsonBool { value: _ } => codex_account_not_an_object_realm()
-    JsonArray { elements: _ } => codex_account_not_an_object_realm()
+    extdeps.languages.json.emit.JsonString { value: _ } => codex_account_not_an_object_realm()
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => codex_account_not_an_object_realm()
+    extdeps.languages.json.emit.JsonBool { value: _ } => codex_account_not_an_object_realm()
+    extdeps.languages.json.emit.JsonArray { elements: _ } => codex_account_not_an_object_realm()
   }
 }
 
-fn codex_account_realm_from_result(result: JsonValue) -> CodexAccountRealm {
-  match json_object_unique_member(
+fn codex_account_realm_from_result(result: extdeps.languages.json.emit.JsonValue) -> CodexAccountRealm {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: result,
-    key: codex_account_read_result_account_key as String,
+    key: extdeps.llm.codex_app_server.codex_account_read_result_account_key as String,
   ) {
-    JsonMemberFound { value: account } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: account } =>
       codex_account_realm_from_account_value(account: account)
-    JsonMemberAbsent => CodexAccountRealmAbsent
-    JsonMemberDuplicated { count: _ } =>
+    extdeps.languages.json.parse.JsonMemberAbsent => CodexAccountRealmAbsent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
       CodexAccountRealmUnobserved {
-        reason: "account/read result carries duplicate account members" as NonEmptyStr,
+        reason: "account/read result carries duplicate account members" as std.types.NonEmptyStr,
       }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       CodexAccountRealmUnobserved {
-        reason: "account/read result is not a JSON object" as NonEmptyStr,
+        reason: "account/read result is not a JSON object" as std.types.NonEmptyStr,
       }
   }
 }
 
-data codex_account_realm_unobserved_default: NonEmptyStr = "codex app-server account/read produced no decodable account frame on this trip" as NonEmptyStr
+data codex_account_realm_unobserved_default: std.types.NonEmptyStr = "codex app-server account/read produced no decodable account frame on this trip" as std.types.NonEmptyStr
 
 type CodexAccountStandingEvidence {
   itinerary: CodexPressItinerary
@@ -324,9 +230,9 @@ type CodexAccountStandingEvidence {
   account_realm: CodexAccountRealm
   credential_liveness: CodexCredentialLiveness
   rate_limits: AccountTripResponseObservation
-  rate_limit_buckets: List<CodexRateLimitBucketVerdict>
-  unknown_frame_digests: List<ContentHash>
-  stderr_digest: ContentHash?
+  rate_limit_buckets: std.types.List<CodexRateLimitBucketVerdict>
+  unknown_frame_digests: std.types.List<std.content_hash.ContentHash>
+  stderr_digest: std.content_hash.ContentHash?
   classification: AccountStandingClassification
 }
 
@@ -340,13 +246,13 @@ type ProviderProcessExit
 
 type ProviderProcessReceipt {
   exit: ProviderProcessExit
-  wire: ProviderWireEvidenceReceipt?
+  wire: gunbc.provider_wire_evidence.ProviderWireEvidenceReceipt?
 }
 
 type CodexAccountStandingReceipt {
   subject: CodexAccountPreflightSubject
   standing: CodexAccountStandingSummary
-  wire_evidence: ProviderWireEvidenceReceipt?
+  wire_evidence: gunbc.provider_wire_evidence.ProviderWireEvidenceReceipt?
   process: ProviderProcessReceipt
 }
 
@@ -355,15 +261,15 @@ type CodexPressOutcome
       receipt: CodexAccountStandingReceipt
     }
   | CodexPressLoginRequired {
-      reason: NonEmptyStr
+      reason: std.types.NonEmptyStr
       receipt: CodexAccountStandingReceipt
     }
   | CodexPressUnavailable {
-      reason: NonEmptyStr
+      reason: std.types.NonEmptyStr
       process: ProviderProcessReceipt
     }
   | CodexPressRefused {
-      reason: NonEmptyStr
+      reason: std.types.NonEmptyStr
       receipt: CodexAccountStandingReceipt
     }
 
@@ -416,14 +322,14 @@ fn standing_is_redacted_projection(summary: CodexAccountStandingSummary) -> Bool
 }
 
 fn binding_from_initialize_session(
-  bundle: CodexRuntimeBundle,
-  projected: ProviderInterfaceBinding,
-) -> ProviderInterfaceBinding {
-  ProviderInterfaceBinding {
+  bundle: gunbc.package_delivery.CodexRuntimeBundle,
+  projected: gunbc.provider_interface_binding.ProviderInterfaceBinding,
+) -> gunbc.provider_interface_binding.ProviderInterfaceBinding {
+  gunbc.provider_interface_binding.ProviderInterfaceBinding {
     interface: projected.interface,
-    transport: CodexAppServerStdio,
+    transport: extdeps.llm.codex_app_server.CodexAppServerStdio,
     executable: projected.executable,
-    runtime_identity: codex_bundle_identity(bundle: bundle),
+    runtime_identity: gunbc.codex_runtime_bundle.codex_bundle_identity(bundle: bundle),
     protocol_schema_identity: bundle.receipt.protocol_schema_identity,
   }
 }
@@ -431,44 +337,44 @@ fn binding_from_initialize_session(
 fn codex_press_account_trip_request_lines() -> String {
   join(
     [
-      codex_app_server_initialize_request_line() as String,
-      codex_app_server_initialized_notification_line() as String,
-      codex_app_server_account_read_request_line() as String,
-      codex_app_server_rate_limits_read_request_line() as String,
+      extdeps.llm.codex_app_server.codex_app_server_initialize_request_line() as String,
+      extdeps.llm.codex_app_server.codex_app_server_initialized_notification_line() as String,
+      extdeps.llm.codex_app_server.codex_app_server_account_read_request_line() as String,
+      extdeps.llm.codex_app_server.codex_app_server_rate_limits_read_request_line() as String,
     ],
     "\n",
   ) + "\n"
 }
 
 type CodexTripLock {
-  lock_path: NonEmptyStr
+  lock_path: std.types.NonEmptyStr
   conflict_exit_code: Int
 }
 
 fn codex_press_account_trip_program(lock: CodexTripLock?) -> String {
   match lock {
-    Absent => env_path_resolved_program().invocation as String
-    Present { value: _ } => flock_program().invocation as String
+    Absent => extdeps.tools.env.env_path_resolved_program().invocation as String
+    Present { value: _ } => extdeps.tools.util_linux_flock.flock_program().invocation as String
   }
 }
 
 fn codex_press_account_trip_argv_words(
-  executable: FilePath,
-  codex_home: FilePath,
+  executable: std.types.FilePath,
+  codex_home: std.types.FilePath,
   lock: CodexTripLock?,
-) -> List<String> {
-  let env_args = env_prefixed_args(
-    bindings: [EnvSet { name: "CODEX_HOME", value: codex_home as String }],
+) -> std.types.List<String> {
+  let env_args = extdeps.tools.env.env_prefixed_args(
+    bindings: [std.env_binding.EnvSet { name: "CODEX_HOME", value: codex_home as String }],
     command_argv: [executable as String, "app-server", "--stdio"],
   )
   match lock {
     Absent => env_args
     Present { value: l } =>
       skip(
-        flock_exclusive_nonblocking_words(
+        extdeps.tools.util_linux_flock.flock_exclusive_nonblocking_words(
           lock_path: l.lock_path,
           conflict_exit_code: l.conflict_exit_code,
-          command: concat([env_path_resolved_program().invocation as String], env_args),
+          command: concat([extdeps.tools.env.env_path_resolved_program().invocation as String], env_args),
         ),
         1,
       )
@@ -476,115 +382,115 @@ fn codex_press_account_trip_argv_words(
 }
 
 fn codex_press_account_trip_argv_admission(
-  executable: FilePath,
-  codex_home: FilePath,
+  executable: std.types.FilePath,
+  codex_home: std.types.FilePath,
   lock: CodexTripLock?,
-) -> ProcessArgvExpansion {
+) -> v2.std.compilers.cli_surface.ProcessArgvExpansion {
   let words = codex_press_account_trip_argv_words(
     executable: executable,
     codex_home: codex_home,
     lock: lock,
   )
-  process_argv_expansion(surface: cli_surface_of_literal_words(words: words))
+  v2.std.compilers.cli_surface.process_argv_expansion(surface: v2.std.compilers.cli_surface.cli_surface_of_literal_words(words: words))
 }
 
 
-fn json_rpc_id_as_int(v: JsonValue) -> Int? {
+fn json_rpc_id_as_int(v: extdeps.languages.json.emit.JsonValue) -> Int? {
   match v {
-    JsonNumber { lexeme: l } => parse_int(s: l as String)
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonString { value: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: l } => parse_int(s: l as String)
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn json_rpc_error_message(err: JsonValue) -> NonEmptyStr? {
-  match json_object_unique_member(v: err, key: "message") {
-    JsonMemberFound { value: JsonString { value: msg } } =>
+fn json_rpc_error_message(err: extdeps.languages.json.emit.JsonValue) -> std.types.NonEmptyStr? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: err, key: "message") {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: msg } } =>
       if msg == "" {
         none
       } else {
-        Present { value: msg as NonEmptyStr }
+        Present { value: msg as std.types.NonEmptyStr }
       }
-    JsonMemberFound { value: _ } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn native_cause_from_json_rpc_error(err: JsonValue) -> AccountTripFrameDisposition {
+fn native_cause_from_json_rpc_error(err: extdeps.languages.json.emit.JsonValue) -> AccountTripFrameDisposition {
   match json_rpc_error_message(err: err) {
     Present { value: msg } => AccountTripNativeCauseUnknown { message: msg }
     Absent => AccountTripNativeCauseMessageUnreadable
   }
 }
 
-fn disposition_from_initialize_result(result: JsonValue) -> AccountTripFrameDisposition {
-  match json_object_unique_member(
+fn disposition_from_initialize_result(result: extdeps.languages.json.emit.JsonValue) -> AccountTripFrameDisposition {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: result,
-    key: codex_initialize_result_user_agent_key as String,
+    key: extdeps.llm.codex_app_server.codex_initialize_result_user_agent_key as String,
   ) {
-    JsonMemberFound { value: JsonString { value: ua } } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: ua } } =>
       if ua == "" {
         AccountTripResultUnusable
       } else {
         AccountTripResultOk
       }
-    JsonMemberFound { value: JsonNull } => AccountTripResultUnusable
-    JsonMemberFound { value: JsonBool { value: _ } } => AccountTripResultUnusable
-    JsonMemberFound { value: JsonNumber { lexeme: _ } } => AccountTripResultUnusable
-    JsonMemberFound { value: JsonArray { elements: _ } } => AccountTripResultUnusable
-    JsonMemberFound { value: JsonObject { members: _ } } => AccountTripResultUnusable
-    JsonMemberAbsent => AccountTripResultUnusable
-    JsonMemberDuplicated { count: _ } => AccountTripResultUnusable
-    JsonMemberNotAnObject => AccountTripResultUnusable
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => AccountTripResultUnusable
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => AccountTripResultUnusable
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => AccountTripResultUnusable
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => AccountTripResultUnusable
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => AccountTripResultUnusable
+    extdeps.languages.json.parse.JsonMemberAbsent => AccountTripResultUnusable
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => AccountTripResultUnusable
+    extdeps.languages.json.parse.JsonMemberNotAnObject => AccountTripResultUnusable
   }
 }
 
-fn disposition_from_account_read_result(result: JsonValue) -> AccountTripFrameDisposition {
-  match json_object_unique_member(
+fn disposition_from_account_read_result(result: extdeps.languages.json.emit.JsonValue) -> AccountTripFrameDisposition {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: result,
-    key: codex_account_read_result_account_key as String,
+    key: extdeps.llm.codex_app_server.codex_account_read_result_account_key as String,
   ) {
-    JsonMemberFound { value: JsonNull } => AccountTripLoginRequiredSignal
-    JsonMemberFound { value: JsonObject { members: ms } } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => AccountTripLoginRequiredSignal
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: ms } } =>
       if count(ms) == 0 {
         AccountTripMissing
       } else {
         AccountTripResultOk
       }
-    JsonMemberFound { value: _ } => AccountTripMissing
-    JsonMemberAbsent =>
-      match json_object_unique_member(
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => AccountTripMissing
+    extdeps.languages.json.parse.JsonMemberAbsent =>
+      match extdeps.languages.json.parse.json_object_unique_member(
         v: result,
-        key: codex_account_read_result_requires_openai_auth_key as String,
+        key: extdeps.llm.codex_app_server.codex_account_read_result_requires_openai_auth_key as String,
       ) {
-        JsonMemberFound { value: JsonBool { value: true } } => AccountTripLoginRequiredSignal
-        JsonMemberFound { value: _ } => AccountTripMissing
-        JsonMemberAbsent => AccountTripMissing
-        JsonMemberDuplicated { count: _ } => AccountTripMissing
-        JsonMemberNotAnObject => AccountTripMissing
+        extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: true } } => AccountTripLoginRequiredSignal
+        extdeps.languages.json.parse.JsonMemberFound { value: _ } => AccountTripMissing
+        extdeps.languages.json.parse.JsonMemberAbsent => AccountTripMissing
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => AccountTripMissing
+        extdeps.languages.json.parse.JsonMemberNotAnObject => AccountTripMissing
       }
-    JsonMemberDuplicated { count: _ } => AccountTripMissing
-    JsonMemberNotAnObject => AccountTripMissing
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => AccountTripMissing
+    extdeps.languages.json.parse.JsonMemberNotAnObject => AccountTripMissing
   }
 }
 
-fn json_number_as_int(v: JsonValue) -> Int? {
+fn json_number_as_int(v: extdeps.languages.json.emit.JsonValue) -> Int? {
   match v {
-    JsonNumber { lexeme: l } => parse_int(s: l as String)
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonString { value: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: l } => parse_int(s: l as String)
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn json_number_as_epoch_secs(v: JsonValue) -> EpochSecs? {
+fn json_number_as_epoch_secs(v: extdeps.languages.json.emit.JsonValue) -> std.types.EpochSecs? {
   match json_number_as_int(v: v) {
     Absent => none
     Present { value: n } =>
@@ -596,164 +502,164 @@ fn json_number_as_epoch_secs(v: JsonValue) -> EpochSecs? {
   }
 }
 
-fn rate_limit_window_used_percent(window: JsonValue) -> Int? {
-  match json_object_unique_member(
+fn rate_limit_window_used_percent(window: extdeps.languages.json.emit.JsonValue) -> Int? {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: window,
-    key: codex_rate_limits_window_used_percent_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_window_used_percent_key as String,
   ) {
-    JsonMemberFound { value: pct } => json_number_as_int(v: pct)
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberFound { value: pct } => json_number_as_int(v: pct)
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn rate_limit_window_is_saturated(window: JsonValue) -> Bool {
+fn rate_limit_window_is_saturated(window: extdeps.languages.json.emit.JsonValue) -> Bool {
   match rate_limit_window_used_percent(window: window) {
     Absent => false
     Present { value: pct } => pct >= 100
   }
 }
 
-fn rate_limit_window_shows_remaining_capacity(window: JsonValue) -> Bool {
+fn rate_limit_window_shows_remaining_capacity(window: extdeps.languages.json.emit.JsonValue) -> Bool {
   match rate_limit_window_used_percent(window: window) {
     Absent => false
     Present { value: pct } => pct < 100
   }
 }
 
-fn rate_limits_snapshot_has_exhaustion_signal(snapshot: JsonValue) -> Bool {
-  match json_object_unique_member(
+fn rate_limits_snapshot_has_exhaustion_signal(snapshot: extdeps.languages.json.emit.JsonValue) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: snapshot,
-    key: codex_rate_limits_snapshot_rate_limit_reached_type_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_snapshot_rate_limit_reached_type_key as String,
   ) {
-    JsonMemberFound { value: JsonString { value: t } } => t != ""
-    JsonMemberFound { value: _ } => rate_limits_snapshot_spend_or_window_signal(snapshot: snapshot)
-    JsonMemberAbsent => rate_limits_snapshot_spend_or_window_signal(snapshot: snapshot)
-    JsonMemberDuplicated { count: _ } => rate_limits_snapshot_spend_or_window_signal(snapshot: snapshot)
-    JsonMemberNotAnObject => rate_limits_snapshot_spend_or_window_signal(snapshot: snapshot)
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: t } } => t != ""
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => rate_limits_snapshot_spend_or_window_signal(snapshot: snapshot)
+    extdeps.languages.json.parse.JsonMemberAbsent => rate_limits_snapshot_spend_or_window_signal(snapshot: snapshot)
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => rate_limits_snapshot_spend_or_window_signal(snapshot: snapshot)
+    extdeps.languages.json.parse.JsonMemberNotAnObject => rate_limits_snapshot_spend_or_window_signal(snapshot: snapshot)
   }
 }
 
-fn rate_limits_snapshot_spend_or_window_signal(snapshot: JsonValue) -> Bool {
-  match json_object_unique_member(
+fn rate_limits_snapshot_spend_or_window_signal(snapshot: extdeps.languages.json.emit.JsonValue) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: snapshot,
-    key: codex_rate_limits_snapshot_spend_control_reached_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_snapshot_spend_control_reached_key as String,
   ) {
-    JsonMemberFound { value: JsonBool { value: true } } => true
-    JsonMemberFound { value: _ } => rate_limits_snapshot_window_signal(snapshot: snapshot)
-    JsonMemberAbsent => rate_limits_snapshot_window_signal(snapshot: snapshot)
-    JsonMemberDuplicated { count: _ } => rate_limits_snapshot_window_signal(snapshot: snapshot)
-    JsonMemberNotAnObject => rate_limits_snapshot_window_signal(snapshot: snapshot)
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: true } } => true
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => rate_limits_snapshot_window_signal(snapshot: snapshot)
+    extdeps.languages.json.parse.JsonMemberAbsent => rate_limits_snapshot_window_signal(snapshot: snapshot)
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => rate_limits_snapshot_window_signal(snapshot: snapshot)
+    extdeps.languages.json.parse.JsonMemberNotAnObject => rate_limits_snapshot_window_signal(snapshot: snapshot)
   }
 }
 
-fn rate_limits_snapshot_window_signal(snapshot: JsonValue) -> Bool {
+fn rate_limits_snapshot_window_signal(snapshot: extdeps.languages.json.emit.JsonValue) -> Bool {
   rate_limits_snapshot_window_saturated(
     snapshot: snapshot,
-    key: codex_rate_limits_snapshot_primary_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_snapshot_primary_key as String,
   )
     || rate_limits_snapshot_window_saturated(
       snapshot: snapshot,
-      key: codex_rate_limits_snapshot_secondary_key as String,
+      key: extdeps.llm.codex_app_server.codex_rate_limits_snapshot_secondary_key as String,
     )
 }
 
-fn rate_limits_snapshot_window_saturated(snapshot: JsonValue, key: String) -> Bool {
-  match json_object_unique_member(v: snapshot, key: key) {
-    JsonMemberFound { value: window } => rate_limit_window_is_saturated(window: window)
-    JsonMemberAbsent => false
-    JsonMemberDuplicated { count: _ } => false
-    JsonMemberNotAnObject => false
+fn rate_limits_snapshot_window_saturated(snapshot: extdeps.languages.json.emit.JsonValue, key: String) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(v: snapshot, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: window } => rate_limit_window_is_saturated(window: window)
+    extdeps.languages.json.parse.JsonMemberAbsent => false
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => false
+    extdeps.languages.json.parse.JsonMemberNotAnObject => false
   }
 }
 
-fn rate_limits_snapshot_window_has_capacity(snapshot: JsonValue, key: String) -> Bool {
-  match json_object_unique_member(v: snapshot, key: key) {
-    JsonMemberFound { value: window } =>
+fn rate_limits_snapshot_window_has_capacity(snapshot: extdeps.languages.json.emit.JsonValue, key: String) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(v: snapshot, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: window } =>
       rate_limit_window_shows_remaining_capacity(window: window)
-    JsonMemberAbsent => false
-    JsonMemberDuplicated { count: _ } => false
-    JsonMemberNotAnObject => false
+    extdeps.languages.json.parse.JsonMemberAbsent => false
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => false
+    extdeps.languages.json.parse.JsonMemberNotAnObject => false
   }
 }
 
-fn rate_limits_primary_resets_at(snapshot: JsonValue) -> EpochSecs? {
-  match json_object_unique_member(
+fn rate_limits_primary_resets_at(snapshot: extdeps.languages.json.emit.JsonValue) -> std.types.EpochSecs? {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: snapshot,
-    key: codex_rate_limits_snapshot_primary_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_snapshot_primary_key as String,
   ) {
-    JsonMemberFound { value: window } =>
-      match json_object_unique_member(
+    extdeps.languages.json.parse.JsonMemberFound { value: window } =>
+      match extdeps.languages.json.parse.json_object_unique_member(
         v: window,
-        key: codex_rate_limits_window_resets_at_key as String,
+        key: extdeps.llm.codex_app_server.codex_rate_limits_window_resets_at_key as String,
       ) {
-        JsonMemberFound { value: ts } => json_number_as_epoch_secs(v: ts)
-        JsonMemberAbsent => none
-        JsonMemberDuplicated { count: _ } => none
-        JsonMemberNotAnObject => none
+        extdeps.languages.json.parse.JsonMemberFound { value: ts } => json_number_as_epoch_secs(v: ts)
+        extdeps.languages.json.parse.JsonMemberAbsent => none
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+        extdeps.languages.json.parse.JsonMemberNotAnObject => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn rate_limits_reached_type(snapshot: JsonValue) -> NonEmptyStr? {
-  match json_object_unique_member(
+fn rate_limits_reached_type(snapshot: extdeps.languages.json.emit.JsonValue) -> std.types.NonEmptyStr? {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: snapshot,
-    key: codex_rate_limits_snapshot_rate_limit_reached_type_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_snapshot_rate_limit_reached_type_key as String,
   ) {
-    JsonMemberFound { value: JsonString { value: t } } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: t } } =>
       if t == "" {
         none
       } else {
-        Present { value: t as NonEmptyStr }
+        Present { value: t as std.types.NonEmptyStr }
       }
-    JsonMemberFound { value: _ } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
 type CodexRateLimitIdReading
-  = CodexRateLimitIdObserved { limit_id: NonEmptyStr }
+  = CodexRateLimitIdObserved { limit_id: std.types.NonEmptyStr }
   | CodexRateLimitIdAbsentLegacyMirror
-  | CodexRateLimitIdMalformed { cause: NonEmptyStr }
+  | CodexRateLimitIdMalformed { cause: std.types.NonEmptyStr }
 
-fn rate_limits_snapshot_limit_id(snapshot: JsonValue) -> CodexRateLimitIdReading {
-  match json_object_unique_member(
+fn rate_limits_snapshot_limit_id(snapshot: extdeps.languages.json.emit.JsonValue) -> CodexRateLimitIdReading {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: snapshot,
-    key: codex_rate_limits_snapshot_limit_id_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_snapshot_limit_id_key as String,
   ) {
-    JsonMemberFound { value: JsonString { value: id } } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: id } } =>
       if id == "" {
         CodexRateLimitIdMalformed {
-          cause: "rateLimits snapshot limitId is an empty string" as NonEmptyStr,
+          cause: "rateLimits snapshot limitId is an empty string" as std.types.NonEmptyStr,
         }
       } else {
-        CodexRateLimitIdObserved { limit_id: id as NonEmptyStr }
+        CodexRateLimitIdObserved { limit_id: id as std.types.NonEmptyStr }
       }
-    JsonMemberFound { value: _ } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } =>
       CodexRateLimitIdMalformed {
-        cause: "rateLimits snapshot limitId is not a JSON string" as NonEmptyStr,
+        cause: "rateLimits snapshot limitId is not a JSON string" as std.types.NonEmptyStr,
       }
-    JsonMemberAbsent => CodexRateLimitIdAbsentLegacyMirror
-    JsonMemberDuplicated { count: _ } =>
+    extdeps.languages.json.parse.JsonMemberAbsent => CodexRateLimitIdAbsentLegacyMirror
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
       CodexRateLimitIdMalformed {
-        cause: "rateLimits snapshot carries duplicate limitId members" as NonEmptyStr,
+        cause: "rateLimits snapshot carries duplicate limitId members" as std.types.NonEmptyStr,
       }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       CodexRateLimitIdMalformed {
-        cause: "rateLimits snapshot is not a JSON object" as NonEmptyStr,
+        cause: "rateLimits snapshot is not a JSON object" as std.types.NonEmptyStr,
       }
   }
 }
 
 fn verdict_from_rate_limits_snapshot(
-  limit_id: NonEmptyStr,
-  snapshot: JsonValue,
+  limit_id: std.types.NonEmptyStr,
+  snapshot: extdeps.languages.json.emit.JsonValue,
 ) -> CodexRateLimitBucketVerdict {
   if rate_limits_snapshot_has_exhaustion_signal(snapshot: snapshot) {
     CodexBucketUnavailableUntilReset {
@@ -763,11 +669,11 @@ fn verdict_from_rate_limits_snapshot(
     }
   } else if rate_limits_snapshot_window_has_capacity(
     snapshot: snapshot,
-    key: codex_rate_limits_snapshot_primary_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_snapshot_primary_key as String,
   )
     || rate_limits_snapshot_window_has_capacity(
       snapshot: snapshot,
-      key: codex_rate_limits_snapshot_secondary_key as String,
+      key: extdeps.llm.codex_app_server.codex_rate_limits_snapshot_secondary_key as String,
     ) {
     CodexBucketCapacityAvailable { limit_id: limit_id }
   } else {
@@ -775,9 +681,9 @@ fn verdict_from_rate_limits_snapshot(
   }
 }
 
-fn rate_limit_buckets_from_by_limit_id(by_id: JsonValue) -> List<CodexRateLimitBucketVerdict> {
+fn rate_limit_buckets_from_by_limit_id(by_id: extdeps.languages.json.emit.JsonValue) -> std.types.List<CodexRateLimitBucketVerdict> {
   match by_id {
-    JsonObject { members: ms } =>
+    extdeps.languages.json.emit.JsonObject { members: ms } =>
       fold(
         ms,
         init: [],
@@ -787,50 +693,50 @@ fn rate_limit_buckets_from_by_limit_id(by_id: JsonValue) -> List<CodexRateLimitB
           } else {
             acc |> list_push(
               verdict_from_rate_limits_snapshot(
-                limit_id: kv.key as NonEmptyStr,
+                limit_id: kv.key as std.types.NonEmptyStr,
                 snapshot: kv.value,
               ),
             )
           },
       )
-    JsonNull => []
-    JsonBool { value: _ } => []
-    JsonNumber { lexeme: _ } => []
-    JsonString { value: _ } => []
-    JsonArray { elements: _ } => []
+    extdeps.languages.json.emit.JsonNull => []
+    extdeps.languages.json.emit.JsonBool { value: _ } => []
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => []
+    extdeps.languages.json.emit.JsonString { value: _ } => []
+    extdeps.languages.json.emit.JsonArray { elements: _ } => []
   }
 }
 
-fn rate_limit_buckets_from_result(result: JsonValue) -> List<CodexRateLimitBucketVerdict> {
-  match json_object_unique_member(
+fn rate_limit_buckets_from_result(result: extdeps.languages.json.emit.JsonValue) -> std.types.List<CodexRateLimitBucketVerdict> {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: result,
-    key: codex_rate_limits_result_by_limit_id_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_result_by_limit_id_key as String,
   ) {
-    JsonMemberFound { value: by_id } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: by_id } =>
       match by_id {
-        JsonObject { members: _ } => rate_limit_buckets_from_by_limit_id(by_id: by_id)
-        JsonNull => rate_limit_buckets_from_legacy_rate_limits(result: result)
-        JsonBool { value: _ } => rate_limit_buckets_from_legacy_rate_limits(result: result)
-        JsonNumber { lexeme: _ } => rate_limit_buckets_from_legacy_rate_limits(result: result)
-        JsonString { value: _ } => rate_limit_buckets_from_legacy_rate_limits(result: result)
-        JsonArray { elements: _ } => rate_limit_buckets_from_legacy_rate_limits(result: result)
+        extdeps.languages.json.emit.JsonObject { members: _ } => rate_limit_buckets_from_by_limit_id(by_id: by_id)
+        extdeps.languages.json.emit.JsonNull => rate_limit_buckets_from_legacy_rate_limits(result: result)
+        extdeps.languages.json.emit.JsonBool { value: _ } => rate_limit_buckets_from_legacy_rate_limits(result: result)
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => rate_limit_buckets_from_legacy_rate_limits(result: result)
+        extdeps.languages.json.emit.JsonString { value: _ } => rate_limit_buckets_from_legacy_rate_limits(result: result)
+        extdeps.languages.json.emit.JsonArray { elements: _ } => rate_limit_buckets_from_legacy_rate_limits(result: result)
       }
-    JsonMemberAbsent => rate_limit_buckets_from_legacy_rate_limits(result: result)
-    JsonMemberDuplicated { count: _ } => []
-    JsonMemberNotAnObject => []
+    extdeps.languages.json.parse.JsonMemberAbsent => rate_limit_buckets_from_legacy_rate_limits(result: result)
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => []
+    extdeps.languages.json.parse.JsonMemberNotAnObject => []
   }
 }
 
 fn rate_limit_buckets_from_legacy_rate_limits(
-  result: JsonValue,
-) -> List<CodexRateLimitBucketVerdict> {
-  match json_object_unique_member(
+  result: extdeps.languages.json.emit.JsonValue,
+) -> std.types.List<CodexRateLimitBucketVerdict> {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: result,
-    key: codex_rate_limits_result_rate_limits_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_result_rate_limits_key as String,
   ) {
-    JsonMemberFound { value: snapshot } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: snapshot } =>
       match snapshot {
-        JsonObject { members: _ } =>
+        extdeps.languages.json.emit.JsonObject { members: _ } =>
           match rate_limits_snapshot_limit_id(snapshot: snapshot) {
             CodexRateLimitIdObserved { limit_id: observed } =>
               [
@@ -842,47 +748,47 @@ fn rate_limit_buckets_from_legacy_rate_limits(
             CodexRateLimitIdAbsentLegacyMirror =>
               [
                 verdict_from_rate_limits_snapshot(
-                  limit_id: codex_default_rate_limit_id,
+                  limit_id: extdeps.llm.codex_app_server.codex_default_rate_limit_id,
                   snapshot: snapshot,
                 ),
               ]
             CodexRateLimitIdMalformed { cause: _ } => []
           }
-        JsonNull => []
-        JsonBool { value: _ } => []
-        JsonNumber { lexeme: _ } => []
-        JsonString { value: _ } => []
-        JsonArray { elements: _ } => []
+        extdeps.languages.json.emit.JsonNull => []
+        extdeps.languages.json.emit.JsonBool { value: _ } => []
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => []
+        extdeps.languages.json.emit.JsonString { value: _ } => []
+        extdeps.languages.json.emit.JsonArray { elements: _ } => []
       }
-    JsonMemberAbsent => []
-    JsonMemberDuplicated { count: _ } => []
-    JsonMemberNotAnObject => []
+    extdeps.languages.json.parse.JsonMemberAbsent => []
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => []
+    extdeps.languages.json.parse.JsonMemberNotAnObject => []
   }
 }
 
-fn disposition_from_rate_limits_result(result: JsonValue) -> AccountTripFrameDisposition {
-  match json_object_unique_member(
+fn disposition_from_rate_limits_result(result: extdeps.languages.json.emit.JsonValue) -> AccountTripFrameDisposition {
+  match extdeps.languages.json.parse.json_object_unique_member(
     v: result,
-    key: codex_rate_limits_result_rate_limits_key as String,
+    key: extdeps.llm.codex_app_server.codex_rate_limits_result_rate_limits_key as String,
   ) {
-    JsonMemberFound { value: snapshot } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: snapshot } =>
       match snapshot {
-        JsonObject { members: _ } => AccountTripResultOk
-        JsonNull => AccountTripMissing
-        JsonBool { value: _ } => AccountTripMissing
-        JsonNumber { lexeme: _ } => AccountTripMissing
-        JsonString { value: _ } => AccountTripMissing
-        JsonArray { elements: _ } => AccountTripMissing
+        extdeps.languages.json.emit.JsonObject { members: _ } => AccountTripResultOk
+        extdeps.languages.json.emit.JsonNull => AccountTripMissing
+        extdeps.languages.json.emit.JsonBool { value: _ } => AccountTripMissing
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => AccountTripMissing
+        extdeps.languages.json.emit.JsonString { value: _ } => AccountTripMissing
+        extdeps.languages.json.emit.JsonArray { elements: _ } => AccountTripMissing
       }
-    JsonMemberAbsent => AccountTripMissing
-    JsonMemberDuplicated { count: _ } => AccountTripMissing
-    JsonMemberNotAnObject => AccountTripMissing
+    extdeps.languages.json.parse.JsonMemberAbsent => AccountTripMissing
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => AccountTripMissing
+    extdeps.languages.json.parse.JsonMemberNotAnObject => AccountTripMissing
   }
 }
 
 fn codex_bucket_verdict_for_limit_id(
-  buckets: List<CodexRateLimitBucketVerdict>,
-  limit_id: NonEmptyStr,
+  buckets: std.types.List<CodexRateLimitBucketVerdict>,
+  limit_id: std.types.NonEmptyStr,
 ) -> CodexRateLimitBucketVerdict? {
   fold(
     buckets,
@@ -916,14 +822,14 @@ fn codex_bucket_verdict_for_limit_id(
 }
 
 fn classification_from_codex_default_bucket(
-  buckets: List<CodexRateLimitBucketVerdict>,
+  buckets: std.types.List<CodexRateLimitBucketVerdict>,
 ) -> AccountStandingClassification {
   if count(buckets) == 0 {
     AccountStandingIncomplete
   } else {
     match codex_bucket_verdict_for_limit_id(
       buckets: buckets,
-      limit_id: codex_default_rate_limit_id,
+      limit_id: extdeps.llm.codex_app_server.codex_default_rate_limit_id,
     ) {
       Absent => AccountStandingIncomplete
       Present { value: CodexBucketCapacityAvailable { limit_id: _ } } =>
@@ -936,36 +842,36 @@ fn classification_from_codex_default_bucket(
   }
 }
 
-fn disposition_from_structured_rpc_error(err: JsonValue) -> AccountTripFrameDisposition {
-  match json_object_unique_member(v: err, key: "code") {
-    JsonMemberFound { value: JsonString { value: code } } =>
-      if code == (codex_structured_error_code_rate_limit_reached as String)
-        || code == (codex_structured_error_code_quota_exceeded as String) {
+fn disposition_from_structured_rpc_error(err: extdeps.languages.json.emit.JsonValue) -> AccountTripFrameDisposition {
+  match extdeps.languages.json.parse.json_object_unique_member(v: err, key: "code") {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: code } } =>
+      if code == (extdeps.llm.codex_app_server.codex_structured_error_code_rate_limit_reached as String)
+        || code == (extdeps.llm.codex_app_server.codex_structured_error_code_quota_exceeded as String) {
         AccountTripQuotaSignal
-      } else if code == (codex_structured_error_code_authentication_required as String)
-        || code == (codex_account_read_result_requires_openai_auth_key as String) {
+      } else if code == (extdeps.llm.codex_app_server.codex_structured_error_code_authentication_required as String)
+        || code == (extdeps.llm.codex_app_server.codex_account_read_result_requires_openai_auth_key as String) {
         AccountTripLoginRequiredSignal
       } else {
         native_cause_from_json_rpc_error(err: err)
       }
-    JsonMemberFound { value: JsonNumber { lexeme: n } } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: n } } =>
       match parse_int(s: n as String) {
         Present { value: c } => AccountTripNativeCauseNumericCode { code: c }
         Absent => native_cause_from_json_rpc_error(err: err)
       }
-    JsonMemberFound { value: _ } => native_cause_from_json_rpc_error(err: err)
-    JsonMemberAbsent => native_cause_from_json_rpc_error(err: err)
-    JsonMemberDuplicated { count: _ } => native_cause_from_json_rpc_error(err: err)
-    JsonMemberNotAnObject => native_cause_from_json_rpc_error(err: err)
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => native_cause_from_json_rpc_error(err: err)
+    extdeps.languages.json.parse.JsonMemberAbsent => native_cause_from_json_rpc_error(err: err)
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => native_cause_from_json_rpc_error(err: err)
+    extdeps.languages.json.parse.JsonMemberNotAnObject => native_cause_from_json_rpc_error(err: err)
   }
 }
 
-fn disposition_for_id_response(id: Int, obj: JsonValue) -> AccountTripFrameDisposition {
-  match json_object_unique_member(v: obj, key: "error") {
-    JsonMemberFound { value: err } => disposition_from_structured_rpc_error(err: err)
-    JsonMemberAbsent =>
-      match json_object_unique_member(v: obj, key: "result") {
-        JsonMemberFound { value: result } =>
+fn disposition_for_id_response(id: Int, obj: extdeps.languages.json.emit.JsonValue) -> AccountTripFrameDisposition {
+  match extdeps.languages.json.parse.json_object_unique_member(v: obj, key: "error") {
+    extdeps.languages.json.parse.JsonMemberFound { value: err } => disposition_from_structured_rpc_error(err: err)
+    extdeps.languages.json.parse.JsonMemberAbsent =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: obj, key: "result") {
+        extdeps.languages.json.parse.JsonMemberFound { value: result } =>
           if id == 1 {
             disposition_from_initialize_result(result: result)
           } else if id == 2 {
@@ -975,12 +881,12 @@ fn disposition_for_id_response(id: Int, obj: JsonValue) -> AccountTripFrameDispo
           } else {
             AccountTripMissing
           }
-        JsonMemberAbsent => AccountTripMissing
-        JsonMemberDuplicated { count: _ } => AccountTripMissing
-        JsonMemberNotAnObject => AccountTripMissing
+        extdeps.languages.json.parse.JsonMemberAbsent => AccountTripMissing
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => AccountTripMissing
+        extdeps.languages.json.parse.JsonMemberNotAnObject => AccountTripMissing
       }
-    JsonMemberDuplicated { count: _ } => AccountTripMissing
-    JsonMemberNotAnObject => AccountTripMissing
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => AccountTripMissing
+    extdeps.languages.json.parse.JsonMemberNotAnObject => AccountTripMissing
   }
 }
 
@@ -1020,8 +926,8 @@ type AccountTripParseAcc {
   account_read: AccountTripResponseObservation
   account_realm: CodexAccountRealm
   rate_limits: AccountTripResponseObservation
-  rate_limit_buckets: List<CodexRateLimitBucketVerdict>
-  unknown_frame_digests: List<ContentHash>
+  rate_limit_buckets: std.types.List<CodexRateLimitBucketVerdict>
+  unknown_frame_digests: std.types.List<std.content_hash.ContentHash>
   retention_failed: Bool
 }
 
@@ -1039,19 +945,19 @@ fn empty_account_trip_parse_acc() -> AccountTripParseAcc {
 
 fn digest_account_trip_line(
   line: String,
-  evidence_root: FilePath,
+  evidence_root: std.types.FilePath,
   mode: AccountTripDigestMode,
-) -> ContentHash? {
+) -> std.content_hash.ContentHash? {
   if line == "" {
     none
   } else {
     match mode {
       AccountTripDigestStructural =>
-        Present { value: content_hash_of_value(value: line as NonEmptyStr) }
+        Present { value: std.content_hash.content_hash_of_value(value: line as std.types.NonEmptyStr) }
       AccountTripDigestRetainPrivateSha512 =>
-        match retain_private_evidence_bytes_detailed(root: evidence_root, bytes: line) {
-          PrivateEvidenceBytesRetentionRefused { cause: _ } => none
-          PrivateEvidenceBytesRetained { ref: _, content_digest: digest, byte_count: _ } =>
+        match gunbc.provider_wire_evidence.retain_private_evidence_bytes_detailed(root: evidence_root, bytes: line) {
+          gunbc.provider_wire_evidence.PrivateEvidenceBytesRetentionRefused { cause: _ } => none
+          gunbc.provider_wire_evidence.PrivateEvidenceBytesRetained { ref: _, content_digest: digest, byte_count: _ } =>
             Present { value: digest }
         }
     }
@@ -1061,7 +967,7 @@ fn digest_account_trip_line(
 fn push_unknown_digest(
   acc: AccountTripParseAcc,
   line: String,
-  evidence_root: FilePath,
+  evidence_root: std.types.FilePath,
   mode: AccountTripDigestMode,
 ) -> AccountTripParseAcc {
   match digest_account_trip_line(line: line, evidence_root: evidence_root, mode: mode) {
@@ -1103,16 +1009,16 @@ fn push_unknown_digest(
 
 fn buckets_from_rate_limits_frame(
   current: AccountTripResponseObservation,
-  prior_buckets: List<CodexRateLimitBucketVerdict>,
-  obj: JsonValue,
-) -> List<CodexRateLimitBucketVerdict> {
+  prior_buckets: std.types.List<CodexRateLimitBucketVerdict>,
+  obj: extdeps.languages.json.emit.JsonValue,
+) -> std.types.List<CodexRateLimitBucketVerdict> {
   match current {
     AccountTripResponseAbsent =>
-      match json_object_unique_member(v: obj, key: "result") {
-        JsonMemberFound { value: result } => rate_limit_buckets_from_result(result: result)
-        JsonMemberAbsent => []
-        JsonMemberDuplicated { count: _ } => []
-        JsonMemberNotAnObject => []
+      match extdeps.languages.json.parse.json_object_unique_member(v: obj, key: "result") {
+        extdeps.languages.json.parse.JsonMemberFound { value: result } => rate_limit_buckets_from_result(result: result)
+        extdeps.languages.json.parse.JsonMemberAbsent => []
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => []
+        extdeps.languages.json.parse.JsonMemberNotAnObject => []
       }
     AccountTripResponseUnique { response: _ } => prior_buckets
     AccountTripResponseDuplicate { id: _, count: _ } => prior_buckets
@@ -1122,15 +1028,15 @@ fn buckets_from_rate_limits_frame(
 fn realm_from_account_read_frame(
   current: AccountTripResponseObservation,
   prior_realm: CodexAccountRealm,
-  obj: JsonValue,
+  obj: extdeps.languages.json.emit.JsonValue,
 ) -> CodexAccountRealm {
   match current {
     AccountTripResponseAbsent =>
-      match json_object_unique_member(v: obj, key: "result") {
-        JsonMemberFound { value: result } => codex_account_realm_from_result(result: result)
-        JsonMemberAbsent => prior_realm
-        JsonMemberDuplicated { count: _ } => prior_realm
-        JsonMemberNotAnObject => prior_realm
+      match extdeps.languages.json.parse.json_object_unique_member(v: obj, key: "result") {
+        extdeps.languages.json.parse.JsonMemberFound { value: result } => codex_account_realm_from_result(result: result)
+        extdeps.languages.json.parse.JsonMemberAbsent => prior_realm
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => prior_realm
+        extdeps.languages.json.parse.JsonMemberNotAnObject => prior_realm
       }
     AccountTripResponseUnique { response: _ } => prior_realm
     AccountTripResponseDuplicate { id: _, count: _ } => prior_realm
@@ -1140,24 +1046,24 @@ fn realm_from_account_read_frame(
 fn absorb_account_trip_line(
   acc: AccountTripParseAcc,
   line: String,
-  evidence_root: FilePath,
+  evidence_root: std.types.FilePath,
   mode: AccountTripDigestMode,
 ) -> AccountTripParseAcc {
   let trimmed = line.trim()
   if trimmed == "" {
     acc
   } else {
-    match parse_json_document(s: trimmed) {
-      JsonDocumentUnreadable { gap: _ } =>
+    match extdeps.languages.json.parse.parse_json_document(s: trimmed) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } =>
         push_unknown_digest(
           acc: acc,
           line: trimmed,
           evidence_root: evidence_root,
           mode: mode,
         )
-      JsonDocumentParsed { value: parsed } =>
-        match json_object_unique_member(v: parsed, key: "id") {
-          JsonMemberFound { value: idv } =>
+      extdeps.languages.json.parse.JsonDocumentParsed { value: parsed } =>
+        match extdeps.languages.json.parse.json_object_unique_member(v: parsed, key: "id") {
+          extdeps.languages.json.parse.JsonMemberFound { value: idv } =>
             match json_rpc_id_as_int(v: idv) {
               Absent =>
                 push_unknown_digest(
@@ -1227,9 +1133,9 @@ fn absorb_account_trip_line(
                   )
                 }
             }
-          JsonMemberAbsent => push_unknown_digest(acc: acc, line: trimmed, evidence_root: evidence_root, mode: mode)
-          JsonMemberDuplicated { count: _ } => push_unknown_digest(acc: acc, line: trimmed, evidence_root: evidence_root, mode: mode)
-          JsonMemberNotAnObject => push_unknown_digest(acc: acc, line: trimmed, evidence_root: evidence_root, mode: mode)
+          extdeps.languages.json.parse.JsonMemberAbsent => push_unknown_digest(acc: acc, line: trimmed, evidence_root: evidence_root, mode: mode)
+          extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => push_unknown_digest(acc: acc, line: trimmed, evidence_root: evidence_root, mode: mode)
+          extdeps.languages.json.parse.JsonMemberNotAnObject => push_unknown_digest(acc: acc, line: trimmed, evidence_root: evidence_root, mode: mode)
         }
     }
   }
@@ -1237,42 +1143,42 @@ fn absorb_account_trip_line(
 
 fn codex_credential_liveness_from_rate_trip(
   rate_limits: AccountTripResponseObservation,
-  buckets: List<CodexRateLimitBucketVerdict>,
+  buckets: std.types.List<CodexRateLimitBucketVerdict>,
 ) -> CodexCredentialLiveness {
   match observation_to_disposition(obs: rate_limits) {
     AccountTripLoginRequiredSignal =>
       CodexCredentialDead {
-        reason: "account/rateLimits/read refused login; token not exercised upstream" as NonEmptyStr,
+        reason: "account/rateLimits/read refused login; token not exercised upstream" as std.types.NonEmptyStr,
       }
     AccountTripQuotaSignal =>
       CodexCredentialLivenessUnobserved {
-        reason: "account/rateLimits/read reported quota on the liveness probe" as NonEmptyStr,
+        reason: "account/rateLimits/read reported quota on the liveness probe" as std.types.NonEmptyStr,
       }
     AccountTripResultOk =>
       if count(buckets) > 0 {
         CodexCredentialLive { bucket_count: count(buckets) }
       } else {
         CodexCredentialDead {
-          reason: "account/rateLimits/read returned no decodable buckets; token not exercised upstream" as NonEmptyStr,
+          reason: "account/rateLimits/read returned no decodable buckets; token not exercised upstream" as std.types.NonEmptyStr,
         }
       }
     AccountTripMissing =>
       CodexCredentialLivenessUnobserved {
-        reason: "account/rateLimits/read response missing on this trip" as NonEmptyStr,
+        reason: "account/rateLimits/read response missing on this trip" as std.types.NonEmptyStr,
       }
     AccountTripResultUnusable =>
       CodexCredentialLivenessUnobserved {
-        reason: "account/rateLimits/read response arrived but could not be read" as NonEmptyStr,
+        reason: "account/rateLimits/read response arrived but could not be read" as std.types.NonEmptyStr,
       }
     AccountTripNativeCauseUnknown { message: m } =>
       CodexCredentialLivenessUnobserved { reason: m }
     AccountTripNativeCauseNumericCode { code: c } =>
       CodexCredentialLivenessUnobserved {
-        reason: concat("account/rateLimits/read json-rpc error code ", to_string(value: c), "") as NonEmptyStr,
+        reason: concat("account/rateLimits/read json-rpc error code ", to_string(value: c), "") as std.types.NonEmptyStr,
       }
     AccountTripNativeCauseMessageUnreadable =>
       CodexCredentialLivenessUnobserved {
-        reason: "account/rateLimits/read error message unreadable" as NonEmptyStr,
+        reason: "account/rateLimits/read error message unreadable" as std.types.NonEmptyStr,
       }
   }
 }
@@ -1325,7 +1231,7 @@ fn classify_account_trip(acc: AccountTripParseAcc) -> AccountStandingClassificat
 fn parse_account_trip_session(
   stdout: String,
   stderr: String,
-  evidence_root: FilePath,
+  evidence_root: std.types.FilePath,
   mode: AccountTripDigestMode,
 ) -> CodexAccountStandingEvidence {
   let acc = fold(
@@ -1381,10 +1287,10 @@ fn parse_account_trip_session(
 }
 
 fn preflight_subject_from_bundle(
-  bundle: CodexRuntimeBundle,
-  binding: ProviderInterfaceBinding,
+  bundle: gunbc.package_delivery.CodexRuntimeBundle,
+  binding: gunbc.provider_interface_binding.ProviderInterfaceBinding,
   probe_key: ProviderProbeKey,
-  codex_home: FilePath,
+  codex_home: std.types.FilePath,
 ) -> CodexAccountPreflightSubject {
   CodexAccountPreflightSubject {
     runtime: CodexRuntimeBundleReceiptRef {
@@ -1400,7 +1306,7 @@ fn outcome_from_standing_receipt(receipt: CodexAccountStandingReceipt) -> CodexP
   match receipt.wire_evidence {
     Absent =>
       CodexPressUnavailable {
-        reason: "account standing requires retained wire evidence" as NonEmptyStr,
+        reason: "account standing requires retained wire evidence" as std.types.NonEmptyStr,
         process: receipt.process,
       }
     Present { value: _ } => {
@@ -1410,27 +1316,27 @@ fn outcome_from_standing_receipt(receipt: CodexAccountStandingReceipt) -> CodexP
           CodexPressAccountReady { receipt: receipt }
         AccountStandingLoginRequired =>
           CodexPressLoginRequired {
-            reason: "codex app-server account trip requires login" as NonEmptyStr,
+            reason: "codex app-server account trip requires login" as std.types.NonEmptyStr,
             receipt: receipt,
           }
         AccountStandingQuotaReached =>
           CodexPressRefused {
-            reason: "codex quota exhausted at account/rateLimits/read" as NonEmptyStr,
+            reason: "codex quota exhausted at account/rateLimits/read" as std.types.NonEmptyStr,
             receipt: receipt,
           }
         AccountStandingInitializeMissing =>
           CodexPressRefused {
-            reason: "codex app-server trip missing initialize result" as NonEmptyStr,
+            reason: "codex app-server trip missing initialize result" as std.types.NonEmptyStr,
             receipt: receipt,
           }
         AccountStandingInitializeUnusable =>
           CodexPressRefused {
-            reason: "codex app-server initialize result arrived without a readable userAgent" as NonEmptyStr,
+            reason: "codex app-server initialize result arrived without a readable userAgent" as std.types.NonEmptyStr,
             receipt: receipt,
           }
         AccountStandingIncomplete =>
           CodexPressRefused {
-            reason: "codex app-server account trip incomplete" as NonEmptyStr,
+            reason: "codex app-server account trip incomplete" as std.types.NonEmptyStr,
             receipt: receipt,
           }
       }
@@ -1448,13 +1354,13 @@ fn parse_account_trip_stdout_for_tests(stdout: String) -> CodexAccountStandingEv
 }
 
 fn observe_codex_account_preflight(
-  bundle: CodexRuntimeBundle,
+  bundle: gunbc.package_delivery.CodexRuntimeBundle,
   probe_key: ProviderProbeKey,
-  evidence_root: FilePath,
-  codex_home: FilePath,
+  evidence_root: std.types.FilePath,
+  codex_home: std.types.FilePath,
 ) -> CodexPressOutcome {
-  match project_codex_app_server_stdio_binding(bundle: bundle) {
-    RequiredProviderInterfaceUnavailable { interface: _, reason } =>
+  match gunbc.provider_interface_binding.project_codex_app_server_stdio_binding(bundle: bundle) {
+    gunbc.provider_interface_binding.RequiredProviderInterfaceUnavailable { interface: _, reason } =>
       CodexPressUnavailable {
         reason: reason,
         process: ProviderProcessReceipt {
@@ -1462,11 +1368,11 @@ fn observe_codex_account_preflight(
           wire: none,
         },
       }
-    ProviderInterfaceResolved { binding: projected } => {
-      let present = shell.Test.IsFile(path: projected.executable.path)
+    gunbc.provider_interface_binding.ProviderInterfaceResolved { binding: projected } => {
+      let present = extdeps.shell.shell.Test.IsFile(path: projected.executable.path)
       if present.is_file == false {
         CodexPressUnavailable {
-          reason: "bundled Codex native executable absent at binding path" as NonEmptyStr,
+          reason: "bundled Codex native executable absent at binding path" as std.types.NonEmptyStr,
           process: ProviderProcessReceipt {
             exit: ProviderProcessObservationFailed,
             wire: none,
@@ -1478,12 +1384,12 @@ fn observe_codex_account_preflight(
           codex_home: codex_home,
           lock: none,
         )
-            let run = shell.Exec.RunArgvStdin(
-              program: env_path_resolved_program().invocation,
+            let run = extdeps.shell.exec.shell.Exec.RunArgvStdin(
+              program: extdeps.tools.env.env_path_resolved_program().invocation,
               arguments: arguments,
               stdin_payload: codex_press_account_trip_request_lines(),
             )
-        let wire_capture = retain_provider_wire_capture(
+        let wire_capture = gunbc.provider_wire_evidence.retain_provider_wire_capture(
           evidence_root: evidence_root,
           stdout: run.stdout,
           stderr: run.stderr,
@@ -1493,17 +1399,17 @@ fn observe_codex_account_preflight(
         let process = ProviderProcessReceipt {
           exit: ProviderProcessExited { code: run.exit_code },
           wire: match wire_capture {
-            ProviderWireCaptureOk { receipt: wire } => Present { value: wire }
-            ProviderWireCaptureRefused { cause: _ } => none
+            gunbc.provider_wire_evidence.ProviderWireCaptureOk { receipt: wire } => Present { value: wire }
+            gunbc.provider_wire_evidence.ProviderWireCaptureRefused { cause: _ } => none
           },
         }
         match wire_capture {
-          ProviderWireCaptureRefused { cause: reason } =>
+          gunbc.provider_wire_evidence.ProviderWireCaptureRefused { cause: reason } =>
             CodexPressUnavailable {
               reason: reason,
               process: process,
             }
-          ProviderWireCaptureOk { receipt: wire } => {
+          gunbc.provider_wire_evidence.ProviderWireCaptureOk { receipt: wire } => {
             let evidence = parse_account_trip_session(
               stdout: run.stdout,
               stderr: run.stderr,
@@ -1531,7 +1437,7 @@ fn observe_codex_account_preflight(
             }
             if run.exit_code != 0 {
               CodexPressUnavailable {
-                reason: "codex app-server process exited nonzero" as NonEmptyStr,
+                reason: "codex app-server process exited nonzero" as std.types.NonEmptyStr,
                 process: receipt.process,
               }
             } else {

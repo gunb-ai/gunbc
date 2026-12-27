@@ -1,71 +1,64 @@
 module gunbc.host.path_observation
 
-import std.types { String, Bool, Int, NonEmptyStr, List }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.bytes { utf8_encode_bytes, bytes_octets }
-import extdeps.tools.stat { StatFileKind, RegularFileKind, DirectoryKind, SymbolicLinkKind, SocketKind, FifoKind, CharacterDeviceKind, BlockDeviceKind, UnknownKind, stat_file_kind_word, StatFileTypeOutcome, StatFileTypeObserved, StatPathAbsent, StatFileTypeUnread, stat_file_type_outcome }
-import gunbc.host.host_operation_exec { HostOperation, StatFileType, HeadBytes, host_operation_label }
-import gunbc.compute.host_occupancy { host_operation_ran, HostOperationRan, HostOperationExited, HostOperationNotRun, HostOperationResultUnreceived, host_operation_exit_unread }
-import gunbc.spark.host_effect_quiescence { ArgvRun }
 
 type HostPathKind
-  = HostPathPresent { kind: StatFileKind }
+  = HostPathPresent { kind: extdeps.tools.stat.StatFileKind }
   | HostPathAbsent
   | HostPathUnread { cause: String }
 
-fn host_path_kind_of_exit(code: Int, stdout: String, stderr: String, operation: HostOperation) -> HostPathKind {
-  match stat_file_type_outcome(exit_code: code, stdout: stdout, stderr: stderr) {
-    StatFileTypeObserved { kind: k } => HostPathPresent { kind: k }
-    StatPathAbsent => HostPathAbsent
-    StatFileTypeUnread { cause: c } => HostPathUnread { cause: join([host_operation_label(operation: operation), ": ", c], "") }
+fn host_path_kind_of_exit(code: Int, stdout: String, stderr: String, operation: gunbc.host.host_operation_exec.HostOperation) -> HostPathKind {
+  match extdeps.tools.stat.stat_file_type_outcome(exit_code: code, stdout: stdout, stderr: stderr) {
+    extdeps.tools.stat.StatFileTypeObserved { kind: k } => HostPathPresent { kind: k }
+    extdeps.tools.stat.StatPathAbsent => HostPathAbsent
+    extdeps.tools.stat.StatFileTypeUnread { cause: c } => HostPathUnread { cause: join([gunbc.host.host_operation_exec.host_operation_label(operation: operation), ": ", c], "") }
   }
 }
 
-fn host_path_kind(run: fn(List<String>) -> ArgvRun, path: NonEmptyStr) -> HostPathKind {
-  let operation = StatFileType { path: path }
-  match host_operation_ran(run: run, operation: operation) {
-    HostOperationNotRun { cause: c } => HostPathUnread { cause: c }
-    HostOperationResultUnreceived { cause: c } => HostPathUnread { cause: c }
-    HostOperationExited { exit_code: code, stdout: out, stderr: err } => host_path_kind_of_exit(code: code, stdout: out, stderr: err, operation: operation)
+fn host_path_kind(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, path: std.types.NonEmptyStr) -> HostPathKind {
+  let operation = gunbc.host.host_operation_exec.StatFileType { path: path }
+  match gunbc.compute.host_occupancy.host_operation_ran(run: run, operation: operation) {
+    gunbc.compute.host_occupancy.HostOperationNotRun { cause: c } => HostPathUnread { cause: c }
+    gunbc.compute.host_occupancy.HostOperationResultUnreceived { cause: c } => HostPathUnread { cause: c }
+    gunbc.compute.host_occupancy.HostOperationExited { exit_code: code, stdout: out, stderr: err } => host_path_kind_of_exit(code: code, stdout: out, stderr: err, operation: operation)
   }
 }
 
 type SmallFileRead
   = SmallFileText { text: String }
   | SmallFileAbsent
-  | SmallFileTooLarge { limit: ByteSize }
+  | SmallFileTooLarge { limit: std.measure.ByteSize }
   | SmallFileUnread { cause: String }
 
-fn small_file_read(run: fn(List<String>) -> ArgvRun, path: NonEmptyStr, limit: ByteSize) -> SmallFileRead {
+fn small_file_read(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, path: std.types.NonEmptyStr, limit: std.measure.ByteSize) -> SmallFileRead {
   match host_path_kind(run: run, path: path) {
     HostPathAbsent => SmallFileAbsent
     HostPathUnread { cause: c } => SmallFileUnread { cause: c }
     HostPathPresent { kind: k } =>
       match k {
-        RegularFileKind => small_file_head(run: run, path: path, limit: limit)
-        DirectoryKind => small_file_not_regular(path: path, kind: k)
-        SymbolicLinkKind => small_file_not_regular(path: path, kind: k)
-        SocketKind => small_file_not_regular(path: path, kind: k)
-        FifoKind => small_file_not_regular(path: path, kind: k)
-        CharacterDeviceKind => small_file_not_regular(path: path, kind: k)
-        BlockDeviceKind => small_file_not_regular(path: path, kind: k)
-        UnknownKind { word: _ } => small_file_not_regular(path: path, kind: k)
+        extdeps.tools.stat.RegularFileKind => small_file_head(run: run, path: path, limit: limit)
+        extdeps.tools.stat.DirectoryKind => small_file_not_regular(path: path, kind: k)
+        extdeps.tools.stat.SymbolicLinkKind => small_file_not_regular(path: path, kind: k)
+        extdeps.tools.stat.SocketKind => small_file_not_regular(path: path, kind: k)
+        extdeps.tools.stat.FifoKind => small_file_not_regular(path: path, kind: k)
+        extdeps.tools.stat.CharacterDeviceKind => small_file_not_regular(path: path, kind: k)
+        extdeps.tools.stat.BlockDeviceKind => small_file_not_regular(path: path, kind: k)
+        extdeps.tools.stat.UnknownKind { word: _ } => small_file_not_regular(path: path, kind: k)
       }
   }
 }
 
-fn small_file_not_regular(path: NonEmptyStr, kind: StatFileKind) -> SmallFileRead {
-  SmallFileUnread { cause: join([path as String, " is a ", stat_file_kind_word(kind: kind), ", not a regular file"], "") }
+fn small_file_not_regular(path: std.types.NonEmptyStr, kind: extdeps.tools.stat.StatFileKind) -> SmallFileRead {
+  SmallFileUnread { cause: join([path as String, " is a ", extdeps.tools.stat.stat_file_kind_word(kind: kind), ", not a regular file"], "") }
 }
 
-fn small_file_head(run: fn(List<String>) -> ArgvRun, path: NonEmptyStr, limit: ByteSize) -> SmallFileRead {
-  let operation = HeadBytes { path: path, count: byte_size(count: byte_size_count(b: limit) + 1) }
-  match host_operation_ran(run: run, operation: operation) {
-    HostOperationNotRun { cause: c } => SmallFileUnread { cause: c }
-    HostOperationResultUnreceived { cause: c } => SmallFileUnread { cause: c }
-    HostOperationExited { exit_code: code, stdout: out, stderr: err } =>
-      if code != 0 { SmallFileUnread { cause: host_operation_exit_unread(operation: operation, code: code, err: err) } }
-      else if count(bytes_octets(b: utf8_encode_bytes(s: out))) > byte_size_count(b: limit) { SmallFileTooLarge { limit: limit } }
+fn small_file_head(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, path: std.types.NonEmptyStr, limit: std.measure.ByteSize) -> SmallFileRead {
+  let operation = gunbc.host.host_operation_exec.HeadBytes { path: path, count: std.measure.byte_size(count: std.measure.byte_size_count(b: limit) + 1) }
+  match gunbc.compute.host_occupancy.host_operation_ran(run: run, operation: operation) {
+    gunbc.compute.host_occupancy.HostOperationNotRun { cause: c } => SmallFileUnread { cause: c }
+    gunbc.compute.host_occupancy.HostOperationResultUnreceived { cause: c } => SmallFileUnread { cause: c }
+    gunbc.compute.host_occupancy.HostOperationExited { exit_code: code, stdout: out, stderr: err } =>
+      if code != 0 { SmallFileUnread { cause: gunbc.compute.host_occupancy.host_operation_exit_unread(operation: operation, code: code, err: err) } }
+      else if count(std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: out))) > std.measure.byte_size_count(b: limit) { SmallFileTooLarge { limit: limit } }
       else { SmallFileText { text: out } }
   }
 }

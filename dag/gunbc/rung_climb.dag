@@ -1,11 +1,8 @@
 module gunbc.rung_climb
 
-import std.types { String }
-import std.decl_ref { DeclarationRef, declaration_ref_display_key }
-import gunbc.dashboard_node_uri { dashboard_node_uri_scheme, text_spells_a_dashboard_node_uri }
 
 type GroundingAuthority
-  = GroundingDeclared { reference: DeclarationRef }
+  = GroundingDeclared { reference: std.decl_ref.DeclarationRef }
   | GroundingUndeclared
 
 type ClimbBlocker
@@ -14,7 +11,7 @@ type ClimbBlocker
 
 fn grounding_authority_label(g: GroundingAuthority) -> String {
   match g {
-    GroundingDeclared { reference: r } => declaration_ref_display_key(ref: r)
+    GroundingDeclared { reference: r } => std.decl_ref.declaration_ref_display_key(ref: r)
     GroundingUndeclared => "the trigger capability, not yet declared"
   }
 }
@@ -35,8 +32,8 @@ fn trigger_capability_admission(subject: String, capability: String) -> TriggerA
   if capability == "" {
     TriggerCapabilityEmpty { subject: subject }
   } else {
-    if text_spells_a_dashboard_node_uri(text: capability) {
-      TriggerCapabilitySpellsAReferent { subject: subject, scheme: dashboard_node_uri_scheme }
+    if gunbc.dashboard_node_uri.text_spells_a_dashboard_node_uri(text: capability) {
+      TriggerCapabilitySpellsAReferent { subject: subject, scheme: gunbc.dashboard_node_uri.dashboard_node_uri_scheme }
     } else {
       TriggerAdmitted
     }

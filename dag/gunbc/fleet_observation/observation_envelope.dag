@@ -1,126 +1,67 @@
 module gunbc.fleet_observation.observation_envelope
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef }
-import std.measure { ObservationInstant }
-import std.content_hash { ContentHash }
-import gunbc.fleet_observation.collector_ownership {
-  CollectorSessionId,
-  ownership_generation,
-  EndpointOwnership,
-  OwnerRecording,
-  FollowerReadOnly,
-  ForeignSessionHeld,
-  RecordingOwnerIdentity,
-  RecordingOwner,
-  NotTheRecordingOwner,
-  recording_owner,
-}
-import std.durable_transfer {
-  LocalCommitStanding,
-  DownstreamAcceptanceStanding,
-  LocallyCommitted,
-  LocalCommitFailed,
-  LocalCommitNotAttempted,
-  DownstreamAccepted,
-  DownstreamRejected,
-  DownstreamNotOffered,
-}
-import gunbc.fleet_observation.capture_chunk {
-  CaptureChunk,
-  SourceStreamId,
-  source_stream_eq,
-  StreamPosition,
-  compare_positions,
-  PositionBefore,
-  PositionSame,
-  PositionAfter,
-  PositionIncomparable,
-  SourceStreamRange,
-  StreamContinuity,
-  ContinuityEstablished,
-  ContinuityGap,
-  ContinuityUnknown,
-  DurableCommitProof,
-  CapturePersistenceRefusal,
-  continuity_covers,
-  ContinuityCoverage,
-  ContinuityCoversRange,
-  ContinuityNotEstablished,
-  ContinuityShortOfRange,
-  ContinuityPositionsIncomparable,
-  commit_attests_chunk,
-  chunk_byte_count,
-  CommitBinding,
-  CommitAttestsThisChunk,
-  CommitAttestsOtherPayload,
-  CommitBindingIncomparable,
-  CommitNoReceipt,
-  range_end,
-}
 
 type SourceMachineBinding {
-  enrolled_machine: NonEmptyStr
-  source_identity: NonEmptyStr
-  source_implementation: NonEmptyStr
-  source_version: NonEmptyStr
-  authenticated_by: DeclarationRef
+  enrolled_machine: std.types.NonEmptyStr
+  source_identity: std.types.NonEmptyStr
+  source_implementation: std.types.NonEmptyStr
+  source_version: std.types.NonEmptyStr
+  authenticated_by: std.decl_ref.DeclarationRef
 }
 
 type SourceGenerationStanding
-  = SourceGenerationObserved { generation: NonEmptyStr }
-  | SourceGenerationUnavailable { reason: NonEmptyStr }
+  = SourceGenerationObserved { generation: std.types.NonEmptyStr }
+  | SourceGenerationUnavailable { reason: std.types.NonEmptyStr }
 
 type NativeRecordCursor
-  = NativeCursor { record_identity: NonEmptyStr }
+  = NativeCursor { record_identity: std.types.NonEmptyStr }
   | NoNativeCursor
 
 type ProducerTimestamp
-  = ProducerStated { instant: ObservationInstant }
+  = ProducerStated { instant: std.measure.ObservationInstant }
   | ProducerTimestampAbsent
 
 type ReceiveObservation {
-  wall: ObservationInstant
-  monotonic: ObservationInstant
-  observed_by: CollectorSessionId
+  wall: std.measure.ObservationInstant
+  monotonic: std.measure.ObservationInstant
+  observed_by: gunbc.fleet_observation.collector_ownership.CollectorSessionId
 }
 
 type ObservationEnvelope {
   binding: SourceMachineBinding
   source_generation: SourceGenerationStanding
   native_cursor: NativeRecordCursor
-  ownership: EndpointOwnership
-  chunk: CaptureChunk
+  ownership: gunbc.fleet_observation.collector_ownership.EndpointOwnership
+  chunk: gunbc.fleet_observation.capture_chunk.CaptureChunk
   producer_timestamp: ProducerTimestamp
   received: ReceiveObservation
-  local_commit: LocalCommitStanding<DurableCommitProof, CapturePersistenceRefusal>
-  downstream: DownstreamAcceptanceStanding<CapturePersistenceRefusal>
-  continuity: StreamContinuity
+  local_commit: std.durable_transfer.LocalCommitStanding<gunbc.fleet_observation.capture_chunk.DurableCommitProof, gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal>
+  downstream: std.durable_transfer.DownstreamAcceptanceStanding<gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal>
+  continuity: gunbc.fleet_observation.capture_chunk.StreamContinuity
 }
 
 type SilenceProof sole_constructor {
-  range: SourceStreamRange
+  range: gunbc.fleet_observation.capture_chunk.SourceStreamRange
 }
 
 type SourceByteFact
-  = SourceBytesObserved { digest: ContentHash }
+  = SourceBytesObserved { digest: std.content_hash.ContentHash }
   | SourceProducedNoBytesInRange { proof: SilenceProof }
-  | CoverageGapNotDurablyCommitted { standing: LocalCommitStanding<DurableCommitProof, CapturePersistenceRefusal> }
-  | CoverageGapCommitDoesNotBindThisChunk { binding: CommitBinding }
-  | CoverageGapContinuityBroken { continuity: StreamContinuity }
-  | CoverageGapContinuityShortOfRange { verified_through: StreamPosition, requested_end: StreamPosition }
-  | CoverageGapPositionsIncomparable { left: SourceStreamId, right: SourceStreamId }
-  | CoverageGapRangeNotCovered { requested: SourceStreamRange, committed: SourceStreamRange }
-  | CoverageGapNotTheRecordingOwner { ownership: EndpointOwnership }
+  | CoverageGapNotDurablyCommitted { standing: std.durable_transfer.LocalCommitStanding<gunbc.fleet_observation.capture_chunk.DurableCommitProof, gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal> }
+  | CoverageGapCommitDoesNotBindThisChunk { binding: gunbc.fleet_observation.capture_chunk.CommitBinding }
+  | CoverageGapContinuityBroken { continuity: gunbc.fleet_observation.capture_chunk.StreamContinuity }
+  | CoverageGapContinuityShortOfRange { verified_through: gunbc.fleet_observation.capture_chunk.StreamPosition, requested_end: gunbc.fleet_observation.capture_chunk.StreamPosition }
+  | CoverageGapPositionsIncomparable { left: gunbc.fleet_observation.capture_chunk.SourceStreamId, right: gunbc.fleet_observation.capture_chunk.SourceStreamId }
+  | CoverageGapRangeNotCovered { requested: gunbc.fleet_observation.capture_chunk.SourceStreamRange, committed: gunbc.fleet_observation.capture_chunk.SourceStreamRange }
+  | CoverageGapNotTheRecordingOwner { ownership: gunbc.fleet_observation.collector_ownership.EndpointOwnership }
   | CoverageGapEvidenceNamesAnotherSubject { disagreement: SubjectAgreement }
 
-fn source_byte_fact(envelope: ObservationEnvelope, requested: SourceStreamRange) -> SourceByteFact {
-  let requested_end = range_end(range: requested)
-  match recording_owner(ownership: envelope.ownership) {
-    NotTheRecordingOwner =>
+fn source_byte_fact(envelope: ObservationEnvelope, requested: gunbc.fleet_observation.capture_chunk.SourceStreamRange) -> SourceByteFact {
+  let requested_end = gunbc.fleet_observation.capture_chunk.range_end(range: requested)
+  match gunbc.fleet_observation.collector_ownership.recording_owner(ownership: envelope.ownership) {
+    gunbc.fleet_observation.collector_ownership.NotTheRecordingOwner =>
       CoverageGapNotTheRecordingOwner { ownership: envelope.ownership }
-    RecordingOwner { session: owner_session, generation: owner_generation } =>
+    gunbc.fleet_observation.collector_ownership.RecordingOwner { session: owner_session, generation: owner_generation } =>
       match subject_agreement(
         owner_session: owner_session,
         owner_generation: owner_generation,
@@ -140,34 +81,34 @@ fn source_byte_fact(envelope: ObservationEnvelope, requested: SourceStreamRange)
             disagreement: ChunkStreamDisagrees { binding_machine: bm, binding_source: bs, chunk_machine: cm, chunk_source: cs }
           }
         EvidenceNamesOneSubject =>
-        match commit_attests_chunk(standing: envelope.local_commit, chunk: envelope.chunk) {
-          CommitNoReceipt { standing: standing } =>
+        match gunbc.fleet_observation.capture_chunk.commit_attests_chunk(standing: envelope.local_commit, chunk: envelope.chunk) {
+          gunbc.fleet_observation.capture_chunk.CommitNoReceipt { standing: standing } =>
             CoverageGapNotDurablyCommitted { standing: standing }
-          CommitAttestsOtherPayload { attested: a, chunk_payload: c } =>
+          gunbc.fleet_observation.capture_chunk.CommitAttestsOtherPayload { attested: a, chunk_payload: c } =>
             CoverageGapCommitDoesNotBindThisChunk {
-              binding: CommitAttestsOtherPayload { attested: a, chunk_payload: c }
+              binding: gunbc.fleet_observation.capture_chunk.CommitAttestsOtherPayload { attested: a, chunk_payload: c }
             }
-          CommitBindingIncomparable { attested: a, chunk_payload: c } =>
+          gunbc.fleet_observation.capture_chunk.CommitBindingIncomparable { attested: a, chunk_payload: c } =>
             CoverageGapCommitDoesNotBindThisChunk {
-              binding: CommitBindingIncomparable { attested: a, chunk_payload: c }
+              binding: gunbc.fleet_observation.capture_chunk.CommitBindingIncomparable { attested: a, chunk_payload: c }
             }
-          CommitAttestsThisChunk =>
-            match continuity_covers(continuity: envelope.continuity, through: requested_end) {
-              ContinuityNotEstablished { continuity: continuity } =>
+          gunbc.fleet_observation.capture_chunk.CommitAttestsThisChunk =>
+            match gunbc.fleet_observation.capture_chunk.continuity_covers(continuity: envelope.continuity, through: requested_end) {
+              gunbc.fleet_observation.capture_chunk.ContinuityNotEstablished { continuity: continuity } =>
                 CoverageGapContinuityBroken { continuity: continuity }
-              ContinuityShortOfRange { verified_through: verified, requested_end: asked } =>
+              gunbc.fleet_observation.capture_chunk.ContinuityShortOfRange { verified_through: verified, requested_end: asked } =>
                 CoverageGapContinuityShortOfRange { verified_through: verified, requested_end: asked }
-              ContinuityPositionsIncomparable { left: left, right: right } =>
+              gunbc.fleet_observation.capture_chunk.ContinuityPositionsIncomparable { left: left, right: right } =>
                 CoverageGapPositionsIncomparable { left: left, right: right }
-              ContinuityCoversRange { reach: reach } =>
-                match compare_positions(a: envelope.chunk.range.first, b: requested.first) {
-                  PositionIncomparable { left: left, right: right } =>
+              gunbc.fleet_observation.capture_chunk.ContinuityCoversRange { reach: reach } =>
+                match gunbc.fleet_observation.capture_chunk.compare_positions(a: envelope.chunk.range.first, b: requested.first) {
+                  gunbc.fleet_observation.capture_chunk.PositionIncomparable { left: left, right: right } =>
                     CoverageGapPositionsIncomparable { left: left, right: right }
-                  PositionAfter =>
+                  gunbc.fleet_observation.capture_chunk.PositionAfter =>
                     CoverageGapRangeNotCovered { requested: requested, committed: envelope.chunk.range }
-                  PositionBefore =>
+                  gunbc.fleet_observation.capture_chunk.PositionBefore =>
                     payload_fact_for_covered_start(envelope: envelope, requested: requested, requested_end: requested_end, reach: reach)
-                  PositionSame =>
+                  gunbc.fleet_observation.capture_chunk.PositionSame =>
                     payload_fact_for_covered_start(envelope: envelope, requested: requested, requested_end: requested_end, reach: reach)
                 }
             }
@@ -178,34 +119,34 @@ fn source_byte_fact(envelope: ObservationEnvelope, requested: SourceStreamRange)
 
 fn payload_fact_for_covered_start(
   envelope: ObservationEnvelope,
-  requested: SourceStreamRange,
-  requested_end: StreamPosition,
-  reach: StreamPosition,
+  requested: gunbc.fleet_observation.capture_chunk.SourceStreamRange,
+  requested_end: gunbc.fleet_observation.capture_chunk.StreamPosition,
+  reach: gunbc.fleet_observation.capture_chunk.StreamPosition,
 ) -> SourceByteFact {
-  match compare_positions(a: requested_end, b: range_end(range: envelope.chunk.range)) {
-    PositionIncomparable { left: l, right: r } =>
+  match gunbc.fleet_observation.capture_chunk.compare_positions(a: requested_end, b: gunbc.fleet_observation.capture_chunk.range_end(range: envelope.chunk.range)) {
+    gunbc.fleet_observation.capture_chunk.PositionIncomparable { left: l, right: r } =>
       CoverageGapPositionsIncomparable { left: l, right: r }
-    PositionAfter =>
+    gunbc.fleet_observation.capture_chunk.PositionAfter =>
       CoverageGapRangeNotCovered { requested: requested, committed: envelope.chunk.range }
-    PositionBefore => observed_or_silent(envelope: envelope, requested: requested, requested_end: requested_end, reach: reach)
-    PositionSame => observed_or_silent(envelope: envelope, requested: requested, requested_end: requested_end, reach: reach)
+    gunbc.fleet_observation.capture_chunk.PositionBefore => observed_or_silent(envelope: envelope, requested: requested, requested_end: requested_end, reach: reach)
+    gunbc.fleet_observation.capture_chunk.PositionSame => observed_or_silent(envelope: envelope, requested: requested, requested_end: requested_end, reach: reach)
   }
 }
 
 fn observed_or_silent(
   envelope: ObservationEnvelope,
-  requested: SourceStreamRange,
-  requested_end: StreamPosition,
-  reach: StreamPosition,
+  requested: gunbc.fleet_observation.capture_chunk.SourceStreamRange,
+  requested_end: gunbc.fleet_observation.capture_chunk.StreamPosition,
+  reach: gunbc.fleet_observation.capture_chunk.StreamPosition,
 ) -> SourceByteFact {
-  if chunk_byte_count(chunk: envelope.chunk) > 0 {
+  if gunbc.fleet_observation.capture_chunk.chunk_byte_count(chunk: envelope.chunk) > 0 {
     SourceBytesObserved { digest: envelope.chunk.payload_digest }
   } else {
-    match compare_positions(a: reach, b: requested_end) {
-      PositionSame => SourceProducedNoBytesInRange { proof: SilenceProof { range: requested } }
-      PositionAfter => CoverageGapRangeNotCovered { requested: requested, committed: envelope.chunk.range }
-      PositionBefore => CoverageGapRangeNotCovered { requested: requested, committed: envelope.chunk.range }
-      PositionIncomparable { left: l, right: r } =>
+    match gunbc.fleet_observation.capture_chunk.compare_positions(a: reach, b: requested_end) {
+      gunbc.fleet_observation.capture_chunk.PositionSame => SourceProducedNoBytesInRange { proof: SilenceProof { range: requested } }
+      gunbc.fleet_observation.capture_chunk.PositionAfter => CoverageGapRangeNotCovered { requested: requested, committed: envelope.chunk.range }
+      gunbc.fleet_observation.capture_chunk.PositionBefore => CoverageGapRangeNotCovered { requested: requested, committed: envelope.chunk.range }
+      gunbc.fleet_observation.capture_chunk.PositionIncomparable { left: l, right: r } =>
         CoverageGapPositionsIncomparable { left: l, right: r }
     }
   }
@@ -213,9 +154,9 @@ fn observed_or_silent(
 
 type RetentionPromise
   = SubjectRebootSurvivedOutOfBand
-  | CollectorHostLossNotSurvived { refusal: NonEmptyStr }
+  | CollectorHostLossNotSurvived { refusal: std.types.NonEmptyStr }
 
-data retention_promise_this_slice: List<RetentionPromise> = [
+data retention_promise_this_slice: std.types.List<RetentionPromise> = [
   SubjectRebootSurvivedOutOfBand,
   CollectorHostLossNotSurvived {
     refusal: "A chunk durably committed on the collector host is lost if that host dies before downstream acceptance; this slice does not replicate the spool, and the retention promise is refused rather than narrowed."
@@ -224,12 +165,12 @@ data retention_promise_this_slice: List<RetentionPromise> = [
 
 type RetentionExposure
   = RetainedBeyondCollectorHost
-  | ForwardRefused { cause: CapturePersistenceRefusal }
-  | ExposedToCollectorHostLoss { refusal: NonEmptyStr }
+  | ForwardRefused { cause: gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal }
+  | ExposedToCollectorHostLoss { refusal: std.types.NonEmptyStr }
   | RetentionPromiseUnrostered
-  | NotYetRetained { standing: LocalCommitStanding<DurableCommitProof, CapturePersistenceRefusal> }
+  | NotYetRetained { standing: std.durable_transfer.LocalCommitStanding<gunbc.fleet_observation.capture_chunk.DurableCommitProof, gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal> }
 
-fn collector_host_loss_refusal(promises: List<RetentionPromise>) -> NonEmptyStr? {
+fn collector_host_loss_refusal(promises: std.types.List<RetentionPromise>) -> std.types.NonEmptyStr? {
   match promises.first() {
     Absent => Absent
     Present { value: promise } =>
@@ -242,35 +183,35 @@ fn collector_host_loss_refusal(promises: List<RetentionPromise>) -> NonEmptyStr?
 
 fn retention_exposure(envelope: ObservationEnvelope) -> RetentionExposure {
   match envelope.downstream {
-    DownstreamAccepted { accepted_content: _ } => RetainedBeyondCollectorHost
-    DownstreamRejected { cause: cause } => ForwardRefused { cause: cause }
-    DownstreamNotOffered =>
+    std.durable_transfer.DownstreamAccepted { accepted_content: _ } => RetainedBeyondCollectorHost
+    std.durable_transfer.DownstreamRejected { cause: cause } => ForwardRefused { cause: cause }
+    std.durable_transfer.DownstreamNotOffered =>
       match envelope.local_commit {
-        LocallyCommitted { proof: _ } =>
+        std.durable_transfer.LocallyCommitted { proof: _ } =>
           match collector_host_loss_refusal(promises: retention_promise_this_slice) {
             Present { value: refusal } => ExposedToCollectorHostLoss { refusal: refusal }
             Absent => RetentionPromiseUnrostered
           }
-        LocalCommitFailed { cause: cause } =>
-          NotYetRetained { standing: LocalCommitFailed { cause: cause } }
-        LocalCommitNotAttempted =>
-          NotYetRetained { standing: LocalCommitNotAttempted }
+        std.durable_transfer.LocalCommitFailed { cause: cause } =>
+          NotYetRetained { standing: std.durable_transfer.LocalCommitFailed { cause: cause } }
+        std.durable_transfer.LocalCommitNotAttempted =>
+          NotYetRetained { standing: std.durable_transfer.LocalCommitNotAttempted }
       }
   }
 }
 
 type SubjectAgreement
   = EvidenceNamesOneSubject
-  | CollectorSessionDisagrees { owner: NonEmptyStr, chunk: NonEmptyStr }
-  | EnrolledMachineDisagrees { owner: NonEmptyStr, chunk: NonEmptyStr }
+  | CollectorSessionDisagrees { owner: std.types.NonEmptyStr, chunk: std.types.NonEmptyStr }
+  | EnrolledMachineDisagrees { owner: std.types.NonEmptyStr, chunk: std.types.NonEmptyStr }
   | OwnershipGenerationDisagrees { owner: Int, chunk: Int }
-  | BindingMachineDisagrees { binding: NonEmptyStr, owner: NonEmptyStr }
-  | ChunkStreamDisagrees { binding_machine: NonEmptyStr, binding_source: NonEmptyStr, chunk_machine: NonEmptyStr, chunk_source: NonEmptyStr }
+  | BindingMachineDisagrees { binding: std.types.NonEmptyStr, owner: std.types.NonEmptyStr }
+  | ChunkStreamDisagrees { binding_machine: std.types.NonEmptyStr, binding_source: std.types.NonEmptyStr, chunk_machine: std.types.NonEmptyStr, chunk_source: std.types.NonEmptyStr }
 
 fn subject_agreement(
-  owner_session: CollectorSessionId,
+  owner_session: gunbc.fleet_observation.collector_ownership.CollectorSessionId,
   owner_generation: Int,
-  chunk: CaptureChunk,
+  chunk: gunbc.fleet_observation.capture_chunk.CaptureChunk,
   binding: SourceMachineBinding,
 ) -> SubjectAgreement {
   if (owner_session.collector_session as String) != (chunk.occurrence.session.collector_session as String) {
@@ -287,9 +228,9 @@ fn subject_agreement(
     OwnershipGenerationDisagrees { owner: owner_generation, chunk: chunk.occurrence.ownership_generation }
   } else if (binding.enrolled_machine as String) != (owner_session.enrolled_machine as String) {
     BindingMachineDisagrees { binding: binding.enrolled_machine, owner: owner_session.enrolled_machine }
-  } else if !source_stream_eq(
+  } else if !gunbc.fleet_observation.capture_chunk.source_stream_eq(
     a: chunk.source,
-    b: SourceStreamId { enrolled_machine: binding.enrolled_machine, source_identity: binding.source_identity },
+    b: (gunbc.fleet_observation.capture_chunk.SourceStreamId { enrolled_machine: binding.enrolled_machine, source_identity: binding.source_identity }),
   ) {
     ChunkStreamDisagrees {
       binding_machine: binding.enrolled_machine

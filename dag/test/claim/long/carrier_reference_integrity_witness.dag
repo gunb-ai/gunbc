@@ -1,62 +1,9 @@
 module test.claim.long.carrier_reference_integrity_witness
 
-import std.types { Bool, Int, List, String }
-import std.decl_ref { CitableThroughDeclIndex, DeclarationRef, WholeDeclaration, decl_ref }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Absent, Present }
-import gunbc.doc_graph_roots {
-  HandAuthoredDocBindsBuilt,
-  HandAuthoredDocBindsDuplicateKey,
-  hand_authored_doc_binds_population,
-  hand_authored_production_doc_declaration_refs,
-}
-import gunbc.roster_registry { ByDerivation, RosterRegistration, roster_decl, roster_registry, single_roster }
-import gunbc.lambda_argument_typing_gate {
-  AbsentFromRoster,
-  LambdaTypingGateSite,
-  NotYetProbed,
-  SiteCauseUnmeasured,
-  lambda_typing_gate_citable_sites,
-  lambda_typing_gate_closed_population_count,
-  lambda_typing_gate_declaration_refs,
-  lambda_typing_gate_declaration_refs_from,
-  lambda_typing_gate_outside_index_count,
-}
-import gunbc.list_membership_operation_gap {
-  ListMembershipGapSite,
-  PositionalPair,
-  list_membership_gap_citable_sites,
-  list_membership_gap_declaration_refs,
-  list_membership_gap_declaration_refs_from,
-  list_membership_gap_outside_index_count,
-  list_membership_gap_sites,
-}
-import v2.lens.roster_registry { roster_registry_declaration_refs, roster_registry_declaration_refs_from }
-import v2.compiler.lexical_scope { module_root_declaration_bindings }
-import v2.compiler.module_file_read {
-  HomeModuleParsed,
-  HomeModuleUnread,
-  declaration_authored_kind,
-  home_module_read,
-}
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.lens.module_graph { ModuleDeclarationFact }
-import v2.std.decl_index { DeclFact, FnItem }
-import v2.std.decl_ref_resolution_host {
-  DeclarationRefDeclarationAbsent,
-  DeclarationRefModuleAbsent,
-  DeclarationRefResolved,
-  resolve_declaration_ref,
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Atom, Node, Symbol, TypeNode, symbol_intern_lexeme, symbol_lexeme }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn carrier_ref_all_resolve(refs: List<DeclarationRef>, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>, refused: List<DeclarationRef>) -> Bool {
+fn carrier_ref_all_resolve(refs: std.types.List<std.decl_ref.DeclarationRef>, facts: std.types.List<v2.std.decl_index.DeclFact>, modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>, refused: std.types.List<std.decl_ref.DeclarationRef>) -> Bool {
   length(xs: refs) >= 1
     && length(xs: refused) == 0
     && length(xs: facts) >= 1
@@ -64,29 +11,29 @@ fn carrier_ref_all_resolve(refs: List<DeclarationRef>, facts: List<DeclFact>, mo
     && (length(xs: filter(refs, r => !is_resolved(ref: r, facts: facts, modules: modules))) == 0)
 }
 
-fn is_resolved(ref: DeclarationRef, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>) -> Bool {
-  match resolve_declaration_ref(ref: ref, facts: facts, modules: modules) {
-    DeclarationRefResolved { declaration_identity: id } => id.name == ref.decl_name
+fn is_resolved(ref: std.decl_ref.DeclarationRef, facts: std.types.List<v2.std.decl_index.DeclFact>, modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
+  match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: ref, facts: facts, modules: modules) {
+    v2.std.decl_ref_resolution_host.DeclarationRefResolved { declaration_identity: id } => id.name == ref.decl_name
     _ => false
   }
 }
 
 fn carrier_home_resolves(
   h: String,
-  refs_for_h: List<DeclarationRef>,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules
+  refs_for_h: std.types.List<std.decl_ref.DeclarationRef>,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
 ) -> Bool {
-  match home_module_read(home: h, prepared: prepared, lex: lex) {
-    HomeModuleUnread { home: _, file: _, cause: _ } => false
-    HomeModuleParsed { home: hh, file: f, root: root, imported: _, bindings: _ } => {
-      let facts = fold(module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
-        let n = symbol_lexeme(sym: b.name)
+  match v2.compiler.module_file_read.home_module_read(home: h, prepared: prepared, lex: lex) {
+    v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: _ } => false
+    v2.compiler.module_file_read.HomeModuleParsed { home: hh, file: f, root: root, imported: _, bindings: _ } => {
+      let facts = fold(v2.compiler.lexical_scope.module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
+        let n = v2.std.node.symbol_lexeme(sym: b.name)
         if any(xs: refs_for_h, predicate: fn(r) { r.decl_name == n }) {
-          concat(acc, [DeclFact {
+          concat(acc, [v2.std.decl_index.DeclFact {
             qualified_name: concat(hh, ".", n),
             name: n,
-            kind: declaration_authored_kind(declaration: b.declaration),
+            kind: v2.compiler.module_file_read.declaration_authored_kind(declaration: b.declaration),
             node: carrier_node_of(lexeme: n),
             rel_path: f,
           }])
@@ -94,13 +41,13 @@ fn carrier_home_resolves(
           acc
         }
       })
-      let modules = [ModuleDeclarationFact { module: hh, path: f }]
+      let modules = [v2.lens.module_graph.ModuleDeclarationFact { module: hh, path: f }]
       carrier_ref_all_resolve(refs: refs_for_h, facts: facts, modules: modules, refused: [])
     }
   }
 }
 
-fn carrier_distinct_homes(refs: List<DeclarationRef>) -> List<String> {
+fn carrier_distinct_homes(refs: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<String> {
   fold(refs, init: [], f: fn(acc, r) {
     if any(xs: acc, predicate: fn(h) { h == r.module_path }) {
       acc
@@ -110,22 +57,22 @@ fn carrier_distinct_homes(refs: List<DeclarationRef>) -> List<String> {
   })
 }
 
-data carrier_withheld_pair_v1_doc: DeclarationRef =
-  decl_ref(module_path: "v1.compiler.infer", decl_name: "direct_call_arg_type_mismatch")
-data carrier_withheld_pair_v1_roster: DeclarationRef =
-  decl_ref(module_path: "v1.compiler.infer", decl_name: "unresolved_method_frontier")
-data carrier_withheld_pair_v1_emit: DeclarationRef =
-  decl_ref(module_path: "v1.compiler.trait_derive_emit", decl_name: "trait_derive_emit_fn_clone_bound_keyed_carrier_module_allowlist")
-data carrier_withheld_pair_host: DeclarationRef =
-  decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "host_effect_apply")
-data carrier_withheld_pair_page: DeclarationRef =
-  decl_ref(module_path: "gunbc.roadmap.roadmap_page", decl_name: "roadmap_page_for_authority")
-data carrier_withheld_pair_tm: DeclarationRef =
-  decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "target_value_expr_effect_apply_callee")
-data carrier_withheld_pair_belt: DeclarationRef =
-  decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_result_exemplars")
+data carrier_withheld_pair_v1_doc: std.decl_ref.DeclarationRef =
+  std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "direct_call_arg_type_mismatch")
+data carrier_withheld_pair_v1_roster: std.decl_ref.DeclarationRef =
+  std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "unresolved_method_frontier")
+data carrier_withheld_pair_v1_emit: std.decl_ref.DeclarationRef =
+  std.decl_ref.decl_ref(module_path: "v1.compiler.trait_derive_emit", decl_name: "trait_derive_emit_fn_clone_bound_keyed_carrier_module_allowlist")
+data carrier_withheld_pair_host: std.decl_ref.DeclarationRef =
+  std.decl_ref.decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "host_effect_apply")
+data carrier_withheld_pair_page: std.decl_ref.DeclarationRef =
+  std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_page", decl_name: "roadmap_page_for_authority")
+data carrier_withheld_pair_tm: std.decl_ref.DeclarationRef =
+  std.decl_ref.decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "target_value_expr_effect_apply_callee")
+data carrier_withheld_pair_belt: std.decl_ref.DeclarationRef =
+  std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_result_exemplars")
 
-data carrier_withheld_pairs: List<DeclarationRef> = [
+data carrier_withheld_pairs: std.types.List<std.decl_ref.DeclarationRef> = [
   carrier_withheld_pair_v1_doc,
   carrier_withheld_pair_v1_roster,
   carrier_withheld_pair_v1_emit,
@@ -135,13 +82,13 @@ data carrier_withheld_pairs: List<DeclarationRef> = [
   carrier_withheld_pair_belt,
 ]
 
-fn carrier_ref_is_withheld(r: DeclarationRef) -> Bool {
+fn carrier_ref_is_withheld(r: std.decl_ref.DeclarationRef) -> Bool {
   any(xs: carrier_withheld_pairs, predicate: fn(p) {
     p.module_path == r.module_path && p.decl_name == r.decl_name
   })
 }
 
-data carrier_withheld_homes: List<String> = [
+data carrier_withheld_homes: std.types.List<String> = [
   "v1.compiler.infer",
   "v1.compiler.trait_derive_emit",
   "gunbc.host.host_effect_realize",
@@ -150,21 +97,21 @@ data carrier_withheld_homes: List<String> = [
   "gunbc.roadmap.roadmap_belt_actuate",
 ]
 
-fn carrier_targets_a_withheld_home(r: DeclarationRef) -> Bool {
+fn carrier_targets_a_withheld_home(r: std.decl_ref.DeclarationRef) -> Bool {
   any(xs: carrier_withheld_homes, predicate: fn(h) { h == r.module_path })
 }
 
-fn carrier_union_refs() -> List<DeclarationRef> {
+fn carrier_union_refs() -> std.types.List<std.decl_ref.DeclarationRef> {
   concat(
-    concat(hand_authored_production_doc_declaration_refs(), roster_registry_declaration_refs()),
-    concat(lambda_typing_gate_declaration_refs(), list_membership_gap_declaration_refs())
+    concat(gunbc.doc_graph_roots.hand_authored_production_doc_declaration_refs(), v2.lens.roster_registry.roster_registry_declaration_refs()),
+    concat(gunbc.lambda_argument_typing_gate.lambda_typing_gate_declaration_refs(), gunbc.list_membership_operation_gap.list_membership_gap_declaration_refs())
   )
 }
 
 fn carrier_split_disjoint_and_complete(
-  all_homes: List<String>,
-  a: List<String>,
-  b: List<String>
+  all_homes: std.types.List<String>,
+  a: std.types.List<String>,
+  b: std.types.List<String>
 ) -> Bool {
   length(xs: a) > 0 && length(xs: b) > 0
     && !any(xs: a, predicate: fn(x) { any(xs: b, predicate: fn(y) { y == x }) })
@@ -177,26 +124,26 @@ fn carrier_split_disjoint_and_complete(
     && !any(xs: b, predicate: fn(y) { length(xs: filter(b, z => z == y)) > 1 })
 }
 
-fn carrier_fold_homes(homes: List<String>, readable: List<DeclarationRef>) -> Bool {
+fn carrier_fold_homes(homes: std.types.List<String>, readable: std.types.List<std.decl_ref.DeclarationRef>) -> Bool {
   fold(homes, init: true, f: fn(acc, h) {
     let refs_for_h = filter(readable, r => r.module_path == h)
-    match dag_prepared_grammar() {
-      Rejected { diagnostics: _ } => false
-      Accepted { value: prepared, diagnostics: _ } =>
-        acc && carrier_home_resolves(h: h, refs_for_h: refs_for_h, prepared: prepared, lex: dag_prepared_lex())
+    match v2.compiler.program_assembly.dag_prepared_grammar() {
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+        acc && carrier_home_resolves(h: h, refs_for_h: refs_for_h, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
     }
   })
 }
 
 type CarrierPartition {
-  refs: List<DeclarationRef>
-  withheld: List<DeclarationRef>
-  rest: List<DeclarationRef>
-  readable: List<DeclarationRef>
-  doc_refs: List<DeclarationRef>
-  homes_all: List<String>
-  homes_a: List<String>
-  homes_b: List<String>
+  refs: std.types.List<std.decl_ref.DeclarationRef>
+  withheld: std.types.List<std.decl_ref.DeclarationRef>
+  rest: std.types.List<std.decl_ref.DeclarationRef>
+  readable: std.types.List<std.decl_ref.DeclarationRef>
+  doc_refs: std.types.List<std.decl_ref.DeclarationRef>
+  homes_all: std.types.List<String>
+  homes_a: std.types.List<String>
+  homes_b: std.types.List<String>
 }
 
 fn carrier_partition() -> CarrierPartition {
@@ -204,7 +151,7 @@ fn carrier_partition() -> CarrierPartition {
   let withheld = filter(refs, r => carrier_ref_is_withheld(r: r))
   let rest = filter(refs, r => !carrier_ref_is_withheld(r: r))
   let readable = filter(rest, r => !carrier_targets_a_withheld_home(r: r))
-  let doc_refs = filter(readable, r => any(xs: hand_authored_production_doc_declaration_refs(), predicate: fn(d) {
+  let doc_refs = filter(readable, r => any(xs: gunbc.doc_graph_roots.hand_authored_production_doc_declaration_refs(), predicate: fn(d) {
     d.module_path == r.module_path && d.decl_name == r.decl_name
   }))
   let homes_all = carrier_distinct_homes(refs: readable)
@@ -216,7 +163,7 @@ fn carrier_partition() -> CarrierPartition {
   }
 }
 
-fn carrier_pure_gates(withheld: List<DeclarationRef>, rest: List<DeclarationRef>) -> Bool {
+fn carrier_pure_gates(withheld: std.types.List<std.decl_ref.DeclarationRef>, rest: std.types.List<std.decl_ref.DeclarationRef>) -> Bool {
   let pins_present = length(xs: filter(carrier_withheld_pairs, p => !any(xs: withheld, predicate: fn(r) {
     r.module_path == p.module_path && r.decl_name == p.decl_name
   }))) == 0
@@ -241,9 +188,9 @@ fn carrier_pure_gates(withheld: List<DeclarationRef>, rest: List<DeclarationRef>
 }
 
 test fn carrier_ref_hand_authored_binds_all_resolve() -> Bool {
-  match hand_authored_doc_binds_population() {
-    HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false
-    HandAuthoredDocBindsBuilt { binds: binds } => {
+  match gunbc.doc_graph_roots.hand_authored_doc_binds_population() {
+    gunbc.doc_graph_roots.HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false
+    gunbc.doc_graph_roots.HandAuthoredDocBindsBuilt { binds: binds } => {
       let p = carrier_partition()
       length(xs: binds) > 1 && length(xs: p.refs) > 0
         && carrier_pure_gates(withheld: p.withheld, rest: p.rest)
@@ -261,33 +208,33 @@ test fn carrier_instance_gap_refs_all_resolve() -> Bool {
     && carrier_fold_homes(homes: p.homes_b, readable: p.readable)
 }
 
-fn carrier_node_of(lexeme: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } },
+fn carrier_node_of(lexeme: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: lexeme) } },
     children: [],
-    occurrence_id: OccurrenceSynthetic,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
   }
 }
 
 test fn doc_graph_works_refs_all_resolve() -> Bool {
-  let fact_a = DeclFact {
+  let fact_a = v2.std.decl_index.DeclFact {
     qualified_name: "gunbc.doc_graph_roots.hand_authored_doc_binds_population",
     name: "hand_authored_doc_binds_population",
-    kind: FnItem,
+    kind: v2.std.decl_index.FnItem,
     node: carrier_node_of(lexeme: "hand_authored_doc_binds_population"),
     rel_path: "dag/gunbc/doc_graph_roots.dag",
   }
-  let fact_b = DeclFact {
+  let fact_b = v2.std.decl_index.DeclFact {
     qualified_name: "gunbc.doc_graph_roots.hand_authored_production_doc_declaration_refs",
     name: "hand_authored_production_doc_declaration_refs",
-    kind: FnItem,
+    kind: v2.std.decl_index.FnItem,
     node: carrier_node_of(lexeme: "hand_authored_production_doc_declaration_refs"),
     rel_path: "dag/gunbc/doc_graph_roots.dag",
   }
-  let modules = [ModuleDeclarationFact { module: "gunbc.doc_graph_roots", path: "dag/gunbc/doc_graph_roots.dag" }]
+  let modules = [v2.lens.module_graph.ModuleDeclarationFact { module: "gunbc.doc_graph_roots", path: "dag/gunbc/doc_graph_roots.dag" }]
   let refs = [
-    decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "hand_authored_doc_binds_population"),
-    decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "hand_authored_production_doc_declaration_refs"),
+    std.decl_ref.decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "hand_authored_doc_binds_population"),
+    std.decl_ref.decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "hand_authored_production_doc_declaration_refs"),
   ]
   carrier_ref_all_resolve(refs: refs, facts: [fact_a, fact_b], modules: modules, refused: [])
     && !carrier_ref_all_resolve(refs: refs, facts: [fact_a], modules: modules, refused: [])
@@ -295,26 +242,26 @@ test fn doc_graph_works_refs_all_resolve() -> Bool {
 }
 
 test fn carrier_ref_refusal_distinguishes_declaration_from_module_absence() -> Bool {
-  let fact = DeclFact {
+  let fact = v2.std.decl_index.DeclFact {
     qualified_name: "gunbc.doc_graph_roots.hand_authored_doc_binds_population",
     name: "hand_authored_doc_binds_population",
-    kind: FnItem,
+    kind: v2.std.decl_index.FnItem,
     node: carrier_node_of(lexeme: "hand_authored_doc_binds_population"),
     rel_path: "dag/gunbc/doc_graph_roots.dag",
   }
-  let modules = [ModuleDeclarationFact { module: "gunbc.doc_graph_roots", path: "dag/gunbc/doc_graph_roots.dag" }]
-  match resolve_declaration_ref(
-    ref: decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "NoSuchDecl_LayerZero_RED"),
+  let modules = [v2.lens.module_graph.ModuleDeclarationFact { module: "gunbc.doc_graph_roots", path: "dag/gunbc/doc_graph_roots.dag" }]
+  match v2.std.decl_ref_resolution_host.resolve_declaration_ref(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "NoSuchDecl_LayerZero_RED"),
     facts: [fact],
     modules: modules
   ) {
-    DeclarationRefDeclarationAbsent { reference: _ } =>
-      match resolve_declaration_ref(
-        ref: decl_ref(module_path: "gunbc.no_such_module_LayerZero_RED", decl_name: "hand_authored_doc_binds_population"),
+    v2.std.decl_ref_resolution_host.DeclarationRefDeclarationAbsent { reference: _ } =>
+      match v2.std.decl_ref_resolution_host.resolve_declaration_ref(
+        ref: std.decl_ref.decl_ref(module_path: "gunbc.no_such_module_LayerZero_RED", decl_name: "hand_authored_doc_binds_population"),
         facts: [fact],
         modules: modules
       ) {
-        DeclarationRefModuleAbsent { reference: _ } => true
+        v2.std.decl_ref_resolution_host.DeclarationRefModuleAbsent { reference: _ } => true
         _ => false
       }
     _ => false
@@ -322,104 +269,104 @@ test fn carrier_ref_refusal_distinguishes_declaration_from_module_absence() -> B
 }
 
 test fn roster_registry_ref_population_is_not_empty() -> Bool {
-  length(xs: roster_registry_declaration_refs()) >= length(xs: roster_registry)
+  length(xs: v2.lens.roster_registry.roster_registry_declaration_refs()) >= length(xs: gunbc.roster_registry.roster_registry)
 }
 
 test fn instance_gap_carrier_ref_population_is_not_empty() -> Bool {
-  length(xs: lambda_typing_gate_declaration_refs()) == length(xs: lambda_typing_gate_citable_sites())
-    && length(xs: list_membership_gap_declaration_refs()) == length(xs: list_membership_gap_citable_sites())
-    && lambda_typing_gate_closed_population_count() >= 3
-    && length(xs: list_membership_gap_sites) >= 4
-    && length(xs: list_membership_gap_declaration_refs()) >= 2
+  length(xs: gunbc.lambda_argument_typing_gate.lambda_typing_gate_declaration_refs()) == length(xs: gunbc.lambda_argument_typing_gate.lambda_typing_gate_citable_sites())
+    && length(xs: gunbc.list_membership_operation_gap.list_membership_gap_declaration_refs()) == length(xs: gunbc.list_membership_operation_gap.list_membership_gap_citable_sites())
+    && gunbc.lambda_argument_typing_gate.lambda_typing_gate_closed_population_count() >= 3
+    && length(xs: gunbc.list_membership_operation_gap.list_membership_gap_sites) >= 4
+    && length(xs: gunbc.list_membership_operation_gap.list_membership_gap_declaration_refs()) >= 2
 }
 
 test fn instance_gap_outside_index_population_is_counted() -> Bool {
-  lambda_typing_gate_outside_index_count() == 0
-    && list_membership_gap_outside_index_count() == 2
-    && length(xs: list_membership_gap_citable_sites()) + list_membership_gap_outside_index_count()
-         == length(xs: list_membership_gap_sites)
+  gunbc.lambda_argument_typing_gate.lambda_typing_gate_outside_index_count() == 0
+    && gunbc.list_membership_operation_gap.list_membership_gap_outside_index_count() == 2
+    && length(xs: gunbc.list_membership_operation_gap.list_membership_gap_citable_sites()) + gunbc.list_membership_operation_gap.list_membership_gap_outside_index_count()
+         == length(xs: gunbc.list_membership_operation_gap.list_membership_gap_sites)
 }
 
-fn carrier_refusal_count(refs: List<DeclarationRef>, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>) -> Int {
+fn carrier_refusal_count(refs: std.types.List<std.decl_ref.DeclarationRef>, facts: std.types.List<v2.std.decl_index.DeclFact>, modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>) -> Int {
   length(xs: filter(refs, r => !is_resolved(ref: r, facts: facts, modules: modules)))
 }
 
-fn carrier_refuses_declaration_absent(ref: DeclarationRef, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>) -> Bool {
-  match resolve_declaration_ref(ref: ref, facts: facts, modules: modules) {
-    DeclarationRefDeclarationAbsent { reference: _ } => true
+fn carrier_refuses_declaration_absent(ref: std.decl_ref.DeclarationRef, facts: std.types.List<v2.std.decl_index.DeclFact>, modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
+  match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: ref, facts: facts, modules: modules) {
+    v2.std.decl_ref_resolution_host.DeclarationRefDeclarationAbsent { reference: _ } => true
     _ => false
   }
 }
 
 test fn carrier_ref_refusal_count_red_on_dangling_fixture() -> Bool {
-  let modules = [ModuleDeclarationFact { module: "v2.std.node", path: "src/v2/std/node.dag" }]
+  let modules = [v2.lens.module_graph.ModuleDeclarationFact { module: "v2.std.node", path: "src/v2/std/node.dag" }]
   let facts = [
-    DeclFact { qualified_name: "v2.std.node.symbol_lexeme", name: "symbol_lexeme", kind: FnItem, node: carrier_node_of(lexeme: "symbol_lexeme"), rel_path: "src/v2/std/node.dag" },
-    DeclFact { qualified_name: "v2.std.node.symbol_intern_lexeme", name: "symbol_intern_lexeme", kind: FnItem, node: carrier_node_of(lexeme: "symbol_intern_lexeme"), rel_path: "src/v2/std/node.dag" },
+    v2.std.decl_index.DeclFact { qualified_name: "v2.std.node.symbol_lexeme", name: "symbol_lexeme", kind: v2.std.decl_index.FnItem, node: carrier_node_of(lexeme: "symbol_lexeme"), rel_path: "src/v2/std/node.dag" },
+    v2.std.decl_index.DeclFact { qualified_name: "v2.std.node.symbol_intern_lexeme", name: "symbol_intern_lexeme", kind: v2.std.decl_index.FnItem, node: carrier_node_of(lexeme: "symbol_intern_lexeme"), rel_path: "src/v2/std/node.dag" },
   ]
-  let dangling = [DeclarationRef { module_path: "v2.std.node", decl_name: "NoSuchDecl_G1_RED", field: WholeDeclaration }]
+  let dangling = [std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "NoSuchDecl_G1_RED", field: std.decl_ref.WholeDeclaration }]
   carrier_refusal_count(refs: dangling, facts: facts, modules: modules) == 1
-    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "v2.std.node", decl_name: "NoSuchDecl_G1_RED"), facts: facts, modules: modules)
-    && carrier_refusal_count(refs: [decl_ref(module_path: "v2.std.node", decl_name: "symbol_lexeme")], facts: facts, modules: modules) == 0
+    && carrier_refuses_declaration_absent(ref: std.decl_ref.decl_ref(module_path: "v2.std.node", decl_name: "NoSuchDecl_G1_RED"), facts: facts, modules: modules)
+    && carrier_refusal_count(refs: [std.decl_ref.decl_ref(module_path: "v2.std.node", decl_name: "symbol_lexeme")], facts: facts, modules: modules) == 0
 }
 
 test fn roster_registry_dangling_predicate_red_control_refuses() -> Bool {
   let planted = [
-    RosterRegistration {
-      roster: single_roster(module_path: "v2.std.node", decl_name: "NodeKind"),
+    gunbc.roster_registry.RosterRegistration {
+      roster: gunbc.roster_registry.single_roster(module_path: "v2.std.node", decl_name: "NodeKind"),
       unit_kind: "planted control unit",
-      membership: ByDerivation {
-        predicate: roster_decl(module_path: "v2.std.node", decl_name: "NoSuchProducer_G1_ROSTER_RED")
+      membership: gunbc.roster_registry.ByDerivation {
+        predicate: gunbc.roster_registry.roster_decl(module_path: "v2.std.node", decl_name: "NoSuchProducer_G1_ROSTER_RED")
       }
     },
   ]
-  let refs = roster_registry_declaration_refs_from(registrations: planted)
-  let modules = [ModuleDeclarationFact { module: "v2.std.node", path: "src/v2/std/node.dag" }]
+  let refs = v2.lens.roster_registry.roster_registry_declaration_refs_from(registrations: planted)
+  let modules = [v2.lens.module_graph.ModuleDeclarationFact { module: "v2.std.node", path: "src/v2/std/node.dag" }]
   let facts = [
-    DeclFact { qualified_name: "v2.std.node.NodeKind", name: "NodeKind", kind: FnItem, node: carrier_node_of(lexeme: "NodeKind"), rel_path: "src/v2/std/node.dag" },
+    v2.std.decl_index.DeclFact { qualified_name: "v2.std.node.NodeKind", name: "NodeKind", kind: v2.std.decl_index.FnItem, node: carrier_node_of(lexeme: "NodeKind"), rel_path: "src/v2/std/node.dag" },
   ]
   (length(xs: refs) == 2)
     && carrier_refusal_count(refs: refs, facts: facts, modules: modules) == 1
-    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "v2.std.node", decl_name: "NoSuchProducer_G1_ROSTER_RED"), facts: facts, modules: modules)
+    && carrier_refuses_declaration_absent(ref: std.decl_ref.decl_ref(module_path: "v2.std.node", decl_name: "NoSuchProducer_G1_ROSTER_RED"), facts: facts, modules: modules)
 }
 
 test fn instance_gap_carrier_dangling_caller_red_control_refuses() -> Bool {
   let planted = [
-    LambdaTypingGateSite {
-      caller: decl_ref(module_path: "v2.compiler.parse", decl_name: "G1_planted_instance_gap_caller_control_RED"),
+    gunbc.lambda_argument_typing_gate.LambdaTypingGateSite {
+      caller: std.decl_ref.decl_ref(module_path: "v2.compiler.parse", decl_name: "G1_planted_instance_gap_caller_control_RED"),
       callee_spelled: "fold_list",
-      miss: AbsentFromRoster,
-      index_coverage: CitableThroughDeclIndex,
-      cause: SiteCauseUnmeasured,
-      cause_receipt: NotYetProbed,
+      miss: gunbc.lambda_argument_typing_gate.AbsentFromRoster,
+      index_coverage: std.decl_ref.CitableThroughDeclIndex,
+      cause: gunbc.lambda_argument_typing_gate.SiteCauseUnmeasured,
+      cause_receipt: gunbc.lambda_argument_typing_gate.NotYetProbed,
     },
   ]
-  let refs = lambda_typing_gate_declaration_refs_from(sites: planted)
-  let modules = [ModuleDeclarationFact { module: "v2.compiler.parse", path: "src/v2/compiler/parse.dag" }]
+  let refs = gunbc.lambda_argument_typing_gate.lambda_typing_gate_declaration_refs_from(sites: planted)
+  let modules = [v2.lens.module_graph.ModuleDeclarationFact { module: "v2.compiler.parse", path: "src/v2/compiler/parse.dag" }]
   let facts = [
-    DeclFact { qualified_name: "v2.compiler.parse.declared_neighbour_ok", name: "declared_neighbour_ok", kind: FnItem, node: carrier_node_of(lexeme: "declared_neighbour_ok"), rel_path: "src/v2/compiler/parse.dag" },
+    v2.std.decl_index.DeclFact { qualified_name: "v2.compiler.parse.declared_neighbour_ok", name: "declared_neighbour_ok", kind: v2.std.decl_index.FnItem, node: carrier_node_of(lexeme: "declared_neighbour_ok"), rel_path: "src/v2/compiler/parse.dag" },
   ]
   (length(xs: refs) == 1)
     && carrier_refusal_count(refs: refs, facts: facts, modules: modules) == 1
-    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "v2.compiler.parse", decl_name: "G1_planted_instance_gap_caller_control_RED"), facts: facts, modules: modules)
+    && carrier_refuses_declaration_absent(ref: std.decl_ref.decl_ref(module_path: "v2.compiler.parse", decl_name: "G1_planted_instance_gap_caller_control_RED"), facts: facts, modules: modules)
 }
 
 test fn instance_gap_membership_dangling_producer_red_control_refuses() -> Bool {
   let planted = [
-    ListMembershipGapSite {
-      collection_producer: decl_ref(module_path: "gunbc.publication_policy", decl_name: "G1_planted_instance_gap_producer_control_RED"),
+    gunbc.list_membership_operation_gap.ListMembershipGapSite {
+      collection_producer: std.decl_ref.decl_ref(module_path: "gunbc.publication_policy", decl_name: "G1_planted_instance_gap_producer_control_RED"),
       element_type: "String",
       occurrences: 1,
-      argument_shape: PositionalPair,
-      index_coverage: CitableThroughDeclIndex,
+      argument_shape: gunbc.list_membership_operation_gap.PositionalPair,
+      index_coverage: std.decl_ref.CitableThroughDeclIndex,
     },
   ]
-  let refs = list_membership_gap_declaration_refs_from(sites: planted)
-  let modules = [ModuleDeclarationFact { module: "gunbc.publication_policy", path: "dag/gunbc/publication_policy.dag" }]
+  let refs = gunbc.list_membership_operation_gap.list_membership_gap_declaration_refs_from(sites: planted)
+  let modules = [v2.lens.module_graph.ModuleDeclarationFact { module: "gunbc.publication_policy", path: "dag/gunbc/publication_policy.dag" }]
   let facts = [
-    DeclFact { qualified_name: "gunbc.publication_policy.known_publication_roots", name: "known_publication_roots", kind: FnItem, node: carrier_node_of(lexeme: "known_publication_roots"), rel_path: "dag/gunbc/publication_policy.dag" },
+    v2.std.decl_index.DeclFact { qualified_name: "gunbc.publication_policy.known_publication_roots", name: "known_publication_roots", kind: v2.std.decl_index.FnItem, node: carrier_node_of(lexeme: "known_publication_roots"), rel_path: "dag/gunbc/publication_policy.dag" },
   ]
   (length(xs: refs) == 1)
     && carrier_refusal_count(refs: refs, facts: facts, modules: modules) == 1
-    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "gunbc.publication_policy", decl_name: "G1_planted_instance_gap_producer_control_RED"), facts: facts, modules: modules)
+    && carrier_refuses_declaration_absent(ref: std.decl_ref.decl_ref(module_path: "gunbc.publication_policy", decl_name: "G1_planted_instance_gap_producer_control_RED"), facts: facts, modules: modules)
 }

@@ -1,32 +1,26 @@
 module v2.test.claim.complexity_gate.table_fixture_add_subject_producer
 
-import v2.extdeps.languages.dag {
-  dag_add_arrow_with_body_fixture,
-  dag_add_arrow_with_body_swapped_operands_fixture
-}
-import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted }
-import v2.std.node { Conj, Edge, Authored, Node, Symbol, TypeNode, node_synthetic, NotADeclaration }
 
-fn table_fixture_add_arrow_with_body() -> Outcome<Node> {
-  outcome_accepted(value: dag_add_arrow_with_body_fixture)
+fn table_fixture_add_arrow_with_body() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_accepted(value: v2.extdeps.languages.dag.dag_add_arrow_with_body_fixture)
 }
 
-fn table_fixture_add_arrow_with_body_swapped_operands() -> Outcome<Node> {
-  outcome_accepted(value: dag_add_arrow_with_body_swapped_operands_fixture)
+fn table_fixture_add_arrow_with_body_swapped_operands() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_accepted(value: v2.extdeps.languages.dag.dag_add_arrow_with_body_swapped_operands_fixture)
 }
 
-fn table_fixture_add_decl_node(fn_name: Symbol) -> Outcome<Node> {
-  bind_outcome(
+fn table_fixture_add_decl_node(fn_name: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: table_fixture_add_arrow_with_body(),
     f: fn(arrow_with_body) {
-      outcome_accepted(
-        value: node_synthetic(
-          kind: TypeNode { connective: Conj },
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            Edge {
-              label: Authored { name: fn_name },
+            v2.std.node.Edge {
+              label: v2.std.node.Authored { name: fn_name },
               target: arrow_with_body,
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             }
           ]
         )

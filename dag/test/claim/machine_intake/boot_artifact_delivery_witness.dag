@@ -1,308 +1,57 @@
 module test.claim.machine_intake.boot_artifact_delivery_witness
 
-import std.algebra { FreeSemigroup, length }
-import extdeps.ampere.mt_collins_board { mt_collins_board_authority }
-import extdeps.board_authority { BoardFruObservation, BoardUnbound }
-import test.fixture.board_fru_observation { collins_fru_read, asrock_fru_read }
-import gunbc.board_authority_binding { board_authority_bindings }
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import std.content_hash { ContentHash, content_hash_of_value }
-import extdeps.clock { captured_point }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.provisioning.dhcp_client_arch { UefiArm64 }
-import extdeps.provisioning.network_boot { NativeDhcpBootOptions, UefiPxe }
-import extdeps.crypto.mac { MacKeyId }
-import extdeps.uri { Uri, Https, Tftp }
-import extdeps.toolchain.types { Aarch64 }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcControllerEndpoint }
-import extdeps.bmc.capability {
-  BmcCapability,
-  BmcFirmwareReleaseCapabilityRow,
-  BmcFirmwareReleaseIdentity,
-  CapabilityBootSourceOverride,
-  CapabilityOemRemoteMedia,
-  CapabilityPowerControl,
-  CapabilityVirtualMedia,
-  bmc_firmware_release_identity_of_wire,
-}
-import extdeps.bmc.megarac {
-  MegaRacImageRedirectionEnabled,
-  MegaRacImageRedirectionOn,
-  MegaRacImageRedirectionUnset,
-  megarac_image_redirection_wire,
-}
-import extdeps.bmc.virtual_media {
-  MegaRacShareNfs,
-  RedfishVirtualMediaParams,
-  RedfishVirtualMediaTransport,
-  virtual_media_transport_kind,
-}
-import extdeps.bmc.redfish_virtual_media {
-  CollectionDiscovered,
-  ProbeUnreached,
-  RedfishVirtualMediaLocator,
-  RedfishVirtualMediaProbe,
-  RedfishVirtualMediaProbeReceipt,
-  RedfishVirtualMediaTransferProtocol,
-  TransferHttps,
-  TransferNfs,
-  TransferProtocolAdmitted,
-  UnderManager,
-  redfish_virtual_media_insert_action_path,
-}
-import extdeps.bmc.access_profile {
-  AccessProfileCatalogRowRefused,
-  AccessProfileKnown,
-  AccessProfileUncatalogued,
-  AllChassisVariants,
-  BmcAccessObservation,
-  BmcAccessObservationStanding,
-  BmcAccessObserved,
-  BmcAccessProfile,
-  BmcAccessProfileCatalogRow,
-  BmcAccessProfileKey,
-  BmcAccessRoute,
-  BmcAccessSurface,
-  BmcAccessUnobserved,
-  BmcObservedIdentity,
-  CatalogRowCapabilityFirmwareMismatch,
-  ExactChassisPartNumber,
-  BmcBootControlRouteObservation,
-  IpmiLanplusRoute,
-  MegaRacRestRoute,
-  ProfileFromExternalAuthority,
-  ProfilePromotedFromObservation,
-  RedfishRoute,
-  SurfaceBootControl,
-  SurfaceOemRestRemoteMedia,
-  SurfaceRedfishVirtualMedia,
-  bmc_access_profile_for,
-}
-import gunbc.machine_intake.subject {
-  AssemblyManifest,
-  ComponentIdentity,
-  DimmComponent,
-  FirmwareEntry,
-  FirmwareManifest,
-  IntakeAttemptId,
-  MachineIntakeSubject,
-  QualificationSubject,
-  UnitKey,
-  qualification_subject_of,
-}
-import gunbc.machine_intake.receipt { EvidenceRef }
-import extdeps.network.mac { mac_address }
-import gunbc.machine_intake.access {
-  AccessContextBound,
-  AccessContextCatalogRefused,
-  AccessContextControlRouteEvidenceMismatch,
-  AccessContextObservationEvidenceMismatch,
-  AccessContextObservationForOtherAttempt,
-  AccessContextProbeEvidenceMismatch,
-  AccessContextProfileLookupNotRun,
-  AccessContextBoardNotFactsBound,
-  AccessContextProfileUncatalogued,
-  AccessContextPromotedProfileUnverified,
-  AccessContextUnobserved,
-  AccessObservationReceipt,
-  BootDeliveryTarget,
-  BoundBmcAccessContextStanding,
-  ControllerAddressedTarget,
-  NetworkAddressedTarget,
-  boot_delivery_target_subject,
-  bind_bmc_access_context,
-}
-import gunbc.install_transport_qualification {
-  BootOverrideNamesGadgetDevice,
-  ConfigfsMounted,
-  ConfigfsTransportRequirement,
-  MassStorageFunctionAvailable,
-  NbdClientPresent,
-  NbdServerReachableFromBmc,
-  NoForeignGadgetOrNbdAttachment,
-  ProbeFoundPresent,
-  TargetBoundReinstallPathStanding,
-  TargetBoundTransportProbeObservation,
-  TransportProbeObservation,
-  UdcPresent,
-  UsbGadgetFrameworkPresent,
-  target_bound_reinstall_path,
-}
-import product.placement_supply { SiteIdentity }
-import product.host_identity { HostIdentity }
-import gunbc.network_boot_delivery {
-  ArchitectureChainloader,
-  ControlledNetworkTrustObservation,
-  BootBundleAvailabilityReceipt,
-  EstablishedControlledNetwork,
-  DhcpFilenameHint,
-  FleetBootServiceReceipt,
-  GlobalHttpsEndpointReachable,
-  NetworkBootBootArtifacts,
-  NetworkBootBootControlReceipt,
-  NetworkBootBootSourceOverride,
-  NetworkBootClientBootMode,
-  NetworkBootDeliveryEstablished,
-  NetworkBootDeliveryEstablishment,
-  NetworkBootDeliveryStanding,
-  NetworkBootDeliveryUnestablished,
-  NetworkBootRequirement,
-  NetworkBootServingInfrastructure,
-  ObservedClientBootModeReceipt,
-  ObservedDhcpPxeClient,
-  SignedBootManifestIdentity,
-  SignedBootManifestReceipt,
-  SiteAnsweredDhcp,
-  SitePxeEdge,
-  SitePxeEdgeReceipt,
-  network_boot_requirements_all,
-}
-import gunbc.provisioning.ubuntu_autoinstall_seed { console_stanza_for, ConsoleSuppressed, ConsoleAnsweredByUnattended }
-import extdeps.provisioning.dhcp_client_arch { DhcpProcessorArchitecture }
-import gunbc.boot_artifact { BootArtifact, IntakeLinuxEnvironment, IsoImage }
-import gunbc.boot_artifact_delivery {
-  BootArtifactStagingBinding,
-  BootDeliveryCandidate,
-  BootDeliveryPlan,
-  BootDeliveryPlanCandidateDisposition,
-  BootDeliveryPlanned,
-  BootDeliveryPolicy,
-  BootControlByFirmwareBootOrder,
-  BootDeliveryRefused,
-  BootDeliveryRequest,
-  DeliveryNoEligibleNetworkTransport,
-  CandidateRequiresController,
-  plan_bmc_boot_control_observation,
-  BootDeliverySolution,
-  BootFromRemovableMedia,
-  BoundBootDeliveryEvidence,
-  CandidateCapabilityAbsent,
-  CandidateConfigfsUnestablished,
-  CandidateEvidenceForOtherTarget,
-  CandidateIneligible,
-  CandidateLiveSurfaceAbsent,
-  CandidateNetworkBootUnestablished,
-  CandidateOemParameterUnset,
-  CandidateOpenBmcConfigfsUsbGadget,
-  CandidateOpenBmcNbdProxyWebsocket,
-  BootFromNetworkPxe,
-  BootDeliveryCandidateVerdict,
-  CandidatePxeChainBoot,
-  CandidateRedfishProbeAbsent,
-  CandidateRedfishProbeBelowPlanFloor,
-  CandidateRedfishProbeContradictory,
-  CandidateRedfishProtocolNotAdmitted,
-  CandidateRedfishVirtualMedia,
-  CandidateMegaRacRestRemoteMedia,
-  PlanCandidateIneligible,
-  PlanCandidateSelected,
-  PlanCandidateOutrankedBy,
-  BootDeliveryPlanCandidateVerdict,
-  CandidateStagedArtifactMismatch,
-  ConfigfsGadgetOffer,
-  DeliveryAccessUnbound,
-  DeliveryBootControlRouteAmbiguous,
-  DeliveryBootControlRouteNotControlCapable,
-  DeliveryBootControlRouteUnobserved,
-  DeliveryBootControlSurfaceUnestablished,
-  DeliveryNoBootSourceOverride,
-  DeliveryNoEligibleTransport,
-  DeliveryTargetControllerMismatch,
-  DeliveryTargetSubjectMismatch,
-  MegaRacRestRemoteMedia,
-  MegaRacShareOffer,
-  OpenBmcConfigfsUsbGadget,
-  PreferStandardRedfishThenOemThenNetwork,
-  PxeChainBoot,
-  RedfishImageOffer,
-  RedfishVirtualMediaPull,
-  SelectedFromConfigfsQualification,
-  SelectedFromProfileIntersection,
-  UefiHttpDeliveryUnestablished,
-  boot_artifact_staging_unbound,
-  boot_delivery_candidate_standing_of,
-  solve_boot_artifact_delivery,
-  uefi_http_requirements_all,
-}
-import gunbc.os_install_arm {
-  OsInstallArmNetworkBoot,
-  OsInstallArmNotRealizable,
-  OsInstallArmVirtualMediaIso,
-  os_install_arm_of,
-}
-import gunbc.nbd_proxy_virtual_media_install {
-  ActuatorArmNbdProxy,
-  ActuatorArmNotRealizable,
-  ActuatorArmPxe,
-  ActuatorArmRealizable,
-  ActuatorArmRedfishVirtualMedia,
-  os_install_actuator_arm_of,
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data other_attempt_subject: gunbc.machine_intake.subject.MachineIntakeSubject = gunbc.machine_intake.subject.MachineIntakeSubject {
+  subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: test.fixture.boot_delivery_plans.unit, assembly: test.fixture.boot_delivery_plans.assembly, firmware: test.fixture.boot_delivery_plans.firmware_manifest),
+  attempt_id: test.fixture.boot_delivery_plans.attempt_two,
 }
 
-import test.fixture.boot_delivery_plans {
-  assembly,
-  attempt_one,
-  attempt_two,
-  established_network_boot_for,
-  firmware_manifest,
-  intake_artifact,
-  intake_subject,
-  network_target,
-  unit,
+data megarac_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.60" }
+data other_controller: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.61" }
+
+data target: gunbc.machine_intake.access.BootDeliveryTarget = gunbc.machine_intake.access.ControllerAddressedTarget { subject: test.fixture.boot_delivery_plans.intake_subject, endpoint: megarac_endpoint }
+data other_attempt_target: gunbc.machine_intake.access.BootDeliveryTarget = gunbc.machine_intake.access.ControllerAddressedTarget { subject: other_attempt_subject, endpoint: megarac_endpoint }
+data other_controller_target: gunbc.machine_intake.access.BootDeliveryTarget = gunbc.machine_intake.access.ControllerAddressedTarget { subject: test.fixture.boot_delivery_plans.intake_subject, endpoint: other_controller }
+
+data other_digest: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "some-other-iso")
+
+data megarac_release: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "1.2.3")
+data megarac_release_other: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "1.2.4")
+data mt_collins_raw_release: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "0.32")
+data mt_collins_raw_release_prior: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "0.31")
+
+fn row_of(rel: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, capabilities: std.types.List<extdeps.bmc.capability.BmcCapability>) -> extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+  extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow { firmware: rel, capabilities: capabilities }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data vm_and_oem_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = row_of(rel: megarac_release, capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride, extdeps.bmc.capability.CapabilityVirtualMedia, extdeps.bmc.capability.CapabilityOemRemoteMedia])
+data oem_only_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = row_of(rel: megarac_release, capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride, extdeps.bmc.capability.CapabilityOemRemoteMedia])
+data no_vm_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = row_of(rel: megarac_release, capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride])
+data no_override_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = row_of(rel: megarac_release, capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityVirtualMedia])
+data raw_oem_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = row_of(rel: mt_collins_raw_release, capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride, extdeps.bmc.capability.CapabilityOemRemoteMedia])
+data raw_prior_oem_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = row_of(rel: mt_collins_raw_release_prior, capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride, extdeps.bmc.capability.CapabilityOemRemoteMedia])
 
-data other_attempt_subject: MachineIntakeSubject = MachineIntakeSubject {
-  subject: qualification_subject_of(unit_key: unit, assembly: assembly, firmware: firmware_manifest),
-  attempt_id: attempt_two,
+data fixture_provenance: extdeps.bmc.access_profile.ProfileFromExternalAuthority = extdeps.bmc.access_profile.ProfileFromExternalAuthority {
+  authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "fixture.invalid/bmc-access-profiles/control" } },
 }
 
-data megarac_endpoint: BmcControllerEndpoint = BmcControllerEndpoint { host: "192.168.1.60" }
-data other_controller: BmcControllerEndpoint = BmcControllerEndpoint { host: "192.168.1.61" }
-
-data target: BootDeliveryTarget = ControllerAddressedTarget { subject: intake_subject, endpoint: megarac_endpoint }
-data other_attempt_target: BootDeliveryTarget = ControllerAddressedTarget { subject: other_attempt_subject, endpoint: megarac_endpoint }
-data other_controller_target: BootDeliveryTarget = ControllerAddressedTarget { subject: intake_subject, endpoint: other_controller }
-
-data other_digest: ContentHash = content_hash_of_value(value: "some-other-iso")
-
-data megarac_release: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "1.2.3")
-data megarac_release_other: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "1.2.4")
-data mt_collins_raw_release: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "0.32")
-data mt_collins_raw_release_prior: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "0.31")
-
-fn row_of(rel: BmcFirmwareReleaseIdentity, capabilities: List<BmcCapability>) -> BmcFirmwareReleaseCapabilityRow {
-  BmcFirmwareReleaseCapabilityRow { firmware: rel, capabilities: capabilities }
+data promoted_provenance: extdeps.bmc.access_profile.ProfilePromotedFromObservation = extdeps.bmc.access_profile.ProfilePromotedFromObservation {
+  observation_receipt: std.content_hash.content_hash_of_value(value: "fixture-observation-receipt"),
+  promotion_receipt: std.content_hash.content_hash_of_value(value: "fixture-promotion-receipt"),
 }
 
-data vm_and_oem_row: BmcFirmwareReleaseCapabilityRow = row_of(rel: megarac_release, capabilities: [CapabilityPowerControl, CapabilityBootSourceOverride, CapabilityVirtualMedia, CapabilityOemRemoteMedia])
-data oem_only_row: BmcFirmwareReleaseCapabilityRow = row_of(rel: megarac_release, capabilities: [CapabilityPowerControl, CapabilityBootSourceOverride, CapabilityOemRemoteMedia])
-data no_vm_row: BmcFirmwareReleaseCapabilityRow = row_of(rel: megarac_release, capabilities: [CapabilityPowerControl, CapabilityBootSourceOverride])
-data no_override_row: BmcFirmwareReleaseCapabilityRow = row_of(rel: megarac_release, capabilities: [CapabilityPowerControl, CapabilityVirtualMedia])
-data raw_oem_row: BmcFirmwareReleaseCapabilityRow = row_of(rel: mt_collins_raw_release, capabilities: [CapabilityPowerControl, CapabilityBootSourceOverride, CapabilityOemRemoteMedia])
-data raw_prior_oem_row: BmcFirmwareReleaseCapabilityRow = row_of(rel: mt_collins_raw_release_prior, capabilities: [CapabilityPowerControl, CapabilityBootSourceOverride, CapabilityOemRemoteMedia])
-
-data fixture_provenance: ProfileFromExternalAuthority = ProfileFromExternalAuthority {
-  authority: ExternalAuthority { uri: Uri { scheme: Https, locator: "fixture.invalid/bmc-access-profiles/control" } },
-}
-
-data promoted_provenance: ProfilePromotedFromObservation = ProfilePromotedFromObservation {
-  observation_receipt: content_hash_of_value(value: "fixture-observation-receipt"),
-  promotion_receipt: content_hash_of_value(value: "fixture-promotion-receipt"),
-}
-
-data redfish_route: BmcAccessRoute = RedfishRoute {
+data redfish_route: extdeps.bmc.access_profile.BmcAccessRoute = extdeps.bmc.access_profile.RedfishRoute {
   system_locator: "/redfish/v1/Systems/1",
   chassis_locator: "/redfish/v1/Chassis/1",
   manager_locator: "/redfish/v1/Managers/1",
 }
 
-fn profile_keyed(rel: BmcFirmwareReleaseIdentity, routes: List<BmcAccessRoute>, surfaces: List<BmcAccessSurface>, row: BmcFirmwareReleaseCapabilityRow) -> BmcAccessProfile {
-  BmcAccessProfile {
-    key: BmcAccessProfileKey { board: mt_collins_board_authority, chassis: AllChassisVariants, firmware: rel },
+fn profile_keyed(rel: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, routes: std.types.List<extdeps.bmc.access_profile.BmcAccessRoute>, surfaces: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>, row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow) -> extdeps.bmc.access_profile.BmcAccessProfile {
+  extdeps.bmc.access_profile.BmcAccessProfile {
+    key: extdeps.bmc.access_profile.BmcAccessProfileKey { board: extdeps.ampere.mt_collins_board.mt_collins_board_authority, chassis: extdeps.bmc.access_profile.AllChassisVariants, firmware: rel },
     routes: routes,
     bootstrap_credential: none,
     candidate_surfaces: surfaces,
@@ -310,9 +59,9 @@ fn profile_keyed(rel: BmcFirmwareReleaseIdentity, routes: List<BmcAccessRoute>, 
   }
 }
 
-fn profile_of(routes: List<BmcAccessRoute>, surfaces: List<BmcAccessSurface>, row: BmcFirmwareReleaseCapabilityRow) -> BmcAccessProfile {
-  BmcAccessProfile {
-    key: BmcAccessProfileKey { board: mt_collins_board_authority, chassis: AllChassisVariants, firmware: megarac_release },
+fn profile_of(routes: std.types.List<extdeps.bmc.access_profile.BmcAccessRoute>, surfaces: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>, row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow) -> extdeps.bmc.access_profile.BmcAccessProfile {
+  extdeps.bmc.access_profile.BmcAccessProfile {
+    key: extdeps.bmc.access_profile.BmcAccessProfileKey { board: extdeps.ampere.mt_collins_board.mt_collins_board_authority, chassis: extdeps.bmc.access_profile.AllChassisVariants, firmware: megarac_release },
     routes: routes,
     bootstrap_credential: none,
     candidate_surfaces: surfaces,
@@ -320,90 +69,90 @@ fn profile_of(routes: List<BmcAccessRoute>, surfaces: List<BmcAccessSurface>, ro
   }
 }
 
-fn catalog_of(profile: BmcAccessProfile) -> List<BmcAccessProfileCatalogRow> {
-  [BmcAccessProfileCatalogRow { profile: profile, provenance: fixture_provenance }]
+fn catalog_of(profile: extdeps.bmc.access_profile.BmcAccessProfile) -> std.types.List<extdeps.bmc.access_profile.BmcAccessProfileCatalogRow> {
+  [extdeps.bmc.access_profile.BmcAccessProfileCatalogRow { profile: profile, provenance: fixture_provenance }]
 }
 
-data vm_profile: BmcAccessProfile = profile_of(
-  routes: [redfish_route, IpmiLanplusRoute { cipher_suite: Absent }, MegaRacRestRoute { image_redirection: MegaRacImageRedirectionEnabled }],
-  surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia, SurfaceOemRestRemoteMedia],
+data vm_profile: extdeps.bmc.access_profile.BmcAccessProfile = profile_of(
+  routes: [redfish_route, extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent }, extdeps.bmc.access_profile.MegaRacRestRoute { image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionEnabled }],
+  surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia],
   row: vm_and_oem_row,
 )
 
-data oem_only_profile: BmcAccessProfile = profile_of(
-  routes: [IpmiLanplusRoute { cipher_suite: Absent }, MegaRacRestRoute { image_redirection: MegaRacImageRedirectionEnabled }],
-  surfaces: [SurfaceBootControl, SurfaceOemRestRemoteMedia],
+data oem_only_profile: extdeps.bmc.access_profile.BmcAccessProfile = profile_of(
+  routes: [extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent }, extdeps.bmc.access_profile.MegaRacRestRoute { image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionEnabled }],
+  surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia],
   row: oem_only_row,
 )
 
-data oem_unset_profile: BmcAccessProfile = profile_of(
-  routes: [IpmiLanplusRoute { cipher_suite: Absent }, MegaRacRestRoute { image_redirection: MegaRacImageRedirectionUnset }],
-  surfaces: [SurfaceBootControl, SurfaceOemRestRemoteMedia],
+data oem_unset_profile: extdeps.bmc.access_profile.BmcAccessProfile = profile_of(
+  routes: [extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent }, extdeps.bmc.access_profile.MegaRacRestRoute { image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionUnset }],
+  surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia],
   row: oem_only_row,
 )
 
-data mt_collins_raw_profile: BmcAccessProfile = profile_keyed(
+data mt_collins_raw_profile: extdeps.bmc.access_profile.BmcAccessProfile = profile_keyed(
   rel: mt_collins_raw_release,
-  routes: [IpmiLanplusRoute { cipher_suite: Absent }, MegaRacRestRoute { image_redirection: MegaRacImageRedirectionEnabled }],
-  surfaces: [SurfaceBootControl, SurfaceOemRestRemoteMedia],
+  routes: [extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent }, extdeps.bmc.access_profile.MegaRacRestRoute { image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionEnabled }],
+  surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia],
   row: raw_oem_row,
 )
 
-data no_vm_profile: BmcAccessProfile = profile_of(routes: [IpmiLanplusRoute { cipher_suite: Absent }], surfaces: [SurfaceBootControl], row: no_vm_row)
+data no_vm_profile: extdeps.bmc.access_profile.BmcAccessProfile = profile_of(routes: [extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent }], surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], row: no_vm_row)
 
-data no_override_profile: BmcAccessProfile = profile_of(routes: [redfish_route], surfaces: [SurfaceRedfishVirtualMedia], row: no_override_row)
+data no_override_profile: extdeps.bmc.access_profile.BmcAccessProfile = profile_of(routes: [redfish_route], surfaces: [extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], row: no_override_row)
 
-data discovery_digest: ContentHash = content_hash_of_value(value: "bmc-discovery-response-fixture")
+data discovery_digest: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "bmc-discovery-response-fixture")
 
-fn identity_of(board: BoardFruObservation, firmware: BmcFirmwareReleaseIdentity) -> BmcObservedIdentity {
-  BmcObservedIdentity { board: board, chassis_part_number: none, firmware: firmware }
+fn identity_of(board: extdeps.board_authority.BoardFruObservation, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> extdeps.bmc.access_profile.BmcObservedIdentity {
+  extdeps.bmc.access_profile.BmcObservedIdentity { board: board, chassis_part_number: none, firmware: firmware }
 }
 
-data mt_collins_identity: BmcObservedIdentity = identity_of(board: collins_fru_read, firmware: megarac_release)
+data mt_collins_identity: extdeps.bmc.access_profile.BmcObservedIdentity = identity_of(board: test.fixture.board_fru_observation.collins_fru_read, firmware: megarac_release)
 
-data probe_https: RedfishVirtualMediaProbeReceipt = RedfishVirtualMediaProbeReceipt {
-  locator: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "1" }, media_id: "CD1" },
-  progress: TransferProtocolAdmitted,
-  admitted_protocols: [TransferHttps, TransferNfs],
-  raw_response: content_hash_of_value(value: "virtualmedia-cd1-fixture"),
+data probe_https: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt {
+  locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "1" }, media_id: "CD1" },
+  progress: extdeps.bmc.redfish_virtual_media.TransferProtocolAdmitted,
+  admitted_protocols: [extdeps.bmc.redfish_virtual_media.TransferHttps, extdeps.bmc.redfish_virtual_media.TransferNfs],
+  raw_response: std.content_hash.content_hash_of_value(value: "virtualmedia-cd1-fixture"),
 }
 
-data probe_nfs_only: RedfishVirtualMediaProbeReceipt = RedfishVirtualMediaProbeReceipt {
-  locator: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "1" }, media_id: "CD1" },
-  progress: TransferProtocolAdmitted,
-  admitted_protocols: [TransferNfs],
-  raw_response: content_hash_of_value(value: "virtualmedia-cd1-nfs-fixture"),
+data probe_nfs_only: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt {
+  locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "1" }, media_id: "CD1" },
+  progress: extdeps.bmc.redfish_virtual_media.TransferProtocolAdmitted,
+  admitted_protocols: [extdeps.bmc.redfish_virtual_media.TransferNfs],
+  raw_response: std.content_hash.content_hash_of_value(value: "virtualmedia-cd1-nfs-fixture"),
 }
 
-data probe_collection_only: RedfishVirtualMediaProbeReceipt = RedfishVirtualMediaProbeReceipt {
-  locator: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "1" }, media_id: "CD1" },
-  progress: CollectionDiscovered,
+data probe_collection_only: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt {
+  locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "1" }, media_id: "CD1" },
+  progress: extdeps.bmc.redfish_virtual_media.CollectionDiscovered,
   admitted_protocols: [],
-  raw_response: content_hash_of_value(value: "virtualmedia-collection-fixture"),
+  raw_response: std.content_hash.content_hash_of_value(value: "virtualmedia-collection-fixture"),
 }
 
-data probe_unreached_with_https: RedfishVirtualMediaProbeReceipt = RedfishVirtualMediaProbeReceipt {
-  locator: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "1" }, media_id: "CD1" },
-  progress: ProbeUnreached,
-  admitted_protocols: [TransferHttps],
-  raw_response: content_hash_of_value(value: "virtualmedia-unreached-fixture"),
+data probe_unreached_with_https: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt {
+  locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "1" }, media_id: "CD1" },
+  progress: extdeps.bmc.redfish_virtual_media.ProbeUnreached,
+  admitted_protocols: [extdeps.bmc.redfish_virtual_media.TransferHttps],
+  raw_response: std.content_hash.content_hash_of_value(value: "virtualmedia-unreached-fixture"),
 }
 
-data probe_collection_with_https: RedfishVirtualMediaProbeReceipt = RedfishVirtualMediaProbeReceipt {
-  locator: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "1" }, media_id: "CD1" },
-  progress: CollectionDiscovered,
-  admitted_protocols: [TransferHttps],
-  raw_response: content_hash_of_value(value: "virtualmedia-collection-https-fixture"),
+data probe_collection_with_https: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt {
+  locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "1" }, media_id: "CD1" },
+  progress: extdeps.bmc.redfish_virtual_media.CollectionDiscovered,
+  admitted_protocols: [extdeps.bmc.redfish_virtual_media.TransferHttps],
+  raw_response: std.content_hash.content_hash_of_value(value: "virtualmedia-collection-https-fixture"),
 }
 
-data fixture_observed_at: EpochMs = 1788000000000
+data fixture_observed_at: std.types.EpochMs = 1788000000000
 
-data control_over_redfish: BmcBootControlRouteObservation = BmcBootControlRouteObservation { route: redfish_route, raw_response: content_hash_of_value(value: "boot-control-redfish-fixture"), observed_at: fixture_observed_at }
-data control_over_megarac_rest: BmcBootControlRouteObservation = BmcBootControlRouteObservation { route: MegaRacRestRoute { image_redirection: MegaRacImageRedirectionEnabled }, raw_response: content_hash_of_value(value: "boot-control-megarac-rest-fixture"), observed_at: fixture_observed_at }
-data control_over_ipmi: BmcBootControlRouteObservation = BmcBootControlRouteObservation { route: IpmiLanplusRoute { cipher_suite: Absent }, raw_response: content_hash_of_value(value: "boot-control-ipmi-fixture"), observed_at: fixture_observed_at }
+data control_over_redfish: extdeps.bmc.access_profile.BmcBootControlRouteObservation = extdeps.bmc.access_profile.BmcBootControlRouteObservation { route: redfish_route, raw_response: std.content_hash.content_hash_of_value(value: "boot-control-redfish-fixture"), observed_at: fixture_observed_at }
+data control_over_megarac_rest: extdeps.bmc.access_profile.BmcBootControlRouteObservation = extdeps.bmc.access_profile.BmcBootControlRouteObservation { route: extdeps.bmc.access_profile.MegaRacRestRoute { image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionEnabled }, raw_response: std.content_hash.content_hash_of_value(value: "boot-control-megarac-rest-fixture"), observed_at: fixture_observed_at }
+data control_over_ipmi: extdeps.bmc.access_profile.BmcBootControlRouteObservation = extdeps.bmc.access_profile.BmcBootControlRouteObservation { route: extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent }, raw_response: std.content_hash.content_hash_of_value(value: "boot-control-ipmi-fixture"), observed_at: fixture_observed_at }
 
-fn observation_over(identity: BmcObservedIdentity, surfaces: List<BmcAccessSurface>, probe: RedfishVirtualMediaProbeReceipt?, control: List<BmcBootControlRouteObservation>) -> BmcAccessObservation {
-  BmcAccessObservation {
+fn observation_over(identity: extdeps.bmc.access_profile.BmcObservedIdentity, surfaces: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>, probe: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt?, control: std.types.List<extdeps.bmc.access_profile.BmcBootControlRouteObservation>) -> extdeps.bmc.access_profile.BmcAccessObservation {
+  extdeps.bmc.access_profile.BmcAccessObservation {
     endpoint: megarac_endpoint,
     identity: identity,
     discovered_surfaces: surfaces,
@@ -412,16 +161,16 @@ fn observation_over(identity: BmcObservedIdentity, surfaces: List<BmcAccessSurfa
     successful_read_surfaces: surfaces,
     successful_write_surfaces: [],
     raw_response: discovery_digest,
-    observed_at: captured_point(at: fixture_observed_at),
+    observed_at: extdeps.clock.captured_point(at: fixture_observed_at),
   }
 }
 
-fn default_control_for(surfaces: List<BmcAccessSurface>) -> List<BmcBootControlRouteObservation> {
-  if fold(surfaces, init: false, f: (acc, s) => acc || s == SurfaceRedfishVirtualMedia) { [control_over_redfish] } else { [control_over_ipmi] }
+fn default_control_for(surfaces: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>) -> std.types.List<extdeps.bmc.access_profile.BmcBootControlRouteObservation> {
+  if fold(surfaces, init: false, f: (acc, s) => acc || s == extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia) { [control_over_redfish] } else { [control_over_ipmi] }
 }
 
-fn observation_of(identity: BmcObservedIdentity, surfaces: List<BmcAccessSurface>, probe: RedfishVirtualMediaProbeReceipt?) -> BmcAccessObservation {
-  BmcAccessObservation {
+fn observation_of(identity: extdeps.bmc.access_profile.BmcObservedIdentity, surfaces: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>, probe: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt?) -> extdeps.bmc.access_profile.BmcAccessObservation {
+  extdeps.bmc.access_profile.BmcAccessObservation {
     endpoint: megarac_endpoint,
     identity: identity,
     discovered_surfaces: surfaces,
@@ -430,44 +179,44 @@ fn observation_of(identity: BmcObservedIdentity, surfaces: List<BmcAccessSurface
     successful_read_surfaces: surfaces,
     successful_write_surfaces: [],
     raw_response: discovery_digest,
-    observed_at: captured_point(at: fixture_observed_at),
+    observed_at: extdeps.clock.captured_point(at: fixture_observed_at),
   }
 }
 
-fn manifest_of(digests: List<ContentHash>) -> List<EvidenceRef> {
-  fold(digests, init: [], f: (acc, d) => concat(acc, [EvidenceRef { label: "bmc-discovery", digest: d }]))
+fn manifest_of(digests: std.types.List<std.content_hash.ContentHash>) -> std.types.List<gunbc.machine_intake.receipt.EvidenceRef> {
+  fold(digests, init: [], f: (acc, d) => concat(acc, [gunbc.machine_intake.receipt.EvidenceRef { label: "bmc-discovery", digest: d }]))
 }
 
-data full_manifest: List<EvidenceRef> = manifest_of(digests: [discovery_digest, probe_https.raw_response, probe_nfs_only.raw_response, probe_collection_only.raw_response, probe_unreached_with_https.raw_response, probe_collection_with_https.raw_response, control_over_redfish.raw_response, control_over_ipmi.raw_response, control_over_megarac_rest.raw_response])
+data full_manifest: std.types.List<gunbc.machine_intake.receipt.EvidenceRef> = manifest_of(digests: [discovery_digest, probe_https.raw_response, probe_nfs_only.raw_response, probe_collection_only.raw_response, probe_unreached_with_https.raw_response, probe_collection_with_https.raw_response, control_over_redfish.raw_response, control_over_ipmi.raw_response, control_over_megarac_rest.raw_response])
 
-fn receipt_of(subject: MachineIntakeSubject, standing: BmcAccessObservationStanding, manifest: List<EvidenceRef>) -> AccessObservationReceipt {
-  AccessObservationReceipt { subject: subject, standing: standing, evidence_manifest: manifest }
+fn receipt_of(subject: gunbc.machine_intake.subject.MachineIntakeSubject, standing: extdeps.bmc.access_profile.BmcAccessObservationStanding, manifest: std.types.List<gunbc.machine_intake.receipt.EvidenceRef>) -> gunbc.machine_intake.access.AccessObservationReceipt {
+  gunbc.machine_intake.access.AccessObservationReceipt { subject: subject, standing: standing, evidence_manifest: manifest }
 }
 
-fn observed(surfaces: List<BmcAccessSurface>, probe: RedfishVirtualMediaProbeReceipt?) -> AccessObservationReceipt {
-  receipt_of(subject: intake_subject, standing: BmcAccessObserved { observation: observation_of(identity: mt_collins_identity, surfaces: surfaces, probe: probe) }, manifest: full_manifest)
+fn observed(surfaces: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>, probe: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt?) -> gunbc.machine_intake.access.AccessObservationReceipt {
+  receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_of(identity: mt_collins_identity, surfaces: surfaces, probe: probe) }, manifest: full_manifest)
 }
 
-fn redfish_offer(digest: ContentHash, protocol: RedfishVirtualMediaTransferProtocol) -> RedfishImageOffer {
-  RedfishImageOffer {
+fn redfish_offer(digest: std.content_hash.ContentHash, protocol: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol) -> gunbc.boot_artifact_delivery.RedfishImageOffer {
+  gunbc.boot_artifact_delivery.RedfishImageOffer {
     artifact_digest: digest,
-    image: Uri { scheme: Https, locator: "intake-staging/artifacts/intake-linux-aarch64/intake.iso" },
+    image: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "intake-staging/artifacts/intake-linux-aarch64/intake.iso" },
     transfer_protocol: protocol,
   }
 }
 
-fn megarac_offer(digest: ContentHash) -> MegaRacShareOffer {
-  MegaRacShareOffer {
+fn megarac_offer(digest: std.content_hash.ContentHash) -> gunbc.boot_artifact_delivery.MegaRacShareOffer {
+  gunbc.boot_artifact_delivery.MegaRacShareOffer {
     artifact_digest: digest,
-    share_type: MegaRacShareNfs,
+    share_type: extdeps.bmc.virtual_media.MegaRacShareNfs,
     server_address: "intake-staging",
     source_path: "/srv/bmc/intake/artifacts/intake-linux-aarch64",
     image_name: "intake.iso",
   }
 }
 
-data configfs_offer: ConfigfsGadgetOffer = ConfigfsGadgetOffer {
-  artifact_digest: intake_artifact.digest,
+data configfs_offer: gunbc.boot_artifact_delivery.ConfigfsGadgetOffer = gunbc.boot_artifact_delivery.ConfigfsGadgetOffer {
+  artifact_digest: test.fixture.boot_delivery_plans.intake_artifact.digest,
   nbd_server_host: "intake-staging",
   nbd_port: 10809,
   export_name: "intake",
@@ -475,74 +224,74 @@ data configfs_offer: ConfigfsGadgetOffer = ConfigfsGadgetOffer {
   udc: "1e6a0000.usb-vhub:p1",
 }
 
-data staging_all: BootArtifactStagingBinding = BootArtifactStagingBinding {
-  redfish_image: Present { value: redfish_offer(digest: intake_artifact.digest, protocol: TransferHttps) },
-  megarac_share: Present { value: megarac_offer(digest: intake_artifact.digest) },
+data staging_all: gunbc.boot_artifact_delivery.BootArtifactStagingBinding = gunbc.boot_artifact_delivery.BootArtifactStagingBinding {
+  redfish_image: Present { value: redfish_offer(digest: test.fixture.boot_delivery_plans.intake_artifact.digest, protocol: extdeps.bmc.redfish_virtual_media.TransferHttps) },
+  megarac_share: Present { value: megarac_offer(digest: test.fixture.boot_delivery_plans.intake_artifact.digest) },
   nbd_export: none,
   configfs_gadget: Present { value: configfs_offer },
 }
 
-data staging_wrong_redfish_digest: BootArtifactStagingBinding = BootArtifactStagingBinding {
-  redfish_image: Present { value: redfish_offer(digest: other_digest, protocol: TransferHttps) },
+data staging_wrong_redfish_digest: gunbc.boot_artifact_delivery.BootArtifactStagingBinding = gunbc.boot_artifact_delivery.BootArtifactStagingBinding {
+  redfish_image: Present { value: redfish_offer(digest: other_digest, protocol: extdeps.bmc.redfish_virtual_media.TransferHttps) },
   megarac_share: none,
   nbd_export: none,
   configfs_gadget: none,
 }
 
-fn request_with(staging: BootArtifactStagingBinding) -> BootDeliveryRequest {
-  BootDeliveryRequest { target: target, artifact: intake_artifact, staging: staging }
+fn request_with(staging: gunbc.boot_artifact_delivery.BootArtifactStagingBinding) -> gunbc.boot_artifact_delivery.BootDeliveryRequest {
+  gunbc.boot_artifact_delivery.BootDeliveryRequest { target: target, artifact: test.fixture.boot_delivery_plans.intake_artifact, staging: staging }
 }
 
-data policy: BootDeliveryPolicy = BootDeliveryPolicy { preference: PreferStandardRedfishThenOemThenNetwork }
+data policy: gunbc.boot_artifact_delivery.BootDeliveryPolicy = gunbc.boot_artifact_delivery.BootDeliveryPolicy { preference: gunbc.boot_artifact_delivery.PreferStandardRedfishThenOemThenNetwork }
 
-data fixture_host: HostIdentity = "fixture-host" as HostIdentity
+data fixture_host: product.host_identity.HostIdentity = "fixture-host" as product.host_identity.HostIdentity
 
-fn bound_probe(t: BootDeliveryTarget, requirement: ConfigfsTransportRequirement) -> TargetBoundTransportProbeObservation {
-  TargetBoundTransportProbeObservation {
+fn bound_probe(t: gunbc.machine_intake.access.BootDeliveryTarget, requirement: gunbc.install_transport_qualification.ConfigfsTransportRequirement) -> gunbc.install_transport_qualification.TargetBoundTransportProbeObservation {
+  gunbc.install_transport_qualification.TargetBoundTransportProbeObservation {
     target: t,
-    observation: TransportProbeObservation {
+    observation: gunbc.install_transport_qualification.TransportProbeObservation {
       host: fixture_host,
       requirement: requirement,
       probe: "synthetic fixture probe",
       result: "synthetic fixture result",
-      outcome: ProbeFoundPresent,
+      outcome: gunbc.install_transport_qualification.ProbeFoundPresent,
       observed_at: 1788000000000,
     },
   }
 }
 
-fn every_configfs_probe_for(t: BootDeliveryTarget) -> List<TargetBoundTransportProbeObservation> {
+fn every_configfs_probe_for(t: gunbc.machine_intake.access.BootDeliveryTarget) -> std.types.List<gunbc.install_transport_qualification.TargetBoundTransportProbeObservation> {
   [
-    bound_probe(t: t, requirement: ConfigfsMounted),
-    bound_probe(t: t, requirement: UsbGadgetFrameworkPresent),
-    bound_probe(t: t, requirement: MassStorageFunctionAvailable),
-    bound_probe(t: t, requirement: UdcPresent),
-    bound_probe(t: t, requirement: NbdClientPresent),
-    bound_probe(t: t, requirement: NbdServerReachableFromBmc),
-    bound_probe(t: t, requirement: BootOverrideNamesGadgetDevice),
-    bound_probe(t: t, requirement: NoForeignGadgetOrNbdAttachment),
+    bound_probe(t: t, requirement: gunbc.install_transport_qualification.ConfigfsMounted),
+    bound_probe(t: t, requirement: gunbc.install_transport_qualification.UsbGadgetFrameworkPresent),
+    bound_probe(t: t, requirement: gunbc.install_transport_qualification.MassStorageFunctionAvailable),
+    bound_probe(t: t, requirement: gunbc.install_transport_qualification.UdcPresent),
+    bound_probe(t: t, requirement: gunbc.install_transport_qualification.NbdClientPresent),
+    bound_probe(t: t, requirement: gunbc.install_transport_qualification.NbdServerReachableFromBmc),
+    bound_probe(t: t, requirement: gunbc.install_transport_qualification.BootOverrideNamesGadgetDevice),
+    bound_probe(t: t, requirement: gunbc.install_transport_qualification.NoForeignGadgetOrNbdAttachment),
   ]
 }
 
-data configfs_unestablished: TargetBoundReinstallPathStanding = target_bound_reinstall_path(target: target, observations: [])
+data configfs_unestablished: gunbc.install_transport_qualification.TargetBoundReinstallPathStanding = gunbc.install_transport_qualification.target_bound_reinstall_path(target: target, observations: [])
 
-data network_boot_unestablished: NetworkBootDeliveryStanding = NetworkBootDeliveryUnestablished { missing: network_boot_requirements_all }
+data network_boot_unestablished: gunbc.network_boot_delivery.NetworkBootDeliveryStanding = gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: gunbc.network_boot_delivery.network_boot_requirements_all }
 
-fn evidence_of(access: BoundBmcAccessContextStanding, configfs: TargetBoundReinstallPathStanding, network_boot: NetworkBootDeliveryStanding) -> BoundBootDeliveryEvidence {
-  BoundBootDeliveryEvidence {
+fn evidence_of(access: gunbc.machine_intake.access.BoundBmcAccessContextStanding, configfs: gunbc.install_transport_qualification.TargetBoundReinstallPathStanding, network_boot: gunbc.network_boot_delivery.NetworkBootDeliveryStanding) -> gunbc.boot_artifact_delivery.BoundBootDeliveryEvidence {
+  gunbc.boot_artifact_delivery.BoundBootDeliveryEvidence {
     access: access,
     configfs: configfs,
-    uefi_http: UefiHttpDeliveryUnestablished { missing: uefi_http_requirements_all },
+    uefi_http: gunbc.boot_artifact_delivery.UefiHttpDeliveryUnestablished { missing: gunbc.boot_artifact_delivery.uefi_http_requirements_all },
     network_boot: network_boot,
   }
 }
 
-fn bind(profile: BmcAccessProfile, receipt: AccessObservationReceipt) -> BoundBmcAccessContextStanding {
-  bind_bmc_access_context(subject: intake_subject, receipt: receipt, catalog: catalog_of(profile: profile))
+fn bind(profile: extdeps.bmc.access_profile.BmcAccessProfile, receipt: gunbc.machine_intake.access.AccessObservationReceipt) -> gunbc.machine_intake.access.BoundBmcAccessContextStanding {
+  gunbc.machine_intake.access.bind_bmc_access_context(subject: test.fixture.boot_delivery_plans.intake_subject, receipt: receipt, catalog: catalog_of(profile: profile))
 }
 
-fn solve(profile: BmcAccessProfile, receipt: AccessObservationReceipt, staging: BootArtifactStagingBinding) -> BootDeliverySolution {
-  solve_boot_artifact_delivery(
+fn solve(profile: extdeps.bmc.access_profile.BmcAccessProfile, receipt: gunbc.machine_intake.access.AccessObservationReceipt, staging: gunbc.boot_artifact_delivery.BootArtifactStagingBinding) -> gunbc.boot_artifact_delivery.BootDeliverySolution {
+  gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
     request: request_with(staging: staging),
     ev: evidence_of(access: bind(profile: profile, receipt: receipt), configfs: configfs_unestablished, network_boot: network_boot_unestablished),
     policy: policy,
@@ -550,106 +299,106 @@ fn solve(profile: BmcAccessProfile, receipt: AccessObservationReceipt, staging: 
 }
 
 test fn redfish_virtual_media_planned_from_bound_context_and_probe_receipt() -> Bool {
-  match solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia, SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all) {
-    BootDeliveryPlanned { plan: p } =>
+  match solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
       match p.delivery {
-        RedfishVirtualMediaPull { params: params } =>
-          params.transfer_protocol == TransferHttps
+        gunbc.boot_artifact_delivery.RedfishVirtualMediaPull { params: params } =>
+          params.transfer_protocol == extdeps.bmc.redfish_virtual_media.TransferHttps
             && params.media.media_id == "CD1"
-            && p.artifact.build_identity == intake_artifact.build_identity
+            && p.artifact.build_identity == test.fixture.boot_delivery_plans.intake_artifact.build_identity
             && p.target == target
-            && p.boot_control == BootFromRemovableMedia
-            && match plan_bmc_boot_control_observation(plan: p) { Present { value: o } => o.route == redfish_route Absent => false }
-            && length(xs: p.eligibility.evidence_manifest) == 9
-            && p.eligibility.selected == SelectedFromProfileIntersection { surface: SurfaceRedfishVirtualMedia }
+            && p.boot_control == gunbc.boot_artifact_delivery.BootFromRemovableMedia
+            && match gunbc.boot_artifact_delivery.plan_bmc_boot_control_observation(plan: p) { Present { value: o } => o.route == redfish_route Absent => false }
+            && std.algebra.length(xs: p.eligibility.evidence_manifest) == 9
+            && p.eligibility.selected == gunbc.boot_artifact_delivery.SelectedFromProfileIntersection { surface: extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia }
         _ => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
 test fn staged_artifact_digest_mismatch_refuses_the_plan() -> Bool {
-  match solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }), staging: staging_wrong_redfish_digest) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }), staging: staging_wrong_redfish_digest) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidateRedfishVirtualMedia) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateStagedArtifactMismatch { offered: _, requested: _ } => true _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateStagedArtifactMismatch { offered: _, requested: _ } => true _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn bound_context_for_another_controller_is_not_this_target() -> Bool {
-  match solve_boot_artifact_delivery(
-    request: BootDeliveryRequest { target: other_controller_target, artifact: intake_artifact, staging: staging_all },
-    ev: evidence_of(access: bind(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https })), configfs: configfs_unestablished, network_boot: network_boot_unestablished),
+  match gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
+    request: (gunbc.boot_artifact_delivery.BootDeliveryRequest { target: other_controller_target, artifact: test.fixture.boot_delivery_plans.intake_artifact, staging: staging_all }),
+    ev: evidence_of(access: bind(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https })), configfs: configfs_unestablished, network_boot: network_boot_unestablished),
     policy: policy,
   ) {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryTargetControllerMismatch { requested: r, bound_endpoint: e } => r == other_controller_target && e == megarac_endpoint
+        gunbc.boot_artifact_delivery.DeliveryTargetControllerMismatch { requested: r, bound_endpoint: e } => r == other_controller_target && e == megarac_endpoint
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn bound_context_for_another_attempt_is_not_this_target() -> Bool {
-  match solve_boot_artifact_delivery(
-    request: BootDeliveryRequest { target: other_attempt_target, artifact: intake_artifact, staging: staging_all },
-    ev: evidence_of(access: bind(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https })), configfs: configfs_unestablished, network_boot: network_boot_unestablished),
+  match gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
+    request: (gunbc.boot_artifact_delivery.BootDeliveryRequest { target: other_attempt_target, artifact: test.fixture.boot_delivery_plans.intake_artifact, staging: staging_all }),
+    ev: evidence_of(access: bind(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https })), configfs: configfs_unestablished, network_boot: network_boot_unestablished),
     policy: policy,
   ) {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryTargetSubjectMismatch { requested: r, bound_subject: s } =>
-          (r.subject.attempt_id as NonEmptyStr) == (attempt_two as NonEmptyStr) && (s.attempt_id as NonEmptyStr) == (attempt_one as NonEmptyStr)
+        gunbc.boot_artifact_delivery.DeliveryTargetSubjectMismatch { requested: r, bound_subject: s } =>
+          (r.subject.attempt_id as std.types.NonEmptyStr) == (test.fixture.boot_delivery_plans.attempt_two as std.types.NonEmptyStr) && (s.attempt_id as std.types.NonEmptyStr) == (test.fixture.boot_delivery_plans.attempt_one as std.types.NonEmptyStr)
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn observation_from_another_attempt_does_not_bind() -> Bool {
-  let receipt = receipt_of(subject: other_attempt_subject, standing: BmcAccessObserved { observation: observation_of(identity: mt_collins_identity, surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: full_manifest)
+  let receipt = receipt_of(subject: other_attempt_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_of(identity: mt_collins_identity, surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: full_manifest)
   match solve(profile: vm_profile, receipt: receipt, staging: staging_all) {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryAccessUnbound { standing: s } =>
+        gunbc.boot_artifact_delivery.DeliveryAccessUnbound { standing: s } =>
           match s {
-            AccessContextObservationForOtherAttempt { expected: _, found: f } => (f.attempt_id as NonEmptyStr) == (attempt_two as NonEmptyStr)
+            gunbc.machine_intake.access.AccessContextObservationForOtherAttempt { expected: _, found: f } => (f.attempt_id as std.types.NonEmptyStr) == (test.fixture.boot_delivery_plans.attempt_two as std.types.NonEmptyStr)
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn observation_whose_manifest_omits_its_bytes_does_not_bind() -> Bool {
-  let receipt = receipt_of(subject: intake_subject, standing: BmcAccessObserved { observation: observation_of(identity: mt_collins_identity, surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: manifest_of(digests: [other_digest]))
+  let receipt = receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_of(identity: mt_collins_identity, surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: manifest_of(digests: [other_digest]))
   match bind(profile: vm_profile, receipt: receipt) {
-    AccessContextObservationEvidenceMismatch { endpoint: e, manifest: _, raw_response: _ } => e == megarac_endpoint
+    gunbc.machine_intake.access.AccessContextObservationEvidenceMismatch { endpoint: e, manifest: _, raw_response: _ } => e == megarac_endpoint
     _ => false
   }
 }
 
 test fn probe_bytes_absent_from_the_manifest_do_not_bind() -> Bool {
-  let receipt = receipt_of(subject: intake_subject, standing: BmcAccessObserved { observation: observation_of(identity: mt_collins_identity, surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: manifest_of(digests: [discovery_digest]))
+  let receipt = receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_of(identity: mt_collins_identity, surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: manifest_of(digests: [discovery_digest]))
   match bind(profile: vm_profile, receipt: receipt) {
-    AccessContextProbeEvidenceMismatch { endpoint: e, manifest: m, raw_response: r } => e == megarac_endpoint && length(xs: m) == 1 && r == probe_https.raw_response
+    gunbc.machine_intake.access.AccessContextProbeEvidenceMismatch { endpoint: e, manifest: m, raw_response: r } => e == megarac_endpoint && std.algebra.length(xs: m) == 1 && r == probe_https.raw_response
     _ => false
   }
 }
 
 test fn promoted_profile_without_verified_provenance_does_not_bind() -> Bool {
-  let catalog = [BmcAccessProfileCatalogRow { profile: vm_profile, provenance: promoted_provenance }]
-  match bind_bmc_access_context(subject: intake_subject, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }), catalog: catalog) {
-    AccessContextPromotedProfileUnverified { observation_receipt: o, promotion_receipt: _ } => o == content_hash_of_value(value: "fixture-observation-receipt")
+  let catalog = [extdeps.bmc.access_profile.BmcAccessProfileCatalogRow { profile: vm_profile, provenance: promoted_provenance }]
+  match gunbc.machine_intake.access.bind_bmc_access_context(subject: test.fixture.boot_delivery_plans.intake_subject, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }), catalog: catalog) {
+    gunbc.machine_intake.access.AccessContextPromotedProfileUnverified { observation_receipt: o, promotion_receipt: _ } => o == std.content_hash.content_hash_of_value(value: "fixture-observation-receipt")
     _ => false
   }
 }
@@ -657,675 +406,675 @@ test fn promoted_profile_without_verified_provenance_does_not_bind() -> Bool {
 test fn capability_row_for_another_release_refuses_the_catalog() -> Bool {
   let raw_keyed = profile_keyed(
     rel: mt_collins_raw_release,
-    routes: [IpmiLanplusRoute { cipher_suite: Absent }, MegaRacRestRoute { image_redirection: MegaRacImageRedirectionEnabled }],
-    surfaces: [SurfaceBootControl, SurfaceOemRestRemoteMedia],
+    routes: [extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent }, extdeps.bmc.access_profile.MegaRacRestRoute { image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionEnabled }],
+    surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia],
     row: raw_prior_oem_row,
   )
   let raw_has_no_semantic = match mt_collins_raw_release.semantic_version {
     Absent => true
     Present { value: _ } => false
   }
-  let raw_identity = identity_of(board: collins_fru_read, firmware: mt_collins_raw_release)
-  let lookup_refused = match bmc_access_profile_for(identity: raw_identity, catalog: catalog_of(profile: raw_keyed), bindings: board_authority_bindings) {
-    AccessProfileCatalogRowRefused { standing: s } =>
+  let raw_identity = identity_of(board: test.fixture.board_fru_observation.collins_fru_read, firmware: mt_collins_raw_release)
+  let lookup_refused = match extdeps.bmc.access_profile.bmc_access_profile_for(identity: raw_identity, catalog: catalog_of(profile: raw_keyed), bindings: gunbc.board_authority_binding.board_authority_bindings) {
+    extdeps.bmc.access_profile.AccessProfileCatalogRowRefused { standing: s } =>
       match s {
-        CatalogRowCapabilityFirmwareMismatch { key: _, row: _ } => true
+        extdeps.bmc.access_profile.CatalogRowCapabilityFirmwareMismatch { key: _, row: _ } => true
         _ => false
       }
     _ => false
   }
-  let receipt = receipt_of(subject: intake_subject, standing: BmcAccessObserved { observation: observation_of(identity: raw_identity, surfaces: [SurfaceBootControl, SurfaceOemRestRemoteMedia], probe: none) }, manifest: full_manifest)
-  let context_refused = match bind_bmc_access_context(subject: intake_subject, receipt: receipt, catalog: catalog_of(profile: raw_keyed)) {
-    AccessContextCatalogRefused { standing: _ } => true
+  let receipt = receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_of(identity: raw_identity, surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: none) }, manifest: full_manifest)
+  let context_refused = match gunbc.machine_intake.access.bind_bmc_access_context(subject: test.fixture.boot_delivery_plans.intake_subject, receipt: receipt, catalog: catalog_of(profile: raw_keyed)) {
+    gunbc.machine_intake.access.AccessContextCatalogRefused { standing: _ } => true
     _ => false
   }
   mt_collins_raw_release.raw_version == "0.32" && raw_has_no_semantic && lookup_refused && context_refused
 }
 
 test fn raw_release_0_32_binds_a_profile_and_plans_megarac_delivery() -> Bool {
-  let raw_identity = identity_of(board: collins_fru_read, firmware: mt_collins_raw_release)
-  let receipt = receipt_of(subject: intake_subject, standing: BmcAccessObserved { observation: observation_of(identity: raw_identity, surfaces: [SurfaceBootControl, SurfaceOemRestRemoteMedia], probe: none) }, manifest: full_manifest)
+  let raw_identity = identity_of(board: test.fixture.board_fru_observation.collins_fru_read, firmware: mt_collins_raw_release)
+  let receipt = receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_of(identity: raw_identity, surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: none) }, manifest: full_manifest)
   let bound = match bind(profile: mt_collins_raw_profile, receipt: receipt) {
-    AccessContextBound { context: c } => c.capability_row.firmware.raw_version == "0.32" && c.identity.firmware.raw_version == "0.32"
+    gunbc.machine_intake.access.AccessContextBound { context: c } => c.capability_row.firmware.raw_version == "0.32" && c.identity.firmware.raw_version == "0.32"
     _ => false
   }
   let planned = match solve(profile: mt_collins_raw_profile, receipt: receipt, staging: staging_all) {
-    BootDeliveryPlanned { plan: p } =>
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
       match p.delivery {
-        MegaRacRestRemoteMedia { params: params } => megarac_image_redirection_wire(r: params.image_redirection) == "1" && p.eligibility.selected == SelectedFromProfileIntersection { surface: SurfaceOemRestRemoteMedia }
+        gunbc.boot_artifact_delivery.MegaRacRestRemoteMedia { params: params } => extdeps.bmc.megarac.megarac_image_redirection_wire(r: params.image_redirection) == "1" && p.eligibility.selected == gunbc.boot_artifact_delivery.SelectedFromProfileIntersection { surface: extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia }
         _ => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
   bound && planned
 }
 
 test fn offered_protocol_not_admitted_by_the_probe_refuses() -> Bool {
-  match solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_nfs_only }), staging: staging_all) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_nfs_only }), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidateRedfishVirtualMedia) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateRedfishProtocolNotAdmitted { offered: o, admitted: a } => o == TransferHttps && length(xs: a) == 1 _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateRedfishProtocolNotAdmitted { offered: o, admitted: a } => o == extdeps.bmc.redfish_virtual_media.TransferHttps && std.algebra.length(xs: a) == 1 _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn absent_probe_receipt_refuses_the_redfish_arm() -> Bool {
-  match solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: none), staging: staging_wrong_redfish_digest) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: none), staging: staging_wrong_redfish_digest) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidateRedfishVirtualMedia) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateRedfishProbeAbsent => true _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateRedfishProbeAbsent => true _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn redfish_collection_discovery_alone_does_not_plan() -> Bool {
-  match solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_collection_only }), staging: staging_all) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_collection_only }), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidateRedfishVirtualMedia) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateRedfishProbeBelowPlanFloor { progress: p } => p == CollectionDiscovered _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateRedfishProbeBelowPlanFloor { progress: p } => p == extdeps.bmc.redfish_virtual_media.CollectionDiscovered _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
-fn refuses_as_probe_contradiction(s: BootDeliverySolution, expected: RedfishVirtualMediaProbe) -> Bool {
+fn refuses_as_probe_contradiction(s: gunbc.boot_artifact_delivery.BootDeliverySolution, expected: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbe) -> Bool {
   match s {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidateRedfishVirtualMedia) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateRedfishProbeContradictory { progress: p, admitted: a } => p == expected && length(xs: a) == 1 _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateRedfishProbeContradictory { progress: p, admitted: a } => p == expected && std.algebra.length(xs: a) == 1 _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn contradictory_probe_receipts_are_refused_not_resolved() -> Bool {
-  let unreached = solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_unreached_with_https }), staging: staging_all)
-  let collection = solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_collection_with_https }), staging: staging_all)
-  refuses_as_probe_contradiction(s: unreached, expected: ProbeUnreached) && refuses_as_probe_contradiction(s: collection, expected: CollectionDiscovered)
+  let unreached = solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_unreached_with_https }), staging: staging_all)
+  let collection = solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_collection_with_https }), staging: staging_all)
+  refuses_as_probe_contradiction(s: unreached, expected: extdeps.bmc.redfish_virtual_media.ProbeUnreached) && refuses_as_probe_contradiction(s: collection, expected: extdeps.bmc.redfish_virtual_media.CollectionDiscovered)
 }
 
 test fn live_boot_control_absent_refuses_despite_catalog_capability_and_live_media() -> Bool {
-  match solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceRedfishVirtualMedia, SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryBootControlSurfaceUnestablished { standing: s } =>
+        gunbc.boot_artifact_delivery.DeliveryBootControlSurfaceUnestablished { standing: s } =>
           match s {
-            CandidateIneligible { cause: ineligibility } => match ineligibility { CandidateLiveSurfaceAbsent { surface: sf } => sf == SurfaceBootControl _ => false }
+            gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } => match ineligibility { gunbc.boot_artifact_delivery.CandidateLiveSurfaceAbsent { surface: sf } => sf == extdeps.bmc.access_profile.SurfaceBootControl _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
-fn solve_with_control(control: List<BmcBootControlRouteObservation>) -> BootDeliverySolution {
-  let receipt = receipt_of(subject: intake_subject, standing: BmcAccessObserved { observation: observation_over(identity: mt_collins_identity, surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }, control: control) }, manifest: full_manifest)
+fn solve_with_control(control: std.types.List<extdeps.bmc.access_profile.BmcBootControlRouteObservation>) -> gunbc.boot_artifact_delivery.BootDeliverySolution {
+  let receipt = receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_over(identity: mt_collins_identity, surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }, control: control) }, manifest: full_manifest)
   solve(profile: vm_profile, receipt: receipt, staging: staging_all)
 }
 
 test fn boot_control_route_is_the_observed_one_never_the_catalogued_preference() -> Bool {
   let ipmi_only = match solve_with_control(control: [control_over_ipmi]) {
-    BootDeliveryPlanned { plan: p } => match plan_bmc_boot_control_observation(plan: p) { Present { value: o } => o.route == IpmiLanplusRoute { cipher_suite: Absent } && o.raw_response == control_over_ipmi.raw_response Absent => false }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } => match gunbc.boot_artifact_delivery.plan_bmc_boot_control_observation(plan: p) { Present { value: o } => o.route == extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent } && o.raw_response == control_over_ipmi.raw_response Absent => false }
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
   let unobserved = match solve_with_control(control: []) {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryBootControlRouteUnobserved { endpoint: e } => e == megarac_endpoint
+        gunbc.boot_artifact_delivery.DeliveryBootControlRouteUnobserved { endpoint: e } => e == megarac_endpoint
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
   let ambiguous = match solve_with_control(control: [control_over_redfish, control_over_ipmi]) {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryBootControlRouteAmbiguous { observed: rs } => length(xs: rs) == 2
+        gunbc.boot_artifact_delivery.DeliveryBootControlRouteAmbiguous { observed: rs } => std.algebra.length(xs: rs) == 2
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
   let not_capable = match solve_with_control(control: [control_over_megarac_rest]) {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryBootControlRouteNotControlCapable { observed: r } => r == MegaRacRestRoute { image_redirection: MegaRacImageRedirectionEnabled }
+        gunbc.boot_artifact_delivery.DeliveryBootControlRouteNotControlCapable { observed: r } => r == extdeps.bmc.access_profile.MegaRacRestRoute { image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionEnabled }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
   ipmi_only && unobserved && ambiguous && not_capable
 }
 
 test fn control_route_bytes_absent_from_the_manifest_do_not_bind() -> Bool {
-  let receipt = receipt_of(subject: intake_subject, standing: BmcAccessObserved { observation: observation_over(identity: mt_collins_identity, surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }, control: [control_over_redfish]) }, manifest: manifest_of(digests: [discovery_digest, probe_https.raw_response]))
+  let receipt = receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_over(identity: mt_collins_identity, surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }, control: [control_over_redfish]) }, manifest: manifest_of(digests: [discovery_digest, probe_https.raw_response]))
   match bind(profile: vm_profile, receipt: receipt) {
-    AccessContextControlRouteEvidenceMismatch { endpoint: e, manifest: _, raw_response: r } => e == megarac_endpoint && r == control_over_redfish.raw_response
+    gunbc.machine_intake.access.AccessContextControlRouteEvidenceMismatch { endpoint: e, manifest: _, raw_response: r } => e == megarac_endpoint && r == control_over_redfish.raw_response
     _ => false
   }
 }
 
 test fn observed_mt_collins_build_plans_megarac_rest_remote_media_with_image_redirection() -> Bool {
-  match solve(profile: oem_only_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceOemRestRemoteMedia], probe: none), staging: staging_all) {
-    BootDeliveryPlanned { plan: p } =>
+  match solve(profile: oem_only_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: none), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
       match p.delivery {
-        MegaRacRestRemoteMedia { params: params } =>
+        gunbc.boot_artifact_delivery.MegaRacRestRemoteMedia { params: params } =>
           params.image_name == "intake.iso"
-            && megarac_image_redirection_wire(r: params.image_redirection) == "1"
-            && p.boot_control == BootFromRemovableMedia
-            && match plan_bmc_boot_control_observation(plan: p) { Present { value: o } => o.route == IpmiLanplusRoute { cipher_suite: Absent } Absent => false }
+            && extdeps.bmc.megarac.megarac_image_redirection_wire(r: params.image_redirection) == "1"
+            && p.boot_control == gunbc.boot_artifact_delivery.BootFromRemovableMedia
+            && match gunbc.boot_artifact_delivery.plan_bmc_boot_control_observation(plan: p) { Present { value: o } => o.route == extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent } Absent => false }
         _ => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
 test fn megarac_route_without_image_redirection_refuses() -> Bool {
-  match solve(profile: oem_unset_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceOemRestRemoteMedia], probe: none), staging: staging_all) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: oem_unset_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: none), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidateMegaRacRestRemoteMedia) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateOemParameterUnset { surface: s } => s == SurfaceOemRestRemoteMedia _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidateMegaRacRestRemoteMedia) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateOemParameterUnset { surface: s } => s == extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
-data oem_row_with_redfish_surfaces_profile: BmcAccessProfile = profile_of(
-  routes: [redfish_route, IpmiLanplusRoute { cipher_suite: Absent }, MegaRacRestRoute { image_redirection: MegaRacImageRedirectionEnabled }],
-  surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia, SurfaceOemRestRemoteMedia],
+data oem_row_with_redfish_surfaces_profile: extdeps.bmc.access_profile.BmcAccessProfile = profile_of(
+  routes: [redfish_route, extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent }, extdeps.bmc.access_profile.MegaRacRestRoute { image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionEnabled }],
+  surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia],
   row: oem_only_row,
 )
 
-fn plan_verdicts_for(verdicts: List<BootDeliveryPlanCandidateVerdict>, candidate: BootDeliveryCandidate) -> List<BootDeliveryPlanCandidateDisposition> {
+fn plan_verdicts_for(verdicts: std.types.List<gunbc.boot_artifact_delivery.BootDeliveryPlanCandidateVerdict>, candidate: gunbc.boot_artifact_delivery.BootDeliveryCandidate) -> std.types.List<gunbc.boot_artifact_delivery.BootDeliveryPlanCandidateDisposition> {
   map(filter(verdicts, v => v.candidate == candidate), v => v.disposition)
 }
 
 test fn oem_remote_media_does_not_establish_redfish_virtual_media() -> Bool {
-  match solve(profile: oem_row_with_redfish_surfaces_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia, SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all) {
-    BootDeliveryPlanned { plan: p } =>
-      plan_verdicts_for(verdicts: p.eligibility.considered, candidate: CandidateRedfishVirtualMedia) == [PlanCandidateIneligible { cause: CandidateCapabilityAbsent }]
-        && plan_verdicts_for(verdicts: p.eligibility.considered, candidate: CandidateMegaRacRestRemoteMedia) == [PlanCandidateSelected]
-        && match p.delivery { MegaRacRestRemoteMedia { params: _ } => true _ => false }
-    BootDeliveryRefused { cause: _ } => false
+  match solve(profile: oem_row_with_redfish_surfaces_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
+      plan_verdicts_for(verdicts: p.eligibility.considered, candidate: gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) == [gunbc.boot_artifact_delivery.PlanCandidateIneligible { cause: gunbc.boot_artifact_delivery.CandidateCapabilityAbsent }]
+        && plan_verdicts_for(verdicts: p.eligibility.considered, candidate: gunbc.boot_artifact_delivery.CandidateMegaRacRestRemoteMedia) == [gunbc.boot_artifact_delivery.PlanCandidateSelected]
+        && match p.delivery { gunbc.boot_artifact_delivery.MegaRacRestRemoteMedia { params: _ } => true _ => false }
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
 test fn redfish_virtual_media_absent_from_live_observation_is_not_selected() -> Bool {
-  match solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: Present { value: probe_https }), staging: staging_wrong_redfish_digest) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: Present { value: probe_https }), staging: staging_wrong_redfish_digest) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidateRedfishVirtualMedia) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateLiveSurfaceAbsent { surface: s } => s == SurfaceRedfishVirtualMedia _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateLiveSurfaceAbsent { surface: s } => s == extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn same_release_on_another_board_does_not_pair_with_the_profile() -> Bool {
-  let asrock_identity = identity_of(board: asrock_fru_read, firmware: megarac_release)
-  let receipt = receipt_of(subject: intake_subject, standing: BmcAccessObserved { observation: observation_of(identity: asrock_identity, surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: full_manifest)
+  let asrock_identity = identity_of(board: test.fixture.board_fru_observation.asrock_fru_read, firmware: megarac_release)
+  let receipt = receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_of(identity: asrock_identity, surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: full_manifest)
   match bind(profile: vm_profile, receipt: receipt) {
-    AccessContextBoardNotFactsBound { observed_identity: _, board: b } => match b { BoardUnbound { fru: _ } => true  _ => false }
+    gunbc.machine_intake.access.AccessContextBoardNotFactsBound { observed_identity: _, board: b } => match b { extdeps.board_authority.BoardUnbound { fru: _ } => true  _ => false }
     _ => false
   }
 }
 
 test fn live_observation_at_another_release_does_not_bind_the_profile() -> Bool {
-  let receipt = receipt_of(subject: intake_subject, standing: BmcAccessObserved { observation: observation_of(identity: identity_of(board: collins_fru_read, firmware: megarac_release_other), surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: full_manifest)
+  let receipt = receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_of(identity: identity_of(board: test.fixture.board_fru_observation.collins_fru_read, firmware: megarac_release_other), surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }) }, manifest: full_manifest)
   match bind(profile: vm_profile, receipt: receipt) {
-    AccessContextProfileUncatalogued { observed_identity: i } => i.firmware.raw_version == "1.2.4"
+    gunbc.machine_intake.access.AccessContextProfileUncatalogued { observed_identity: i } => i.firmware.raw_version == "1.2.4"
     _ => false
   }
 }
 
 test fn exact_chassis_profile_does_not_bind_an_unreported_chassis() -> Bool {
-  let exact = BmcAccessProfile {
-    key: BmcAccessProfileKey { board: mt_collins_board_authority, chassis: ExactChassisPartNumber { part_number: "CH-2U-MTC" }, firmware: megarac_release },
+  let exact = extdeps.bmc.access_profile.BmcAccessProfile {
+    key: extdeps.bmc.access_profile.BmcAccessProfileKey { board: extdeps.ampere.mt_collins_board.mt_collins_board_authority, chassis: extdeps.bmc.access_profile.ExactChassisPartNumber { part_number: "CH-2U-MTC" }, firmware: megarac_release },
     routes: vm_profile.routes,
     bootstrap_credential: none,
     candidate_surfaces: vm_profile.candidate_surfaces,
     capability_row: vm_and_oem_row,
   }
-  let unreported = bmc_access_profile_for(identity: mt_collins_identity, catalog: catalog_of(profile: exact), bindings: board_authority_bindings)
-  let reported = bmc_access_profile_for(
-    identity: BmcObservedIdentity { board: collins_fru_read, chassis_part_number: Present { value: "CH-2U-MTC" }, firmware: megarac_release },
+  let unreported = extdeps.bmc.access_profile.bmc_access_profile_for(identity: mt_collins_identity, catalog: catalog_of(profile: exact), bindings: gunbc.board_authority_binding.board_authority_bindings)
+  let reported = extdeps.bmc.access_profile.bmc_access_profile_for(
+    identity: extdeps.bmc.access_profile.BmcObservedIdentity { board: test.fixture.board_fru_observation.collins_fru_read, chassis_part_number: Present { value: "CH-2U-MTC" }, firmware: megarac_release },
     catalog: catalog_of(profile: exact),
-    bindings: board_authority_bindings,
+    bindings: gunbc.board_authority_binding.board_authority_bindings,
   )
   let unreported_refuses = match unreported {
-    AccessProfileUncatalogued { observed_identity: _ } => true
+    extdeps.bmc.access_profile.AccessProfileUncatalogued { observed_identity: _ } => true
     _ => false
   }
   let reported_binds = match reported {
-    AccessProfileKnown { profile: _, provenance: _ } => true
+    extdeps.bmc.access_profile.AccessProfileKnown { profile: _, provenance: _ } => true
     _ => false
   }
   unreported_refuses && reported_binds
 }
 
 test fn unobserved_endpoint_binds_no_context() -> Bool {
-  match solve(profile: vm_profile, receipt: receipt_of(subject: intake_subject, standing: BmcAccessUnobserved { endpoint: megarac_endpoint }, manifest: full_manifest), staging: staging_all) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: vm_profile, receipt: receipt_of(subject: test.fixture.boot_delivery_plans.intake_subject, standing: (extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: megarac_endpoint }), manifest: full_manifest), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryAccessUnbound { standing: s } =>
+        gunbc.boot_artifact_delivery.DeliveryAccessUnbound { standing: s } =>
           match s {
-            AccessContextUnobserved { endpoint: e } => e == megarac_endpoint
+            gunbc.machine_intake.access.AccessContextUnobserved { endpoint: e } => e == megarac_endpoint
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn no_virtual_media_and_no_network_boot_evidence_refuses_without_pxe() -> Bool {
-  match solve(profile: no_vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: none), staging: staging_all) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: no_vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: none), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidatePxeChainBoot) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateNetworkBootUnestablished { missing: m } => length(xs: m) == 4 _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidatePxeChainBoot) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateNetworkBootUnestablished { missing: m } => std.algebra.length(xs: m) == 4 _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn boot_source_override_gates_every_arm() -> Bool {
-  match solve(profile: no_override_profile, receipt: observed(surfaces: [SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }), staging: staging_all) {
-    BootDeliveryRefused { cause: c } =>
+  match solve(profile: no_override_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https }), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoBootSourceOverride { firmware: _ } => true
+        gunbc.boot_artifact_delivery.DeliveryNoBootSourceOverride { firmware: _ } => true
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn established_configfs_path_selects_usb_gadget_delivery() -> Bool {
-  match solve_boot_artifact_delivery(
+  match gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
     request: request_with(staging: staging_all),
-    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: none)), configfs: target_bound_reinstall_path(target: target, observations: every_configfs_probe_for(t: target)), network_boot: network_boot_unestablished),
+    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: none)), configfs: gunbc.install_transport_qualification.target_bound_reinstall_path(target: target, observations: every_configfs_probe_for(t: target)), network_boot: network_boot_unestablished),
     policy: policy,
   ) {
-    BootDeliveryPlanned { plan: p } =>
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
       match p.delivery {
-        OpenBmcConfigfsUsbGadget { params: params } =>
+        gunbc.boot_artifact_delivery.OpenBmcConfigfsUsbGadget { params: params } =>
           params.udc == configfs_offer.udc
             && match p.eligibility.selected {
-                 SelectedFromConfigfsQualification { qualified_by: q } => length(xs: q) == 8
+                 gunbc.boot_artifact_delivery.SelectedFromConfigfsQualification { qualified_by: q } => std.algebra.length(xs: q) == 8
                  _ => false
                }
         _ => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
 test fn empty_configfs_observation_population_does_not_establish() -> Bool {
-  match solve_boot_artifact_delivery(
+  match gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
     request: request_with(staging: staging_all),
-    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: network_boot_unestablished),
+    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: network_boot_unestablished),
     policy: policy,
   ) {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidateOpenBmcConfigfsUsbGadget) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateConfigfsUnestablished { missing: m } => length(xs: m) == 8 _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidateOpenBmcConfigfsUsbGadget) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateConfigfsUnestablished { missing: m } => std.algebra.length(xs: m) == 8 _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn configfs_path_established_for_another_target_is_refused() -> Bool {
-  let ev = BoundBootDeliveryEvidence {
-    access: bind(profile: no_vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: none)),
-    configfs: target_bound_reinstall_path(target: target, observations: every_configfs_probe_for(t: other_attempt_target)),
-    uefi_http: UefiHttpDeliveryUnestablished { missing: uefi_http_requirements_all },
+  let ev = gunbc.boot_artifact_delivery.BoundBootDeliveryEvidence {
+    access: bind(profile: no_vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: none)),
+    configfs: gunbc.install_transport_qualification.target_bound_reinstall_path(target: target, observations: every_configfs_probe_for(t: other_attempt_target)),
+    uefi_http: gunbc.boot_artifact_delivery.UefiHttpDeliveryUnestablished { missing: gunbc.boot_artifact_delivery.uefi_http_requirements_all },
     network_boot: network_boot_unestablished,
   }
-  match solve_boot_artifact_delivery(request: request_with(staging: staging_all), ev: ev, policy: policy) {
-    BootDeliveryRefused { cause: c } =>
+  match gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(request: request_with(staging: staging_all), ev: ev, policy: policy) {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidateOpenBmcConfigfsUsbGadget) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateEvidenceForOtherTarget { evidence_target: t } => (boot_delivery_target_subject(target: t).attempt_id as NonEmptyStr) == (attempt_two as NonEmptyStr) _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidateOpenBmcConfigfsUsbGadget) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateEvidenceForOtherTarget { evidence_target: t } => (gunbc.machine_intake.access.boot_delivery_target_subject(target: t).attempt_id as std.types.NonEmptyStr) == (test.fixture.boot_delivery_plans.attempt_two as std.types.NonEmptyStr) _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
 test fn established_network_boot_naming_the_artifact_selects_pxe_and_another_digest_does_not() -> Bool {
-  let planned = solve_boot_artifact_delivery(
-    request: request_with(staging: boot_artifact_staging_unbound),
-    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: established_network_boot_for(t: target, digest: intake_artifact.digest)),
+  let planned = gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
+    request: request_with(staging: gunbc.boot_artifact_delivery.boot_artifact_staging_unbound),
+    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: test.fixture.boot_delivery_plans.established_network_boot_for(t: target, digest: test.fixture.boot_delivery_plans.intake_artifact.digest)),
     policy: policy,
   )
-  let mismatched = solve_boot_artifact_delivery(
-    request: request_with(staging: boot_artifact_staging_unbound),
-    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: established_network_boot_for(t: target, digest: other_digest)),
+  let mismatched = gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
+    request: request_with(staging: gunbc.boot_artifact_delivery.boot_artifact_staging_unbound),
+    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: test.fixture.boot_delivery_plans.established_network_boot_for(t: target, digest: other_digest)),
     policy: policy,
   )
   let pxe_planned = match planned {
-    BootDeliveryPlanned { plan: p } =>
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
       match p.delivery {
-        PxeChainBoot { evidence: _ } => true
+        gunbc.boot_artifact_delivery.PxeChainBoot { evidence: _ } => true
         _ => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
   let pxe_refused = match mismatched {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidatePxeChainBoot) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateStagedArtifactMismatch { offered: _, requested: _ } => true _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidatePxeChainBoot) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateStagedArtifactMismatch { offered: _, requested: _ } => true _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
-  let other_target = solve_boot_artifact_delivery(
-    request: request_with(staging: boot_artifact_staging_unbound),
-    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: established_network_boot_for(t: other_controller_target, digest: intake_artifact.digest)),
+  let other_target = gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
+    request: request_with(staging: gunbc.boot_artifact_delivery.boot_artifact_staging_unbound),
+    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: test.fixture.boot_delivery_plans.established_network_boot_for(t: other_controller_target, digest: test.fixture.boot_delivery_plans.intake_artifact.digest)),
     policy: policy,
   )
   let other_target_refused = match other_target {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidatePxeChainBoot) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateEvidenceForOtherTarget { evidence_target: t } => t == other_controller_target _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleTransport { firmware: _, considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidatePxeChainBoot) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateEvidenceForOtherTarget { evidence_target: t } => t == other_controller_target _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
   pxe_planned && pxe_refused && other_target_refused
 }
 
-fn os_arm_realizable_as_iso(solution: BootDeliverySolution) -> Bool {
+fn os_arm_realizable_as_iso(solution: gunbc.boot_artifact_delivery.BootDeliverySolution) -> Bool {
   match solution {
-    BootDeliveryPlanned { plan: p } =>
-      match os_install_arm_of(delivery: p.delivery) {
-        OsInstallArmVirtualMediaIso => true
-        OsInstallArmNetworkBoot => false
-        OsInstallArmNotRealizable { refusal: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
+      match gunbc.os_install_arm.os_install_arm_of(delivery: p.delivery) {
+        gunbc.os_install_arm.OsInstallArmVirtualMediaIso => true
+        gunbc.os_install_arm.OsInstallArmNetworkBoot => false
+        gunbc.os_install_arm.OsInstallArmNotRealizable { refusal: _ } => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
-fn os_arm_not_realizable(solution: BootDeliverySolution) -> Bool {
+fn os_arm_not_realizable(solution: gunbc.boot_artifact_delivery.BootDeliverySolution) -> Bool {
   match solution {
-    BootDeliveryPlanned { plan: p } =>
-      match os_install_arm_of(delivery: p.delivery) {
-        OsInstallArmNotRealizable { refusal: _ } => true
-        OsInstallArmVirtualMediaIso => false
-        OsInstallArmNetworkBoot => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
+      match gunbc.os_install_arm.os_install_arm_of(delivery: p.delivery) {
+        gunbc.os_install_arm.OsInstallArmNotRealizable { refusal: _ } => true
+        gunbc.os_install_arm.OsInstallArmVirtualMediaIso => false
+        gunbc.os_install_arm.OsInstallArmNetworkBoot => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
-fn actuator_arm_is_redfish(solution: BootDeliverySolution) -> Bool {
+fn actuator_arm_is_redfish(solution: gunbc.boot_artifact_delivery.BootDeliverySolution) -> Bool {
   match solution {
-    BootDeliveryPlanned { plan: p } =>
-      match os_install_actuator_arm_of(delivery: p.delivery) {
-        ActuatorArmRealizable { arm: ActuatorArmRedfishVirtualMedia } => true
-        ActuatorArmRealizable { arm: ActuatorArmNbdProxy { params: _ } } => false
-        ActuatorArmRealizable { arm: ActuatorArmPxe } => false
-        ActuatorArmNotRealizable { delivery: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
+      match gunbc.nbd_proxy_virtual_media_install.os_install_actuator_arm_of(delivery: p.delivery) {
+        gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmRedfishVirtualMedia } => true
+        gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmNbdProxy { params: _ } } => false
+        gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmPxe } => false
+        gunbc.nbd_proxy_virtual_media_install.ActuatorArmNotRealizable { delivery: _ } => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
-fn actuator_arm_not_realizable(solution: BootDeliverySolution) -> Bool {
+fn actuator_arm_not_realizable(solution: gunbc.boot_artifact_delivery.BootDeliverySolution) -> Bool {
   match solution {
-    BootDeliveryPlanned { plan: p } =>
-      match os_install_actuator_arm_of(delivery: p.delivery) {
-        ActuatorArmNotRealizable { delivery: _ } => true
-        ActuatorArmRealizable { arm: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
+      match gunbc.nbd_proxy_virtual_media_install.os_install_actuator_arm_of(delivery: p.delivery) {
+        gunbc.nbd_proxy_virtual_media_install.ActuatorArmNotRealizable { delivery: _ } => true
+        gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: _ } => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
 test fn install_consumers_realize_only_the_arms_they_can_stage() -> Bool {
-  let redfish_plan = solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia, SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all)
-  let megarac_plan = solve(profile: oem_only_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceOemRestRemoteMedia], probe: none), staging: staging_all)
-  let pxe_plan = solve_boot_artifact_delivery(
-    request: request_with(staging: boot_artifact_staging_unbound),
-    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: established_network_boot_for(t: target, digest: intake_artifact.digest)),
+  let redfish_plan = solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all)
+  let megarac_plan = solve(profile: oem_only_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: none), staging: staging_all)
+  let pxe_plan = gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
+    request: request_with(staging: gunbc.boot_artifact_delivery.boot_artifact_staging_unbound),
+    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: test.fixture.boot_delivery_plans.established_network_boot_for(t: target, digest: test.fixture.boot_delivery_plans.intake_artifact.digest)),
     policy: policy,
   )
-  let not_run = BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: AccessContextProfileLookupNotRun { endpoint: other_controller } } }
+  let not_run = gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: gunbc.boot_artifact_delivery.DeliveryAccessUnbound { standing: gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: other_controller } } }
   let redfish_ok = os_arm_realizable_as_iso(solution: redfish_plan) && actuator_arm_is_redfish(solution: redfish_plan)
   let megarac_refused = os_arm_not_realizable(solution: megarac_plan) && actuator_arm_not_realizable(solution: megarac_plan)
   let pxe_ok = match pxe_plan {
-    BootDeliveryPlanned { plan: p } =>
-      match os_install_arm_of(delivery: p.delivery) {
-        OsInstallArmNetworkBoot => true
-        OsInstallArmVirtualMediaIso => false
-        OsInstallArmNotRealizable { refusal: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
+      match gunbc.os_install_arm.os_install_arm_of(delivery: p.delivery) {
+        gunbc.os_install_arm.OsInstallArmNetworkBoot => true
+        gunbc.os_install_arm.OsInstallArmVirtualMediaIso => false
+        gunbc.os_install_arm.OsInstallArmNotRealizable { refusal: _ } => false
       }
-        && match os_install_actuator_arm_of(delivery: p.delivery) {
-          ActuatorArmRealizable { arm: ActuatorArmPxe } => true
-          ActuatorArmRealizable { arm: ActuatorArmNbdProxy { params: _ } } => false
-          ActuatorArmRealizable { arm: ActuatorArmRedfishVirtualMedia } => false
-          ActuatorArmNotRealizable { delivery: _ } => false
+        && match gunbc.nbd_proxy_virtual_media_install.os_install_actuator_arm_of(delivery: p.delivery) {
+          gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmPxe } => true
+          gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmNbdProxy { params: _ } } => false
+          gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmRedfishVirtualMedia } => false
+          gunbc.nbd_proxy_virtual_media_install.ActuatorArmNotRealizable { delivery: _ } => false
         }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
   let not_run_ok = match not_run {
-    BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: AccessContextProfileLookupNotRun { endpoint: e } } } => e == other_controller
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: gunbc.boot_artifact_delivery.DeliveryAccessUnbound { standing: gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: e } } } => e == other_controller
     _ => false
   }
   redfish_ok && megarac_refused && pxe_ok && not_run_ok
 }
 
 test fn redfish_transport_inhabits_the_shared_axis_with_dmtf_action_path() -> Bool {
-  let params = RedfishVirtualMediaParams { media: probe_https.locator, image: redfish_offer(digest: intake_artifact.digest, protocol: TransferHttps).image, transfer_protocol: TransferHttps }
-  let transport = RedfishVirtualMediaTransport { params: params }
-  virtual_media_transport_kind(transport: transport) == "redfish-virtualmedia"
-    && redfish_virtual_media_insert_action_path(locator: params.media) == "/redfish/v1/Managers/1/VirtualMedia/CD1/Actions/VirtualMedia.InsertMedia"
+  let params = extdeps.bmc.virtual_media.RedfishVirtualMediaParams { media: probe_https.locator, image: redfish_offer(digest: test.fixture.boot_delivery_plans.intake_artifact.digest, protocol: extdeps.bmc.redfish_virtual_media.TransferHttps).image, transfer_protocol: extdeps.bmc.redfish_virtual_media.TransferHttps }
+  let transport = extdeps.bmc.virtual_media.RedfishVirtualMediaTransport { params: params }
+  extdeps.bmc.virtual_media.virtual_media_transport_kind(transport: transport) == "redfish-virtualmedia"
+    && extdeps.bmc.redfish_virtual_media.redfish_virtual_media_insert_action_path(locator: params.media) == "/redfish/v1/Managers/1/VirtualMedia/CD1/Actions/VirtualMedia.InsertMedia"
 }
 
-fn plan_selected_count(verdicts: List<BootDeliveryPlanCandidateVerdict>) -> Int {
+fn plan_selected_count(verdicts: std.types.List<gunbc.boot_artifact_delivery.BootDeliveryPlanCandidateVerdict>) -> Int {
   fold(verdicts, init: 0, f: fn(acc, v) {
     match v.disposition {
-      PlanCandidateSelected => acc + 1
-      PlanCandidateOutrankedBy { selected: _ } => acc
-      PlanCandidateIneligible { cause: _ } => acc
+      gunbc.boot_artifact_delivery.PlanCandidateSelected => acc + 1
+      gunbc.boot_artifact_delivery.PlanCandidateOutrankedBy { selected: _ } => acc
+      gunbc.boot_artifact_delivery.PlanCandidateIneligible { cause: _ } => acc
     }
   })
 }
 
-fn plan_outranked_by_redfish_count(verdicts: List<BootDeliveryPlanCandidateVerdict>) -> Int {
+fn plan_outranked_by_redfish_count(verdicts: std.types.List<gunbc.boot_artifact_delivery.BootDeliveryPlanCandidateVerdict>) -> Int {
   fold(verdicts, init: 0, f: fn(acc, v) {
     match v.disposition {
-      PlanCandidateSelected => acc
-      PlanCandidateOutrankedBy { selected: sel } => if (sel == CandidateRedfishVirtualMedia) { acc + 1 } else { acc }
-      PlanCandidateIneligible { cause: _ } => acc
+      gunbc.boot_artifact_delivery.PlanCandidateSelected => acc
+      gunbc.boot_artifact_delivery.PlanCandidateOutrankedBy { selected: sel } => if (sel == gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) { acc + 1 } else { acc }
+      gunbc.boot_artifact_delivery.PlanCandidateIneligible { cause: _ } => acc
     }
   })
 }
 
-fn plan_selected_is_redfish_count(verdicts: List<BootDeliveryPlanCandidateVerdict>) -> Int {
+fn plan_selected_is_redfish_count(verdicts: std.types.List<gunbc.boot_artifact_delivery.BootDeliveryPlanCandidateVerdict>) -> Int {
   fold(verdicts, init: 0, f: fn(acc, v) {
     match v.disposition {
-      PlanCandidateSelected => if (v.candidate == CandidateRedfishVirtualMedia) { acc + 1 } else { acc }
-      PlanCandidateOutrankedBy { selected: _ } => acc
-      PlanCandidateIneligible { cause: _ } => acc
+      gunbc.boot_artifact_delivery.PlanCandidateSelected => if (v.candidate == gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) { acc + 1 } else { acc }
+      gunbc.boot_artifact_delivery.PlanCandidateOutrankedBy { selected: _ } => acc
+      gunbc.boot_artifact_delivery.PlanCandidateIneligible { cause: _ } => acc
     }
   })
 }
 
 test fn a_plan_names_one_transport_and_records_the_rest_as_outranked() -> Bool {
-  match solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia, SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all) {
-    BootDeliveryPlanned { plan: p } =>
+  match solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all) {
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
       plan_selected_count(verdicts: p.eligibility.considered) == 1
         && plan_selected_is_redfish_count(verdicts: p.eligibility.considered) == 1
         && plan_outranked_by_redfish_count(verdicts: p.eligibility.considered) >= 1
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
-fn network_request() -> BootDeliveryRequest {
-  BootDeliveryRequest { target: network_target, artifact: intake_artifact, staging: boot_artifact_staging_unbound }
+fn network_request() -> gunbc.boot_artifact_delivery.BootDeliveryRequest {
+  gunbc.boot_artifact_delivery.BootDeliveryRequest { target: test.fixture.boot_delivery_plans.network_target, artifact: test.fixture.boot_delivery_plans.intake_artifact, staging: gunbc.boot_artifact_delivery.boot_artifact_staging_unbound }
 }
 
-fn network_requires_controller_for_every_bmc_candidate(considered: List<BootDeliveryCandidateVerdict>) -> Bool {
+fn network_requires_controller_for_every_bmc_candidate(considered: std.types.List<gunbc.boot_artifact_delivery.BootDeliveryCandidateVerdict>) -> Bool {
   fold(
-    [CandidateRedfishVirtualMedia, CandidateMegaRacRestRemoteMedia, CandidateOpenBmcNbdProxyWebsocket, CandidateOpenBmcConfigfsUsbGadget],
+    [gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia, gunbc.boot_artifact_delivery.CandidateMegaRacRestRemoteMedia, gunbc.boot_artifact_delivery.CandidateOpenBmcNbdProxyWebsocket, gunbc.boot_artifact_delivery.CandidateOpenBmcConfigfsUsbGadget],
     init: true,
-    f: (acc, c) => acc && boot_delivery_candidate_standing_of(verdicts: considered, candidate: c) == Present { value: CandidateIneligible { cause: CandidateRequiresController } },
+    f: (acc, c) => acc && gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: c) == Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: gunbc.boot_artifact_delivery.CandidateRequiresController } },
   )
 }
 
 test fn a_network_addressed_target_plans_pxe_without_a_controller_and_refuses_typed_otherwise() -> Bool {
-  let unbound = AccessContextProfileLookupNotRun { endpoint: other_controller }
-  let planned = solve_boot_artifact_delivery(
+  let unbound = gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: other_controller }
+  let planned = gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
     request: network_request(),
-    ev: evidence_of(access: unbound, configfs: configfs_unestablished, network_boot: established_network_boot_for(t: network_target, digest: intake_artifact.digest)),
+    ev: evidence_of(access: unbound, configfs: configfs_unestablished, network_boot: test.fixture.boot_delivery_plans.established_network_boot_for(t: test.fixture.boot_delivery_plans.network_target, digest: test.fixture.boot_delivery_plans.intake_artifact.digest)),
     policy: policy,
   )
   let pxe_planned = match planned {
-    BootDeliveryPlanned { plan: p } =>
-      p.target == network_target
-        && p.boot_control == BootFromNetworkPxe
-        && p.boot_control_route == BootControlByFirmwareBootOrder
-        && match plan_bmc_boot_control_observation(plan: p) {
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
+      p.target == test.fixture.boot_delivery_plans.network_target
+        && p.boot_control == gunbc.boot_artifact_delivery.BootFromNetworkPxe
+        && p.boot_control_route == gunbc.boot_artifact_delivery.BootControlByFirmwareBootOrder
+        && match gunbc.boot_artifact_delivery.plan_bmc_boot_control_observation(plan: p) {
           Present { value: _ } => false
           Absent => true
         }
-        && length(xs: p.eligibility.evidence_manifest) == 0
+        && std.algebra.length(xs: p.eligibility.evidence_manifest) == 0
         && match p.delivery {
-          PxeChainBoot { evidence: _ } => true
+          gunbc.boot_artifact_delivery.PxeChainBoot { evidence: _ } => true
           _ => false
         }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
-  let no_evidence = solve_boot_artifact_delivery(
+  let no_evidence = gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
     request: network_request(),
-    ev: evidence_of(access: unbound, configfs: configfs_unestablished, network_boot: NetworkBootDeliveryUnestablished { missing: network_boot_requirements_all }),
+    ev: evidence_of(access: unbound, configfs: configfs_unestablished, network_boot: gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: gunbc.network_boot_delivery.network_boot_requirements_all }),
     policy: policy,
   )
   let refused_typed = match no_evidence {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleNetworkTransport { considered: considered } => network_requires_controller_for_every_bmc_candidate(considered: considered)
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleNetworkTransport { considered: considered } => network_requires_controller_for_every_bmc_candidate(considered: considered)
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
-  let other_target_evidence = solve_boot_artifact_delivery(
+  let other_target_evidence = gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
     request: network_request(),
-    ev: evidence_of(access: unbound, configfs: configfs_unestablished, network_boot: established_network_boot_for(t: target, digest: intake_artifact.digest)),
+    ev: evidence_of(access: unbound, configfs: configfs_unestablished, network_boot: test.fixture.boot_delivery_plans.established_network_boot_for(t: target, digest: test.fixture.boot_delivery_plans.intake_artifact.digest)),
     policy: policy,
   )
   let other_target_refused = match other_target_evidence {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleNetworkTransport { considered: considered } =>
-          match boot_delivery_candidate_standing_of(verdicts: considered, candidate: CandidatePxeChainBoot) {
-            Present { value: CandidateIneligible { cause: ineligibility } } => match ineligibility { CandidateEvidenceForOtherTarget { evidence_target: t } => t == target _ => false }
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleNetworkTransport { considered: considered } =>
+          match gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: considered, candidate: gunbc.boot_artifact_delivery.CandidatePxeChainBoot) {
+            Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: ineligibility } } => match ineligibility { gunbc.boot_artifact_delivery.CandidateEvidenceForOtherTarget { evidence_target: t } => t == target _ => false }
             _ => false
           }
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
-  let bmc_context_not_consumed = match solve_boot_artifact_delivery(
+  let bmc_context_not_consumed = match gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
     request: network_request(),
-    ev: evidence_of(access: bind(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia], probe: Present { value: probe_https })), configfs: configfs_unestablished, network_boot: NetworkBootDeliveryUnestablished { missing: network_boot_requirements_all }),
+    ev: evidence_of(access: bind(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia], probe: Present { value: probe_https })), configfs: configfs_unestablished, network_boot: (gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: gunbc.network_boot_delivery.network_boot_requirements_all })),
     policy: policy,
   ) {
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       match c {
-        DeliveryNoEligibleNetworkTransport { considered: _ } => true
+        gunbc.boot_artifact_delivery.DeliveryNoEligibleNetworkTransport { considered: _ } => true
         _ => false
       }
-    BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
   pxe_planned && refused_typed && other_target_refused && bmc_context_not_consumed
 }
 
 test fn a_solved_plans_boot_control_and_observed_arch_reach_the_seed_console_stanza() -> Bool {
-  match solve_boot_artifact_delivery(
-    request: request_with(staging: boot_artifact_staging_unbound),
-    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: established_network_boot_for(t: target, digest: intake_artifact.digest)),
+  match gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
+    request: request_with(staging: gunbc.boot_artifact_delivery.boot_artifact_staging_unbound),
+    ev: evidence_of(access: bind(profile: no_vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl], probe: none)), configfs: configfs_unestablished, network_boot: test.fixture.boot_delivery_plans.established_network_boot_for(t: target, digest: test.fixture.boot_delivery_plans.intake_artifact.digest)),
     policy: policy,
   ) {
-    BootDeliveryPlanned { plan: p } =>
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } =>
       match p.delivery {
-        PxeChainBoot { evidence: e } =>
-          match console_stanza_for(strategy: p.boot_control, client_arch: Present { value: e.client.client.arch }) {
-            Present { value: ConsoleAnsweredByUnattended } => true
+        gunbc.boot_artifact_delivery.PxeChainBoot { evidence: e } =>
+          match gunbc.provisioning.ubuntu_autoinstall_seed.console_stanza_for(strategy: p.boot_control, client_arch: Present { value: e.client.client.arch }) {
+            Present { value: gunbc.provisioning.ubuntu_autoinstall_seed.ConsoleAnsweredByUnattended } => true
             _ => false
           }
         _ => false
       }
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
-fn solver_emitted_pxe_solution() -> BootDeliverySolution {
-  solve_boot_artifact_delivery(
+fn solver_emitted_pxe_solution() -> gunbc.boot_artifact_delivery.BootDeliverySolution {
+  gunbc.boot_artifact_delivery.solve_boot_artifact_delivery(
     request: network_request(),
-    ev: evidence_of(access: AccessContextProfileLookupNotRun { endpoint: other_controller }, configfs: configfs_unestablished, network_boot: established_network_boot_for(t: network_target, digest: intake_artifact.digest)),
+    ev: evidence_of(access: gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: other_controller }, configfs: configfs_unestablished, network_boot: test.fixture.boot_delivery_plans.established_network_boot_for(t: test.fixture.boot_delivery_plans.network_target, digest: test.fixture.boot_delivery_plans.intake_artifact.digest)),
     policy: policy,
   )
 }
 
-fn solver_emitted_media_solution() -> BootDeliverySolution {
-  solve(profile: vm_profile, receipt: observed(surfaces: [SurfaceBootControl, SurfaceRedfishVirtualMedia, SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all)
+fn solver_emitted_media_solution() -> gunbc.boot_artifact_delivery.BootDeliverySolution {
+  solve(profile: vm_profile, receipt: observed(surfaces: [extdeps.bmc.access_profile.SurfaceBootControl, extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia, extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia], probe: Present { value: probe_https }), staging: staging_all)
 }
 
 test fn a_candidate_the_verdicts_never_considered_has_no_standing() -> Bool {
-  let pxe_only = [BootDeliveryCandidateVerdict { candidate: CandidatePxeChainBoot, standing: CandidateIneligible { cause: CandidateRequiresController } }]
-  boot_delivery_candidate_standing_of(verdicts: pxe_only, candidate: CandidateRedfishVirtualMedia) == none
-    && boot_delivery_candidate_standing_of(verdicts: pxe_only, candidate: CandidatePxeChainBoot) == Present { value: CandidateIneligible { cause: CandidateRequiresController } }
+  let pxe_only = [gunbc.boot_artifact_delivery.BootDeliveryCandidateVerdict { candidate: gunbc.boot_artifact_delivery.CandidatePxeChainBoot, standing: gunbc.boot_artifact_delivery.CandidateIneligible { cause: gunbc.boot_artifact_delivery.CandidateRequiresController } }]
+  gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: pxe_only, candidate: gunbc.boot_artifact_delivery.CandidateRedfishVirtualMedia) == none
+    && gunbc.boot_artifact_delivery.boot_delivery_candidate_standing_of(verdicts: pxe_only, candidate: gunbc.boot_artifact_delivery.CandidatePxeChainBoot) == Present { value: gunbc.boot_artifact_delivery.CandidateIneligible { cause: gunbc.boot_artifact_delivery.CandidateRequiresController } }
 }

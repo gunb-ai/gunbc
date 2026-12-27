@@ -1,42 +1,37 @@
 module gunbc.roadmap.roadmap_status
 
-import std.decl_ref { DeclarationRef }
-import gunbc.planning.piece { Piece, PieceId, Produced, Creates, Changes, Check, Tests, Approval, TestsThatExist, TestsOwed, SeedClaims, NativeTyped }
-import extdeps.github.pulls { PullRequest }
 
-import std.types { NonEmptyStr, CommitSha, commit_sha_text_holds }
-import std.algebra { string_contains }
 
 type TicketFields {
   headline: String
-  produces: List<Produced>
-  needs: List<PieceId>
-  checks: List<Check>
+  produces: List<gunbc.planning.piece.Produced>
+  needs: List<gunbc.planning.piece.PieceId>
+  checks: List<gunbc.planning.piece.Check>
 }
 
-fn piece_ticket(p: Piece) -> TicketFields {
+fn piece_ticket(p: gunbc.planning.piece.Piece) -> TicketFields {
   TicketFields { headline: p.name, produces: p.produces, needs: p.needs, checks: p.checks }
 }
 
-fn ticket_reference(ref: DeclarationRef) -> String {
+fn ticket_reference(ref: std.decl_ref.DeclarationRef) -> String {
   join([ref.module_path as String, "::", ref.decl_name as String], "")
 }
 
-fn ticket_output(produced: Produced) -> String {
+fn ticket_output(produced: gunbc.planning.piece.Produced) -> String {
   match produced {
-    Creates { module_path } => concat("create ", module_path as String)
-    Changes { declaration } => concat("change ", ticket_reference(ref: declaration))
+    gunbc.planning.piece.Creates { module_path } => concat("create ", module_path as String)
+    gunbc.planning.piece.Changes { declaration } => concat("change ", ticket_reference(ref: declaration))
   }
 }
 
-fn ticket_check(check: Check) -> String {
+fn ticket_check(check: gunbc.planning.piece.Check) -> String {
   match check {
-    Approval { principal } => concat("approval ", ticket_reference(ref: principal))
-    Tests { route, subject } => join([
-      match route { SeedClaims => "seed "  NativeTyped => "native " },
+    gunbc.planning.piece.Approval { principal } => concat("approval ", ticket_reference(ref: principal))
+    gunbc.planning.piece.Tests { route, subject } => join([
+      match route { gunbc.planning.piece.SeedClaims => "seed "  gunbc.planning.piece.NativeTyped => "native " },
       match subject {
-        TestsThatExist { anchor } => ticket_reference(ref: anchor)
-        TestsOwed { module_path } => concat("owed ", module_path as String)
+        gunbc.planning.piece.TestsThatExist { anchor } => ticket_reference(ref: anchor)
+        gunbc.planning.piece.TestsOwed { module_path } => concat("owed ", module_path as String)
       },
     ], "")
   }
@@ -68,12 +63,12 @@ type RoadmapItem
 
 type RedControlEvidence
   = RedControlNotRun
-  | RedControlExecuted { witness_module: NonEmptyStr, witness_fn: NonEmptyStr, executed_on: NonEmptyStr, observation: RedObservation }
-  | RedControlTreeUnrecorded { witness_module: NonEmptyStr, witness_fn: NonEmptyStr, executed_on: NonEmptyStr }
+  | RedControlExecuted { witness_module: std.types.NonEmptyStr, witness_fn: std.types.NonEmptyStr, executed_on: std.types.NonEmptyStr, observation: RedObservation }
+  | RedControlTreeUnrecorded { witness_module: std.types.NonEmptyStr, witness_fn: std.types.NonEmptyStr, executed_on: std.types.NonEmptyStr }
 
 type HandbackEvidence
   = HandbackNotDelivered
-  | HandbackDelivered { first_artifact: NonEmptyStr, further_artifacts: List<NonEmptyStr> }
+  | HandbackDelivered { first_artifact: std.types.NonEmptyStr, further_artifacts: List<std.types.NonEmptyStr> }
 
 fn red_control_evidence_satisfied(e: RedControlEvidence) -> Bool {
   match e {
@@ -91,13 +86,13 @@ fn red_control_evidence_is_valid_red(e: RedControlEvidence) -> Bool {
   }
 }
 
-fn red_control_pair_holds(red_at: CommitSha, green_at: CommitSha) -> Bool {
-  commit_sha_text_holds(head: red_at) && commit_sha_text_holds(head: green_at) && red_at != green_at
+fn red_control_pair_holds(red_at: std.types.CommitSha, green_at: std.types.CommitSha) -> Bool {
+  std.types.commit_sha_text_holds(head: red_at) && std.types.commit_sha_text_holds(head: green_at) && red_at != green_at
 }
 
 type RedObservation
-  = RedObservedOnMain { red_at: CommitSha, green_at: CommitSha }
-  | RedProbe { red_at: CommitSha, red_base: CommitSha, green_at: CommitSha, probe_ref: NonEmptyStr }
+  = RedObservedOnMain { red_at: std.types.CommitSha, green_at: std.types.CommitSha }
+  | RedProbe { red_at: std.types.CommitSha, red_base: std.types.CommitSha, green_at: std.types.CommitSha, probe_ref: std.types.NonEmptyStr }
 
 fn red_observation_holds(o: RedObservation) -> Bool {
   match o {
@@ -120,7 +115,7 @@ fn red_probe_ref_holds(ref: String) -> Bool {
       Present { value: prefix } =>
         match parts.skip(n: 1).first() {
           Absent => false
-          Present { value: row } => prefix == "red-control" && row != "" && !string_contains(s: row, pattern: " ")
+          Present { value: row } => prefix == "red-control" && row != "" && !std.algebra.string_contains(s: row, pattern: " ")
         }
     }
   }
@@ -147,8 +142,8 @@ fn red_kind_parse(word: String) -> RedKindOutcome {
 fn red_observation_validate(kind: RedKind, red_at: String, green_at: String, red_base: String, probe_ref: String) -> RedObservationOutcome {
   if red_at == "" { RedObsRefused { cause: RedAtAbsent } }
   else if green_at == "" { RedObsRefused { cause: GreenAtAbsent } }
-  else if !commit_sha_text_holds(head: red_at) { RedObsRefused { cause: RedAtMalformed } }
-  else if !commit_sha_text_holds(head: green_at) { RedObsRefused { cause: GreenAtMalformed } }
+  else if !std.types.commit_sha_text_holds(head: red_at) { RedObsRefused { cause: RedAtMalformed } }
+  else if !std.types.commit_sha_text_holds(head: green_at) { RedObsRefused { cause: GreenAtMalformed } }
   else if red_at == green_at { RedObsRefused { cause: RedAtEqualsGreenAt } }
   else { match kind {
     OnMain =>
@@ -158,10 +153,10 @@ fn red_observation_validate(kind: RedKind, red_at: String, green_at: String, red
     Probe =>
       if red_base == "" { RedObsRefused { cause: ProbeNoBase } }
       else if probe_ref == "" { RedObsRefused { cause: ProbeNoRef } }
-      else if !commit_sha_text_holds(head: red_base) { RedObsRefused { cause: RedBaseMalformed } }
+      else if !std.types.commit_sha_text_holds(head: red_base) { RedObsRefused { cause: RedBaseMalformed } }
       else if red_base == red_at { RedObsRefused { cause: RedBaseEqualsRedAt } }
       else if !red_probe_ref_holds(ref: probe_ref) { RedObsRefused { cause: ProbeRefMalformed } }
-      else { RedObsBuilt { observation: RedProbe { red_at: red_at, red_base: red_base, green_at: green_at, probe_ref: probe_ref as NonEmptyStr } } }
+      else { RedObsBuilt { observation: RedProbe { red_at: red_at, red_base: red_base, green_at: green_at, probe_ref: probe_ref as std.types.NonEmptyStr } } }
   } }
 }
 
@@ -172,14 +167,14 @@ fn handback_evidence_satisfied(e: HandbackEvidence) -> Bool {
   }
 }
 
-fn pr_merged(pr: PullRequest) -> Bool {
+fn pr_merged(pr: extdeps.github.pulls.PullRequest) -> Bool {
   match pr.merged_at {
     Present { value: _ } => true
     Absent => false
   }
 }
 
-fn merged_pr_numbers(prs: List<PullRequest>) -> List<Int> {
+fn merged_pr_numbers(prs: List<extdeps.github.pulls.PullRequest>) -> List<Int> {
   prs |> filter(pr => pr_merged(pr: pr)) |> map(pr => pr.number)
 }
 
@@ -257,6 +252,6 @@ fn item_drifted(item: RoadmapItem, committed_box: Bool, merged: List<Int>) -> Bo
   }
 }
 
-fn item_drifts_against_prs(item: RoadmapItem, committed_box: Bool, prs: List<PullRequest>) -> Bool {
+fn item_drifts_against_prs(item: RoadmapItem, committed_box: Bool, prs: List<extdeps.github.pulls.PullRequest>) -> Bool {
   item_drifted(item: item, committed_box: committed_box, merged: merged_pr_numbers(prs: prs))
 }

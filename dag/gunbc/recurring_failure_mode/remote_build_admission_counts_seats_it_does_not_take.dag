@@ -1,20 +1,15 @@
 module gunbc.recurring_failure_mode.remote_build_admission_counts_seats_it_does_not_take
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundOnRung, RungRead }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data remote_build_admission_counts_seats_it_does_not_take: RecurringFailureMode = RecurringFailureMode {
-  identity: "remote_build_admission_counts_seats_it_does_not_take" as NonEmptyStr,
+data remote_build_admission_counts_seats_it_does_not_take: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "remote_build_admission_counts_seats_it_does_not_take" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundOnRung { rung: Mitigatable },
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: MechanicallyPreventable },
-      ceiling: StructurallyGuaranteed,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.MechanicallyPreventable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "a door-to-child hand-off in which the seat-holding attempt is a typed value that only the door's acquire constructs and the serving child's entry declares as a parameter, sufficient that a serving child started without a held seat is refused when the entry is compiled rather than by the child's own argument parse; together with a charge whose standing is scoped to the liveness of the unit that holds it, sufficient that a door ended by any signal, not only one whose child was bounded, returns its seat without waiting out the term",
     },
   },
@@ -28,7 +23,7 @@ data remote_build_admission_counts_seats_it_does_not_take: RecurringFailureMode 
 
     "WHY THE CHILD GETS ITS OWN BOUND AND NOT A LIVENESS-SCOPED CHARGE: the only releaser after a kill is the door, so the repair that keeps the releaser alive is the one that moves the child out of the door's kill domain. The child now runs in its own user-work scope with MemoryMax set to the measured serving child residency (gunbc.compute.remote_build_serve_front_door remote_build_front_door_child_scope), the same quantity the seat already reserves for it, so a child that overruns is stopped alone, the door survives to settle the seat and answers a typed refusal instead of a 255. A charge counted as held only while its unit lives would be a second representation of held, read by a scan beside the ledger, with a grace window to tell a unit not yet started from one already gone; that is the trigger above, not this repair.",
 
-    "WHY THE CLIENT READS BACK BEFORE IT RE-SENDS: a lost answer observed nothing, so HostOutcomeUnknown now reads back as unavailable, and each re-attach round asks the door a probe keyed by the work's attempt identity (gunbc.compute.restricted_request_attempt restricted_request_attempt_key over the request's words without the delivery source word, computed by client and door from one function). The door answers in-flight while a charge for that key is open, and the client sends only on ready. A result stored by an earlier attempt is read back by the send itself, because the child looks up its store before it builds and answers without a seat. The door also refuses to open a second attempt for a key whose charge is open, so a re-send never takes a second charge while the first is held.",
+    "WHY THE CLIENT READS BACK BEFORE IT RE-SENDS: a lost answer observed nothing, so HostOutcomeUnknown now reads back as unavailable, and each re-attach round asks the door a probe keyed by the work's attempt identity (gunbc.compute.remote_build_wire restricted_request_attempt_key over the request's words without the delivery source word, computed by client and door from one function). The door answers in-flight while a charge for that key is open, and the client sends only on ready. A result stored by an earlier attempt is read back by the send itself, because the child looks up its store before it builds and answers without a seat. The door also refuses to open a second attempt for a key whose charge is open, so a re-send never takes a second charge while the first is held.",
 
     "WHAT IS NOT CLOSED, each a declared residual of this class: (1) two doors racing for the SAME key between the ledger read and the acquire each take a distinct ordinal, so two charges for one work can coexist briefly; both are released by their own settlement, and the client never causes it because it re-sends only after reading the key back as not open. (2) A door ended by something other than its child's memory bound, such as the slice stopping it or a signal from outside, still leaves its charge to the term; that is the liveness half of the trigger. (3) The child's settlement is decided from the build unit's listing and cgroup; the door's fallback, used only when the child did not settle, reads the transfer unit, so a build unit still in its stop phase after its transfer unit has gone is released early by that fallback. (4) A killed child's scratch directory is not removed, because its removal is on the child's normal return. (5) The front door's own residency is modeled at 409 MB (gunbc.live_deploy.serving_child_observations user_work_serving_door_residency) while the diagnosis read about 2.0 GiB on a loaded host, so the slice arithmetic that the seat count now enforces may still be optimistic by the difference times the seats. Its remedy (the door row, its per-host override and the probe door's term in gunbc.live_deploy.serving_child_observations) is gunbc#18222's and is deliberately not made here; that change, landing after this one, also moves the serving child's own MemoryMax (gunbc.compute.remote_build_serve_front_door remote_build_front_door_child_scope) from today's serving_child_residency row to the measured door-and-child pair. (6) The client's re-attach window is still derived from the 7200-second compute reservation term, while the door's charge now runs for the leg ceiling plus the transfer term from the accept; the two agree only in direction (the window outlasts the charge), not as one authority.",
 
@@ -41,16 +36,16 @@ data remote_build_admission_counts_seats_it_does_not_take: RecurringFailureMode 
   ],
 
   evidence: [
-    decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_request_attempt_open"),
-    decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_request_attempt_settlement"),
-    decl_ref(module_path: "gunbc.compute.remote_build_serve_front_door", decl_name: "remote_build_front_door_child_scope"),
-    decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_request_door_standing_of"),
-    decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_reattach_try_host"),
-    decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_readback_of"),
-    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_answer_reading"),
-    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_build_end_wait"),
-    decl_ref(module_path: "gunbc.compute.remote_build_serve_front_door", decl_name: "remote_build_door_open_attempt_listening"),
-    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_build_end_releases"),
-    decl_ref(module_path: "gunbc.recurring_failure_mode.request_path_pre_seat_overhead_is_unattributed", decl_name: "request_path_pre_seat_overhead_is_unattributed"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_request_attempt_open"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_request_attempt_settlement"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_serve_front_door", decl_name: "remote_build_front_door_child_scope"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_request_door_standing_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_reattach_try_host"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_readback_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_answer_reading"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_build_end_wait"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_serve_front_door", decl_name: "remote_build_door_open_attempt_listening"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_build_end_releases"),
+    std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.request_path_pre_seat_overhead_is_unattributed", decl_name: "request_path_pre_seat_overhead_is_unattributed"),
   ],
 }

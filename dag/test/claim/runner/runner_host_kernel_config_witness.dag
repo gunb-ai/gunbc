@@ -1,11 +1,5 @@
 module test.claim.runner.runner_host_kernel_config_witness
 
-import std.types { Bool, List, String }
-import gunbc.runner.runner_host_kernel_config {
-  KernelConfigVerdict, KernelConfigHolds, KernelConfigRefused, KernelConfigUnreadable,
-  KernelOptionVerdict, KernelOptionMissing, KernelOptionUnexpectedlyEnabled, KernelOptionSatisfied,
-  verify_kernel_config, runner_host_kernel_options, kernel_config_argv_text,
-}
 
 fn config_line(o_symbol: String, enabled: Bool) -> String {
   if enabled {
@@ -17,7 +11,7 @@ fn config_line(o_symbol: String, enabled: Bool) -> String {
 
 fn satisfying_config() -> String {
   join(
-    runner_host_kernel_options()
+    gunbc.runner.runner_host_kernel_config.runner_host_kernel_options()
       |> map(o => match o.setting {
            KernelOptionEnabled => config_line(o_symbol: o.symbol as String, enabled: true)
            KernelOptionDisabled => config_line(o_symbol: o.symbol as String, enabled: false)
@@ -27,15 +21,15 @@ fn satisfying_config() -> String {
 }
 
 test fn a_configuration_meeting_every_modeled_option_holds() -> Bool {
-  match verify_kernel_config(config: satisfying_config()) {
-    KernelConfigHolds { options_checked: n } => n == (runner_host_kernel_options() |> count)
+  match gunbc.runner.runner_host_kernel_config.verify_kernel_config(config: satisfying_config()) {
+    gunbc.runner.runner_host_kernel_config.KernelConfigHolds { options_checked: n } => n == (gunbc.runner.runner_host_kernel_config.runner_host_kernel_options() |> count)
     _ => false
   }
 }
 
 fn config_missing(symbol: String) -> String {
   join(
-    runner_host_kernel_options()
+    gunbc.runner.runner_host_kernel_config.runner_host_kernel_options()
       |> filter(o => (o.symbol as String) != symbol)
       |> map(o => match o.setting {
            KernelOptionEnabled => config_line(o_symbol: o.symbol as String, enabled: true)
@@ -46,11 +40,11 @@ fn config_missing(symbol: String) -> String {
 }
 
 test fn one_missing_required_option_refuses_and_names_it() -> Bool {
-  match verify_kernel_config(config: config_missing(symbol: "CONFIG_KVM")) {
-    KernelConfigRefused { failures: fs } =>
+  match gunbc.runner.runner_host_kernel_config.verify_kernel_config(config: config_missing(symbol: "CONFIG_KVM")) {
+    gunbc.runner.runner_host_kernel_config.KernelConfigRefused { failures: fs } =>
       (fs |> count) == 1
       && (fs |> any(f => match f {
-           KernelOptionMissing { symbol: s, required_for: _ } => (s as String) == "CONFIG_KVM"
+           gunbc.runner.runner_host_kernel_config.KernelOptionMissing { symbol: s, required_for: _ } => (s as String) == "CONFIG_KVM"
            _ => false
          }))
     _ => false
@@ -62,10 +56,10 @@ fn config_with_modules_enabled() -> String {
 }
 
 test fn an_option_required_off_but_found_on_refuses_distinctly() -> Bool {
-  match verify_kernel_config(config: config_with_modules_enabled()) {
-    KernelConfigRefused { failures: fs } =>
+  match gunbc.runner.runner_host_kernel_config.verify_kernel_config(config: config_with_modules_enabled()) {
+    gunbc.runner.runner_host_kernel_config.KernelConfigRefused { failures: fs } =>
       fs |> any(f => match f {
-        KernelOptionUnexpectedlyEnabled { symbol: s, required_for: _ } => (s as String) == "CONFIG_MODULES"
+        gunbc.runner.runner_host_kernel_config.KernelOptionUnexpectedlyEnabled { symbol: s, required_for: _ } => (s as String) == "CONFIG_MODULES"
         _ => false
       })
     _ => false
@@ -73,21 +67,21 @@ test fn an_option_required_off_but_found_on_refuses_distinctly() -> Bool {
 }
 
 test fn an_empty_or_unreadable_configuration_refuses() -> Bool {
-  match verify_kernel_config(config: "") {
-    KernelConfigUnreadable { detail: _ } => true
+  match gunbc.runner.runner_host_kernel_config.verify_kernel_config(config: "") {
+    gunbc.runner.runner_host_kernel_config.KernelConfigUnreadable { detail: _ } => true
     _ => false
   }
 }
 
 test fn text_that_is_not_a_kernel_config_refuses() -> Bool {
-  match verify_kernel_config(config: "this file is not a kernel configuration at all") {
-    KernelConfigUnreadable { detail: _ } => true
+  match gunbc.runner.runner_host_kernel_config.verify_kernel_config(config: "this file is not a kernel configuration at all") {
+    gunbc.runner.runner_host_kernel_config.KernelConfigUnreadable { detail: _ } => true
     _ => false
   }
 }
 
 test fn the_emitted_argv_names_every_modeled_option() -> Bool {
-  let argv = kernel_config_argv_text()
-  runner_host_kernel_options()
+  let argv = gunbc.runner.runner_host_kernel_config.kernel_config_argv_text()
+  gunbc.runner.runner_host_kernel_config.runner_host_kernel_options()
     |> all(o => string_contains(s: argv, pattern: o.symbol as String))
 }

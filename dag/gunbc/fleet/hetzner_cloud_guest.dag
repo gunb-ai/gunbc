@@ -1,17 +1,14 @@
 module gunbc.fleet.hetzner_cloud_guest
 
-import std.decl_ref { DeclarationRef }
-import extdeps.cloud.hetzner { HetznerCloudServerCatalogRow, hetzner_cloud_nested_virtualization_available, hetzner_cloud_metadata_instance_id_url }
-import gunbc.fleet.fleet_host_backing { GuestEntitlement }
 
-fn hetzner_cloud_guest_entitlement(row: HetznerCloudServerCatalogRow, offer: DeclarationRef) -> GuestEntitlement {
-  GuestEntitlement {
+fn hetzner_cloud_guest_entitlement(row: extdeps.cloud.hetzner.HetznerCloudServerCatalogRow, offer: std.decl_ref.DeclarationRef) -> gunbc.fleet.fleet_host_backing.GuestEntitlement {
+  gunbc.fleet.fleet_host_backing.GuestEntitlement {
     offer: offer,
     architecture: row.cpu_architecture,
     vcpus: row.vcpus,
     memory: row.memory_bytes,
     disk: row.disk_bytes,
-    nested_virtualization: hetzner_cloud_nested_virtualization_available,
-    self_identity_url: hetzner_cloud_metadata_instance_id_url,
+    nested_virtualization: extdeps.cloud.hetzner.hetzner_cloud_nested_virtualization_available,
+    self_identity_url: extdeps.cloud.hetzner.hetzner_cloud_metadata_instance_id_url,
   }
 }

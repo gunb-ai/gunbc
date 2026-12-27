@@ -1,37 +1,30 @@
 module test.claim.emitter_fn_param_static_forwarding_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn w_unforwarded_fn_param_has_no_static_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module estat_a\n\nimport std.types { Int }\n\ntype Bag {\n  run: fn(Int) -> Int\n}\n\nfn make_bag<T>(x: T) -> Bag {\n  Bag { run: n => n }\n}\n\nfn wrap<T>(x: T, f: fn(Int) -> Int) -> Int {\n  let b = make_bag(x: x)\n  f(1)\n}\n"))
 }
 
-fn w_unforwarded_fn_param_has_no_static_bound() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module estat_a\n\nimport std.types { Int }\n\ntype Bag {\n  run: fn(Int) -> Int\n}\n\nfn make_bag<T>(x: T) -> Bag {\n  Bag { run: n => n }\n}\n\nfn wrap<T>(x: T, f: fn(Int) -> Int) -> Int {\n  let b = make_bag(x: x)\n  f(1)\n}\n"))
+fn w_forwarded_fn_param_keeps_static_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module estat_b\n\nimport std.types { Int }\n\ntype Bag {\n  run: fn(Int) -> Int\n}\n\nfn keep(g: fn(Int) -> Int) -> Bag {\n  Bag { run: n => g(n) }\n}\n\nfn pass(f: fn(Int) -> Int) -> Int {\n  let b = keep(g: f)\n  1\n}\n"))
 }
 
-fn w_forwarded_fn_param_keeps_static_bound() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module estat_b\n\nimport std.types { Int }\n\ntype Bag {\n  run: fn(Int) -> Int\n}\n\nfn keep(g: fn(Int) -> Int) -> Bag {\n  Bag { run: n => g(n) }\n}\n\nfn pass(f: fn(Int) -> Int) -> Int {\n  let b = keep(g: f)\n  1\n}\n"))
+fn w_returned_record_fn_param_keeps_static_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module estat_b\n\nimport std.types { Int }\n\ntype Bag {\n  run: fn(Int) -> Int\n}\n\nfn keep(g: fn(Int) -> Int) -> Bag {\n  Bag { run: n => g(n) }\n}\n"))
 }
 
-fn w_returned_record_fn_param_keeps_static_bound() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module estat_b\n\nimport std.types { Int }\n\ntype Bag {\n  run: fn(Int) -> Int\n}\n\nfn keep(g: fn(Int) -> Int) -> Bag {\n  Bag { run: n => g(n) }\n}\n"))
+fn w_keyed_carrier_return_owes_no_static_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module estat_c\n\nimport std.algebra { FinitelySupportedFunction }\n\nfn same_map<K, V>(m: FinitelySupportedFunction<K, V>) -> FinitelySupportedFunction<K, V> {\n  m\n}\n"))
 }
 
-fn w_keyed_carrier_return_owes_no_static_bound() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module estat_c\n\nimport std.algebra { FinitelySupportedFunction }\n\nfn same_map<K, V>(m: FinitelySupportedFunction<K, V>) -> FinitelySupportedFunction<K, V> {\n  m\n}\n"))
-}
+test data unforwarded_fn_param_carries_no_static_bound_when_a_type_param_does: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_unforwarded_fn_param_has_no_static_bound(), "src/estat_a.rs", ["pub fn wrap<T: Clone + 'static>(x: T, f: impl Fn(i64) -> i64 + Clone) -> i64"], ["f: impl Fn(i64) -> i64 + Clone + 'static"])
 
-test data unforwarded_fn_param_carries_no_static_bound_when_a_type_param_does: CompileFixtureRow =
-  row_with_emitted_text(w_unforwarded_fn_param_has_no_static_bound(), "src/estat_a.rs", ["pub fn wrap<T: Clone + 'static>(x: T, f: impl Fn(i64) -> i64 + Clone) -> i64"], ["f: impl Fn(i64) -> i64 + Clone + 'static"])
+test data forwarded_fn_param_keeps_its_static_bound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_forwarded_fn_param_keeps_static_bound(), "src/estat_b.rs", ["pub fn pass(f: impl Fn(i64) -> i64 + Clone + 'static) -> i64"], ["pub fn pass(f: impl Fn(i64) -> i64 + Clone) -> i64"])
 
-test data forwarded_fn_param_keeps_its_static_bound: CompileFixtureRow =
-  row_with_emitted_text(w_forwarded_fn_param_keeps_static_bound(), "src/estat_b.rs", ["pub fn pass(f: impl Fn(i64) -> i64 + Clone + 'static) -> i64"], ["pub fn pass(f: impl Fn(i64) -> i64 + Clone) -> i64"])
+test data returned_record_fn_param_keeps_its_static_bound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_returned_record_fn_param_keeps_static_bound(), "src/estat_b.rs", ["pub fn keep(g: impl Fn(i64) -> i64 + Clone + 'static) -> Rc<Bag>"], [])
 
-test data returned_record_fn_param_keeps_its_static_bound: CompileFixtureRow =
-  row_with_emitted_text(w_returned_record_fn_param_keeps_static_bound(), "src/estat_b.rs", ["pub fn keep(g: impl Fn(i64) -> i64 + Clone + 'static) -> Rc<Bag>"], [])
-
-test data keyed_carrier_return_owes_no_static_bound: CompileFixtureRow =
-  row_with_emitted_text(w_keyed_carrier_return_owes_no_static_bound(), "src/estat_c.rs", ["pub fn same_map<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(m: Rc<HashMap<K, V>>) -> Rc<HashMap<K, V>>"], ["+ 'static"])
+test data keyed_carrier_return_owes_no_static_bound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_keyed_carrier_return_owes_no_static_bound(), "src/estat_c.rs", ["pub fn same_map<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(m: Rc<HashMap<K, V>>) -> Rc<HashMap<K, V>>"], ["+ 'static"])

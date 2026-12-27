@@ -1,131 +1,93 @@
 module gunbc.runner.runner_microvm_network_observe
 
-import std.types { String, NonEmptyStr, List }
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.runner.runner_microvm_network_receipt_store { read_network_receipt, publish_initial_network_receipt, NetworkReceiptAbsent, NetworkReceiptPresent, StoredNetworkReceiptUnreadable }
-import gunbc.runner.runner_microvm_network_apply { MicrovmNetworkApplySubject, microvm_network_local_subject, MicrovmNetworkApplyAdmitted, MicrovmNetworkApplyRefused }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import product.host_identity { HostIdentity }
-import gunbc.command_runner { run_shell_commands, run_shell_command_capture, LocalExec }
-import gunbc.hostname_read { hostname_short_read, HostnameShortCaptured, HostnameShortCaptureRefused }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, FleetSsh, SshShell, EmitArtifactThenThinRun }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,FleetSshExecutionContext, SshTarget, SshTargetResolved, SshTargetRefused, ssh_target_refusal_text }
-import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.runner.runner_host_deploy {
-  RunnerHostDeploy, runner_host_deploy_for, runner_host_zero_width_slot_identities,
-  RunnerHostDeployFound, RunnerHostDeployZeroWidth, RunnerHostDeployUnmodeled, RunnerHostDeployRefused,
-}
-import gunbc.runner.runner_host_grants { bootstrap_principal_is_not_the_job_user }
-import extdeps.sudo.elevation { sudo_elevate_argv }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation, ReadNftRuleset, ReadLegacyXtablesRules, ReadUserspaceConntrackHelpers,
-  ReadConntrackExpectations, executor_privileged_operation_argv, executor_privileged_operation_elevated_command,
-}
-import gunbc.runner.runner_microvm_network { ConvergeGeneration, runner_microvm_nft_read_operation }
-import gunbc.runner.runner_microvm_network_converge {
-  MicrovmPrivilegedReadings, ConvergedNetwork, ConvergeRefused,
-  read_slot_wet, read_host_wet, converge_outcome, receipt_text,
-  bind_requested_host, expected_host_reading, host_binding_refusal_text,
-  HostBindingHeld, HostBindingRefused, HostBindingUnnamed,
-  converge_generation_reading, runner_microvm_network_slot_identities_of,
-  runner_microvm_network_receipt_path, runner_microvm_network_receipt_dir,
-}
-import gunbc.runner.runner_microvm_network_apply { runner_microvm_administrator_target }
 
 fn admin_read_outcome(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  op: ExecutorPrivilegedOperation,
-) -> ProcessOutcome
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation,
+) -> extdeps.shell.exec.ProcessOutcome
 {
-  let argv = sudo_elevate_argv(command: map(executor_privileged_operation_argv(op: op), w => w as String))
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: argv) {
-  TypedArgvExecOverran { deadline: d } => ProcessRefused { exit_code: -1, stderr: typed_argv_exec_overran_reason(leg_hint: "microvm network observe", deadline: d) }
-    TypedArgvExecRefused { reason: why } => ProcessRefused { exit_code: -1, stderr: why }
-    TypedArgvExecConverged { result: r } =>
+  let argv = extdeps.sudo.elevation.sudo_elevate_argv(command: map(gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op), w => w as String))
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: argv) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => extdeps.shell.exec.ProcessRefused { exit_code: -1, stderr: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "microvm network observe", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => extdeps.shell.exec.ProcessRefused { exit_code: -1, stderr: why }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if r.exit_code != 0 {
-        ProcessRefused { exit_code: r.exit_code, stderr: trim(s: r.stderr) }
+        extdeps.shell.exec.ProcessRefused { exit_code: r.exit_code, stderr: std.algebra.trim(s: r.stderr) }
       } else if r.stdout == "" {
-        ProcessOutputAbsent
+        extdeps.shell.exec.ProcessOutputAbsent
       } else {
-        ProcessOutputPresent { text: r.stdout }
+        extdeps.shell.exec.ProcessOutputPresent { text: r.stdout }
       }
   }
 }
 
-fn read_privileged_network(transport: HostEffectTransport) -> MicrovmPrivilegedReadings
+fn read_privileged_network(transport: gunbc.host.host_effect.HostEffectTransport) -> gunbc.runner.runner_microvm_network_converge.MicrovmPrivilegedReadings
 {
-  MicrovmPrivilegedReadings {
-    table: network_read_outcome(transport: transport, op: runner_microvm_nft_read_operation()),
-    ruleset: network_read_outcome(transport: transport, op: ReadNftRuleset),
-    xtables: network_read_outcome(transport: transport, op: ReadLegacyXtablesRules),
-    userspace: network_read_outcome(transport: transport, op: ReadUserspaceConntrackHelpers),
-    expectations: network_read_outcome(transport: transport, op: ReadConntrackExpectations),
+  gunbc.runner.runner_microvm_network_converge.MicrovmPrivilegedReadings {
+    table: network_read_outcome(transport: transport, op: gunbc.runner.runner_microvm_network.runner_microvm_nft_read_operation()),
+    ruleset: network_read_outcome(transport: transport, op: gunbc.executor_privileged_operation.ReadNftRuleset),
+    xtables: network_read_outcome(transport: transport, op: gunbc.executor_privileged_operation.ReadLegacyXtablesRules),
+    userspace: network_read_outcome(transport: transport, op: gunbc.executor_privileged_operation.ReadUserspaceConntrackHelpers),
+    expectations: network_read_outcome(transport: transport, op: gunbc.executor_privileged_operation.ReadConntrackExpectations),
   }
 }
 
 data runner_microvm_network_observe_attempt_raw: String = "runner-microvm-network-observe-ci"
 
-fn runner_microvm_network_observe_wet() -> ProcessExit
+fn runner_microvm_network_observe_wet() -> std.process.ProcessExit
 {
-  let host_reading = hostname_short_read(transport: LocalShell)
+  let host_reading = gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell)
   match host_reading {
-    HostnameShortCaptureRefused { reason: r } =>
-      exit_failure(reason: join(["microvm-network-observe: the host could not name itself: ", r], ""))
-    HostnameShortCaptured { value: name } =>
-      match bind_requested_host(expected: expected_host_reading(), observed: name) {
-        HostBindingUnnamed { detail: d } =>
-          exit_failure(reason: host_binding_refusal_text(b: HostBindingUnnamed { detail: d }))
-        HostBindingRefused { cause: c } =>
-          exit_failure(reason: host_binding_refusal_text(b: HostBindingRefused { cause: c }))
-        HostBindingHeld { host: bound } => observe_bound_host_wet(bound: bound)
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: r } =>
+      std.process.exit_failure(reason: join(["microvm-network-observe: the host could not name itself: ", r], ""))
+    gunbc.hostname_read.HostnameShortCaptured { value: name } =>
+      match gunbc.runner.runner_microvm_network_converge.bind_requested_host(expected: gunbc.runner.runner_microvm_network_converge.expected_host_reading(), observed: name) {
+        gunbc.runner.runner_microvm_network_converge.HostBindingUnnamed { detail: d } =>
+          std.process.exit_failure(reason: gunbc.runner.runner_microvm_network_converge.host_binding_refusal_text(b: gunbc.runner.runner_microvm_network_converge.HostBindingUnnamed { detail: d }))
+        gunbc.runner.runner_microvm_network_converge.HostBindingRefused { cause: c } =>
+          std.process.exit_failure(reason: gunbc.runner.runner_microvm_network_converge.host_binding_refusal_text(b: gunbc.runner.runner_microvm_network_converge.HostBindingRefused { cause: c }))
+        gunbc.runner.runner_microvm_network_converge.HostBindingHeld { host: bound } => observe_bound_host_wet(bound: bound)
       }
   }
 }
 
-fn observe_bound_host_wet(bound: HostIdentity) -> ProcessExit
+fn observe_bound_host_wet(bound: product.host_identity.HostIdentity) -> std.process.ProcessExit
 {
-  let generation = converge_generation_reading()
+  let generation = gunbc.runner.runner_microvm_network_converge.converge_generation_reading()
   if generation == "" {
-    exit_failure(reason: "microvm-network-observe: no run identity in the environment, so the receipt would carry a generation nobody can compare against")
+    std.process.exit_failure(reason: "microvm-network-observe: no run identity in the environment, so the receipt would carry a generation nobody can compare against")
   } else {
-    match runner_host_deploy_for(host: bound) {
-      RunnerHostDeployUnmodeled { host: h } =>
-        exit_failure(reason: join(["microvm-network-observe: ", h as String, " is not a modeled runner host"], ""))
-      RunnerHostDeployRefused { host: h, cause: c } =>
-        exit_failure(reason: join(["microvm-network-observe: ", h as String, " refuses its deploy row: ", c], ""))
-      RunnerHostDeployFound { deploy: d } =>
-        observe_admitted_host_wet(job_user: d.job_user, slots: runner_microvm_network_slot_identities_of(deploy: d), host: bound, generation: generation as NonEmptyStr)
-      RunnerHostDeployZeroWidth { spec: sp } =>
-        observe_admitted_host_wet(job_user: sp.job_user, slots: runner_host_zero_width_slot_identities(spec: sp), host: bound, generation: generation as NonEmptyStr)
+    match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: bound) {
+      gunbc.runner.runner_host_deploy.RunnerHostDeployUnmodeled { host: h } =>
+        std.process.exit_failure(reason: join(["microvm-network-observe: ", h as String, " is not a modeled runner host"], ""))
+      gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: h, cause: c } =>
+        std.process.exit_failure(reason: join(["microvm-network-observe: ", h as String, " refuses its deploy row: ", c], ""))
+      gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } =>
+        observe_admitted_host_wet(job_user: d.job_user, slots: gunbc.runner.runner_microvm_network_converge.runner_microvm_network_slot_identities_of(deploy: d), host: bound, generation: generation as std.types.NonEmptyStr)
+      gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec: sp } =>
+        observe_admitted_host_wet(job_user: sp.job_user, slots: gunbc.runner.runner_host_deploy.runner_host_zero_width_slot_identities(spec: sp), host: bound, generation: generation as std.types.NonEmptyStr)
     }
   }
 }
 
-fn observe_admitted_host_wet(job_user: NonEmptyStr, slots: List<RunnerSlotIdentity>, host: HostIdentity, generation: NonEmptyStr) -> ProcessExit
+fn observe_admitted_host_wet(job_user: std.types.NonEmptyStr, slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, host: product.host_identity.HostIdentity, generation: std.types.NonEmptyStr) -> std.process.ProcessExit
 {
-  if !bootstrap_principal_is_not_the_job_user(bootstrap: executor_bootstrap_principal, job_user: job_user) {
-    exit_failure(reason: join(["microvm-network-observe: the administrator principal ", executor_bootstrap_principal.login as String, " is the job user on ", host as String, ", so the root-only readings would be taken by the account CI jobs run as"], ""))
+  if !gunbc.runner.runner_host_grants.bootstrap_principal_is_not_the_job_user(bootstrap: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal, job_user: job_user) {
+    std.process.exit_failure(reason: join(["microvm-network-observe: the administrator principal ", gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String, " is the job user on ", host as String, ", so the root-only readings would be taken by the account CI jobs run as"], ""))
   } else {
-    match prepare_fleet_ssh_agent_context(attempt_raw: runner_microvm_network_observe_attempt_raw) {
-      FleetSshContextRefused { cause: c } => exit_failure(reason: join(["microvm-network-observe: ", c], ""))
-      FleetSshContextReady { context: context, receipt: _ } =>
-        match runner_microvm_administrator_target(host: host) {
-          SshTargetRefused { endpoint: e, refusal: why } =>
-            exit_failure(reason: join(["microvm-network-observe: ", ssh_target_refusal_text(endpoint: e, refusal: why)], ""))
-          SshTargetResolved { target: target } =>
+    match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: runner_microvm_network_observe_attempt_raw) {
+      gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => std.process.exit_failure(reason: join(["microvm-network-observe: ", c], ""))
+      gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
+        match gunbc.runner.runner_microvm_network_apply.runner_microvm_administrator_target(host: host) {
+          gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } =>
+            std.process.exit_failure(reason: join(["microvm-network-observe: ", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why)], ""))
+          gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
             record_converge_readback_wet(
               slots: slots,
               host: host,
               generation: generation,
-              reads: read_privileged_network(transport: FleetSsh {kind: ProbeLeg, target: target, context: context }),
+              reads: read_privileged_network(transport: gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context }),
             )
         }
     }
@@ -133,65 +95,65 @@ fn observe_admitted_host_wet(job_user: NonEmptyStr, slots: List<RunnerSlotIdenti
 }
 
 fn record_converge_readback_wet(
-  slots: List<RunnerSlotIdentity>,
-  host: HostIdentity,
-  generation: NonEmptyStr,
-  reads: MicrovmPrivilegedReadings,
-) -> ProcessExit {
-  let outcome = converge_outcome(
-    slots: map(slots, s => read_slot_wet(slot: s)),
-    h: read_host_wet(host: host, generation: generation as ConvergeGeneration, reads: reads),
+  slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
+  host: product.host_identity.HostIdentity,
+  generation: std.types.NonEmptyStr,
+  reads: gunbc.runner.runner_microvm_network_converge.MicrovmPrivilegedReadings,
+) -> std.process.ProcessExit {
+  let outcome = gunbc.runner.runner_microvm_network_converge.converge_outcome(
+    slots: map(slots, s => gunbc.runner.runner_microvm_network_converge.read_slot_wet(slot: s)),
+    h: gunbc.runner.runner_microvm_network_converge.read_host_wet(host: host, generation: generation as gunbc.runner.runner_microvm_network.ConvergeGeneration, reads: reads),
   )
-  let text = receipt_text(o: outcome)
-  let _ = run_shell_commands(commands: [mkdir_parents_command(path: runner_microvm_network_receipt_dir)], transport: LocalExec)
-  let w = Filesystem.Write(path: runner_microvm_network_receipt_path, content: text)
+  let text = gunbc.runner.runner_microvm_network_converge.receipt_text(o: outcome)
+  let _ = gunbc.command_runner.run_shell_commands(commands: [extdeps.tools.mkdir.mkdir_parents_command(path: gunbc.runner.runner_microvm_network_converge.runner_microvm_network_receipt_dir)], transport: extdeps.exec.command.LocalExec)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.runner.runner_microvm_network_converge.runner_microvm_network_receipt_path, content: text)
   if !w.success {
-    exit_failure(reason: join(["microvm-network-observe: receipt write refused: ", w.error], ""))
+    std.process.exit_failure(reason: join(["microvm-network-observe: receipt write refused: ", w.error], ""))
   } else {
     match outcome {
-      ConvergedNetwork { receipt: _ } => ExitSuccess
-      ConvergeRefused { refusal: _ } => exit_failure(reason: join(["microvm-network-observe: ", text], ""))
+      gunbc.runner.runner_microvm_network_converge.ConvergedNetwork { receipt: _ } => std.process.ExitSuccess
+      gunbc.runner.runner_microvm_network_converge.ConvergeRefused { refusal: _ } => std.process.exit_failure(reason: join(["microvm-network-observe: ", text], ""))
     }
   }
 }
 
 
-fn network_read_outcome(transport: HostEffectTransport, op: ExecutorPrivilegedOperation) -> ProcessOutcome {
+fn network_read_outcome(transport: gunbc.host.host_effect.HostEffectTransport, op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation) -> extdeps.shell.exec.ProcessOutcome {
   match transport {
-    FleetSsh { target, context, kind: _ } => admin_read_outcome(target: target, context: context, op: op)
-    LocalShell => run_shell_command_capture(command: executor_privileged_operation_elevated_command(op: op), transport: LocalExec)
-    SshShell { ssh_host: _ } => ProcessRefused { exit_code: -1, stderr: "network readback requires the local administrator or a verified fleet session" }
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => ProcessRefused { exit_code: -1, stderr: "network readback requires a live host" }
+    gunbc.host.host_effect.FleetSsh { target, context, kind: _ } => admin_read_outcome(target: target, context: context, op: op)
+    gunbc.host.host_effect.LocalShell => gunbc.command_runner.run_shell_command_capture(command: gunbc.executor_privileged_operation.executor_privileged_operation_elevated_command(op: op), transport: extdeps.exec.command.LocalExec)
+    gunbc.host.host_effect.SshShell { ssh_host: _ } => extdeps.shell.exec.ProcessRefused { exit_code: -1, stderr: "network readback requires the local administrator or a verified fleet session" }
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => extdeps.shell.exec.ProcessRefused { exit_code: -1, stderr: "network readback requires a live host" }
   }
 }
 
-fn runner_microvm_network_initialize_local_wet(host: String, expected_revision: String) -> ProcessExit {
-  match microvm_network_local_subject(host: host, expected_revision: expected_revision) {
-    MicrovmNetworkApplyRefused { cause } => exit_failure(reason: cause)
-    MicrovmNetworkApplyAdmitted { subject } => match read_network_receipt(host: subject.host) {
-      StoredNetworkReceiptUnreadable { reason } => exit_failure(reason: reason)
-      NetworkReceiptPresent { receipt } => initialize_local_network_receipt(subject: subject, generation: receipt.generation as NonEmptyStr)
-      NetworkReceiptAbsent => match clock_now_probed_at() {
-        Absent => exit_failure(reason: "network initialization clock is unavailable")
+fn runner_microvm_network_initialize_local_wet(host: String, expected_revision: String) -> std.process.ProcessExit {
+  match gunbc.runner.runner_microvm_network_apply.microvm_network_local_subject(host: host, expected_revision: expected_revision) {
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyRefused { cause } => std.process.exit_failure(reason: cause)
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmitted { subject } => match gunbc.runner.runner_microvm_network_receipt_store.read_network_receipt(host: subject.host) {
+      gunbc.runner.runner_microvm_network_receipt_store.StoredNetworkReceiptUnreadable { reason } => std.process.exit_failure(reason: reason)
+      gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptPresent { receipt } => initialize_local_network_receipt(subject: subject, generation: receipt.generation as std.types.NonEmptyStr)
+      gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptAbsent => match gunbc.clock_read.clock_now_probed_at() {
+        Absent => std.process.exit_failure(reason: "network initialization clock is unavailable")
         Present { value: now } => initialize_local_network_receipt(subject: subject,
-          generation: join(["local-", subject.revision, "-", now as String], "") as NonEmptyStr)
+          generation: join(["local-", subject.revision, "-", now as String], "") as std.types.NonEmptyStr)
       }
     }
   }
 }
 
-fn initialize_local_network_receipt(subject: MicrovmNetworkApplySubject, generation: NonEmptyStr) -> ProcessExit {
-  let outcome = converge_outcome(slots: map(subject.slots, slot => read_slot_wet(slot: slot)),
-    h: read_host_wet(host: subject.host, generation: generation as ConvergeGeneration,
-      reads: read_privileged_network(transport: LocalShell)))
-  let artifact = Filesystem.Write(path: runner_microvm_network_receipt_path, content: receipt_text(o: outcome))
-  if !artifact.success { exit_failure(reason: artifact.error) }
+fn initialize_local_network_receipt(subject: gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplySubject, generation: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  let outcome = gunbc.runner.runner_microvm_network_converge.converge_outcome(slots: map(subject.slots, slot => gunbc.runner.runner_microvm_network_converge.read_slot_wet(slot: slot)),
+    h: gunbc.runner.runner_microvm_network_converge.read_host_wet(host: subject.host, generation: generation as gunbc.runner.runner_microvm_network.ConvergeGeneration,
+      reads: read_privileged_network(transport: gunbc.host.host_effect.LocalShell)))
+  let artifact = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.runner.runner_microvm_network_converge.runner_microvm_network_receipt_path, content: gunbc.runner.runner_microvm_network_converge.receipt_text(o: outcome))
+  if !artifact.success { std.process.exit_failure(reason: artifact.error) }
   else { match outcome {
-    ConvergeRefused { refusal: _ } => exit_failure(reason: receipt_text(o: outcome))
-    ConvergedNetwork { receipt } => match publish_initial_network_receipt(receipt: receipt) {
-      NetworkReceiptPresent { receipt: _ } => ExitSuccess
-      NetworkReceiptAbsent => exit_failure(reason: "network receipt was not published")
-      StoredNetworkReceiptUnreadable { reason } => exit_failure(reason: reason)
+    gunbc.runner.runner_microvm_network_converge.ConvergeRefused { refusal: _ } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_network_converge.receipt_text(o: outcome))
+    gunbc.runner.runner_microvm_network_converge.ConvergedNetwork { receipt } => match gunbc.runner.runner_microvm_network_receipt_store.publish_initial_network_receipt(receipt: receipt) {
+      gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptPresent { receipt: _ } => std.process.ExitSuccess
+      gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptAbsent => std.process.exit_failure(reason: "network receipt was not published")
+      gunbc.runner.runner_microvm_network_receipt_store.StoredNetworkReceiptUnreadable { reason } => std.process.exit_failure(reason: reason)
     }
   } }
 }

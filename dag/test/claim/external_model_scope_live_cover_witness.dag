@@ -1,33 +1,24 @@
 module test.claim.external_model_scope_live_cover_witness
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.instruments.extdeps_scope_placement_gate { scope_placement_added_paths }
-import gunbc.extdeps_scope_frontier {
-  scope_carrier_paths, scope_machinery_exempt_paths,
-  legacy_extdeps_scope_frontier_manifest_path, parse_frontier_manifest,
-  scope_cover_holds, manifest_freeze_holds,
-}
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn read_manifest_rows_live() -> List<String> {
-  let r = filesystem_read(path: legacy_extdeps_scope_frontier_manifest_path)
-  parse_frontier_manifest(content: r.content)
+fn read_manifest_rows_live() -> std.types.List<String> {
+  let r = filesystem_read(path: gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path)
+  gunbc.extdeps_scope_frontier.parse_frontier_manifest(content: r.content)
 }
 
-fn scope_roster_union_live() -> List<String> {
-  concat(scope_carrier_paths, concat(scope_machinery_exempt_paths, read_manifest_rows_live()))
+fn scope_roster_union_live() -> std.types.List<String> {
+  concat(gunbc.extdeps_scope_frontier.scope_carrier_paths, concat(gunbc.extdeps_scope_frontier.scope_machinery_exempt_paths, read_manifest_rows_live()))
 }
 
 type ScopeCoverWalk {
-  files: List<String>
+  files: std.types.List<String>
   walk_failures: Int
 }
 
 fn scope_cover_walk(path: String) -> ScopeCoverWalk {
-  let l = Filesystem.List(path: path)
+  let l = extdeps.filesystem.filesystem_io.Filesystem.List(path: path)
   if l.success {
     if l.entries == "" {
       ScopeCoverWalk { files: [], walk_failures: 0 }
@@ -55,10 +46,10 @@ test fn red_cover_walker_refuses_missing_root() -> Bool {
 test fn frontier_cover_of_live_extdeps_tree_holds() -> Bool {
   let w = scope_cover_walk(path: "dag/extdeps")
   w.walk_failures == 0
-    && scope_cover_holds(walked: w.files, union: scope_roster_union_live())
+    && gunbc.extdeps_scope_frontier.scope_cover_holds(walked: w.files, union: scope_roster_union_live())
     && (w.files |> count) > 150
 }
 
 test fn manifest_rows_all_predate_freeze_sha() -> Bool {
-  manifest_freeze_holds(manifest: read_manifest_rows_live(), observation: scope_placement_added_paths())
+  gunbc.extdeps_scope_frontier.manifest_freeze_holds(manifest: read_manifest_rows_live(), observation: gunbc.instruments.extdeps_scope_placement_gate.scope_placement_added_paths())
 }

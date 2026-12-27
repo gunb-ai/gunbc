@@ -1,10 +1,9 @@
 module product.fabric.sanitation
 
-import std.types { String, NonEmptyStr, Bool, List, Int, brand }
 
-type CellId = NonEmptyStr where brand("CellId")
+type CellId = std.types.NonEmptyStr where brand("CellId")
 
-type SandboxId = NonEmptyStr where brand("SandboxId")
+type SandboxId = std.types.NonEmptyStr where brand("SandboxId")
 
 type SanitationFact
   = NoSurvivingProcesses
@@ -38,7 +37,7 @@ fn network_sanitation_fact(scope: SandboxNetworkScope) -> SanitationFact {
   }
 }
 
-fn required_sanitation_facts(scope: SandboxNetworkScope) -> List<SanitationFact> {
+fn required_sanitation_facts(scope: SandboxNetworkScope) -> std.types.List<SanitationFact> {
   [
     NoSurvivingProcesses,
     CgroupEmpty,
@@ -51,8 +50,8 @@ fn required_sanitation_facts(scope: SandboxNetworkScope) -> List<SanitationFact>
 
 type SanitationObservation
   = FactConfirmed { fact: SanitationFact }
-  | FactRefuted { fact: SanitationFact, detail: NonEmptyStr }
-  | FactUnobservable { fact: SanitationFact, reason: NonEmptyStr }
+  | FactRefuted { fact: SanitationFact, detail: std.types.NonEmptyStr }
+  | FactUnobservable { fact: SanitationFact, reason: std.types.NonEmptyStr }
 
 fn observed_fact(observation: SanitationObservation) -> SanitationFact {
   match observation {
@@ -74,7 +73,7 @@ type SanitationReadback {
   cell: CellId
   sandbox: SandboxId
   network_scope: SandboxNetworkScope
-  observations: List<SanitationObservation>
+  observations: std.types.List<SanitationObservation>
 }
 
 fn observation_for(
@@ -106,7 +105,7 @@ fn unproven_fact_label(unproven: UnprovenFact) -> String {
 fn unproven_for_required(
   readback: SanitationReadback,
   required: SanitationFact,
-) -> List<UnprovenFact> {
+) -> std.types.List<UnprovenFact> {
   match observation_for(readback: readback, wanted: required) {
     Absent => [FactNotObserved { fact: required }]
     Present { value: o } =>
@@ -114,20 +113,20 @@ fn unproven_for_required(
   }
 }
 
-fn unproven_facts(readback: SanitationReadback) -> List<UnprovenFact> {
+fn unproven_facts(readback: SanitationReadback) -> std.types.List<UnprovenFact> {
   fold(required_sanitation_facts(scope: readback.network_scope), init: [], f: (acc, required) =>
     concat(acc, unproven_for_required(readback: readback, required: required)))
 }
 
 type CellReadiness
   = CellReady { cell: CellId }
-  | CellQuarantined { cell: CellId, unproven: List<UnprovenFact> }
+  | CellQuarantined { cell: CellId, unproven: std.types.List<UnprovenFact> }
 
 fn cell_readiness_after(readback: SanitationReadback) -> CellReadiness {
   cell_readiness_from_observations(cell: readback.cell, network_scope: readback.network_scope, observations: readback.observations)
 }
 
-fn cell_readiness_from_observations(cell: CellId, network_scope: SandboxNetworkScope, observations: List<SanitationObservation>) -> CellReadiness {
+fn cell_readiness_from_observations(cell: CellId, network_scope: SandboxNetworkScope, observations: std.types.List<SanitationObservation>) -> CellReadiness {
   let unproven = fold(required_sanitation_facts(scope: network_scope), init: [], f: (acc, required) => {
     let readings = filter(observations, o => observed_fact(observation: o) == required)
     match readings.first() {

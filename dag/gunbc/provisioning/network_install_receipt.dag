@@ -1,143 +1,112 @@
 module gunbc.provisioning.network_install_receipt
 
-import std.types { Bool, EpochMs, HttpStatus, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import extdeps.ietf.http_semantics { http_status_is_success }
-import std.algebra { FreeSemigroup, non_empty_to_list, skip }
-import extdeps.network.mac { Eui48Address, mac_addresses_are_equal }
-import product.host_identity { HostIdentity }
-import extdeps.tools.util_linux_lsblk { LsblkDeviceType, LsblkDisk, LsblkPart, LsblkLvm, LsblkCrypt, LsblkLoop, LsblkRom, LsblkOtherType }
-import extdeps.toolchain.types { Architecture }
-import extdeps.os.ubuntu_autoinstall { subiquity_installed_autoinstall_record_path }
-import extdeps.provisioning.dhcp_client_arch { DhcpProcessorArchitecture, dhcp_processor_architecture_from_code, uefi_processor_architecture }
-import extdeps.provisioning.network_boot {
-  NetworkBootLoaderMember,
-  NetworkBootLoaderVerifier,
-  LoaderConfiguration,
-  FirstStageLoader,
-  SecondStageLoader,
-  KernelImage,
-  InitrdImage,
-  network_boot_loader_member_is_authenticated,
-}
-import gunbc.network_boot_delivery { ControlledNetworkTrustObservation }
-import gunbc.secure_boot_observation { SecureBootObservation, SecureBootEnabled, SecureBootDisabled, SecureBootUnobserved, SecureBootRefused }
-import gunbc.provisioning.provisioning_arm { AttemptBinding }
-import gunbc.fleet.site_pxe_edge_converge {
-  SitePxeEdgePinnedChain,
-  SitePxeEdgeInstallBinding,
-  site_pxe_edge_pinned_members,
-  site_pxe_edge_binding_mac,
-  site_pxe_edge_grub_mac_path,
-  site_pxe_edge_seed_path,
-}
 
 type InstallClientClassReading
-  = ClientClassRead { client: Eui48Address, code: Int }
-  | ClientClassUnread { why: NonEmptyStr }
+  = ClientClassRead { client: extdeps.network.mac.Eui48Address, code: Int }
+  | ClientClassUnread { why: std.types.NonEmptyStr }
 
 type InstallFetchReading
-  = TftpDelivered { client: Eui48Address, served_path: NonEmptyStr }
-  | HttpServed { path: NonEmptyStr, status: HttpStatus }
+  = TftpDelivered { client: extdeps.network.mac.Eui48Address, served_path: std.types.NonEmptyStr }
+  | HttpServed { path: std.types.NonEmptyStr, status: std.types.HttpStatus }
 
-type InstalledRootDevice { name: NonEmptyStr, kind: LsblkDeviceType }
+type InstalledRootDevice { name: std.types.NonEmptyStr, kind: extdeps.tools.util_linux_lsblk.LsblkDeviceType }
 
 type InstalledRootReading
-  = InstalledRootRead { source: NonEmptyStr, chain: FreeSemigroup<InstalledRootDevice>, disk_serial: NonEmptyStr?, created_at: EpochMs }
-  | InstalledRootUnbacked { source: NonEmptyStr }
-  | InstalledRootUnread { why: NonEmptyStr }
+  = InstalledRootRead { source: std.types.NonEmptyStr, chain: std.algebra.FreeSemigroup<InstalledRootDevice>, disk_serial: std.types.NonEmptyStr?, created_at: std.types.EpochMs }
+  | InstalledRootUnbacked { source: std.types.NonEmptyStr }
+  | InstalledRootUnread { why: std.types.NonEmptyStr }
 
 type InstallerRecordReading
-  = InstallerRecordRead { written_at: EpochMs }
+  = InstallerRecordRead { written_at: std.types.EpochMs }
   | InstallerRecordAbsent
-  | InstallerRecordUnread { why: NonEmptyStr }
+  | InstallerRecordUnread { why: std.types.NonEmptyStr }
 
 type InstalledHostInterfaceMacs
-  = InterfaceMacsObserved { macs: List<Eui48Address> }
-  | InterfaceMacsUnread { reason: NonEmptyStr }
+  = InterfaceMacsObserved { macs: std.types.List<extdeps.network.mac.Eui48Address> }
+  | InterfaceMacsUnread { reason: std.types.NonEmptyStr }
 
 type InstalledHostReading {
   interface_macs: InstalledHostInterfaceMacs
   root: InstalledRootReading
   installer_record: InstallerRecordReading
-  secure_boot: SecureBootObservation
-  observed_at: EpochMs
+  secure_boot: gunbc.secure_boot_observation.SecureBootObservation
+  observed_at: std.types.EpochMs
 }
 
 type NetworkInstallReadings {
   client_class: InstallClientClassReading
-  fetches: List<InstallFetchReading>
+  fetches: std.types.List<InstallFetchReading>
   host: InstalledHostReading
 }
 
 type NetworkInstallSubject {
-  attempt: AttemptBinding
-  chain: SitePxeEdgePinnedChain
-  binding: SitePxeEdgeInstallBinding
-  started_at: EpochMs
-  ground: ControlledNetworkTrustObservation
+  attempt: gunbc.provisioning.provisioning_arm.AttemptBinding
+  chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain
+  binding: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding
+  started_at: std.types.EpochMs
+  ground: gunbc.network_boot_delivery.ControlledNetworkTrustObservation
 }
 
 type InstallFileTrust
-  = AuthenticatedUnderSecureBoot { served_path: NonEmptyStr, verifier: NetworkBootLoaderVerifier }
-  | RestsOnControlledNetwork { served_path: NonEmptyStr, ground: ControlledNetworkTrustObservation }
+  = AuthenticatedUnderSecureBoot { served_path: std.types.NonEmptyStr, verifier: extdeps.provisioning.network_boot.NetworkBootLoaderVerifier }
+  | RestsOnControlledNetwork { served_path: std.types.NonEmptyStr, ground: gunbc.network_boot_delivery.ControlledNetworkTrustObservation }
 
 type InstallSecureBootStanding
   = SecureBootEnforced
   | SecureBootNotEnforced
 
 type NetworkInstallGap
-  = ClientClassNotMeasured { why: NonEmptyStr }
-  | ClientClassReadForOtherClient { read: Eui48Address }
+  = ClientClassNotMeasured { why: std.types.NonEmptyStr }
+  | ClientClassReadForOtherClient { read: extdeps.network.mac.Eui48Address }
   | ClientClassCodeUnrecognized { code: Int }
-  | ClientClassNotTheChains { measured: DhcpProcessorArchitecture, chain: Architecture }
-  | ChainArchitectureHasNoUefiClass { chain: Architecture }
-  | MemberNotDelivered { served_path: NonEmptyStr }
-  | SeedNotServed { path: NonEmptyStr }
-  | HostDoesNotCarryClientMac { client: Eui48Address }
-  | HostInterfaceMacsUnread { reason: NonEmptyStr }
-  | InstalledRootNotRead { why: NonEmptyStr }
-  | InstalledRootNotOnBlockDevice { source: NonEmptyStr }
+  | ClientClassNotTheChains { measured: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture, chain: extdeps.toolchain.types.Architecture }
+  | ChainArchitectureHasNoUefiClass { chain: extdeps.toolchain.types.Architecture }
+  | MemberNotDelivered { served_path: std.types.NonEmptyStr }
+  | SeedNotServed { path: std.types.NonEmptyStr }
+  | HostDoesNotCarryClientMac { client: extdeps.network.mac.Eui48Address }
+  | HostInterfaceMacsUnread { reason: std.types.NonEmptyStr }
+  | InstalledRootNotRead { why: std.types.NonEmptyStr }
+  | InstalledRootNotOnBlockDevice { source: std.types.NonEmptyStr }
   | InstalledRootOnNonDiskDevice { device: InstalledRootDevice }
   | InstalledRootChainEndsBeforeDisk { last: InstalledRootDevice }
-  | InstalledRootPredatesAttempt { created_at: EpochMs, started_at: EpochMs }
-  | InstalledRootPostdatesReading { created_at: EpochMs, observed_at: EpochMs }
-  | InstallerRecordNotRead { why: NonEmptyStr }
-  | InstallerRecordNotOnInstalledRoot { path: NonEmptyStr }
-  | InstallerRecordPredatesAttempt { written_at: EpochMs, started_at: EpochMs }
-  | InstallerRecordPostdatesReading { written_at: EpochMs, observed_at: EpochMs }
-  | SecureBootNotMeasured { observation: SecureBootObservation }
+  | InstalledRootPredatesAttempt { created_at: std.types.EpochMs, started_at: std.types.EpochMs }
+  | InstalledRootPostdatesReading { created_at: std.types.EpochMs, observed_at: std.types.EpochMs }
+  | InstallerRecordNotRead { why: std.types.NonEmptyStr }
+  | InstallerRecordNotOnInstalledRoot { path: std.types.NonEmptyStr }
+  | InstallerRecordPredatesAttempt { written_at: std.types.EpochMs, started_at: std.types.EpochMs }
+  | InstallerRecordPostdatesReading { written_at: std.types.EpochMs, observed_at: std.types.EpochMs }
+  | SecureBootNotMeasured { observation: gunbc.secure_boot_observation.SecureBootObservation }
 
 type NetworkInstallReceipt
   = InstalledToDisk {
       subject: NetworkInstallSubject
-      client_class: DhcpProcessorArchitecture
-      root_chain: FreeSemigroup<InstalledRootDevice>
-      root_disk_serial: NonEmptyStr?
-      root_created_at: EpochMs
-      installer_record_at: EpochMs
+      client_class: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture
+      root_chain: std.algebra.FreeSemigroup<InstalledRootDevice>
+      root_disk_serial: std.types.NonEmptyStr?
+      root_created_at: std.types.EpochMs
+      installer_record_at: std.types.EpochMs
       secure_boot: InstallSecureBootStanding
-      trust: FreeSemigroup<InstallFileTrust>
-      observed_at: EpochMs
+      trust: std.algebra.FreeSemigroup<InstallFileTrust>
+      observed_at: std.types.EpochMs
     }
   | InstallNotEstablished {
       subject: NetworkInstallSubject
-      gaps: FreeSemigroup<NetworkInstallGap>
+      gaps: std.algebra.FreeSemigroup<NetworkInstallGap>
     }
 
-fn network_install_client(subject: NetworkInstallSubject) -> Eui48Address {
-  site_pxe_edge_binding_mac(binding: subject.binding)
+fn network_install_client(subject: NetworkInstallSubject) -> extdeps.network.mac.Eui48Address {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_binding_mac(binding: subject.binding)
 }
 
 type CurrentInstallForHost sole_constructor
-  = CurrentInstallEstablished { host: HostIdentity, install: NetworkInstallReceipt }
-  | CurrentInstallUnestablished { why: NonEmptyStr }
+  = CurrentInstallEstablished { host: product.host_identity.HostIdentity, install: NetworkInstallReceipt }
+  | CurrentInstallUnestablished { why: std.types.NonEmptyStr }
 
-fn current_install_unestablished(why: NonEmptyStr) -> CurrentInstallForHost {
+fn current_install_unestablished(why: std.types.NonEmptyStr) -> CurrentInstallForHost {
   CurrentInstallUnestablished { why: why }
 }
 
-fn current_install_for_host_established(host: HostIdentity, install: NetworkInstallReceipt) -> CurrentInstallForHost admit_callers: [
+fn current_install_for_host_established(host: product.host_identity.HostIdentity, install: NetworkInstallReceipt) -> CurrentInstallForHost admit_callers: [
   decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
   decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
   decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
@@ -150,35 +119,35 @@ fn current_install_for_host_established(host: HostIdentity, install: NetworkInst
   CurrentInstallEstablished { host: host, install: install }
 }
 
-fn network_install_expected_tftp_path(subject: NetworkInstallSubject, member: NetworkBootLoaderMember) -> NonEmptyStr {
+fn network_install_expected_tftp_path(subject: NetworkInstallSubject, member: extdeps.provisioning.network_boot.NetworkBootLoaderMember) -> std.types.NonEmptyStr {
   match member.role {
-    LoaderConfiguration => site_pxe_edge_grub_mac_path(mac: network_install_client(subject: subject))
-    FirstStageLoader => member.served_path
-    SecondStageLoader => member.served_path
-    KernelImage => member.served_path
-    InitrdImage => member.served_path
+    extdeps.provisioning.network_boot.LoaderConfiguration => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_grub_mac_path(mac: network_install_client(subject: subject))
+    extdeps.provisioning.network_boot.FirstStageLoader => member.served_path
+    extdeps.provisioning.network_boot.SecondStageLoader => member.served_path
+    extdeps.provisioning.network_boot.KernelImage => member.served_path
+    extdeps.provisioning.network_boot.InitrdImage => member.served_path
   }
 }
 
-fn network_install_seed_user_data_path(subject: NetworkInstallSubject) -> NonEmptyStr {
-  concat(site_pxe_edge_seed_path(mac: network_install_client(subject: subject)), "/user-data") as NonEmptyStr
+fn network_install_seed_user_data_path(subject: NetworkInstallSubject) -> std.types.NonEmptyStr {
+  concat(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_path(mac: network_install_client(subject: subject)), "/user-data") as std.types.NonEmptyStr
 }
 
-fn network_install_chain_members(subject: NetworkInstallSubject) -> List<NetworkBootLoaderMember> {
-  map(site_pxe_edge_pinned_members(chain: subject.chain), m => m.member)
+fn network_install_chain_members(subject: NetworkInstallSubject) -> std.types.List<extdeps.provisioning.network_boot.NetworkBootLoaderMember> {
+  map(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_members(chain: subject.chain), m => m.member)
 }
 
 type ClassCheck
-  = ClassMeasured { class: DhcpProcessorArchitecture }
+  = ClassMeasured { class: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture }
   | ClassGap { gap: NetworkInstallGap }
 
 type RootCheck
-  = RootEstablished { chain: FreeSemigroup<InstalledRootDevice>, disk_serial: NonEmptyStr?, created_at: EpochMs }
-  | RootGaps { gaps: FreeSemigroup<NetworkInstallGap> }
+  = RootEstablished { chain: std.algebra.FreeSemigroup<InstalledRootDevice>, disk_serial: std.types.NonEmptyStr?, created_at: std.types.EpochMs }
+  | RootGaps { gaps: std.algebra.FreeSemigroup<NetworkInstallGap> }
 
 type InstallerCheck
-  = InstallerCompleted { recorded_at: EpochMs }
-  | InstallerGaps { gaps: FreeSemigroup<NetworkInstallGap> }
+  = InstallerCompleted { recorded_at: std.types.EpochMs }
+  | InstallerGaps { gaps: std.algebra.FreeSemigroup<NetworkInstallGap> }
 
 type SecureBootCheck
   = SecureBootMeasured { standing: InstallSecureBootStanding }
@@ -188,14 +157,14 @@ fn network_install_class_check(subject: NetworkInstallSubject, reading: InstallC
   match reading {
     ClientClassUnread { why: w } => ClassGap { gap: ClientClassNotMeasured { why: w } }
     ClientClassRead { client: c, code: code } =>
-      if mac_addresses_are_equal(left: c, right: network_install_client(subject: subject)) == false {
+      if extdeps.network.mac.mac_addresses_are_equal(left: c, right: network_install_client(subject: subject)) == false {
         ClassGap { gap: ClientClassReadForOtherClient { read: c } }
       } else {
-        match dhcp_processor_architecture_from_code(code: code) {
-          Absent => ClassGap { gap: ClientClassCodeUnrecognized { code: code } }
-          Present { value: measured } => match uefi_processor_architecture(arch: subject.chain.architecture) {
-            Absent => ClassGap { gap: ChainArchitectureHasNoUefiClass { chain: subject.chain.architecture } }
-            Present { value: expected } =>
+        match extdeps.provisioning.dhcp_client_arch.dhcp_processor_architecture_from_code(code: code) {
+          std.optional.Absent => ClassGap { gap: ClientClassCodeUnrecognized { code: code } }
+          std.optional.Present { value: measured } => match extdeps.provisioning.dhcp_client_arch.uefi_processor_architecture(arch: subject.chain.architecture) {
+            std.optional.Absent => ClassGap { gap: ChainArchitectureHasNoUefiClass { chain: subject.chain.architecture } }
+            std.optional.Present { value: expected } =>
               if measured == expected { ClassMeasured { class: measured } } else { ClassGap { gap: ClientClassNotTheChains { measured: measured, chain: subject.chain.architecture } } }
           }
         }
@@ -203,21 +172,21 @@ fn network_install_class_check(subject: NetworkInstallSubject, reading: InstallC
   }
 }
 
-fn network_install_delivered(subject: NetworkInstallSubject, fetches: List<InstallFetchReading>, path: NonEmptyStr) -> Bool {
+fn network_install_delivered(subject: NetworkInstallSubject, fetches: std.types.List<InstallFetchReading>, path: std.types.NonEmptyStr) -> Bool {
   any(fetches, f => match f {
-    TftpDelivered { client: c, served_path: p } => p == path && mac_addresses_are_equal(left: c, right: network_install_client(subject: subject))
+    TftpDelivered { client: c, served_path: p } => p == path && extdeps.network.mac.mac_addresses_are_equal(left: c, right: network_install_client(subject: subject))
     HttpServed { path: _, status: _ } => false
   })
 }
 
-fn network_install_seed_served(fetches: List<InstallFetchReading>, path: NonEmptyStr) -> Bool {
+fn network_install_seed_served(fetches: std.types.List<InstallFetchReading>, path: std.types.NonEmptyStr) -> Bool {
   any(fetches, f => match f {
     TftpDelivered { client: _, served_path: _ } => false
-    HttpServed { path: p, status: s } => p == path && http_status_is_success(status: s)
+    HttpServed { path: p, status: s } => p == path && extdeps.ietf.http_semantics.http_status_is_success(status: s)
   })
 }
 
-fn network_install_fetch_gaps(subject: NetworkInstallSubject, fetches: List<InstallFetchReading>) -> List<NetworkInstallGap> {
+fn network_install_fetch_gaps(subject: NetworkInstallSubject, fetches: std.types.List<InstallFetchReading>) -> std.types.List<NetworkInstallGap> {
   let seed = network_install_seed_user_data_path(subject: subject)
   flat_map(network_install_chain_members(subject: subject), m => {
     let path = network_install_expected_tftp_path(subject: subject, member: m)
@@ -226,51 +195,51 @@ fn network_install_fetch_gaps(subject: NetworkInstallSubject, fetches: List<Inst
     + (if network_install_seed_served(fetches: fetches, path: seed) { [] } else { [SeedNotServed { path: seed }] })
 }
 
-fn network_install_mac_gaps(subject: NetworkInstallSubject, host: InstalledHostReading) -> List<NetworkInstallGap> {
+fn network_install_mac_gaps(subject: NetworkInstallSubject, host: InstalledHostReading) -> std.types.List<NetworkInstallGap> {
   match host.interface_macs {
     InterfaceMacsObserved { macs: macs } =>
-      if any(macs, m => mac_addresses_are_equal(left: m, right: network_install_client(subject: subject))) { [] } else { [HostDoesNotCarryClientMac { client: network_install_client(subject: subject) }] }
+      if any(macs, m => extdeps.network.mac.mac_addresses_are_equal(left: m, right: network_install_client(subject: subject))) { [] } else { [HostDoesNotCarryClientMac { client: network_install_client(subject: subject) }] }
     InterfaceMacsUnread { reason: reason } => [HostInterfaceMacsUnread { reason: reason }]
   }
 }
 
-fn network_install_root_device_admitted(kind: LsblkDeviceType) -> Bool {
+fn network_install_root_device_admitted(kind: extdeps.tools.util_linux_lsblk.LsblkDeviceType) -> Bool {
   match kind {
-    LsblkDisk => true
-    LsblkPart => true
-    LsblkLvm => true
-    LsblkCrypt => true
-    LsblkLoop => false
-    LsblkRom => false
-    LsblkOtherType { word: _ } => false
+    extdeps.tools.util_linux_lsblk.LsblkDisk => true
+    extdeps.tools.util_linux_lsblk.LsblkPart => true
+    extdeps.tools.util_linux_lsblk.LsblkLvm => true
+    extdeps.tools.util_linux_lsblk.LsblkCrypt => true
+    extdeps.tools.util_linux_lsblk.LsblkLoop => false
+    extdeps.tools.util_linux_lsblk.LsblkRom => false
+    extdeps.tools.util_linux_lsblk.LsblkOtherType { word: _ } => false
   }
 }
 
-fn network_install_root_chain_gaps(chain: FreeSemigroup<InstalledRootDevice>) -> List<NetworkInstallGap> {
+fn network_install_root_chain_gaps(chain: std.algebra.FreeSemigroup<InstalledRootDevice>) -> std.types.List<NetworkInstallGap> {
   let last = fold(chain.tail, init: chain.head, f: (acc, d) => d)
-  map(filter(non_empty_to_list(xs: chain), d => network_install_root_device_admitted(kind: d.kind) == false), d => InstalledRootOnNonDiskDevice { device: d })
+  map(filter(std.algebra.non_empty_to_list(xs: chain), d => network_install_root_device_admitted(kind: d.kind) == false), d => InstalledRootOnNonDiskDevice { device: d })
     + (match last.kind {
-      LsblkDisk => []
-      LsblkPart => [InstalledRootChainEndsBeforeDisk { last: last }]
-      LsblkLvm => [InstalledRootChainEndsBeforeDisk { last: last }]
-      LsblkCrypt => [InstalledRootChainEndsBeforeDisk { last: last }]
-      LsblkLoop => [InstalledRootChainEndsBeforeDisk { last: last }]
-      LsblkRom => [InstalledRootChainEndsBeforeDisk { last: last }]
-      LsblkOtherType { word: _ } => [InstalledRootChainEndsBeforeDisk { last: last }]
+      extdeps.tools.util_linux_lsblk.LsblkDisk => []
+      extdeps.tools.util_linux_lsblk.LsblkPart => [InstalledRootChainEndsBeforeDisk { last: last }]
+      extdeps.tools.util_linux_lsblk.LsblkLvm => [InstalledRootChainEndsBeforeDisk { last: last }]
+      extdeps.tools.util_linux_lsblk.LsblkCrypt => [InstalledRootChainEndsBeforeDisk { last: last }]
+      extdeps.tools.util_linux_lsblk.LsblkLoop => [InstalledRootChainEndsBeforeDisk { last: last }]
+      extdeps.tools.util_linux_lsblk.LsblkRom => [InstalledRootChainEndsBeforeDisk { last: last }]
+      extdeps.tools.util_linux_lsblk.LsblkOtherType { word: _ } => [InstalledRootChainEndsBeforeDisk { last: last }]
     })
 }
 
 fn network_install_root_check(subject: NetworkInstallSubject, host: InstalledHostReading) -> RootCheck {
   match host.root {
-    InstalledRootUnread { why: w } => RootGaps { gaps: FreeSemigroup { head: InstalledRootNotRead { why: w }, tail: [] } }
-    InstalledRootUnbacked { source: s } => RootGaps { gaps: FreeSemigroup { head: InstalledRootNotOnBlockDevice { source: s }, tail: [] } }
+    InstalledRootUnread { why: w } => RootGaps { gaps: std.algebra.FreeSemigroup { head: InstalledRootNotRead { why: w }, tail: [] } }
+    InstalledRootUnbacked { source: s } => RootGaps { gaps: std.algebra.FreeSemigroup { head: InstalledRootNotOnBlockDevice { source: s }, tail: [] } }
     InstalledRootRead { source: _, chain: c, disk_serial: serial, created_at: t } => {
       let gaps = network_install_root_chain_gaps(chain: c)
         + (if t < subject.started_at { [InstalledRootPredatesAttempt { created_at: t, started_at: subject.started_at }] } else { [] })
         + (if t > host.observed_at { [InstalledRootPostdatesReading { created_at: t, observed_at: host.observed_at }] } else { [] })
       match gaps.first() {
-        Absent => RootEstablished { chain: c, disk_serial: serial, created_at: t }
-        Present { value: g } => RootGaps { gaps: FreeSemigroup { head: g, tail: skip(xs: gaps, n: 1) } }
+        std.optional.Absent => RootEstablished { chain: c, disk_serial: serial, created_at: t }
+        std.optional.Present { value: g } => RootGaps { gaps: std.algebra.FreeSemigroup { head: g, tail: std.algebra.skip(xs: gaps, n: 1) } }
       }
     }
   }
@@ -278,14 +247,14 @@ fn network_install_root_check(subject: NetworkInstallSubject, host: InstalledHos
 
 fn network_install_installer_check(subject: NetworkInstallSubject, host: InstalledHostReading) -> InstallerCheck {
   match host.installer_record {
-    InstallerRecordUnread { why: w } => InstallerGaps { gaps: FreeSemigroup { head: InstallerRecordNotRead { why: w }, tail: [] } }
-    InstallerRecordAbsent => InstallerGaps { gaps: FreeSemigroup { head: InstallerRecordNotOnInstalledRoot { path: subiquity_installed_autoinstall_record_path }, tail: [] } }
+    InstallerRecordUnread { why: w } => InstallerGaps { gaps: std.algebra.FreeSemigroup { head: InstallerRecordNotRead { why: w }, tail: [] } }
+    InstallerRecordAbsent => InstallerGaps { gaps: std.algebra.FreeSemigroup { head: InstallerRecordNotOnInstalledRoot { path: extdeps.os.ubuntu_autoinstall.subiquity_installed_autoinstall_record_path }, tail: [] } }
     InstallerRecordRead { written_at: t } => {
       let gaps = (if t < subject.started_at { [InstallerRecordPredatesAttempt { written_at: t, started_at: subject.started_at }] } else { [] })
         + (if t > host.observed_at { [InstallerRecordPostdatesReading { written_at: t, observed_at: host.observed_at }] } else { [] })
       match gaps.first() {
-        Absent => InstallerCompleted { recorded_at: t }
-        Present { value: g } => InstallerGaps { gaps: FreeSemigroup { head: g, tail: skip(xs: gaps, n: 1) } }
+        std.optional.Absent => InstallerCompleted { recorded_at: t }
+        std.optional.Present { value: g } => InstallerGaps { gaps: std.algebra.FreeSemigroup { head: g, tail: std.algebra.skip(xs: gaps, n: 1) } }
       }
     }
   }
@@ -293,18 +262,18 @@ fn network_install_installer_check(subject: NetworkInstallSubject, host: Install
 
 fn network_install_secure_boot_check(host: InstalledHostReading) -> SecureBootCheck {
   match host.secure_boot {
-    SecureBootEnabled => SecureBootMeasured { standing: SecureBootEnforced }
-    SecureBootDisabled => SecureBootMeasured { standing: SecureBootNotEnforced }
-    SecureBootUnobserved { reason: _ } => SecureBootGap { gap: SecureBootNotMeasured { observation: host.secure_boot } }
-    SecureBootRefused { refusal: _ } => SecureBootGap { gap: SecureBootNotMeasured { observation: host.secure_boot } }
+    gunbc.secure_boot_observation.SecureBootEnabled => SecureBootMeasured { standing: SecureBootEnforced }
+    gunbc.secure_boot_observation.SecureBootDisabled => SecureBootMeasured { standing: SecureBootNotEnforced }
+    gunbc.secure_boot_observation.SecureBootUnobserved { reason: _ } => SecureBootGap { gap: SecureBootNotMeasured { observation: host.secure_boot } }
+    gunbc.secure_boot_observation.SecureBootRefused { refusal: _ } => SecureBootGap { gap: SecureBootNotMeasured { observation: host.secure_boot } }
   }
 }
 
-fn network_install_member_trust(subject: NetworkInstallSubject, member: NetworkBootLoaderMember, secure_boot: InstallSecureBootStanding) -> InstallFileTrust {
+fn network_install_member_trust(subject: NetworkInstallSubject, member: extdeps.provisioning.network_boot.NetworkBootLoaderMember, secure_boot: InstallSecureBootStanding) -> InstallFileTrust {
   let path = network_install_expected_tftp_path(subject: subject, member: member)
   match secure_boot {
     SecureBootEnforced =>
-      if network_boot_loader_member_is_authenticated(member: member) {
+      if extdeps.provisioning.network_boot.network_boot_loader_member_is_authenticated(member: member) {
         AuthenticatedUnderSecureBoot { served_path: path, verifier: member.verifier }
       } else {
         RestsOnControlledNetwork { served_path: path, ground: subject.ground }
@@ -313,41 +282,41 @@ fn network_install_member_trust(subject: NetworkInstallSubject, member: NetworkB
   }
 }
 
-fn network_install_trust(subject: NetworkInstallSubject, secure_boot: InstallSecureBootStanding) -> FreeSemigroup<InstallFileTrust> {
+fn network_install_trust(subject: NetworkInstallSubject, secure_boot: InstallSecureBootStanding) -> std.algebra.FreeSemigroup<InstallFileTrust> {
   let members = map(network_install_chain_members(subject: subject), m => network_install_member_trust(subject: subject, member: m, secure_boot: secure_boot))
   let seed = RestsOnControlledNetwork { served_path: network_install_seed_user_data_path(subject: subject), ground: subject.ground }
-  FreeSemigroup {
+  std.algebra.FreeSemigroup {
     head: network_install_member_trust(subject: subject, member: subject.chain.members.head.member, secure_boot: secure_boot),
-    tail: skip(xs: members, n: 1) + [seed],
+    tail: std.algebra.skip(xs: members, n: 1) + [seed],
   }
 }
 
-fn root_check_gaps(check: RootCheck) -> List<NetworkInstallGap> {
+fn root_check_gaps(check: RootCheck) -> std.types.List<NetworkInstallGap> {
   match check {
     RootEstablished { chain: _, disk_serial: _, created_at: _ } => []
-    RootGaps { gaps: gs } => non_empty_to_list(xs: gs)
+    RootGaps { gaps: gs } => std.algebra.non_empty_to_list(xs: gs)
   }
 }
 
-fn installer_check_gaps(check: InstallerCheck) -> List<NetworkInstallGap> {
+fn installer_check_gaps(check: InstallerCheck) -> std.types.List<NetworkInstallGap> {
   match check {
     InstallerCompleted { recorded_at: _ } => []
-    InstallerGaps { gaps: gs } => non_empty_to_list(xs: gs)
+    InstallerGaps { gaps: gs } => std.algebra.non_empty_to_list(xs: gs)
   }
 }
 
-fn secure_boot_check_gaps(check: SecureBootCheck) -> List<NetworkInstallGap> {
+fn secure_boot_check_gaps(check: SecureBootCheck) -> std.types.List<NetworkInstallGap> {
   match check {
     SecureBootMeasured { standing: _ } => []
     SecureBootGap { gap: g } => [g]
   }
 }
 
-fn network_install_gaps_around(before: List<NetworkInstallGap>, failed: FreeSemigroup<NetworkInstallGap>, after: List<NetworkInstallGap>) -> FreeSemigroup<NetworkInstallGap> {
-  let tail = non_empty_to_list(xs: failed) + after
+fn network_install_gaps_around(before: std.types.List<NetworkInstallGap>, failed: std.algebra.FreeSemigroup<NetworkInstallGap>, after: std.types.List<NetworkInstallGap>) -> std.algebra.FreeSemigroup<NetworkInstallGap> {
+  let tail = std.algebra.non_empty_to_list(xs: failed) + after
   match before.first() {
-    Absent => FreeSemigroup { head: failed.head, tail: failed.tail + after }
-    Present { value: g } => FreeSemigroup { head: g, tail: skip(xs: before, n: 1) + tail }
+    std.optional.Absent => std.algebra.FreeSemigroup { head: failed.head, tail: failed.tail + after }
+    std.optional.Present { value: g } => std.algebra.FreeSemigroup { head: g, tail: std.algebra.skip(xs: before, n: 1) + tail }
   }
 }
 
@@ -358,16 +327,16 @@ fn network_install_receipt(subject: NetworkInstallSubject, readings: NetworkInst
   let sb = network_install_secure_boot_check(host: readings.host)
   let middle = network_install_fetch_gaps(subject: subject, fetches: readings.fetches) + network_install_mac_gaps(subject: subject, host: readings.host)
   match class {
-    ClassGap { gap: g } => InstallNotEstablished { subject: subject, gaps: FreeSemigroup { head: g, tail: middle + root_check_gaps(check: root) + installer_check_gaps(check: installer) + secure_boot_check_gaps(check: sb) } }
+    ClassGap { gap: g } => InstallNotEstablished { subject: subject, gaps: std.algebra.FreeSemigroup { head: g, tail: middle + root_check_gaps(check: root) + installer_check_gaps(check: installer) + secure_boot_check_gaps(check: sb) } }
     ClassMeasured { class: c } => match root {
       RootGaps { gaps: gs } => InstallNotEstablished { subject: subject, gaps: network_install_gaps_around(before: middle, failed: gs, after: installer_check_gaps(check: installer) + secure_boot_check_gaps(check: sb)) }
       RootEstablished { chain: chain, disk_serial: serial, created_at: t } => match installer {
         InstallerGaps { gaps: gs } => InstallNotEstablished { subject: subject, gaps: network_install_gaps_around(before: middle, failed: gs, after: secure_boot_check_gaps(check: sb)) }
         InstallerCompleted { recorded_at: recorded } => match sb {
-          SecureBootGap { gap: g } => InstallNotEstablished { subject: subject, gaps: network_install_gaps_around(before: middle, failed: FreeSemigroup { head: g, tail: [] }, after: []) }
+          SecureBootGap { gap: g } => InstallNotEstablished { subject: subject, gaps: network_install_gaps_around(before: middle, failed: std.algebra.FreeSemigroup { head: g, tail: [] }, after: []) }
           SecureBootMeasured { standing: st } => match middle.first() {
-            Present { value: g } => InstallNotEstablished { subject: subject, gaps: FreeSemigroup { head: g, tail: skip(xs: middle, n: 1) } }
-            Absent => InstalledToDisk {
+            std.optional.Present { value: g } => InstallNotEstablished { subject: subject, gaps: std.algebra.FreeSemigroup { head: g, tail: std.algebra.skip(xs: middle, n: 1) } }
+            std.optional.Absent => InstalledToDisk {
               subject: subject,
               client_class: c,
               root_chain: chain,

@@ -1,268 +1,238 @@
 module test.claim.roadmap.roadmap_leaf_realized_duration_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import std.content_hash { content_hash_atom }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_model {
-  AcceptanceNodeReopensActiveFrontier, AtPath, HandbackDelivered, LeafPath, Pathless, RedObservedOnMain, RedControlExecuted,
-  RoadmapAcceptanceReceipt,
-}
-import gunbc.roadmap.roadmap_decomposition {
-  Expansion, WorkDecomposition, decomposition, expand_decomposition, leaf, piece_member_days,
-}
-import gunbc.roadmap.roadmap_event_log {
-  AcceptanceRecordedEvent, AcceptanceRevokedEvent, Claimed, EarnedByPullRequest, EventPrincipal,
-  EventPrincipalAuthenticated, Retired, RoadmapEvent, RoadmapEventEnvelope, RoadmapEventId,
-  roadmap_event_envelope, roadmap_event_wire_text, roadmap_node_standing, roadmap_standing_is_retired,
-}
-import gunbc.roadmap.roadmap_schedule {
-  NotScheduled, NoWorkingDayPrior, Schedule, Scheduled, ScheduleAnswer, ScheduledLeaf, path_key, schedule,
-}
-import gunbc.roadmap.roadmap_schedule_calendar { date_text, days_between, is_working_day }
-import gunbc.roadmap.roadmap_leaf_realized_duration {
-  AcceptedWithoutClaim, ClaimInstantUnreadable, ForkedOrDanglingCausalChain, Folded, LeafDurationRow,
-  PriorFromCarrier, PriorNamedOutLoud, RealizedFold, RealizedFromLog, RealizedSchedule, Refused, UndecodableLine,
-  WorkInFlight, duration_days, is_named_out_loud, is_realized, realized_duration_fold, realized_duration_unit_note,
-  realized_row_output, realized_schedule_output, row_for, schedule_diff,
-}
 
-fn item() -> MintedIdentity { "rn_FIXTURE_GANTT_ITEM" as MintedIdentity }
+fn item() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_GANTT_ITEM" as gunbc.planning.piece.MintedIdentity }
 
-fn carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.item", identity: item(), waits_on: [], stages: [
-    [leaf(label: "first", days: 5)],
-    [leaf(label: "second", days: 2)],
-    [leaf(label: "third", days: 3)],
+fn carrier() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: "gantt.item", identity: item(), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 5)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "second", days: 2)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "third", days: 3)],
   ])
 }
 
-fn expansion() -> Expansion { expand_decomposition(d: carrier(), findings_count: 1) }
+fn expansion() -> gunbc.roadmap.roadmap_decomposition.Expansion { gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: carrier(), findings_count: 1) }
 
-fn lanes(count: Int) -> BeltCapacity { BeltCapacity { max_concurrent: count } }
+fn lanes(count: Int) -> gunbc.roadmap.roadmap_belt.BeltCapacity { gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: count } }
 
-fn d(year: Int, month: Int, day: Int) -> Iso8601CivilDate {
-  Iso8601CivilDate { year: year, month: month, day: day }
+fn d(year: Int, month: Int, day: Int) -> extdeps.units.iso8601_calendar.Iso8601CivilDate {
+  extdeps.units.iso8601_calendar.Iso8601CivilDate { year: year, month: month, day: day }
 }
 
-fn leaf_first() -> LeafPath { LeafPath { identity: item(), stage: 0, piece: 0, member: 0 } }
-fn leaf_second() -> LeafPath { LeafPath { identity: item(), stage: 1, piece: 0, member: 0 } }
-fn leaf_third() -> LeafPath { LeafPath { identity: item(), stage: 2, piece: 0, member: 0 } }
-fn leaf_fourth() -> LeafPath { LeafPath { identity: item(), stage: 3, piece: 0, member: 0 } }
+fn leaf_first() -> gunbc.roadmap.roadmap_model.LeafPath { gunbc.roadmap.roadmap_model.LeafPath { identity: item(), stage: 0, piece: 0, member: 0 } }
+fn leaf_second() -> gunbc.roadmap.roadmap_model.LeafPath { gunbc.roadmap.roadmap_model.LeafPath { identity: item(), stage: 1, piece: 0, member: 0 } }
+fn leaf_third() -> gunbc.roadmap.roadmap_model.LeafPath { gunbc.roadmap.roadmap_model.LeafPath { identity: item(), stage: 2, piece: 0, member: 0 } }
+fn leaf_fourth() -> gunbc.roadmap.roadmap_model.LeafPath { gunbc.roadmap.roadmap_model.LeafPath { identity: item(), stage: 3, piece: 0, member: 0 } }
 
-fn author() -> EventPrincipal {
-  EventPrincipalAuthenticated {
-    ref: PrincipalRef {
-      authority: "google-oidc" as NonEmptyStr,
-      namespace: "accounts" as NonEmptyStr,
-      subject: "briansrls" as NonEmptyStr,
+fn author() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated {
+    ref: gunbc.principal_projection.PrincipalRef {
+      authority: "google-oidc" as std.types.NonEmptyStr,
+      namespace: "accounts" as std.types.NonEmptyStr,
+      subject: "briansrls" as std.types.NonEmptyStr,
     }
   }
 }
 
-fn claim_env(path: LeafPath?, at: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
-  let grain = match path { Absent => Pathless Present { value: p } => AtPath { path: p } }
-  roadmap_event_envelope(e: RoadmapEvent {
+fn claim_env(path: gunbc.roadmap.roadmap_model.LeafPath?, at: String, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  let grain = match path { std.optional.Absent => gunbc.roadmap.roadmap_model.Pathless std.optional.Present { value: p } => gunbc.roadmap.roadmap_model.AtPath { path: p } }
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: item(), author: author(), parent: parent,
-    kind: Claimed { assignee: author(), return_to: author(), grain: grain },
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: author(), return_to: author(), grain: grain },
     recorded_at: at,
   })
 }
 
-fn receipt(day: String) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
+fn receipt(day: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
     identity: item(),
-    criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
-    red_control: RedControlExecuted {
-      witness_module: "test.claim.roadmap.roadmap_leaf_realized_duration_witness" as NonEmptyStr,
-      witness_fn: "fixture" as NonEmptyStr,
-      executed_on: "2026-11-20" as NonEmptyStr, observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+    criteria_digest: std.content_hash.content_hash_atom(value: "3502539e920d9e40" as std.types.NonEmptyStr),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test.claim.roadmap.roadmap_leaf_realized_duration_witness" as std.types.NonEmptyStr,
+      witness_fn: "fixture" as std.types.NonEmptyStr,
+      executed_on: "2026-11-20" as std.types.NonEmptyStr, observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered {
-      first_artifact: "roadmap-leaf-realized-duration-fold" as NonEmptyStr,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered {
+      first_artifact: "roadmap-leaf-realized-duration-fold" as std.types.NonEmptyStr,
       further_artifacts: [],
     },
-    accepted_by: "briansrls" as NonEmptyStr,
-    accepted_on: day as NonEmptyStr,
+    accepted_by: "briansrls" as std.types.NonEmptyStr,
+    accepted_on: day as std.types.NonEmptyStr,
   }
 }
 
-fn acceptance_env(day: String, at: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent {
+fn acceptance_env(day: String, at: String, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: item(), author: author(), parent: parent,
-    kind: AcceptanceRecordedEvent {
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent {
       receipt: receipt(day: day),
-      evidence: EarnedByPullRequest {
-        pr_url: "https://github.com/gunb-ai/gunbc/pull/16683" as NonEmptyStr,
-        merged_at: "2026-11-20T17:00:00Z" as NonEmptyStr,
-        head_sha: "b1bd67e0" as NonEmptyStr,
+      evidence: gunbc.roadmap.roadmap_event_log.EarnedByPullRequest {
+        pr_url: "https://github.com/gunb-ai/gunbc/pull/16683" as std.types.NonEmptyStr,
+        merged_at: "2026-11-20T17:00:00Z" as std.types.NonEmptyStr,
+        head_sha: "b1bd67e0" as std.types.NonEmptyStr,
       },
     },
     recorded_at: at,
   })
 }
 
-fn wire(envs: List<RoadmapEventEnvelope>) -> List<String> { map(envs, e => roadmap_event_wire_text(env: e)) }
+fn wire(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> { map(envs, e => gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: e)) }
 
-fn completed_envs() -> List<RoadmapEventEnvelope> {
-  let first = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
-  let third = claim_env(path: Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
-    parent: Present { value: first.id })
+fn completed_envs() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
+  let third = claim_env(path: std.optional.Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
+    parent: std.optional.Present { value: first.id })
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
-    parent: Present { value: third.id })
+    parent: std.optional.Present { value: third.id })
   [first, third, accepted]
 }
 
-fn completed_lines() -> List<String> { wire(envs: completed_envs()) }
+fn completed_lines() -> std.types.List<String> { wire(envs: completed_envs()) }
 
-fn completed_fold() -> RealizedFold { fold_lines(lines: completed_lines()) }
+fn completed_fold() -> gunbc.roadmap.roadmap_leaf_realized_duration.RealizedFold { fold_lines(lines: completed_lines()) }
 
-fn fold_lines(lines: List<String>) -> RealizedFold {
-  realized_duration_fold(d: carrier(), e: expansion(), workers: lanes(1), item: item(), lines: lines)
+fn fold_lines(lines: std.types.List<String>) -> gunbc.roadmap.roadmap_leaf_realized_duration.RealizedFold {
+  gunbc.roadmap.roadmap_leaf_realized_duration.realized_duration_fold(d: carrier(), e: expansion(), workers: lanes(1), item: item(), lines: lines)
 }
 
-fn row_in(fold: RealizedSchedule, key: String) -> LeafDurationRow? {
-  row_for(rows: fold.rows, key: key)
+fn row_in(fold: gunbc.roadmap.roadmap_leaf_realized_duration.RealizedSchedule, key: String) -> gunbc.roadmap.roadmap_leaf_realized_duration.LeafDurationRow? {
+  gunbc.roadmap.roadmap_leaf_realized_duration.row_for(rows: fold.rows, key: key)
 }
 
-fn row_or_none(fold: RealizedSchedule, key: String) -> LeafDurationRow {
+fn row_or_none(fold: gunbc.roadmap.roadmap_leaf_realized_duration.RealizedSchedule, key: String) -> gunbc.roadmap.roadmap_leaf_realized_duration.LeafDurationRow {
   match row_in(fold: fold, key: key) {
-    Present { value: r } => r
-    Absent => LeafDurationRow {
+    std.optional.Present { value: r } => r
+    std.optional.Absent => gunbc.roadmap.roadmap_leaf_realized_duration.LeafDurationRow {
       path: leaf_first(), start_day: -1, finish_day: -1, prior: none,
-      duration: PriorNamedOutLoud { working_days: -1, cause: AcceptedWithoutClaim } }
+      duration: gunbc.roadmap.roadmap_leaf_realized_duration.PriorNamedOutLoud { working_days: -1, cause: gunbc.roadmap.roadmap_leaf_realized_duration.AcceptedWithoutClaim } }
   }
 }
 
-fn prior_answer() -> ScheduleAnswer {
-  match schedule(d: carrier(), e: expansion(), workers: lanes(1)) {
-    NotScheduled { refusal: _ } => ScheduleAnswer {
+fn prior_answer() -> gunbc.roadmap.roadmap_schedule.ScheduleAnswer {
+  match gunbc.roadmap.roadmap_schedule.schedule(d: carrier(), e: expansion(), workers: lanes(1)) {
+    gunbc.roadmap.roadmap_schedule.NotScheduled { refusal: _ } => gunbc.roadmap.roadmap_schedule.ScheduleAnswer {
       workers: lanes(1), leaves: [], in_flight_per_day: [], horizon: -1, critical_path: [], critical_length: -1 }
-    Scheduled { answer: answer } => answer
+    gunbc.roadmap.roadmap_schedule.Scheduled { answer: answer } => answer
   }
 }
 
-fn order_text(leaves: List<ScheduledLeaf>) -> String {
-  join(map(leaves, l => join([path_key(p: l.path), "@lane", to_string(l.lane)], "")), ",")
+fn order_text(leaves: std.types.List<gunbc.roadmap.roadmap_schedule.ScheduledLeaf>) -> String {
+  join(map(leaves, l => join([gunbc.roadmap.roadmap_schedule.path_key(p: l.path), "@lane", to_string(l.lane)], "")), ",")
 }
 
 fn first_slice_folds_one_items_completed_leaves_into_its_schedule_and_prints_per_leaf_whether_the_realized_value_or_the_prior_was_used() -> Bool {
   match completed_fold() {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       count(fold.rows) == 3
         && count(fold.unpriced) == 0
-        && count(filter(fold.rows, r => is_realized(row: r))) == 2
-        && count(filter(fold.rows, r => is_named_out_loud(row: r))) == 1
+        && count(filter(fold.rows, r => gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: r))) == 2
+        && count(filter(fold.rows, r => gunbc.roadmap.roadmap_leaf_realized_duration.is_named_out_loud(row: r))) == 1
         && fold.answer.critical_length == 9
         && fold.answer.horizon == 9
-        && realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")) == join([
+        && gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")) == join([
           "rn_FIXTURE_GANTT_ITEM#0#0#0: days 0 to 4 | realized from the log: 4 working days, claimed 2026-11-16,",
           " accepted 2026-11-20 | the prior was 5 working days (working days (Mon-Fri, no holiday calendar))"], "")
         && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").prior {
-             Absent => false
-             Present { value: days } => days == 5
+             std.optional.Absent => false
+             std.optional.Present { value: days } => days == 5
            })
-        && is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").duration) == 3
+        && gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0"))
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").duration) == 3
         && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").start_day == 6
         && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").finish_day == 9
-        && string_contains(s: realized_schedule_output(fold: completed_fold()), pattern: "2 realized from the log")
-        && string_contains(s: realized_schedule_output(fold: completed_fold()), pattern: "1 named out loud")
-        && string_contains(s: realized_schedule_output(fold: completed_fold()),
-             pattern: realized_duration_unit_note())
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: completed_fold()), pattern: "2 realized from the log")
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: completed_fold()), pattern: "1 named out loud")
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: completed_fold()),
+             pattern: gunbc.roadmap.roadmap_leaf_realized_duration.realized_duration_unit_note())
   }
 }
 
 fn red_control_an_accepted_leaf_with_no_claim_has_no_realized_duration_and_never_reads_as_zero_days() -> Bool {
   match completed_fold() {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       fold.accepted
-        && count(filter(fold.rows, r => is_named_out_loud(row: r))) == 1
+        && count(filter(fold.rows, r => gunbc.roadmap.roadmap_leaf_realized_duration.is_named_out_loud(row: r))) == 1
         && (match row_in(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#1#0#0") {
-             Absent => false
-             Present { value: r } =>
+             std.optional.Absent => false
+             std.optional.Present { value: r } =>
                (match r.duration {
-                 PriorNamedOutLoud { working_days: days, cause: AcceptedWithoutClaim } => days == 2 && days != 0
+                 gunbc.roadmap.roadmap_leaf_realized_duration.PriorNamedOutLoud { working_days: days, cause: gunbc.roadmap.roadmap_leaf_realized_duration.AcceptedWithoutClaim } => days == 2 && days != 0
                  _ => false
                })
-               && !is_realized(row: r)
-               && duration_days(duration: r.duration) == 2
-               && string_contains(s: realized_row_output(row: r), pattern: "NO REALIZED DURATION")
-               && string_contains(s: realized_row_output(row: r), pattern: "NEVER CLAIMED")
-               && !string_contains(s: realized_row_output(row: r), pattern: "realized from the log")
+               && !gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: r)
+               && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: r.duration) == 2
+               && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: r), pattern: "NO REALIZED DURATION")
+               && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: r), pattern: "NEVER CLAIMED")
+               && !string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: r), pattern: "realized from the log")
            })
-        && count(filter(fold.rows, r => duration_days(duration: r.duration) == 0)) == 0
+        && count(filter(fold.rows, r => gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: r.duration) == 0)) == 0
   }
 }
 
 fn red_control_an_accepted_leaf_with_no_claim_does_not_fall_back_to_the_prior_silently() -> Bool {
   match completed_fold() {
-    Refused { refusal: _ } => false
-    Folded { fold: accepted } => match fold_lines(lines: []) {
-      Refused { refusal: _ } => false
-      Folded { fold: untouched } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: accepted } => match fold_lines(lines: []) {
+      gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+      gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: untouched } =>
         accepted.accepted && !untouched.accepted
-          && is_named_out_loud(row: row_or_none(fold: accepted, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
-          && !is_named_out_loud(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+          && gunbc.roadmap.roadmap_leaf_realized_duration.is_named_out_loud(row: row_or_none(fold: accepted, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+          && !gunbc.roadmap.roadmap_leaf_realized_duration.is_named_out_loud(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
           && (match row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0").duration {
-               PriorFromCarrier { working_days: days } => days == 2
+               gunbc.roadmap.roadmap_leaf_realized_duration.PriorFromCarrier { working_days: days } => days == 2
                _ => false
              })
-          && string_contains(s: realized_row_output(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0")),
+          && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0")),
                pattern: "the prior:")
-          && !string_contains(s: realized_row_output(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0")),
+          && !string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0")),
                pattern: "NO REALIZED DURATION")
-          && realized_row_output(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
-            != realized_row_output(row: row_or_none(fold: accepted, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+          && gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: untouched, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+            != gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: accepted, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
     }
   }
 }
 
 fn the_handback_outputs_are_the_realized_row_the_no_claim_row_and_the_diff() -> Bool {
   match completed_fold() {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
-      realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")) == join([
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
+      gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")) == join([
         "rn_FIXTURE_GANTT_ITEM#0#0#0: days 0 to 4 | realized from the log: 4 working days, claimed 2026-11-16,",
         " accepted 2026-11-20 | the prior was 5 working days (working days (Mon-Fri, no holiday calendar))"], "")
-        && realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#1#0#0")) == join([
+        && gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#1#0#0")) == join([
           "rn_FIXTURE_GANTT_ITEM#1#0#0: days 4 to 6 | NO REALIZED DURATION -- the item's acceptance stands and this leaf was",
           " NEVER CLAIMED; the prior stands at 2 working days (never zero, never a silent fallback)",
           " (working days (Mon-Fri, no holiday calendar))"], "")
-        && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
              pattern: "critical length 10 -> 9 working days; ")
-        && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
              pattern: "rn_FIXTURE_GANTT_ITEM#0#0#0 5 -> 4 working days (shorter by 1; realized from the log: 4 working days,")
-        && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
              pattern: "claimed 2026-11-16, accepted 2026-11-20)")
-        && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
              pattern: "rn_FIXTURE_GANTT_ITEM#1#0#0 2 -> 2 working days (unchanged; NO REALIZED DURATION")
-        && string_contains(s: schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.schedule_diff(d: carrier(), e: expansion(), workers: lanes(1), fold: fold),
              pattern: "rn_FIXTURE_GANTT_ITEM#2#0#0 3 -> 3 working days (unchanged; realized from the log: 3 working days")
   }
 }
 
 fn the_realized_value_replaces_only_the_day_count_and_leaves_the_schedulers_order_untouched() -> Bool {
   match completed_fold() {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       let before = prior_answer()
       let after = fold.answer
       after.workers.max_concurrent == before.workers.max_concurrent
       && count(after.leaves) == count(before.leaves)
       && order_text(leaves: before.leaves) == order_text(leaves: after.leaves)
-      && join(map(after.critical_path, p => path_key(p: p)), ",")
-        == join(map(before.critical_path, p => path_key(p: p)), ",")
+      && join(map(after.critical_path, p => gunbc.roadmap.roadmap_schedule.path_key(p: p)), ",")
+        == join(map(before.critical_path, p => gunbc.roadmap.roadmap_schedule.path_key(p: p)), ",")
       && before.critical_length == 10 && after.critical_length == 9
-      && (match first_where(before.leaves, b => path_key(p: b.path) == "rn_FIXTURE_GANTT_ITEM#0#0#0") {
-           Absent => false
-           Present { value: b } => b.start_day == 0 && b.finish_day == 5
+      && (match std.list.first_where(before.leaves, b => gunbc.roadmap.roadmap_schedule.path_key(p: b.path) == "rn_FIXTURE_GANTT_ITEM#0#0#0") {
+           std.optional.Absent => false
+           std.optional.Present { value: b } => b.start_day == 0 && b.finish_day == 5
          })
       && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").start_day == 0
       && row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").finish_day == 4
@@ -273,38 +243,38 @@ fn the_realized_value_replaces_only_the_day_count_and_leaves_the_schedulers_orde
 
 fn the_carriers_prior_is_never_overwritten_by_a_realized_value() -> Bool {
   match completed_fold() {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
-      duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 4
-        && (match piece_member_days(d: carrier(), path: leaf_first()) {
-             Absent => false
-             Present { value: days } => days == 5
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
+      gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 4
+        && (match gunbc.roadmap.roadmap_decomposition.piece_member_days(d: carrier(), path: leaf_first()) {
+             std.optional.Absent => false
+             std.optional.Present { value: days } => days == 5
            })
-        && (match piece_member_days(d: carrier(), path: leaf_second()) {
-             Absent => false
-             Present { value: days } => days == 2
+        && (match gunbc.roadmap.roadmap_decomposition.piece_member_days(d: carrier(), path: leaf_second()) {
+             std.optional.Absent => false
+             std.optional.Present { value: days } => days == 2
            })
         && (match fold_lines(lines: completed_lines()) {
-             Refused { refusal: _ } => false
-             Folded { fold: again } => realized_schedule_output(fold: Folded { fold: again })
-               == realized_schedule_output(fold: Folded { fold: fold })
+             gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+             gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: again } => gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: again })
+               == gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold })
            })
   }
 }
 
 fn a_leaf_with_no_prior_is_refused_by_name_and_never_priced_at_zero_days() -> Bool {
-  let refused = realized_duration_fold(
-    d: carrier(), e: expand_decomposition(d: wide_carrier(), findings_count: 1), workers: lanes(1),
+  let refused = gunbc.roadmap.roadmap_leaf_realized_duration.realized_duration_fold(
+    d: carrier(), e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: wide_carrier(), findings_count: 1), workers: lanes(1),
     item: item(), lines: completed_lines())
   let names_the_leaf_it_cannot_price = match refused {
-    Folded { fold: _ } => false
-    Refused { refusal: refusal } => match refusal {
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: refusal } => match refusal {
       ScheduleRefusedAtRealizedInput { refusal: from_the_scheduler } => match from_the_scheduler {
-        NoWorkingDayPrior { paths: paths } =>
+        gunbc.roadmap.roadmap_schedule.NoWorkingDayPrior { paths: paths } =>
           count(paths) == 1
             && (match paths.first() {
-                 Absent => false
-                 Present { value: p } => path_key(p: p) == "rn_FIXTURE_GANTT_ITEM#3#0#0"
+                 std.optional.Absent => false
+                 std.optional.Present { value: p } => gunbc.roadmap.roadmap_schedule.path_key(p: p) == "rn_FIXTURE_GANTT_ITEM#3#0#0"
                })
         _ => false
       }
@@ -312,169 +282,169 @@ fn a_leaf_with_no_prior_is_refused_by_name_and_never_priced_at_zero_days() -> Bo
     }
   }
   let prints_it_without_a_number = match refused {
-    Folded { fold: _ } => false
-    Refused { refusal: refusal } =>
-      string_contains(s: realized_schedule_output(fold: Refused { refusal: refusal }),
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: refusal } =>
+      string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: refusal }),
         pattern: "rn_FIXTURE_GANTT_ITEM#3#0#0")
-        && !string_contains(s: realized_schedule_output(fold: Refused { refusal: refusal }),
+        && !string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: refusal }),
              pattern: "0 working days")
   }
-  let realized_instead = realized_duration_fold(
-    d: carrier(), e: expand_decomposition(d: wide_carrier(), findings_count: 1), workers: lanes(1),
+  let realized_instead = gunbc.roadmap.roadmap_leaf_realized_duration.realized_duration_fold(
+    d: carrier(), e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: wide_carrier(), findings_count: 1), workers: lanes(1),
     item: item(), lines: fourth_leaf_realized_lines())
   match realized_instead {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       names_the_leaf_it_cannot_price && prints_it_without_a_number
         && count(fold.unpriced) == 0
-        && is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0").duration) == 2
+        && gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0"))
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0").duration) == 2
         && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0").prior {
-             Absent => true
-             Present { value: _ } => false
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
            })
-        && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0")),
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#3#0#0")),
              pattern: "no prior declared by the carrier")
   }
 }
 
-fn wide_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.item", identity: item(), waits_on: [], stages: [
-    [leaf(label: "first", days: 5)],
-    [leaf(label: "second", days: 2)],
-    [leaf(label: "third", days: 3)],
-    [leaf(label: "fourth", days: 4)],
+fn wide_carrier() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: "gantt.item", identity: item(), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 5)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "second", days: 2)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "third", days: 3)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "fourth", days: 4)],
   ])
 }
 
-fn fourth_leaf_realized_lines() -> List<String> {
-  let first = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
-  let third = claim_env(path: Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
-    parent: Present { value: first.id })
-  let fourth = claim_env(path: Present { value: leaf_fourth() }, at: "2026-11-18T09:00:00Z",
-    parent: Present { value: third.id })
+fn fourth_leaf_realized_lines() -> std.types.List<String> {
+  let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
+  let third = claim_env(path: std.optional.Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
+    parent: std.optional.Present { value: first.id })
+  let fourth = claim_env(path: std.optional.Present { value: leaf_fourth() }, at: "2026-11-18T09:00:00Z",
+    parent: std.optional.Present { value: third.id })
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
-    parent: Present { value: fourth.id })
+    parent: std.optional.Present { value: fourth.id })
   wire(envs: [first, third, fourth, accepted])
 }
 
 fn a_pathless_claim_names_no_leaf_yields_no_realized_value_and_is_counted_visibly() -> Bool {
   let first = claim_env(path: none, at: "2026-11-16T09:00:00Z", parent: none)
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
-    parent: Present { value: first.id })
+    parent: std.optional.Present { value: first.id })
   match fold_lines(lines: wire(envs: [first, accepted])) {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       fold.pathless_claims == 1
         && fold.accepted
-        && count(filter(fold.rows, r => is_realized(row: r))) == 0
+        && count(filter(fold.rows, r => gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: r))) == 0
         && count(filter(fold.rows, r => match r.duration {
-             PriorNamedOutLoud { working_days: days, cause: AcceptedWithoutClaim } => days != 0
+             gunbc.roadmap.roadmap_leaf_realized_duration.PriorNamedOutLoud { working_days: days, cause: gunbc.roadmap.roadmap_leaf_realized_duration.AcceptedWithoutClaim } => days != 0
              _ => false
            })) == 3
-        && string_contains(s: realized_schedule_output(fold: Folded { fold: fold }), pattern: "1 Pathless claims")
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold }), pattern: "1 Pathless claims")
         && fold.retired_standing_claims == 0
   }
 }
 
 fn a_claim_recorded_after_the_item_was_retired_starts_no_clock_and_is_counted_visibly() -> Bool {
-  let first = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
-  let retired = roadmap_event_envelope(e: RoadmapEvent {
-    identity: item(), author: author(), parent: Present { value: first.id },
-    kind: Retired { reason: "superseded by the operator" as NonEmptyStr },
+  let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
+  let retired = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: item(), author: author(), parent: std.optional.Present { value: first.id },
+    kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "superseded by the operator" as std.types.NonEmptyStr },
     recorded_at: "2026-11-17T09:00:00Z",
   })
-  let late = claim_env(path: Present { value: leaf_second() }, at: "2026-11-18T09:00:00Z",
-    parent: Present { value: retired.id })
+  let late = claim_env(path: std.optional.Present { value: leaf_second() }, at: "2026-11-18T09:00:00Z",
+    parent: std.optional.Present { value: retired.id })
   let envs = [first, retired, late]
   match fold_lines(lines: wire(envs: envs)) {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       fold.retired_standing_claims == 1
         && fold.pathless_claims == 0
         && !fold.accepted
         && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
-             PriorNamedOutLoud { working_days: _, cause: WorkInFlight { claimed_on: claimed_on } } =>
-               date_text(date: claimed_on) == "2026-11-16"
+             gunbc.roadmap.roadmap_leaf_realized_duration.PriorNamedOutLoud { working_days: _, cause: gunbc.roadmap.roadmap_leaf_realized_duration.WorkInFlight { claimed_on: claimed_on } } =>
+               gunbc.roadmap.roadmap_schedule_calendar.date_text(date: claimed_on) == "2026-11-16"
              _ => false
            })
         && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#1#0#0").duration {
-             PriorFromCarrier { working_days: days } => days == 2
+             gunbc.roadmap.roadmap_leaf_realized_duration.PriorFromCarrier { working_days: days } => days == 2
              _ => false
            })
-        && roadmap_standing_is_retired(standing: roadmap_node_standing(envs: envs))
+        && gunbc.roadmap.roadmap_event_log.roadmap_standing_is_retired(standing: gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: envs))
   }
 }
 
 fn a_claim_whose_recorded_at_is_not_the_instant_its_producers_write_refuses_that_leaf_with_a_typed_cause_naming_the_event() -> Bool {
-  let first = claim_env(path: Present { value: leaf_first() }, at: "t3", parent: none)
+  let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "t3", parent: none)
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
-    parent: Present { value: first.id })
-  let third = claim_env(path: Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
-    parent: Present { value: first.id })
-  let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z", parent: Present { value: third.id })
+    parent: std.optional.Present { value: first.id })
+  let third = claim_env(path: std.optional.Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
+    parent: std.optional.Present { value: first.id })
+  let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z", parent: std.optional.Present { value: third.id })
   match fold_lines(lines: wire(envs: [first, third, accepted])) {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       fold.unreadable_stamp_claims == 1
         && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
-             PriorNamedOutLoud { working_days: days, cause: ClaimInstantUnreadable {
+             gunbc.roadmap.roadmap_leaf_realized_duration.PriorNamedOutLoud { working_days: days, cause: gunbc.roadmap.roadmap_leaf_realized_duration.ClaimInstantUnreadable {
                event: event, recorded_at: recorded_at } } =>
                days == 5 && event == (first.id as String) && recorded_at == "t3"
              _ => false
            })
-        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
-        && is_named_out_loud(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0"))
-        && is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").duration) == 3
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
+        && gunbc.roadmap.roadmap_leaf_realized_duration.is_named_out_loud(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0"))
+        && gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0"))
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").duration) == 3
         && fold.answer.critical_length == 10
-        && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
              pattern: "t3")
-        && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
              pattern: (first.id as String))
   }
 }
 
 fn an_empty_stamped_claim_blanks_one_leaf_and_no_other() -> Bool {
-  let blank = claim_env(path: Present { value: leaf_first() }, at: "", parent: none)
-  let third = claim_env(path: Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
-    parent: Present { value: blank.id })
-  let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z", parent: Present { value: third.id })
+  let blank = claim_env(path: std.optional.Present { value: leaf_first() }, at: "", parent: none)
+  let third = claim_env(path: std.optional.Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
+    parent: std.optional.Present { value: blank.id })
+  let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z", parent: std.optional.Present { value: third.id })
   match fold_lines(lines: wire(envs: [blank, third, accepted])) {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       fold.accepted
         && fold.unreadable_stamp_claims == 1
-        && count(filter(fold.rows, r => is_realized(row: r))) == 1
-        && is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").duration) == 3
-        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
+        && count(filter(fold.rows, r => gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: r))) == 1
+        && gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0"))
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#2#0#0").duration) == 3
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
         && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
-             PriorNamedOutLoud { working_days: _, cause: ClaimInstantUnreadable {
+             gunbc.roadmap.roadmap_leaf_realized_duration.PriorNamedOutLoud { working_days: _, cause: gunbc.roadmap.roadmap_leaf_realized_duration.ClaimInstantUnreadable {
                event: event, recorded_at: recorded_at } } =>
                event == (blank.id as String) && recorded_at == ""
              _ => false
            })
-        && string_contains(s: realized_schedule_output(fold: Folded { fold: fold }),
+        && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold }),
              pattern: "1 claims whose recorded_at could not be read")
   }
 }
 
 fn a_later_readable_claim_does_not_rescue_a_leaf_whose_first_stamp_was_unreadable() -> Bool {
-  let blank = claim_env(path: Present { value: leaf_first() }, at: "", parent: none)
-  let tidier = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z",
-    parent: Present { value: blank.id })
-  let third = claim_env(path: Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
-    parent: Present { value: tidier.id })
-  let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z", parent: Present { value: third.id })
+  let blank = claim_env(path: std.optional.Present { value: leaf_first() }, at: "", parent: none)
+  let tidier = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z",
+    parent: std.optional.Present { value: blank.id })
+  let third = claim_env(path: std.optional.Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
+    parent: std.optional.Present { value: tidier.id })
+  let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z", parent: std.optional.Present { value: third.id })
   match fold_lines(lines: wire(envs: [blank, tidier, third, accepted])) {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       fold.unreadable_stamp_claims == 1
-        && !is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0"))
-        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
+        && !gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0"))
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
         && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
-             PriorNamedOutLoud { working_days: _, cause: ClaimInstantUnreadable { event: event } } =>
+             gunbc.roadmap.roadmap_leaf_realized_duration.PriorNamedOutLoud { working_days: _, cause: gunbc.roadmap.roadmap_leaf_realized_duration.ClaimInstantUnreadable { event: event } } =>
                event == (blank.id as String)
              _ => false
            })
@@ -482,143 +452,143 @@ fn a_later_readable_claim_does_not_rescue_a_leaf_whose_first_stamp_was_unreadabl
 }
 
 fn a_log_that_will_not_order_itself_refuses_the_fold_rather_than_inventing_a_first_claim() -> Bool {
-  let fork_a = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
-  let fork_b = claim_env(path: Present { value: leaf_second() }, at: "2026-11-16T10:00:00Z", parent: none)
+  let fork_a = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
+  let fork_b = claim_env(path: std.optional.Present { value: leaf_second() }, at: "2026-11-16T10:00:00Z", parent: none)
   let accepted_after_fork = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
-    parent: Present { value: fork_b.id })
+    parent: std.optional.Present { value: fork_b.id })
   let refused_fork = match fold_lines(lines: wire(envs: [fork_a, fork_b, accepted_after_fork])) {
-    Folded { fold: _ } => false
-    Refused { refusal: refusal } => match refusal {
-      ForkedOrDanglingCausalChain => true
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: refusal } => match refusal {
+      gunbc.roadmap.roadmap_leaf_realized_duration.ForkedOrDanglingCausalChain => true
       _ => false
     }
   }
-  let lone = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
-  let orphan = claim_env(path: Present { value: leaf_second() }, at: "2026-11-17T09:00:00Z",
-    parent: Present { value: ("ffffffffffffffff" as NonEmptyStr) as RoadmapEventId })
+  let lone = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
+  let orphan = claim_env(path: std.optional.Present { value: leaf_second() }, at: "2026-11-17T09:00:00Z",
+    parent: std.optional.Present { value: ("ffffffffffffffff" as std.types.NonEmptyStr) as gunbc.roadmap.roadmap_event_log.RoadmapEventId })
   let refused_dangling = match fold_lines(lines: wire(envs: [lone, orphan])) {
-    Folded { fold: _ } => false
-    Refused { refusal: refusal } => match refusal {
-      ForkedOrDanglingCausalChain => true
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: refusal } => match refusal {
+      gunbc.roadmap.roadmap_leaf_realized_duration.ForkedOrDanglingCausalChain => true
       _ => false
     }
   }
-  let chained_a = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
-  let chained_b = claim_env(path: Present { value: leaf_second() }, at: "2026-11-16T10:00:00Z",
-    parent: Present { value: chained_a.id })
+  let chained_a = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
+  let chained_b = claim_env(path: std.optional.Present { value: leaf_second() }, at: "2026-11-16T10:00:00Z",
+    parent: std.optional.Present { value: chained_a.id })
   let chained_acceptance = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
-    parent: Present { value: chained_b.id })
+    parent: std.optional.Present { value: chained_b.id })
   let folds_when_chained = match fold_lines(lines: wire(envs: [chained_a, chained_b, chained_acceptance])) {
-    Folded { fold: _ } => true
-    Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: _ } => true
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
   }
   refused_fork && refused_dangling && folds_when_chained
 }
 
 fn an_undecodable_line_refuses_the_whole_fold_naming_the_line_number() -> Bool {
-  let first = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
+  let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
-    parent: Present { value: first.id })
-  let lines = concat([roadmap_event_wire_text(env: first)], ["not json at all",
-    roadmap_event_wire_text(env: accepted)])
+    parent: std.optional.Present { value: first.id })
+  let lines = concat([gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: first)], ["not json at all",
+    gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: accepted)])
   match fold_lines(lines: lines) {
-    Folded { fold: _ } => false
-    Refused { refusal: refusal } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: refusal } =>
       (match refusal {
-        UndecodableLine { line_number: line_number, reason: reason } =>
+        gunbc.roadmap.roadmap_leaf_realized_duration.UndecodableLine { line_number: line_number, reason: reason } =>
           line_number == 2 && string_length(s: reason) > 0
         _ => false
       })
-      && string_contains(s: realized_schedule_output(fold: Refused { refusal: refusal }), pattern: "line 2")
+      && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: refusal }), pattern: "line 2")
   }
 }
 
 fn a_revoked_acceptance_is_no_acceptance_and_no_realized_span_is_read_from_it() -> Bool {
-  let first = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
+  let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
-    parent: Present { value: first.id })
-  let revoked = roadmap_event_envelope(e: RoadmapEvent {
-    identity: item(), author: author(), parent: Present { value: accepted.id },
-    kind: AcceptanceRevokedEvent {
+    parent: std.optional.Present { value: first.id })
+  let revoked = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: item(), author: author(), parent: std.optional.Present { value: accepted.id },
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent {
       receipt: receipt(day: "2026-11-20"),
-      disposition: AcceptanceNodeReopensActiveFrontier,
-      revoked_by: "briansrls" as NonEmptyStr,
-      revoked_on: "2026-11-21" as NonEmptyStr,
-      reason: "the witness did not execute" as NonEmptyStr,
+      disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier,
+      revoked_by: "briansrls" as std.types.NonEmptyStr,
+      revoked_on: "2026-11-21" as std.types.NonEmptyStr,
+      reason: "the witness did not execute" as std.types.NonEmptyStr,
     },
     recorded_at: "2026-11-21T09:00:00Z",
   })
   match fold_lines(lines: wire(envs: [first, accepted, revoked])) {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       !fold.accepted
-        && count(filter(fold.rows, r => is_realized(row: r))) == 0
+        && count(filter(fold.rows, r => gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: r))) == 0
         && (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
-             PriorNamedOutLoud { working_days: _, cause: WorkInFlight { claimed_on: claimed_on } } =>
-               date_text(date: claimed_on) == "2026-11-16"
+             gunbc.roadmap.roadmap_leaf_realized_duration.PriorNamedOutLoud { working_days: _, cause: gunbc.roadmap.roadmap_leaf_realized_duration.WorkInFlight { claimed_on: claimed_on } } =>
+               gunbc.roadmap.roadmap_schedule_calendar.date_text(date: claimed_on) == "2026-11-16"
              _ => false
            })
-        && duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 5
   }
 }
 
 fn the_working_day_count_is_the_calendar_s_rule_and_crosses_a_weekend_by_five_days_not_seven() -> Bool {
-  let first = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T23:30:00Z", parent: none)
+  let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T23:30:00Z", parent: none)
   let accepted = acceptance_env(day: "2026-11-23", at: "2026-11-23T00:05:00Z",
-    parent: Present { value: first.id })
+    parent: std.optional.Present { value: first.id })
   let monday = d(year: 2026, month: 11, day: 16)
   let next_monday = d(year: 2026, month: 11, day: 23)
   match fold_lines(lines: wire(envs: [first, accepted])) {
-    Refused { refusal: _ } => false
-    Folded { fold: fold } =>
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
       (match row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration {
-         RealizedFromLog { working_days: working_days, claimed_on: claimed_on, accepted_on: accepted_on } =>
+         gunbc.roadmap.roadmap_leaf_realized_duration.RealizedFromLog { working_days: working_days, claimed_on: claimed_on, accepted_on: accepted_on } =>
            working_days == 5
-             && days_between(from: monday, to: next_monday) == 7
-             && working_days != days_between(from: monday, to: next_monday)
-             && date_text(date: claimed_on) == "2026-11-16"
-             && date_text(date: accepted_on) == "2026-11-23"
-             && is_working_day(date: claimed_on)
-             && is_working_day(date: accepted_on)
+             && gunbc.roadmap.roadmap_schedule_calendar.days_between(from: monday, to: next_monday) == 7
+             && working_days != gunbc.roadmap.roadmap_schedule_calendar.days_between(from: monday, to: next_monday)
+             && gunbc.roadmap.roadmap_schedule_calendar.date_text(date: claimed_on) == "2026-11-16"
+             && gunbc.roadmap.roadmap_schedule_calendar.date_text(date: accepted_on) == "2026-11-23"
+             && gunbc.roadmap.roadmap_schedule_calendar.is_working_day(date: claimed_on)
+             && gunbc.roadmap.roadmap_schedule_calendar.is_working_day(date: accepted_on)
          _ => false
        })
-      && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
+      && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
            pattern: "realized from the log: 5 working days")
-      && string_contains(s: realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
-           pattern: realized_duration_unit_note())
+      && string_contains(s: gunbc.roadmap.roadmap_leaf_realized_duration.realized_row_output(row: row_or_none(fold: fold, key: "rn_FIXTURE_GANTT_ITEM#0#0#0")),
+           pattern: gunbc.roadmap.roadmap_leaf_realized_duration.realized_duration_unit_note())
   }
 }
 
 fn the_fold_is_computed_on_read_from_the_same_lines_and_is_never_authoritative_between_reads() -> Bool {
   let same_twice = match completed_fold() {
-    Refused { refusal: _ } => false
-    Folded { fold: a } => match fold_lines(lines: completed_lines()) {
-      Refused { refusal: _ } => false
-      Folded { fold: b } =>
-        realized_schedule_output(fold: Folded { fold: a })
-          == realized_schedule_output(fold: Folded { fold: b })
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: a } => match fold_lines(lines: completed_lines()) {
+      gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+      gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: b } =>
+        gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: a })
+          == gunbc.roadmap.roadmap_leaf_realized_duration.realized_schedule_output(fold: gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: b })
           && count(a.rows) == count(b.rows)
-          && is_named_out_loud(row: row_or_none(fold: a, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
-          && is_named_out_loud(row: row_or_none(fold: b, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+          && gunbc.roadmap.roadmap_leaf_realized_duration.is_named_out_loud(row: row_or_none(fold: a, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+          && gunbc.roadmap.roadmap_leaf_realized_duration.is_named_out_loud(row: row_or_none(fold: b, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
     }
   }
   let grew = match fold_lines(lines: completed_plus_the_missing_claim_lines()) {
-    Refused { refusal: _ } => false
-    Folded { fold: grown } =>
-      is_realized(row: row_or_none(fold: grown, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
-        && duration_days(duration: row_or_none(fold: grown, key: "rn_FIXTURE_GANTT_ITEM#1#0#0").duration) == 2
-        && duration_days(duration: row_or_none(fold: grown, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 4
+    gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
+    gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: grown } =>
+      gunbc.roadmap.roadmap_leaf_realized_duration.is_realized(row: row_or_none(fold: grown, key: "rn_FIXTURE_GANTT_ITEM#1#0#0"))
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: grown, key: "rn_FIXTURE_GANTT_ITEM#1#0#0").duration) == 2
+        && gunbc.roadmap.roadmap_leaf_realized_duration.duration_days(duration: row_or_none(fold: grown, key: "rn_FIXTURE_GANTT_ITEM#0#0#0").duration) == 4
     }
   same_twice && grew
 }
 
-fn completed_plus_the_missing_claim_lines() -> List<String> {
-  let first = claim_env(path: Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
-  let third = claim_env(path: Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
-    parent: Present { value: first.id })
-  let missing = claim_env(path: Present { value: leaf_second() }, at: "2026-11-18T09:00:00Z",
-    parent: Present { value: third.id })
+fn completed_plus_the_missing_claim_lines() -> std.types.List<String> {
+  let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
+  let third = claim_env(path: std.optional.Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
+    parent: std.optional.Present { value: first.id })
+  let missing = claim_env(path: std.optional.Present { value: leaf_second() }, at: "2026-11-18T09:00:00Z",
+    parent: std.optional.Present { value: third.id })
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
-    parent: Present { value: missing.id })
+    parent: std.optional.Present { value: missing.id })
   wire(envs: [first, third, missing, accepted])
 }

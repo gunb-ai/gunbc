@@ -1,48 +1,21 @@
 module v2.test.claim.native_lane_universe_selection
 
-import std.types { List }
-import extdeps.bazel.target_pattern { TargetPatternParsed, TargetPatternRefused, parse_target_pattern }
-import v2.compiler.native_test_vocabulary { native_route_identity_qualified }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.source_root_eval { native_lane_acquire_verified, native_lane_universe_selected }
-import v2.compiler.module_acquisition { AcquiredFromFile,
-  AcquiredModule,
-  AcquisitionEnv,
-  AcquisitionGrammarUnprepared,
-  AcquisitionMemberRead,
-  AcquisitionMemberReadOk,
-  AcquisitionMemberReadRefused,
-  AcquisitionMemberRefused,
-  AcquisitionRefused,
-  acquisition_member_requests,
-  acquisition_verified
-}
-import v2.compiler.parse { prepare_grammar }
-import v2.compiler.source_authority { ModuleFileRef }
-import v2.compiler.tokenize { prepare_lex_rules }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { list_snoc_item, contains, fold_list, length }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol, symbol_lexeme }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn a_probe(name: String, path: String, markers: List<String>, content: String) -> AcquiredModule {
-  AcquiredModule {
+fn a_probe(name: String, path: String, markers: std.types.List<String>, content: String) -> v2.compiler.module_acquisition.AcquiredModule {
+  v2.compiler.module_acquisition.AcquiredModule {
     name: name,
-    file: ModuleFileRef { tree: V2Tree {}, relative_path: path },
+    file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: path },
     host_directory: "src/v2",
     content: content,
     requests: [],
     test_markers: markers,
-    origin: AcquiredFromFile
+    origin: v2.compiler.module_acquisition.AcquiredFromFile
   }
 }
 
-fn inside_probe() -> AcquiredModule {
+fn inside_probe() -> v2.compiler.module_acquisition.AcquiredModule {
   a_probe(
     name: "v2.test.selection_probe",
     path: "test/selection_probe.dag",
@@ -51,7 +24,7 @@ fn inside_probe() -> AcquiredModule {
   )
 }
 
-fn outside_probe() -> AcquiredModule {
+fn outside_probe() -> v2.compiler.module_acquisition.AcquiredModule {
   a_probe(
     name: "v2.testing.selection_probe",
     path: "testing/selection_probe.dag",
@@ -60,7 +33,7 @@ fn outside_probe() -> AcquiredModule {
   )
 }
 
-fn elsewhere_probe() -> AcquiredModule {
+fn elsewhere_probe() -> v2.compiler.module_acquisition.AcquiredModule {
   a_probe(
     name: "v2.workflow.marked_probe",
     path: "workflow/marked_probe.dag",
@@ -69,7 +42,7 @@ fn elsewhere_probe() -> AcquiredModule {
   )
 }
 
-fn unmarked_inside() -> AcquiredModule {
+fn unmarked_inside() -> v2.compiler.module_acquisition.AcquiredModule {
   a_probe(
     name: "v2.test.unmarked_probe",
     path: "test/unmarked_probe.dag",
@@ -78,7 +51,7 @@ fn unmarked_inside() -> AcquiredModule {
   )
 }
 
-fn unlabelable_outside() -> AcquiredModule {
+fn unlabelable_outside() -> v2.compiler.module_acquisition.AcquiredModule {
   a_probe(
     name: "v2.testing.unlabelable_probe",
     path: "testing/unlabelable_probe.dag",
@@ -87,7 +60,7 @@ fn unlabelable_outside() -> AcquiredModule {
   )
 }
 
-fn unlabelable_inside() -> AcquiredModule {
+fn unlabelable_inside() -> v2.compiler.module_acquisition.AcquiredModule {
   a_probe(
     name: "v2.test.unlabelable_probe",
     path: "test/unlabelable_probe.dag",
@@ -96,7 +69,7 @@ fn unlabelable_inside() -> AcquiredModule {
   )
 }
 
-fn duplicate_marker_probe() -> AcquiredModule {
+fn duplicate_marker_probe() -> v2.compiler.module_acquisition.AcquiredModule {
   a_probe(
     name: "v2.test.duplicate_probe",
     path: "test/duplicate_probe.dag",
@@ -105,58 +78,58 @@ fn duplicate_marker_probe() -> AcquiredModule {
   )
 }
 
-fn combined() -> List<AcquiredModule> {
+fn combined() -> std.types.List<v2.compiler.module_acquisition.AcquiredModule> {
   [inside_probe(), outside_probe()]
 }
 
-fn population() -> List<String> {
+fn population() -> std.types.List<String> {
   ["v2.test.selection_probe"]
 }
 
-fn selected_names(modules: List<AcquiredModule>, text: String) -> List<String> {
-  match parse_target_pattern(text: text) {
-    TargetPatternRefused { cause: _ } => []
-    TargetPatternParsed { pattern: pattern } =>
-      match native_lane_universe_selected(modules: modules, population: population(), pattern: pattern) {
-        Rejected { diagnostics: _ } => []
-        Accepted { value: universe, diagnostics: _ } =>
-          fold_list(
+fn selected_names(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>, text: String) -> std.types.List<String> {
+  match extdeps.bazel.target_pattern.parse_target_pattern(text: text) {
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => []
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern: pattern } =>
+      match v2.compiler.source_root_eval.native_lane_universe_selected(modules: modules, population: population(), pattern: pattern) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => []
+        v2.std.diagnostic.Accepted { value: universe, diagnostics: _ } =>
+          std.algebra.fold_list(
             xs: universe.identities,
             empty: [],
             cons: fn(acc, identity) {
-              list_snoc_item(xs: acc, item: native_route_identity_qualified(identity: identity))
+              std.algebra.list_snoc_item(xs: acc, item: v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: identity))
             }
           )
       }
   }
 }
 
-fn selected_admits(modules: List<AcquiredModule>, text: String, qualified: String) -> Bool {
-  contains(xs: selected_names(modules: modules, text: text), item: qualified, eq: fn(a, b) { a == b })
+fn selected_admits(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>, text: String, qualified: String) -> Bool {
+  std.algebra.contains(xs: selected_names(modules: modules, text: text), item: qualified, eq: fn(a, b) { a == b })
 }
 
-fn selected_accepted(modules: List<AcquiredModule>, text: String) -> Bool {
-  match parse_target_pattern(text: text) {
-    TargetPatternRefused { cause: _ } => false
-    TargetPatternParsed { pattern: pattern } =>
-      match native_lane_universe_selected(modules: modules, population: population(), pattern: pattern) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: _ } => true
+fn selected_accepted(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>, text: String) -> Bool {
+  match extdeps.bazel.target_pattern.parse_target_pattern(text: text) {
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern: pattern } =>
+      match v2.compiler.source_root_eval.native_lane_universe_selected(modules: modules, population: population(), pattern: pattern) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
 
-fn detail_mentions(diagnostics: NonEmptyDiagnostics, text: String) -> Bool {
-  diagnostics.tail |> any(fn(x) { string_contains(s: symbol_lexeme(sym: x.reason), pattern: text) })
+fn detail_mentions(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics, text: String) -> Bool {
+  diagnostics.tail |> any(fn(x) { string_contains(s: v2.std.node.symbol_lexeme(sym: x.reason), pattern: text) })
 }
 
-fn selected_refusal_reason_is(modules: List<AcquiredModule>, text: String, reason: Symbol) -> Bool {
-  match parse_target_pattern(text: text) {
-    TargetPatternRefused { cause: _ } => false
-    TargetPatternParsed { pattern: pattern } =>
-      match native_lane_universe_selected(modules: modules, population: population(), pattern: pattern) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } => d.head.reason == reason
+fn selected_refusal_reason_is(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>, text: String, reason: v2.std.node.Symbol) -> Bool {
+  match extdeps.bazel.target_pattern.parse_target_pattern(text: text) {
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern: pattern } =>
+      match v2.compiler.source_root_eval.native_lane_universe_selected(modules: modules, population: population(), pattern: pattern) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == reason
       }
   }
 }
@@ -177,12 +150,12 @@ test fn an_unmarked_declaration_inside_v2_test_is_not_in_the_universe() -> Bool 
   let modules = [unmarked_inside(), inside_probe()]
   selected_admits(modules: modules, text: "//...", qualified: "v2.test.selection_probe.probe_one")
   && !selected_admits(modules: modules, text: "//...", qualified: "v2.test.unmarked_probe.plain")
-  && (length(xs: selected_names(modules: modules, text: "//...")) == 2)
+  && (std.algebra.length(xs: selected_names(modules: modules, text: "//...")) == 2)
 }
 
 test fn a_module_carrying_no_marker_is_accepted_and_selects_nothing() -> Bool {
   selected_accepted(modules: [unmarked_inside()], text: "//...")
-  && (length(xs: selected_names(modules: [unmarked_inside()], text: "//...")) == 0)
+  && (std.algebra.length(xs: selected_names(modules: [unmarked_inside()], text: "//...")) == 0)
 }
 
 test fn a_subtree_pattern_selects_by_package_segment_not_by_character_prefix() -> Bool {
@@ -196,21 +169,21 @@ test fn a_single_target_pattern_selects_one_declaration_of_the_universe() -> Boo
   let text = "//v2/test/selection_probe:probe_one"
   selected_admits(modules: combined(), text: text, qualified: "v2.test.selection_probe.probe_one")
   && !selected_admits(modules: combined(), text: text, qualified: "v2.test.selection_probe.probe_two")
-  && (length(xs: selected_names(modules: combined(), text: text)) == 1)
+  && (std.algebra.length(xs: selected_names(modules: combined(), text: text)) == 1)
 }
 
 test fn a_pattern_selecting_nothing_is_accepted_empty_not_refused() -> Bool {
   selected_accepted(modules: combined(), text: "//elsewhere/...")
-  && (length(xs: selected_names(modules: combined(), text: "//elsewhere/...")) == 0)
+  && (std.algebra.length(xs: selected_names(modules: combined(), text: "//elsewhere/...")) == 0)
 }
 
 test fn a_single_target_naming_a_module_refuses_with_the_module_spelling() -> Bool {
-  match parse_target_pattern(text: "//v2/test:selection_probe") {
-    TargetPatternRefused { cause: _ } => false
-    TargetPatternParsed { pattern: pattern } =>
-      match native_lane_universe_selected(modules: combined(), population: population(), pattern: pattern) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } =>
+  match extdeps.bazel.target_pattern.parse_target_pattern(text: "//v2/test:selection_probe") {
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern: pattern } =>
+      match v2.compiler.source_root_eval.native_lane_universe_selected(modules: combined(), population: population(), pattern: pattern) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           d.head.reason == ^native_lane_pattern_names_a_module
             && detail_mentions(diagnostics: d, text: "//v2/test/selection_probe:all")
       }
@@ -237,12 +210,12 @@ test fn an_unlabelable_marked_declaration_refuses_typed_wherever_it_lives() -> B
 }
 
 test fn two_markers_naming_one_declaration_refuse_the_lane_with_the_identity() -> Bool {
-  match parse_target_pattern(text: "//...") {
-    TargetPatternRefused { cause: _ } => false
-    TargetPatternParsed { pattern: pattern } =>
-      match native_lane_universe_selected(modules: [duplicate_marker_probe()], population: population(), pattern: pattern) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } =>
+  match extdeps.bazel.target_pattern.parse_target_pattern(text: "//...") {
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern: pattern } =>
+      match v2.compiler.source_root_eval.native_lane_universe_selected(modules: [duplicate_marker_probe()], population: population(), pattern: pattern) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           d.head.reason == ^native_lane_duplicate_marker
             && detail_mentions(diagnostics: d, text: "v2.test.duplicate_probe.probe_one")
       }
@@ -256,26 +229,26 @@ test fn distinct_markers_and_one_name_in_two_modules_are_accepted() -> Bool {
 }
 
 test fn an_unformable_population_name_refuses_typed() -> Bool {
-  match parse_target_pattern(text: "//...") {
-    TargetPatternRefused { cause: _ } => false
-    TargetPatternParsed { pattern: pattern } =>
-      match native_lane_universe_selected(
+  match extdeps.bazel.target_pattern.parse_target_pattern(text: "//...") {
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern: pattern } =>
+      match v2.compiler.source_root_eval.native_lane_universe_selected(
         modules: [inside_probe()],
         population: ["v2.test.selection_probe", "v2.test.foo..bar"],
         pattern: pattern
       ) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } =>
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           d.head.reason == ^native_lane_identity_label_refused
             && (d.tail |> any(fn(x) {
-                 string_contains(s: symbol_lexeme(sym: x.reason), pattern: "v2.test.foo..bar")
-                   && string_contains(s: symbol_lexeme(sym: x.reason), pattern: "empty package segment")
+                 string_contains(s: v2.std.node.symbol_lexeme(sym: x.reason), pattern: "v2.test.foo..bar")
+                   && string_contains(s: v2.std.node.symbol_lexeme(sym: x.reason), pattern: "empty package segment")
                }))
       }
   }
 }
 
-fn disposition_broken() -> AcquiredModule {
+fn disposition_broken() -> v2.compiler.module_acquisition.AcquiredModule {
   a_probe(
     name: "v2.test.disposition_probe",
     path: "test/disposition_probe.dag",
@@ -308,42 +281,42 @@ test fn the_same_unreadable_disposition_in_an_unmarked_module_raises_nothing_her
   )
 }
 
-fn real_member_read(name: String, path: String, content: String) -> AcquisitionMemberRead {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: d } => AcquisitionMemberReadRefused { refusal: AcquisitionGrammarUnprepared { diagnostics: d } }
-    Accepted { value: prepared, diagnostics: _ } =>
-      acquisition_member_requests(
-        env: AcquisitionEnv {
-          layout: repository_storage_layout(),
+fn real_member_read(name: String, path: String, content: String) -> v2.compiler.module_acquisition.AcquisitionMemberRead {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: v2.compiler.module_acquisition.AcquisitionGrammarUnprepared { diagnostics: d } }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.module_acquisition.acquisition_member_requests(
+        env: v2.compiler.module_acquisition.AcquisitionEnv {
+          layout: v2.cli.repository_layout.repository_storage_layout(),
           bindings: [],
-          lex: prepare_lex_rules(rules: dag_language_model().lex),
+          lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
           grammar: prepared
         },
         module: name,
-        file: ModuleFileRef { tree: V2Tree {}, relative_path: path },
+        file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: path },
         content: content
       )
   }
 }
 
-fn module_from_real_read(name: String, path: String, content: String) -> List<AcquiredModule> {
+fn module_from_real_read(name: String, path: String, content: String) -> std.types.List<v2.compiler.module_acquisition.AcquiredModule> {
   match real_member_read(name: name, path: path, content: content) {
-    AcquisitionMemberReadRefused { refusal: _ } => []
-    AcquisitionMemberReadOk { requests: _, test_markers: markers } =>
+    v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: _ } => []
+    v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: _, test_markers: markers } =>
       [a_probe(name: name, path: path, markers: markers, content: content)]
   }
 }
 
 fn real_member_refuses_the_lane(name: String, path: String, content: String) -> Bool {
   match real_member_read(name: name, path: path, content: content) {
-    AcquisitionMemberReadOk { requests: _, test_markers: _ } => false
-    AcquisitionMemberReadRefused { refusal: refusal } =>
-      match native_lane_acquire_verified(
-        verified: acquisition_verified(acquisition: AcquisitionRefused { refusal: refusal, reads: [] }),
+    v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: _, test_markers: _ } => false
+    v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: refusal } =>
+      match v2.compiler.source_root_eval.native_lane_acquire_verified(
+        verified: v2.compiler.module_acquisition.acquisition_verified(acquisition: (v2.compiler.module_acquisition.AcquisitionRefused { refusal: refusal, reads: [] })),
         population: []
       ) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } => d.head.reason == ^acquisition_refused
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^acquisition_refused
       }
   }
 }
@@ -365,12 +338,12 @@ test fn a_malformed_module_with_a_marker_shaped_spelling_refuses_the_lane_not_ze
   )
 }
 
-fn real_member_refusal_cause_is(name: String, path: String, content: String, reason: Symbol) -> Bool {
+fn real_member_refusal_cause_is(name: String, path: String, content: String, reason: v2.std.node.Symbol) -> Bool {
   match real_member_read(name: name, path: path, content: content) {
-    AcquisitionMemberReadOk { requests: _, test_markers: _ } => false
-    AcquisitionMemberReadRefused { refusal: refusal } =>
+    v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: _, test_markers: _ } => false
+    v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: refusal } =>
       match refusal {
-        AcquisitionMemberRefused { module: _, file: _, diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+        v2.compiler.module_acquisition.AcquisitionMemberRefused { module: _, file: _, diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
         _ => false
       }
   }

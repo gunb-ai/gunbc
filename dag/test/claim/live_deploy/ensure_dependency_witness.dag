@@ -1,134 +1,84 @@
 module test.claim.live_deploy.ensure_dependency_witness
 
-import std.types { Bool, String, Int }
-import std.optional { Optional, Present, Absent }
-import std.realization_reconcile { Converged, NotConverged }
-import gunbc.host.host_effect {
-  HostEffect,
-  HostEffectIntent,
-  HostEffectTransport,
-  HostOs,
-  LocalShell,
-  FleetSsh,
-  LiveDeployEnsureDependency,
-  ShellEffectApplied,
-  host_effect_identity_evidence,
-}
-import gunbc.host.host_effect_realize {
-  host_effect_apply,
-  live_deploy_ensure_package_fold,
-  live_deploy_ensure_ownership_marker_fold,
-  live_deploy_ensure_ownership_marker_plan,
-  live_deploy_ensure_stage_prefix,
-  live_deploy_ensure_stage_template,
-  RunArgvTransportOutcome,
-  RunArgvTransportObserved,
-  RunArgvTransportRefused,
-  ShellExecObserved,
-}
-import gunbc.host_command_binding { admitted_scratch_path }
-import gunbc.live_deploy.spec { DeploymentDependencyStep, EnsuredPackage, EnsuredOwnershipMarker }
-import gunbc.fabric.fabric_storage_placement {
-  FabricStorageOwnershipMarkerSpec,
-  fabric_storage_ownership_marker_spec,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.managed_directory { srv1_dashboard_service_principal }
-import extdeps.access.posix { file_mode_octal }
-import extdeps.exec.command { argv_words }
-import extdeps.package_managers.apt {
-  package_tailscale,
-  package_tmux,
-  apt_get_install_command,
-  AptGetInstallCommandReady,
-  AptGetInstallCommandRefused,
-}
-import extdeps.package_managers.dpkg { dpkg_query_status_command }
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_ipv4 }
-import extdeps.network.ipv4 { ipv4_address }
-import extdeps.ssh.known_hosts { openssh_standard_port }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,SshTarget }
-import gunbc.fleet.fleet_intent { srv1_host }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_execution_context_hermetic_witness_fixture }
 
-fn observed(exit_code: Int, stdout: String, stderr: String) -> RunArgvTransportOutcome {
-  RunArgvTransportObserved {
-    observed: ShellExecObserved { exit_code: exit_code, success: exit_code == 0, stdout: stdout, stderr: stderr },
+fn observed(exit_code: Int, stdout: String, stderr: String) -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  gunbc.host.host_effect_realize.RunArgvTransportObserved {
+    observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: exit_code, success: exit_code == 0, stdout: stdout, stderr: stderr },
   }
 }
 
-fn refused(reason: String) -> RunArgvTransportOutcome {
-  RunArgvTransportRefused { reason: reason }
+fn refused(reason: String) -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: reason }
 }
 
-fn tmux_dep() -> DeploymentDependencyStep {
-  DeploymentDependencyStep { kind: TmuxPackage, subject: EnsuredPackage { package: package_tmux } }
+fn tmux_dep() -> gunbc.live_deploy.spec.DeploymentDependencyStep {
+  gunbc.live_deploy.spec.DeploymentDependencyStep { kind: TmuxPackage, subject: gunbc.live_deploy.spec.EnsuredPackage { package: extdeps.package_managers.apt.package_tmux } }
 }
 
-fn tailscale_dep() -> DeploymentDependencyStep {
-  DeploymentDependencyStep { kind: TailscalePackage, subject: EnsuredPackage { package: package_tailscale } }
+fn tailscale_dep() -> gunbc.live_deploy.spec.DeploymentDependencyStep {
+  gunbc.live_deploy.spec.DeploymentDependencyStep { kind: TailscalePackage, subject: gunbc.live_deploy.spec.EnsuredPackage { package: extdeps.package_managers.apt.package_tailscale } }
 }
 
-fn marker_dep() -> DeploymentDependencyStep {
-  DeploymentDependencyStep {
+fn marker_dep() -> gunbc.live_deploy.spec.DeploymentDependencyStep {
+  gunbc.live_deploy.spec.DeploymentDependencyStep {
     kind: FabricStorageOwnershipMarker,
-    subject: EnsuredOwnershipMarker { marker: marker_spec() },
+    subject: gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker: marker_spec() },
   }
 }
 
-fn marker_spec() -> FabricStorageOwnershipMarkerSpec {
-  fabric_storage_ownership_marker_spec(instance: srv1_live_dashboard_instance())
+fn marker_spec() -> gunbc.fabric.fabric_storage_placement.FabricStorageOwnershipMarkerSpec {
+  gunbc.fabric.fabric_storage_placement.fabric_storage_ownership_marker_spec(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
 }
 
-fn fold_intent(dep: DeploymentDependencyStep) -> HostEffectIntent {
-  HostEffectIntent {
-    target: HostOs { node: srv1_host },
-    effect: LiveDeployEnsureDependency { dep: dep },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell,
+fn fold_intent(dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> gunbc.host.host_effect.HostEffectIntent {
+  gunbc.host.host_effect.HostEffectIntent {
+    target: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host },
+    effect: gunbc.host.host_effect.LiveDeployEnsureDependency { dep: dep },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
     privilege_denial: none,
   }
 }
 
 test fn probe_answered_installed_converges_with_the_probes_own_observation() -> Bool {
-  match live_deploy_ensure_package_fold(
-    package: package_tmux,
+  match gunbc.host.host_effect_realize.live_deploy_ensure_package_fold(
+    package: extdeps.package_managers.apt.package_tmux,
     probe: observed(exit_code: 0, stdout: "Package: tmux\nStatus: install ok installed\n", stderr: ""),
     install: refused("must never be consulted on this path"),
     intent: fold_intent(dep: tmux_dep()),
   ) {
-    Converged { evidence: e } =>
+    std.realization_reconcile.Converged { evidence: e } =>
       match e {
-        ShellEffectApplied { exit_code: c, stdout: out, stderr: err } => c == 0 && string_contains(s: out, pattern: "Status: install ok installed") && err == ""
+        gunbc.host.host_effect.ShellEffectApplied { exit_code: c, stdout: out, stderr: err } => c == 0 && string_contains(s: out, pattern: "Status: install ok installed") && err == ""
         _ => false
       }
-    NotConverged { reason: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
   }
 }
 
 test fn a_config_files_leftover_exits_zero_and_is_not_read_as_installed() -> Bool {
-  match live_deploy_ensure_package_fold(
-    package: package_tailscale,
+  match gunbc.host.host_effect_realize.live_deploy_ensure_package_fold(
+    package: extdeps.package_managers.apt.package_tailscale,
     probe: observed(exit_code: 0, stdout: "Package: tailscale\nStatus: deinstall ok config-files\n", stderr: ""),
     install: refused("supplied not-run for this claim"),
     intent: fold_intent(dep: tailscale_dep()),
   ) {
-    Converged { evidence: _ } => false
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "apt-get install")
         && !string_contains(s: r, pattern: "never read as absent")
   }
 }
 
 test fn an_unreadable_probe_state_refuses_and_never_authorizes_an_install() -> Bool {
-  match live_deploy_ensure_package_fold(
-    package: package_tmux,
+  match gunbc.host.host_effect_realize.live_deploy_ensure_package_fold(
+    package: extdeps.package_managers.apt.package_tmux,
     probe: observed(exit_code: 0, stdout: "Package: tmux\n", stderr: ""),
     install: refused("must never run on this path"),
     intent: fold_intent(dep: tmux_dep()),
   ) {
-    Converged { evidence: _ } => false
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "state could not be read")
         && string_contains(s: r, pattern: "never read as absent")
         && string_contains(s: r, pattern: "the install was not attempted")
@@ -136,30 +86,30 @@ test fn an_unreadable_probe_state_refuses_and_never_authorizes_an_install() -> B
 }
 
 test fn probe_answered_absent_installs_and_the_install_outcome_wins() -> Bool {
-  match live_deploy_ensure_package_fold(
-    package: package_tmux,
+  match gunbc.host.host_effect_realize.live_deploy_ensure_package_fold(
+    package: extdeps.package_managers.apt.package_tmux,
     probe: observed(exit_code: 1, stdout: "", stderr: "dpkg-query: package 'tmux' is not installed and no information is available"),
     install: observed(exit_code: 0, stdout: "installing tmux", stderr: ""),
     intent: fold_intent(dep: tmux_dep()),
   ) {
-    Converged { evidence: e } =>
+    std.realization_reconcile.Converged { evidence: e } =>
       match e {
-        ShellEffectApplied { exit_code: c, stdout: out, stderr: _ } => c == 0 && out == "installing tmux"
+        gunbc.host.host_effect.ShellEffectApplied { exit_code: c, stdout: out, stderr: _ } => c == 0 && out == "installing tmux"
         _ => false
       }
-    NotConverged { reason: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
   }
 }
 
 test fn a_failing_install_refuses_with_the_installs_status() -> Bool {
-  match live_deploy_ensure_package_fold(
-    package: package_tailscale,
+  match gunbc.host.host_effect_realize.live_deploy_ensure_package_fold(
+    package: extdeps.package_managers.apt.package_tailscale,
     probe: observed(exit_code: 1, stdout: "", stderr: "dpkg-query: package 'tailscale' is not installed and no information is available"),
     install: observed(exit_code: 100, stdout: "", stderr: "E: Unable to locate package tailscale"),
     intent: fold_intent(dep: tailscale_dep()),
   ) {
-    Converged { evidence: _ } => false
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "ran its apt-get install for tailscale")
         && string_contains(s: r, pattern: "exited 100")
         && string_contains(s: r, pattern: "Unable to locate package tailscale")
@@ -167,14 +117,14 @@ test fn a_failing_install_refuses_with_the_installs_status() -> Bool {
 }
 
 test fn install_refusal_refuses_without_claiming_an_exit_status() -> Bool {
-  match live_deploy_ensure_package_fold(
-    package: package_tmux,
+  match gunbc.host.host_effect_realize.live_deploy_ensure_package_fold(
+    package: extdeps.package_managers.apt.package_tmux,
     probe: observed(exit_code: 1, stdout: "", stderr: "dpkg-query: package 'tmux' is not installed and no information is available"),
     install: refused("the typed transport declined to start apt-get"),
     intent: fold_intent(dep: tmux_dep()),
   ) {
-    Converged { evidence: _ } => false
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "could not run its apt-get install")
         && string_contains(s: r, pattern: "declined to start apt-get")
         && !string_contains(s: r, pattern: "exited")
@@ -182,14 +132,14 @@ test fn install_refusal_refuses_without_claiming_an_exit_status() -> Bool {
 }
 
 test fn probe_refusal_refuses_before_either_leg_ran() -> Bool {
-  match live_deploy_ensure_package_fold(
-    package: package_tailscale,
+  match gunbc.host.host_effect_realize.live_deploy_ensure_package_fold(
+    package: extdeps.package_managers.apt.package_tailscale,
     probe: refused("probe transport declined"),
     install: refused("install transport declined"),
     intent: fold_intent(dep: tailscale_dep()),
   ) {
-    Converged { evidence: _ } => false
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "refused before the install-state probe for package tailscale ran")
         && string_contains(s: r, pattern: "the install was not attempted either")
         && !string_contains(s: r, pattern: "exited")
@@ -197,7 +147,7 @@ test fn probe_refusal_refuses_before_either_leg_ran() -> Bool {
 }
 
 test fn unadmitted_scratch_refuses_without_claiming_any_leg_ran() -> Bool {
-  match live_deploy_ensure_ownership_marker_fold(
+  match gunbc.host.host_effect_realize.live_deploy_ensure_ownership_marker_fold(
     marker: marker_spec(),
     scratch: refused("mktemp transport declined"),
     written: refused("must never be consulted"),
@@ -205,15 +155,15 @@ test fn unadmitted_scratch_refuses_without_claiming_any_leg_ran() -> Bool {
     discarded: refused("must never be consulted"),
     intent: fold_intent(dep: marker_dep()),
   ) {
-    Converged { evidence: _ } => false
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "refused at scratch acquisition before any leg ran")
         && string_contains(s: r, pattern: "no marker was staged, installed, or discarded")
   }
 }
 
 test fn an_unprefixable_scratch_answer_gates_every_leg() -> Bool {
-  match live_deploy_ensure_ownership_marker_fold(
+  match gunbc.host.host_effect_realize.live_deploy_ensure_ownership_marker_fold(
     marker: marker_spec(),
     scratch: observed(exit_code: 0, stdout: "/var/tmp/somewhere-else\n", stderr: ""),
     written: refused("must never be consulted"),
@@ -221,8 +171,8 @@ test fn an_unprefixable_scratch_answer_gates_every_leg() -> Bool {
     discarded: refused("must never be consulted"),
     intent: fold_intent(dep: marker_dep()),
   ) {
-    Converged { evidence: _ } => false
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "refused at scratch acquisition")
         && string_contains(s: r, pattern: "this route will not admit")
         && !string_contains(s: r, pattern: "exited")
@@ -230,15 +180,15 @@ test fn an_unprefixable_scratch_answer_gates_every_leg() -> Bool {
 }
 
 test fn the_scratch_answer_is_validated_against_the_routes_prefix() -> Bool {
-  admitted_scratch_path(prefix: live_deploy_ensure_stage_prefix, stdout: "/tmp/gunbc-live-deploy-ensure-AAAABBBB\n")
-    == Present { value: "/tmp/gunbc-live-deploy-ensure-AAAABBBB" }
-    && admitted_scratch_path(prefix: live_deploy_ensure_stage_prefix, stdout: "/tmp/somebody-elses-dir\n") == none
-    && starts_with(s: live_deploy_ensure_stage_template as String, prefix: live_deploy_ensure_stage_prefix)
-    && ends_with(s: live_deploy_ensure_stage_template as String, suffix: "XXXXXXXXXX")
+  gunbc.host_command_binding.admitted_scratch_path(prefix: gunbc.host.host_effect_realize.live_deploy_ensure_stage_prefix, stdout: "/tmp/gunbc-live-deploy-ensure-AAAABBBB\n")
+    == std.optional.Present { value: "/tmp/gunbc-live-deploy-ensure-AAAABBBB" }
+    && gunbc.host_command_binding.admitted_scratch_path(prefix: gunbc.host.host_effect_realize.live_deploy_ensure_stage_prefix, stdout: "/tmp/somebody-elses-dir\n") == none
+    && starts_with(s: gunbc.host.host_effect_realize.live_deploy_ensure_stage_template as String, prefix: gunbc.host.host_effect_realize.live_deploy_ensure_stage_prefix)
+    && ends_with(s: gunbc.host.host_effect_realize.live_deploy_ensure_stage_template as String, suffix: "XXXXXXXXXX")
 }
 
 test fn a_failed_cleanup_survives_into_the_refusal() -> Bool {
-  match live_deploy_ensure_ownership_marker_fold(
+  match gunbc.host.host_effect_realize.live_deploy_ensure_ownership_marker_fold(
     marker: marker_spec(),
     scratch: observed(exit_code: 0, stdout: "/tmp/gunbc-live-deploy-ensure-AAAABBBB", stderr: ""),
     written: observed(exit_code: 1, stdout: "", stderr: "dd: no space left on device"),
@@ -246,8 +196,8 @@ test fn a_failed_cleanup_survives_into_the_refusal() -> Bool {
     discarded: observed(exit_code: 1, stdout: "", stderr: "rm: cannot remove"),
     intent: fold_intent(dep: marker_dep()),
   ) {
-    Converged { evidence: _ } => false
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "ran its stage write for")
         && string_contains(s: r, pattern: "no space left on device")
         && string_contains(s: r, pattern: "the scratch discard exited 1")
@@ -255,7 +205,7 @@ test fn a_failed_cleanup_survives_into_the_refusal() -> Bool {
 }
 
 test fn the_success_receipt_names_the_marker_and_the_discard() -> Bool {
-  match live_deploy_ensure_ownership_marker_fold(
+  match gunbc.host.host_effect_realize.live_deploy_ensure_ownership_marker_fold(
     marker: marker_spec(),
     scratch: observed(exit_code: 0, stdout: "/tmp/gunbc-live-deploy-ensure-AAAABBBB", stderr: ""),
     written: observed(exit_code: 0, stdout: "", stderr: ""),
@@ -263,16 +213,16 @@ test fn the_success_receipt_names_the_marker_and_the_discard() -> Bool {
     discarded: observed(exit_code: 0, stdout: "", stderr: ""),
     intent: fold_intent(dep: marker_dep()),
   ) {
-    Converged { evidence: e } =>
+    std.realization_reconcile.Converged { evidence: e } =>
       match e {
-        ShellEffectApplied { exit_code: c, stdout: out, stderr: _ } =>
+        gunbc.host.host_effect.ShellEffectApplied { exit_code: c, stdout: out, stderr: _ } =>
           c == 0
             && string_contains(s: out, pattern: "marker installed at ")
             && string_contains(s: out, pattern: marker_spec().path as String)
             && string_contains(s: out, pattern: "the scratch directory was discarded")
         _ => false
       }
-    NotConverged { reason: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
   }
 }
 
@@ -280,17 +230,17 @@ test fn the_plan_elevates_only_the_install_and_params_carry_policy() -> Bool {
   let scratch = "/tmp/gunbc-live-deploy-ensure-AAAABBBB"
   let marker = marker_spec()
   let staged = "/tmp/gunbc-live-deploy-ensure-AAAABBBB/store-ownership-marker"
-  let plan = live_deploy_ensure_ownership_marker_plan(scratch_dir: scratch, marker: marker)
-  let write_words = argv_words(command: plan.stage_write)
-  let install_words = argv_words(command: plan.install)
-  let discard_words = argv_words(command: plan.discard)
+  let plan = gunbc.host.host_effect_realize.live_deploy_ensure_ownership_marker_plan(scratch_dir: scratch, marker: marker)
+  let write_words = extdeps.exec.command.argv_words(command: plan.stage_write)
+  let install_words = extdeps.exec.command.argv_words(command: plan.install)
+  let discard_words = extdeps.exec.command.argv_words(command: plan.discard)
   write_words == ["dd", concat("of=", staged), "status=none"]
     && install_words == [
       "/usr/bin/sudo",
       "-n",
       "install",
       "-m",
-      file_mode_octal(mode: marker.mode),
+      extdeps.access.posix.file_mode_octal(mode: marker.mode),
       "-o",
       marker.owner as String,
       "-g",
@@ -298,55 +248,55 @@ test fn the_plan_elevates_only_the_install_and_params_carry_policy() -> Bool {
       staged,
       marker.path as String,
     ]
-    && file_mode_octal(mode: marker.mode) == "0644"
+    && extdeps.access.posix.file_mode_octal(mode: marker.mode) == "0644"
     && discard_words == ["rm", "-rf", "--one-file-system", scratch]
     && !string_contains(s: join(write_words, " "), pattern: marker.content as String)
 }
 
 test fn the_package_commands_derive_from_their_operation_rows() -> Bool {
-  match apt_get_install_command(package: package_tailscale) {
-    AptGetInstallCommandRefused { cause: _ } => false
-    AptGetInstallCommandReady { command: install } =>
-      argv_words(command: dpkg_query_status_command(package: package_tmux)) == ["dpkg-query", "-s", "tmux"]
-        && argv_words(command: install) == ["apt-get", "install", "--yes", "tailscale"]
-        && !string_contains(s: join(argv_words(command: install), " "), pattern: "sudo")
+  match extdeps.package_managers.apt.apt_get_install_command(package: extdeps.package_managers.apt.package_tailscale) {
+    extdeps.package_managers.apt.AptGetInstallCommandRefused { cause: _ } => false
+    extdeps.package_managers.apt.AptGetInstallCommandReady { command: install } =>
+      extdeps.exec.command.argv_words(command: extdeps.package_managers.dpkg.dpkg_query_status_command(package: extdeps.package_managers.apt.package_tmux)) == ["dpkg-query", "-s", "tmux"]
+        && extdeps.exec.command.argv_words(command: install) == ["apt-get", "install", "--yes", "tailscale"]
+        && !string_contains(s: join(extdeps.exec.command.argv_words(command: install), " "), pattern: "sudo")
   }
 }
 
 test fn both_subject_arms_reach_the_transport_as_argv_not_as_a_script_body() -> Bool {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => false
-    Present { value: context } => {
-      let transport = FleetSsh {kind: ProbeLeg,
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => false
+    std.optional.Present { value: context } => {
+      let transport = gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
         target: witness_ssh_target(),
         context: context,
       }
-      argv_carrier_refusal(effect: LiveDeployEnsureDependency { dep: tmux_dep() }, transport: transport)
-        && argv_carrier_refusal(effect: LiveDeployEnsureDependency { dep: marker_dep() }, transport: transport)
+      argv_carrier_refusal(effect: gunbc.host.host_effect.LiveDeployEnsureDependency { dep: tmux_dep() }, transport: transport)
+        && argv_carrier_refusal(effect: gunbc.host.host_effect.LiveDeployEnsureDependency { dep: marker_dep() }, transport: transport)
     }
   }
 }
 
-fn argv_carrier_refusal(effect: HostEffect, transport: HostEffectTransport) -> Bool {
-  match host_effect_apply(
-    target: HostOs { node: srv1_host },
+fn argv_carrier_refusal(effect: gunbc.host.host_effect.HostEffect, transport: gunbc.host.host_effect.HostEffectTransport) -> Bool {
+  match gunbc.host.host_effect_realize.host_effect_apply(
+    target: (gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host }),
     effect: effect,
-    evidence: host_effect_identity_evidence,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
     transport: transport
   ) {
-    Converged { evidence: _ } => false
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "The command is typed argv")
         && !string_contains(s: r, pattern: "This carrier is a shell script BODY")
   }
 }
 
-fn witness_ssh_target() -> SshTarget {
-  SshTarget {
-    address: socket_address(
-      host: host_by_ipv4(addr: ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: 7)),
-      port: openssh_standard_port,
+fn witness_ssh_target() -> gunbc.fleet.fleet_known_hosts_anchor.SshTarget {
+  gunbc.fleet.fleet_known_hosts_anchor.SshTarget {
+    address: extdeps.network.endpoint.socket_address(
+      host: extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: 7)),
+      port: extdeps.ssh.known_hosts.openssh_standard_port,
     ),
-    principal: srv1_dashboard_service_principal().name,
+    principal: gunbc.managed_directory.srv1_dashboard_service_principal().name,
   }
 }

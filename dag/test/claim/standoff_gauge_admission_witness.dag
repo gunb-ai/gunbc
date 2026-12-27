@@ -1,180 +1,164 @@
 module test.claim.standoff_gauge_admission_witness
 
-import std.types { Bool, List }
-import std.measure { Micrometer, micrometer, micrometer_count, millimeter }
-import extdeps.printing.fdm { BuildEnvelope, build_envelope, PartFits, PartExceedsEnvelope }
-import extdeps.printing.bambu_lab_a1_mini { a1_mini_build_envelope }
-import extdeps.standards.motherboard_mounting_location {
-  MountingLocation, MountingLocationId, mounting_location, LocB, LocC, LocF, LocH, LocJ, LocL, LocM, LocR, LocS,
-}
-import extdeps.standards.micro_atx { micro_atx_mounting_locations, micro_atx_standard_hole_diameter }
-import product.printed_chassis.coupon { OpThroughHole }
-import product.printed_chassis.standoff_gauge {
-  LocationLookup, LocationFound, LocationAbsent, LocationDuplicated, location_scan,
-  StandoffGaugeAdmission, GaugeAdmitted, GaugeLocationNotEnumerated, GaugeLocationsCoincide,
-  GaugeExceedsBuildEnvelope, GaugeLocationDuplicated, admit_standoff_gauge, gauge_edge_margin, gauge_thickness,
-  altrad8ud_standoff_gauge,
-}
-import std.nat { Nat }
 
-fn margin() -> Micrometer { micrometer(count: 8000) }
-fn thickness() -> Micrometer { micrometer(count: 3000) }
+fn margin() -> std.measure.Micrometer { std.measure.micrometer(count: 8000) }
+fn thickness() -> std.measure.Micrometer { std.measure.micrometer(count: 3000) }
 
 test fn w_the_declared_altrad8ud_gauge_is_admitted() -> Bool {
-  match altrad8ud_standoff_gauge {
-    GaugeAdmitted { geometry: g } => true
-    GaugeLocationNotEnumerated { requested: r } => false
-    GaugeLocationsCoincide { requested: r } => false
-    GaugeExceedsBuildEnvelope { fit: f } => false
-    GaugeLocationDuplicated { requested: dr, count: dc } => false
+  match product.printed_chassis.standoff_gauge.altrad8ud_standoff_gauge {
+    product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } => true
+    product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: f } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: dr, count: dc } => false
   }
 }
 
-data spec_read_locf_along: Micrometer = micrometer(count: 6350)
-data spec_read_locf_depth: Micrometer = micrometer(count: 33020)
-data spec_read_locc_along: Micrometer = micrometer(count: 163830)
-data spec_read_locc_depth: Micrometer = micrometer(count: 10160)
+data spec_read_locf_along: std.measure.Micrometer = std.measure.micrometer(count: 6350)
+data spec_read_locf_depth: std.measure.Micrometer = std.measure.micrometer(count: 33020)
+data spec_read_locc_along: std.measure.Micrometer = std.measure.micrometer(count: 163830)
+data spec_read_locc_depth: std.measure.Micrometer = std.measure.micrometer(count: 10160)
 
-fn spec_read_span_along() -> Nat {
-  micrometer_count(m: spec_read_locc_along) - micrometer_count(m: spec_read_locf_along)
+fn spec_read_span_along() -> std.nat.Nat {
+  std.measure.micrometer_count(m: spec_read_locc_along) - std.measure.micrometer_count(m: spec_read_locf_along)
 }
 
-fn spec_read_span_depth() -> Nat {
-  micrometer_count(m: spec_read_locf_depth) - micrometer_count(m: spec_read_locc_depth)
+fn spec_read_span_depth() -> std.nat.Nat {
+  std.measure.micrometer_count(m: spec_read_locf_depth) - std.measure.micrometer_count(m: spec_read_locc_depth)
 }
 
 test fn w_the_live_population_matches_an_independent_reading_of_the_spec() -> Bool {
-  match location_scan(rows: micro_atx_mounting_locations, id: LocF) {
-    LocationFound { location: f } => match location_scan(rows: micro_atx_mounting_locations, id: LocC) {
-      LocationFound { location: c } =>
-        micrometer_count(m: f.along_rear_edge) == micrometer_count(m: spec_read_locf_along) &&
-        micrometer_count(m: f.depth_from_rear_edge) == micrometer_count(m: spec_read_locf_depth) &&
-        micrometer_count(m: c.along_rear_edge) == micrometer_count(m: spec_read_locc_along) &&
-        micrometer_count(m: c.depth_from_rear_edge) == micrometer_count(m: spec_read_locc_depth)
-      LocationAbsent => false
-      LocationDuplicated { count: n } => false
+  match product.printed_chassis.standoff_gauge.location_scan(rows: extdeps.standards.micro_atx.micro_atx_mounting_locations, id: extdeps.standards.motherboard_mounting_location.LocF) {
+    product.printed_chassis.standoff_gauge.LocationFound { location: f } => match product.printed_chassis.standoff_gauge.location_scan(rows: extdeps.standards.micro_atx.micro_atx_mounting_locations, id: extdeps.standards.motherboard_mounting_location.LocC) {
+      product.printed_chassis.standoff_gauge.LocationFound { location: c } =>
+        std.measure.micrometer_count(m: f.along_rear_edge) == std.measure.micrometer_count(m: spec_read_locf_along) &&
+        std.measure.micrometer_count(m: f.depth_from_rear_edge) == std.measure.micrometer_count(m: spec_read_locf_depth) &&
+        std.measure.micrometer_count(m: c.along_rear_edge) == std.measure.micrometer_count(m: spec_read_locc_along) &&
+        std.measure.micrometer_count(m: c.depth_from_rear_edge) == std.measure.micrometer_count(m: spec_read_locc_depth)
+      product.printed_chassis.standoff_gauge.LocationAbsent => false
+      product.printed_chassis.standoff_gauge.LocationDuplicated { count: n } => false
     }
-    LocationAbsent => false
-    LocationDuplicated { count: n } => false
+    product.printed_chassis.standoff_gauge.LocationAbsent => false
+    product.printed_chassis.standoff_gauge.LocationDuplicated { count: n } => false
   }
 }
 
 test fn w_the_span_is_the_standards_own_separation() -> Bool {
-  match altrad8ud_standoff_gauge {
-    GaugeAdmitted { geometry: g } =>
-      micrometer_count(m: g.span_along_rear_edge) == spec_read_span_along() &&
-      micrometer_count(m: g.span_in_depth) == spec_read_span_depth()
-    GaugeLocationNotEnumerated { requested: r } => false
-    GaugeLocationsCoincide { requested: r } => false
-    GaugeExceedsBuildEnvelope { fit: f } => false
-    GaugeLocationDuplicated { requested: dr, count: dc } => false
+  match product.printed_chassis.standoff_gauge.altrad8ud_standoff_gauge {
+    product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } =>
+      std.measure.micrometer_count(m: g.span_along_rear_edge) == spec_read_span_along() &&
+      std.measure.micrometer_count(m: g.span_in_depth) == spec_read_span_depth()
+    product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: f } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: dr, count: dc } => false
   }
 }
 
 test fn w_a_foreign_population_moves_the_gauge() -> Bool {
   let shifted = [
-    mounting_location(id: LocF, along_rear_edge: micrometer(count: 10000),
-                      depth_from_rear_edge: micrometer(count: 20000)),
-    mounting_location(id: LocC, along_rear_edge: micrometer(count: 110000),
-                      depth_from_rear_edge: micrometer(count: 25000)),
+    extdeps.standards.motherboard_mounting_location.mounting_location(id: extdeps.standards.motherboard_mounting_location.LocF, along_rear_edge: std.measure.micrometer(count: 10000),
+                      depth_from_rear_edge: std.measure.micrometer(count: 20000)),
+    extdeps.standards.motherboard_mounting_location.mounting_location(id: extdeps.standards.motherboard_mounting_location.LocC, along_rear_edge: std.measure.micrometer(count: 110000),
+                      depth_from_rear_edge: std.measure.micrometer(count: 25000)),
   ]
-  match admit_standoff_gauge(rows: shifted, envelope: a1_mini_build_envelope, a: LocF, b: LocC,
+  match product.printed_chassis.standoff_gauge.admit_standoff_gauge(rows: shifted, envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope, a: extdeps.standards.motherboard_mounting_location.LocF, b: extdeps.standards.motherboard_mounting_location.LocC,
                              margin: margin(), thickness: thickness()) {
-    GaugeAdmitted { geometry: g } =>
-      micrometer_count(m: g.span_along_rear_edge) == 100000 &&
-      micrometer_count(m: g.span_in_depth) == 5000
-    GaugeLocationNotEnumerated { requested: r } => false
-    GaugeLocationsCoincide { requested: r } => false
-    GaugeExceedsBuildEnvelope { fit: f } => false
-    GaugeLocationDuplicated { requested: dr, count: dc } => false
+    product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } =>
+      std.measure.micrometer_count(m: g.span_along_rear_edge) == 100000 &&
+      std.measure.micrometer_count(m: g.span_in_depth) == 5000
+    product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: f } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: dr, count: dc } => false
   }
 }
 
 test fn w_a_location_the_standard_does_not_enumerate_refuses() -> Bool {
   let only_f = [
-    mounting_location(id: LocF, along_rear_edge: micrometer(count: 6350),
-                      depth_from_rear_edge: micrometer(count: 33020)),
+    extdeps.standards.motherboard_mounting_location.mounting_location(id: extdeps.standards.motherboard_mounting_location.LocF, along_rear_edge: std.measure.micrometer(count: 6350),
+                      depth_from_rear_edge: std.measure.micrometer(count: 33020)),
   ]
-  match admit_standoff_gauge(rows: only_f, envelope: a1_mini_build_envelope, a: LocF, b: LocC,
+  match product.printed_chassis.standoff_gauge.admit_standoff_gauge(rows: only_f, envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope, a: extdeps.standards.motherboard_mounting_location.LocF, b: extdeps.standards.motherboard_mounting_location.LocC,
                              margin: margin(), thickness: thickness()) {
-    GaugeLocationNotEnumerated { requested: r } => r == LocC
-    GaugeAdmitted { geometry: g } => false
-    GaugeLocationsCoincide { requested: r } => false
-    GaugeExceedsBuildEnvelope { fit: f } => false
-    GaugeLocationDuplicated { requested: dr, count: dc } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: r } => r == extdeps.standards.motherboard_mounting_location.LocC
+    product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: f } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: dr, count: dc } => false
   }
 }
 
 test fn w_an_empty_population_refuses() -> Bool {
-  match admit_standoff_gauge(rows: [], envelope: a1_mini_build_envelope, a: LocF, b: LocC,
+  match product.printed_chassis.standoff_gauge.admit_standoff_gauge(rows: [], envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope, a: extdeps.standards.motherboard_mounting_location.LocF, b: extdeps.standards.motherboard_mounting_location.LocC,
                              margin: margin(), thickness: thickness()) {
-    GaugeLocationNotEnumerated { requested: r } => true
-    GaugeAdmitted { geometry: g } => false
-    GaugeLocationsCoincide { requested: r } => false
-    GaugeExceedsBuildEnvelope { fit: f } => false
-    GaugeLocationDuplicated { requested: dr, count: dc } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: r } => true
+    product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: f } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: dr, count: dc } => false
   }
 }
 
 test fn w_a_duplicated_location_refuses_rather_than_picking_one() -> Bool {
   let dup = [
-    mounting_location(id: LocF, along_rear_edge: micrometer(count: 6350),
-                      depth_from_rear_edge: micrometer(count: 33020)),
-    mounting_location(id: LocF, along_rear_edge: micrometer(count: 9999),
-                      depth_from_rear_edge: micrometer(count: 33020)),
-    mounting_location(id: LocC, along_rear_edge: micrometer(count: 163830),
-                      depth_from_rear_edge: micrometer(count: 10160)),
+    extdeps.standards.motherboard_mounting_location.mounting_location(id: extdeps.standards.motherboard_mounting_location.LocF, along_rear_edge: std.measure.micrometer(count: 6350),
+                      depth_from_rear_edge: std.measure.micrometer(count: 33020)),
+    extdeps.standards.motherboard_mounting_location.mounting_location(id: extdeps.standards.motherboard_mounting_location.LocF, along_rear_edge: std.measure.micrometer(count: 9999),
+                      depth_from_rear_edge: std.measure.micrometer(count: 33020)),
+    extdeps.standards.motherboard_mounting_location.mounting_location(id: extdeps.standards.motherboard_mounting_location.LocC, along_rear_edge: std.measure.micrometer(count: 163830),
+                      depth_from_rear_edge: std.measure.micrometer(count: 10160)),
   ]
-  match admit_standoff_gauge(rows: dup, envelope: a1_mini_build_envelope, a: LocF, b: LocC,
+  match product.printed_chassis.standoff_gauge.admit_standoff_gauge(rows: dup, envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope, a: extdeps.standards.motherboard_mounting_location.LocF, b: extdeps.standards.motherboard_mounting_location.LocC,
                              margin: margin(), thickness: thickness()) {
-    GaugeLocationDuplicated { requested: dr, count: dc } => dr == LocF && dc == 2
-    GaugeLocationNotEnumerated { requested: r } => false
-    GaugeAdmitted { geometry: g } => false
-    GaugeLocationsCoincide { requested: r } => false
-    GaugeExceedsBuildEnvelope { fit: f } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: dr, count: dc } => dr == extdeps.standards.motherboard_mounting_location.LocF && dc == 2
+    product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: f } => false
   }
 }
 
 test fn w_one_location_asked_for_twice_refuses() -> Bool {
-  match admit_standoff_gauge(rows: micro_atx_mounting_locations, envelope: a1_mini_build_envelope,
-                             a: LocF, b: LocF, margin: margin(), thickness: thickness()) {
-    GaugeLocationsCoincide { requested: r } => true
-    GaugeAdmitted { geometry: g } => false
-    GaugeLocationNotEnumerated { requested: r } => false
-    GaugeExceedsBuildEnvelope { fit: f } => false
-    GaugeLocationDuplicated { requested: dr, count: dc } => false
+  match product.printed_chassis.standoff_gauge.admit_standoff_gauge(rows: extdeps.standards.micro_atx.micro_atx_mounting_locations, envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope,
+                             a: extdeps.standards.motherboard_mounting_location.LocF, b: extdeps.standards.motherboard_mounting_location.LocF, margin: margin(), thickness: thickness()) {
+    product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: r } => true
+    product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: f } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: dr, count: dc } => false
   }
 }
 
 test fn w_a_gauge_too_long_for_the_bed_refuses() -> Bool {
-  match admit_standoff_gauge(rows: micro_atx_mounting_locations,
-                             envelope: build_envelope(x: millimeter(count: 60),
-                                                      y: millimeter(count: 60),
-                                                      z: millimeter(count: 60)),
-                             a: LocF, b: LocC, margin: margin(), thickness: thickness()) {
-    GaugeExceedsBuildEnvelope { fit: f } => match f {
-      PartExceedsEnvelope { first: fst, rest: rst } => true
-      PartFits => false
+  match product.printed_chassis.standoff_gauge.admit_standoff_gauge(rows: extdeps.standards.micro_atx.micro_atx_mounting_locations,
+                             envelope: extdeps.printing.fdm.build_envelope(x: std.measure.millimeter(count: 60),
+                                                      y: std.measure.millimeter(count: 60),
+                                                      z: std.measure.millimeter(count: 60)),
+                             a: extdeps.standards.motherboard_mounting_location.LocF, b: extdeps.standards.motherboard_mounting_location.LocC, margin: margin(), thickness: thickness()) {
+    product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: f } => match f {
+      extdeps.printing.fdm.PartExceedsEnvelope { first: fst, rest: rst } => true
+      extdeps.printing.fdm.PartFits => false
     }
-    GaugeAdmitted { geometry: g } => false
-    GaugeLocationNotEnumerated { requested: r } => false
-    GaugeLocationDuplicated { requested: dr, count: dc } => false
-    GaugeLocationsCoincide { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: dr, count: dc } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: r } => false
   }
 }
 
 test fn w_the_holes_carry_the_standards_diameter() -> Bool {
-  match altrad8ud_standoff_gauge {
-    GaugeAdmitted { geometry: g } => match g.holes.first() {
+  match product.printed_chassis.standoff_gauge.altrad8ud_standoff_gauge {
+    product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } => match g.holes.first() {
       Present { value: h } => match h {
-        OpThroughHole { diameter: d, center_x: cx, center_y: cy } =>
-          micrometer_count(m: d) == micrometer_count(m: micro_atx_standard_hole_diameter)
+        product.printed_chassis.coupon.OpThroughHole { diameter: d, center_x: cx, center_y: cy } =>
+          std.measure.micrometer_count(m: d) == std.measure.micrometer_count(m: extdeps.standards.micro_atx.micro_atx_standard_hole_diameter)
       }
       Absent => false
     }
-    GaugeLocationNotEnumerated { requested: r } => false
-    GaugeLocationsCoincide { requested: r } => false
-    GaugeExceedsBuildEnvelope { fit: f } => false
-    GaugeLocationDuplicated { requested: dr, count: dc } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: r } => false
+    product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: f } => false
+    product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: dr, count: dc } => false
   }
 }

@@ -1,109 +1,106 @@
 module test.claim.interpreter_list_read_optional_witness
 
-import std.live_tree { LiveTreeDisposition }
-import std.optional { Optional, Absent, Present }
-import std.types { Bool, List, Map, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
 
-data ilro_items: List<String> = ["a", "b", "c"]
+data ilro_items: std.types.List<String> = ["a", "b", "c"]
 
-data ilro_none: List<String> = []
+data ilro_none: std.types.List<String> = []
 
-data ilro_map: Map<String, String> = {"k": "v"}
+data ilro_map: std.types.Map<String, String> = {"k": "v"}
 
 test fn last_of_a_nonempty_list_is_present() -> Bool {
-  ilro_items.last() == Present { value: "c" }
+  ilro_items.last() == std.optional.Present { value: "c" }
 }
 
 test fn first_of_an_empty_list_is_absent_not_null() -> Bool {
-  ilro_none.first() == Absent
+  ilro_none.first() == std.optional.Absent
 }
 
 test fn last_of_an_empty_list_is_absent_not_null() -> Bool {
-  ilro_none.last() == Absent
+  ilro_none.last() == std.optional.Absent
 }
 
 test fn method_get_in_range_is_present_and_out_of_range_absent() -> Bool {
-  ilro_items.get(1) == Present { value: "b" } && ilro_items.get(3) == Absent
+  ilro_items.get(1) == std.optional.Present { value: "b" } && ilro_items.get(3) == std.optional.Absent
 }
 
 test fn free_get_in_range_is_present_and_out_of_range_absent() -> Bool {
-  get(ilro_items, 2) == Present { value: "c" } && get(ilro_items, 5) == Absent
+  get(ilro_items, 2) == std.optional.Present { value: "c" } && get(ilro_items, 5) == std.optional.Absent
 }
 
 test fn get_at_a_negative_index_is_absent() -> Bool {
-  ilro_items.get(0 - 1) == Absent
+  ilro_items.get(0 - 1) == std.optional.Absent
 }
 
 test fn a_match_on_each_read_answers_by_value() -> Bool {
-  (match ilro_items.last() { Present { value: v } => v == "c"  Absent => false })
-    && (match ilro_none.first() { Present { value: v } => false  Absent => true })
-    && (match ilro_items.get(1) { Present { value: v } => v == "b"  Absent => false })
+  (match ilro_items.last() { std.optional.Present { value: v } => v == "c"  std.optional.Absent => false })
+    && (match ilro_none.first() { std.optional.Present { value: v } => false  std.optional.Absent => true })
+    && (match ilro_items.get(1) { std.optional.Present { value: v } => v == "b"  std.optional.Absent => false })
 }
 
 test fn map_get_hit_is_present_and_miss_is_absent() -> Bool {
-  ilro_map.get("k") == Present { value: "v" } && ilro_map.get("z") == Absent
+  ilro_map.get("k") == std.optional.Present { value: "v" } && ilro_map.get("z") == std.optional.Absent
 }
 
 test fn a_match_on_map_get_answers_by_value() -> Bool {
-  (match ilro_map.get("k") { Present { value: v } => v == "v"  Absent => false })
-    && (match ilro_map.get("z") { Present { value: v } => false  Absent => true })
+  (match ilro_map.get("k") { std.optional.Present { value: v } => v == "v"  std.optional.Absent => false })
+    && (match ilro_map.get("z") { std.optional.Present { value: v } => false  std.optional.Absent => true })
 }
 
-type IlroAcc { bad: Optional<String> }
+type IlroAcc { bad: std.optional.Optional<String> }
 
 data ilro_acc_none: IlroAcc = IlroAcc { bad: none }
 
-data ilro_acc_some: IlroAcc = IlroAcc { bad: Present { value: "x" } }
+data ilro_acc_some: IlroAcc = IlroAcc { bad: std.optional.Present { value: "x" } }
 
 test fn a_none_field_is_absent_and_matches() -> Bool {
-  (match ilro_acc_none.bad { Present { value: v } => false  Absent => true })
-    && ilro_acc_none.bad == Absent
+  (match ilro_acc_none.bad { std.optional.Present { value: v } => false  std.optional.Absent => true })
+    && ilro_acc_none.bad == std.optional.Absent
 }
 
 test fn a_present_field_matches_present() -> Bool {
-  match ilro_acc_some.bad { Present { value: v } => v == "x"  Absent => false }
+  match ilro_acc_some.bad { std.optional.Present { value: v } => v == "x"  std.optional.Absent => false }
 }
 
 test fn parse_int_of_digits_is_present() -> Bool {
-  match parse_int(s: "42") { Present { value: n } => n == 42  Absent => false }
+  match parse_int(s: "42") { std.optional.Present { value: n } => n == 42  std.optional.Absent => false }
 }
 
 test fn parse_int_of_text_is_absent() -> Bool {
-  match parse_int(s: "x") { Present { value: n } => false  Absent => true }
-    && parse_int(s: "x") == Absent
+  match parse_int(s: "x") { std.optional.Present { value: n } => false  std.optional.Absent => true }
+    && parse_int(s: "x") == std.optional.Absent
 }
 
 test fn json_unescape_checked_of_plain_text_is_present_and_of_a_bad_escape_absent() -> Bool {
-  (match json_unescape_checked(s: "ab") { Present { value: t } => t == "ab"  Absent => false })
-    && json_unescape_checked(s: "\\q") == Absent
+  (match json_unescape_checked(s: "ab") { std.optional.Present { value: t } => t == "ab"  std.optional.Absent => false })
+    && json_unescape_checked(s: "\\q") == std.optional.Absent
 }
 
 type IlroRow { status: String }
 
-data ilro_rows: List<IlroRow> = [IlroRow { status: "ok" }]
+data ilro_rows: std.types.List<IlroRow> = [IlroRow { status: "ok" }]
 
-data ilro_no_rows: List<IlroRow> = []
+data ilro_no_rows: std.types.List<IlroRow> = []
 
 test fn a_field_read_off_an_absent_first_is_absent() -> Bool {
-  match ilro_no_rows.first().status { Present { value: s } => false  Absent => true }
+  match ilro_no_rows.first().status { std.optional.Present { value: s } => false  std.optional.Absent => true }
 }
 
 test fn a_field_read_off_a_present_first_is_present() -> Bool {
-  match ilro_rows.first().status { Present { value: s } => s == "ok"  Absent => false }
+  match ilro_rows.first().status { std.optional.Present { value: s } => s == "ok"  std.optional.Absent => false }
 }
 
-data ilro_ints: List<Int> = [1]
+data ilro_ints: std.types.List<Int> = [1]
 
-data ilro_no_ints: List<Int> = []
+data ilro_no_ints: std.types.List<Int> = []
 
 test fn a_present_first_matches_its_value_and_an_absent_first_matches_absent() -> Bool {
-  (match ilro_ints.first() { Present { value: v } => v == 1  Absent => false })
-    && (match ilro_no_ints.first() { Present { value: v } => false  Absent => true })
+  (match ilro_ints.first() { std.optional.Present { value: v } => v == 1  std.optional.Absent => false })
+    && (match ilro_no_ints.first() { std.optional.Present { value: v } => false  std.optional.Absent => true })
 }
 
-data ilro_no_int: Optional<Int> = none
+data ilro_no_int: std.optional.Optional<Int> = none
 
 test fn none_coalesced_takes_the_right_operand() -> Bool {
   (ilro_no_int ?? 1) == 1

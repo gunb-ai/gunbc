@@ -1,54 +1,41 @@
 module gunbc.auth.approval_broker_state_directories
 
-import gunbc.auth.approval_device_redemption {
-  approval_device_store_directory,
-  approval_jwks_cache_directory,
-}
-import gunbc.auth.approval_assertion_counter { approval_assertion_counter_directory }
-import gunbc.auth.approval_decision_store { approval_decision_store_root }
-import gunbc.managed_directory { ManagedDirectory, DirectoryDependent, EntriesUnmanaged, managed_directory_permissions }
-import gunbc.ownership { Ensured }
-import std.effect_grant { Read, Write, Execute }
-import std.types { NonEmptyStr, String, List, FilePath }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user }
-import extdeps.access.posix { PosixUser }
-import extdeps.tools.gnu_coreutils { coreutils_install_directory_owned_argv }
 
-fn broker_state_directory_writer() -> PosixUser {
-  fleet_posix_operator_user
+fn broker_state_directory_writer() -> extdeps.access.posix.PosixUser {
+  gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user
 }
 
-fn broker_state_directory(member: NonEmptyStr, path: NonEmptyStr) -> ManagedDirectory {
+fn broker_state_directory(member: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> gunbc.managed_directory.ManagedDirectory {
   let writer = broker_state_directory_writer()
-  ManagedDirectory {
+  gunbc.managed_directory.ManagedDirectory {
     member: member,
-    path: path as String as FilePath,
+    path: path as String as std.types.FilePath,
     owner: writer,
     group_principal: writer,
-    dependents: [DirectoryDependent { who: writer, needs: [Read, Write, Execute] }],
-    ownership: Ensured,
-    entries: EntriesUnmanaged,
+    dependents: [gunbc.managed_directory.DirectoryDependent { who: writer, needs: [std.effect_grant.Read, std.effect_grant.Write, std.effect_grant.Execute] }],
+    ownership: gunbc.ownership.Ensured,
+    entries: gunbc.managed_directory.EntriesUnmanaged,
   }
 }
 
-fn approval_decision_store_directory() -> ManagedDirectory {
-  broker_state_directory(member: "approval-decision-store", path: approval_decision_store_root)
+fn approval_decision_store_directory() -> gunbc.managed_directory.ManagedDirectory {
+  broker_state_directory(member: "approval-decision-store", path: gunbc.auth.approval_decision_store.approval_decision_store_root)
 }
 
-fn broker_state_directory_install_argv(d: ManagedDirectory) -> List<String> {
-  coreutils_install_directory_owned_argv(
-    mode: managed_directory_permissions(d: d).mode,
+fn broker_state_directory_install_argv(d: gunbc.managed_directory.ManagedDirectory) -> std.types.List<String> {
+  extdeps.tools.gnu_coreutils.coreutils_install_directory_owned_argv(
+    mode: gunbc.managed_directory.managed_directory_permissions(d: d).mode,
     owner: d.owner.name,
     group: d.group_principal.name,
     path: d.path,
   )
 }
 
-fn approval_broker_state_directories() -> List<ManagedDirectory> {
+fn approval_broker_state_directories() -> std.types.List<gunbc.managed_directory.ManagedDirectory> {
   [
-    approval_device_store_directory(),
-    approval_jwks_cache_directory(),
-    approval_assertion_counter_directory(),
+    gunbc.auth.approval_device_redemption.approval_device_store_directory(),
+    gunbc.auth.approval_device_redemption.approval_jwks_cache_directory(),
+    gunbc.auth.approval_assertion_counter.approval_assertion_counter_directory(),
     approval_decision_store_directory(),
   ]
 }

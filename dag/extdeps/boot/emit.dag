@@ -1,35 +1,26 @@
 module extdeps.boot.emit
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.boot.freestanding_payload { FreestandingPayloadRef, HollowPrebuiltInit, PrebuiltPayload }
-import extdeps.formats.elf.encode { encode_elf64_ehdr, encode_elf64_phdr }
-import extdeps.formats.elf.segments { Elf64Phdr }
-import extdeps.formats.elf.types { Elf64Ehdr, ElfIdent, byte_at_in_bounds }
-import extdeps.exec_format { EntryPoint }
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "refspecs.linuxfoundation.org/elf/gabi4+/ch4.eheader.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.boot.emit",
       decl_name: "pixel_writer_code_bytes",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data pixel_writer_payload_digest_label: NonEmptyStr = "freestanding-elf64-slice-0.5"
+data pixel_writer_payload_digest_label: std.types.NonEmptyStr = "freestanding-elf64-slice-0.5"
 
 data freestanding_load_vaddr: Int = 4194304
 
@@ -39,14 +30,14 @@ data freestanding_code_file_offset: Int = 120
 
 data freestanding_page_align: Int = 4096
 
-data pixel_writer_code_bytes: List<Int> = [
+data pixel_writer_code_bytes: std.types.List<Int> = [
   72, 184, 0, 128, 11, 0, 0, 0, 0, 0,
   102, 199, 0, 72, 15,
   244,
 ]
 
-fn freestanding_elf_ident() -> ElfIdent {
-  ElfIdent {
+fn freestanding_elf_ident() -> extdeps.formats.elf.types.ElfIdent {
+  extdeps.formats.elf.types.ElfIdent {
     mag0: elf_mag0,
     mag1: elf_mag1,
     mag2: elf_mag2,
@@ -59,8 +50,8 @@ fn freestanding_elf_ident() -> ElfIdent {
   }
 }
 
-fn freestanding_elf64_ehdr(code_bytes: List<Int>) -> Elf64Ehdr {
-  Elf64Ehdr {
+fn freestanding_elf64_ehdr(code_bytes: std.types.List<Int>) -> extdeps.formats.elf.types.Elf64Ehdr {
+  extdeps.formats.elf.types.Elf64Ehdr {
     ident: freestanding_elf_ident(),
     file_type: EtExec,
     machine: EmX86_64,
@@ -78,8 +69,8 @@ fn freestanding_elf64_ehdr(code_bytes: List<Int>) -> Elf64Ehdr {
   }
 }
 
-fn freestanding_pt_load_phdr(code_bytes: List<Int>) -> Elf64Phdr {
-  Elf64Phdr {
+fn freestanding_pt_load_phdr(code_bytes: std.types.List<Int>) -> extdeps.formats.elf.segments.Elf64Phdr {
+  extdeps.formats.elf.segments.Elf64Phdr {
     segment_type: PtLoad,
     flags: pf_r + pf_x,
     offset: freestanding_code_file_offset,
@@ -91,27 +82,27 @@ fn freestanding_pt_load_phdr(code_bytes: List<Int>) -> Elf64Phdr {
   }
 }
 
-fn emit_freestanding_elf64(code_bytes: List<Int>) -> List<Int> {
+fn emit_freestanding_elf64(code_bytes: std.types.List<Int>) -> std.types.List<Int> {
   append(
     append(
-      encode_elf64_ehdr(freestanding_elf64_ehdr(code_bytes)),
-      items: encode_elf64_phdr(freestanding_pt_load_phdr(code_bytes)),
+      extdeps.formats.elf.encode.encode_elf64_ehdr(freestanding_elf64_ehdr(code_bytes)),
+      items: extdeps.formats.elf.encode.encode_elf64_phdr(freestanding_pt_load_phdr(code_bytes)),
     ),
     items: code_bytes,
   )
 }
 
-fn freestanding_payload_digest(_bytes: List<Int>, _entry: Int) -> NonEmptyStr {
+fn freestanding_payload_digest(_bytes: std.types.List<Int>, _entry: Int) -> std.types.NonEmptyStr {
   pixel_writer_payload_digest_label
 }
 
-fn emit_pixel_writer_payload() -> FreestandingPayloadRef {
+fn emit_pixel_writer_payload() -> extdeps.boot.freestanding_payload.FreestandingPayloadRef {
   let code = pixel_writer_code_bytes
   let bytes = emit_freestanding_elf64(code)
   let entry = freestanding_load_vaddr
   EmittedPayload {
     digest: freestanding_payload_digest(bytes, entry),
-    entry: EntryPoint { virtual_address: entry },
+    entry: extdeps.exec_format.EntryPoint { virtual_address: entry },
   }
 }
 
@@ -120,9 +111,9 @@ fn witness_vga_base_matches_framebuffer_fact() -> Bool {
 }
 
 fn witness_pixel_writer_code_uses_vga_base() -> Bool {
-  byte_at_in_bounds(pixel_writer_code_bytes, 2) == 0
-    && byte_at_in_bounds(pixel_writer_code_bytes, 3) == 128
-    && byte_at_in_bounds(pixel_writer_code_bytes, 4) == 11
+  extdeps.formats.elf.types.byte_at_in_bounds(pixel_writer_code_bytes, 2) == 0
+    && extdeps.formats.elf.types.byte_at_in_bounds(pixel_writer_code_bytes, 3) == 128
+    && extdeps.formats.elf.types.byte_at_in_bounds(pixel_writer_code_bytes, 4) == 11
 }
 
 fn witness_emitted_file_size() -> Bool {
@@ -133,7 +124,7 @@ fn witness_emitted_file_size() -> Bool {
 fn witness_emitted_digest_non_empty() -> Bool {
   match emit_pixel_writer_payload() {
     EmittedPayload { digest: d, entry: _ } => d == pixel_writer_payload_digest_label
-    PrebuiltPayload { digest: _, entry: _ } => false
-    HollowPrebuiltInit { digest: _, entry: _ } => false
+    extdeps.boot.freestanding_payload.PrebuiltPayload { digest: _, entry: _ } => false
+    extdeps.boot.freestanding_payload.HollowPrebuiltInit { digest: _, entry: _ } => false
   }
 }

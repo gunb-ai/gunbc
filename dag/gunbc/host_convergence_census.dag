@@ -1,18 +1,5 @@
 module gunbc.host_convergence_census
 
-import std.types { Bool, List }
-import std.optional { Present, Absent }
-import std.algebra { list_map, length }
-import std.decl_ref {
-  DeclarationRef,
-  decl_ref,
-  declaration_ref_eq,
-  declaration_ref_in_list,
-}
-import std.dissolution {
-  DissolutionCondition,
-  retires_dissolution,
-}
 
 type ProtocolPhases {
   selects: Bool
@@ -66,34 +53,34 @@ type PersistentHostEffectStatus
 
 type HostConvergenceDisposition
   = RetainAuthority
-  | BindToAuthority { target: DeclarationRef }
-  | RenameOutOfConvergence { canonical: DeclarationRef }
-  | ReplaceAndDelete { successor: DeclarationRef, terminal: DeclarationRef? }
-  | OutsideHostConvergence { protocol: DeclarationRef }
+  | BindToAuthority { target: std.decl_ref.DeclarationRef }
+  | RenameOutOfConvergence { canonical: std.decl_ref.DeclarationRef }
+  | ReplaceAndDelete { successor: std.decl_ref.DeclarationRef, terminal: std.decl_ref.DeclarationRef? }
+  | OutsideHostConvergence { protocol: std.decl_ref.DeclarationRef }
 
 type HostConvergenceCensusRow {
-  identity: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
   subject: HostConvergenceSubject
   phases: ProtocolPhases
-  current_authority: DeclarationRef
+  current_authority: std.decl_ref.DeclarationRef
   persistent_host_effect: PersistentHostEffectStatus
   disposition: HostConvergenceDisposition
-  first_consumer: DeclarationRef
-  deletion: DissolutionCondition?
+  first_consumer: std.decl_ref.DeclarationRef
+  deletion: std.dissolution.DissolutionCondition?
 }
 
 type HostConvergenceCensusRefusal
-  = DuplicateDeclaration { identity: DeclarationRef }
-  | SelfSuccessor { identity: DeclarationRef }
+  = DuplicateDeclaration { identity: std.decl_ref.DeclarationRef }
+  | SelfSuccessor { identity: std.decl_ref.DeclarationRef }
 
 type HostConvergenceCensus
-  = CensusWellFormed { rows: List<HostConvergenceCensusRow> }
+  = CensusWellFormed { rows: std.types.List<HostConvergenceCensusRow> }
   | CensusMalformed { cause: HostConvergenceCensusRefusal }
 
 type CensusIdentityJoin
   = IdentitiesCovered
-  | IdentityMissingFromCensus { identity: DeclarationRef }
-  | IdentityDuplicatedInCensus { identity: DeclarationRef }
+  | IdentityMissingFromCensus { identity: std.decl_ref.DeclarationRef }
+  | IdentityDuplicatedInCensus { identity: std.decl_ref.DeclarationRef }
 
 fn none_phases() -> ProtocolPhases {
   ProtocolPhases {
@@ -150,13 +137,13 @@ fn phases_with_host_effect(phases: ProtocolPhases, status: PersistentHostEffectS
 }
 
 fn census_row(
-  identity: DeclarationRef,
+  identity: std.decl_ref.DeclarationRef,
   subject: HostConvergenceSubject,
   phases: ProtocolPhases,
-  current_authority: DeclarationRef,
+  current_authority: std.decl_ref.DeclarationRef,
   persistent_host_effect: PersistentHostEffectStatus,
   disposition: HostConvergenceDisposition,
-  first_consumer: DeclarationRef,
+  first_consumer: std.decl_ref.DeclarationRef,
 ) -> HostConvergenceCensusRow {
   HostConvergenceCensusRow {
     identity: identity,
@@ -170,14 +157,14 @@ fn census_row(
   }
 }
 
-fn intended_authority(row: HostConvergenceCensusRow) -> DeclarationRef {
+fn intended_authority(row: HostConvergenceCensusRow) -> std.decl_ref.DeclarationRef {
   match row.disposition {
     RetainAuthority => row.current_authority
     BindToAuthority { target: t } => t
     ReplaceAndDelete { successor: s, terminal: term } =>
       match term {
-        Present { value: home } => home
-        Absent => s
+        std.optional.Present { value: home } => home
+        std.optional.Absent => s
       }
     RenameOutOfConvergence { canonical: c } => c
     OutsideHostConvergence { protocol: p } => p
@@ -196,41 +183,41 @@ fn disposition_is_retain(d: HostConvergenceDisposition) -> Bool {
 
 fn owed_dissolution(
   disposition: HostConvergenceDisposition,
-  identity: DeclarationRef,
-) -> DissolutionCondition? {
+  identity: std.decl_ref.DeclarationRef,
+) -> std.dissolution.DissolutionCondition? {
   if disposition_is_retain(d: disposition) {
     none
   } else {
-    Present { value: retires_dissolution(ref: identity) }
+    std.optional.Present { value: std.dissolution.retires_dissolution(ref: identity) }
   }
 }
 
 fn row_is_well_formed(row: HostConvergenceCensusRow) -> HostConvergenceCensusRefusal? {
   match row.disposition {
     BindToAuthority { target: _ } =>
-      if declaration_ref_eq(a: row.identity, b: intended_authority(row: row)) {
-        Present { value: SelfSuccessor { identity: row.identity } }
+      if std.decl_ref.declaration_ref_eq(a: row.identity, b: intended_authority(row: row)) {
+        std.optional.Present { value: SelfSuccessor { identity: row.identity } }
       } else {
         none
       }
     RenameOutOfConvergence { canonical: _ } =>
-      if declaration_ref_eq(a: row.identity, b: intended_authority(row: row)) {
-        Present { value: SelfSuccessor { identity: row.identity } }
+      if std.decl_ref.declaration_ref_eq(a: row.identity, b: intended_authority(row: row)) {
+        std.optional.Present { value: SelfSuccessor { identity: row.identity } }
       } else {
         none
       }
     ReplaceAndDelete { successor: s, terminal: term } =>
-      if declaration_ref_eq(a: row.identity, b: s) {
-        Present { value: SelfSuccessor { identity: row.identity } }
+      if std.decl_ref.declaration_ref_eq(a: row.identity, b: s) {
+        std.optional.Present { value: SelfSuccessor { identity: row.identity } }
       } else {
         match term {
-          Present { value: home } =>
-            if declaration_ref_eq(a: row.identity, b: home) {
-              Present { value: SelfSuccessor { identity: row.identity } }
+          std.optional.Present { value: home } =>
+            if std.decl_ref.declaration_ref_eq(a: row.identity, b: home) {
+              std.optional.Present { value: SelfSuccessor { identity: row.identity } }
             } else {
               none
             }
-          Absent => none
+          std.optional.Absent => none
         }
       }
     RetainAuthority => none
@@ -245,18 +232,18 @@ fn admit_census_step(
   match acc {
     CensusMalformed { cause: c } => CensusMalformed { cause: c }
     CensusWellFormed { rows: seen } =>
-      if declaration_ref_in_list(target: row.identity, refs: list_map(xs: seen, f: fn(r) { r.identity })) {
+      if std.decl_ref.declaration_ref_in_list(target: row.identity, refs: std.algebra.list_map(xs: seen, f: fn(r) { r.identity })) {
         CensusMalformed { cause: DuplicateDeclaration { identity: row.identity } }
       } else {
         match row_is_well_formed(row: row) {
-          Present { value: cause } => CensusMalformed { cause: cause }
-          Absent => CensusWellFormed { rows: concat(seen, [row]) }
+          std.optional.Present { value: cause } => CensusMalformed { cause: cause }
+          std.optional.Absent => CensusWellFormed { rows: concat(seen, [row]) }
         }
       }
   }
 }
 
-fn admit_host_convergence_census(rows: List<HostConvergenceCensusRow>) -> HostConvergenceCensus {
+fn admit_host_convergence_census(rows: std.types.List<HostConvergenceCensusRow>) -> HostConvergenceCensus {
   fold(rows, init: CensusWellFormed { rows: [] }, f: fn(acc, row) {
     admit_census_step(acc: acc, row: row)
   })
@@ -270,19 +257,19 @@ fn census_is_well_formed(census: HostConvergenceCensus) -> Bool {
 }
 
 fn census_identity_join(
-  required: List<DeclarationRef>,
-  rows: List<HostConvergenceCensusRow>,
+  required: std.types.List<std.decl_ref.DeclarationRef>,
+  rows: std.types.List<HostConvergenceCensusRow>,
 ) -> CensusIdentityJoin {
   fold(required, init: IdentitiesCovered, f: fn(acc, id) {
     match acc {
       IdentityMissingFromCensus { identity: m } => IdentityMissingFromCensus { identity: m }
       IdentityDuplicatedInCensus { identity: d } => IdentityDuplicatedInCensus { identity: d }
       IdentitiesCovered => {
-        let hits = filter(xs: rows, predicate: fn(r) { declaration_ref_eq(a: r.identity, b: id) })
-        if length(xs: hits) == 0 {
+        let hits = filter(xs: rows, predicate: fn(r) { std.decl_ref.declaration_ref_eq(a: r.identity, b: id) })
+        if std.algebra.length(xs: hits) == 0 {
           IdentityMissingFromCensus { identity: id }
         } else {
-          if length(xs: hits) > 1 {
+          if std.algebra.length(xs: hits) > 1 {
             IdentityDuplicatedInCensus { identity: id }
           } else {
             IdentitiesCovered
@@ -301,59 +288,59 @@ fn identity_join_covered(j: CensusIdentityJoin) -> Bool {
   }
 }
 
-fn cite(module_path: String, decl_name: String) -> DeclarationRef {
-  decl_ref(module_path: module_path, decl_name: decl_name)
+fn cite(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name)
 }
 
-fn std_decision() -> DeclarationRef {
+fn std_decision() -> std.decl_ref.DeclarationRef {
   cite(module_path: "std.decision", decl_name: "select_realization")
 }
 
-fn std_goal_assessment() -> DeclarationRef {
+fn std_goal_assessment() -> std.decl_ref.DeclarationRef {
   cite(module_path: "std.goal_assessment", decl_name: "inspect_goal")
 }
 
-fn std_upsert() -> DeclarationRef {
+fn std_upsert() -> std.decl_ref.DeclarationRef {
   cite(module_path: "std.upsert_decision", decl_name: "UpsertDecision")
 }
 
-fn std_reconcile() -> DeclarationRef {
+fn std_reconcile() -> std.decl_ref.DeclarationRef {
   cite(module_path: "std.realization_reconcile", decl_name: "reconcile_effect")
 }
 
-fn show_effective_read() -> DeclarationRef {
+fn show_effective_read() -> std.decl_ref.DeclarationRef {
   cite(module_path: "std.realization_reconcile", decl_name: "ShowEffectiveRead")
 }
 
-fn fleet_plan() -> DeclarationRef {
+fn fleet_plan() -> std.decl_ref.DeclarationRef {
   cite(module_path: "gunbc.fleet.fleet_converge_plan", decl_name: "fleet_converge_plan_artifact")
 }
 
-fn fleet_apply() -> DeclarationRef {
+fn fleet_apply() -> std.decl_ref.DeclarationRef {
   cite(module_path: "gunbc.fleet.fleet_converge_apply", decl_name: "converge_apply_for_host")
 }
 
-fn live_member_identity() -> DeclarationRef {
+fn live_member_identity() -> std.decl_ref.DeclarationRef {
   cite(module_path: "gunbc.live_deploy.member_identity", decl_name: "decide_member")
 }
 
-fn live_member_observe() -> DeclarationRef {
+fn live_member_observe() -> std.decl_ref.DeclarationRef {
   cite(module_path: "gunbc.live_deploy.member_observe", decl_name: "deployment_effect_plan")
 }
 
-fn live_readiness() -> DeclarationRef {
+fn live_readiness() -> std.decl_ref.DeclarationRef {
   cite(module_path: "gunbc.live_deploy.readiness", decl_name: "live_deploy_service_ready_once_for_deploy")
 }
 
-fn deployment_spec_for() -> DeclarationRef {
+fn deployment_spec_for() -> std.decl_ref.DeclarationRef {
   cite(module_path: "gunbc.live_deploy.spec", decl_name: "deployment_spec_for")
 }
 
-fn host_effect_apply_id() -> DeclarationRef {
+fn host_effect_apply_id() -> std.decl_ref.DeclarationRef {
   cite(module_path: "gunbc.host.host_effect_realize", decl_name: "host_effect_apply")
 }
 
-data host_convergence_census_rows: List<HostConvergenceCensusRow> = [
+data host_convergence_census_rows: std.types.List<HostConvergenceCensusRow> = [
   census_row(
     identity: std_decision(),
     subject: DesiredRealizationSelection,
@@ -569,7 +556,7 @@ data host_convergence_census_rows: List<HostConvergenceCensusRow> = [
     persistent_host_effect: ReachesPersistentHostMutation,
     disposition: ReplaceAndDelete {
       successor: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
-      terminal: Present { value: fleet_plan() },
+      terminal: std.optional.Present { value: fleet_plan() },
     },
     first_consumer: cite(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_dashboard_deploy_step_if"),
   ),

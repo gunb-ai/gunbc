@@ -1,86 +1,77 @@
 module gunbc.roadmap.roadmap_ingress
 
-import std.types { String, Int, List }
-import std.algebra { list_push }
-import gunbc.http_ingress {
-  HttpIngressAdmission, HttpIngressBound, HttpIngressRefused, HttpIngressPreEvaluationRoute,
-  http_ingress_binding, http_ingress_serves_declared_handler, http_ingress_answering_before_evaluation,
-  http_ingress_undeclared_handler_reason, http_ingress_row_missing_authority_handler_reason,
-}
-import gunbc.roadmap.roadmap_site_surface_render { roadmap_site_health_path }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_handle, roadmap_serve_healthz_wire_response }
-import gunbc.roadmap.roadmap_dashboard_instance { public_builtin_dashboard_instances, HostDashboardInstance }
-import gunbc.live_deploy.spec { deployment_agent_door_socket, deployment_agent_door_function_suffix }
 
-data roadmap_ingress_served_handlers: List<String> = [
-  "roadmap_serve_handle",
-  "roadmap_serve_handle_door",
-  "roadmap_serve_handle_srv1_lab",
-  "roadmap_serve_handle_srv1_lab_agent_door",
-  "roadmap_serve_handle_srv2_preview",
-  "roadmap_serve_handle_srv2_deploy",
-  "roadmap_serve_handle_srv2_lab",
+data roadmap_ingress_served_handlers: std.types.List<String> = [
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_door",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv1_lab",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv1_lab_agent_door",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv2_preview",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv2_deploy",
+  "gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv2_lab",
 ]
 
-fn roadmap_ingress_row_missing_handlers() -> List<String> {
+data roadmap_ingress_handler_module: String = "gunbc.roadmap.roadmap_serve"
+
+fn roadmap_ingress_row_missing_handlers() -> std.types.List<String> {
   fold(roadmap_ingress_missing_agent_door_handlers(), init: roadmap_ingress_row_missing_roster_handlers(),
-    f: (missing, door) => list_push(missing, door))
+    f: (missing, door) => std.algebra.list_push(missing, door))
 }
 
-fn roadmap_ingress_row_missing_roster_handlers() -> List<String> {
-  fold(public_builtin_dashboard_instances(), init: [], f: (missing, instance) =>
-    if http_ingress_serves_declared_handler(
-      served_handlers: roadmap_ingress_served_handlers, handler: instance.serve_function as String,
+fn roadmap_ingress_row_missing_roster_handlers() -> std.types.List<String> {
+  fold(gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances(), init: [], f: (missing, instance) =>
+    if gunbc.http_ingress.http_ingress_serves_declared_handler(
+      served_handlers: roadmap_ingress_served_handlers, handler_module: roadmap_ingress_handler_module, handler: instance.serve_function as String,
     ) {
       missing
     } else {
-      list_push(missing, instance.serve_function as String)
+      std.algebra.list_push(missing, instance.serve_function as String)
     })
 }
 
-fn roadmap_ingress_missing_agent_door_handlers() -> List<String> {
-  fold(public_builtin_dashboard_instances(), init: [], f: (missing, instance) =>
-    match deployment_agent_door_socket(instance: instance) {
+fn roadmap_ingress_missing_agent_door_handlers() -> std.types.List<String> {
+  fold(gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances(), init: [], f: (missing, instance) =>
+    match gunbc.live_deploy.spec.deployment_agent_door_socket(instance: instance) {
       Absent => missing
       Present { value: _ } =>
-        if http_ingress_serves_declared_handler(
-          served_handlers: roadmap_ingress_served_handlers,
+        if gunbc.http_ingress.http_ingress_serves_declared_handler(
+          served_handlers: roadmap_ingress_served_handlers, handler_module: roadmap_ingress_handler_module,
           handler: roadmap_ingress_agent_door_handler(instance: instance),
         ) {
           missing
         } else {
-          list_push(missing, roadmap_ingress_agent_door_handler(instance: instance))
+          std.algebra.list_push(missing, roadmap_ingress_agent_door_handler(instance: instance))
         }
     })
 }
 
-fn roadmap_ingress_agent_door_handler(instance: HostDashboardInstance) -> String {
-  join([instance.serve_function as String, deployment_agent_door_function_suffix], "")
+fn roadmap_ingress_agent_door_handler(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  join([instance.serve_function as String, gunbc.live_deploy.spec.deployment_agent_door_function_suffix], "")
 }
 
-fn roadmap_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
+fn roadmap_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
   let drifted = roadmap_ingress_row_missing_handlers()
   if count(drifted) > 0 {
-    HttpIngressRefused { reason: http_ingress_row_missing_authority_handler_reason(row: "roadmap_ingress_served_handlers", handlers: drifted) }
-  } else if !http_ingress_serves_declared_handler(served_handlers: roadmap_ingress_served_handlers, handler: handler) {
-    HttpIngressRefused { reason: http_ingress_undeclared_handler_reason(entry: "roadmap_ingress", row: "roadmap_ingress_served_handlers", handler: handler) }
+    gunbc.http_ingress.HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_row_missing_authority_handler_reason(row: "roadmap_ingress_served_handlers", handlers: drifted) }
+  } else if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: roadmap_ingress_served_handlers, handler_module: roadmap_ingress_handler_module, handler: handler) {
+    gunbc.http_ingress.HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_undeclared_handler_reason(entry: "roadmap_ingress", row: "roadmap_ingress_served_handlers", handler: handler) }
   } else {
-    roadmap_ingress_answering_healthz_before_evaluation(admission: http_ingress_binding(
+    roadmap_ingress_answering_healthz_before_evaluation(admission: gunbc.http_ingress.http_ingress_binding(
       handler_module: "gunbc.roadmap.roadmap_serve", handler: handler, listener: listener,
       release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
     ))
   }
 }
 
-fn roadmap_ingress_answering_healthz_before_evaluation(admission: HttpIngressAdmission) -> HttpIngressAdmission {
+fn roadmap_ingress_answering_healthz_before_evaluation(admission: gunbc.http_ingress.HttpIngressAdmission) -> gunbc.http_ingress.HttpIngressAdmission {
   match admission {
-    HttpIngressRefused { reason: r } => HttpIngressRefused { reason: r }
-    HttpIngressBound { binding: b } =>
-      http_ingress_answering_before_evaluation(admission: admission, routes: [
-        HttpIngressPreEvaluationRoute {
+    gunbc.http_ingress.HttpIngressRefused { reason: r } => gunbc.http_ingress.HttpIngressRefused { reason: r }
+    gunbc.http_ingress.HttpIngressBound { binding: b } =>
+      gunbc.http_ingress.http_ingress_answering_before_evaluation(admission: admission, routes: [
+        gunbc.http_ingress.HttpIngressPreEvaluationRoute {
           method: "GET",
-          target: roadmap_site_health_path as String,
-          response: roadmap_serve_healthz_wire_response(release_revision: b.release_revision),
+          target: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path as String,
+          response: gunbc.roadmap.roadmap_serve.roadmap_serve_healthz_wire_response(release_revision: b.release_revision),
         },
       ])
   }

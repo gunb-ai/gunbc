@@ -1,61 +1,28 @@
 module gunbc.host.cursor_agent_realization
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import extdeps.uri { Uri }
-import extdeps.access.posix { FileMode, FileOwnership, file_mode_octal }
-import std.types { path_segment_is_safe }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.exec.command { ArgvCommand }
-import gunbc.dispatch_credential_acquisition { CursorAttemptRuntimeRoot }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemEntryPresence, filesystem_entry_presence, filesystem_listing_observation }
-import gunbc.cursor_harness_credential {
-  CursorSandboxPreflightReading,
-  CursorSandboxReady,
-  CursorSandboxRefused,
-  CursorSandboxUnavailable,
-  CursorSandboxNotEntered,
-  CursorSandboxPreflightUnreadable,
-  cursor_sandbox_discriminating_preflight_command,
-}
-import extdeps.crypto.hash { sha256sum_line_digest }
-import extdeps.llm.cursor_agent_distribution {
-  cursor_agent_linux_arm64_tarball_uri,
-  cursor_agent_executable_name,
-  cursor_agent_sandbox_helper_name,
-}
-import extdeps.llm.cursor_sandbox_apparmor {
-  CursorSandboxProfileRule,
-  CursorSandboxPlainRule,
-  CursorSandboxUsernsRuleAppArmor4,
-  cursor_sandbox_agent_cli_rules,
-  cursor_sandbox_agent_cli_profile_flags,
-  cursor_sandbox_apparmor_package_version,
-}
 
 data cursor_agent_realization_root: String = "/opt/gunbc/cursor-agent"
 
-data cursor_agent_pinned_version: NonEmptyStr = "2026.09.15-d2fe57e" as NonEmptyStr
+data cursor_agent_pinned_version: std.types.NonEmptyStr = "2026.09.15-d2fe57e" as std.types.NonEmptyStr
 
-data cursor_agent_pinned_tarball_sha256: Sha256Digest = Sha256Digest {
-  hex: "2d741c12c3ee7a505584579efb28a0ee31ff13fefc1f347e2d3b43688c04620d" as Sha256DigestHex
+data cursor_agent_pinned_tarball_sha256: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "2d741c12c3ee7a505584579efb28a0ee31ff13fefc1f347e2d3b43688c04620d" as std.content_hash.Sha256DigestHex
 }
 
-fn cursor_agent_pinned_tarball_uri() -> Uri {
-  cursor_agent_linux_arm64_tarball_uri(version: cursor_agent_pinned_version)
+fn cursor_agent_pinned_tarball_uri() -> extdeps.uri.Uri {
+  extdeps.llm.cursor_agent_distribution.cursor_agent_linux_arm64_tarball_uri(version: cursor_agent_pinned_version)
 }
 
-fn cursor_agent_version_directory(version: NonEmptyStr) -> String {
+fn cursor_agent_version_directory(version: std.types.NonEmptyStr) -> String {
   join([cursor_agent_realization_root, "/", version as String], "")
 }
 
-fn cursor_agent_executable_path(version: NonEmptyStr) -> String {
-  join([cursor_agent_version_directory(version: version), "/", cursor_agent_executable_name as String], "")
+fn cursor_agent_executable_path(version: std.types.NonEmptyStr) -> String {
+  join([cursor_agent_version_directory(version: version), "/", extdeps.llm.cursor_agent_distribution.cursor_agent_executable_name as String], "")
 }
 
-fn cursor_agent_sandbox_helper_path(version: NonEmptyStr) -> String {
-  join([cursor_agent_version_directory(version: version), "/", cursor_agent_sandbox_helper_name as String], "")
+fn cursor_agent_sandbox_helper_path(version: std.types.NonEmptyStr) -> String {
+  join([cursor_agent_version_directory(version: version), "/", extdeps.llm.cursor_agent_distribution.cursor_agent_sandbox_helper_name as String], "")
 }
 
 type CursorAgentPathRefusal
@@ -73,7 +40,7 @@ fn path_has_apparmor_glob(path: String) -> Bool {
 }
 
 fn segments_all_safe(path_below_root: String) -> Bool {
-  fold(split(s: path_below_root, delimiter: "/"), init: true, f: (acc, seg) => acc && path_segment_is_safe(raw: seg))
+  fold(split(s: path_below_root, delimiter: "/"), init: true, f: (acc, seg) => acc && std.types.path_segment_is_safe(raw: seg))
 }
 
 fn admit_cursor_agent_path(path: String) -> CursorAgentPathAdmission {
@@ -89,7 +56,7 @@ fn admit_cursor_agent_path(path: String) -> CursorAgentPathAdmission {
   }
 }
 
-data cursor_agent_profile_name: NonEmptyStr = "gunbc_cursor_sandbox_agent_cli" as NonEmptyStr
+data cursor_agent_profile_name: std.types.NonEmptyStr = "gunbc_cursor_sandbox_agent_cli" as std.types.NonEmptyStr
 
 data cursor_agent_profile_file_path: String = "/etc/apparmor.d/gunbc-cursor-sandbox-agent-cli"
 
@@ -99,10 +66,10 @@ data cursor_agent_root_gid: Int = 0
 
 data cursor_agent_profile_mode_octal: String = "0644"
 
-fn render_profile_rule(rule: CursorSandboxProfileRule) -> String {
+fn render_profile_rule(rule: extdeps.llm.cursor_sandbox_apparmor.CursorSandboxProfileRule) -> String {
   match rule {
-    CursorSandboxPlainRule { text: t } => if t == "" { "" } else { concat("  ", t) }
-    CursorSandboxUsernsRuleAppArmor4 => "  userns,"
+    extdeps.llm.cursor_sandbox_apparmor.CursorSandboxPlainRule { text: t } => if t == "" { "" } else { concat("  ", t) }
+    extdeps.llm.cursor_sandbox_apparmor.CursorSandboxUsernsRuleAppArmor4 => "  userns,"
   }
 }
 
@@ -120,9 +87,9 @@ fn render_cursor_agent_profile(helper_path: String) -> CursorAgentProfileRenderi
             concat(
               [join([
                 "profile ", cursor_agent_profile_name as String, " ", p,
-                " flags=(", cursor_sandbox_agent_cli_profile_flags as String, ") {",
+                " flags=(", extdeps.llm.cursor_sandbox_apparmor.cursor_sandbox_agent_cli_profile_flags as String, ") {",
               ], "")],
-              map(cursor_sandbox_agent_cli_rules, r => render_profile_rule(rule: r)),
+              map(extdeps.llm.cursor_sandbox_apparmor.cursor_sandbox_agent_cli_rules, r => render_profile_rule(rule: r)),
             ),
             [join(["  ", p, " mr,"], ""), "}", ""],
           ),
@@ -132,12 +99,12 @@ fn render_cursor_agent_profile(helper_path: String) -> CursorAgentProfileRenderi
   }
 }
 
-data cursor_agent_pinned_profile_sha256: Sha256Digest = Sha256Digest {
-  hex: "1daecb56016b61b8651631ab196a114613ac5ff71deae46fafd0c5ee4da9c98d" as Sha256DigestHex
+data cursor_agent_pinned_profile_sha256: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "1daecb56016b61b8651631ab196a114613ac5ff71deae46fafd0c5ee4da9c98d" as std.content_hash.Sha256DigestHex
 }
 
 type ProfileFileObservation
-  = ProfileFileObserved { ownership: FileOwnership, mode: FileMode, sha256sum_line: String }
+  = ProfileFileObserved { ownership: extdeps.access.posix.FileOwnership, mode: extdeps.access.posix.FileMode, sha256sum_line: String }
   | ProfileFileUnobserved { reason: String }
 
 type LoadedProfilesObservation
@@ -193,12 +160,12 @@ fn readback_profile_file(observed: ProfileFileObservation) -> CursorAgentReadbac
     ProfileFileObserved { ownership: o, mode: m, sha256sum_line: line } =>
       if o.uid != cursor_agent_root_uid || o.gid != cursor_agent_root_gid {
         CursorAgentReadbackFails { cause: ProfileNotRootOwned }
-      } else if file_mode_octal(mode: m) != cursor_agent_profile_mode_octal {
+      } else if extdeps.access.posix.file_mode_octal(mode: m) != cursor_agent_profile_mode_octal {
         CursorAgentReadbackFails { cause: ProfileModeNotPinned }
       } else {
-        match sha256sum_line_digest(line: line) {
-          Absent => CursorAgentReadbackFails { cause: ProfileDigestUnreadable }
-          Present { value: d } =>
+        match extdeps.crypto.hash.sha256sum_line_digest(line: line) {
+          std.optional.Absent => CursorAgentReadbackFails { cause: ProfileDigestUnreadable }
+          std.optional.Present { value: d } =>
             if (d.hex as String) == (cursor_agent_pinned_profile_sha256.hex as String) {
               CursorAgentReadbackHolds
             } else {
@@ -276,27 +243,27 @@ fn cursor_agent_realization_readback(
   )
 }
 
-fn cursor_agent_pinned_program() -> ProgramIdentity {
-  uncataloged_program(invocation: cursor_agent_executable_path(version: cursor_agent_pinned_version) as NonEmptyStr)
+fn cursor_agent_pinned_program() -> extdeps.exec.program.ProgramIdentity {
+  extdeps.exec.program.uncataloged_program(invocation: cursor_agent_executable_path(version: cursor_agent_pinned_version) as std.types.NonEmptyStr)
 }
 
-fn cursor_agent_preflight_command(root: CursorAttemptRuntimeRoot) -> ArgvCommand {
-  cursor_sandbox_discriminating_preflight_command(program: cursor_agent_pinned_program(), root: root)
+fn cursor_agent_preflight_command(root: gunbc.dispatch_credential_acquisition.CursorAttemptRuntimeRoot) -> extdeps.exec.command.ArgvCommand {
+  gunbc.cursor_harness_credential.cursor_sandbox_discriminating_preflight_command(program: cursor_agent_pinned_program(), root: root)
 }
 
 type PreflightObservation
-  = PreflightObserved { reading: CursorSandboxPreflightReading }
+  = PreflightObserved { reading: gunbc.cursor_harness_credential.CursorSandboxPreflightReading }
   | PreflightUnobserved { reason: String }
 
 fn readback_preflight(observed: PreflightObservation) -> CursorAgentReadback {
   match observed {
     PreflightUnobserved { reason: r } => CursorAgentReadbackUnobserved { reason: r }
-    PreflightObserved { reading: CursorSandboxReady } => CursorAgentReadbackHolds
-    PreflightObserved { reading: CursorSandboxRefused { refusal: CursorSandboxUnavailable { detail: _ } } } =>
+    PreflightObserved { reading: gunbc.cursor_harness_credential.CursorSandboxReady } => CursorAgentReadbackHolds
+    PreflightObserved { reading: gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxUnavailable { detail: _ } } } =>
       CursorAgentReadbackFails { cause: PreflightSandboxUnavailable }
-    PreflightObserved { reading: CursorSandboxRefused { refusal: CursorSandboxNotEntered { detail: _ } } } =>
+    PreflightObserved { reading: gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxNotEntered { detail: _ } } } =>
       CursorAgentReadbackFails { cause: PreflightSandboxNotEntered }
-    PreflightObserved { reading: CursorSandboxRefused { refusal: CursorSandboxPreflightUnreadable { exit_code: _, detail: _ } } } =>
+    PreflightObserved { reading: gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxPreflightUnreadable { exit_code: _, detail: _ } } } =>
       CursorAgentReadbackFails { cause: PreflightUnreadable }
   }
 }
@@ -313,11 +280,11 @@ fn cursor_agent_full_readback(
   )
 }
 
-fn cursor_agent_pinned_executable_presence() -> FilesystemEntryPresence {
+fn cursor_agent_pinned_executable_presence() -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
   let directory = cursor_agent_version_directory(version: cursor_agent_pinned_version)
-  let listed = Filesystem.List(path: directory)
-  filesystem_entry_presence(
-    listing: filesystem_listing_observation(directory: directory, success: listed.success, entries: listed.entries, error: listed.error),
-    name: cursor_agent_executable_name as String,
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+  extdeps.filesystem.filesystem_io.filesystem_entry_presence(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: directory, success: listed.success, entries: listed.entries, error: listed.error),
+    name: extdeps.llm.cursor_agent_distribution.cursor_agent_executable_name as String,
   )
 }

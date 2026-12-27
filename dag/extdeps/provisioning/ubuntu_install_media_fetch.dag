@@ -1,64 +1,37 @@
 module extdeps.provisioning.ubuntu_install_media_fetch
 
-import std.disposition { Disposition, Terminal }
 
-import std.types { NonEmptyStr, List, String, Bool, FilePath }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import gunbc.output_policy { OutcomeIsData }
-import extdeps.shell
-import extdeps.http.client
-import extdeps.tools.sha256sum { sha256sum_verify_via_shell, Sha256Matches, Sha256Mismatch, Sha256VerifyInfraFailure }
-import extdeps.provisioning.ubuntu_install_media {
-  UbuntuInstallMediaArtifactRow,
-  ubuntu_install_media_mirror_rows,
-  ubuntu_install_media_mirror_url,
-  UbuntuInstallMediaMirrorRow,
-}
-import gunbc.provisioning.install_media_store {
-  InstallMediaStore, install_media_install_path, install_media_part_path, install_media_parent_directory,
-}
-import gunbc.url_file_acquisition { url_file_acquisition_handler }
-import gunbc.artifact_acquisition {
-  AcquisitionKey, ContentDigestSha256, AcquisitionSource, AcquisitionSubject, AcquisitionHandler,
-  AcquisitionObservation, AcquisitionAbsent, AcquisitionVerified, AcquisitionDigestMismatch,
-  AcquisitionProbeFailed,
-  AcquisitionAttempt, AttemptTerminal, AttemptFailedKey, AttemptUnreachable,
-  AcquisitionOutcome, AcquisitionAlreadyPresent, AcquisitionFetched, AcquisitionRefused,
-  PublishFailed, VerifyMechanismFailed,
-  acquire_artifact,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cdimage.ubuntu.com/releases/24.04/release/SHA256SUMS"
   }
 }
 
-data install_media_fetch_bash_emit_dissolution_trigger: Disposition = Terminal {
+data install_media_fetch_bash_emit_dissolution_trigger: std.disposition.Disposition = std.disposition.Terminal {
   reason: "in-process typed reconcile (shell.Test.IsFile, sha256sum_verify_via_shell, http.Client.DownloadToFile, shell.Move.File) replaces ShellProgram/serialize_bash - no shell text is built or serialized"
 }
 
-fn install_media_sources(artifact: UbuntuInstallMediaArtifactRow) -> List<AcquisitionSource> {
-  map(ubuntu_install_media_mirror_rows, m => AcquisitionSource {
+fn install_media_sources(artifact: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> std.types.List<gunbc.artifact_acquisition.AcquisitionSource> {
+  map(extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_mirror_rows, m => gunbc.artifact_acquisition.AcquisitionSource {
     identity: m.locator,
-    locator: SourceUrl { url: ubuntu_install_media_mirror_url(artifact: artifact, mirror: m) },
+    locator: SourceUrl { url: extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_mirror_url(artifact: artifact, mirror: m) },
   })
 }
 
-fn install_media_subject(store: InstallMediaStore, artifact: UbuntuInstallMediaArtifactRow) -> AcquisitionSubject {
-  let final_path = install_media_install_path(store: store, artifact: artifact)
-  AcquisitionSubject {
+fn install_media_subject(store: gunbc.provisioning.install_media_store.InstallMediaStore, artifact: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> gunbc.artifact_acquisition.AcquisitionSubject {
+  let final_path = gunbc.provisioning.install_media_store.install_media_install_path(store: store, artifact: artifact)
+  gunbc.artifact_acquisition.AcquisitionSubject {
     identity: final_path,
-    key: ContentDigestSha256 { hex: artifact.content_sha256 as NonEmptyStr },
+    key: gunbc.artifact_acquisition.ContentDigestSha256 { hex: artifact.content_sha256 as std.types.NonEmptyStr },
     install_path: final_path,
-    staging_path: Present { value: install_media_part_path(store: store, artifact: artifact) },
-    parent_directory: install_media_parent_directory(store: store),
+    staging_path: Present { value: gunbc.provisioning.install_media_store.install_media_part_path(store: store, artifact: artifact) },
+    parent_directory: gunbc.provisioning.install_media_store.install_media_parent_directory(store: store),
     sources: install_media_sources(artifact: artifact),
   }
 }
 
-fn install_media_fetch_reconcile(store: InstallMediaStore, artifact: UbuntuInstallMediaArtifactRow) -> AcquisitionOutcome {
-  acquire_artifact(subject: install_media_subject(store: store, artifact: artifact), handler: url_file_acquisition_handler)
+fn install_media_fetch_reconcile(store: gunbc.provisioning.install_media_store.InstallMediaStore, artifact: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> gunbc.artifact_acquisition.AcquisitionOutcome {
+  gunbc.artifact_acquisition.acquire_artifact(subject: install_media_subject(store: store, artifact: artifact), handler: gunbc.url_file_acquisition.url_file_acquisition_handler)
 }

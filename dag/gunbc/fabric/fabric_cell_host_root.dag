@@ -1,46 +1,24 @@
 module gunbc.fabric.fabric_cell_host_root
 
-import std.types { String, List, Bool, Int, NonEmptyStr }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.optional { Optional, Present }
-import product.host_identity { HostIdentity }
-import gunbc.ownership { Ownership, Owned, Ensured }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fabric.fabric_cell_converge { fabric_cell_base_dir }
-import gunbc.fabric.fabric_cell_subject {
-  FabricCellResourceSubject,
-  FabricCellHostScope,
-  fabric_cell_subject_ownership,
-}
-import gunbc.membership_reconcile {
-  MembershipPlan,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-  membership_effects,
-  EffectsOrRefusal,
-  membership_write_count,
-  membership_removal_count,
-  membership_refusal_count,
-}
 
-data fabric_cell_host_root_authority_disposition: ConstructionMechanism = SingleAuthority
+data fabric_cell_host_root_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-type FabricCellHostMemberAt = NonEmptyStr
+type FabricCellHostMemberAt = std.types.NonEmptyStr
 
 type FabricCellHostMember {
-  host: HostIdentity
-  state_digest: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  state_digest: std.types.NonEmptyStr
 }
 
-fn fabric_cell_host_member_subject(member: FabricCellHostMember) -> FabricCellResourceSubject {
-  FabricCellHostScope { host: member.host }
+fn fabric_cell_host_member_subject(member: FabricCellHostMember) -> gunbc.fabric.fabric_cell_subject.FabricCellResourceSubject {
+  gunbc.fabric.fabric_cell_subject.FabricCellHostScope { host: member.host }
 }
 
-fn fabric_cell_host_member_key(member: FabricCellHostMember) -> NonEmptyStr {
-  member.host as String as NonEmptyStr
+fn fabric_cell_host_member_key(member: FabricCellHostMember) -> std.types.NonEmptyStr {
+  member.host as String as std.types.NonEmptyStr
 }
 
-fn fabric_cell_host_member_key_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn fabric_cell_host_member_key_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   a as String == b as String
 }
 
@@ -48,24 +26,24 @@ fn fabric_cell_host_member_value_eq(a: FabricCellHostMember, b: FabricCellHostMe
   a.state_digest as String == b.state_digest as String
 }
 
-fn fabric_cell_host_member_ownership(member: FabricCellHostMember) -> Ownership? {
-  Present { value: fabric_cell_subject_ownership(subject: fabric_cell_host_member_subject(member: member)) }
+fn fabric_cell_host_member_ownership(member: FabricCellHostMember) -> gunbc.ownership.Ownership? {
+  std.optional.Present { value: gunbc.fabric.fabric_cell_subject.fabric_cell_subject_ownership(subject: fabric_cell_host_member_subject(member: member)) }
 }
 
-fn fabric_cell_host_desired_state_digest() -> NonEmptyStr {
-  fabric_cell_base_dir as NonEmptyStr
+fn fabric_cell_host_desired_state_digest() -> std.types.NonEmptyStr {
+  gunbc.fabric.fabric_cell_converge.fabric_cell_base_dir as std.types.NonEmptyStr
 }
 
-fn fabric_cell_host_desired_members(host: HostIdentity) -> List<FabricCellHostMember> {
+fn fabric_cell_host_desired_members(host: product.host_identity.HostIdentity) -> std.types.List<FabricCellHostMember> {
   [FabricCellHostMember { host: host, state_digest: fabric_cell_host_desired_state_digest() }]
 }
 
 fn fabric_cell_host_reconcile(
-  desired: List<FabricCellHostMember>,
-  observed: List<FabricCellHostMember>,
-) -> MembershipPlan<FabricCellHostMember, FabricCellHostMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+  desired: std.types.List<FabricCellHostMember>,
+  observed: std.types.List<FabricCellHostMember>,
+) -> gunbc.membership_reconcile.MembershipPlan<FabricCellHostMember, FabricCellHostMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: desired,
       observed: observed,
       key_of: fabric_cell_host_member_key,
@@ -77,22 +55,22 @@ fn fabric_cell_host_reconcile(
 }
 
 fn fabric_cell_host_write_count(
-  desired: List<FabricCellHostMember>,
-  observed: List<FabricCellHostMember>,
+  desired: std.types.List<FabricCellHostMember>,
+  observed: std.types.List<FabricCellHostMember>,
 ) -> Int {
-  membership_write_count(plan: fabric_cell_host_reconcile(desired: desired, observed: observed))
+  gunbc.membership_reconcile.membership_write_count(plan: fabric_cell_host_reconcile(desired: desired, observed: observed))
 }
 
 fn fabric_cell_host_removal_count(
-  desired: List<FabricCellHostMember>,
-  observed: List<FabricCellHostMember>,
+  desired: std.types.List<FabricCellHostMember>,
+  observed: std.types.List<FabricCellHostMember>,
 ) -> Int {
-  membership_removal_count(plan: fabric_cell_host_reconcile(desired: desired, observed: observed))
+  gunbc.membership_reconcile.membership_removal_count(plan: fabric_cell_host_reconcile(desired: desired, observed: observed))
 }
 
 fn fabric_cell_host_refusal_count(
-  desired: List<FabricCellHostMember>,
-  observed: List<FabricCellHostMember>,
+  desired: std.types.List<FabricCellHostMember>,
+  observed: std.types.List<FabricCellHostMember>,
 ) -> Int {
-  membership_refusal_count(plan: fabric_cell_host_reconcile(desired: desired, observed: observed))
+  gunbc.membership_reconcile.membership_refusal_count(plan: fabric_cell_host_reconcile(desired: desired, observed: observed))
 }

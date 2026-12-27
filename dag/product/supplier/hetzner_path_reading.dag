@@ -1,11 +1,5 @@
 module product.supplier.hetzner_path_reading
 
-import std.types { Bool, List, NonEmptyStr }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.cloud.hetzner {
-  hetzner_technical_organizational_measures_page,
-  hetzner_data_protection_overview_page,
-}
 
 type HetznerPathDocumentSilence
   = LogSystemCountryUnstated
@@ -13,13 +7,13 @@ type HetznerPathDocumentSilence
   | FinlandOrHelsinkiUnmentioned
 
 type HetznerPathDocumentReading {
-  authority: ExternalAuthority
-  read_on: NonEmptyStr
-  silences: List<HetznerPathDocumentSilence>
+  authority: extdeps.external_authority.ExternalAuthority
+  read_on: std.types.NonEmptyStr
+  silences: std.types.List<HetznerPathDocumentSilence>
 }
 
 data hetzner_technical_organizational_measures_reading: HetznerPathDocumentReading = HetznerPathDocumentReading {
-  authority: hetzner_technical_organizational_measures_page,
+  authority: extdeps.cloud.hetzner.hetzner_technical_organizational_measures_page,
   read_on: "2026-09-12",
   silences: [
     LogSystemCountryUnstated,
@@ -29,19 +23,19 @@ data hetzner_technical_organizational_measures_reading: HetznerPathDocumentReadi
 }
 
 data hetzner_data_protection_overview_reading: HetznerPathDocumentReading = HetznerPathDocumentReading {
-  authority: hetzner_data_protection_overview_page,
+  authority: extdeps.cloud.hetzner.hetzner_data_protection_overview_page,
   read_on: "2026-09-12",
   silences: [],
 }
 
-fn hetzner_published_readings() -> List<HetznerPathDocumentReading> {
+fn hetzner_published_readings() -> std.types.List<HetznerPathDocumentReading> {
   [
     hetzner_technical_organizational_measures_reading,
     hetzner_data_protection_overview_reading,
   ]
 }
 
-fn hetzner_published_reading_locators() -> List<NonEmptyStr> {
+fn hetzner_published_reading_locators() -> std.types.List<std.types.NonEmptyStr> {
   map(hetzner_published_readings(), r => r.authority.uri.locator)
 }
 

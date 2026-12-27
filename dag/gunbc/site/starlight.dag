@@ -1,16 +1,9 @@
 module gunbc.site.starlight
 
-import std.types { String, Int, List, Bool }
-import gunbc.site.tokens { Material, PointArea, HairlineArea, chroma_admissible }
-import extdeps.astronomy.stellar_classification {
-  SpectralClass, harvard_main_sequence_classes,
-  o_class, b_class, a_class, f_class, g_class, k_class, m_class,
-  no_green_stellar_class, temperature_label,
-}
 
 type StarlightRender {
-  spectral: SpectralClass
-  figure: Material
+  spectral: extdeps.astronomy.stellar_classification.SpectralClass
+  figure: gunbc.design.material.Material
 }
 
 fn cap100(v: Int) -> Int {
@@ -21,71 +14,71 @@ fn floor0(v: Int) -> Int {
   if v < 0 { 0 } else { v }
 }
 
-fn lit_variant(m: Material) -> Material {
-  Material {
+fn lit_variant(m: gunbc.design.material.Material) -> gunbc.design.material.Material {
+  gunbc.design.material.Material {
     name: concat(m.name, "-lit"),
     hue: m.hue,
     sat_pct: cap100(v: m.sat_pct + 8),
     light_pct: cap100(v: m.light_pct + 9),
-    area: PointArea,
+    area: gunbc.design.material.PointArea,
   }
 }
 
-fn edge_variant(m: Material) -> Material {
-  Material {
+fn edge_variant(m: gunbc.design.material.Material) -> gunbc.design.material.Material {
+  gunbc.design.material.Material {
     name: concat(m.name, "-edge"),
     hue: m.hue,
     sat_pct: floor0(v: m.sat_pct - 12),
     light_pct: 64,
-    area: HairlineArea,
+    area: gunbc.design.material.HairlineArea,
   }
 }
 
-data o_render: StarlightRender = StarlightRender { spectral: o_class, figure: Material { name: "o-starlight", hue: 228, sat_pct: 26, light_pct: 88, area: PointArea } }
+data o_render: StarlightRender = StarlightRender { spectral: extdeps.astronomy.stellar_classification.o_class, figure: gunbc.design.material.Material { name: "o-starlight", hue: 228, sat_pct: 26, light_pct: 88, area: gunbc.design.material.PointArea } }
 
-data b_render: StarlightRender = StarlightRender { spectral: b_class, figure: Material { name: "b-starlight", hue: 226, sat_pct: 20, light_pct: 89, area: PointArea } }
+data b_render: StarlightRender = StarlightRender { spectral: extdeps.astronomy.stellar_classification.b_class, figure: gunbc.design.material.Material { name: "b-starlight", hue: 226, sat_pct: 20, light_pct: 89, area: gunbc.design.material.PointArea } }
 
-data a_render: StarlightRender = StarlightRender { spectral: a_class, figure: Material { name: "a-starlight", hue: 222, sat_pct: 12, light_pct: 91, area: PointArea } }
+data a_render: StarlightRender = StarlightRender { spectral: extdeps.astronomy.stellar_classification.a_class, figure: gunbc.design.material.Material { name: "a-starlight", hue: 222, sat_pct: 12, light_pct: 91, area: gunbc.design.material.PointArea } }
 
-data f_render: StarlightRender = StarlightRender { spectral: f_class, figure: Material { name: "f-starlight", hue: 50, sat_pct: 14, light_pct: 90, area: PointArea } }
+data f_render: StarlightRender = StarlightRender { spectral: extdeps.astronomy.stellar_classification.f_class, figure: gunbc.design.material.Material { name: "f-starlight", hue: 50, sat_pct: 14, light_pct: 90, area: gunbc.design.material.PointArea } }
 
-data g_render: StarlightRender = StarlightRender { spectral: g_class, figure: Material { name: "g-starlight", hue: 45, sat_pct: 26, light_pct: 87, area: PointArea } }
+data g_render: StarlightRender = StarlightRender { spectral: extdeps.astronomy.stellar_classification.g_class, figure: gunbc.design.material.Material { name: "g-starlight", hue: 45, sat_pct: 26, light_pct: 87, area: gunbc.design.material.PointArea } }
 
-data k_render: StarlightRender = StarlightRender { spectral: k_class, figure: Material { name: "k-starlight", hue: 33, sat_pct: 34, light_pct: 81, area: PointArea } }
+data k_render: StarlightRender = StarlightRender { spectral: extdeps.astronomy.stellar_classification.k_class, figure: gunbc.design.material.Material { name: "k-starlight", hue: 33, sat_pct: 34, light_pct: 81, area: gunbc.design.material.PointArea } }
 
-data m_render: StarlightRender = StarlightRender { spectral: m_class, figure: Material { name: "m-starlight", hue: 15, sat_pct: 42, light_pct: 66, area: PointArea } }
+data m_render: StarlightRender = StarlightRender { spectral: extdeps.astronomy.stellar_classification.m_class, figure: gunbc.design.material.Material { name: "m-starlight", hue: 15, sat_pct: 42, light_pct: 66, area: gunbc.design.material.PointArea } }
 
-data starlight_renders: List<StarlightRender> = [o_render, b_render, a_render, f_render, g_render, k_render, m_render]
+data starlight_renders: std.types.List<StarlightRender> = [o_render, b_render, a_render, f_render, g_render, k_render, m_render]
 
-data study_candidates: List<StarlightRender> = [o_render, a_render, g_render, k_render]
+data study_candidates: std.types.List<StarlightRender> = [o_render, a_render, g_render, k_render]
 
 data signed_accent_render: StarlightRender = g_render
 
-data verdigris_patina: Material = Material { name: "verdigris-patina", hue: 165, sat_pct: 28, light_pct: 52, area: HairlineArea }
+data verdigris_patina: gunbc.design.material.Material = gunbc.design.material.Material { name: "verdigris-patina", hue: 165, sat_pct: 28, light_pct: 52, area: gunbc.design.material.HairlineArea }
 
 fn hue_is_green(hue: Int) -> Bool {
   hue >= 90 && hue <= 170
 }
 
-fn no_green_starlight_projection(renders: List<StarlightRender>) -> Bool {
+fn no_green_starlight_projection(renders: std.types.List<StarlightRender>) -> Bool {
   all(renders, r => !hue_is_green(hue: r.figure.hue))
 }
 
 fn candidate_admissible(r: StarlightRender) -> Bool {
-  chroma_admissible(m: r.figure)
-    && chroma_admissible(m: lit_variant(m: r.figure))
-    && chroma_admissible(m: edge_variant(m: r.figure))
+  gunbc.design.material.chroma_admissible(m: r.figure)
+    && gunbc.design.material.chroma_admissible(m: lit_variant(m: r.figure))
+    && gunbc.design.material.chroma_admissible(m: edge_variant(m: r.figure))
 }
 
-fn candidates_admissible(rs: List<StarlightRender>) -> Bool {
+fn candidates_admissible(rs: std.types.List<StarlightRender>) -> Bool {
   all(rs, r => candidate_admissible(r: r))
 }
 
-fn render_has_class(renders: List<StarlightRender>, code: String) -> Bool {
+fn render_has_class(renders: std.types.List<StarlightRender>, code: String) -> Bool {
   fold(renders, init: false, f: (acc, r) => acc || r.spectral.code as String == code)
 }
 
-fn renders_cover_classification(renders: List<StarlightRender>, classes: List<SpectralClass>) -> Bool {
+fn renders_cover_classification(renders: std.types.List<StarlightRender>, classes: std.types.List<extdeps.astronomy.stellar_classification.SpectralClass>) -> Bool {
   all(classes, c => render_has_class(renders: renders, code: c.code as String))
     && renders.length() == classes.length()
 }
@@ -93,6 +86,6 @@ fn renders_cover_classification(renders: List<StarlightRender>, classes: List<Sp
 fn render_label(r: StarlightRender) -> String {
   join([
     r.spectral.code as String, " — ", r.spectral.vega_chromaticity,
-    " · ", temperature_label(r: r.spectral.temperature),
+    " · ", extdeps.astronomy.stellar_classification.temperature_label(r: r.spectral.temperature),
   ], "")
 }

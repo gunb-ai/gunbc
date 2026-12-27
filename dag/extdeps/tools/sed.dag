@@ -1,30 +1,24 @@
 module extdeps.tools.sed
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.types { NonEmptyStr, Bool, Int, Unit }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.tools { CliTool, SourceCoreutils }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/sed/manual/sed.html"
   }
 }
 
-data sed_cli_tool: CliTool = CliTool {
+data sed_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: sed_program(),
   min_version: none,
-  installable_via: [SourceCoreutils],
+  installable_via: [extdeps.tools.SourceCoreutils],
 }
 
 service sed.Sed {
   operation InPlaceSubstitute {
     requires opaque
-    input { expression: NonEmptyStr, path: NonEmptyStr }
+    input { expression: std.types.NonEmptyStr, path: std.types.NonEmptyStr }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["sed", "-i", "{expression}", "{path}"] }
     exit {
@@ -35,7 +29,7 @@ service sed.Sed {
 
   operation ScriptsSuppressAutoPrint {
     requires opaque
-    input { arguments: List<String>, path: NonEmptyStr }
+    input { arguments: List<String>, path: std.types.NonEmptyStr }
     output {
       lines: List<String> from "stdout_lines"
       exit_code: Int from "exit_code"
@@ -46,10 +40,10 @@ service sed.Sed {
   }
 }
 
-fn sed_program() -> ProgramIdentity = cataloged_program(invocation: "sed")
+fn sed_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "sed")
 
-fn sed_in_place_command(expression: String, path: String) -> ArgvCommand {
-  argv_command(program: sed_program(), arguments: ["-i", expression, path])
+fn sed_in_place_command(expression: String, path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: sed_program(), arguments: ["-i", expression, path])
 }
 
 fn sed_script_arguments(expressions: List<String>) -> List<String> {

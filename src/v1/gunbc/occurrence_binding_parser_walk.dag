@@ -1,40 +1,11 @@
 module v1.gunbc.occurrence_binding_parser_walk
 
-import extdeps.languages.dag.syntax { dag_parse_environment }
 
-import std.types { String, List, NonEmptyStr }
-import std.occurrence_identity {
-  OccurrenceId,
-  OccurrenceIndexEntry,
-  OccurrenceTransport,
-  ReferenceOccurrence,
-  DeclarationOccurrence,
-  AuthoredTokenOrdinal,
-}
-import std.occurrence_binding_candidates {
-  OccurrenceModulePathRow,
-  DeclarationExposureRow,
-  AuthoredOrderRow,
-  OccurrenceBindingCandidateInputs,
-  DeclarationExposureGrounding,
-  ModuleLocalMemberExposure,
-  declaration_exposure_from_containment,
-}
-import v1.compiler.tokenize { tokenize_module }
-import v1.compiler.parse {
-  parse_with_table,
-  parse_with_table_ready_module_path,
-}
-import v1.std.core {
-  build_newline_index,
-  empty_intern_table,
-  NewlineIndex,
-}
 
 type ParsedOccurrenceBindingSource
   = ParsedOccurrenceBindingSourceReady {
-      transport: OccurrenceTransport,
-      module_path: NonEmptyStr,
+      transport: std.occurrence_identity.OccurrenceTransport,
+      module_path: std.types.NonEmptyStr,
     }
   | ParsedOccurrenceBindingSourceRefused
 
@@ -42,45 +13,45 @@ fn parse_authored_occurrence_binding_source(
   file: String,
   source: String
 ) -> ParsedOccurrenceBindingSource {
-  let index = build_newline_index(file: file, source: source)
-  let parsed = parse_with_table(
-    input: tokenize_module(source: source, file: file, env: dag_parse_environment),
+  let index = v1.std.core.build_newline_index(file: file, source: source)
+  let parsed = v1.compiler.parse.parse_with_table(
+    input: v1.compiler.tokenize.tokenize_module(source: source, file: file, env: extdeps.languages.dag.syntax.dag_parse_environment),
     source_indices: map_insert(empty_map(), file, index),
-    intern_table: empty_intern_table(),
+    intern_table: v1.std.core.empty_intern_table(),
   )
-  match parse_with_table_ready_module_path(parsed: parsed) {
+  match v1.compiler.parse.parse_with_table_ready_module_path(parsed: parsed) {
     Absent => ParsedOccurrenceBindingSourceRefused
     Present { value: module_path } =>
       ParsedOccurrenceBindingSourceReady {
         transport: parsed.occurrence_transport,
-        module_path: module_path as NonEmptyStr,
+        module_path: module_path as std.types.NonEmptyStr,
       }
   }
 }
 
 data declaration_exposure_from_containment_note: String = "Exposure derivation site: inputs are containment prefix shape, module path, and the declaration's OWN category PASSED THROUGH UNMODIFIED (declaration.category -- the projection adds no rule of its own; the binder-body-scope rule lives ONLY in the authority, and this projection therefore gets it for free, which is the point: production and witness read the same answer from the same inputs).  Delegates to the single exposure authority std.occurrence_binding_candidates declaration_exposure_from_containment under the grounding ITS CALLER SUPPLIES, which is why occurrence_binding_inputs_from_transport takes a DeclarationExposureGrounding rather than fixing one: the same parse transport is projected under ModuleLocalMemberExposure for an in-module binding walk and under CrossFileProviderExportedExposure when the file is being projected as a provider exporting to consumers, and only the caller knows which it is. Under ModuleLocalMemberExposure, module-root and direct-module-child shapes => ModuleExposure; nested declaration => LexicalExposure whose exposing_scope is the nearest ancestor. Binder-as-own-path LexicalExposure (the hand-built §13 fixture shape) is correct only when uses nest under the binder in the parse tree (lets do; match-arm bodies do not, and the reason is structural rather than incidental: v1.std.core make_arm_node stores the pattern in the arm node's match_pattern FIELD and puts the body in its children, so a match-arm binder is not a node in the parse tree at all and nothing can nest under it)."
 
-fn authored_order_row_from_entry(entry: OccurrenceIndexEntry) -> AuthoredOrderRow {
-  AuthoredOrderRow {
+fn authored_order_row_from_entry(entry: std.occurrence_identity.OccurrenceIndexEntry) -> std.occurrence_binding_candidates.AuthoredOrderRow {
+  std.occurrence_binding_candidates.AuthoredOrderRow {
     occurrence: entry.projection.occurrence,
-    ordinal: AuthoredTokenOrdinal {
+    ordinal: std.occurrence_identity.AuthoredTokenOrdinal {
       value: entry.projection.diagnostic_span.start,
     },
   }
 }
 
 fn occurrence_binding_inputs_from_transport(
-  module_path: NonEmptyStr,
-  transport: OccurrenceTransport,
-  grounding: DeclarationExposureGrounding
-) -> OccurrenceBindingCandidateInputs {
-  OccurrenceBindingCandidateInputs {
+  module_path: std.types.NonEmptyStr,
+  transport: std.occurrence_identity.OccurrenceTransport,
+  grounding: std.occurrence_binding_candidates.DeclarationExposureGrounding
+) -> std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
+  std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
     module_paths: reverse(fold(
       transport.index.entries,
       init: [],
       f: (acc, entry) =>
         concat([
-          OccurrenceModulePathRow {
+          std.occurrence_binding_candidates.OccurrenceModulePathRow {
             occurrence: entry.projection.occurrence,
             module_path: module_path,
           },
@@ -91,9 +62,9 @@ fn occurrence_binding_inputs_from_transport(
       init: [],
       f: (acc, declaration) =>
         concat([
-          DeclarationExposureRow {
+          std.occurrence_binding_candidates.DeclarationExposureRow {
             occurrence: declaration.occurrence,
-            exposure: declaration_exposure_from_containment(
+            exposure: std.occurrence_binding_candidates.declaration_exposure_from_containment(
               module_path: module_path,
               containment: declaration.containment,
               grounding: grounding,
@@ -114,9 +85,9 @@ fn occurrence_binding_inputs_from_transport(
 data structural_binding_walk_refusal_note: String = "structural_binding_walk / StructuralBindingWalk / StructuralBindingIndexRefusal are the single authority in std.occurrence_binding_candidates (N3-B0) — StructuralBindingWalkRefused wraps the exact index-build refusal payload (transport / module-path / exposure / authored-order / declaration-bucket). Coarse unit variants that discard nested refusal evidence are forbidden (operator blocker 6 / review on PR 7515)."
 
 fn reference_named(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   name: String
-) -> ReferenceOccurrence? {
+) -> std.occurrence_identity.ReferenceOccurrence? {
   match references_named(transport: transport, name: name) |> first {
     Present { value: reference } => Present { value: reference }
     Absent => none
@@ -124,9 +95,9 @@ fn reference_named(
 }
 
 fn references_named(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   name: String
-) -> List<ReferenceOccurrence> {
+) -> std.types.List<std.occurrence_identity.ReferenceOccurrence> {
   fold(
     transport.references,
     init: [],
@@ -146,9 +117,9 @@ fn references_named(
 }
 
 fn declarations_named(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   name: String
-) -> List<DeclarationOccurrence> {
+) -> std.types.List<std.occurrence_identity.DeclarationOccurrence> {
   fold(
     transport.declarations,
     init: [],
@@ -168,9 +139,9 @@ fn declarations_named(
 }
 
 fn index_entry_for_occurrence(
-  transport: OccurrenceTransport,
-  occurrence: OccurrenceId
-) -> OccurrenceIndexEntry? {
+  transport: std.occurrence_identity.OccurrenceTransport,
+  occurrence: std.occurrence_identity.OccurrenceId
+) -> std.occurrence_identity.OccurrenceIndexEntry? {
   fold(
     transport.index.entries,
     init: none,
@@ -187,9 +158,9 @@ fn index_entry_for_occurrence(
 }
 
 fn occurrence_id_for_authored_name(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   name: String
-) -> OccurrenceId? {
+) -> std.occurrence_identity.OccurrenceId? {
   match fold(
     transport.index.entries,
     init: none,

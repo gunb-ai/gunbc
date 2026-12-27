@@ -1,74 +1,15 @@
 module v2.lens.mandatory_tag
 
-import std.types { List }
-import v2.lens.common.construction_justification { ConstructionJustification, WallNow }
-import std.disposition { SubstrateMandatoryTag }
-import std.decl_ref { decl_ref }
-import std.algebra { Cons, Empty, length }
-import v2.std.integer { Int }
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  Unavailable,
-  node_locus,
-  outcome_accepted
-}
-import v2.std.node {
-  ArrowBodyEdge,
-  Atom,
-  Authored,
-  ComputationNode,
-  StructuralLabel,
-  Edge,
-  Node,
-  NodeFold,
-  Positional,
-  Symbol,
-  TypeNode,
-  core_edge_label,
-  fold_node,
-  node_is_arrow
-}
-import v2.std.node_query { find_named_child }
-import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string }
-import v2.std.text { String }
-import v2.compiler.namespace_graft { namespace_graft_module_body_optional }
-import v2.std.member_declaration_kind {
-  DeclaredDataMember,
-  DeclaredFnMember,
-  MemberKindChannel,
-  MemberKindDeclared,
-  MemberKindNotDeclared,
-  MemberKindProvenanceUnavailable,
-  member_kind_lookup,
-  no_member_declaration_kinds
-}
-import v2.std.witness { Holds, Witness }
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import v2.extdeps.languages.dag {
-  qualified_name_from_module_node
-}
 
 type MandatoryTagRegion {
   region_dotted_prefix: String
-  required_decl_name: Symbol
-  required_type_name: Symbol
-  value_vocabulary: List<Symbol>
-  value_accepted: List<Symbol>
-  exempt_modules: List<String>
-  exempt_module_prefixes: List<String>
-  exempt_module_suffixes: List<String>
+  required_decl_name: v2.std.node.Symbol
+  required_type_name: v2.std.node.Symbol
+  value_vocabulary: std.types.List<v2.std.node.Symbol>
+  value_accepted: std.types.List<v2.std.node.Symbol>
+  exempt_modules: std.types.List<String>
+  exempt_module_prefixes: std.types.List<String>
+  exempt_module_suffixes: std.types.List<String>
 }
 
 data extdeps_external_authority_region: MandatoryTagRegion = MandatoryTagRegion {
@@ -82,23 +23,23 @@ data extdeps_external_authority_region: MandatoryTagRegion = MandatoryTagRegion 
   exempt_module_suffixes: [".mock_corpus"]
 }
 
-fn mandatory_tag_regions() -> List<MandatoryTagRegion> {
+fn mandatory_tag_regions() -> std.types.List<MandatoryTagRegion> {
   [extdeps_external_authority_region]
 }
 
-fn mandatory_tag_symbols_contain(xs: List<Symbol>, s: Symbol) -> Bool {
+fn mandatory_tag_symbols_contain(xs: std.types.List<v2.std.node.Symbol>, s: v2.std.node.Symbol) -> Bool {
   fold(xs, init: false, f: fn(acc, x) { acc || x == s })
 }
 
-fn mandatory_tag_strings_contain(xs: List<String>, s: String) -> Bool {
+fn mandatory_tag_strings_contain(xs: std.types.List<String>, s: String) -> Bool {
   fold(xs, init: false, f: fn(acc, x) { acc || x == s })
 }
 
-fn mandatory_tag_any_prefix(xs: List<String>, dotted: String) -> Bool {
+fn mandatory_tag_any_prefix(xs: std.types.List<String>, dotted: String) -> Bool {
   fold(xs, init: false, f: fn(acc, p) { acc || dotted.starts_with(prefix: p) })
 }
 
-fn mandatory_tag_any_suffix(xs: List<String>, dotted: String) -> Bool {
+fn mandatory_tag_any_suffix(xs: std.types.List<String>, dotted: String) -> Bool {
   fold(xs, init: false, f: fn(acc, s) { acc || dotted.ends_with(suffix: s) })
 }
 
@@ -109,15 +50,15 @@ fn mandatory_tag_region_applies(region: MandatoryTagRegion, dotted: String) -> B
     && !mandatory_tag_any_suffix(xs: region.exempt_module_suffixes, dotted: dotted)
 }
 
-fn mandatory_tag_subtree_atoms(n: Node) -> List<Symbol> {
-  fold_node(
+fn mandatory_tag_subtree_atoms(n: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  v2.std.node.fold_node(
     n: n,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) {
         match n0.kind {
-          TypeNode { connective: Atom { identity: s } } => [s]
-          TypeNode { connective: _ } => []
-          ComputationNode { behavior: _ } => []
+          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } => [s]
+          v2.std.node.TypeNode { connective: _ } => []
+          v2.std.node.ComputationNode { behavior: _ } => []
         }
       },
       step: fn(acc, _edge, child) { concat(acc, child) }
@@ -125,14 +66,14 @@ fn mandatory_tag_subtree_atoms(n: Node) -> List<Symbol> {
   )
 }
 
-fn mandatory_tag_subtree_has_production(n: Node, want: Symbol) -> Bool {
-  fold_node(
+fn mandatory_tag_subtree_has_production(n: v2.std.node.Node, want: v2.std.node.Symbol) -> Bool {
+  v2.std.node.fold_node(
     n: n,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) {
-        match parse_production_emitted_identity_optional(node: n0) {
-          Present { value: id } => id == want
-          Absent => false
+        match v2.std.grammar.parse_production_emitted_identity_optional(node: n0) {
+          std.optional.Present { value: id } => id == want
+          std.optional.Absent => false
         }
       },
       step: fn(acc, _edge, child) { acc || child }
@@ -140,85 +81,85 @@ fn mandatory_tag_subtree_has_production(n: Node, want: Symbol) -> Bool {
   )
 }
 
-fn mandatory_tag_node_production_is(n: Node, want: Symbol) -> Bool {
-  match parse_production_emitted_identity_optional(node: n) {
-    Present { value: id } => id == want
-    Absent => false
+fn mandatory_tag_node_production_is(n: v2.std.node.Node, want: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+    std.optional.Present { value: id } => id == want
+    std.optional.Absent => false
   }
 }
 
 type MandatoryTagDeclName
-  = DeclNameRead { name: Symbol }
+  = DeclNameRead { name: v2.std.node.Symbol }
   | DeclNameProjectionGated
   | DeclNameUnreadable
 
-fn mandatory_tag_seq_right(n: Node) -> Optional<Node> {
-  match find_named_child(root: n, name: ^grammar_sequence_right_node_projection) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: r, diagnostics: _ } => optional_present(value: r)
+fn mandatory_tag_seq_right(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.find_named_child(root: n, name: ^grammar_sequence_right_node_projection) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: r, diagnostics: _ } => std.optional.optional_present(value: r)
   }
 }
 
-fn mandatory_tag_seq_left(n: Node) -> Optional<Node> {
-  match find_named_child(root: n, name: ^grammar_sequence_left_node_projection) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: l, diagnostics: _ } => optional_present(value: l)
+fn mandatory_tag_seq_left(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.find_named_child(root: n, name: ^grammar_sequence_left_node_projection) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: l, diagnostics: _ } => std.optional.optional_present(value: l)
   }
 }
 
-fn mandatory_tag_parse_captured(d: Node) -> Optional<Node> {
-  match find_named_child(root: d, name: ^grammar_production_captured_node_projection) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: c, diagnostics: _ } => optional_present(value: c)
+fn mandatory_tag_parse_captured(d: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.find_named_child(root: d, name: ^grammar_production_captured_node_projection) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: c, diagnostics: _ } => std.optional.optional_present(value: c)
   }
 }
 
-fn mandatory_tag_parse_name_node(d: Node) -> Optional<Node> {
+fn mandatory_tag_parse_name_node(d: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match mandatory_tag_parse_captured(d: d) {
-    Absent => optional_absent()
-    Present { value: captured } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: captured } =>
       match mandatory_tag_seq_right(n: captured) {
-        Absent => optional_absent()
-        Present { value: r1 } => mandatory_tag_seq_left(n: r1)
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: r1 } => mandatory_tag_seq_left(n: r1)
       }
   }
 }
 
-fn mandatory_tag_parse_type_node(d: Node) -> Optional<Node> {
+fn mandatory_tag_parse_type_node(d: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match mandatory_tag_parse_captured(d: d) {
-    Absent => optional_absent()
-    Present { value: captured } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: captured } =>
       match mandatory_tag_seq_right(n: captured) {
-        Absent => optional_absent()
-        Present { value: r1 } =>
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: r1 } =>
           match mandatory_tag_seq_right(n: r1) {
-            Absent => optional_absent()
-            Present { value: r2 } =>
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: r2 } =>
               match mandatory_tag_seq_right(n: r2) {
-                Absent => optional_absent()
-                Present { value: r3 } => mandatory_tag_seq_left(n: r3)
+                std.optional.Absent => std.optional.optional_absent()
+                std.optional.Present { value: r3 } => mandatory_tag_seq_left(n: r3)
               }
           }
       }
   }
 }
 
-fn mandatory_tag_parse_value_node(d: Node) -> Optional<Node> {
+fn mandatory_tag_parse_value_node(d: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match mandatory_tag_parse_captured(d: d) {
-    Absent => optional_absent()
-    Present { value: captured } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: captured } =>
       match mandatory_tag_seq_right(n: captured) {
-        Absent => optional_absent()
-        Present { value: r1 } =>
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: r1 } =>
           match mandatory_tag_seq_right(n: r1) {
-            Absent => optional_absent()
-            Present { value: r2 } =>
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: r2 } =>
               match mandatory_tag_seq_right(n: r2) {
-                Absent => optional_absent()
-                Present { value: r3 } =>
+                std.optional.Absent => std.optional.optional_absent()
+                std.optional.Present { value: r3 } =>
                   match mandatory_tag_seq_right(n: r3) {
-                    Absent => optional_absent()
-                    Present { value: r4 } => mandatory_tag_seq_right(n: r4)
+                    std.optional.Absent => std.optional.optional_absent()
+                    std.optional.Present { value: r4 } => mandatory_tag_seq_right(n: r4)
                   }
               }
           }
@@ -226,29 +167,29 @@ fn mandatory_tag_parse_value_node(d: Node) -> Optional<Node> {
   }
 }
 
-fn mandatory_tag_decl_name(d: Node) -> MandatoryTagDeclName {
-  match find_named_child(root: d, name: ^dag_surface_data_decl_name) {
-    Accepted { value: nm, diagnostics: _ } =>
-      match node_atom_identity_optional(node: nm) {
-        Present { value: s } => DeclNameRead { name: s }
-        Absent =>
+fn mandatory_tag_decl_name(d: v2.std.node.Node) -> MandatoryTagDeclName {
+  match v2.std.node_query.find_named_child(root: d, name: ^dag_surface_data_decl_name) {
+    v2.std.diagnostic.Accepted { value: nm, diagnostics: _ } =>
+      match v2.std.grammar.node_atom_identity_optional(node: nm) {
+        std.optional.Present { value: s } => DeclNameRead { name: s }
+        std.optional.Absent =>
           match mandatory_tag_subtree_atoms(n: nm) {
-            Cons { head: first, tail: _ } => DeclNameRead { name: first }
-            Empty => DeclNameUnreadable
+            std.algebra.Cons { head: first, tail: _ } => DeclNameRead { name: first }
+            std.algebra.Empty => DeclNameUnreadable
           }
       }
-    Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       match mandatory_tag_parse_name_node(d: d) {
-        Absent => DeclNameUnreadable
-        Present { value: nm } =>
-          match node_atom_identity_optional(node: nm) {
-            Present { value: s } =>
+        std.optional.Absent => DeclNameUnreadable
+        std.optional.Present { value: nm } =>
+          match v2.std.grammar.node_atom_identity_optional(node: nm) {
+            std.optional.Present { value: s } =>
               if s == ^dag_token_ident {
                 DeclNameProjectionGated
               } else {
                 DeclNameRead { name: s }
               }
-            Absent => DeclNameUnreadable
+            std.optional.Absent => DeclNameUnreadable
           }
       }
   }
@@ -256,95 +197,95 @@ fn mandatory_tag_decl_name(d: Node) -> MandatoryTagDeclName {
 
 type MandatoryTagPositionalScan {
   seen: Int
-  second: Optional<Node>
+  second: std.optional.Optional<v2.std.node.Node>
 }
 
-fn mandatory_tag_lowered_codomain(d: Node) -> Optional<Node> {
-  let scan = fold(d.children, init: MandatoryTagPositionalScan { seen: 0, second: optional_absent() }, f: fn(acc, e) {
+fn mandatory_tag_lowered_codomain(d: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  let scan = fold(d.children, init: MandatoryTagPositionalScan { seen: 0, second: std.optional.optional_absent() }, f: fn(acc, e) {
     match e.label {
-      Positional =>
+      v2.std.node.Positional =>
         MandatoryTagPositionalScan {
           seen: acc.seen + 1,
-          second: if acc.seen == 1 { optional_present(value: e.target) } else { acc.second }
+          second: if acc.seen == 1 { std.optional.optional_present(value: e.target) } else { acc.second }
         }
-      Authored { name: _ } => acc
-      StructuralLabel { label: _ } => acc
+      v2.std.node.Authored { name: _ } => acc
+      v2.std.node.StructuralLabel { label: _ } => acc
     }
   })
   scan.second
 }
 
-fn mandatory_tag_lowered_body(d: Node) -> Optional<Node> {
-  fold(d.children, init: optional_absent(), f: fn(acc, e) {
-    if e.label == core_edge_label(marker: ArrowBodyEdge) { optional_present(value: e.target) } else { acc }
+fn mandatory_tag_lowered_body(d: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(d.children, init: std.optional.optional_absent(), f: fn(acc, e) {
+    if e.label == v2.std.node.core_edge_label(marker: v2.std.node.ArrowBodyEdge) { std.optional.optional_present(value: e.target) } else { acc }
   })
 }
 
-fn mandatory_tag_lowered_member(module_node: Node, required_name: Symbol) -> Optional<Node> {
-  match namespace_graft_module_body_optional(root: module_node) {
-    Absent => optional_absent()
-    Present { value: body } =>
-      fold(body.children, init: optional_absent(), f: fn(acc, e) {
+fn mandatory_tag_lowered_member(module_node: v2.std.node.Node, required_name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.namespace_graft.namespace_graft_module_body_optional(root: module_node) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: body } =>
+      fold(body.children, init: std.optional.optional_absent(), f: fn(acc, e) {
         match e.label {
-          Authored { name: nm } =>
-            if (nm == required_name) && node_is_arrow(n: e.target) {
-              optional_present(value: e.target)
+          v2.std.node.Authored { name: nm } =>
+            if (nm == required_name) && v2.std.node.node_is_arrow(n: e.target) {
+              std.optional.optional_present(value: e.target)
             } else {
               acc
             }
-          StructuralLabel { label: _ } => acc
-          Positional => acc
+          v2.std.node.StructuralLabel { label: _ } => acc
+          v2.std.node.Positional => acc
         }
       })
   }
 }
 
-fn mandatory_tag_decl_type_node(d: Node) -> Optional<Node> {
-  if node_is_arrow(n: d) {
+fn mandatory_tag_decl_type_node(d: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  if v2.std.node.node_is_arrow(n: d) {
     mandatory_tag_lowered_codomain(d: d)
   } else {
-  match find_named_child(root: d, name: ^dag_surface_data_decl_type) {
-    Accepted { value: ty, diagnostics: _ } => optional_present(value: ty)
-    Rejected { diagnostics: _ } => mandatory_tag_parse_type_node(d: d)
+  match v2.std.node_query.find_named_child(root: d, name: ^dag_surface_data_decl_type) {
+    v2.std.diagnostic.Accepted { value: ty, diagnostics: _ } => std.optional.optional_present(value: ty)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => mandatory_tag_parse_type_node(d: d)
   }
   }
 }
 
-fn mandatory_tag_decl_value_node(d: Node) -> Optional<Node> {
-  if node_is_arrow(n: d) {
+fn mandatory_tag_decl_value_node(d: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  if v2.std.node.node_is_arrow(n: d) {
     mandatory_tag_lowered_body(d: d)
   } else {
-  match find_named_child(root: d, name: ^dag_surface_data_decl_expr) {
-    Accepted { value: v, diagnostics: _ } => optional_present(value: v)
-    Rejected { diagnostics: _ } => mandatory_tag_parse_value_node(d: d)
+  match v2.std.node_query.find_named_child(root: d, name: ^dag_surface_data_decl_expr) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => std.optional.optional_present(value: v)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => mandatory_tag_parse_value_node(d: d)
   }
   }
 }
 
 type MandatoryTagDeclScan {
-  found: Optional<Node>
+  found: std.optional.Optional<v2.std.node.Node>
   projection_gated_count: Int
 }
 
-fn mandatory_tag_scan_decls(subtree: Node, required_name: Symbol) -> MandatoryTagDeclScan {
+fn mandatory_tag_scan_decls(subtree: v2.std.node.Node, required_name: v2.std.node.Symbol) -> MandatoryTagDeclScan {
   if mandatory_tag_node_production_is(n: subtree, want: ^dag_surface_data_decl) {
     match mandatory_tag_decl_name(d: subtree) {
       DeclNameRead { name: nm } =>
         if nm == required_name {
-          MandatoryTagDeclScan { found: optional_present(value: subtree), projection_gated_count: 0 }
+          MandatoryTagDeclScan { found: std.optional.optional_present(value: subtree), projection_gated_count: 0 }
         } else {
-          MandatoryTagDeclScan { found: optional_absent(), projection_gated_count: 0 }
+          MandatoryTagDeclScan { found: std.optional.optional_absent(), projection_gated_count: 0 }
         }
       DeclNameProjectionGated =>
-        MandatoryTagDeclScan { found: optional_absent(), projection_gated_count: 1 }
+        MandatoryTagDeclScan { found: std.optional.optional_absent(), projection_gated_count: 1 }
       DeclNameUnreadable =>
-        MandatoryTagDeclScan { found: optional_absent(), projection_gated_count: 1 }
+        MandatoryTagDeclScan { found: std.optional.optional_absent(), projection_gated_count: 1 }
     }
   } else {
-    fold(subtree.children, init: MandatoryTagDeclScan { found: optional_absent(), projection_gated_count: 0 }, f: fn(acc, e) {
+    fold(subtree.children, init: MandatoryTagDeclScan { found: std.optional.optional_absent(), projection_gated_count: 0 }, f: fn(acc, e) {
       match acc.found {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           let child_scan = mandatory_tag_scan_decls(subtree: e.target, required_name: required_name)
           MandatoryTagDeclScan {
             found: child_scan.found,
@@ -355,58 +296,58 @@ fn mandatory_tag_scan_decls(subtree: Node, required_name: Symbol) -> MandatoryTa
   }
 }
 
-fn mandatory_tag_missing_decl_diagnostic(module_node: Node) -> Diagnostic {
-  Diagnostic {
+fn mandatory_tag_missing_decl_diagnostic(module_node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^mandatory_tag_missing_required_decl,
-    at: node_locus(node: module_node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: module_node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn mandatory_tag_member_provenance_unavailable_diagnostic(module_node: Node) -> Diagnostic {
-  Diagnostic {
+fn mandatory_tag_member_provenance_unavailable_diagnostic(module_node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^mandatory_tag_member_provenance_unavailable,
-    at: node_locus(node: module_node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: module_node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn mandatory_tag_projection_gated_diagnostic(module_node: Node) -> Diagnostic {
-  Diagnostic {
+fn mandatory_tag_projection_gated_diagnostic(module_node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^mandatory_tag_name_projection_gated,
-    at: node_locus(node: module_node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: module_node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn mandatory_tag_type_mismatch_diagnostic(d: Node) -> Diagnostic {
-  Diagnostic {
+fn mandatory_tag_type_mismatch_diagnostic(d: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^mandatory_tag_required_decl_type_mismatch,
-    at: node_locus(node: d),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: d),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn mandatory_tag_value_unreadable_diagnostic(d: Node) -> Diagnostic {
-  Diagnostic {
+fn mandatory_tag_value_unreadable_diagnostic(d: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^mandatory_tag_value_vocabulary_unreadable,
-    at: node_locus(node: d),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: d),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn mandatory_tag_value_not_accepted_diagnostic(d: Node) -> Diagnostic {
-  Diagnostic {
+fn mandatory_tag_value_not_accepted_diagnostic(d: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^mandatory_tag_value_not_accepted,
-    at: node_locus(node: d),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: d),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn mandatory_tag_type_findings(d: Node, region: MandatoryTagRegion) -> List<Diagnostic> {
+fn mandatory_tag_type_findings(d: v2.std.node.Node, region: MandatoryTagRegion) -> std.types.List<v2.std.diagnostic.Diagnostic> {
   match mandatory_tag_decl_type_node(d: d) {
-    Absent => [mandatory_tag_type_mismatch_diagnostic(d: d)]
-    Present { value: ty } =>
+    std.optional.Absent => [mandatory_tag_type_mismatch_diagnostic(d: d)]
+    std.optional.Present { value: ty } =>
       if mandatory_tag_symbols_contain(
         xs: mandatory_tag_subtree_atoms(n: ty),
         s: region.required_type_name
@@ -418,7 +359,7 @@ fn mandatory_tag_type_findings(d: Node, region: MandatoryTagRegion) -> List<Diag
   }
 }
 
-fn mandatory_tag_vocabulary_hits(atoms: List<Symbol>, vocabulary: List<Symbol>) -> List<Symbol> {
+fn mandatory_tag_vocabulary_hits(atoms: std.types.List<v2.std.node.Symbol>, vocabulary: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Symbol> {
   fold(atoms, init: [], f: fn(acc, a) {
     if mandatory_tag_symbols_contain(xs: vocabulary, s: a) {
       concat(acc, [a])
@@ -428,22 +369,22 @@ fn mandatory_tag_vocabulary_hits(atoms: List<Symbol>, vocabulary: List<Symbol>) 
   })
 }
 
-fn mandatory_tag_value_findings(d: Node, region: MandatoryTagRegion) -> List<Diagnostic> {
+fn mandatory_tag_value_findings(d: v2.std.node.Node, region: MandatoryTagRegion) -> std.types.List<v2.std.diagnostic.Diagnostic> {
   match mandatory_tag_decl_value_node(d: d) {
-    Absent => []
-    Present { value: v } =>
+    std.optional.Absent => []
+    std.optional.Present { value: v } =>
       let value_hits = mandatory_tag_vocabulary_hits(
         atoms: mandatory_tag_subtree_atoms(n: v),
         vocabulary: region.value_vocabulary
       )
       match value_hits {
-        Empty =>
-          if node_is_arrow(n: d) || mandatory_tag_subtree_has_production(n: v, want: ^dag_surface_expr) {
+        std.algebra.Empty =>
+          if v2.std.node.node_is_arrow(n: d) || mandatory_tag_subtree_has_production(n: v, want: ^dag_surface_expr) {
             [mandatory_tag_value_unreadable_diagnostic(d: d)]
           } else {
             []
           }
-        Cons { head: _, tail: _ } =>
+        std.algebra.Cons { head: _, tail: _ } =>
           if fold(
             value_hits,
             init: true,
@@ -459,24 +400,24 @@ fn mandatory_tag_value_findings(d: Node, region: MandatoryTagRegion) -> List<Dia
 
 fn mandatory_tag_lowered_candidate_findings(
   region: MandatoryTagRegion,
-  module_node: Node,
+  module_node: v2.std.node.Node,
   dotted: String,
-  candidate: Node,
-  channel: MemberKindChannel
-) -> List<Diagnostic> {
-  match member_kind_lookup(channel: channel, module: dotted, name: region.required_decl_name) {
-    MemberKindProvenanceUnavailable => [mandatory_tag_member_provenance_unavailable_diagnostic(module_node: module_node)]
-    MemberKindNotDeclared => [mandatory_tag_missing_decl_diagnostic(module_node: module_node)]
-    MemberKindDeclared { kind: kind } =>
+  candidate: v2.std.node.Node,
+  channel: v2.std.member_declaration_kind.MemberKindChannel
+) -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  match v2.std.member_declaration_kind.member_kind_lookup(channel: channel, module: dotted, name: region.required_decl_name) {
+    v2.std.member_declaration_kind.MemberKindProvenanceUnavailable => [mandatory_tag_member_provenance_unavailable_diagnostic(module_node: module_node)]
+    v2.std.member_declaration_kind.MemberKindNotDeclared => [mandatory_tag_missing_decl_diagnostic(module_node: module_node)]
+    v2.std.member_declaration_kind.MemberKindDeclared { kind: kind } =>
       match kind {
-        DeclaredFnMember => [mandatory_tag_missing_decl_diagnostic(module_node: module_node)]
-        DeclaredDataMember =>
+        v2.std.member_declaration_kind.DeclaredFnMember => [mandatory_tag_missing_decl_diagnostic(module_node: module_node)]
+        v2.std.member_declaration_kind.DeclaredDataMember =>
           match mandatory_tag_lowered_codomain(d: candidate) {
-            Absent => [mandatory_tag_type_mismatch_diagnostic(d: candidate)]
-            Present { value: _ } =>
+            std.optional.Absent => [mandatory_tag_type_mismatch_diagnostic(d: candidate)]
+            std.optional.Present { value: _ } =>
               match mandatory_tag_lowered_body(d: candidate) {
-                Absent => [mandatory_tag_value_unreadable_diagnostic(d: candidate)]
-                Present { value: _ } =>
+                std.optional.Absent => [mandatory_tag_value_unreadable_diagnostic(d: candidate)]
+                std.optional.Present { value: _ } =>
                   concat(
                     mandatory_tag_type_findings(d: candidate, region: region),
                     mandatory_tag_value_findings(d: candidate, region: region)
@@ -489,26 +430,26 @@ fn mandatory_tag_lowered_candidate_findings(
 
 fn mandatory_tag_region_module_findings(
   region: MandatoryTagRegion,
-  module_node: Node,
+  module_node: v2.std.node.Node,
   dotted: String,
-  channel: MemberKindChannel
-) -> List<Diagnostic> {
+  channel: v2.std.member_declaration_kind.MemberKindChannel
+) -> std.types.List<v2.std.diagnostic.Diagnostic> {
   if mandatory_tag_region_applies(region: region, dotted: dotted) {
     let scan = mandatory_tag_scan_decls(
       subtree: module_node,
       required_name: region.required_decl_name
     )
     match scan.found {
-      Present { value: d } =>
+      std.optional.Present { value: d } =>
         concat(
           mandatory_tag_type_findings(d: d, region: region),
           mandatory_tag_value_findings(d: d, region: region)
         )
-      Absent =>
+      std.optional.Absent =>
         if scan.projection_gated_count == 0 {
           match mandatory_tag_lowered_member(module_node: module_node, required_name: region.required_decl_name) {
-            Absent => [mandatory_tag_missing_decl_diagnostic(module_node: module_node)]
-            Present { value: candidate } =>
+            std.optional.Absent => [mandatory_tag_missing_decl_diagnostic(module_node: module_node)]
+            std.optional.Present { value: candidate } =>
               mandatory_tag_lowered_candidate_findings(
                 region: region,
                 module_node: module_node,
@@ -526,12 +467,12 @@ fn mandatory_tag_region_module_findings(
   }
 }
 
-fn mandatory_tag_module_findings(n: Node, channel: MemberKindChannel) -> List<Diagnostic> {
+fn mandatory_tag_module_findings(n: v2.std.node.Node, channel: v2.std.member_declaration_kind.MemberKindChannel) -> std.types.List<v2.std.diagnostic.Diagnostic> {
   if mandatory_tag_node_production_is(n: n, want: ^dag_surface_module) {
-    match qualified_name_from_module_node(root: n) {
-      Rejected { diagnostics: _ } => []
-      Accepted { value: qn, diagnostics: _ } =>
-        let dotted = qualified_name_to_dotted_string(qn: qn)
+    match v2.extdeps.languages.dag.qualified_name_from_module_node(root: n) {
+      v2.std.diagnostic.Rejected { diagnostics: _ } => []
+      v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+        let dotted = v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
         fold(mandatory_tag_regions(), init: [], f: fn(acc, region) {
           concat(
             acc,
@@ -549,41 +490,41 @@ fn mandatory_tag_module_findings(n: Node, channel: MemberKindChannel) -> List<Di
   }
 }
 
-fn mandatory_tag_findings_with_provenance(root: Node, channel: MemberKindChannel) -> List<Diagnostic> {
-  fold_node(
+fn mandatory_tag_findings_with_provenance(root: v2.std.node.Node, channel: v2.std.member_declaration_kind.MemberKindChannel) -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) { mandatory_tag_module_findings(n: n0, channel: channel) },
       step: fn(acc, _edge, child) { concat(acc, child) }
     }
   )
 }
 
-fn mandatory_tag_findings(root: Node) -> List<Diagnostic> {
-  mandatory_tag_findings_with_provenance(root: root, channel: no_member_declaration_kinds())
+fn mandatory_tag_findings(root: v2.std.node.Node) -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  mandatory_tag_findings_with_provenance(root: root, channel: v2.std.member_declaration_kind.no_member_declaration_kinds())
 }
 
-fn mandatory_tag_findings_count(root: Node) -> Int {
-  length(xs: mandatory_tag_findings(root: root))
+fn mandatory_tag_findings_count(root: v2.std.node.Node) -> Int {
+  std.algebra.length(xs: mandatory_tag_findings(root: root))
 }
 
-fn mandatory_tag_compile_gate(node: Node) -> Outcome<Witness<Node>> {
-  mandatory_tag_compile_gate_with_provenance(node: node, channel: no_member_declaration_kinds())
+fn mandatory_tag_compile_gate(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  mandatory_tag_compile_gate_with_provenance(node: node, channel: v2.std.member_declaration_kind.no_member_declaration_kinds())
 }
 
-fn mandatory_tag_compile_gate_with_provenance(node: Node, channel: MemberKindChannel) -> Outcome<Witness<Node>> {
+fn mandatory_tag_compile_gate_with_provenance(node: v2.std.node.Node, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
   match mandatory_tag_findings_with_provenance(root: node, channel: channel) {
-    Cons { head: first, tail: rest } =>
-      Rejected {
-        diagnostics: NonEmptyDiagnostics { head: first, tail: rest }
+    std.algebra.Cons { head: first, tail: rest } =>
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: first, tail: rest }
       }
-    Empty => outcome_accepted(value: Holds { value: node })
+    std.algebra.Empty => v2.std.diagnostic.outcome_accepted(value: v2.std.witness.Holds { value: node })
   }
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallNow {
-    mechanism: SubstrateMandatoryTag,
-    authority: decl_ref(module_path: "v2.lens.mandatory_tag", decl_name: "mandatory_tag_compile_gate")
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallNow {
+    mechanism: std.disposition.SubstrateMandatoryTag,
+    authority: std.decl_ref.decl_ref(module_path: "v2.lens.mandatory_tag", decl_name: "mandatory_tag_compile_gate")
   }
 }

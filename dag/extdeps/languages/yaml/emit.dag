@@ -1,27 +1,9 @@
 module extdeps.languages.yaml.emit
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.algebra { trim }
-import extdeps.languages.yaml.types {
-  YamlValue, YamlKeyValue,
-  YamlNull, YamlBool, YamlInt, YamlFloat, YamlString, YamlSequence, YamlMapping
-}
-import extdeps.languages.yaml.ingest {
-  yaml_string_reads_back_plain, yaml_string_reads_back_as_plain_key, yaml_resolve_plain,
-  yaml_first_refused, yaml_refused_character_reason,
-  yaml_line_containing, yaml_source_lines
-}
-import std.layout {
-  Doc, DocLine, DocConcat,
-  LayoutProtocol,
-  doc_text, doc_concat, doc_nest, doc_line_of,
-  render
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "yaml.org/spec/1.2.2/"
   }
 }
@@ -30,21 +12,21 @@ type YamlEmitResult
   = EmittedYaml { text: String }
   | YamlEmitRefused { path: String, reason: String }
 
-data yaml_protocol: LayoutProtocol = LayoutProtocol { indent_unit: "  " }
+data yaml_protocol: std.layout.LayoutProtocol = std.layout.LayoutProtocol { indent_unit: "  " }
 
 fn yaml_path_key(path: String, key: String) -> String {
   if path == "" { key } else { join([path, ".", key], "") }
 }
 
-fn yaml_lexeme_reads_back(v: YamlValue) -> Bool {
+fn yaml_lexeme_reads_back(v: extdeps.languages.yaml.types.YamlValue) -> Bool {
   match v {
-    YamlInt { lexeme: l } => match yaml_resolve_plain(s: l) { YamlInt { lexeme: _ } => true  YamlNull => false  YamlBool { value: _ } => false  YamlFloat { lexeme: _ } => false  YamlString { value: _ } => false  YamlSequence { elements: _ } => false  YamlMapping { entries: _ } => false }
-    YamlFloat { lexeme: l } => match yaml_resolve_plain(s: l) { YamlFloat { lexeme: _ } => true  YamlNull => false  YamlBool { value: _ } => false  YamlInt { lexeme: _ } => false  YamlString { value: _ } => false  YamlSequence { elements: _ } => false  YamlMapping { entries: _ } => false }
-    YamlNull => true
-    YamlBool { value: _ } => true
-    YamlString { value: _ } => true
-    YamlSequence { elements: _ } => true
-    YamlMapping { entries: _ } => true
+    extdeps.languages.yaml.types.YamlInt { lexeme: l } => match extdeps.languages.yaml.ingest.yaml_resolve_plain(s: l) { extdeps.languages.yaml.types.YamlInt { lexeme: _ } => true  extdeps.languages.yaml.types.YamlNull => false  extdeps.languages.yaml.types.YamlBool { value: _ } => false  extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => false  extdeps.languages.yaml.types.YamlString { value: _ } => false  extdeps.languages.yaml.types.YamlSequence { elements: _ } => false  extdeps.languages.yaml.types.YamlMapping { entries: _ } => false }
+    extdeps.languages.yaml.types.YamlFloat { lexeme: l } => match extdeps.languages.yaml.ingest.yaml_resolve_plain(s: l) { extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => true  extdeps.languages.yaml.types.YamlNull => false  extdeps.languages.yaml.types.YamlBool { value: _ } => false  extdeps.languages.yaml.types.YamlInt { lexeme: _ } => false  extdeps.languages.yaml.types.YamlString { value: _ } => false  extdeps.languages.yaml.types.YamlSequence { elements: _ } => false  extdeps.languages.yaml.types.YamlMapping { entries: _ } => false }
+    extdeps.languages.yaml.types.YamlNull => true
+    extdeps.languages.yaml.types.YamlBool { value: _ } => true
+    extdeps.languages.yaml.types.YamlString { value: _ } => true
+    extdeps.languages.yaml.types.YamlSequence { elements: _ } => true
+    extdeps.languages.yaml.types.YamlMapping { entries: _ } => true
   }
 }
 
@@ -61,23 +43,23 @@ type YamlEmitCheck
   = YamlEmitAdmitted
   | YamlEmitRefusedAt { path: String, reason: String }
 
-fn yaml_emit_check(v: YamlValue, path: String) -> YamlEmitCheck {
+fn yaml_emit_check(v: extdeps.languages.yaml.types.YamlValue, path: String) -> YamlEmitCheck {
   match v {
-    YamlInt { lexeme: l } =>
+    extdeps.languages.yaml.types.YamlInt { lexeme: l } =>
       if yaml_lexeme_reads_back(v: v) { YamlEmitAdmitted } else { YamlEmitRefusedAt { path: path, reason: join(["the int lexeme `", l, "` does not read back as an int under the core schema"], "") } }
-    YamlFloat { lexeme: l } =>
+    extdeps.languages.yaml.types.YamlFloat { lexeme: l } =>
       if yaml_lexeme_reads_back(v: v) { YamlEmitAdmitted } else { YamlEmitRefusedAt { path: path, reason: join(["the float lexeme `", l, "` does not read back as a float under the core schema"], "") } }
-    YamlSequence { elements: els } =>
+    extdeps.languages.yaml.types.YamlSequence { elements: els } =>
       yaml_emit_check_elements(elements: els, index: 0, path: path)
-    YamlMapping { entries: ents } =>
+    extdeps.languages.yaml.types.YamlMapping { entries: ents } =>
       yaml_emit_check_entries(entries: ents, index: 0, path: path, seen: empty_map())
-    YamlNull => YamlEmitAdmitted
-    YamlBool { value: _ } => YamlEmitAdmitted
-    YamlString { value: _ } => YamlEmitAdmitted
+    extdeps.languages.yaml.types.YamlNull => YamlEmitAdmitted
+    extdeps.languages.yaml.types.YamlBool { value: _ } => YamlEmitAdmitted
+    extdeps.languages.yaml.types.YamlString { value: _ } => YamlEmitAdmitted
   }
 }
 
-fn yaml_emit_check_elements(elements: List<YamlValue>, index: Int, path: String) -> YamlEmitCheck {
+fn yaml_emit_check_elements(elements: List<extdeps.languages.yaml.types.YamlValue>, index: Int, path: String) -> YamlEmitCheck {
   match get(xs: elements, index: index) {
     Absent => YamlEmitAdmitted
     Present { value: e } =>
@@ -88,7 +70,7 @@ fn yaml_emit_check_elements(elements: List<YamlValue>, index: Int, path: String)
   }
 }
 
-fn yaml_emit_check_entries(entries: List<YamlKeyValue>, index: Int, path: String, seen: Map<String, Bool>) -> YamlEmitCheck {
+fn yaml_emit_check_entries(entries: List<extdeps.languages.yaml.types.YamlKeyValue>, index: Int, path: String, seen: Map<String, Bool>) -> YamlEmitCheck {
   match get(xs: entries, index: index) {
     Absent => YamlEmitAdmitted
     Present { value: e } =>
@@ -110,7 +92,7 @@ fn yaml_double_quoted_text(s: String) -> String {
 fn emit_inline_scalar_text(s: String) -> String {
   if s == "" {
     "''"
-  } else if yaml_string_reads_back_plain(s: s) {
+  } else if extdeps.languages.yaml.ingest.yaml_string_reads_back_plain(s: s) {
     s
   } else {
     yaml_double_quoted_text(s: s)
@@ -118,176 +100,176 @@ fn emit_inline_scalar_text(s: String) -> String {
 }
 
 fn emit_key_text(k: String) -> String {
-  if yaml_string_reads_back_as_plain_key(k: k) { k } else { yaml_double_quoted_text(s: k) }
+  if extdeps.languages.yaml.ingest.yaml_string_reads_back_as_plain_key(k: k) { k } else { yaml_double_quoted_text(s: k) }
 }
 
 fn emit_flow_scalar_text(s: String) -> String {
-  if (s != "") && yaml_string_reads_back_plain(s: s) && !string_contains(s: s, pattern: ",") && !string_contains(s: s, pattern: "[") && !string_contains(s: s, pattern: "]") && !string_contains(s: s, pattern: "{") && !string_contains(s: s, pattern: "}") {
+  if (s != "") && extdeps.languages.yaml.ingest.yaml_string_reads_back_plain(s: s) && !string_contains(s: s, pattern: ",") && !string_contains(s: s, pattern: "[") && !string_contains(s: s, pattern: "]") && !string_contains(s: s, pattern: "{") && !string_contains(s: s, pattern: "}") {
     s
   } else {
     yaml_double_quoted_text(s: s)
   }
 }
 
-fn emit_scalar(v: YamlValue) -> String {
+fn emit_scalar(v: extdeps.languages.yaml.types.YamlValue) -> String {
   match v {
-    YamlNull => "null"
-    YamlBool { value: b } => if b { "true" } else { "false" }
-    YamlInt { lexeme: l } => l
-    YamlFloat { lexeme: l } => l
-    YamlString { value: s } => emit_inline_scalar_text(s: s)
-    YamlSequence { elements: _ } => ""
-    YamlMapping { entries: _ } => ""
+    extdeps.languages.yaml.types.YamlNull => "null"
+    extdeps.languages.yaml.types.YamlBool { value: b } => if b { "true" } else { "false" }
+    extdeps.languages.yaml.types.YamlInt { lexeme: l } => l
+    extdeps.languages.yaml.types.YamlFloat { lexeme: l } => l
+    extdeps.languages.yaml.types.YamlString { value: s } => emit_inline_scalar_text(s: s)
+    extdeps.languages.yaml.types.YamlSequence { elements: _ } => ""
+    extdeps.languages.yaml.types.YamlMapping { entries: _ } => ""
   }
 }
 
-fn emit_flow_entry(v: YamlValue) -> String {
+fn emit_flow_entry(v: extdeps.languages.yaml.types.YamlValue) -> String {
   match v {
-    YamlString { value: s } => emit_flow_scalar_text(s: s)
-    YamlNull => emit_scalar(v: v)
-    YamlBool { value: _ } => emit_scalar(v: v)
-    YamlInt { lexeme: _ } => emit_scalar(v: v)
-    YamlFloat { lexeme: _ } => emit_scalar(v: v)
-    YamlSequence { elements: _ } => emit_scalar(v: v)
-    YamlMapping { entries: _ } => emit_scalar(v: v)
+    extdeps.languages.yaml.types.YamlString { value: s } => emit_flow_scalar_text(s: s)
+    extdeps.languages.yaml.types.YamlNull => emit_scalar(v: v)
+    extdeps.languages.yaml.types.YamlBool { value: _ } => emit_scalar(v: v)
+    extdeps.languages.yaml.types.YamlInt { lexeme: _ } => emit_scalar(v: v)
+    extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => emit_scalar(v: v)
+    extdeps.languages.yaml.types.YamlSequence { elements: _ } => emit_scalar(v: v)
+    extdeps.languages.yaml.types.YamlMapping { entries: _ } => emit_scalar(v: v)
   }
 }
 
-fn all_scalars_flowable(elements: List<YamlValue>) -> Bool {
+fn all_scalars_flowable(elements: List<extdeps.languages.yaml.types.YamlValue>) -> Bool {
   all(elements, e => match e {
-    YamlString { value: s } => !string_contains(s: s, pattern: "\n")
-    YamlInt { lexeme: _ } => true
-    YamlFloat { lexeme: _ } => true
-    YamlBool { value: _ } => true
-    YamlNull => true
-    YamlSequence { elements: _ } => false
-    YamlMapping { entries: _ } => false
+    extdeps.languages.yaml.types.YamlString { value: s } => !string_contains(s: s, pattern: "\n")
+    extdeps.languages.yaml.types.YamlInt { lexeme: _ } => true
+    extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => true
+    extdeps.languages.yaml.types.YamlBool { value: _ } => true
+    extdeps.languages.yaml.types.YamlNull => true
+    extdeps.languages.yaml.types.YamlSequence { elements: _ } => false
+    extdeps.languages.yaml.types.YamlMapping { entries: _ } => false
   })
 }
 
-fn emit_flow_sequence(elements: List<YamlValue>) -> String {
+fn emit_flow_sequence(elements: List<extdeps.languages.yaml.types.YamlValue>) -> String {
   join(["[", join(map(elements, e => emit_flow_entry(v: e)), ", "), "]"], "")
 }
 
-fn nested_body_doc(body: Doc) -> Doc {
-  doc_nest(levels: 1, body: doc_concat(parts: [DocLine, body]))
+fn nested_body_doc(body: std.layout.Doc) -> std.layout.Doc {
+  std.layout.doc_nest(levels: 1, body: std.layout.doc_concat(parts: [std.layout.DocLine, body]))
 }
 
-fn multiline_block_doc(prefix: String, s: String) -> Doc {
+fn multiline_block_doc(prefix: String, s: String) -> std.layout.Doc {
   let header = if ends_with(s: s, suffix: "\n\n") { "|+" } else if ends_with(s: s, suffix: "\n") { "|" } else { "|-" }
   let body = if ends_with(s: s, suffix: "\n") { substring(s: s, start: 0, end: s.length() - 1) } else { s }
-  let content = fold(split(s: body, delimiter: "\n"), init: [], f: (acc, l) => append(acc, items: [DocLine, doc_text(text: l)]))
-  doc_concat(parts: [
-    doc_text(text: concat(prefix, header)),
-    doc_nest(levels: 1, body: doc_concat(parts: content)),
-    DocLine
+  let content = fold(split(s: body, delimiter: "\n"), init: [], f: (acc, l) => append(acc, items: [std.layout.DocLine, std.layout.doc_text(text: l)]))
+  std.layout.doc_concat(parts: [
+    std.layout.doc_text(text: concat(prefix, header)),
+    std.layout.doc_nest(levels: 1, body: std.layout.doc_concat(parts: content)),
+    std.layout.DocLine
   ])
 }
 
-fn string_doc(prefix: String, s: String) -> Doc {
+fn string_doc(prefix: String, s: String) -> std.layout.Doc {
   if string_contains(s: s, pattern: "\n") && yaml_literal_block_holds(s: s) {
     multiline_block_doc(prefix: prefix, s: s)
   } else {
-    doc_line_of(text: concat(prefix, emit_inline_scalar_text(s: s)))
+    std.layout.doc_line_of(text: concat(prefix, emit_inline_scalar_text(s: s)))
   }
 }
 
-fn entry_doc(entry: YamlKeyValue) -> Doc {
+fn entry_doc(entry: extdeps.languages.yaml.types.YamlKeyValue) -> std.layout.Doc {
   let key = emit_key_text(k: entry.key)
   let val = entry.value
   match val {
-    YamlNull => doc_line_of(text: concat(key, ":"))
-    YamlMapping { entries: nested } =>
+    extdeps.languages.yaml.types.YamlNull => std.layout.doc_line_of(text: concat(key, ":"))
+    extdeps.languages.yaml.types.YamlMapping { entries: nested } =>
       if (nested |> count) == 0 {
-        doc_line_of(text: concat(key, ": {}"))
+        std.layout.doc_line_of(text: concat(key, ": {}"))
       } else {
-        doc_concat(parts: [doc_text(text: concat(key, ":")), nested_body_doc(body: mapping_body_doc(entries: nested))])
+        std.layout.doc_concat(parts: [std.layout.doc_text(text: concat(key, ":")), nested_body_doc(body: mapping_body_doc(entries: nested))])
       }
-    YamlSequence { elements: els } =>
+    extdeps.languages.yaml.types.YamlSequence { elements: els } =>
       if all_scalars_flowable(elements: els) {
-        doc_line_of(text: concat(concat(key, ": "), emit_flow_sequence(elements: els)))
+        std.layout.doc_line_of(text: concat(concat(key, ": "), emit_flow_sequence(elements: els)))
       } else {
-        doc_concat(parts: [doc_text(text: concat(key, ":")), nested_body_doc(body: block_sequence_doc(elements: els))])
+        std.layout.doc_concat(parts: [std.layout.doc_text(text: concat(key, ":")), nested_body_doc(body: block_sequence_doc(elements: els))])
       }
-    YamlString { value: s } => string_doc(prefix: concat(key, ": "), s: s)
-    YamlBool { value: _ } => doc_line_of(text: concat(concat(key, ": "), emit_scalar(v: val)))
-    YamlInt { lexeme: _ } => doc_line_of(text: concat(concat(key, ": "), emit_scalar(v: val)))
-    YamlFloat { lexeme: _ } => doc_line_of(text: concat(concat(key, ": "), emit_scalar(v: val)))
+    extdeps.languages.yaml.types.YamlString { value: s } => string_doc(prefix: concat(key, ": "), s: s)
+    extdeps.languages.yaml.types.YamlBool { value: _ } => std.layout.doc_line_of(text: concat(concat(key, ": "), emit_scalar(v: val)))
+    extdeps.languages.yaml.types.YamlInt { lexeme: _ } => std.layout.doc_line_of(text: concat(concat(key, ": "), emit_scalar(v: val)))
+    extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => std.layout.doc_line_of(text: concat(concat(key, ": "), emit_scalar(v: val)))
   }
 }
 
-fn mapping_body_doc(entries: List<YamlKeyValue>) -> Doc {
-  doc_concat(parts: map(entries, e => entry_doc(entry: e)))
+fn mapping_body_doc(entries: List<extdeps.languages.yaml.types.YamlKeyValue>) -> std.layout.Doc {
+  std.layout.doc_concat(parts: map(entries, e => entry_doc(entry: e)))
 }
 
-fn block_sequence_element_doc(e: YamlValue) -> Doc {
+fn block_sequence_element_doc(e: extdeps.languages.yaml.types.YamlValue) -> std.layout.Doc {
   match e {
-    YamlMapping { entries: ents } =>
+    extdeps.languages.yaml.types.YamlMapping { entries: ents } =>
       if (ents |> count) == 0 {
-        doc_line_of(text: "- {}")
+        std.layout.doc_line_of(text: "- {}")
       } else {
-        doc_concat(parts: [doc_text(text: "- "), doc_nest(levels: 1, body: mapping_body_doc(entries: ents))])
+        std.layout.doc_concat(parts: [std.layout.doc_text(text: "- "), std.layout.doc_nest(levels: 1, body: mapping_body_doc(entries: ents))])
       }
-    YamlSequence { elements: els } =>
+    extdeps.languages.yaml.types.YamlSequence { elements: els } =>
       if all_scalars_flowable(elements: els) {
-        doc_line_of(text: concat("- ", emit_flow_sequence(elements: els)))
+        std.layout.doc_line_of(text: concat("- ", emit_flow_sequence(elements: els)))
       } else {
-        doc_concat(parts: [doc_text(text: "- "), doc_nest(levels: 1, body: block_sequence_doc(elements: els))])
+        std.layout.doc_concat(parts: [std.layout.doc_text(text: "- "), std.layout.doc_nest(levels: 1, body: block_sequence_doc(elements: els))])
       }
-    YamlString { value: s } => string_doc(prefix: "- ", s: s)
-    YamlNull => doc_line_of(text: concat("- ", emit_scalar(v: e)))
-    YamlBool { value: _ } => doc_line_of(text: concat("- ", emit_scalar(v: e)))
-    YamlInt { lexeme: _ } => doc_line_of(text: concat("- ", emit_scalar(v: e)))
-    YamlFloat { lexeme: _ } => doc_line_of(text: concat("- ", emit_scalar(v: e)))
+    extdeps.languages.yaml.types.YamlString { value: s } => string_doc(prefix: "- ", s: s)
+    extdeps.languages.yaml.types.YamlNull => std.layout.doc_line_of(text: concat("- ", emit_scalar(v: e)))
+    extdeps.languages.yaml.types.YamlBool { value: _ } => std.layout.doc_line_of(text: concat("- ", emit_scalar(v: e)))
+    extdeps.languages.yaml.types.YamlInt { lexeme: _ } => std.layout.doc_line_of(text: concat("- ", emit_scalar(v: e)))
+    extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => std.layout.doc_line_of(text: concat("- ", emit_scalar(v: e)))
   }
 }
 
-fn block_sequence_doc(elements: List<YamlValue>) -> Doc {
-  doc_concat(parts: map(elements, e => block_sequence_element_doc(e: e)))
+fn block_sequence_doc(elements: List<extdeps.languages.yaml.types.YamlValue>) -> std.layout.Doc {
+  std.layout.doc_concat(parts: map(elements, e => block_sequence_element_doc(e: e)))
 }
 
-fn yaml_root_doc_refusal(v: YamlValue) -> String {
+fn yaml_root_doc_refusal(v: extdeps.languages.yaml.types.YamlValue) -> String {
   match v {
-    YamlMapping { entries: ents } => if (ents |> count) == 0 { "an empty mapping has no block form, and a document root must be a block collection" } else { "" }
-    YamlSequence { elements: els } => if (els |> count) == 0 { "an empty sequence has no block form, and a document root must be a block collection" } else { "" }
-    YamlNull => "a document root must be a block mapping or a block sequence"
-    YamlBool { value: _ } => "a document root must be a block mapping or a block sequence"
-    YamlInt { lexeme: _ } => "a document root must be a block mapping or a block sequence"
-    YamlFloat { lexeme: _ } => "a document root must be a block mapping or a block sequence"
-    YamlString { value: _ } => "a document root must be a block mapping or a block sequence"
+    extdeps.languages.yaml.types.YamlMapping { entries: ents } => if (ents |> count) == 0 { "an empty mapping has no block form, and a document root must be a block collection" } else { "" }
+    extdeps.languages.yaml.types.YamlSequence { elements: els } => if (els |> count) == 0 { "an empty sequence has no block form, and a document root must be a block collection" } else { "" }
+    extdeps.languages.yaml.types.YamlNull => "a document root must be a block mapping or a block sequence"
+    extdeps.languages.yaml.types.YamlBool { value: _ } => "a document root must be a block mapping or a block sequence"
+    extdeps.languages.yaml.types.YamlInt { lexeme: _ } => "a document root must be a block mapping or a block sequence"
+    extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => "a document root must be a block mapping or a block sequence"
+    extdeps.languages.yaml.types.YamlString { value: _ } => "a document root must be a block mapping or a block sequence"
   }
 }
 
-fn yaml_root_doc(v: YamlValue) -> Doc {
+fn yaml_root_doc(v: extdeps.languages.yaml.types.YamlValue) -> std.layout.Doc {
   match v {
-    YamlMapping { entries: ents } => mapping_body_doc(entries: ents)
-    YamlSequence { elements: els } => block_sequence_doc(elements: els)
-    YamlNull => doc_concat(parts: [])
-    YamlBool { value: _ } => doc_concat(parts: [])
-    YamlInt { lexeme: _ } => doc_concat(parts: [])
-    YamlFloat { lexeme: _ } => doc_concat(parts: [])
-    YamlString { value: _ } => doc_concat(parts: [])
+    extdeps.languages.yaml.types.YamlMapping { entries: ents } => mapping_body_doc(entries: ents)
+    extdeps.languages.yaml.types.YamlSequence { elements: els } => block_sequence_doc(elements: els)
+    extdeps.languages.yaml.types.YamlNull => std.layout.doc_concat(parts: [])
+    extdeps.languages.yaml.types.YamlBool { value: _ } => std.layout.doc_concat(parts: [])
+    extdeps.languages.yaml.types.YamlInt { lexeme: _ } => std.layout.doc_concat(parts: [])
+    extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => std.layout.doc_concat(parts: [])
+    extdeps.languages.yaml.types.YamlString { value: _ } => std.layout.doc_concat(parts: [])
   }
 }
 
-fn emit_yaml(v: YamlValue) -> YamlEmitResult {
+fn emit_yaml(v: extdeps.languages.yaml.types.YamlValue) -> YamlEmitResult {
   let root = yaml_root_doc_refusal(v: v)
   if root != "" {
     YamlEmitRefused { path: "", reason: root }
   } else {
     match yaml_emit_check(v: v, path: "") {
       YamlEmitRefusedAt { path: p, reason: r } => YamlEmitRefused { path: p, reason: r }
-      YamlEmitAdmitted => yaml_emitted_text(text: render(doc: yaml_root_doc(v: v), proto: yaml_protocol))
+      YamlEmitAdmitted => yaml_emitted_text(text: std.layout.render(doc: yaml_root_doc(v: v), proto: yaml_protocol))
     }
   }
 }
 
 fn yaml_emitted_text(text: String) -> YamlEmitResult {
-  match yaml_first_refused(text: text) {
+  match extdeps.languages.yaml.ingest.yaml_first_refused(text: text) {
     Present { value: r } =>
       YamlEmitRefused {
-        path: join(["line ", to_string(yaml_line_containing(lines: yaml_source_lines(src: text), pattern: r.spelled, index: 0)), " of the emitted text"], ""),
-        reason: yaml_refused_character_reason(cp: r.cp),
+        path: join(["line ", to_string(extdeps.languages.yaml.ingest.yaml_line_containing(lines: extdeps.languages.yaml.ingest.yaml_source_lines(src: text), pattern: r.spelled, index: 0)), " of the emitted text"], ""),
+        reason: extdeps.languages.yaml.ingest.yaml_refused_character_reason(cp: r.cp),
       }
     Absent => EmittedYaml { text: text }
   }

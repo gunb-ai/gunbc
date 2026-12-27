@@ -1,187 +1,75 @@
 module product.p4261.evidence
 
-import std.nat { Nat }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, observed_receipt }
-import extdeps.nvidia.p4261 { P4261AssemblyRevision, p4261_e1, p4261_k1, p4261_revision_eq }
-import extdeps.nvidia.p4261.population {
-  P4261DesignPosition,
-  P4261Position,
-  PopulatedPart,
-  PartRow,
-  PartConstrainedToRows,
-  PrintedRatedPart,
-  PopulationClaim,
-  p4261_e1_positions,
-  p4261_k1_positions,
-}
-import extdeps.electronic_component.types { ElectronicComponentRow, electronic_component_row_eq , designator_eq, designator_of, designator_text }
-import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
-import product.electrical.connectivity { ComponentInstanceIdentity, ElectricalTerminalRef, component_identity_eq, component_local_label }
-import product.electrical.photograph { Broken, Checkable, CitationStanding, CitationVerdict, Gap, Photograph, PhotographCitation, citation_verdict, cite }
-import product.p4261.photograph_store { NoStoreForBoard, StoreHeld, StoreRowHoldsForeignFrames, photograph_store_for }
-import product.placement_supply { physical_asset_identity_eq }
-import product.electrical.continuity { ContinuityObservation, EvidenceRef, ModuleState, OperatorStatement, OperatorPhotograph, ReachabilityGraph, SellerListingPhotograph, is_reachability_contradicted, is_reachable, reach, supporting_readings }
-import std.measure { ampere_count, volt_count }
-import product.electrical.bench_session {
-  EventUnresolved,
-  OrderUncovered,
-  PlacedAfter,
-  ReadingPlacement,
-  SpecimenState,
-  module_matches,
-  reading_placement,
-  same_keys,
-  AfterEvent,
-  BeforeEvery,
-  BenchRecord,
-  no_bench_record,
-  place_against,
-  removals_of,
-}
-import product.electrical.identification {
-  observation_relied_on,
-  ComponentIdentification,
-  FootprintUnpopulated,
-  IdentifiedByMarking,
-  InstalledComponent,
-  MarkingCandidate,
-  MarkingSharedByMakers,
-  MarkingUnresolved,
-  RatingPrintedOnBody,
-  ResistanceCodeRead,
-  ObservedPresence,
-  PartAbsent,
-  PartPresent,
-  PresenceUnobserved,
-  PrintedFuseRating,
-  PrintedRating,
-  observed_presence,
-}
-import product.p4261.carrier {
-  InputConnector,
-  MeasuredBoard,
-  RowRead,
-  housing_admitted_whole,
-  AssemblyLabel,
-  BoardMarking,
-  PcbCode,
-  CarrierLayoutObservation,
-  ConnectorPositionCensus,
-  CountedFromPhotograph,
-  InventoryByRow,
-  InventoryInPart,
-  InventoryRefused,
-  InventorySidesUnread,
-  InventoryTotalOnly,
-  MappedOnHousing,
-  MappingDefect,
-  ObservedInventory,
-  SpecimenPosition,
-  admit_correspondence,
-  census_component,
-  observed_inventory,
-}
-import extdeps.nvidia.p4261.connectors { HousingRow, P4261ContactInventory, inventory_total, p4261_contact_inventories }
-import extdeps.nvidia.p4261.netlist { NetRelation, P4261NetProposition, RowReachesPosition, SpansInput, p4261_net_propositions }
-import product.p4261.readings {
-  AcrossGap,
-  AcrossInput,
-  NotTwoTerminals,
-  TerminalsNotPlaced,
-  AcrossInputContradicted,
-  AcrossInputUnestablished,
-  BoardState,
-  PolarityContradicted,
-  PolarityEstablished,
-  PolarityUnestablished,
-  TerminalPair,
-  all_reachable,
-  board_after,
-  board_graph,
-  class_readings,
-  component_terminal_refs,
-  is_unpowered,
-  measured_polarity,
-  pairs_of,
-  placed_pair,
-  readings_of,
-  side_terminals,
-  standings_to,
-}
-import product.p4261.e1_b { p4261_e1_layout }
-import product.p4261.k1_a { p4261_k1_layout }
 
-fn revision_supported(revision: P4261AssemblyRevision, specimen: CarrierLayoutObservation) -> Bool {
-  p4261_revision_eq(a: specimen.revision, b: revision) && match assembly_revision_standing(layout: specimen) {
+fn revision_supported(revision: extdeps.nvidia.p4261.P4261AssemblyRevision, specimen: product.p4261.carrier.CarrierLayoutObservation) -> Bool {
+  extdeps.nvidia.p4261.p4261_revision_eq(a: specimen.revision, b: revision) && match assembly_revision_standing(layout: specimen) {
     RevisionReadOnBoard { revision: _ } => true
     _ => false
   }
 }
 
-fn p4261_e1_revision_standing() -> CitedFigureStanding {
-  if revision_supported(revision: p4261_e1, specimen: p4261_e1_layout) {
-    ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "product.p4261.e1_b", decl_name: "p4261_e1_layout")) }
+fn p4261_e1_revision_standing() -> extdeps.external_authority.CitedFigureStanding {
+  if revision_supported(revision: extdeps.nvidia.p4261.p4261_e1, specimen: product.p4261.e1_b.p4261_e1_layout) {
+    extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "product.p4261.e1_b", decl_name: "p4261_e1_layout")) }
   } else {
-    p4261_e1.standing
+    extdeps.nvidia.p4261.p4261_e1.standing
   }
 }
 
-fn p4261_k1_revision_standing() -> CitedFigureStanding {
-  if revision_supported(revision: p4261_k1, specimen: p4261_k1_layout) {
-    ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "product.p4261.k1_a", decl_name: "p4261_k1_layout")) }
+fn p4261_k1_revision_standing() -> extdeps.external_authority.CitedFigureStanding {
+  if revision_supported(revision: extdeps.nvidia.p4261.p4261_k1, specimen: product.p4261.k1_a.p4261_k1_layout) {
+    extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "product.p4261.k1_a", decl_name: "p4261_k1_layout")) }
   } else {
-    p4261_k1.standing
+    extdeps.nvidia.p4261.p4261_k1.standing
   }
 }
 
-fn is_operator_photograph(e: EvidenceRef) -> Bool {
+fn is_operator_photograph(e: product.electrical.continuity.EvidenceRef) -> Bool {
   match e {
-    OperatorPhotograph { citation: _ } => true
+    product.electrical.continuity.OperatorPhotograph { citation: _ } => true
     _ => false
   }
 }
 
-fn is_received_label(m: BoardMarking) -> Bool {
+fn is_received_label(m: product.p4261.carrier.BoardMarking) -> Bool {
   match m {
-    AssemblyLabel { model: _, part_number: _, revision: _, serial: _, evidence } => is_operator_photograph(e: evidence)
+    product.p4261.carrier.AssemblyLabel { model: _, part_number: _, revision: _, serial: _, evidence } => is_operator_photograph(e: evidence)
     _ => false
   }
 }
 
-fn received_labels(layout: CarrierLayoutObservation) -> List<BoardMarking> {
+fn received_labels(layout: product.p4261.carrier.CarrierLayoutObservation) -> std.types.List<product.p4261.carrier.BoardMarking> {
   filter(layout.markings, m => is_received_label(m: m))
 }
 
 type AssemblyRevisionStanding
-  = RevisionReadOnBoard { revision: P4261AssemblyRevision }
-  | RevisionLabelReadPcbUnread { revision: P4261AssemblyRevision }
-  | RevisionPcbReadLabelUnread { revision: P4261AssemblyRevision }
-  | RevisionContradictedOnBoard { revision: P4261AssemblyRevision, marking: BoardMarking }
-  | RevisionUnreadOnBoard { revision: P4261AssemblyRevision }
+  = RevisionReadOnBoard { revision: extdeps.nvidia.p4261.P4261AssemblyRevision }
+  | RevisionLabelReadPcbUnread { revision: extdeps.nvidia.p4261.P4261AssemblyRevision }
+  | RevisionPcbReadLabelUnread { revision: extdeps.nvidia.p4261.P4261AssemblyRevision }
+  | RevisionContradictedOnBoard { revision: extdeps.nvidia.p4261.P4261AssemblyRevision, marking: product.p4261.carrier.BoardMarking }
+  | RevisionUnreadOnBoard { revision: extdeps.nvidia.p4261.P4261AssemblyRevision }
 
-fn is_received_pcb_print(m: BoardMarking) -> Bool {
+fn is_received_pcb_print(m: product.p4261.carrier.BoardMarking) -> Bool {
   match m {
-    PcbCode { code: _, printed_beside: _, evidence } => is_operator_photograph(e: evidence)
+    product.p4261.carrier.PcbCode { code: _, printed_beside: _, evidence } => is_operator_photograph(e: evidence)
     _ => false
   }
 }
 
-fn is_revision_marking(m: BoardMarking) -> Bool {
+fn is_revision_marking(m: product.p4261.carrier.BoardMarking) -> Bool {
   is_received_label(m: m) || is_received_pcb_print(m: m)
 }
 
-fn marking_contradicts_revision(m: BoardMarking, r: P4261AssemblyRevision) -> Bool {
+fn marking_contradicts_revision(m: product.p4261.carrier.BoardMarking, r: extdeps.nvidia.p4261.P4261AssemblyRevision) -> Bool {
   match m {
-    AssemblyLabel { model, part_number, revision, serial: _, evidence: _ } =>
+    product.p4261.carrier.AssemblyLabel { model, part_number, revision, serial: _, evidence: _ } =>
       !(model == r.model && part_number == r.assembly_part_number && revision == r.revision_code)
-    PcbCode { code, printed_beside: _, evidence: _ } => !(code == r.pcb_code)
+    product.p4261.carrier.PcbCode { code, printed_beside: _, evidence: _ } => !(code == r.pcb_code)
     _ => false
   }
 }
 
-fn assembly_revision_standing(layout: CarrierLayoutObservation) -> AssemblyRevisionStanding {
+fn assembly_revision_standing(layout: product.p4261.carrier.CarrierLayoutObservation) -> AssemblyRevisionStanding {
   let read = filter(layout.markings, m => is_revision_marking(m: m))
   let label_read = any(read, m => is_received_label(m: m))
   let pcb_read = any(read, m => is_received_pcb_print(m: m))
@@ -201,19 +89,19 @@ type ObservationBearing
   | Contradicts
 
 type ObservationVerdict {
-  observation: InstalledComponent
+  observation: product.electrical.identification.InstalledComponent
   bearing: ObservationBearing
 }
 
-type AssessmentScope = PositionAsReceived { before_removals: List<NonEmptyStr> }
+type AssessmentScope = PositionAsReceived { before_removals: std.types.List<std.types.NonEmptyStr> }
 
 type ScopedObservations {
   scope: AssessmentScope
-  present: List<InstalledComponent>
-  absent: List<InstalledComponent>
-  later: List<InstalledComponent>
-  unplaced: List<InstalledComponent>
-  unobserved: List<InstalledComponent>
+  present: std.types.List<product.electrical.identification.InstalledComponent>
+  absent: std.types.List<product.electrical.identification.InstalledComponent>
+  later: std.types.List<product.electrical.identification.InstalledComponent>
+  unplaced: std.types.List<product.electrical.identification.InstalledComponent>
+  unobserved: std.types.List<product.electrical.identification.InstalledComponent>
 }
 
 type AttributionGap
@@ -224,82 +112,82 @@ type AttributionGap
   | CensusOfAnotherConnector
 
 type PopulationOutcome
-  = SupportedOnSpecimen { supporting: List<InstalledComponent> }
-  | EvidenceMissing { undecided: List<InstalledComponent>, unplaced: List<InstalledComponent> }
-  | Contradicted { contradicting: List<InstalledComponent>, supporting: List<InstalledComponent> }
-  | ObservationsConflict { observations: List<InstalledComponent> }
+  = SupportedOnSpecimen { supporting: std.types.List<product.electrical.identification.InstalledComponent> }
+  | EvidenceMissing { undecided: std.types.List<product.electrical.identification.InstalledComponent>, unplaced: std.types.List<product.electrical.identification.InstalledComponent> }
+  | Contradicted { contradicting: std.types.List<product.electrical.identification.InstalledComponent>, supporting: std.types.List<product.electrical.identification.InstalledComponent> }
+  | ObservationsConflict { observations: std.types.List<product.electrical.identification.InstalledComponent> }
   | NotAttributable { gap: AttributionGap }
 
 type PopulationAssessment {
-  position: P4261DesignPosition
-  asset: PhysicalAssetIdentity
-  bindings: List<SpecimenPosition>
+  position: extdeps.nvidia.p4261.population.P4261DesignPosition
+  asset: product.placement_supply.PhysicalAssetIdentity
+  bindings: std.types.List<product.p4261.carrier.SpecimenPosition>
   scoped: ScopedObservations
   outcome: PopulationOutcome
 }
 
-fn row_in(rows: List<ElectronicComponentRow>, r: ElectronicComponentRow) -> Bool {
-  any(rows, x => electronic_component_row_eq(a: x, b: r))
+fn row_in(rows: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>, r: extdeps.electronic_component.types.ElectronicComponentRow) -> Bool {
+  any(rows, x => extdeps.electronic_component.types.electronic_component_row_eq(a: x, b: r))
 }
 
-fn rows_within(a: List<ElectronicComponentRow>, b: List<ElectronicComponentRow>) -> Bool {
+fn rows_within(a: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>, b: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>) -> Bool {
   count(a) > 0 && all(a, x => row_in(rows: b, r: x))
 }
 
-fn rows_equal(a: List<ElectronicComponentRow>, b: List<ElectronicComponentRow>) -> Bool {
+fn rows_equal(a: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>, b: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>) -> Bool {
   rows_within(a: a, b: b) && rows_within(a: b, b: a)
 }
 
-fn rows_disjoint(a: List<ElectronicComponentRow>, b: List<ElectronicComponentRow>) -> Bool {
+fn rows_disjoint(a: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>, b: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>) -> Bool {
   count(a) > 0 && count(b) > 0 && !any(a, x => row_in(rows: b, r: x))
 }
 
-fn no_rows() -> List<ElectronicComponentRow> {
+fn no_rows() -> std.types.List<extdeps.electronic_component.types.ElectronicComponentRow> {
   []
 }
 
-fn established_rows(i: ComponentIdentification) -> List<ElectronicComponentRow> {
+fn established_rows(i: product.electrical.identification.ComponentIdentification) -> std.types.List<extdeps.electronic_component.types.ElectronicComponentRow> {
   match i {
-    IdentifiedByMarking { row, observation: _ } => [row]
-    MarkingSharedByMakers { rows, marking: _ } => rows
-    MarkingCandidate { row: _, marking: _, discriminator: _ } => no_rows()
-    RatingPrintedOnBody { rating: _, marking: _ } => no_rows()
-    ResistanceCodeRead { milliohms: _, marking: _ } => no_rows()
-    MarkingUnresolved { marking: _, discriminator: _ } => no_rows()
-    FootprintUnpopulated { evidence: _ } => no_rows()
+    product.electrical.identification.IdentifiedByMarking { row, observation: _ } => [row]
+    product.electrical.identification.MarkingSharedByMakers { rows, marking: _ } => rows
+    product.electrical.identification.MarkingCandidate { row: _, marking: _, discriminator: _ } => no_rows()
+    product.electrical.identification.RatingPrintedOnBody { rating: _, marking: _ } => no_rows()
+    product.electrical.identification.ResistanceCodeRead { milliohms: _, marking: _ } => no_rows()
+    product.electrical.identification.MarkingUnresolved { marking: _, discriminator: _ } => no_rows()
+    product.electrical.identification.FootprintUnpopulated { evidence: _ } => no_rows()
     BodySeenMarkingUnread { evidence: _ } => no_rows()
   }
 }
 
-fn claimed_rows(claim: PopulatedPart) -> List<ElectronicComponentRow> {
+fn claimed_rows(claim: extdeps.nvidia.p4261.population.PopulatedPart) -> std.types.List<extdeps.electronic_component.types.ElectronicComponentRow> {
   match claim {
-    PartRow { row } => [row]
-    PartConstrainedToRows { rows } => rows
-    PrintedRatedPart { rating: _ } => no_rows()
+    extdeps.nvidia.p4261.population.PartRow { row } => [row]
+    extdeps.nvidia.p4261.population.PartConstrainedToRows { rows } => rows
+    extdeps.nvidia.p4261.population.PrintedRatedPart { rating: _ } => no_rows()
   }
 }
 
-fn rows_bearing(claim: List<ElectronicComponentRow>, seen: List<ElectronicComponentRow>) -> ObservationBearing {
+fn rows_bearing(claim: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>, seen: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>) -> ObservationBearing {
   if rows_within(a: seen, b: claim) { Supports } else { if rows_disjoint(a: seen, b: claim) { Contradicts } else { Undecided } }
 }
 
-fn printed_rating_of(i: ComponentIdentification) -> PrintedRating? {
+fn printed_rating_of(i: product.electrical.identification.ComponentIdentification) -> product.electrical.identification.PrintedRating? {
   match i {
-    RatingPrintedOnBody { rating, marking: _ } => Present { value: rating }
+    product.electrical.identification.RatingPrintedOnBody { rating, marking: _ } => Present { value: rating }
     _ => Absent
   }
 }
 
-fn rating_bearing(claim: PrintedRating, seen: PrintedRating) -> ObservationBearing {
+fn rating_bearing(claim: product.electrical.identification.PrintedRating, seen: product.electrical.identification.PrintedRating) -> ObservationBearing {
   match claim {
-    PrintedFuseRating { current: cc, interrupt_voltage: cv } => match seen {
-      PrintedFuseRating { current: sc, interrupt_voltage: sv } =>
-        if ampere_count(a: cc) != ampere_count(a: sc) { Contradicts } else {
+    product.electrical.identification.PrintedFuseRating { current: cc, interrupt_voltage: cv } => match seen {
+      product.electrical.identification.PrintedFuseRating { current: sc, interrupt_voltage: sv } =>
+        if std.measure.ampere_count(a: cc) != std.measure.ampere_count(a: sc) { Contradicts } else {
           match cv {
             Absent => Supports
             Present { value: v } => match sv {
               Absent => Undecided
-              Present { value: w } => if volt_count(v: v) == volt_count(v: w) { Supports } else { Contradicts }
+              Present { value: w } => if std.measure.volt_count(v: v) == std.measure.volt_count(v: w) { Supports } else { Contradicts }
             }
           }
         }
@@ -307,46 +195,46 @@ fn rating_bearing(claim: PrintedRating, seen: PrintedRating) -> ObservationBeari
   }
 }
 
-fn part_bearing(claim: PopulatedPart, i: ComponentIdentification) -> ObservationBearing {
+fn part_bearing(claim: extdeps.nvidia.p4261.population.PopulatedPart, i: product.electrical.identification.ComponentIdentification) -> ObservationBearing {
   match claim {
-    PrintedRatedPart { rating } => match printed_rating_of(i: i) {
+    extdeps.nvidia.p4261.population.PrintedRatedPart { rating } => match printed_rating_of(i: i) {
       Present { value: seen } => rating_bearing(claim: rating, seen: seen)
       Absent => Undecided
     }
-    PartRow { row: _ } => rows_bearing(claim: claimed_rows(claim: claim), seen: established_rows(i: i))
-    PartConstrainedToRows { rows: _ } => rows_bearing(claim: claimed_rows(claim: claim), seen: established_rows(i: i))
+    extdeps.nvidia.p4261.population.PartRow { row: _ } => rows_bearing(claim: claimed_rows(claim: claim), seen: established_rows(i: i))
+    extdeps.nvidia.p4261.population.PartConstrainedToRows { rows: _ } => rows_bearing(claim: claimed_rows(claim: claim), seen: established_rows(i: i))
   }
 }
 
-fn identification_evidence(i: ComponentIdentification) -> EvidenceRef? {
+fn identification_evidence(i: product.electrical.identification.ComponentIdentification) -> product.electrical.continuity.EvidenceRef? {
   match i {
-    IdentifiedByMarking { row: _, observation } => Present { value: observation_relied_on(o: observation).evidence }
-    MarkingSharedByMakers { rows: _, marking } => Present { value: marking.evidence }
-    MarkingCandidate { row: _, marking, discriminator: _ } => Present { value: marking.evidence }
-    RatingPrintedOnBody { rating: _, marking } => Present { value: marking.evidence }
-    ResistanceCodeRead { milliohms: _, marking } => Present { value: marking.evidence }
-    MarkingUnresolved { marking, discriminator: _ } => match marking { Absent => Absent, Present { value: m } => Present { value: m.evidence } }
-    FootprintUnpopulated { evidence } => Present { value: evidence }
+    product.electrical.identification.IdentifiedByMarking { row: _, observation } => Present { value: product.electrical.identification.observation_relied_on(o: observation).evidence }
+    product.electrical.identification.MarkingSharedByMakers { rows: _, marking } => Present { value: marking.evidence }
+    product.electrical.identification.MarkingCandidate { row: _, marking, discriminator: _ } => Present { value: marking.evidence }
+    product.electrical.identification.RatingPrintedOnBody { rating: _, marking } => Present { value: marking.evidence }
+    product.electrical.identification.ResistanceCodeRead { milliohms: _, marking } => Present { value: marking.evidence }
+    product.electrical.identification.MarkingUnresolved { marking, discriminator: _ } => match marking { Absent => Absent, Present { value: m } => Present { value: m.evidence } }
+    product.electrical.identification.FootprintUnpopulated { evidence } => Present { value: evidence }
     BodySeenMarkingUnread { evidence } => Present { value: evidence }
   }
 }
 
-fn evidence_is_ours(e: EvidenceRef) -> Bool {
+fn evidence_is_ours(e: product.electrical.continuity.EvidenceRef) -> Bool {
   match e {
-    OperatorPhotograph { citation: _ } => true
-    OperatorStatement { stated_on: _, verbatim: _ } => true
-    SellerListingPhotograph { listing: _, read_on: _ } => false
+    product.electrical.continuity.OperatorPhotograph { citation: _ } => true
+    product.electrical.continuity.OperatorStatement { stated_on: _, verbatim: _ } => true
+    product.electrical.continuity.SellerListingPhotograph { listing: _, read_on: _ } => false
   }
 }
 
-fn read_on_our_board(i: ComponentIdentification) -> Bool {
+fn read_on_our_board(i: product.electrical.identification.ComponentIdentification) -> Bool {
   match identification_evidence(i: i) {
     Absent => false
     Present { value: e } => evidence_is_ours(e: e)
   }
 }
 
-fn observation_bearing(claim: PopulatedPart, o: InstalledComponent) -> ObservationBearing {
+fn observation_bearing(claim: extdeps.nvidia.p4261.population.PopulatedPart, o: product.electrical.identification.InstalledComponent) -> ObservationBearing {
   let raw = part_bearing(claim: claim, i: o.identification)
   match raw {
     Supports => if read_on_our_board(i: o.identification) { Supports } else { Undecided }
@@ -355,86 +243,88 @@ fn observation_bearing(claim: PopulatedPart, o: InstalledComponent) -> Observati
   }
 }
 
-fn layout_record(layout: CarrierLayoutObservation) -> BenchRecord {
+fn layout_record(layout: product.p4261.carrier.CarrierLayoutObservation) -> product.electrical.bench_session.BenchRecord {
   match layout.measured {
-    Absent => no_bench_record
+    Absent => product.electrical.bench_session.no_bench_record
     Present { value: b } => b.bench
   }
 }
 
-fn position_removals(layout: CarrierLayoutObservation, bindings: List<SpecimenPosition>) -> List<NonEmptyStr> {
-  flat_map(bindings, s => map(removals_of(r: layout_record(layout: layout), asset: layout.asset, c: s.specimen), a => a.key))
+fn position_removals(layout: product.p4261.carrier.CarrierLayoutObservation, bindings: std.types.List<product.p4261.carrier.SpecimenPosition>) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(bindings, s => map(product.electrical.bench_session.removals_of(r: layout_record(layout: layout), asset: layout.asset, c: s.specimen), a => a.key))
 }
 
-fn at_position(layout: CarrierLayoutObservation, bindings: List<SpecimenPosition>) -> List<InstalledComponent> {
-  filter(layout.components, c => any(bindings, s => component_identity_eq(a: s.specimen, b: c.component)))
+fn at_position(layout: product.p4261.carrier.CarrierLayoutObservation, bindings: std.types.List<product.p4261.carrier.SpecimenPosition>) -> std.types.List<product.electrical.identification.InstalledComponent> {
+  filter(layout.components, c => any(bindings, s => product.electrical.connectivity.component_identity_eq(a: s.specimen, b: c.component)))
 }
 
-fn in_scope(layout: CarrierLayoutObservation, keys: List<NonEmptyStr>, o: InstalledComponent) -> Bool {
-  match place_against(r: layout_record(layout: layout), asset: layout.asset, seen: o.seen, keys: keys) { BeforeEvery => true, _ => false }
+fn in_scope(layout: product.p4261.carrier.CarrierLayoutObservation, keys: std.types.List<std.types.NonEmptyStr>, o: product.electrical.identification.InstalledComponent) -> Bool {
+  match product.electrical.bench_session.place_against(r: layout_record(layout: layout), asset: layout.asset, seen: o.seen, keys: keys) { product.electrical.bench_session.BeforeEvery => true, _ => false }
 }
 
-fn later(layout: CarrierLayoutObservation, keys: List<NonEmptyStr>, o: InstalledComponent) -> Bool {
-  match place_against(r: layout_record(layout: layout), asset: layout.asset, seen: o.seen, keys: keys) { AfterEvent { key: _ } => true, _ => false }
+fn later(layout: product.p4261.carrier.CarrierLayoutObservation, keys: std.types.List<std.types.NonEmptyStr>, o: product.electrical.identification.InstalledComponent) -> Bool {
+  match product.electrical.bench_session.place_against(r: layout_record(layout: layout), asset: layout.asset, seen: o.seen, keys: keys) { product.electrical.bench_session.AfterEvent { key: _ } => true, _ => false }
 }
 
-fn with_presence(os: List<InstalledComponent>, want: ObservedPresence) -> List<InstalledComponent> {
-  filter(os, o => match observed_presence(i: o.identification) {
-    PartPresent => match want { PartPresent => true, _ => false }
-    PartAbsent => match want { PartAbsent => true, _ => false }
-    PresenceUnobserved => match want { PresenceUnobserved => true, _ => false }
+fn with_presence(os: std.types.List<product.electrical.identification.InstalledComponent>, want: product.electrical.identification.ObservedPresence) -> std.types.List<product.electrical.identification.InstalledComponent> {
+  filter(os, o => match product.electrical.identification.observed_presence(i: o.identification) {
+    product.electrical.identification.PartPresent => match want { product.electrical.identification.PartPresent => true, _ => false }
+    product.electrical.identification.PartAbsent => match want { product.electrical.identification.PartAbsent => true, _ => false }
+    product.electrical.identification.PresenceUnobserved => match want { product.electrical.identification.PresenceUnobserved => true, _ => false }
   })
 }
 
-fn scoped_observations(layout: CarrierLayoutObservation, bindings: List<SpecimenPosition>) -> ScopedObservations {
+fn scoped_observations(layout: product.p4261.carrier.CarrierLayoutObservation, bindings: std.types.List<product.p4261.carrier.SpecimenPosition>) -> ScopedObservations {
   let keys = position_removals(layout: layout, bindings: bindings)
   let os = at_position(layout: layout, bindings: bindings)
-  let observed = filter(os, o => match observed_presence(i: o.identification) { PresenceUnobserved => false, _ => true })
+  let observed = filter(os, o => match product.electrical.identification.observed_presence(i: o.identification) { product.electrical.identification.PresenceUnobserved => false, _ => true })
   let scoped = filter(observed, o => in_scope(layout: layout, keys: keys, o: o))
   ScopedObservations {
     scope: PositionAsReceived { before_removals: keys },
-    present: with_presence(os: scoped, want: PartPresent),
-    absent: with_presence(os: scoped, want: PartAbsent),
+    present: with_presence(os: scoped, want: product.electrical.identification.PartPresent),
+    absent: with_presence(os: scoped, want: product.electrical.identification.PartAbsent),
     later: filter(observed, o => later(layout: layout, keys: keys, o: o)),
     unplaced: filter(observed, o => !in_scope(layout: layout, keys: keys, o: o) && !later(layout: layout, keys: keys, o: o)),
-    unobserved: with_presence(os: os, want: PresenceUnobserved),
+    unobserved: with_presence(os: os, want: product.electrical.identification.PresenceUnobserved),
   }
 }
 
-fn common_rows(sets: List<List<ElectronicComponentRow>>, first: List<ElectronicComponentRow>) -> List<ElectronicComponentRow> {
+fn common_rows(sets: std.types.List<std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>>, first: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>) -> std.types.List<extdeps.electronic_component.types.ElectronicComponentRow> {
   filter(first, r => all(sets, s => row_in(rows: s, r: r)))
 }
 
-fn rows_conflict(os: List<InstalledComponent>) -> Bool {
+fn rows_conflict(os: std.types.List<product.electrical.identification.InstalledComponent>) -> Bool {
   let sets = filter(map(os, o => established_rows(i: o.identification)), s => count(s) > 0)
   match sets.first() {
     Absent => false
-    Present { value: first } => count(common_rows(sets: sets, first: first)) == 0
+    Present { value: rows } =>
+      let first: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow> = rows
+      count(common_rows(sets: sets, first: first)) == 0
   }
 }
 
-fn ratings_disagree(a: PrintedRating, b: PrintedRating) -> Bool {
+fn ratings_disagree(a: product.electrical.identification.PrintedRating, b: product.electrical.identification.PrintedRating) -> Bool {
   match a {
-    PrintedFuseRating { current: ca, interrupt_voltage: va } => match b {
-      PrintedFuseRating { current: cb, interrupt_voltage: vb } =>
-        ampere_count(a: ca) != ampere_count(a: cb) || match va {
+    product.electrical.identification.PrintedFuseRating { current: ca, interrupt_voltage: va } => match b {
+      product.electrical.identification.PrintedFuseRating { current: cb, interrupt_voltage: vb } =>
+        std.measure.ampere_count(a: ca) != std.measure.ampere_count(a: cb) || match va {
           Absent => false
-          Present { value: x } => match vb { Absent => false, Present { value: y } => volt_count(v: x) != volt_count(v: y) }
+          Present { value: x } => match vb { Absent => false, Present { value: y } => std.measure.volt_count(v: x) != std.measure.volt_count(v: y) }
         }
     }
   }
 }
 
-fn ratings_conflict(os: List<InstalledComponent>) -> Bool {
+fn ratings_conflict(os: std.types.List<product.electrical.identification.InstalledComponent>) -> Bool {
   let ratings = flat_map(os, o => match printed_rating_of(i: o.identification) { Absent => no_ratings(), Present { value: r } => [r] })
   any(ratings, a => any(ratings, b => ratings_disagree(a: a, b: b)))
 }
 
-fn no_ratings() -> List<PrintedRating> {
+fn no_ratings() -> std.types.List<product.electrical.identification.PrintedRating> {
   []
 }
 
-fn readings_conflict(os: List<InstalledComponent>) -> Bool {
+fn readings_conflict(os: std.types.List<product.electrical.identification.InstalledComponent>) -> Bool {
   rows_conflict(os: os) || ratings_conflict(os: os)
 }
 
@@ -446,36 +336,36 @@ fn is_bearing(b: ObservationBearing, want: ObservationBearing) -> Bool {
   }
 }
 
-fn bearing_of(claim: PopulatedPart, os: List<InstalledComponent>, want: ObservationBearing) -> List<InstalledComponent> {
+fn bearing_of(claim: extdeps.nvidia.p4261.population.PopulatedPart, os: std.types.List<product.electrical.identification.InstalledComponent>, want: ObservationBearing) -> std.types.List<product.electrical.identification.InstalledComponent> {
   filter(os, o => is_bearing(b: observation_bearing(claim: claim, o: o), want: want))
 }
 
-fn outcome_of(claim: PopulatedPart, s: ScopedObservations) -> PopulationOutcome {
+fn outcome_of(claim: extdeps.nvidia.p4261.population.PopulatedPart, s: ScopedObservations) -> PopulationOutcome {
   let supporting = bearing_of(claim: claim, os: s.present, want: Supports)
   let contradicting = bearing_of(claim: claim, os: s.present, want: Contradicts)
   if count(s.present) > 0 && count(s.absent) > 0 { ObservationsConflict { observations: concat(s.present, s.absent) } }
   else if readings_conflict(os: s.present) { ObservationsConflict { observations: s.present } }
   else if count(s.absent) > 0 || count(contradicting) > 0 { Contradicted { contradicting: concat(s.absent, contradicting), supporting: supporting } }
-  else if count(supporting) > 0 && count(with_presence(os: s.unplaced, want: PartAbsent)) == 0 { SupportedOnSpecimen { supporting: supporting } }
+  else if count(supporting) > 0 && count(with_presence(os: s.unplaced, want: product.electrical.identification.PartAbsent)) == 0 { SupportedOnSpecimen { supporting: supporting } }
   else { EvidenceMissing { undecided: bearing_of(claim: claim, os: s.present, want: Undecided), unplaced: s.unplaced } }
 }
 
-fn same_position(a: P4261DesignPosition, b: P4261DesignPosition) -> Bool {
-  p4261_revision_eq(a: a.position.revision, b: b.position.revision) && designator_eq(a: a.position.designator, b: b.position.designator)
+fn same_position(a: extdeps.nvidia.p4261.population.P4261DesignPosition, b: extdeps.nvidia.p4261.population.P4261DesignPosition) -> Bool {
+  extdeps.nvidia.p4261.p4261_revision_eq(a: a.position.revision, b: b.position.revision) && extdeps.electronic_component.types.designator_eq(a: a.position.designator, b: b.position.designator)
 }
 
-fn unattributed(position: P4261DesignPosition, layout: CarrierLayoutObservation, bindings: List<SpecimenPosition>) -> AttributionGap? {
+fn unattributed(position: extdeps.nvidia.p4261.population.P4261DesignPosition, layout: product.p4261.carrier.CarrierLayoutObservation, bindings: std.types.List<product.p4261.carrier.SpecimenPosition>) -> AttributionGap? {
   unattributed_at(position: position.position, layout: layout, bindings: bindings)
 }
 
-fn unattributed_at(position: P4261Position, layout: CarrierLayoutObservation, bindings: List<SpecimenPosition>) -> AttributionGap? {
-  if !p4261_revision_eq(a: position.revision, b: layout.revision) { Present { value: PositionOfAnotherRevision } }
+fn unattributed_at(position: extdeps.nvidia.p4261.population.P4261Position, layout: product.p4261.carrier.CarrierLayoutObservation, bindings: std.types.List<product.p4261.carrier.SpecimenPosition>) -> AttributionGap? {
+  if !extdeps.nvidia.p4261.p4261_revision_eq(a: position.revision, b: layout.revision) { Present { value: PositionOfAnotherRevision } }
   else if !revision_supported(revision: position.revision, specimen: layout) { Present { value: RevisionNotEstablishedOnBoard } }
   else if count(bindings) == 0 { Present { value: NoAdmittedReading } }
   else { Absent }
 }
 
-fn assess_population(position: P4261DesignPosition, layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>) -> PopulationAssessment {
+fn assess_population(position: extdeps.nvidia.p4261.population.P4261DesignPosition, layout: product.p4261.carrier.CarrierLayoutObservation, admitted: std.types.List<product.p4261.carrier.SpecimenPosition>) -> PopulationAssessment {
   let bindings = filter(admitted, s => same_position(a: s.position, b: position))
   let scoped = scoped_observations(layout: layout, bindings: bindings)
   let outcome = match position.population {
@@ -497,88 +387,88 @@ fn is_supported(o: PopulationOutcome) -> Bool {
 
 type PositionStanding {
   assessment: PopulationAssessment
-  standing: CitedFigureStanding
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type ClaimedAssessment {
   assessment: PopulationAssessment
-  claim: PopulationClaim
+  claim: extdeps.nvidia.p4261.population.PopulationClaim
 }
 
-fn claimed_assessments(positions: List<P4261DesignPosition>, layout: CarrierLayoutObservation) -> List<ClaimedAssessment> {
-  let admitted = admit_correspondence(layout: layout).admitted
+fn claimed_assessments(positions: std.types.List<extdeps.nvidia.p4261.population.P4261DesignPosition>, layout: product.p4261.carrier.CarrierLayoutObservation) -> std.types.List<ClaimedAssessment> {
+  let admitted = product.p4261.carrier.admit_correspondence(layout: layout).admitted
   flat_map(positions, d => match d.population {
     Absent => []
     Present { value: c } => [ClaimedAssessment { assessment: assess_population(position: d, layout: layout, admitted: admitted), claim: c }]
   })
 }
 
-fn p4261_e1_population_standings() -> List<PositionStanding> {
-  map(claimed_assessments(positions: p4261_e1_positions, layout: p4261_e1_layout), x => PositionStanding {
+fn p4261_e1_population_standings() -> std.types.List<PositionStanding> {
+  map(claimed_assessments(positions: extdeps.nvidia.p4261.population.p4261_e1_positions, layout: product.p4261.e1_b.p4261_e1_layout), x => PositionStanding {
     assessment: x.assessment,
-    standing: if is_supported(o: x.assessment.outcome) { ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "product.p4261.e1_b", decl_name: "p4261_e1_layout")) } } else { x.claim.standing },
+    standing: if is_supported(o: x.assessment.outcome) { extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "product.p4261.e1_b", decl_name: "p4261_e1_layout")) } } else { x.claim.standing },
   })
 }
 
-fn p4261_k1_population_standings() -> List<PositionStanding> {
-  map(claimed_assessments(positions: p4261_k1_positions, layout: p4261_k1_layout), x => PositionStanding {
+fn p4261_k1_population_standings() -> std.types.List<PositionStanding> {
+  map(claimed_assessments(positions: extdeps.nvidia.p4261.population.p4261_k1_positions, layout: product.p4261.k1_a.p4261_k1_layout), x => PositionStanding {
     assessment: x.assessment,
-    standing: if is_supported(o: x.assessment.outcome) { ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "product.p4261.k1_a", decl_name: "p4261_k1_layout")) } } else { x.claim.standing },
+    standing: if is_supported(o: x.assessment.outcome) { extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "product.p4261.k1_a", decl_name: "p4261_k1_layout")) } } else { x.claim.standing },
   })
 }
 
 type InventoryGap
   = RowSplitUnread
   | CoverageIncomplete
-  | MappingRefused { defect: MappingDefect }
+  | MappingRefused { defect: product.p4261.carrier.MappingDefect }
   | ReadOnlyOffListing
 
 type InventoryOutcome
   = InventorySupportedOnSpecimen
   | InventoryMissing { gap: InventoryGap }
-  | InventoryContradicted { observed: ObservedInventory }
+  | InventoryContradicted { observed: product.p4261.carrier.ObservedInventory }
   | InventoryNotAttributable { gap: AttributionGap }
 
 type InventoryAssessment {
-  claim: P4261ContactInventory
-  asset: PhysicalAssetIdentity
-  bindings: List<SpecimenPosition>
-  observed: ObservedInventory
+  claim: extdeps.nvidia.p4261.connectors.P4261ContactInventory
+  asset: product.placement_supply.PhysicalAssetIdentity
+  bindings: std.types.List<product.p4261.carrier.SpecimenPosition>
+  observed: product.p4261.carrier.ObservedInventory
   outcome: InventoryOutcome
 }
 
-fn same_p4261_position(a: P4261Position, b: P4261Position) -> Bool {
-  p4261_revision_eq(a: a.revision, b: b.revision) && designator_eq(a: a.designator, b: b.designator)
+fn same_p4261_position(a: extdeps.nvidia.p4261.population.P4261Position, b: extdeps.nvidia.p4261.population.P4261Position) -> Bool {
+  extdeps.nvidia.p4261.p4261_revision_eq(a: a.revision, b: b.revision) && extdeps.electronic_component.types.designator_eq(a: a.designator, b: b.designator)
 }
 
-fn census_evidence(c: ConnectorPositionCensus) -> EvidenceRef {
+fn census_evidence(c: product.p4261.carrier.ConnectorPositionCensus) -> product.electrical.continuity.EvidenceRef {
   match c {
-    CountedFromPhotograph { component: _, positions: _, evidence } => evidence
-    MappedOnHousing { housing } => housing.sides_evidence
+    product.p4261.carrier.CountedFromPhotograph { component: _, positions: _, evidence } => evidence
+    product.p4261.carrier.MappedOnHousing { housing } => housing.sides_evidence
   }
 }
 
-fn inventory_bearing(claim: P4261ContactInventory, observed: ObservedInventory, ours: Bool) -> InventoryOutcome {
+fn inventory_bearing(claim: extdeps.nvidia.p4261.connectors.P4261ContactInventory, observed: product.p4261.carrier.ObservedInventory, ours: Bool) -> InventoryOutcome {
   match observed {
-    InventoryByRow { latch_row, away_row } =>
+    product.p4261.carrier.InventoryByRow { latch_row, away_row } =>
       if latch_row == claim.latch_row_positions && away_row == claim.away_row_positions { if ours { InventorySupportedOnSpecimen } else { InventoryMissing { gap: ReadOnlyOffListing } } }
       else { InventoryContradicted { observed: observed } }
-    InventoryTotalOnly { total } => if total != inventory_total(i: claim) { InventoryContradicted { observed: observed } } else { InventoryMissing { gap: RowSplitUnread } }
-    InventorySidesUnread { latch_row_known, away_row_known, side_unread } =>
-      if latch_row_known > claim.latch_row_positions || away_row_known > claim.away_row_positions || latch_row_known + away_row_known + side_unread != inventory_total(i: claim) { InventoryContradicted { observed: observed } }
+    product.p4261.carrier.InventoryTotalOnly { total } => if total != extdeps.nvidia.p4261.connectors.inventory_total(i: claim) { InventoryContradicted { observed: observed } } else { InventoryMissing { gap: RowSplitUnread } }
+    product.p4261.carrier.InventorySidesUnread { latch_row_known, away_row_known, side_unread } =>
+      if latch_row_known > claim.latch_row_positions || away_row_known > claim.away_row_positions || latch_row_known + away_row_known + side_unread != extdeps.nvidia.p4261.connectors.inventory_total(i: claim) { InventoryContradicted { observed: observed } }
       else { InventoryMissing { gap: RowSplitUnread } }
-    InventoryInPart { latch_row_at_least, away_row_at_least, side_unread } =>
-      if latch_row_at_least > claim.latch_row_positions || away_row_at_least > claim.away_row_positions || latch_row_at_least + away_row_at_least + side_unread > inventory_total(i: claim) { InventoryContradicted { observed: observed } }
+    product.p4261.carrier.InventoryInPart { latch_row_at_least, away_row_at_least, side_unread } =>
+      if latch_row_at_least > claim.latch_row_positions || away_row_at_least > claim.away_row_positions || latch_row_at_least + away_row_at_least + side_unread > extdeps.nvidia.p4261.connectors.inventory_total(i: claim) { InventoryContradicted { observed: observed } }
       else { InventoryMissing { gap: CoverageIncomplete } }
-    InventoryRefused { defect } => InventoryMissing { gap: MappingRefused { defect: defect } }
+    product.p4261.carrier.InventoryRefused { defect } => InventoryMissing { gap: MappingRefused { defect: defect } }
   }
 }
 
-fn assess_contact_inventory(claim: P4261ContactInventory, layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>) -> InventoryAssessment {
+fn assess_contact_inventory(claim: extdeps.nvidia.p4261.connectors.P4261ContactInventory, layout: product.p4261.carrier.CarrierLayoutObservation, admitted: std.types.List<product.p4261.carrier.SpecimenPosition>) -> InventoryAssessment {
   let bindings = filter(admitted, s => same_p4261_position(a: s.position.position, b: claim.position))
-  let subject = census_component(census: layout.j20)
-  let on_subject = filter(bindings, s => component_identity_eq(a: s.specimen, b: subject))
-  let observed = observed_inventory(census: layout.j20)
+  let subject = product.p4261.carrier.census_component(census: layout.j20)
+  let on_subject = filter(bindings, s => product.electrical.connectivity.component_identity_eq(a: s.specimen, b: subject))
+  let observed = product.p4261.carrier.observed_inventory(census: layout.j20)
   let outcome = match unattributed_at(position: claim.position, layout: layout, bindings: bindings) {
     Present { value: gap } => InventoryNotAttributable { gap: gap }
     Absent => if count(on_subject) == 0 { InventoryNotAttributable { gap: CensusOfAnotherConnector } }
@@ -587,10 +477,10 @@ fn assess_contact_inventory(claim: P4261ContactInventory, layout: CarrierLayoutO
   InventoryAssessment { claim: claim, asset: layout.asset, bindings: bindings, observed: observed, outcome: outcome }
 }
 
-fn j20_inventory_assessment(layout: CarrierLayoutObservation) -> InventoryAssessment? {
-  match (filter(p4261_contact_inventories, c => p4261_revision_eq(a: c.position.revision, b: layout.revision) && designator_eq(a: c.position.designator, b: designator_of(verbatim: "J20")))).first() {
+fn j20_inventory_assessment(layout: product.p4261.carrier.CarrierLayoutObservation) -> InventoryAssessment? {
+  match (filter(extdeps.nvidia.p4261.connectors.p4261_contact_inventories, c => extdeps.nvidia.p4261.p4261_revision_eq(a: c.position.revision, b: layout.revision) && extdeps.electronic_component.types.designator_eq(a: c.position.designator, b: extdeps.electronic_component.types.designator_of(verbatim: "J20")))).first() {
     Absent => Absent
-    Present { value: c } => Present { value: assess_contact_inventory(claim: c, layout: layout, admitted: admit_correspondence(layout: layout).admitted) }
+    Present { value: c } => Present { value: assess_contact_inventory(claim: c, layout: layout, admitted: product.p4261.carrier.admit_correspondence(layout: layout).admitted) }
   }
 }
 
@@ -600,31 +490,31 @@ type RecountGap
   | RecountReadOffListing
   | RecountInPart
   | RecountSidesUnread
-  | RecountRefused { defect: MappingDefect }
+  | RecountRefused { defect: product.p4261.carrier.MappingDefect }
 
 type RecountStanding
-  = RecountEstablished { latch_row: Nat, away_row: Nat }
-  | RecountNotEstablished { gap: RecountGap, observed: ObservedInventory }
+  = RecountEstablished { latch_row: std.nat.Nat, away_row: std.nat.Nat }
+  | RecountNotEstablished { gap: RecountGap, observed: product.p4261.carrier.ObservedInventory }
 
-fn at_j20(layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>) -> List<SpecimenPosition> {
-  filter(admitted, s => p4261_revision_eq(a: s.position.position.revision, b: layout.revision) && designator_eq(a: s.position.position.designator, b: designator_of(verbatim: "J20")))
+fn at_j20(layout: product.p4261.carrier.CarrierLayoutObservation, admitted: std.types.List<product.p4261.carrier.SpecimenPosition>) -> std.types.List<product.p4261.carrier.SpecimenPosition> {
+  filter(admitted, s => extdeps.nvidia.p4261.p4261_revision_eq(a: s.position.position.revision, b: layout.revision) && extdeps.electronic_component.types.designator_eq(a: s.position.position.designator, b: extdeps.electronic_component.types.designator_of(verbatim: "J20")))
 }
 
-fn j20_recount(layout: CarrierLayoutObservation) -> RecountStanding {
-  let observed = observed_inventory(census: layout.j20)
-  let subject = census_component(census: layout.j20)
-  let bound = filter(at_j20(layout: layout, admitted: admit_correspondence(layout: layout).admitted), s => component_identity_eq(a: s.specimen, b: subject))
+fn j20_recount(layout: product.p4261.carrier.CarrierLayoutObservation) -> RecountStanding {
+  let observed = product.p4261.carrier.observed_inventory(census: layout.j20)
+  let subject = product.p4261.carrier.census_component(census: layout.j20)
+  let bound = filter(at_j20(layout: layout, admitted: product.p4261.carrier.admit_correspondence(layout: layout).admitted), s => product.electrical.connectivity.component_identity_eq(a: s.specimen, b: subject))
   match layout.j20 {
-    CountedFromPhotograph { component: _, positions: _, evidence: _ } => RecountNotEstablished { gap: RecountNotAMapping, observed: observed }
-    MappedOnHousing { housing } =>
+    product.p4261.carrier.CountedFromPhotograph { component: _, positions: _, evidence: _ } => RecountNotEstablished { gap: RecountNotAMapping, observed: observed }
+    product.p4261.carrier.MappedOnHousing { housing } =>
       if count(bound) == 0 { RecountNotEstablished { gap: RecountNotAtAdmittedJ20, observed: observed } }
       else if !evidence_is_ours(e: housing.sides_evidence) || !all(bound, s => evidence_is_ours(e: s.evidence)) { RecountNotEstablished { gap: RecountReadOffListing, observed: observed } }
       else { match observed {
-        InventoryByRow { latch_row, away_row } => RecountEstablished { latch_row: latch_row, away_row: away_row }
-        InventorySidesUnread { latch_row_known: _, away_row_known: _, side_unread: _ } => RecountNotEstablished { gap: RecountSidesUnread, observed: observed }
-        InventoryInPart { latch_row_at_least: _, away_row_at_least: _, side_unread: _ } => RecountNotEstablished { gap: RecountInPart, observed: observed }
-        InventoryRefused { defect } => RecountNotEstablished { gap: RecountRefused { defect: defect }, observed: observed }
-        InventoryTotalOnly { total: _ } => RecountNotEstablished { gap: RecountNotAMapping, observed: observed }
+        product.p4261.carrier.InventoryByRow { latch_row, away_row } => RecountEstablished { latch_row: latch_row, away_row: away_row }
+        product.p4261.carrier.InventorySidesUnread { latch_row_known: _, away_row_known: _, side_unread: _ } => RecountNotEstablished { gap: RecountSidesUnread, observed: observed }
+        product.p4261.carrier.InventoryInPart { latch_row_at_least: _, away_row_at_least: _, side_unread: _ } => RecountNotEstablished { gap: RecountInPart, observed: observed }
+        product.p4261.carrier.InventoryRefused { defect } => RecountNotEstablished { gap: RecountRefused { defect: defect }, observed: observed }
+        product.p4261.carrier.InventoryTotalOnly { total: _ } => RecountNotEstablished { gap: RecountNotAMapping, observed: observed }
       } }
   }
 }
@@ -634,29 +524,29 @@ type NetGap
   | ConnectorNotMappedWhole
   | RowContactNotReached
   | InputClassesNotEstablished
-  | PartNotPlaced { gap: AcrossGap }
+  | PartNotPlaced { gap: product.p4261.readings.AcrossGap }
 
 type NetStateOutcome
-  = NetSupported { terminals: List<ElectricalTerminalRef>, readings: List<ContinuityObservation> }
-  | NetCounterevidence { terminals: List<ElectricalTerminalRef>, readings: List<ContinuityObservation> }
-  | NetEvidenceConflict { readings: List<ContinuityObservation>, occupants: List<ComponentInstanceIdentity> }
+  = NetSupported { terminals: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>, readings: std.types.List<product.electrical.continuity.ContinuityObservation> }
+  | NetCounterevidence { terminals: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>, readings: std.types.List<product.electrical.continuity.ContinuityObservation> }
+  | NetEvidenceConflict { readings: std.types.List<product.electrical.continuity.ContinuityObservation>, occupants: std.types.List<product.electrical.connectivity.ComponentInstanceIdentity> }
   | NetUnresolved { gap: NetGap }
 
 type NetStateAssessment {
-  state: SpecimenState
+  state: product.electrical.bench_session.SpecimenState
   outcome: NetStateOutcome
 }
 
 type NetPlacementGaps {
-  uncovered: Nat
-  unresolved: Nat
-  unmintable: Nat
+  uncovered: std.nat.Nat
+  unresolved: std.nat.Nat
+  unmintable: std.nat.Nat
 }
 
 type NetAttributionGap
   = NetPositionOfAnotherRevision
   | NetRevisionNotEstablishedOnBoard
-  | NetPositionNotAdmitted { designator: NonEmptyStr }
+  | NetPositionNotAdmitted { designator: std.types.NonEmptyStr }
   | InputNotTheProposedConnector
   | NoMeasuredBoard
 
@@ -668,95 +558,95 @@ type NetRevisionOutcome
   | NetRevisionNotAttributable { gap: NetAttributionGap }
 
 type NetPropositionAssessment {
-  proposition: P4261NetProposition
-  asset: PhysicalAssetIdentity
-  states: List<NetStateAssessment>
+  proposition: extdeps.nvidia.p4261.netlist.P4261NetProposition
+  asset: product.placement_supply.PhysicalAssetIdentity
+  states: std.types.List<NetStateAssessment>
   gaps: NetPlacementGaps
   revision: NetRevisionOutcome
 }
 
 type StateKey {
-  after: List<NonEmptyStr>
-  module: ModuleState
+  after: std.types.List<std.types.NonEmptyStr>
+  module: product.electrical.continuity.ModuleState
 }
 
-fn no_state_keys() -> List<StateKey> {
+fn no_state_keys() -> std.types.List<StateKey> {
   []
 }
 
 fn same_state_key(a: StateKey, b: StateKey) -> Bool {
-  same_keys(a: a.after, b: b.after) && module_matches(a: a.module, b: b.module)
+  product.electrical.bench_session.same_keys(a: a.after, b: b.after) && product.electrical.bench_session.module_matches(a: a.module, b: b.module)
 }
 
-fn unpowered_continuity(b: MeasuredBoard) -> List<ContinuityObservation> {
-  filter(b.continuity, o => physical_asset_identity_eq(a: o.asset, b: b.asset) && is_unpowered(c: o.conditions))
+fn unpowered_continuity(b: product.p4261.carrier.MeasuredBoard) -> std.types.List<product.electrical.continuity.ContinuityObservation> {
+  filter(b.continuity, o => product.placement_supply.physical_asset_identity_eq(a: o.asset, b: b.asset) && product.p4261.readings.is_unpowered(c: o.conditions))
 }
 
-fn placement_of(b: MeasuredBoard, o: ContinuityObservation) -> ReadingPlacement {
-  reading_placement(r: b.bench, asset: b.asset, o: o.order)
+fn placement_of(b: product.p4261.carrier.MeasuredBoard, o: product.electrical.continuity.ContinuityObservation) -> product.electrical.bench_session.ReadingPlacement {
+  product.electrical.bench_session.reading_placement(r: b.bench, asset: b.asset, o: o.order)
 }
 
-fn state_keys(b: MeasuredBoard) -> List<StateKey> {
+fn state_keys(b: product.p4261.carrier.MeasuredBoard) -> std.types.List<StateKey> {
   fold(unpowered_continuity(b: b), init: no_state_keys(), f: (acc, o) => match placement_of(b: b, o: o) {
-    PlacedAfter { after } => {
+    product.electrical.bench_session.PlacedAfter { after } => {
       let k = StateKey { after: after, module: o.conditions.module }
       if any(acc, x => same_state_key(a: x, b: k)) { acc } else { concat(acc, [k]) }
     }
-    OrderUncovered => acc
-    EventUnresolved { keys: _ } => acc
+    product.electrical.bench_session.OrderUncovered => acc
+    product.electrical.bench_session.EventUnresolved { keys: _ } => acc
   })
 }
 
-fn connectivity_states(b: MeasuredBoard) -> List<BoardState> {
-  flat_map(state_keys(b: b), k => match board_after(b: b, keys: k.after, module: k.module) { Absent => no_board_states(), Present { value: s } => [s] })
+fn connectivity_states(b: product.p4261.carrier.MeasuredBoard) -> std.types.List<product.p4261.readings.BoardState> {
+  flat_map(state_keys(b: b), k => match product.p4261.readings.board_after(b: b, keys: k.after, module: k.module) { Absent => no_board_states(), Present { value: s } => [s] })
 }
 
-fn no_board_states() -> List<BoardState> {
+fn no_board_states() -> std.types.List<product.p4261.readings.BoardState> {
   []
 }
 
-fn placement_gaps(b: MeasuredBoard) -> NetPlacementGaps {
+fn placement_gaps(b: product.p4261.carrier.MeasuredBoard) -> NetPlacementGaps {
   let cs = unpowered_continuity(b: b)
   NetPlacementGaps {
-    uncovered: count(filter(cs, o => match placement_of(b: b, o: o) { PlacedAfter { after: _ } => false, OrderUncovered => true, EventUnresolved { keys: _ } => false })),
-    unresolved: count(filter(cs, o => match placement_of(b: b, o: o) { PlacedAfter { after: _ } => false, OrderUncovered => false, EventUnresolved { keys: _ } => true })),
+    uncovered: count(filter(cs, o => match placement_of(b: b, o: o) { product.electrical.bench_session.PlacedAfter { after: _ } => false, product.electrical.bench_session.OrderUncovered => true, product.electrical.bench_session.EventUnresolved { keys: _ } => false })),
+    unresolved: count(filter(cs, o => match placement_of(b: b, o: o) { product.electrical.bench_session.PlacedAfter { after: _ } => false, product.electrical.bench_session.OrderUncovered => false, product.electrical.bench_session.EventUnresolved { keys: _ } => true })),
     unmintable: count(state_keys(b: b)) - count(connectivity_states(b: b)),
   }
 }
 
-fn bindings_at(admitted: List<SpecimenPosition>, p: P4261Position) -> List<SpecimenPosition> {
+fn bindings_at(admitted: std.types.List<product.p4261.carrier.SpecimenPosition>, p: extdeps.nvidia.p4261.population.P4261Position) -> std.types.List<product.p4261.carrier.SpecimenPosition> {
   filter(admitted, s => same_p4261_position(a: s.position.position, b: p))
 }
 
-fn received(s: SpecimenState) -> Bool {
+fn received(s: product.electrical.bench_session.SpecimenState) -> Bool {
   count(s.after) == 0
 }
 
-fn occupants_in(layout: CarrierLayoutObservation, bindings: List<SpecimenPosition>, s: SpecimenState) -> List<InstalledComponent> {
+fn occupants_in(layout: product.p4261.carrier.CarrierLayoutObservation, bindings: std.types.List<product.p4261.carrier.SpecimenPosition>, s: product.electrical.bench_session.SpecimenState) -> std.types.List<product.electrical.identification.InstalledComponent> {
   let removed = position_removals(layout: layout, bindings: bindings)
   if any(removed, k => any(s.after, a => (a as String) == (k as String))) { no_components() } else {
     scoped_observations(layout: layout, bindings: bindings).present
   }
 }
 
-fn no_components() -> List<InstalledComponent> {
+fn no_components() -> std.types.List<product.electrical.identification.InstalledComponent> {
   []
 }
 
-fn distinct_components(os: List<InstalledComponent>) -> List<ComponentInstanceIdentity> {
-  fold(os, init: no_component_ids(), f: (acc, o) => if any(acc, c => component_identity_eq(a: c, b: o.component)) { acc } else { concat(acc, [o.component]) })
+fn distinct_components(os: std.types.List<product.electrical.identification.InstalledComponent>) -> std.types.List<product.electrical.connectivity.ComponentInstanceIdentity> {
+  fold(os, init: no_component_ids(), f: (acc, o) => if any(acc, c => product.electrical.connectivity.component_identity_eq(a: c, b: o.component)) { acc } else { concat(acc, [o.component]) })
 }
 
-fn no_component_ids() -> List<ComponentInstanceIdentity> {
+fn no_component_ids() -> std.types.List<product.electrical.connectivity.ComponentInstanceIdentity> {
   []
 }
 
 type OccupantResolution
-  = OneOccupant { occupant: InstalledComponent }
+  = OneOccupant { occupant: product.electrical.identification.InstalledComponent }
   | NoOccupant
-  | SeveralOccupants { components: List<ComponentInstanceIdentity> }
+  | SeveralOccupants { components: std.types.List<product.electrical.connectivity.ComponentInstanceIdentity> }
 
-fn occupant_resolution(layout: CarrierLayoutObservation, bindings: List<SpecimenPosition>, s: SpecimenState) -> OccupantResolution {
+fn occupant_resolution(layout: product.p4261.carrier.CarrierLayoutObservation, bindings: std.types.List<product.p4261.carrier.SpecimenPosition>, s: product.electrical.bench_session.SpecimenState) -> OccupantResolution {
   let os = occupants_in(layout: layout, bindings: bindings, s: s)
   match os.first() {
     Absent => NoOccupant
@@ -764,39 +654,39 @@ fn occupant_resolution(layout: CarrierLayoutObservation, bindings: List<Specimen
   }
 }
 
-fn no_continuity() -> List<ContinuityObservation> {
+fn no_continuity() -> std.types.List<product.electrical.continuity.ContinuityObservation> {
   []
 }
 
-fn row_reaches_in(g: ReachabilityGraph, row_terminals: List<ElectricalTerminalRef>, o: InstalledComponent) -> NetStateOutcome {
-  let targets = component_terminal_refs(c: o)
-  let qualifying = filter(targets, t => all_reachable(ss: standings_to(g: g, ts: row_terminals, target: t)))
+fn row_reaches_in(g: product.electrical.continuity.ReachabilityGraph, row_terminals: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>, o: product.electrical.identification.InstalledComponent) -> NetStateOutcome {
+  let targets = product.p4261.readings.component_terminal_refs(c: o)
+  let qualifying = filter(targets, t => product.p4261.readings.all_reachable(ss: product.p4261.readings.standings_to(g: g, ts: row_terminals, target: t)))
   match qualifying.first() {
-    Present { value: _ } => NetSupported { terminals: qualifying, readings: flat_map(qualifying, t => class_readings(ss: standings_to(g: g, ts: row_terminals, target: t))) }
+    Present { value: _ } => NetSupported { terminals: qualifying, readings: flat_map(qualifying, t => product.p4261.readings.class_readings(ss: product.p4261.readings.standings_to(g: g, ts: row_terminals, target: t))) }
     Absent => {
-      let contradicted = filter(flat_map(targets, t => standings_to(g: g, ts: row_terminals, target: t)), x => is_reachability_contradicted(s: x))
+      let contradicted = filter(flat_map(targets, t => product.p4261.readings.standings_to(g: g, ts: row_terminals, target: t)), x => product.electrical.continuity.is_reachability_contradicted(s: x))
       match contradicted.first() {
-        Present { value: _ } => NetEvidenceConflict { readings: readings_of(ss: contradicted), occupants: no_component_ids() }
+        Present { value: _ } => NetEvidenceConflict { readings: product.p4261.readings.readings_of(ss: contradicted), occupants: no_component_ids() }
         Absent => NetUnresolved { gap: RowContactNotReached }
       }
     }
   }
 }
 
-fn spans_in(g: ReachabilityGraph, input: InputConnector, o: InstalledComponent) -> NetStateOutcome {
-  match measured_polarity(g: g, input: input) {
-    PolarityContradicted { readings } => NetEvidenceConflict { readings: readings, occupants: no_component_ids() }
-    PolarityUnestablished { gaps: _ } => NetUnresolved { gap: InputClassesNotEstablished }
-    PolarityEstablished { fused_side, return_side, fused: _, returns: _, isolation: _ } => match side_terminals(h: input.housing, side: fused_side).first() {
+fn spans_in(g: product.electrical.continuity.ReachabilityGraph, input: product.p4261.carrier.InputConnector, o: product.electrical.identification.InstalledComponent) -> NetStateOutcome {
+  match product.p4261.readings.measured_polarity(g: g, input: input) {
+    product.p4261.readings.PolarityContradicted { readings } => NetEvidenceConflict { readings: readings, occupants: no_component_ids() }
+    product.p4261.readings.PolarityUnestablished { gaps: _ } => NetUnresolved { gap: InputClassesNotEstablished }
+    product.p4261.readings.PolarityEstablished { fused_side, return_side, fused: _, returns: _, isolation: _ } => match product.p4261.readings.side_terminals(h: input.housing, side: fused_side).first() {
       Absent => NetUnresolved { gap: InputClassesNotEstablished }
-      Present { value: f0 } => match side_terminals(h: input.housing, side: return_side).first() {
+      Present { value: f0 } => match product.p4261.readings.side_terminals(h: input.housing, side: return_side).first() {
         Absent => NetUnresolved { gap: InputClassesNotEstablished }
-        Present { value: r0 } => match pairs_of(ts: component_terminal_refs(c: o)).first() {
-          Absent => NetUnresolved { gap: PartNotPlaced { gap: NotTwoTerminals } }
-          Present { value: p } => match placed_pair(g: g, comp: o.component, p: p, f0: f0, r0: r0) {
-            AcrossInput { component: _, on_fused, on_return, fused_path, return_path } => NetSupported { terminals: [on_fused, on_return], readings: concat(fused_path, return_path) }
-            AcrossInputContradicted { component: _, readings } => NetEvidenceConflict { readings: readings, occupants: no_component_ids() }
-            AcrossInputUnestablished { component: _, gap: _ } => same_class(g: g, p: p, f0: f0, r0: r0)
+        Present { value: r0 } => match product.p4261.readings.pairs_of(ts: product.p4261.readings.component_terminal_refs(c: o)).first() {
+          Absent => NetUnresolved { gap: PartNotPlaced { gap: product.p4261.readings.NotTwoTerminals } }
+          Present { value: p } => match product.p4261.readings.placed_pair(g: g, comp: o.component, p: p, f0: f0, r0: r0) {
+            product.p4261.readings.AcrossInput { component: _, on_fused, on_return, fused_path, return_path } => NetSupported { terminals: [on_fused, on_return], readings: concat(fused_path, return_path) }
+            product.p4261.readings.AcrossInputContradicted { component: _, readings } => NetEvidenceConflict { readings: readings, occupants: no_component_ids() }
+            product.p4261.readings.AcrossInputUnestablished { component: _, gap: _ } => same_class(g: g, p: p, f0: f0, r0: r0)
           }
         }
       }
@@ -804,58 +694,58 @@ fn spans_in(g: ReachabilityGraph, input: InputConnector, o: InstalledComponent) 
   }
 }
 
-fn same_class(g: ReachabilityGraph, p: TerminalPair, f0: ElectricalTerminalRef, r0: ElectricalTerminalRef) -> NetStateOutcome {
-  let af = reach(g: g, a: p.a, b: f0)
-  let bf = reach(g: g, a: p.b, b: f0)
-  let ar = reach(g: g, a: p.a, b: r0)
-  let br = reach(g: g, a: p.b, b: r0)
-  if is_reachable(s: af) && is_reachable(s: bf) { NetCounterevidence { terminals: [p.a, p.b], readings: concat(supporting_readings(s: af), supporting_readings(s: bf)) } }
-  else if is_reachable(s: ar) && is_reachable(s: br) { NetCounterevidence { terminals: [p.a, p.b], readings: concat(supporting_readings(s: ar), supporting_readings(s: br)) } }
-  else { NetUnresolved { gap: PartNotPlaced { gap: TerminalsNotPlaced } } }
+fn same_class(g: product.electrical.continuity.ReachabilityGraph, p: product.p4261.readings.TerminalPair, f0: product.electrical.connectivity.ElectricalTerminalRef, r0: product.electrical.connectivity.ElectricalTerminalRef) -> NetStateOutcome {
+  let af = product.electrical.continuity.reach(g: g, a: p.a, b: f0)
+  let bf = product.electrical.continuity.reach(g: g, a: p.b, b: f0)
+  let ar = product.electrical.continuity.reach(g: g, a: p.a, b: r0)
+  let br = product.electrical.continuity.reach(g: g, a: p.b, b: r0)
+  if product.electrical.continuity.is_reachable(s: af) && product.electrical.continuity.is_reachable(s: bf) { NetCounterevidence { terminals: [p.a, p.b], readings: concat(product.electrical.continuity.supporting_readings(s: af), product.electrical.continuity.supporting_readings(s: bf)) } }
+  else if product.electrical.continuity.is_reachable(s: ar) && product.electrical.continuity.is_reachable(s: br) { NetCounterevidence { terminals: [p.a, p.b], readings: concat(product.electrical.continuity.supporting_readings(s: ar), product.electrical.continuity.supporting_readings(s: br)) } }
+  else { NetUnresolved { gap: PartNotPlaced { gap: product.p4261.readings.TerminalsNotPlaced } } }
 }
 
-fn relation_positions(r: NetRelation) -> List<P4261Position> {
+fn relation_positions(r: extdeps.nvidia.p4261.netlist.NetRelation) -> std.types.List<extdeps.nvidia.p4261.population.P4261Position> {
   match r {
-    RowReachesPosition { connector, row: _, target } => [connector, target]
-    SpansInput { component, input } => [component, input]
+    extdeps.nvidia.p4261.netlist.RowReachesPosition { connector, row: _, target } => [connector, target]
+    extdeps.nvidia.p4261.netlist.SpansInput { component, input } => [component, input]
   }
 }
 
-fn net_unattributed(prop: P4261NetProposition, layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>) -> NetAttributionGap? {
+fn net_unattributed(prop: extdeps.nvidia.p4261.netlist.P4261NetProposition, layout: product.p4261.carrier.CarrierLayoutObservation, admitted: std.types.List<product.p4261.carrier.SpecimenPosition>) -> NetAttributionGap? {
   let ps = relation_positions(r: prop.relation)
   match ps.first() {
     Absent => Absent
     Present { value: p0 } =>
-      if !p4261_revision_eq(a: p0.revision, b: layout.revision) { Present { value: NetPositionOfAnotherRevision } }
+      if !extdeps.nvidia.p4261.p4261_revision_eq(a: p0.revision, b: layout.revision) { Present { value: NetPositionOfAnotherRevision } }
       else if !revision_supported(revision: p0.revision, specimen: layout) { Present { value: NetRevisionNotEstablishedOnBoard } }
       else { match (filter(ps, p => count(bindings_at(admitted: admitted, p: p)) == 0)).first() {
-        Present { value: p } => Present { value: NetPositionNotAdmitted { designator: designator_text(designator: p.designator) } }
+        Present { value: p } => Present { value: NetPositionNotAdmitted { designator: extdeps.electronic_component.types.designator_text(designator: p.designator) } }
         Absent => match layout.measured { Absent => Present { value: NoMeasuredBoard }, Present { value: _ } => Absent }
       } }
   }
 }
 
-fn row_terminals_of(layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>, connector: P4261Position, row: HousingRow) -> List<ElectricalTerminalRef>? {
+fn row_terminals_of(layout: product.p4261.carrier.CarrierLayoutObservation, admitted: std.types.List<product.p4261.carrier.SpecimenPosition>, connector: extdeps.nvidia.p4261.population.P4261Position, row: extdeps.nvidia.p4261.connectors.HousingRow) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef>? {
   match layout.j20 {
-    CountedFromPhotograph { component: _, positions: _, evidence: _ } => Absent
-    MappedOnHousing { housing } =>
-      if any(bindings_at(admitted: admitted, p: connector), s => component_identity_eq(a: s.specimen, b: housing.component)) && housing_admitted_whole(h: housing) {
-        Present { value: side_terminals(h: housing, side: RowRead { row: row }) }
+    product.p4261.carrier.CountedFromPhotograph { component: _, positions: _, evidence: _ } => Absent
+    product.p4261.carrier.MappedOnHousing { housing } =>
+      if any(bindings_at(admitted: admitted, p: connector), s => product.electrical.connectivity.component_identity_eq(a: s.specimen, b: housing.component)) && product.p4261.carrier.housing_admitted_whole(h: housing) {
+        Present { value: product.p4261.readings.side_terminals(h: housing, side: product.p4261.carrier.RowRead { row: row }) }
       } else { Absent }
   }
 }
 
-fn bound_input(layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>, input: P4261Position) -> InputConnector? {
+fn bound_input(layout: product.p4261.carrier.CarrierLayoutObservation, admitted: std.types.List<product.p4261.carrier.SpecimenPosition>, input: extdeps.nvidia.p4261.population.P4261Position) -> product.p4261.carrier.InputConnector? {
   match layout.input {
     Absent => Absent
-    Present { value: i } => if any(bindings_at(admitted: admitted, p: input), s => component_identity_eq(a: s.specimen, b: i.housing.component)) { Present { value: i } } else { Absent }
+    Present { value: i } => if any(bindings_at(admitted: admitted, p: input), s => product.electrical.connectivity.component_identity_eq(a: s.specimen, b: i.housing.component)) { Present { value: i } } else { Absent }
   }
 }
 
-fn assess_in_state(prop: P4261NetProposition, layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>, st: BoardState) -> NetStateAssessment {
-  let g = board_graph(s: st)
+fn assess_in_state(prop: extdeps.nvidia.p4261.netlist.P4261NetProposition, layout: product.p4261.carrier.CarrierLayoutObservation, admitted: std.types.List<product.p4261.carrier.SpecimenPosition>, st: product.p4261.readings.BoardState) -> NetStateAssessment {
+  let g = product.p4261.readings.board_graph(s: st)
   let outcome = match prop.relation {
-    RowReachesPosition { connector, row, target } => match row_terminals_of(layout: layout, admitted: admitted, connector: connector, row: row) {
+    extdeps.nvidia.p4261.netlist.RowReachesPosition { connector, row, target } => match row_terminals_of(layout: layout, admitted: admitted, connector: connector, row: row) {
       Absent => NetUnresolved { gap: ConnectorNotMappedWhole }
       Present { value: rts } => match occupant_resolution(layout: layout, bindings: bindings_at(admitted: admitted, p: target), s: st.state) {
         OneOccupant { occupant } => row_reaches_in(g: g, row_terminals: rts, o: occupant)
@@ -863,7 +753,7 @@ fn assess_in_state(prop: P4261NetProposition, layout: CarrierLayoutObservation, 
         SeveralOccupants { components } => NetEvidenceConflict { readings: no_continuity(), occupants: components }
       }
     }
-    SpansInput { component, input } => match bound_input(layout: layout, admitted: admitted, input: input) {
+    extdeps.nvidia.p4261.netlist.SpansInput { component, input } => match bound_input(layout: layout, admitted: admitted, input: input) {
       Absent => NetUnresolved { gap: InputClassesNotEstablished }
       Present { value: i } => match occupant_resolution(layout: layout, bindings: bindings_at(admitted: admitted, p: component), s: st.state) {
         OneOccupant { occupant } => spans_in(g: g, input: i, o: occupant)
@@ -875,7 +765,7 @@ fn assess_in_state(prop: P4261NetProposition, layout: CarrierLayoutObservation, 
   NetStateAssessment { state: st.state, outcome: outcome }
 }
 
-fn revision_from(states: List<NetStateAssessment>) -> NetRevisionOutcome {
+fn revision_from(states: std.types.List<NetStateAssessment>) -> NetRevisionOutcome {
   let rs = filter(states, a => received(s: a.state))
   if any(rs, a => outcome_rank(o: a.outcome) == 3) { NetRevisionConflict }
   else if any(rs, a => outcome_rank(o: a.outcome) == 2) && any(rs, a => outcome_rank(o: a.outcome) == 1) { NetRevisionConflict }
@@ -884,7 +774,7 @@ fn revision_from(states: List<NetStateAssessment>) -> NetRevisionOutcome {
   else { NetRevisionUnresolved }
 }
 
-fn outcome_rank(o: NetStateOutcome) -> Nat {
+fn outcome_rank(o: NetStateOutcome) -> std.nat.Nat {
   match o {
     NetEvidenceConflict { readings: _, occupants: _ } => 3
     NetCounterevidence { terminals: _, readings: _ } => 2
@@ -893,7 +783,7 @@ fn outcome_rank(o: NetStateOutcome) -> Nat {
   }
 }
 
-fn no_net_states() -> List<NetStateAssessment> {
+fn no_net_states() -> std.types.List<NetStateAssessment> {
   []
 }
 
@@ -901,10 +791,10 @@ fn no_gaps() -> NetPlacementGaps {
   NetPlacementGaps { uncovered: 0, unresolved: 0, unmintable: 0 }
 }
 
-fn assess_net_proposition(prop: P4261NetProposition, layout: CarrierLayoutObservation, admitted: List<SpecimenPosition>) -> NetPropositionAssessment {
+fn assess_net_proposition(prop: extdeps.nvidia.p4261.netlist.P4261NetProposition, layout: product.p4261.carrier.CarrierLayoutObservation, admitted: std.types.List<product.p4261.carrier.SpecimenPosition>) -> NetPropositionAssessment {
   let input_gap = match prop.relation {
-    SpansInput { component: _, input } => match bound_input(layout: layout, admitted: admitted, input: input) { Absent => match layout.input { Present { value: _ } => true, Absent => false }, Present { value: _ } => false }
-    RowReachesPosition { connector: _, row: _, target: _ } => false
+    extdeps.nvidia.p4261.netlist.SpansInput { component: _, input } => match bound_input(layout: layout, admitted: admitted, input: input) { Absent => match layout.input { Present { value: _ } => true, Absent => false }, Present { value: _ } => false }
+    extdeps.nvidia.p4261.netlist.RowReachesPosition { connector: _, row: _, target: _ } => false
   }
   match net_unattributed(prop: prop, layout: layout, admitted: admitted) {
     Present { value: gap } => NetPropositionAssessment { proposition: prop, asset: layout.asset, states: no_net_states(), gaps: no_gaps(), revision: NetRevisionNotAttributable { gap: gap } }
@@ -920,36 +810,36 @@ fn assess_net_proposition(prop: P4261NetProposition, layout: CarrierLayoutObserv
   }
 }
 
-fn net_assessment(layout: CarrierLayoutObservation, key: NonEmptyStr) -> NetPropositionAssessment? {
-  match (filter(p4261_net_propositions, x => (x.key as String) == (key as String))).first() {
+fn net_assessment(layout: product.p4261.carrier.CarrierLayoutObservation, key: std.types.NonEmptyStr) -> NetPropositionAssessment? {
+  match (filter(extdeps.nvidia.p4261.netlist.p4261_net_propositions, x => (x.key as String) == (key as String))).first() {
     Absent => Absent
-    Present { value: prop } => Present { value: assess_net_proposition(prop: prop, layout: layout, admitted: admit_correspondence(layout: layout).admitted) }
+    Present { value: prop } => Present { value: assess_net_proposition(prop: prop, layout: layout, admitted: product.p4261.carrier.admit_correspondence(layout: layout).admitted) }
   }
 }
 type BoardImageReading {
-  read_of: NonEmptyStr
-  citation: PhotographCitation
+  read_of: std.types.NonEmptyStr
+  citation: product.electrical.photograph.PhotographCitation
 }
 
 type ReadingGrounding {
-  read_of: NonEmptyStr
-  standing: CitationStanding
+  read_of: std.types.NonEmptyStr
+  standing: product.electrical.photograph.CitationStanding
 }
 
-fn row_image_reading(read_of: NonEmptyStr, evidence: EvidenceRef) -> BoardImageReading? {
+fn row_image_reading(read_of: std.types.NonEmptyStr, evidence: product.electrical.continuity.EvidenceRef) -> BoardImageReading? {
   match evidence {
-    OperatorPhotograph { citation } => Present { value: BoardImageReading { read_of: read_of, citation: citation } }
+    product.electrical.continuity.OperatorPhotograph { citation } => Present { value: BoardImageReading { read_of: read_of, citation: citation } }
     _ => Absent
   }
 }
 
-fn board_image_readings(layout: CarrierLayoutObservation) -> List<BoardImageReading> {
+fn board_image_readings(layout: product.p4261.carrier.CarrierLayoutObservation) -> std.types.List<BoardImageReading> {
   flat_map(
     concat(
       map(layout.designator_readings, r => row_image_reading(read_of: r.designator, evidence: r.evidence)),
       map(layout.components, c => match identification_evidence(i: c.identification) {
         Absent => Absent
-        Present { value: e } => row_image_reading(read_of: component_local_label(c.component), evidence: e)
+        Present { value: e } => row_image_reading(read_of: product.electrical.connectivity.component_local_label(c.component), evidence: e)
       })
     ),
     r => match r {
@@ -959,31 +849,31 @@ fn board_image_readings(layout: CarrierLayoutObservation) -> List<BoardImageRead
   )
 }
 
-fn reading_groundings(store: List<Photograph>, layout: CarrierLayoutObservation) -> List<ReadingGrounding> {
-  map(board_image_readings(layout), r => ReadingGrounding { read_of: r.read_of, standing: cite(store: store, citation: r.citation) })
+fn reading_groundings(store: std.types.List<product.electrical.photograph.Photograph>, layout: product.p4261.carrier.CarrierLayoutObservation) -> std.types.List<ReadingGrounding> {
+  map(board_image_readings(layout), r => ReadingGrounding { read_of: r.read_of, standing: product.electrical.photograph.cite(store: store, citation: r.citation) })
 }
 
-fn checkable_groundings(gs: List<ReadingGrounding>) -> List<ReadingGrounding> {
-  filter(gs, g => citation_verdict(standing: g.standing) == Checkable)
+fn checkable_groundings(gs: std.types.List<ReadingGrounding>) -> std.types.List<ReadingGrounding> {
+  filter(gs, g => product.electrical.photograph.citation_verdict(standing: g.standing) == product.electrical.photograph.Checkable)
 }
 
-fn broken_groundings(gs: List<ReadingGrounding>) -> List<ReadingGrounding> {
-  filter(gs, g => citation_verdict(standing: g.standing) == Broken)
+fn broken_groundings(gs: std.types.List<ReadingGrounding>) -> std.types.List<ReadingGrounding> {
+  filter(gs, g => product.electrical.photograph.citation_verdict(standing: g.standing) == product.electrical.photograph.Broken)
 }
 
-fn gap_groundings(gs: List<ReadingGrounding>) -> List<ReadingGrounding> {
-  filter(gs, g => citation_verdict(standing: g.standing) == Gap)
+fn gap_groundings(gs: std.types.List<ReadingGrounding>) -> std.types.List<ReadingGrounding> {
+  filter(gs, g => product.electrical.photograph.citation_verdict(standing: g.standing) == product.electrical.photograph.Gap)
 }
 
 type ImageReadingGrounding
   = FromStore {
-      read: Nat
-      checkable: Nat
-      broken: List<ReadingGrounding>
-      gaps: List<ReadingGrounding>
+      read: std.nat.Nat
+      checkable: std.nat.Nat
+      broken: std.types.List<ReadingGrounding>
+      gaps: std.types.List<ReadingGrounding>
     }
-  | NoPhotographStore { board: PhysicalAssetIdentity, obligation: NonEmptyStr }
-  | StoreHoldsAnotherBoardsFrames { board: PhysicalAssetIdentity, foreign: List<Photograph> }
+  | NoPhotographStore { board: product.placement_supply.PhysicalAssetIdentity, obligation: std.types.NonEmptyStr }
+  | StoreHoldsAnotherBoardsFrames { board: product.placement_supply.PhysicalAssetIdentity, foreign: std.types.List<product.electrical.photograph.Photograph> }
 
 fn image_readings_rest_on_stored_bytes(grounding: ImageReadingGrounding) -> Bool {
   match grounding {
@@ -993,16 +883,16 @@ fn image_readings_rest_on_stored_bytes(grounding: ImageReadingGrounding) -> Bool
   }
 }
 
-fn judge_image_readings(store: List<Photograph>, layout: CarrierLayoutObservation) -> ImageReadingGrounding {
+fn judge_image_readings(store: std.types.List<product.electrical.photograph.Photograph>, layout: product.p4261.carrier.CarrierLayoutObservation) -> ImageReadingGrounding {
   let gs = reading_groundings(store: store, layout: layout)
   FromStore { read: count(gs), checkable: count(checkable_groundings(gs)), broken: broken_groundings(gs), gaps: gap_groundings(gs) }
 }
 
-fn board_image_reading_grounding(layout: CarrierLayoutObservation) -> ImageReadingGrounding {
-  match photograph_store_for(board: layout.asset) {
-    StoreHeld { store } => judge_image_readings(store: store.frames, layout: layout)
-    NoStoreForBoard { board, obligation } => NoPhotographStore { board: board, obligation: obligation }
-    StoreRowHoldsForeignFrames { board: _, foreign: foreign } =>
+fn board_image_reading_grounding(layout: product.p4261.carrier.CarrierLayoutObservation) -> ImageReadingGrounding {
+  match product.p4261.photograph_store.photograph_store_for(board: layout.asset) {
+    product.p4261.photograph_store.StoreHeld { store } => judge_image_readings(store: store.frames, layout: layout)
+    product.p4261.photograph_store.NoStoreForBoard { board, obligation } => NoPhotographStore { board: board, obligation: obligation }
+    product.p4261.photograph_store.StoreRowHoldsForeignFrames { board: _, foreign: foreign } =>
       StoreHoldsAnotherBoardsFrames { board: layout.asset, foreign: foreign }
   }
 }

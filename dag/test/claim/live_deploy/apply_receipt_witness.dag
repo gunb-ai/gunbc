@@ -1,9 +1,5 @@
 module test.claim.live_deploy.apply_receipt_witness
 
-import extdeps.exec.command { LocalExec }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import gunbc.command_runner { run_shell_commands }
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
@@ -252,8 +248,8 @@ test fn witness_receipt_assert_non_json_files_do_not_count() -> Bool {
 }
 
 fn assert_scratch_written(name: String, content: String) -> Bool {
-  run_shell_commands(commands: [mkdir_parents_command(path: receipt_assert_scratch_dir)], transport: LocalExec) == std.process.ExitSuccess
-    && Filesystem.Write(path: join([receipt_assert_scratch_dir, "/", name], ""), content: content).success
+  gunbc.command_runner.run_shell_commands(commands: [extdeps.tools.mkdir.mkdir_parents_command(path: receipt_assert_scratch_dir)], transport: extdeps.exec.command.LocalExec) == std.process.ExitSuccess
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([receipt_assert_scratch_dir, "/", name], ""), content: content).success
 }
 
 test fn witness_receipt_assert_apply_receipt_admits_only_with_success() -> Bool {

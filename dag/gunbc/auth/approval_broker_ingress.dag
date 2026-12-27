@@ -1,21 +1,15 @@
 module gunbc.auth.approval_broker_ingress
 
-import std.types { String, Int, List }
-import gunbc.http_ingress {
-  HttpIngressAdmission, http_ingress_binding, http_ingress_serves_declared_handler,
-  http_ingress_undeclared_handler_reason,
-}
-import gunbc.auth.approval_broker_serve { approval_broker_handle }
 
-data approval_broker_ingress_served_handlers: List<String> = [
-  "approval_broker_handle",
+data approval_broker_ingress_served_handlers: std.types.List<String> = [
+  "gunbc.auth.approval_broker_serve.approval_broker_handle",
 ]
 
-fn approval_broker_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
-  if !http_ingress_serves_declared_handler(served_handlers: approval_broker_ingress_served_handlers, handler: handler) {
-    HttpIngressRefused { reason: http_ingress_undeclared_handler_reason(entry: "approval_broker_ingress", row: "approval_broker_ingress_served_handlers", handler: handler) }
+fn approval_broker_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
+  if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: approval_broker_ingress_served_handlers, handler_module: "gunbc.auth.approval_broker_serve", handler: handler) {
+    HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_undeclared_handler_reason(entry: "approval_broker_ingress", row: "approval_broker_ingress_served_handlers", handler: handler) }
   } else {
-    http_ingress_binding(
+    gunbc.http_ingress.http_ingress_binding(
       handler_module: "gunbc.auth.approval_broker_serve", handler: handler, listener: listener,
       release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
     )

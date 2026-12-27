@@ -1,27 +1,13 @@
 module test.claim.belt_store_seal_witness
 
-import std.types { Bool, Int, String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  single_module_fixture,
-  rows_all,
-  row_count,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-  measure_occurrences,
-}
-import std.process { ProcessExit }
 
 
-fn sf(source: String) -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(content: source))
+fn sf(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
-fn seal_violations(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: sf(source), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
+fn seal_violations(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: sf(source), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 
@@ -36,12 +22,6 @@ data forged_belt_obligation_receipt_store_source: String = "module probe_belt_fo
 data twin_belt_obligation_receipt_store_source: String = "module probe_belt_twin_belt_obligation_receipt_store\nimport std.types { NonEmptyStr }\nimport test.fixture.belt_store_seal.unsealed { BeltObligationReceiptStore }\nfn forged(d: NonEmptyStr) -> BeltObligationReceiptStore {\n  BeltObligationReceiptStore { instance: d, root: d }\n}\n"
 
 data cast_belt_obligation_receipt_store_source: String = "module probe_belt_cast_belt_obligation_receipt_store\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_belt_receipt_store_root { BeltObligationReceiptStore }\nfn forged(d: NonEmptyStr) -> BeltObligationReceiptStore {\n  d as BeltObligationReceiptStore\n}\n"
-
-data forged_belt_publication_receipt_store_source: String = "module probe_belt_forged_belt_publication_receipt_store\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_belt_receipt_store_root { BeltPublicationReceiptStore }\nfn forged(d: NonEmptyStr) -> BeltPublicationReceiptStore {\n  BeltPublicationReceiptStore { instance: d, root: d }\n}\n"
-
-data twin_belt_publication_receipt_store_source: String = "module probe_belt_twin_belt_publication_receipt_store\nimport std.types { NonEmptyStr }\nimport test.fixture.belt_store_seal.unsealed { BeltPublicationReceiptStore }\nfn forged(d: NonEmptyStr) -> BeltPublicationReceiptStore {\n  BeltPublicationReceiptStore { instance: d, root: d }\n}\n"
-
-data cast_belt_publication_receipt_store_source: String = "module probe_belt_cast_belt_publication_receipt_store\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_belt_receipt_store_root { BeltPublicationReceiptStore }\nfn forged(d: NonEmptyStr) -> BeltPublicationReceiptStore {\n  d as BeltPublicationReceiptStore\n}\n"
 
 data forged_belt_submission_store_source: String = "module probe_belt_forged_belt_submission_store\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_belt_attempt_store_root { BeltSubmissionStore }\nfn forged(d: NonEmptyStr) -> BeltSubmissionStore {\n  BeltSubmissionStore { node: d, attempt: d, root: d }\n}\n"
 
@@ -61,59 +41,50 @@ data twin_belt_integration_store_source: String = "module probe_belt_twin_belt_i
 
 data cast_belt_integration_store_source: String = "module probe_belt_cast_belt_integration_store\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_belt_attempt_store_root { BeltIntegrationStore }\nfn forged(d: NonEmptyStr) -> BeltIntegrationStore {\n  d as BeltIntegrationStore\n}\n"
 
-test fn a_forged_belt_tick_receipt_store_literal_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_tick_receipt_store_literal_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: forged_belt_tick_receipt_store_source, subject: "BeltTickReceiptStore", k: 1)
 }
 
-test fn a_forged_belt_tick_receipt_store_cast_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_tick_receipt_store_cast_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: cast_belt_tick_receipt_store_source, subject: "BeltTickReceiptStore", k: 1)
 }
 
-test fn a_forged_belt_obligation_receipt_store_literal_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_obligation_receipt_store_literal_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: forged_belt_obligation_receipt_store_source, subject: "BeltObligationReceiptStore", k: 1)
 }
 
-test fn a_forged_belt_obligation_receipt_store_cast_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_obligation_receipt_store_cast_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: cast_belt_obligation_receipt_store_source, subject: "BeltObligationReceiptStore", k: 1)
 }
 
-test fn a_forged_belt_publication_receipt_store_literal_is_refused_at_compile() -> CompileFixtureRow {
-  seal_violations(source: forged_belt_publication_receipt_store_source, subject: "BeltPublicationReceiptStore", k: 1)
-}
-
-test fn a_forged_belt_publication_receipt_store_cast_is_refused_at_compile() -> CompileFixtureRow {
-  seal_violations(source: cast_belt_publication_receipt_store_source, subject: "BeltPublicationReceiptStore", k: 1)
-}
-
-test fn a_forged_belt_submission_store_literal_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_submission_store_literal_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: forged_belt_submission_store_source, subject: "BeltSubmissionStore", k: 1)
 }
 
-test fn a_forged_belt_submission_store_cast_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_submission_store_cast_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: cast_belt_submission_store_source, subject: "BeltSubmissionStore", k: 1)
 }
 
-test fn a_forged_belt_capture_intent_store_literal_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_capture_intent_store_literal_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: forged_belt_capture_intent_store_source, subject: "BeltCaptureIntentStore", k: 1)
 }
 
-test fn a_forged_belt_capture_intent_store_cast_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_capture_intent_store_cast_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: cast_belt_capture_intent_store_source, subject: "BeltCaptureIntentStore", k: 1)
 }
 
-test fn a_forged_belt_integration_store_literal_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_integration_store_literal_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: forged_belt_integration_store_source, subject: "BeltIntegrationStore", k: 1)
 }
 
-test fn a_forged_belt_integration_store_cast_is_refused_at_compile() -> CompileFixtureRow {
+test fn a_forged_belt_integration_store_cast_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   seal_violations(source: cast_belt_integration_store_source, subject: "BeltIntegrationStore", k: 1)
 }
 
-test fn the_same_forged_sources_pass_against_the_seal_stripped_twin() -> CompileFixtureRow {
-  rows_all([
+test fn the_same_forged_sources_pass_against_the_seal_stripped_twin() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     seal_violations(source: twin_belt_tick_receipt_store_source, subject: "BeltTickReceiptStore", k: 0),
     seal_violations(source: twin_belt_obligation_receipt_store_source, subject: "BeltObligationReceiptStore", k: 0),
-    seal_violations(source: twin_belt_publication_receipt_store_source, subject: "BeltPublicationReceiptStore", k: 0),
     seal_violations(source: twin_belt_submission_store_source, subject: "BeltSubmissionStore", k: 0),
     seal_violations(source: twin_belt_capture_intent_store_source, subject: "BeltCaptureIntentStore", k: 0),
     seal_violations(source: twin_belt_integration_store_source, subject: "BeltIntegrationStore", k: 0),

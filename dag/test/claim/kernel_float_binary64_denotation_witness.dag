@@ -1,159 +1,138 @@
 module test.claim.kernel_float_binary64_denotation_witness
 
-import std.types { Bool, Int, List, String }
-import std.bit { Bit }
-import std.algebra { Ordering, Less, Equal, Greater }
-import std.decl_ref { decl_ref }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.standards.ieee_754_2019 {
-  BinaryInterchangeEncoding, EncodingAdmission, EncodingAdmitted, EncodingRefused,
-  BiasedExponentFieldWidth, TrailingSignificandFieldWidth, binary32, binary64,
-  binary_interchange_encoding, class, compare_quiet, Ordered, Unordered,
-  QuietNaN, SignalingNaN, PositiveSubnormal, NegativeZero, PositiveNormal, PositiveInfinity
-}
-import std.kernel_type_name { KernelTypeNameAdmitted, NotAKernelTypeName, kernel_type_name }
-import std.kernel_type_denotation {
-  KernelTypeDenotationAdmission, KernelTypeDenotationAdmitted, KernelTypeDenotationRefused,
-  KernelTypeDenotation, BinaryInterchangeFormatMeaning,
-  kernel_type_denotation_row, kernel_type_denotation_rows, kernel_type_denotation_rows_admitted
-}
-import extdeps.languages.rust.primitives {
-  RustFloatBinding, RustFloatBindingHolds, RustFloatBindingDisagrees, RustFloatBindingUndenoted,
-  RustFloatBindingNoPrimitive, RustFloatBindingNotAKernelName, rust_f64_binding, rust_float_binding_verdict
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn bits(b: Bit, n: Int) -> List<Bit> {
+fn bits(b: std.bit.Bit, n: Int) -> std.types.List<std.bit.Bit> {
   if n <= 0 { [] } else { concat([b], bits(b: b, n: n - 1)) }
 }
 
-fn admitted(a: EncodingAdmission) -> Bool {
+fn admitted(a: extdeps.standards.ieee_754_2019.EncodingAdmission) -> Bool {
   match a {
-    EncodingAdmitted { encoding: _ } => true
-    EncodingRefused { refusal: _ } => false
+    extdeps.standards.ieee_754_2019.EncodingAdmitted { encoding: _ } => true
+    extdeps.standards.ieee_754_2019.EncodingRefused { refusal: _ } => false
   }
 }
 
-fn enc(s: Bit, e: List<Bit>, t: List<Bit>) -> BinaryInterchangeEncoding {
-  match binary_interchange_encoding(format: binary64, s: s, e: e, t: t) {
-    EncodingAdmitted { encoding: x } => x
-    EncodingRefused { refusal: _ } => BinaryInterchangeEncoding { format: binary64, s: false, e: bits(b: true, n: 11), t: concat(bits(b: false, n: 51), [true]) }
+fn enc(s: std.bit.Bit, e: std.types.List<std.bit.Bit>, t: std.types.List<std.bit.Bit>) -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding {
+  match extdeps.standards.ieee_754_2019.binary_interchange_encoding(format: extdeps.standards.ieee_754_2019.binary64, s: s, e: e, t: t) {
+    extdeps.standards.ieee_754_2019.EncodingAdmitted { encoding: x } => x
+    extdeps.standards.ieee_754_2019.EncodingRefused { refusal: _ } => extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { format: extdeps.standards.ieee_754_2019.binary64, s: false, e: bits(b: true, n: 11), t: concat(bits(b: false, n: 51), [true]) }
   }
 }
 
-fn one() -> BinaryInterchangeEncoding { enc(s: false, e: concat([false], bits(b: true, n: 10)), t: bits(b: false, n: 52)) }
-fn two() -> BinaryInterchangeEncoding { enc(s: false, e: concat([true], bits(b: false, n: 10)), t: bits(b: false, n: 52)) }
-fn minus_one() -> BinaryInterchangeEncoding { enc(s: true, e: concat([false], bits(b: true, n: 10)), t: bits(b: false, n: 52)) }
-fn plus_zero() -> BinaryInterchangeEncoding { enc(s: false, e: bits(b: false, n: 11), t: bits(b: false, n: 52)) }
-fn minus_zero() -> BinaryInterchangeEncoding { enc(s: true, e: bits(b: false, n: 11), t: bits(b: false, n: 52)) }
-fn plus_infinity() -> BinaryInterchangeEncoding { enc(s: false, e: bits(b: true, n: 11), t: bits(b: false, n: 52)) }
-fn minus_infinity() -> BinaryInterchangeEncoding { enc(s: true, e: bits(b: true, n: 11), t: bits(b: false, n: 52)) }
-fn max_finite() -> BinaryInterchangeEncoding { enc(s: false, e: concat(bits(b: true, n: 10), [false]), t: bits(b: true, n: 52)) }
-fn smallest_subnormal() -> BinaryInterchangeEncoding { enc(s: false, e: bits(b: false, n: 11), t: concat(bits(b: false, n: 51), [true])) }
-fn quiet_nan() -> BinaryInterchangeEncoding { enc(s: false, e: bits(b: true, n: 11), t: concat([true], bits(b: false, n: 51))) }
-fn signaling_nan() -> BinaryInterchangeEncoding { enc(s: false, e: bits(b: true, n: 11), t: concat(bits(b: false, n: 51), [true])) }
+fn one() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: false, e: concat([false], bits(b: true, n: 10)), t: bits(b: false, n: 52)) }
+fn two() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: false, e: concat([true], bits(b: false, n: 10)), t: bits(b: false, n: 52)) }
+fn minus_one() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: true, e: concat([false], bits(b: true, n: 10)), t: bits(b: false, n: 52)) }
+fn plus_zero() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: false, e: bits(b: false, n: 11), t: bits(b: false, n: 52)) }
+fn minus_zero() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: true, e: bits(b: false, n: 11), t: bits(b: false, n: 52)) }
+fn plus_infinity() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: false, e: bits(b: true, n: 11), t: bits(b: false, n: 52)) }
+fn minus_infinity() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: true, e: bits(b: true, n: 11), t: bits(b: false, n: 52)) }
+fn max_finite() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: false, e: concat(bits(b: true, n: 10), [false]), t: bits(b: true, n: 52)) }
+fn smallest_subnormal() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: false, e: bits(b: false, n: 11), t: concat(bits(b: false, n: 51), [true])) }
+fn quiet_nan() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: false, e: bits(b: true, n: 11), t: concat([true], bits(b: false, n: 51))) }
+fn signaling_nan() -> extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding { enc(s: false, e: bits(b: true, n: 11), t: concat(bits(b: false, n: 51), [true])) }
 
-fn is_ordered_as(a: BinaryInterchangeEncoding, b: BinaryInterchangeEncoding, expected: Ordering) -> Bool {
-  match compare_quiet(a: a, b: b) {
-    Ordered { ordering: o } => o == expected
-    Unordered => false
+fn is_ordered_as(a: extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding, b: extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding, expected: std.algebra.Ordering) -> Bool {
+  match extdeps.standards.ieee_754_2019.compare_quiet(a: a, b: b) {
+    extdeps.standards.ieee_754_2019.Ordered { ordering: o } => o == expected
+    extdeps.standards.ieee_754_2019.Unordered => false
   }
 }
 
-fn is_unordered(a: BinaryInterchangeEncoding, b: BinaryInterchangeEncoding) -> Bool {
-  match compare_quiet(a: a, b: b) {
-    Ordered { ordering: _ } => false
-    Unordered => true
+fn is_unordered(a: extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding, b: extdeps.standards.ieee_754_2019.BinaryInterchangeEncoding) -> Bool {
+  match extdeps.standards.ieee_754_2019.compare_quiet(a: a, b: b) {
+    extdeps.standards.ieee_754_2019.Ordered { ordering: _ } => false
+    extdeps.standards.ieee_754_2019.Unordered => true
   }
 }
 
 test fn w_production_denotation_rows_are_all_kernel_names() -> Bool {
-  kernel_type_denotation_rows_admitted(rows: kernel_type_denotation_rows)
+  std.kernel_type_denotation.kernel_type_denotation_rows_admitted(rows: std.kernel_type_denotation.kernel_type_denotation_rows)
 }
 
 test fn w_rust_f64_holds_against_what_float_denotes() -> Bool {
-  rust_float_binding_verdict(b: rust_f64_binding, denotations: kernel_type_denotation_rows) == RustFloatBindingHolds
+  extdeps.languages.rust.primitives.rust_float_binding_verdict(b: extdeps.languages.rust.primitives.rust_f64_binding, denotations: std.kernel_type_denotation.kernel_type_denotation_rows) == extdeps.languages.rust.primitives.RustFloatBindingHolds
 }
 
 test fn w_planted_float_denotes_binary32_refuses_f64() -> Bool {
-  let planted = [kernel_type_denotation_row(kernel_name: "Float", declaration: decl_ref(module_path: "std.float", decl_name: "Float"), meaning: BinaryInterchangeFormatMeaning { format: binary32 })]
-  match rust_float_binding_verdict(b: rust_f64_binding, denotations: planted) {
-    RustFloatBindingDisagrees { kernel_name: k, target_name: t } => k.name == "Float" && t == "f64"
+  let planted = [std.kernel_type_denotation.kernel_type_denotation_row(kernel_name: "Float", declaration: std.decl_ref.decl_ref(module_path: "std.float", decl_name: "Float"), meaning: std.kernel_type_denotation.BinaryInterchangeFormatMeaning { format: extdeps.standards.ieee_754_2019.binary32 })]
+  match extdeps.languages.rust.primitives.rust_float_binding_verdict(b: extdeps.languages.rust.primitives.rust_f64_binding, denotations: planted) {
+    extdeps.languages.rust.primitives.RustFloatBindingDisagrees { kernel_name: k, target_name: t } => k.name == "Float" && t == "f64"
     _ => false
   }
 }
 
 test fn w_non_kernel_name_key_is_refused() -> Bool {
-  match kernel_type_denotation_row(kernel_name: "Real", declaration: decl_ref(module_path: "std.float", decl_name: "Float"), meaning: BinaryInterchangeFormatMeaning { format: binary64 }) {
-    KernelTypeDenotationRefused { refusal: NotAKernelTypeName { name: n } } => n == "Real"
+  match std.kernel_type_denotation.kernel_type_denotation_row(kernel_name: "Real", declaration: std.decl_ref.decl_ref(module_path: "std.float", decl_name: "Float"), meaning: (std.kernel_type_denotation.BinaryInterchangeFormatMeaning { format: extdeps.standards.ieee_754_2019.binary64 })) {
+    std.kernel_type_denotation.KernelTypeDenotationRefused { refusal: std.kernel_type_name.NotAKernelTypeName { name: n } } => n == "Real"
     _ => false
   }
 }
 
 test fn w_kernel_type_name_admits_only_rostered_names() -> Bool {
-  let float_admitted = match kernel_type_name(name: "Float") {
-    KernelTypeNameAdmitted { kernel_name: k } => k.name == "Float"
-    NotAKernelTypeName { name: _ } => false
+  let float_admitted = match std.kernel_type_name.kernel_type_name(name: "Float") {
+    std.kernel_type_name.KernelTypeNameAdmitted { kernel_name: k } => k.name == "Float"
+    std.kernel_type_name.NotAKernelTypeName { name: _ } => false
   }
-  let binary64_refused = match kernel_type_name(name: "Binary64") {
-    NotAKernelTypeName { name: n } => n == "Binary64"
-    KernelTypeNameAdmitted { kernel_name: _ } => false
+  let binary64_refused = match std.kernel_type_name.kernel_type_name(name: "Binary64") {
+    std.kernel_type_name.NotAKernelTypeName { name: n } => n == "Binary64"
+    std.kernel_type_name.KernelTypeNameAdmitted { kernel_name: _ } => false
   }
   float_admitted && binary64_refused
 }
 
 test fn w_table_with_a_non_kernel_key_is_not_admitted() -> Bool {
-  let planted = [kernel_type_denotation_row(kernel_name: "Float64", declaration: decl_ref(module_path: "std.float", decl_name: "Float"), meaning: BinaryInterchangeFormatMeaning { format: binary64 })]
-  kernel_type_denotation_rows_admitted(rows: planted) == false
+  let planted = [std.kernel_type_denotation.kernel_type_denotation_row(kernel_name: "Float64", declaration: std.decl_ref.decl_ref(module_path: "std.float", decl_name: "Float"), meaning: std.kernel_type_denotation.BinaryInterchangeFormatMeaning { format: extdeps.standards.ieee_754_2019.binary64 })]
+  std.kernel_type_denotation.kernel_type_denotation_rows_admitted(rows: planted) == false
 }
 
 test fn w_undenoted_kernel_name_refuses_the_binding() -> Bool {
-  match rust_float_binding_verdict(b: rust_f64_binding, denotations: []) {
-    RustFloatBindingUndenoted { kernel_name: k } => k.name == "Float"
+  match extdeps.languages.rust.primitives.rust_float_binding_verdict(b: extdeps.languages.rust.primitives.rust_f64_binding, denotations: []) {
+    extdeps.languages.rust.primitives.RustFloatBindingUndenoted { kernel_name: k } => k.name == "Float"
     _ => false
   }
 }
 
 test fn w_binding_to_an_absent_primitive_refuses() -> Bool {
-  let planted = RustFloatBinding {
-    kernel_name: kernel_type_name(name: "Float"), target_name: "f80", authority: rust_f64_binding.authority,
+  let planted = extdeps.languages.rust.primitives.RustFloatBinding {
+    kernel_name: std.kernel_type_name.kernel_type_name(name: "Float"), target_name: "f80", authority: extdeps.languages.rust.primitives.rust_f64_binding.authority,
     radix: 2, mantissa_digits: 53, max_exp: 1024, min_exp: -1021
   }
-  match rust_float_binding_verdict(b: planted, denotations: kernel_type_denotation_rows) {
-    RustFloatBindingNoPrimitive { target_name: t } => t == "f80"
+  match extdeps.languages.rust.primitives.rust_float_binding_verdict(b: planted, denotations: std.kernel_type_denotation.kernel_type_denotation_rows) {
+    extdeps.languages.rust.primitives.RustFloatBindingNoPrimitive { target_name: t } => t == "f80"
     _ => false
   }
 }
 
 test fn w_encoding_with_ten_bit_exponent_field_refuses() -> Bool {
-  match binary_interchange_encoding(format: binary64, s: false, e: bits(b: false, n: 10), t: bits(b: false, n: 52)) {
-    EncodingRefused { refusal: BiasedExponentFieldWidth { expected_w: w, observed: o } } => w == 11 && o == 10
+  match extdeps.standards.ieee_754_2019.binary_interchange_encoding(format: extdeps.standards.ieee_754_2019.binary64, s: false, e: bits(b: false, n: 10), t: bits(b: false, n: 52)) {
+    extdeps.standards.ieee_754_2019.EncodingRefused { refusal: extdeps.standards.ieee_754_2019.BiasedExponentFieldWidth { expected_w: w, observed: o } } => w == 11 && o == 10
     _ => false
   }
 }
 
 test fn w_encoding_with_short_trailing_significand_refuses() -> Bool {
-  match binary_interchange_encoding(format: binary64, s: false, e: bits(b: false, n: 11), t: bits(b: false, n: 23)) {
-    EncodingRefused { refusal: TrailingSignificandFieldWidth { expected_t: t, observed: o } } => t == 52 && o == 23
+  match extdeps.standards.ieee_754_2019.binary_interchange_encoding(format: extdeps.standards.ieee_754_2019.binary64, s: false, e: bits(b: false, n: 11), t: bits(b: false, n: 23)) {
+    extdeps.standards.ieee_754_2019.EncodingRefused { refusal: extdeps.standards.ieee_754_2019.TrailingSignificandFieldWidth { expected_t: t, observed: o } } => t == 52 && o == 23
     _ => false
   }
 }
 
 test fn w_every_named_value_is_admitted() -> Bool {
-  admitted(a: binary_interchange_encoding(format: binary64, s: false, e: bits(b: true, n: 11), t: concat([true], bits(b: false, n: 51))))
-    && admitted(a: binary_interchange_encoding(format: binary64, s: false, e: concat(bits(b: true, n: 10), [false]), t: bits(b: true, n: 52)))
+  admitted(a: extdeps.standards.ieee_754_2019.binary_interchange_encoding(format: extdeps.standards.ieee_754_2019.binary64, s: false, e: bits(b: true, n: 11), t: concat([true], bits(b: false, n: 51))))
+    && admitted(a: extdeps.standards.ieee_754_2019.binary_interchange_encoding(format: extdeps.standards.ieee_754_2019.binary64, s: false, e: concat(bits(b: true, n: 10), [false]), t: bits(b: true, n: 52)))
 }
 
 test fn w_class_separates_quiet_and_signaling_nan() -> Bool {
-  class(x: quiet_nan()) == QuietNaN && class(x: signaling_nan()) == SignalingNaN
+  extdeps.standards.ieee_754_2019.class(x: quiet_nan()) == extdeps.standards.ieee_754_2019.QuietNaN && extdeps.standards.ieee_754_2019.class(x: signaling_nan()) == extdeps.standards.ieee_754_2019.SignalingNaN
 }
 
 test fn w_class_names_subnormal_zero_normal_infinity() -> Bool {
-  class(x: smallest_subnormal()) == PositiveSubnormal
-    && class(x: minus_zero()) == NegativeZero
-    && class(x: one()) == PositiveNormal
-    && class(x: plus_infinity()) == PositiveInfinity
+  extdeps.standards.ieee_754_2019.class(x: smallest_subnormal()) == extdeps.standards.ieee_754_2019.PositiveSubnormal
+    && extdeps.standards.ieee_754_2019.class(x: minus_zero()) == extdeps.standards.ieee_754_2019.NegativeZero
+    && extdeps.standards.ieee_754_2019.class(x: one()) == extdeps.standards.ieee_754_2019.PositiveNormal
+    && extdeps.standards.ieee_754_2019.class(x: plus_infinity()) == extdeps.standards.ieee_754_2019.PositiveInfinity
 }
 
 test fn w_nan_is_unordered_against_every_operand() -> Bool {
@@ -164,29 +143,29 @@ test fn w_nan_is_unordered_against_every_operand() -> Bool {
 }
 
 test fn w_finite_order_follows_value() -> Bool {
-  is_ordered_as(a: one(), b: two(), expected: Less)
-    && is_ordered_as(a: two(), b: one(), expected: Greater)
-    && is_ordered_as(a: minus_one(), b: one(), expected: Less)
-    && is_ordered_as(a: minus_one(), b: minus_zero(), expected: Less)
+  is_ordered_as(a: one(), b: two(), expected: std.algebra.Less)
+    && is_ordered_as(a: two(), b: one(), expected: std.algebra.Greater)
+    && is_ordered_as(a: minus_one(), b: one(), expected: std.algebra.Less)
+    && is_ordered_as(a: minus_one(), b: minus_zero(), expected: std.algebra.Less)
 }
 
 test fn w_signed_zeros_compare_equal() -> Bool {
-  is_ordered_as(a: plus_zero(), b: minus_zero(), expected: Equal)
+  is_ordered_as(a: plus_zero(), b: minus_zero(), expected: std.algebra.Equal)
 }
 
 test fn w_infinities_bound_every_finite_value() -> Bool {
-  is_ordered_as(a: max_finite(), b: plus_infinity(), expected: Less)
-    && is_ordered_as(a: minus_infinity(), b: minus_one(), expected: Less)
-    && is_ordered_as(a: smallest_subnormal(), b: plus_zero(), expected: Greater)
+  is_ordered_as(a: max_finite(), b: plus_infinity(), expected: std.algebra.Less)
+    && is_ordered_as(a: minus_infinity(), b: minus_one(), expected: std.algebra.Less)
+    && is_ordered_as(a: smallest_subnormal(), b: plus_zero(), expected: std.algebra.Greater)
 }
 
 test fn w_binding_keyed_on_a_non_kernel_name_refuses() -> Bool {
-  let planted = RustFloatBinding {
-    kernel_name: kernel_type_name(name: "Float64"), target_name: "f64", authority: rust_f64_binding.authority,
+  let planted = extdeps.languages.rust.primitives.RustFloatBinding {
+    kernel_name: std.kernel_type_name.kernel_type_name(name: "Float64"), target_name: "f64", authority: extdeps.languages.rust.primitives.rust_f64_binding.authority,
     radix: 2, mantissa_digits: 53, max_exp: 1024, min_exp: -1021
   }
-  match rust_float_binding_verdict(b: planted, denotations: kernel_type_denotation_rows) {
-    RustFloatBindingNotAKernelName { name: n } => n == "Float64"
+  match extdeps.languages.rust.primitives.rust_float_binding_verdict(b: planted, denotations: std.kernel_type_denotation.kernel_type_denotation_rows) {
+    extdeps.languages.rust.primitives.RustFloatBindingNotAKernelName { name: n } => n == "Float64"
     _ => false
   }
 }

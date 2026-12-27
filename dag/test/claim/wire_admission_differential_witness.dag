@@ -1,118 +1,106 @@
 module test.claim.wire_admission_differential_witness
 
-import std.types { String, List, Bool }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document }
-import extdeps.languages.json.emit { JsonValue, JsonNull }
-import gunbc.auth.approval_device_wire {
-  WireDecoded, WireRefused, decode_verifying_key, decode_signature_bytes, decode_signing_input, decode_google_enrolment_request,
-  wire_admission_platform, wire_admission_decision, wire_admission_signature_suite, wire_admission_public_key_encoding,
-  wire_admission_signature_encoding, wire_admission_apns_environment,
-}
-import gunbc.auth.wire_strict_reader {
-  WireVerdict, wire_cause_text, WireAccepted, WireRefusedAt, WireField, WireFreeString, WireAdmittedString, WireNested,
-  WireShape, WireRecord, WireSum, WireSumArm, WireAdmission, sum_admission, read_shape, bind_record, BoundShape, ShapeBound, ShapeRefused,
+
+fn adm(row: gunbc.auth.wire_strict_reader.WireAdmission, cause: String) -> gunbc.auth.wire_strict_reader.WireField {
+  gunbc.auth.wire_strict_reader.WireField { name: row.subject, rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: row, cause: cause } }
 }
 
-fn adm(row: WireAdmission, cause: String) -> WireField {
-  WireField { name: row.subject, rule: WireAdmittedString { row: row, cause: cause } }
-}
-
-fn key_shape() -> WireShape {
-  WireRecord { fields: [
-    WireField { name: "suite", rule: WireAdmittedString { row: wire_admission_signature_suite, cause: "not the admitted suite" } },
-    WireField { name: "encoding", rule: WireAdmittedString { row: wire_admission_public_key_encoding, cause: "not the admitted encoding" } },
-    WireField { name: "point_b64url", rule: WireFreeString },
+fn key_shape() -> gunbc.auth.wire_strict_reader.WireShape {
+  gunbc.auth.wire_strict_reader.WireRecord { fields: [
+    gunbc.auth.wire_strict_reader.WireField { name: "suite", rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: gunbc.auth.approval_device_wire.wire_admission_signature_suite, cause: "not the admitted suite" } },
+    gunbc.auth.wire_strict_reader.WireField { name: "encoding", rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: gunbc.auth.approval_device_wire.wire_admission_public_key_encoding, cause: "not the admitted encoding" } },
+    gunbc.auth.wire_strict_reader.WireField { name: "point_b64url", rule: gunbc.auth.wire_strict_reader.WireFreeString },
   ] }
 }
 
-fn sig_shape() -> WireShape {
-  WireRecord { fields: [
-    WireField { name: "suite", rule: WireAdmittedString { row: wire_admission_signature_suite, cause: "not the admitted suite" } },
-    WireField { name: "encoding", rule: WireAdmittedString { row: wire_admission_signature_encoding, cause: "not the admitted encoding" } },
-    WireField { name: "b64url", rule: WireFreeString },
+fn sig_shape() -> gunbc.auth.wire_strict_reader.WireShape {
+  gunbc.auth.wire_strict_reader.WireRecord { fields: [
+    gunbc.auth.wire_strict_reader.WireField { name: "suite", rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: gunbc.auth.approval_device_wire.wire_admission_signature_suite, cause: "not the admitted suite" } },
+    gunbc.auth.wire_strict_reader.WireField { name: "encoding", rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: gunbc.auth.approval_device_wire.wire_admission_signature_encoding, cause: "not the admitted encoding" } },
+    gunbc.auth.wire_strict_reader.WireField { name: "b64url", rule: gunbc.auth.wire_strict_reader.WireFreeString },
   ] }
 }
 
-fn challenge_shape() -> WireShape {
-  WireRecord { fields: [WireField { name: "expires_at", rule: WireFreeString }, WireField { name: "nonce_hex", rule: WireFreeString }] }
+fn challenge_shape() -> gunbc.auth.wire_strict_reader.WireShape {
+  gunbc.auth.wire_strict_reader.WireRecord { fields: [gunbc.auth.wire_strict_reader.WireField { name: "expires_at", rule: gunbc.auth.wire_strict_reader.WireFreeString }, gunbc.auth.wire_strict_reader.WireField { name: "nonce_hex", rule: gunbc.auth.wire_strict_reader.WireFreeString }] }
 }
 
-fn signing_input_shape() -> WireShape {
-  WireRecord { fields: [
-    WireField { name: "audience", rule: WireFreeString },
-    WireField { name: "enrollment_id", rule: WireFreeString },
-    WireField { name: "challenge", rule: WireNested { shape: challenge_shape() } },
-    WireField { name: "escalation_id", rule: WireFreeString },
-    WireField { name: "request_revision", rule: WireFreeString },
-    WireField { name: "stored_request_text", rule: WireFreeString },
-    WireField { name: "decision", rule: WireAdmittedString { row: wire_admission_decision, cause: "not approve or deny" } },
-    WireField { name: "capability_text", rule: WireFreeString },
-    WireField { name: "capability_tag_b64url", rule: WireFreeString },
+fn signing_input_shape() -> gunbc.auth.wire_strict_reader.WireShape {
+  gunbc.auth.wire_strict_reader.WireRecord { fields: [
+    gunbc.auth.wire_strict_reader.WireField { name: "audience", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "enrollment_id", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "challenge", rule: gunbc.auth.wire_strict_reader.WireNested { shape: challenge_shape() } },
+    gunbc.auth.wire_strict_reader.WireField { name: "escalation_id", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "request_revision", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "stored_request_text", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "decision", rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: gunbc.auth.approval_device_wire.wire_admission_decision, cause: "not approve or deny" } },
+    gunbc.auth.wire_strict_reader.WireField { name: "capability_text", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "capability_tag_b64url", rule: gunbc.auth.wire_strict_reader.WireFreeString },
   ] }
 }
 
-fn push_shape() -> WireShape {
-  WireSum {
-    arms: [WireSumArm { wire_tag: "apns", fields: [
-      WireField { name: "environment", rule: WireAdmittedString { row: wire_admission_apns_environment, cause: "not an APNs environment" } },
-      WireField { name: "topic", rule: WireFreeString },
-      WireField { name: "token", rule: WireFreeString },
+fn push_shape() -> gunbc.auth.wire_strict_reader.WireShape {
+  gunbc.auth.wire_strict_reader.WireSum {
+    arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "apns", fields: [
+      gunbc.auth.wire_strict_reader.WireField { name: "environment", rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: gunbc.auth.approval_device_wire.wire_admission_apns_environment, cause: "not an APNs environment" } },
+      gunbc.auth.wire_strict_reader.WireField { name: "topic", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+      gunbc.auth.wire_strict_reader.WireField { name: "token", rule: gunbc.auth.wire_strict_reader.WireFreeString },
     ] }],
-    admitted: sum_admission(subject: "kind", arms: [WireSumArm { wire_tag: "apns", fields: [WireField { name: "environment", rule: WireAdmittedString { row: wire_admission_apns_environment, cause: "not an APNs environment" } }, WireField { name: "topic", rule: WireFreeString }, WireField { name: "token", rule: WireFreeString }] }], admitted: ["apns"]),
+    admitted: gunbc.auth.wire_strict_reader.sum_admission(subject: "kind", arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "apns", fields: [gunbc.auth.wire_strict_reader.WireField { name: "environment", rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: gunbc.auth.approval_device_wire.wire_admission_apns_environment, cause: "not an APNs environment" } }, gunbc.auth.wire_strict_reader.WireField { name: "topic", rule: gunbc.auth.wire_strict_reader.WireFreeString }, gunbc.auth.wire_strict_reader.WireField { name: "token", rule: gunbc.auth.wire_strict_reader.WireFreeString }] }], admitted: ["apns"]),
     cause: "not an admitted push provider",
   }
 }
 
-fn evidence_shape() -> WireShape {
-  WireSum {
-    arms: [WireSumArm { wire_tag: "ios_app_attest", fields: [WireField { name: "attest_key_id", rule: WireFreeString }, WireField { name: "attestation_b64", rule: WireFreeString }] }],
-    admitted: sum_admission(subject: "kind", arms: [WireSumArm { wire_tag: "ios_app_attest", fields: [WireField { name: "attest_key_id", rule: WireFreeString }, WireField { name: "attestation_b64", rule: WireFreeString }] }], admitted: ["ios_app_attest"]),
+fn evidence_shape() -> gunbc.auth.wire_strict_reader.WireShape {
+  gunbc.auth.wire_strict_reader.WireSum {
+    arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "ios_app_attest", fields: [gunbc.auth.wire_strict_reader.WireField { name: "attest_key_id", rule: gunbc.auth.wire_strict_reader.WireFreeString }, gunbc.auth.wire_strict_reader.WireField { name: "attestation_b64", rule: gunbc.auth.wire_strict_reader.WireFreeString }] }],
+    admitted: gunbc.auth.wire_strict_reader.sum_admission(subject: "kind", arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "ios_app_attest", fields: [gunbc.auth.wire_strict_reader.WireField { name: "attest_key_id", rule: gunbc.auth.wire_strict_reader.WireFreeString }, gunbc.auth.wire_strict_reader.WireField { name: "attestation_b64", rule: gunbc.auth.wire_strict_reader.WireFreeString }] }], admitted: ["ios_app_attest"]),
     cause: "not an admitted evidence kind",
   }
 }
 
-fn enrolment_shape() -> WireShape {
-  WireRecord { fields: [
-    WireField { name: "platform", rule: WireAdmittedString { row: wire_admission_platform, cause: "not an admitted platform" } },
-    WireField { name: "decision_key", rule: WireNested { shape: key_shape() } },
-    WireField { name: "attest_key_id", rule: WireFreeString },
-    WireField { name: "attestation_b64", rule: WireFreeString },
-    WireField { name: "id_token", rule: WireFreeString },
+fn enrolment_shape() -> gunbc.auth.wire_strict_reader.WireShape {
+  gunbc.auth.wire_strict_reader.WireRecord { fields: [
+    gunbc.auth.wire_strict_reader.WireField { name: "platform", rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: gunbc.auth.approval_device_wire.wire_admission_platform, cause: "not an admitted platform" } },
+    gunbc.auth.wire_strict_reader.WireField { name: "decision_key", rule: gunbc.auth.wire_strict_reader.WireNested { shape: key_shape() } },
+    gunbc.auth.wire_strict_reader.WireField { name: "attest_key_id", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "attestation_b64", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "id_token", rule: gunbc.auth.wire_strict_reader.WireFreeString },
   ] }
 }
 
-fn parsed(text: String) -> JsonValue {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: v } => v
-    JsonDocumentUnreadable { gap: _ } => JsonNull
+fn parsed(text: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => v
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => extdeps.languages.json.emit.JsonNull
   }
 }
 
-fn verdict_key(v: WireVerdict) -> String {
+fn verdict_key(v: gunbc.auth.wire_strict_reader.WireVerdict) -> String {
   match v {
-    WireAccepted => "ok"
-    WireRefusedAt { at: a, cause: c } => join([a, "|", wire_cause_text(c: c)], "")
+    gunbc.auth.wire_strict_reader.WireAccepted => "ok"
+    gunbc.auth.wire_strict_reader.WireRefusedAt { at: a, cause: c } => join([a, "|", gunbc.auth.wire_strict_reader.wire_cause_text(c: c)], "")
   }
 }
 
-fn reader_key(shape: WireShape, text: String, path: String) -> String {
-  verdict_key(v: read_shape(shape: shape, v: parsed(text: text), path: path))
+fn reader_key(shape: gunbc.auth.wire_strict_reader.WireShape, text: String, path: String) -> String {
+  verdict_key(v: gunbc.auth.wire_strict_reader.read_shape(shape: shape, v: parsed(text: text), path: path))
 }
 
 fn key_chain(text: String) -> String {
-  match decode_verifying_key(v: parsed(text: text)) { WireDecoded { value: _ } => "ok"  WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "") }
+  match gunbc.auth.approval_device_wire.decode_verifying_key(v: parsed(text: text)) { gunbc.auth.approval_device_wire.WireDecoded { value: _ } => "ok"  gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "") }
 }
 
 fn sig_chain(text: String) -> String {
-  match decode_signature_bytes(v: parsed(text: text)) { WireDecoded { value: _ } => "ok"  WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "") }
+  match gunbc.auth.approval_device_wire.decode_signature_bytes(v: parsed(text: text)) { gunbc.auth.approval_device_wire.WireDecoded { value: _ } => "ok"  gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "") }
 }
 
 fn signing_chain(text: String) -> String {
-  match decode_signing_input(v: parsed(text: text)) { WireDecoded { value: _ } => "ok"  WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "") }
+  match gunbc.auth.approval_device_wire.decode_signing_input(v: parsed(text: text)) { gunbc.auth.approval_device_wire.WireDecoded { value: _ } => "ok"  gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "") }
 }
 
 fn enrol_chain(text: String) -> String {
-  match decode_google_enrolment_request(text: text) { WireDecoded { value: _ } => "ok"  WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "") }
+  match gunbc.auth.approval_device_wire.decode_google_enrolment_request(text: text) { gunbc.auth.approval_device_wire.WireDecoded { value: _ } => "ok"  gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "") }
 }
 
 fn key_body(suite: String, enc: String) -> String {
@@ -157,9 +145,9 @@ test fn the_platform_row_discriminates_the_admitted_arm() -> Bool {
 }
 
 test fn a_rule_admitting_an_undeclared_spelling_does_not_bind() -> Bool {
-  let bad = WireAdmission { subject: "platform", declared: ["ios", "android"], admitted: ["ios", "windows"] }
-  match bind_record(derived: ["platform"], rules: [WireField { name: "platform", rule: WireAdmittedString { row: bad, cause: "x" } }]) {
-    ShapeRefused { cause: c } => wire_cause_text(c: c) == "policy admits a spelling no declared arm has: platform windows"
-    ShapeBound { shape: _ } => false
+  let bad = gunbc.auth.wire_strict_reader.WireAdmission { subject: "platform", declared: ["ios", "android"], admitted: ["ios", "windows"] }
+  match gunbc.auth.wire_strict_reader.bind_record(derived: ["platform"], rules: [(gunbc.auth.wire_strict_reader.WireField { name: "platform", rule: (gunbc.auth.wire_strict_reader.WireAdmittedString { row: bad, cause: "x" }) })]) {
+    gunbc.auth.wire_strict_reader.ShapeRefused { cause: c } => gunbc.auth.wire_strict_reader.wire_cause_text(c: c) == "policy admits a spelling no declared arm has: platform windows"
+    gunbc.auth.wire_strict_reader.ShapeBound { shape: _ } => false
   }
 }

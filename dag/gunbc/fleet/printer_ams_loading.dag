@@ -1,34 +1,29 @@
 module gunbc.fleet.printer_ams_loading
 
-import std.types { Int, List, NonEmptyStr, String }
-import extdeps.printing.fdm { FilamentMaterial, Pla, Petg }
-import extdeps.printing.bambu_lab_lan_protocol { BambuAmsTray, bambu_ams_tray_of_slot }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
 
 type AmsSlotReading {
-  printer: PhysicalAssetIdentity
+  printer: product.placement_supply.PhysicalAssetIdentity
   slot: Int
-  material: FilamentMaterial
-  read_on: NonEmptyStr
+  material: extdeps.printing.fdm.FilamentMaterial
+  read_on: std.types.NonEmptyStr
 }
 
-data ams_slot_readings: List<AmsSlotReading> = [
-  AmsSlotReading { printer: printer_01, slot: 1, material: Pla, read_on: "2026-11-10" },
-  AmsSlotReading { printer: printer_01, slot: 4, material: Petg, read_on: "2026-11-10" },
-  AmsSlotReading { printer: printer_02, slot: 1, material: Pla, read_on: "2026-11-10" },
-  AmsSlotReading { printer: printer_02, slot: 4, material: Petg, read_on: "2026-11-10" },
+data ams_slot_readings: std.types.List<AmsSlotReading> = [
+  AmsSlotReading { printer: gunbc.fleet.fleet_asset_identity.printer_01, slot: 1, material: extdeps.printing.fdm.Pla, read_on: "2026-11-10" },
+  AmsSlotReading { printer: gunbc.fleet.fleet_asset_identity.printer_01, slot: 4, material: extdeps.printing.fdm.Petg, read_on: "2026-11-10" },
+  AmsSlotReading { printer: gunbc.fleet.fleet_asset_identity.printer_02, slot: 1, material: extdeps.printing.fdm.Pla, read_on: "2026-11-10" },
+  AmsSlotReading { printer: gunbc.fleet.fleet_asset_identity.printer_02, slot: 4, material: extdeps.printing.fdm.Petg, read_on: "2026-11-10" },
 ]
 
-fn ams_slot_readings_of(printer: PhysicalAssetIdentity) -> List<AmsSlotReading> {
+fn ams_slot_readings_of(printer: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<AmsSlotReading> {
   filter(ams_slot_readings, r => r.printer == printer)
 }
 
 type AmsTraySelection
-  = AmsTraySelected { tray: BambuAmsTray, slot: Int }
-  | AmsTrayRefused { cause: NonEmptyStr }
+  = AmsTraySelected { tray: extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray, slot: Int }
+  | AmsTrayRefused { cause: std.types.NonEmptyStr }
 
-fn select_ams_tray_from(readings: List<AmsSlotReading>, printer: PhysicalAssetIdentity, material: FilamentMaterial) -> AmsTraySelection {
+fn select_ams_tray_from(readings: std.types.List<AmsSlotReading>, printer: product.placement_supply.PhysicalAssetIdentity, material: extdeps.printing.fdm.FilamentMaterial) -> AmsTraySelection {
   let held = filter(readings, r => r.printer == printer && r.material == material)
   if length(held) == 0 {
     return AmsTrayRefused { cause: "No AMS slot of this printer is declared to hold the recipe's material; nothing is started and no other slot is substituted" }
@@ -38,13 +33,13 @@ fn select_ams_tray_from(readings: List<AmsSlotReading>, printer: PhysicalAssetId
   }
   match held.first() {
     Absent => AmsTrayRefused { cause: "No AMS slot of this printer is declared to hold the recipe's material" }
-    Present { value: r } => match bambu_ams_tray_of_slot(slot: r.slot) {
+    Present { value: r } => match extdeps.printing.bambu_lab_lan_protocol.bambu_ams_tray_of_slot(slot: r.slot) {
       Absent => AmsTrayRefused { cause: "The declared AMS slot is outside the AMS lite's four slots" }
       Present { value: t } => AmsTraySelected { tray: t, slot: r.slot }
     }
   }
 }
 
-fn select_ams_tray(printer: PhysicalAssetIdentity, material: FilamentMaterial) -> AmsTraySelection {
+fn select_ams_tray(printer: product.placement_supply.PhysicalAssetIdentity, material: extdeps.printing.fdm.FilamentMaterial) -> AmsTraySelection {
   select_ams_tray_from(readings: ams_slot_readings, printer: printer, material: material)
 }

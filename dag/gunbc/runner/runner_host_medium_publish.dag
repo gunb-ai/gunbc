@@ -1,107 +1,66 @@
 module gunbc.runner.runner_host_medium_publish
 
-import std.types { Bool, NonEmptyStr, String, CommitSha }
-import std.optional { Optional, Present, Absent }
-import std.algebra { trim }
-import extdeps.tools.gnu_coreutils { ln_symbolic_force_command, readlink_command }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.host_command_binding {
-  CommandHost, FleetSshCommandHost, HostCommandOutcome, HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched, HostCommandUnanswered,
-  host_command, host_command_outcome_text, host_label,
-}
-import gunbc.host.boot_medium_reader_key { boot_medium_served_link_path }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.host.boot_medium { bmc_boot_image_export }
-import gunbc.machine_intake.mtcollins1_census_image {
-  mtcollins1_census_machine, mtcollins1_census_console_device, mtcollins1_census_console_arg, census_image_stock_path,
-}
-import gunbc.provisioning.seeded_install_media_publish {
-  BmcExportBoundary, SeededImagePublication, SeededImagePublished, SeededImageAlreadyPublished, SeededImagePublicationRefused, SeededImagePublishedRecordNotWritten,
-  publish_seeded_image, seeded_image_publication_holds, render_seeded_image_publication,
-}
-import gunbc.runner.runner_host_medium {
-  RunnerHostMediumHost, RunnerHostMediumImage, RunnerHostMediumImageDerived, RunnerHostMediumRunnerUnpublished, RunnerHostMediumUserDataRefused,
-  runner_host_medium_image, RunnerHostBakedRelease, runner_host_baked_release_name,
-}
-import gunbc.host_command_binding {
-  LocalCommandHost, host_run, host_transport_kind, scratch_acquisition_of, scratch_removal_of, render_scratch_outcome,
-  ScratchAcquired, ScratchNotAcquired, scratch_removed, ScratchOutcome,
-}
-import gunbc.host.host_effect_realize {
-  tree_install_in_realm, TreeInstallStaged, ApprovalBrokerTreeInstallVerdict, TreeInstallConverged, TreeInstallRefused,
-  tree_install_step_name, one_transport_route, observe_sha256_over_transport, Sha256Observed, Sha256Unobserved, sha256_unobserved_cause_text,
-  HostEffectElevationRoute, observe_tree_entry_metadata, TreeMetadataObserved, TreeMetadataObservationFailed, tree_staged_archive_disagreement,
-}
-import gunbc.host.host_effect { LocalShell }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, approval_broker_helper_root_principal, release_locus_tree_subdirs }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import gunbc.live_rust_observation { current_actions_sha_observation, ActionsShaObserved, ActionsShaEmpty, ActionsShaMissing }
-import gunbc.fleet.fleet_known_hosts_anchor { fleet_scp_upload_command, SshTarget, FleetSshExecutionContext }
-import extdeps.tools.gnu_coreutils { rm_recursive_force_command, mktemp_directory_command, rm_recursive_force_one_file_system_command }
-import extdeps.tools.tar { tar_create_reproducible_command, tar_list_sizes_command }
-import extdeps.crypto.hash { sha256sum_file_command, sha256sum_line_digest, Digest }
 
-data mtcollins1_runner_host: RunnerHostMediumHost = RunnerHostMediumHost {
-  machine: mtcollins1_census_machine,
-  console_device: mtcollins1_census_console_device,
-  console_kernel_arg: mtcollins1_census_console_arg,
+data mtcollins1_runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
+  machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine,
+  console_device: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_device,
+  console_kernel_arg: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_arg,
 }
 
 type RunnerImagePublishAttempt
   = RunnerImageNotDerived { reason: String }
-  | RunnerImagePublishRan { publication: SeededImagePublication, link: ServedLinkReading }
-  | RunnerImageCleanupUnverified { publication: SeededImagePublication, link: ServedLinkReading, scratch: ScratchOutcome }
+  | RunnerImagePublishRan { publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, link: ServedLinkReading }
+  | RunnerImageCleanupUnverified { publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, link: ServedLinkReading, scratch: gunbc.host_command_binding.ScratchOutcome }
 
 type ServedLinkReading
-  = ServedLinkPointsAt { link_path: NonEmptyStr, target: NonEmptyStr }
+  = ServedLinkPointsAt { link_path: std.types.NonEmptyStr, target: std.types.NonEmptyStr }
   | ServedLinkNotSet { reason: String }
-  | ServedLinkDisagrees { link_path: NonEmptyStr, expected: NonEmptyStr, read: String }
-  | ServedLinkSetUnverified { link_path: NonEmptyStr, target: NonEmptyStr, reason: String }
-  | ServedLinkSetUnknown { link_path: NonEmptyStr, target: NonEmptyStr, reason: String }
+  | ServedLinkDisagrees { link_path: std.types.NonEmptyStr, expected: std.types.NonEmptyStr, read: String }
+  | ServedLinkSetUnverified { link_path: std.types.NonEmptyStr, target: std.types.NonEmptyStr, reason: String }
+  | ServedLinkSetUnknown { link_path: std.types.NonEmptyStr, target: std.types.NonEmptyStr, reason: String }
 
-fn published_image_path(p: SeededImagePublication) -> NonEmptyStr? {
-  if seeded_image_publication_holds(p: p) {
+fn published_image_path(p: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> std.types.NonEmptyStr? {
+  if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: p) {
     match p {
-      SeededImagePublished { built: _, path: path, work: _, staging_residue: _ } => Present { value: path }
-      SeededImageAlreadyPublished { built: _, path: path } => Present { value: path }
-      SeededImagePublicationRefused { reason: _, work: _ } => none
-      SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _ } => none
+      gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: _, path: path, work: _, staging_residue: _ } => std.optional.Present { value: path }
+      gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: _, path: path } => std.optional.Present { value: path }
+      gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: _, work: _ } => none
+      gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _ } => none
     }
   } else {
     none
   }
 }
 
-fn served_link_after(publication: SeededImagePublication, set: fn(NonEmptyStr) -> HostCommandOutcome, read: fn() -> HostCommandOutcome) -> ServedLinkReading {
-  let link = boot_medium_served_link_path()
+fn served_link_after(publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, set: fn(std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome, read: fn() -> gunbc.host_command_binding.HostCommandOutcome) -> ServedLinkReading {
+  let link = gunbc.host.boot_medium_reader_key.boot_medium_served_link_path()
   match published_image_path(p: publication) {
-    Absent => ServedLinkNotSet { reason: "the publication did not hold, so the served link was left as it was" }
-    Present { value: path } =>
+    std.optional.Absent => ServedLinkNotSet { reason: "the publication did not hold, so the served link was left as it was" }
+    std.optional.Present { value: path } =>
       match set(path) {
-        HostCommandDone { stdout: _ } =>
+        gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
           match read() {
-            HostCommandDone { stdout: o } =>
-              if trim(s: o) == (path as String) { ServedLinkPointsAt { link_path: link, target: path } } else { ServedLinkDisagrees { link_path: link, expected: path, read: trim(s: o) } }
-            HostCommandFailed { exit_code: c, stderr: e } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback failed: ", host_command_outcome_text(e: HostCommandFailed { exit_code: c, stderr: e })) }
-            HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback is unconfirmed: ", host_command_outcome_text(e: HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e })) }
-            HostCommandNotDispatched { reason: r } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback was not dispatched: ", r) }
-            HostCommandUnanswered { cause: r } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback got no answer: ", r) }
+            gunbc.host_command_binding.HostCommandDone { stdout: o } =>
+              if std.algebra.trim(s: o) == (path as String) { ServedLinkPointsAt { link_path: link, target: path } } else { ServedLinkDisagrees { link_path: link, expected: path, read: std.algebra.trim(s: o) } }
+            gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback failed: ", gunbc.host_command_binding.host_command_outcome_text(e: gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e })) }
+            gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback is unconfirmed: ", gunbc.host_command_binding.host_command_outcome_text(e: gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e })) }
+            gunbc.host_command_binding.HostCommandNotDispatched { reason: r } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback was not dispatched: ", r) }
+            gunbc.host_command_binding.HostCommandUnanswered { cause: r } => ServedLinkSetUnverified { link_path: link, target: path, reason: concat("the link was set but its readback got no answer: ", r) }
           }
-        HostCommandFailed { exit_code: c, stderr: e } => ServedLinkNotSet { reason: host_command_outcome_text(e: HostCommandFailed { exit_code: c, stderr: e }) }
-        HostCommandNotDispatched { reason: r } => ServedLinkNotSet { reason: concat("not dispatched: ", r) }
-        HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e } => ServedLinkSetUnknown { link_path: link, target: path, reason: host_command_outcome_text(e: HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e }) }
-        HostCommandUnanswered { cause: r } => ServedLinkSetUnknown { link_path: link, target: path, reason: concat("the set was dispatched but got no answer, so the served link may or may not have moved: ", r) }
+        gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e } => ServedLinkNotSet { reason: gunbc.host_command_binding.host_command_outcome_text(e: gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e }) }
+        gunbc.host_command_binding.HostCommandNotDispatched { reason: r } => ServedLinkNotSet { reason: concat("not dispatched: ", r) }
+        gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e } => ServedLinkSetUnknown { link_path: link, target: path, reason: gunbc.host_command_binding.host_command_outcome_text(e: gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: o, stderr: e }) }
+        gunbc.host_command_binding.HostCommandUnanswered { cause: r } => ServedLinkSetUnknown { link_path: link, target: path, reason: concat("the set was dispatched but got no answer, so the served link may or may not have moved: ", r) }
       }
   }
 }
 
-fn served_link_on(host: CommandHost, publication: SeededImagePublication) -> ServedLinkReading {
-  let link = boot_medium_served_link_path()
+fn served_link_on(host: gunbc.host_command_binding.CommandHost, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> ServedLinkReading {
+  let link = gunbc.host.boot_medium_reader_key.boot_medium_served_link_path()
   served_link_after(
     publication: publication,
-    set: fn(path) { host_command(host: host, command: ln_symbolic_force_command(target: path as String, link_name: link as String)) },
-    read: fn() { host_command(host: host, command: readlink_command(path: link as String)) },
+    set: fn(path) { gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: path as String, link_name: link as String)) },
+    read: fn() { gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.readlink_command(path: link as String)) },
   )
 }
 
@@ -125,13 +84,13 @@ fn render_served_link(l: ServedLinkReading) -> String {
   }
 }
 
-fn runner_image_publication_on(host: CommandHost, image: RunnerHostMediumImage) -> RunnerImagePublishAttempt {
+fn runner_image_publication_on(host: gunbc.host_command_binding.CommandHost, image: gunbc.runner.runner_host_medium.RunnerHostMediumImage) -> RunnerImagePublishAttempt {
   match image {
-    RunnerHostMediumRunnerUnpublished { binary_release: r } =>
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: r } =>
       RunnerImageNotDerived { reason: concat("no arm64 runner tarball is published for release ", r.version as String) }
-    RunnerHostMediumUserDataRefused { reason: r } => RunnerImageNotDerived { reason: concat("the user-data document does not render: ", r) }
-    RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let publication = publish_seeded_image(host: host, input: i, stock_path: census_image_stock_path(), boundary: BmcExportBoundary { export_dir: bmc_boot_image_export.dir })
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } => RunnerImageNotDerived { reason: concat("the user-data document does not render: ", r) }
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
+      let publication = gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(host: host, input: i, stock_path: gunbc.machine_intake.mtcollins1_census_image.census_image_stock_path(), boundary: gunbc.provisioning.seeded_install_media_publish.BmcExportBoundary { export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir })
       RunnerImagePublishRan { publication: publication, link: served_link_on(host: host, publication: publication) }
     }
   }
@@ -142,7 +101,7 @@ fn runner_image_attempt_holds(a: RunnerImagePublishAttempt) -> Bool {
     RunnerImageNotDerived { reason: _ } => false
     RunnerImageCleanupUnverified { publication: _, link: _, scratch: _ } => false
     RunnerImagePublishRan { publication: p, link: l } =>
-      seeded_image_publication_holds(p: p) && served_link_holds(l: l)
+      gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: p) && served_link_holds(l: l)
   }
 }
 
@@ -150,23 +109,23 @@ fn render_runner_image_attempt(a: RunnerImagePublishAttempt) -> String {
   match a {
     RunnerImageNotDerived { reason: r } => concat("publication=not attempted\npublication_reason=", r, "\n")
     RunnerImageCleanupUnverified { publication: p, link: l, scratch: o } =>
-      concat(render_seeded_image_publication(p: p), render_served_link(l: l), render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: o))
+      concat(gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: p), render_served_link(l: l), gunbc.host_command_binding.render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: o))
     RunnerImagePublishRan { publication: p, link: l } =>
-      concat(render_seeded_image_publication(p: p), render_served_link(l: l))
+      concat(gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: p), render_served_link(l: l))
   }
 }
 
 data mtcollins1_runner_image_receipt_path: String = "target/mtcollins1-runner-image.txt"
 
 type BakedReleaseBuild
-  = BakedReleaseBuilt { baked: RunnerHostBakedRelease }
+  = BakedReleaseBuilt { baked: gunbc.runner.runner_host_medium.RunnerHostBakedRelease }
   | BakedReleaseNotBuilt { reason: String }
 
 type BakedReleaseBuildPlan {
-  revision: CommitSha
+  revision: std.types.CommitSha
   source_root: String
-  stage_root: NonEmptyStr
-  archive: NonEmptyStr
+  stage_root: std.types.NonEmptyStr
+  archive: std.types.NonEmptyStr
 }
 
 fn baked_release_staged_locus(plan: BakedReleaseBuildPlan) -> String {
@@ -174,101 +133,101 @@ fn baked_release_staged_locus(plan: BakedReleaseBuildPlan) -> String {
 }
 
 type BakedReleasePacked
-  = BakedReleasePackedAt { digest: Digest }
+  = BakedReleasePackedAt { digest: extdeps.crypto.hash.Digest }
   | BakedReleaseNotPacked { reason: String }
 
 fn baked_release_pack(plan: BakedReleaseBuildPlan) -> BakedReleasePacked {
-  let route = one_transport_route(transport: LocalShell)
-  let cleared = host_command(host: LocalCommandHost, command: rm_recursive_force_command(path: plan.stage_root as String))
+  let route = gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell)
+  let cleared = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: plan.stage_root as String))
   match cleared {
-    HostCommandDone { stdout: _ } =>
-      match tree_install_in_realm(
-        realm: TreeInstallStaged { staging_root: plan.stage_root, archive_owner: approval_broker_helper_root_principal },
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
+      match gunbc.host.host_effect_realize.tree_install_in_realm(
+        realm: (gunbc.host.host_effect_realize.TreeInstallStaged { staging_root: plan.stage_root, archive_owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal }),
         spine: [plan.stage_root as String],
         locus: baked_release_staged_locus(plan: plan),
         source_root: plan.source_root,
-        revision: RevisionBoundAtEmission { revision: plan.revision },
-        executables: [gunbc_release_bin_name],
+        revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: plan.revision }),
+        executables: [gunbc.ci.ci_release_bins.gunbc_release_bin_name],
         permitted_extras: [],
         transport: route,
       ) {
-        TreeInstallRefused { step: st, reason: r } => BakedReleaseNotPacked { reason: concat("the staged tree install refused at ", tree_install_step_name(step: st), ": ", r) }
-        TreeInstallConverged { installed_digest: _d, files_installed: _n } =>
-          match host_command(host: LocalCommandHost, command: tar_create_reproducible_command(archive: plan.archive as String, from_directory: baked_release_staged_locus(plan: plan))) {
-            HostCommandDone { stdout: _ } =>
+        gunbc.host.host_effect_realize.TreeInstallRefused { step: st, reason: r } => BakedReleaseNotPacked { reason: concat("the staged tree install refused at ", gunbc.host.host_effect_realize.tree_install_step_name(step: st), ": ", r) }
+        gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: _d, files_installed: _n } =>
+          match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.tar.tar_create_reproducible_command(archive: plan.archive as String, from_directory: baked_release_staged_locus(plan: plan))) {
+            gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
               match baked_release_archive_declares_ownership(plan: plan, route: route) {
-                Present { value: why } => BakedReleaseNotPacked { reason: concat("the packed release does not declare the tree the elevated install would have produced: ", why) }
-                Absent =>
-                  match observe_sha256_over_transport(path: plan.archive as String, transport: LocalShell) {
-                    Sha256Observed { digest: d } => BakedReleasePackedAt { digest: d }
-                    Sha256Unobserved { cause: c } => BakedReleaseNotPacked { reason: concat("the packed release was not measured: ", sha256_unobserved_cause_text(cause: c)) }
+                std.optional.Present { value: why } => BakedReleaseNotPacked { reason: concat("the packed release does not declare the tree the elevated install would have produced: ", why) }
+                std.optional.Absent =>
+                  match gunbc.host.host_effect_realize.observe_sha256_over_transport(path: plan.archive as String, transport: gunbc.host.host_effect.LocalShell) {
+                    gunbc.host.host_effect_realize.Sha256Observed { digest: d } => BakedReleasePackedAt { digest: d }
+                    gunbc.host.host_effect_realize.Sha256Unobserved { cause: c } => BakedReleaseNotPacked { reason: concat("the packed release was not measured: ", gunbc.host.host_effect_realize.sha256_unobserved_cause_text(cause: c)) }
                   }
               }
-            other => BakedReleaseNotPacked { reason: concat("the staged tree was not packed: ", host_command_outcome_text(e: other)) }
+            other => BakedReleaseNotPacked { reason: concat("the staged tree was not packed: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
           }
       }
-    other => BakedReleaseNotPacked { reason: concat("the previous staging root was not cleared: ", host_command_outcome_text(e: other)) }
+    other => BakedReleaseNotPacked { reason: concat("the previous staging root was not cleared: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
   }
 }
 
-fn baked_release_archive_declares_ownership(plan: BakedReleaseBuildPlan, route: HostEffectElevationRoute) -> Optional<String> {
-  match observe_tree_entry_metadata(root: baked_release_staged_locus(plan: plan), subs: release_locus_tree_subdirs, transport: route) {
-    TreeMetadataObservationFailed { reason: r } => Present { value: concat("the staged tree's entries were not read: ", r) }
-    TreeMetadataObserved { entries: staged } =>
-      match host_command(host: LocalCommandHost, command: tar_list_sizes_command(archive: plan.archive as String)) {
-        HostCommandDone { stdout: listing } => tree_staged_archive_disagreement(archive_owner: approval_broker_helper_root_principal, staged: staged, listing: listing)
-        other => Present { value: concat("the archive was not listed: ", host_command_outcome_text(e: other)) }
+fn baked_release_archive_declares_ownership(plan: BakedReleaseBuildPlan, route: gunbc.host.host_effect_realize.HostEffectElevationRoute) -> std.optional.Optional<String> {
+  match gunbc.host.host_effect_realize.observe_tree_entry_metadata(root: baked_release_staged_locus(plan: plan), subs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, transport: route) {
+    gunbc.host.host_effect_realize.TreeMetadataObservationFailed { reason: r } => std.optional.Present { value: concat("the staged tree's entries were not read: ", r) }
+    gunbc.host.host_effect_realize.TreeMetadataObserved { entries: staged } =>
+      match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.tar.tar_list_sizes_command(archive: plan.archive as String)) {
+        gunbc.host_command_binding.HostCommandDone { stdout: listing } => gunbc.host.host_effect_realize.tree_staged_archive_disagreement(archive_owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal, staged: staged, listing: listing)
+        other => std.optional.Present { value: concat("the archive was not listed: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
       }
   }
 }
 
-fn baked_release_build_over(plan: BakedReleaseBuildPlan, export_host: CommandHost, export_dir: NonEmptyStr, copy: fn(NonEmptyStr, NonEmptyStr) -> HostCommandOutcome) -> BakedReleaseBuild {
+fn baked_release_build_over(plan: BakedReleaseBuildPlan, export_host: gunbc.host_command_binding.CommandHost, export_dir: std.types.NonEmptyStr, copy: fn(std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome) -> BakedReleaseBuild {
   match baked_release_pack(plan: plan) {
     BakedReleaseNotPacked { reason: r } => BakedReleaseNotBuilt { reason: r }
     BakedReleasePackedAt { digest: measured } => {
-      let staged = join([export_dir as String, "/", runner_host_baked_release_name(revision: plan.revision) as String], "") as NonEmptyStr
+      let staged = join([export_dir as String, "/", gunbc.runner.runner_host_medium.runner_host_baked_release_name(revision: plan.revision) as String], "") as std.types.NonEmptyStr
       match copy(plan.archive, staged) {
-        HostCommandDone { stdout: _ } =>
-          match host_command(host: export_host, command: sha256sum_file_command(path: staged as String)) {
-            HostCommandDone { stdout: out } =>
-              match sha256sum_line_digest(line: out) {
-                Absent => BakedReleaseNotBuilt { reason: concat("the copy on ", host_label(host: export_host), " was not measured: sha256sum printed no digest") }
-                Present { value: read_back } =>
+        gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
+          match gunbc.host_command_binding.host_command(host: export_host, command: extdeps.crypto.hash.sha256sum_file_command(path: staged as String)) {
+            gunbc.host_command_binding.HostCommandDone { stdout: out } =>
+              match extdeps.crypto.hash.sha256sum_line_digest(line: out) {
+                std.optional.Absent => BakedReleaseNotBuilt { reason: concat("the copy on ", gunbc.host_command_binding.host_label(host: export_host), " was not measured: sha256sum printed no digest") }
+                std.optional.Present { value: read_back } =>
                   if (read_back.hex as String) == (measured.hex as String) {
-                    BakedReleaseBuilt { baked: RunnerHostBakedRelease { revision: plan.revision, digest: measured, staged_path: staged } }
+                    BakedReleaseBuilt { baked: gunbc.runner.runner_host_medium.RunnerHostBakedRelease { revision: plan.revision, digest: measured, staged_path: staged } }
                   } else {
-                    BakedReleaseNotBuilt { reason: join(["the copy on ", host_label(host: export_host), " reads back as ", read_back.hex as String, ", not the packed ", measured.hex as String], "") }
+                    BakedReleaseNotBuilt { reason: join(["the copy on ", gunbc.host_command_binding.host_label(host: export_host), " reads back as ", read_back.hex as String, ", not the packed ", measured.hex as String], "") }
                   }
               }
-            other => BakedReleaseNotBuilt { reason: concat("the copy on ", host_label(host: export_host), " was not measured: ", host_command_outcome_text(e: other)) }
+            other => BakedReleaseNotBuilt { reason: concat("the copy on ", gunbc.host_command_binding.host_label(host: export_host), " was not measured: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
           }
-        other => BakedReleaseNotBuilt { reason: concat("the packed release was not copied to ", host_label(host: export_host), ": ", host_command_outcome_text(e: other)) }
+        other => BakedReleaseNotBuilt { reason: concat("the packed release was not copied to ", gunbc.host_command_binding.host_label(host: export_host), ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
       }
     }
   }
 }
 
-data mtcollins1_baked_release_stage_root: NonEmptyStr = "target/mtcollins1-baked-release"
-data mtcollins1_baked_release_archive: NonEmptyStr = "target/mtcollins1-baked-release.tar"
+data mtcollins1_baked_release_stage_root: std.types.NonEmptyStr = "target/mtcollins1-baked-release"
+data mtcollins1_baked_release_archive: std.types.NonEmptyStr = "target/mtcollins1-baked-release.tar"
 
 data mtcollins1_baked_release_export_prefix: String = "/var/tmp/gunbc-mtcollins1-baked-release."
-data mtcollins1_baked_release_export_template: NonEmptyStr = "/var/tmp/gunbc-mtcollins1-baked-release.XXXXXXXX"
+data mtcollins1_baked_release_export_template: std.types.NonEmptyStr = "/var/tmp/gunbc-mtcollins1-baked-release.XXXXXXXX"
 
 data mtcollins1_runner_image_attempt_raw: String = "mtcollins1-runner-image-publish"
 
-fn runner_image_attempt_after_scratch(published: RunnerImagePublishAttempt, removed: ScratchOutcome) -> RunnerImagePublishAttempt {
+fn runner_image_attempt_after_scratch(published: RunnerImagePublishAttempt, removed: gunbc.host_command_binding.ScratchOutcome) -> RunnerImagePublishAttempt {
   match published {
     RunnerImagePublishRan { publication: p, link: l } =>
-      if scratch_removed(o: removed) {
+      if gunbc.host_command_binding.scratch_removed(o: removed) {
         published
       } else {
         RunnerImageCleanupUnverified { publication: p, link: l, scratch: removed }
       }
     RunnerImageNotDerived { reason: r } =>
-      if scratch_removed(o: removed) {
+      if gunbc.host_command_binding.scratch_removed(o: removed) {
         published
       } else {
-        RunnerImageNotDerived { reason: concat(r, "; ", render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: removed)) }
+        RunnerImageNotDerived { reason: concat(r, "; ", gunbc.host_command_binding.render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: removed)) }
       }
     RunnerImageCleanupUnverified { publication: _, link: _, scratch: _ } => published
   }
@@ -278,51 +237,51 @@ fn mtcollins1_runner_image_receipt_of(a: RunnerImagePublishAttempt) -> String {
   render_runner_image_attempt(a: a)
 }
 
-fn mtcollins1_runner_image_exit_of(a: RunnerImagePublishAttempt) -> ProcessExit {
+fn mtcollins1_runner_image_exit_of(a: RunnerImagePublishAttempt) -> std.process.ProcessExit {
   if runner_image_attempt_holds(a: a) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("mtcollins1 runner image publication did not hold:\n", mtcollins1_runner_image_receipt_of(a: a)))
+    std.process.exit_failure(reason: concat("mtcollins1 runner image publication did not hold:\n", mtcollins1_runner_image_receipt_of(a: a)))
   }
 }
 
-fn mtcollins1_runner_image_publish_wet() -> ProcessExit {
-  let attempt = match prepare_fleet_ssh_agent_context(attempt_raw: mtcollins1_runner_image_attempt_raw) {
-    FleetSshContextRefused { cause: c } => RunnerImageNotDerived { reason: concat("no fleet SSH context: ", c) }
-    FleetSshContextReady { context: context, receipt: _ } =>
-      match current_actions_sha_observation() {
-        ActionsShaEmpty { detail: d } => RunnerImageNotDerived { reason: concat("no checkout revision to bake: ", d) }
-        ActionsShaMissing { detail: d } => RunnerImageNotDerived { reason: concat("no checkout revision to bake: ", d) }
-        ActionsShaObserved { sha: revision } =>
-          mtcollins1_runner_image_publish_at(revision: revision, export: FleetSshCommandHost { target: bmc_boot_image_export.target, context: context }, target: bmc_boot_image_export.target, context: context)
+fn mtcollins1_runner_image_publish_wet() -> std.process.ProcessExit {
+  let attempt = match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: mtcollins1_runner_image_attempt_raw) {
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => RunnerImageNotDerived { reason: concat("no fleet SSH context: ", c) }
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
+      match gunbc.live_rust_observation.current_actions_sha_observation() {
+        extdeps.github.actions_environment.ActionsShaEmpty { detail: d } => RunnerImageNotDerived { reason: concat("no checkout revision to bake: ", d) }
+        extdeps.github.actions_environment.ActionsShaMissing { detail: d } => RunnerImageNotDerived { reason: concat("no checkout revision to bake: ", d) }
+        extdeps.github.actions_environment.ActionsShaObserved { sha: revision } =>
+          mtcollins1_runner_image_publish_at(revision: revision, export: gunbc.host_command_binding.FleetSshCommandHost { target: gunbc.host.boot_medium.bmc_boot_image_export.target, context: context }, target: gunbc.host.boot_medium.bmc_boot_image_export.target, context: context)
       }
   }
   let rendered = mtcollins1_runner_image_receipt_of(a: attempt)
-  let written = Filesystem.Write(path: mtcollins1_runner_image_receipt_path, content: rendered)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: mtcollins1_runner_image_receipt_path, content: rendered)
   if written.success == false {
-    exit_failure(reason: concat("mtcollins1 runner image: the receipt could not be written: ", written.error, "\n", rendered))
+    std.process.exit_failure(reason: concat("mtcollins1 runner image: the receipt could not be written: ", written.error, "\n", rendered))
   } else {
     mtcollins1_runner_image_exit_of(a: attempt)
   }
 }
 
-fn mtcollins1_runner_image_publish_at(revision: CommitSha, export: CommandHost, target: SshTarget, context: FleetSshExecutionContext) -> RunnerImagePublishAttempt {
-  let kind = host_transport_kind(host: export)
-  match scratch_acquisition_of(kind: kind, prefix: mtcollins1_baked_release_export_prefix, leg: host_run(host: export, command: mktemp_directory_command(template: mtcollins1_baked_release_export_template))) {
-    ScratchNotAcquired { outcome: o } => RunnerImageNotDerived { reason: concat("no export-host scratch for the baked release: ", render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: o)) }
-    ScratchAcquired { dir: dir } => {
+fn mtcollins1_runner_image_publish_at(revision: std.types.CommitSha, export: gunbc.host_command_binding.CommandHost, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> RunnerImagePublishAttempt {
+  let kind = gunbc.host_command_binding.host_transport_kind(host: export)
+  match gunbc.host_command_binding.scratch_acquisition_of(kind: kind, prefix: mtcollins1_baked_release_export_prefix, leg: gunbc.host_command_binding.host_run(host: export, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: mtcollins1_baked_release_export_template))) {
+    gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => RunnerImageNotDerived { reason: concat("no export-host scratch for the baked release: ", gunbc.host_command_binding.render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: o)) }
+    gunbc.host_command_binding.ScratchAcquired { dir: dir } => {
       let built = baked_release_build_over(
         plan: BakedReleaseBuildPlan { revision: revision, source_root: ".", stage_root: mtcollins1_baked_release_stage_root, archive: mtcollins1_baked_release_archive },
         export_host: export,
         export_dir: dir,
-        copy: (local, remote) => host_command(host: LocalCommandHost, command: fleet_scp_upload_command(context: context, target: target, local_path: local, remote_path: remote)),
+        copy: (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_upload_command(context: context, target: target, local_path: local, remote_path: remote)),
       )
       let published = match built {
         BakedReleaseNotBuilt { reason: r } => RunnerImageNotDerived { reason: concat("the baked release was not built: ", r) }
         BakedReleaseBuilt { baked: baked } =>
-          runner_image_publication_on(host: export, image: runner_host_medium_image(host: mtcollins1_runner_host, baked: baked))
+          runner_image_publication_on(host: export, image: gunbc.runner.runner_host_medium.runner_host_medium_image(host: mtcollins1_runner_host, baked: baked))
       }
-      let removed = scratch_removal_of(kind: kind, dir: dir, leg: host_run(host: export, command: rm_recursive_force_one_file_system_command(path: dir as String)))
+      let removed = gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: dir, leg: gunbc.host_command_binding.host_run(host: export, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String)))
       runner_image_attempt_after_scratch(published: published, removed: removed)
     }
   }

@@ -1,13 +1,5 @@
 module gunbc.native_scm_interaction_contract
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.integer { NonNegativeInt }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import std.algebra { list_at_optional }
-import gunbc.scm_compatibility_shape {
-  CompatibilityProjectionReceipt,
-  compatibility_projection_upsert,
-}
 
 type NativeScmProposalIdentity {
   name: String
@@ -30,21 +22,21 @@ type NativeScmOperationalState
   | NativeScmOperationalRefused { reason: String }
 
 type NativeScmProjection {
-  workspace: Optional<String>
-  target: Optional<String>
-  realizations: List<CompatibilityProjectionReceipt>
+  workspace: std.optional.Optional<String>
+  target: std.optional.Optional<String>
+  realizations: std.types.List<gunbc.scm_compatibility_shape.CompatibilityProjectionReceipt>
 }
 
 type NativeScmContinuationOption {
-  label: NonEmptyStr
-  result_preview: NonEmptyStr
-  resume_token: NonEmptyStr
+  label: std.types.NonEmptyStr
+  result_preview: std.types.NonEmptyStr
+  resume_token: std.types.NonEmptyStr
 }
 
 type NativeScmContinuationOptions {
   first_option: NativeScmContinuationOption
   second_option: NativeScmContinuationOption
-  additional_options: List<NativeScmContinuationOption>
+  additional_options: std.types.List<NativeScmContinuationOption>
 }
 
 type NativeScmContinuation {
@@ -56,13 +48,13 @@ type NativeScmContinuationChoice
   = NativeScmFirstContinuationOption
   | NativeScmSecondContinuationOption
   | NativeScmAdditionalContinuationOption {
-      index: NonNegativeInt,
+      index: std.integer.NonNegativeInt,
     }
 
 type NativeScmContinuationChoiceFold<R> {
   first: fn() -> R
   second: fn() -> R
-  additional: fn(NonNegativeInt) -> R
+  additional: fn(std.integer.NonNegativeInt) -> R
 }
 
 fn native_scm_continuation_choice_fold<R>(
@@ -157,7 +149,7 @@ type NativeScmReceipt {
   operational: NativeScmOperationalState
   projections: NativeScmProjection
   primary: NativeScmPrimaryOutcome
-  receipt_details: Optional<String>
+  receipt_details: std.optional.Optional<String>
 }
 
 type NativeScmProjectionRepairOutcome
@@ -186,7 +178,7 @@ fn native_scm_primary_label(primary: NativeScmPrimaryOutcome) -> String {
 
 fn native_scm_continuation_options(
   continuation: NativeScmContinuation,
-) -> List<NativeScmContinuationOption> {
+) -> std.types.List<NativeScmContinuationOption> {
   append(
     [
       continuation.options.first_option,
@@ -198,7 +190,7 @@ fn native_scm_continuation_options(
 
 fn native_scm_choice_previews(
   continuation: NativeScmContinuation,
-) -> List<String> {
+) -> std.types.List<String> {
   native_scm_continuation_options(continuation: continuation)
     |> map(option => option.result_preview)
 }
@@ -233,11 +225,11 @@ fn native_scm_resolve_choice(
         }
       },
       additional: fn(index) {
-        match list_at_optional(
+        match std.algebra.list_at_optional(
           xs: continuation.options.additional_options,
           index: index,
         ) {
-          Present { value } =>
+          std.optional.Present { value } =>
             NativeScmContinuationChoiceMatched {
               selected: NativeScmSelectedContinuationOption {
                 identity: NativeScmContinuationOptionIdentity {
@@ -247,7 +239,7 @@ fn native_scm_resolve_choice(
                 option: value,
               },
             }
-          Absent =>
+          std.optional.Absent =>
             NativeScmContinuationChoiceNotOffered {
               choice: choice,
             }
@@ -259,7 +251,7 @@ fn native_scm_resolve_choice(
 
 fn native_scm_attach_projection(
   receipt: NativeScmReceipt,
-  projection: CompatibilityProjectionReceipt,
+  projection: gunbc.scm_compatibility_shape.CompatibilityProjectionReceipt,
 ) -> NativeScmReceipt {
   NativeScmReceipt {
     identity: receipt.identity,
@@ -271,7 +263,7 @@ fn native_scm_attach_projection(
     projections: NativeScmProjection {
       workspace: receipt.projections.workspace,
       target: receipt.projections.target,
-      realizations: compatibility_projection_upsert(
+      realizations: gunbc.scm_compatibility_shape.compatibility_projection_upsert(
         existing: receipt.projections.realizations,
         projection: projection,
       ),
@@ -283,7 +275,7 @@ fn native_scm_attach_projection(
 
 fn native_scm_record_repaired_projection(
   receipt: NativeScmReceipt,
-  projection: CompatibilityProjectionReceipt,
+  projection: gunbc.scm_compatibility_shape.CompatibilityProjectionReceipt,
 ) -> NativeScmProjectionRepairOutcome {
   match receipt.operational {
     NativeScmProjectionRepairPending => {
@@ -321,11 +313,11 @@ fn native_scm_record_repaired_projection(
   }
 }
 
-fn native_scm_inspect_receipt(receipt: NativeScmReceipt, authorized: Bool) -> Optional<String> {
+fn native_scm_inspect_receipt(receipt: NativeScmReceipt, authorized: Bool) -> std.optional.Optional<String> {
   if authorized {
     match receipt.receipt_details {
-      Present { value: details } =>
-        optional_present(
+      std.optional.Present { value: details } =>
+        std.optional.optional_present(
           value: concat(
             "proposal=",
             concat(
@@ -337,9 +329,9 @@ fn native_scm_inspect_receipt(receipt: NativeScmReceipt, authorized: Bool) -> Op
             ),
           ),
         )
-      Absent => optional_absent()
+      std.optional.Absent => std.optional.optional_absent()
     }
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }

@@ -1,17 +1,16 @@
 module gunbc.runner.runner_filtered_egress_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
-data receipt_subject_build: NonEmptyStr = "filtered-egress-4"
-data receipt_subject_kernel_digest: NonEmptyStr = "afbe96b0ce68b2364a5fee0b5a61582ed4fbd8f73b2d3c9c62f0e807a8519fd2"
-data receipt_subject_guest_digest: NonEmptyStr = "6b7ed14546d881164f8cc933d44234a87a9dcb00ec3a7f7148ff2a7b0d37700e"
+data receipt_subject_build: std.types.NonEmptyStr = "filtered-egress-4"
+data receipt_subject_kernel_digest: std.types.NonEmptyStr = "afbe96b0ce68b2364a5fee0b5a61582ed4fbd8f73b2d3c9c62f0e807a8519fd2"
+data receipt_subject_guest_digest: std.types.NonEmptyStr = "6b7ed14546d881164f8cc933d44234a87a9dcb00ec3a7f7148ff2a7b0d37700e"
 
 type PathEvidence
-  = PathAdmitted { destination: NonEmptyStr, guest_result: NonEmptyStr, rule: NonEmptyStr, rule_packets: Int }
-  | PathDenied { destination: NonEmptyStr, guest_result: NonEmptyStr, rule: NonEmptyStr, rule_packets: Int }
-  | PathUnexercised { rule: NonEmptyStr, why_no_verdict: NonEmptyStr }
+  = PathAdmitted { destination: std.types.NonEmptyStr, guest_result: std.types.NonEmptyStr, rule: std.types.NonEmptyStr, rule_packets: Int }
+  | PathDenied { destination: std.types.NonEmptyStr, guest_result: std.types.NonEmptyStr, rule: std.types.NonEmptyStr, rule_packets: Int }
+  | PathUnexercised { rule: std.types.NonEmptyStr, why_no_verdict: std.types.NonEmptyStr }
 
-data admitted_paths: List<PathEvidence> = [
+data admitted_paths: std.types.List<PathEvidence> = [
   PathAdmitted {
     destination: "1.1.1.1:443, first probe in the sequence",
     guest_result: "CONNECTED -- the guest completed a TCP handshake, so the return path through NAT works and not merely the outbound leg",
@@ -38,9 +37,9 @@ data admitted_paths: List<PathEvidence> = [
   },
 ]
 
-data masquerade_evidence: NonEmptyStr = "the guest-snat rule counted 4 packets -- masquerade is applied to the first packet of each connection and conntrack carries the rest, so 4 is the number of admitted FLOWS and not of packets forwarded"
+data masquerade_evidence: std.types.NonEmptyStr = "the guest-snat rule counted 4 packets -- masquerade is applied to the first packet of each connection and conntrack carries the rest, so 4 is the number of admitted FLOWS and not of packets forwarded"
 
-data denied_paths: List<PathEvidence> = [
+data denied_paths: std.types.List<PathEvidence> = [
   PathDenied {
     destination: "192.168.1.228:443, the BMC that controls this very host",
     guest_result: "refused",
@@ -67,7 +66,7 @@ data denied_paths: List<PathEvidence> = [
   },
 ]
 
-data unexercised_paths: List<PathEvidence> = [
+data unexercised_paths: std.types.List<PathEvidence> = [
   PathUnexercised { rule: "guest-to-private-10", why_no_verdict: "no probe targeted 10.0.0.0/8" },
   PathUnexercised { rule: "guest-to-private-172", why_no_verdict: "no probe targeted 172.16.0.0/12 outside the attempt supernet" },
   PathUnexercised { rule: "guest-to-multicast", why_no_verdict: "no probe targeted 224.0.0.0/4" },
@@ -78,19 +77,19 @@ data forward_default_drop_packets: Int = 0
 
 data host_input_default_drop_packets: Int = 34
 
-data ipv6_evidence: NonEmptyStr = "disable_ipv6 read back as 1 on the host data path, and the guest's probe to 2606:4700:4700::1111:443 did not connect"
+data ipv6_evidence: std.types.NonEmptyStr = "disable_ipv6 read back as 1 on the host data path, and the guest's probe to 2606:4700:4700::1111:443 did not connect"
 
-data retirement_evidence: List<NonEmptyStr> = [
+data retirement_evidence: std.types.List<std.types.NonEmptyStr> = [
   "the table is deleted at retirement and a read-back afterwards finds no table",
   "no nft process survives the attempt -- the installer ran once and exited",
   "the tap, the per-attempt cgroup and the guest process are all gone, as in the previous receipts",
 ]
 
-data unresolved_tls_divergence: NonEmptyStr = "on filtered-egress-3 the first TLS probe failed with its grant rule counting 3 packets; on filtered-egress-4, same policy, it connected. The cause is unknown and the added late probe did not isolate it"
+data unresolved_tls_divergence: std.types.NonEmptyStr = "on filtered-egress-3 the first TLS probe failed with its grant rule counting 3 packets; on filtered-egress-4, same policy, it connected. The cause is unknown and the added late probe did not isolate it"
 
-data conntrack_observation_gap: NonEmptyStr = "nf_conntrack_count read 3 and the established,related rule accepted 16 packets, so conntrack works; /proc/net/nf_conntrack is empty because CONFIG_NF_CONNTRACK_PROCFS is unset, so per-connection detail cannot be read"
+data conntrack_observation_gap: std.types.NonEmptyStr = "nf_conntrack_count read 3 and the established,related rule accepted 16 packets, so conntrack works; /proc/net/nf_conntrack is empty because CONFIG_NF_CONNTRACK_PROCFS is unset, so per-connection detail cannot be read"
 
-data guarantee_now_evidenced: NonEmptyStr = "DefaultDenyEgress, for a routed point-to-point guest under this ruleset, with the three unexercised deny rules named above as the residue"
-data guarantee_still_withheld: NonEmptyStr = "PrivateNetworkNamespace -- the VMM still shares the host network namespace, which no amount of forward filtering supplies"
+data guarantee_now_evidenced: std.types.NonEmptyStr = "DefaultDenyEgress, for a routed point-to-point guest under this ruleset, with the three unexercised deny rules named above as the residue"
+data guarantee_still_withheld: std.types.NonEmptyStr = "PrivateNetworkNamespace -- the VMM still shares the host network namespace, which no amount of forward filtering supplies"
 
-data population_this_receipt_covers: NonEmptyStr = "one probe guest under RunnerHostQualificationProbe; a real job's traffic is broader and its first unlisted destination will be refused, by design, and countable"
+data population_this_receipt_covers: std.types.NonEmptyStr = "one probe guest under RunnerHostQualificationProbe; a real job's traffic is broader and its first unlisted destination will be refused, by design, and countable"

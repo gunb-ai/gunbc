@@ -1,11 +1,5 @@
 module gunbc.rust_crate_package_ident
-import std.optional { Absent, Optional, Present }
 
-import std.types { List, String, Bool, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, retires_dissolution }
-import extdeps.languages.rust.emit { rust_reserved }
-import std.host_text { chars }
 
 type PackageIdentRefusalCause
   = PackageNameNotIdentSafe { package_name: String }
@@ -18,12 +12,12 @@ type PackageIdentOutcome
   | PackageIdentRefused { cause: PackageIdentRefusalCause }
 
 type PackageIdentSetOutcome
-  = PackageIdentSetOk { bindings: List<PackageIdentBinding> }
+  = PackageIdentSetOk { bindings: std.types.List<PackageIdentBinding> }
   | PackageIdentSetRefused { cause: PackageIdentRefusalCause }
 
 data package_ident_alphabet: String = "abcdefghijklmnopqrstuvwxyz0123456789-_"
 
-data package_ident_forbidden_leading: List<String> = [
+data package_ident_forbidden_leading: std.types.List<String> = [
   "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "-"
 ]
 
@@ -31,7 +25,7 @@ fn rust_crate_package_ident(package_name: String) -> PackageIdentOutcome {
   if package_name == "" {
     PackageIdentRefused { cause: PackageNameNotIdentSafe { package_name: package_name } }
   } else {
-    if chars(package_name) |> all(c => chars(package_ident_alphabet) |> any(a => a == c)) {
+    if std.host_text.chars(package_name) |> all(c => std.host_text.chars(package_ident_alphabet) |> any(a => a == c)) {
       if package_ident_forbidden_leading |> any(p => starts_with(s: package_name, prefix: p)) {
         PackageIdentRefused { cause: PackageIdentNotLeadable { package_name: package_name } }
       } else {
@@ -44,18 +38,18 @@ fn rust_crate_package_ident(package_name: String) -> PackageIdentOutcome {
 }
 
 fn rust_crate_package_ident_unreserved(package_name: String, ident: String) -> PackageIdentOutcome {
-  if (ident == "_") || (rust_reserved |> any(word => word == ident)) {
+  if (ident == "_") || (extdeps.languages.rust.emit.rust_reserved |> any(word => word == ident)) {
     PackageIdentRefused { cause: PackageIdentReserved { package_name: package_name, ident: ident } }
   } else {
     PackageIdentOk { ident: ident }
   }
 }
 
-data emit_rust_second_ident_projection_dissolve_on: DissolutionCondition = retires_dissolution(
-  ref: DeclarationRef {
-    module_path: "v1.compiler.emit_rust" as NonEmptyStr,
-    decl_name: "stage0_package_name_to_crate_ident" as NonEmptyStr,
-    field: WholeDeclaration,
+data emit_rust_second_ident_projection_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.retires_dissolution(
+  ref: std.decl_ref.DeclarationRef {
+    module_path: "v1.compiler.emit_rust" as std.types.NonEmptyStr,
+    decl_name: "stage0_package_name_to_crate_ident" as std.types.NonEmptyStr,
+    field: std.decl_ref.WholeDeclaration,
   }
 )
 
@@ -65,11 +59,11 @@ type PackageIdentBinding {
 }
 
 type PackageIdentFold {
-  bindings: List<PackageIdentBinding>
-  refusal: Optional<PackageIdentRefusalCause>
+  bindings: std.types.List<PackageIdentBinding>
+  refusal: std.optional.Optional<PackageIdentRefusalCause>
 }
 
-fn package_ident_bound_to(bindings: List<PackageIdentBinding>, ident: String) -> String {
+fn package_ident_bound_to(bindings: std.types.List<PackageIdentBinding>, ident: String) -> String {
   bindings
     |> fold(init: ident, f: fn(found, binding) {
       if binding.ident == ident { binding.package_name } else { found }
@@ -78,16 +72,16 @@ fn package_ident_bound_to(bindings: List<PackageIdentBinding>, ident: String) ->
 
 fn package_ident_step(acc: PackageIdentFold, package_name: String) -> PackageIdentFold {
   match acc.refusal {
-    Present { value: _ } => acc
-    Absent =>
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent =>
       match rust_crate_package_ident(package_name: package_name) {
         PackageIdentRefused { cause: cause } =>
-          PackageIdentFold { bindings: acc.bindings, refusal: Present { value: cause } }
+          PackageIdentFold { bindings: acc.bindings, refusal: std.optional.Present { value: cause } }
         PackageIdentOk { ident: ident } =>
           if acc.bindings |> any(binding => binding.ident == ident) {
             PackageIdentFold {
               bindings: acc.bindings,
-              refusal: Present { value: PackageIdentCollision {
+              refusal: std.optional.Present { value: PackageIdentCollision {
                 ident: ident,
                 first_package: package_ident_bound_to(bindings: acc.bindings, ident: ident),
                 second_package: package_name
@@ -96,29 +90,29 @@ fn package_ident_step(acc: PackageIdentFold, package_name: String) -> PackageIde
           } else {
             PackageIdentFold {
               bindings: acc.bindings |> concat([PackageIdentBinding { package_name: package_name, ident: ident }]),
-              refusal: Absent
+              refusal: std.optional.Absent
             }
           }
       }
   }
 }
 
-fn rust_crate_package_idents(package_names: List<String>) -> PackageIdentSetOutcome {
+fn rust_crate_package_idents(package_names: std.types.List<String>) -> PackageIdentSetOutcome {
   let folded = package_names
-    |> fold(init: PackageIdentFold { bindings: [], refusal: Absent }, f: fn(acc, package_name) {
+    |> fold(init: PackageIdentFold { bindings: [], refusal: std.optional.Absent }, f: fn(acc, package_name) {
       package_ident_step(acc: acc, package_name: package_name)
     })
   match folded.refusal {
-    Present { value: cause } => PackageIdentSetRefused { cause: cause }
-    Absent => PackageIdentSetOk { bindings: folded.bindings }
+    std.optional.Present { value: cause } => PackageIdentSetRefused { cause: cause }
+    std.optional.Absent => PackageIdentSetOk { bindings: folded.bindings }
   }
 }
 
-fn package_ident_bound(bindings: List<PackageIdentBinding>, package_name: String) -> Optional<String> {
+fn package_ident_bound(bindings: std.types.List<PackageIdentBinding>, package_name: String) -> std.optional.Optional<String> {
   bindings
-    |> fold(init: Absent, f: fn(found, binding) {
+    |> fold(init: std.optional.Absent, f: fn(found, binding) {
       match binding.package_name == package_name {
-        true => Present { value: binding.ident }
+        true => std.optional.Present { value: binding.ident }
         false => found
       }
     })

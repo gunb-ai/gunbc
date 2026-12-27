@@ -1,20 +1,15 @@
 module gunbc.recurring_failure_mode.qualified_constructor_arm_binds_the_scrutinee_variant_under_a_foreign_prefix
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data qualified_constructor_arm_binds_the_scrutinee_variant_under_a_foreign_prefix: RecurringFailureMode = RecurringFailureMode {
-  identity: "qualified_constructor_arm_binds_the_scrutinee_variant_under_a_foreign_prefix" as NonEmptyStr,
+data qualified_constructor_arm_binds_the_scrutinee_variant_under_a_foreign_prefix: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "qualified_constructor_arm_binds_the_scrutinee_variant_under_a_foreign_prefix" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundBelowTheLadder,
-      ceiling: StructurallyGuaranteed,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "a qualified constructor pattern whose module prefix does not declare the scrutinee type's variant refuses on the seed and native routes. HALF DELIVERED, ONE HALF REMAINING: gunbc #17456 (v1(patterns): refuse missing qualified coproduct arms and repair Optional patterns) is the MISSING-ARM half on the v1 frontend: after a qualified constructor resolves to an existing variant of a coproduct, #17456 now refuses it when its final variant name is absent from the expanded coproduct scrutinee. This membership check remains leaf-based -- find_variant_child_keyed keys both operands through variant_pattern_coverage_key, which keeps only the final segment -- so it is not an owner-identity check. Separately, the optional branch identifies canonical std.optional.Optional by declaration (constructor_owner_is_std_optional, read through symbol_index_lookup) and repairs qualified Optional patterns. Wrong-kind heads and same-name foreign constructors remain open: the wrong-kind head is this row's RED below, a prefix naming a top-level TYPE rather than a variant, which the guard cannot reach because its outer arm requires the resolved owner to be a Disj declaration; the same-name foreign constructor is admitted on its final segment, which is exactly what a leaf-based key leaves open. Witnessed by test.claim.pattern_constructor_belongs_to_scrutinee_witness, a row of the authored-module roster whose manual wet execution is pinned to #17456's landed commit -- required-path execution of that roster remains withdrawn under gunbc.rung_drop v1_required_lanes_withdrawn, so this enrollment restores nothing on the required path. THE TRIGGER STAYS THE RESOLVER-SIDE KIND/OWNER CHECK: v2.compiler.resolve resolve_pattern_atom_names_constructor and resolve_declared_payload_path_lookup establish only that the written name EXISTS under the prefix, never that the resolved declaration is a VARIANT OF THE SCRUTINEE, so a present-but-wrong-kind declaration still binds the scrutinee's own local variant with no signal on either route. RED: `std.host_text.HostText ->` at a std.coercion DeclarationContent/TextRepresentation arm (dag/std/coercion.dag:590) -- HostText is not a variant the std.host_text prefix declares for that scrutinee -- must refuse; today it is accepted and binds std.coercion's local TextRepresentation::HostText. CONTROL (must keep accepting): `std.literal_elaboration.KernelIntLiteral ->` at a LiteralSourceKind arm, where the prefix owns the variant."
     },
   },
@@ -34,9 +29,9 @@ data qualified_constructor_arm_binds_the_scrutinee_variant_under_a_foreign_prefi
   ],
 
   evidence: [
-    DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "resolve_pattern_atom_names_constructor", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "resolve_declared_payload_path_lookup", field: WholeDeclaration },
-    DeclarationRef { module_path: "std.host_text", decl_name: "HostText", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.std.node", decl_name: "NodeKind", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "resolve_pattern_atom_names_constructor", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "resolve_declared_payload_path_lookup", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "std.host_text", decl_name: "HostText", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "NodeKind", field: std.decl_ref.WholeDeclaration },
   ],
 }

@@ -1,95 +1,72 @@
 module product.printed_chassis.filament_supply
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import product.placement_supply {
-  PhysicalAsset,
-  PhysicalAssetIdentity,
-  physical_asset_identity_eq,
-}
-import product.inventory {
-  InventoryLotEvidence,
-  AllLedgersAdmitted,
-  LedgerEvidenceRefused,
-  admit_ledger_evidence,
-  InventoryLotIdentity,
-  LedgerRefusalCause,
-  ProcurementLot,
-  CatalogRowExact,
-  CatalogRowUnread,
-  AssetSourceLotUnobserved,
-  AssetSourceLotResolved,
-  AssetSourceLotEvidenceDuplicate,
-  AssetSourceLotConflict,
-  asset_source_lot_standing,
-}
 
 type FilamentSupplyIdentifierObservation
-  = ManufacturerRfidObserved { asset: PhysicalAssetIdentity, tag: NonEmptyStr }
-  | OperatorLabelObserved { asset: PhysicalAssetIdentity, label: NonEmptyStr }
+  = ManufacturerRfidObserved { asset: product.placement_supply.PhysicalAssetIdentity, tag: std.types.NonEmptyStr }
+  | OperatorLabelObserved { asset: product.placement_supply.PhysicalAssetIdentity, label: std.types.NonEmptyStr }
 
 type FilamentSupplyCandidate {
-  asset: PhysicalAsset
-  source_lot: ProcurementLot
-  identifier_evidence: List<FilamentSupplyIdentifierObservation>
+  asset: product.placement_supply.PhysicalAsset
+  source_lot: product.inventory.ProcurementLot
+  identifier_evidence: std.types.List<FilamentSupplyIdentifierObservation>
   product_standing: FilamentProductStanding
 }
 
 type FilamentProductStanding
-  = FilamentProductRowUnread { observed_family: NonEmptyStr }
-  | FilamentProductRowCited { module_path: NonEmptyStr, decl_name: NonEmptyStr }
+  = FilamentProductRowUnread { observed_family: std.types.NonEmptyStr }
+  | FilamentProductRowCited { module_path: std.types.NonEmptyStr, decl_name: std.types.NonEmptyStr }
 
-fn filament_product_standing(lot: ProcurementLot) -> FilamentProductStanding {
+fn filament_product_standing(lot: product.inventory.ProcurementLot) -> FilamentProductStanding {
   match lot.catalog {
-    CatalogRowExact { row: r } => FilamentProductRowCited { module_path: r.module_path, decl_name: r.decl_name }
-    CatalogRowUnread { observed_family: f, read_obligation: _ } => FilamentProductRowUnread { observed_family: f }
+    product.inventory.CatalogRowExact { row: r } => FilamentProductRowCited { module_path: r.module_path, decl_name: r.decl_name }
+    product.inventory.CatalogRowUnread { observed_family: f, read_obligation: _ } => FilamentProductRowUnread { observed_family: f }
   }
 }
 
 type FilamentSupplyAssessment
   = FilamentSupplyCandidateEstablished { candidate: FilamentSupplyCandidate }
-  | FilamentSupplyAssetAbsent { requested: PhysicalAssetIdentity }
-  | FilamentSupplyAssetDuplicate { requested: PhysicalAssetIdentity, matches: Nat }
+  | FilamentSupplyAssetAbsent { requested: product.placement_supply.PhysicalAssetIdentity }
+  | FilamentSupplyAssetDuplicate { requested: product.placement_supply.PhysicalAssetIdentity, matches: std.nat.Nat }
   | FilamentSupplyLedgerEvidenceUnavailable {
-      requested: PhysicalAssetIdentity,
-      lot: InventoryLotIdentity,
-      cause: LedgerRefusalCause,
-      event_ordinal: Nat,
-      event_label: NonEmptyStr,
+      requested: product.placement_supply.PhysicalAssetIdentity,
+      lot: product.inventory.InventoryLotIdentity,
+      cause: product.inventory.LedgerRefusalCause,
+      event_ordinal: std.nat.Nat,
+      event_label: std.types.NonEmptyStr,
     }
-  | FilamentSupplySourceLotUnobserved { requested: PhysicalAssetIdentity }
-  | FilamentSupplySourceLotRepeated { requested: PhysicalAssetIdentity, occurrences: Nat }
+  | FilamentSupplySourceLotUnobserved { requested: product.placement_supply.PhysicalAssetIdentity }
+  | FilamentSupplySourceLotRepeated { requested: product.placement_supply.PhysicalAssetIdentity, occurrences: std.nat.Nat }
   | FilamentSupplySourceLotConflict {
-      requested: PhysicalAssetIdentity,
-      first_lot: InventoryLotIdentity,
-      further_lots: List<InventoryLotIdentity>,
+      requested: product.placement_supply.PhysicalAssetIdentity,
+      first_lot: product.inventory.InventoryLotIdentity,
+      further_lots: std.types.List<product.inventory.InventoryLotIdentity>,
     }
   | FilamentSupplyCatalogModuleMismatch {
-      requested: PhysicalAssetIdentity,
-      lot_module: NonEmptyStr,
-      asset_module: NonEmptyStr,
+      requested: product.placement_supply.PhysicalAssetIdentity,
+      lot_module: std.types.NonEmptyStr,
+      asset_module: std.types.NonEmptyStr,
     }
-  | FilamentSupplyIdentifierUnestablished { requested: PhysicalAssetIdentity }
+  | FilamentSupplyIdentifierUnestablished { requested: product.placement_supply.PhysicalAssetIdentity }
   | FilamentSupplyIdentifierForeignSubject {
-      requested: PhysicalAssetIdentity,
-      observed_subject: PhysicalAssetIdentity,
+      requested: product.placement_supply.PhysicalAssetIdentity,
+      observed_subject: product.placement_supply.PhysicalAssetIdentity,
     }
-  | FilamentSupplyIdentifierConflict { requested: PhysicalAssetIdentity, distinct_values: Nat }
+  | FilamentSupplyIdentifierConflict { requested: product.placement_supply.PhysicalAssetIdentity, distinct_values: std.nat.Nat }
 
 type IdentifierAssessment
   = IdentifierUnestablished
-  | IdentifierForeignSubject { observed_subject: PhysicalAssetIdentity }
-  | IdentifierConflicting { distinct_values: Nat }
+  | IdentifierForeignSubject { observed_subject: product.placement_supply.PhysicalAssetIdentity }
+  | IdentifierConflicting { distinct_values: std.nat.Nat }
   | IdentifierEstablished
 
-fn distinct_strings(values: List<String>) -> List<String> {
+fn distinct_strings(values: std.types.List<String>) -> std.types.List<String> {
   fold(values, init: [], f: fn(acc, v) {
     let seen = count(filter(acc, x => x == v))
     if seen == 0 { concat(acc, [v]) } else { acc }
   })
 }
 
-fn rfid_tags(evidence: List<FilamentSupplyIdentifierObservation>) -> List<String> {
+fn rfid_tags(evidence: std.types.List<FilamentSupplyIdentifierObservation>) -> std.types.List<String> {
   fold(evidence, init: [], f: fn(acc, e) {
     match e {
       ManufacturerRfidObserved { asset: _, tag: t } => concat(acc, [t as String])
@@ -98,7 +75,7 @@ fn rfid_tags(evidence: List<FilamentSupplyIdentifierObservation>) -> List<String
   })
 }
 
-fn operator_labels(evidence: List<FilamentSupplyIdentifierObservation>) -> List<String> {
+fn operator_labels(evidence: std.types.List<FilamentSupplyIdentifierObservation>) -> std.types.List<String> {
   fold(evidence, init: [], f: fn(acc, e) {
     match e {
       ManufacturerRfidObserved { asset: _, tag: _ } => acc
@@ -107,7 +84,7 @@ fn operator_labels(evidence: List<FilamentSupplyIdentifierObservation>) -> List<
   })
 }
 
-fn observation_subject(e: FilamentSupplyIdentifierObservation) -> PhysicalAssetIdentity {
+fn observation_subject(e: FilamentSupplyIdentifierObservation) -> product.placement_supply.PhysicalAssetIdentity {
   match e {
     ManufacturerRfidObserved { asset: a, tag: _ } => a
     OperatorLabelObserved { asset: a, label: _ } => a
@@ -115,25 +92,25 @@ fn observation_subject(e: FilamentSupplyIdentifierObservation) -> PhysicalAssetI
 }
 
 fn foreign_subjects(
-  evidence: List<FilamentSupplyIdentifierObservation>,
-  requested: PhysicalAssetIdentity,
-) -> List<PhysicalAssetIdentity> {
+  evidence: std.types.List<FilamentSupplyIdentifierObservation>,
+  requested: product.placement_supply.PhysicalAssetIdentity,
+) -> std.types.List<product.placement_supply.PhysicalAssetIdentity> {
   fold(evidence, init: [], f: fn(acc, e) {
     let subject = observation_subject(e: e)
-    if physical_asset_identity_eq(a: subject, b: requested) { acc } else { concat(acc, [subject]) }
+    if product.placement_supply.physical_asset_identity_eq(a: subject, b: requested) { acc } else { concat(acc, [subject]) }
   })
 }
 
-fn conflicting_route_count(tags: List<String>, labels: List<String>) -> Nat {
+fn conflicting_route_count(tags: std.types.List<String>, labels: std.types.List<String>) -> std.nat.Nat {
   let t = count(distinct_strings(values: tags))
   let l = count(distinct_strings(values: labels))
-  let no_conflict: Nat = 0
+  let no_conflict: std.nat.Nat = 0
   if t > 1 { t } else { if l > 1 { l } else { no_conflict } }
 }
 
 fn assess_identifier_evidence(
-  evidence: List<FilamentSupplyIdentifierObservation>,
-  requested: PhysicalAssetIdentity,
+  evidence: std.types.List<FilamentSupplyIdentifierObservation>,
+  requested: product.placement_supply.PhysicalAssetIdentity,
 ) -> IdentifierAssessment {
   let foreign = foreign_subjects(evidence: evidence, requested: requested)
   fold(foreign, init: assess_own_subject_evidence(evidence: evidence), f: fn(_, subject) {
@@ -141,7 +118,7 @@ fn assess_identifier_evidence(
   })
 }
 
-fn assess_own_subject_evidence(evidence: List<FilamentSupplyIdentifierObservation>) -> IdentifierAssessment {
+fn assess_own_subject_evidence(evidence: std.types.List<FilamentSupplyIdentifierObservation>) -> IdentifierAssessment {
   let tags = rfid_tags(evidence: evidence)
   let labels = operator_labels(evidence: evidence)
   let conflicting = conflicting_route_count(tags: tags, labels: labels)
@@ -152,35 +129,35 @@ fn assess_own_subject_evidence(evidence: List<FilamentSupplyIdentifierObservatio
   }
 }
 
-fn scan_supply_assets(inventory: List<PhysicalAsset>, requested: PhysicalAssetIdentity) -> List<PhysicalAsset> {
-  filter(inventory, a => physical_asset_identity_eq(a: a.identity, b: requested))
+fn scan_supply_assets(inventory: std.types.List<product.placement_supply.PhysicalAsset>, requested: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<product.placement_supply.PhysicalAsset> {
+  filter(inventory, a => product.placement_supply.physical_asset_identity_eq(a: a.identity, b: requested))
 }
 
-fn modules_equal(left: NonEmptyStr, right: NonEmptyStr) -> Bool {
+fn modules_equal(left: std.types.NonEmptyStr, right: std.types.NonEmptyStr) -> Bool {
   let l = left as String
   let r = right as String
   l == r
 }
 
-fn catalog_modules_agree(asset: PhysicalAsset, lot: ProcurementLot) -> Bool {
+fn catalog_modules_agree(asset: product.placement_supply.PhysicalAsset, lot: product.inventory.ProcurementLot) -> Bool {
   match lot.catalog {
-    CatalogRowExact { row: r } => modules_equal(left: asset.catalog.module_path, right: r.module_path)
-    CatalogRowUnread { observed_family: _, read_obligation: _ } => true
+    product.inventory.CatalogRowExact { row: r } => modules_equal(left: asset.catalog.module_path, right: r.module_path)
+    product.inventory.CatalogRowUnread { observed_family: _, read_obligation: _ } => true
   }
 }
 
-fn lot_catalog_module_or_asset(asset: PhysicalAsset, lot: ProcurementLot) -> NonEmptyStr {
+fn lot_catalog_module_or_asset(asset: product.placement_supply.PhysicalAsset, lot: product.inventory.ProcurementLot) -> std.types.NonEmptyStr {
   match lot.catalog {
-    CatalogRowExact { row: r } => r.module_path
-    CatalogRowUnread { observed_family: _, read_obligation: _ } => asset.catalog.module_path
+    product.inventory.CatalogRowExact { row: r } => r.module_path
+    product.inventory.CatalogRowUnread { observed_family: _, read_obligation: _ } => asset.catalog.module_path
   }
 }
 
 fn assess_filament_supply(
-  evidence: List<InventoryLotEvidence>,
-  asset_inventory: List<PhysicalAsset>,
-  requested: PhysicalAssetIdentity,
-  identifier_evidence: List<FilamentSupplyIdentifierObservation>,
+  evidence: std.types.List<product.inventory.InventoryLotEvidence>,
+  asset_inventory: std.types.List<product.placement_supply.PhysicalAsset>,
+  requested: product.placement_supply.PhysicalAssetIdentity,
+  identifier_evidence: std.types.List<FilamentSupplyIdentifierObservation>,
 ) -> FilamentSupplyAssessment {
   let matches = scan_supply_assets(inventory: asset_inventory, requested: requested)
   let matched = count(matches)
@@ -190,8 +167,8 @@ fn assess_filament_supply(
     if matched > 1 {
       FilamentSupplyAssetDuplicate { requested: requested, matches: matched }
     } else {
-      match admit_ledger_evidence(evidence: evidence) {
-        LedgerEvidenceRefused { lot: l, cause: c, event_ordinal: o, event_label: lb } =>
+      match product.inventory.admit_ledger_evidence(evidence: evidence) {
+        product.inventory.LedgerEvidenceRefused { lot: l, cause: c, event_ordinal: o, event_label: lb } =>
           FilamentSupplyLedgerEvidenceUnavailable {
             requested: requested,
             lot: l,
@@ -199,15 +176,15 @@ fn assess_filament_supply(
             event_ordinal: o,
             event_label: lb,
           }
-        AllLedgersAdmitted { ledgers: ledgers } =>
+        product.inventory.AllLedgersAdmitted { ledgers: ledgers } =>
           fold(matches, init: FilamentSupplyAssetAbsent { requested: requested }, f: fn(_, a) {
-            match asset_source_lot_standing(ledgers: ledgers, asset: requested) {
-              AssetSourceLotUnobserved { asset: u } => FilamentSupplySourceLotUnobserved { requested: u }
-              AssetSourceLotEvidenceDuplicate { asset: u, occurrences: n } =>
+            match product.inventory.asset_source_lot_standing(ledgers: ledgers, asset: requested) {
+              product.inventory.AssetSourceLotUnobserved { asset: u } => FilamentSupplySourceLotUnobserved { requested: u }
+              product.inventory.AssetSourceLotEvidenceDuplicate { asset: u, occurrences: n } =>
                 FilamentSupplySourceLotRepeated { requested: u, occurrences: n }
-              AssetSourceLotConflict { asset: u, first_lot: f, further_lots: r } =>
+              product.inventory.AssetSourceLotConflict { asset: u, first_lot: f, further_lots: r } =>
                 FilamentSupplySourceLotConflict { requested: u, first_lot: f, further_lots: r }
-              AssetSourceLotResolved { asset: _, lot: sourced, event_ordinal: _ } =>
+              product.inventory.AssetSourceLotResolved { asset: _, lot: sourced, event_ordinal: _ } =>
                 if catalog_modules_agree(asset: a, lot: sourced) {
                   match assess_identifier_evidence(evidence: identifier_evidence, requested: requested) {
                     IdentifierUnestablished => FilamentSupplyIdentifierUnestablished { requested: requested }

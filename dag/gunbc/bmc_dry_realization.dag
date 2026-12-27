@@ -1,98 +1,48 @@
 module gunbc.bmc_dry_realization
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { list_snoc_item }
-import std.measure { Second, second }
-import std.operation_argv { OperationRef, ArgvMaterialized, ArgvMaterializationRefused, shell_materialize_operation_argv }
-import v2.std.operation_realization {
-  OperationRealization, OperationBinding, OperationCall, OperationStep,
-  OperationObserved, OperationHarnessFault, ShellObserved,
-  operation_input_text, operation_input_text_list, virtual_delay_binding,
-}
-import extdeps.transports.shell { ShellProcessExited }
-import extdeps.bmc.ipmi_chassis_control {
-  ipmi_chassis_control_action_of_verb, ipmitool_chassis_status_power_line, ipmitool_chassis_power_control_reply,
-}
-import extdeps.bmc.ipmi_sdr { sdr_type_line_text }
-import extdeps.bmc.ipmi_boot_selection {
-  ipmi_boot_flag_data_1_clear, ipmi_boot_flag_data_2_clear, ipmi_boot_flag_data_3_clear,
-  ipmi_boot_flag_data_4_clear, ipmi_boot_flag_data_5_clear, ipmi_boot_flags_clear_data_states_invalid,
-  ipmi_boot_flags_parameter_selector, ipmi_boot_flags_parameter_data_octets,
-}
-import extdeps.bmc.ipmi { ipmi_completion_code_request_data_length_invalid, ipmi_completion_code_request_data_length_invalid_name }
-import extdeps.bmc.ipmitool_raw_reply { IpmitoolRawRequest, ipmitool_raw_request_of_argv, ipmitool_raw_refusal_stderr }
-import gunbc.bmc_model {
-  BmcWorld, bmc_chassis_control, bmc_power_is_on, bmc_advance, bmc_with_override,
-  bmc_controller_cold_reset, bmc_controller_resetting,
-  BootOverrideNone, BootOverrideCdromEfiNextBoot,
-}
-import gunbc.megarac_media_model {
-  MegaRacMediaWorld, megarac_open_session,
-  megarac_session_valid_by_header, megarac_close_session_by_header,
-  megarac_start_media, megarac_stop_media,
-}
-import gunbc.filesystem_model { ModeledFilesystem, fs_file, fs_resolved }
-import extdeps.bmc.megarac_observed_output {
-  megarac_media_general_body, megarac_configuration_row, megarac_image_row, megarac_invalid_session_body,
-  megarac_session_body, megarac_write_ack_body,
-}
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
-import gunbc.machine_intake.megarac_media_attach { json_string_member, json_number_member }
-import extdeps.bmc.ipmitool_mc_info { IpmiMcInfoFields, render_ipmitool_mc_info_fields }
-import extdeps.bmc.ipmitool_mc_reset { ipmitool_mc_reset_cold_sent_line }
-import extdeps.bmc.ipmitool_lanplus_timing { IpmitoolLanplusInvocation, ipmitool_lanplus_invocation_of_argv, ipmitool_lanplus_auth_caps_unanswered_wait }
-import std.measure { measure_le }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.bmc.ipmi_session { ipmitool_lanplus_session_unestablished_line, ipmitool_lanplus_get_auth_caps_no_reply_line, ipmitool_lanplus_get_channel_auth_caps_issuing_line, ipmitool_verbosity_argv, IpmitoolVerboseOnce }
-import extdeps.bmc.ipmitool_observed_output {
-  ipmitool_hpm_check_bmc0_32,
-  ipmitool_fru_print_0_mt_collins,
-  ipmitool_bootparam5_no_override, ipmitool_bootparam5_cdrom_efi_next_boot, ipmitool_bootdev_cdrom_reply,
-  ipmitool_sel_elist_line,
-}
 
 data bmc_ipmi_operation_path: String = "dag/extdeps/bmc/ipmi.dag"
 
 data bmc_ipmi_service: String = "diagnostic.ipmi.Tool"
 
-data sleep_delay_seconds_operation: OperationRef = OperationRef {
+data sleep_delay_seconds_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/tools/sleep.dag",
   service: "sleep.Delay",
   operation: "Seconds",
 }
 
-fn bmc_ipmi_operation(operation: String) -> OperationRef {
-  OperationRef { path: bmc_ipmi_operation_path, service: bmc_ipmi_service, operation: operation }
+fn bmc_ipmi_operation(operation: String) -> std.operation_argv.OperationRef {
+  std.operation_argv.OperationRef { path: bmc_ipmi_operation_path, service: bmc_ipmi_service, operation: operation }
 }
 
 type BmcReply
-  = BmcReplied { stdout: String, world: BmcWorld }
-  | BmcRefused { exit_code: Int, stderr: String, world: BmcWorld }
-  | BmcReplyFault { reason: NonEmptyStr }
+  = BmcReplied { stdout: String, world: gunbc.bmc_model.BmcWorld }
+  | BmcRefused { exit_code: Int, stderr: String, world: gunbc.bmc_model.BmcWorld }
+  | BmcReplyFault { reason: std.types.NonEmptyStr }
 
-fn bmc_controller_unanswered(world: BmcWorld, verbose: Bool) -> BmcReply {
-  let named = if verbose { join([ipmitool_lanplus_get_auth_caps_no_reply_line, "\n", ipmitool_lanplus_get_channel_auth_caps_issuing_line, "\n"], "") } else { "" }
-  BmcRefused { exit_code: 1, stderr: join([named, ipmitool_lanplus_session_unestablished_line, "\n"], ""), world: world }
+fn bmc_controller_unanswered(world: gunbc.bmc_model.BmcWorld, verbose: Bool) -> BmcReply {
+  let named = if verbose { join([extdeps.bmc.ipmi_session.ipmitool_lanplus_get_auth_caps_no_reply_line, "\n", extdeps.bmc.ipmi_session.ipmitool_lanplus_get_channel_auth_caps_issuing_line, "\n"], "") } else { "" }
+  BmcRefused { exit_code: 1, stderr: join([named, extdeps.bmc.ipmi_session.ipmitool_lanplus_session_unestablished_line, "\n"], ""), world: world }
 }
 
-type BmcLanplusCallClock { invocation: IpmitoolLanplusInvocation, deadline: Second }
+type BmcLanplusCallClock { invocation: extdeps.bmc.ipmitool_lanplus_timing.IpmitoolLanplusInvocation, deadline: std.measure.Second }
 
-fn bmc_call_argv(call: OperationCall) -> List<String>? {
-  match shell_materialize_operation_argv(call.invocation.at.path, call.invocation.at.service, call.invocation.at.operation, call.invocation.bindings) {
-    ArgvMaterialized { argv: a } => Present { value: a }
-    ArgvMaterializationRefused { at: _, cause: _ } => none
+fn bmc_call_argv(call: v2.std.operation_realization.OperationCall) -> std.types.List<String>? {
+  match std.operation_argv.shell_materialize_operation_argv(call.invocation.at.path, call.invocation.at.service, call.invocation.at.operation, call.invocation.bindings) {
+    std.operation_argv.ArgvMaterialized { argv: a } => Present { value: a }
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => none
   }
 }
 
-fn bmc_argv_timeout_deadline(argv: List<String>) -> Second? {
+fn bmc_argv_timeout_deadline(argv: std.types.List<String>) -> std.measure.Second? {
   if argv.take(n: 2) == ["timeout", "--kill-after"] {
     match argv.skip(n: 3).first() {
       Absent => none
       Present { value: d } => match parse_int(s: replace(s: d, from: "s", to: "")) {
         Absent => none
-        Present { value: n } => match checked_int_to_nat(n: n) {
+        Present { value: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) {
           Absent => none
-          Present { value: count } => Present { value: second(count: count) }
+          Present { value: count } => Present { value: std.measure.second(count: count) }
         }
       }
     }
@@ -101,10 +51,10 @@ fn bmc_argv_timeout_deadline(argv: List<String>) -> Second? {
   }
 }
 
-fn bmc_call_lanplus_clock(call: OperationCall) -> BmcLanplusCallClock? {
+fn bmc_call_lanplus_clock(call: v2.std.operation_realization.OperationCall) -> BmcLanplusCallClock? {
   match bmc_call_argv(call: call) {
     Absent => none
-    Present { value: argv } => match ipmitool_lanplus_invocation_of_argv(argv: argv) {
+    Present { value: argv } => match extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_invocation_of_argv(argv: argv) {
       Absent => none
       Present { value: a } => match bmc_argv_timeout_deadline(argv: argv) {
         Absent => none
@@ -114,11 +64,11 @@ fn bmc_call_lanplus_clock(call: OperationCall) -> BmcLanplusCallClock? {
   }
 }
 
-fn bmc_controller_silent(world: BmcWorld, call: OperationCall, refused: Bool) -> BmcReply {
+fn bmc_controller_silent(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall, refused: Bool) -> BmcReply {
   match bmc_call_lanplus_clock(call: call) {
-    Absent => BmcReplyFault { reason: "an unanswered ipmitool call whose argv carries no readable deadline or attempt count" as NonEmptyStr }
+    Absent => BmcReplyFault { reason: "an unanswered ipmitool call whose argv carries no readable deadline or attempt count" as std.types.NonEmptyStr }
     Present { value: clock } =>
-      if !measure_le(a: clock.deadline, b: ipmitool_lanplus_auth_caps_unanswered_wait(invocation: clock.invocation, refused: refused)) {
+      if !std.measure.measure_le(a: clock.deadline, b: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_auth_caps_unanswered_wait(invocation: clock.invocation, refused: refused)) {
         bmc_controller_unanswered(world: world, verbose: bmc_call_verbose(call: call))
       } else {
         BmcRefused { exit_code: 124, stderr: "", world: world }
@@ -126,259 +76,259 @@ fn bmc_controller_silent(world: BmcWorld, call: OperationCall, refused: Bool) ->
   }
 }
 
-fn bmc_call_verbose(call: OperationCall) -> Bool {
-  match operation_input_text_list(invocation: call.invocation, name: "verbosity_argv") {
-    Present { value: words } => words == ipmitool_verbosity_argv(verbosity: IpmitoolVerboseOnce)
+fn bmc_call_verbose(call: v2.std.operation_realization.OperationCall) -> Bool {
+  match v2.std.operation_realization.operation_input_text_list(invocation: call.invocation, name: "verbosity_argv") {
+    Present { value: words } => words == extdeps.bmc.ipmi_session.ipmitool_verbosity_argv(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerboseOnce)
     Absent => false
   }
 }
 
-fn bmc_chassis_status_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
-  if bmc_controller_resetting(world: world) {
+fn bmc_chassis_status_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
+  if gunbc.bmc_model.bmc_controller_resetting(world: world) {
     bmc_controller_silent(world: world, call: call, refused: false)
   } else {
-    BmcReplied { stdout: ipmitool_chassis_status_power_line(power_on: bmc_power_is_on(world: world)), world: world }
+    BmcReplied { stdout: extdeps.bmc.ipmi_chassis_control.ipmitool_chassis_status_power_line(power_on: gunbc.bmc_model.bmc_power_is_on(world: world)), world: world }
   }
 }
 
-data bmc_dry_cold_reset_drop_after: Second = second(count: 2)
-data bmc_dry_cold_reset_back_after: Second = second(count: 60)
+data bmc_dry_cold_reset_drop_after: std.measure.Second = std.measure.second(count: 2)
+data bmc_dry_cold_reset_back_after: std.measure.Second = std.measure.second(count: 60)
 
-fn bmc_mc_reset_cold_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
-  if bmc_controller_resetting(world: world) {
+fn bmc_mc_reset_cold_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
+  if gunbc.bmc_model.bmc_controller_resetting(world: world) {
     bmc_controller_silent(world: world, call: call, refused: false)
   } else {
     BmcReplied {
-      stdout: concat(ipmitool_mc_reset_cold_sent_line, "\n"),
-      world: bmc_controller_cold_reset(world: world, now: call.now, drop_after: bmc_dry_cold_reset_drop_after, back_after: bmc_dry_cold_reset_back_after),
+      stdout: concat(extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_sent_line, "\n"),
+      world: gunbc.bmc_model.bmc_controller_cold_reset(world: world, now: call.now, drop_after: bmc_dry_cold_reset_drop_after, back_after: bmc_dry_cold_reset_back_after),
     }
   }
 }
 
-fn bmc_chassis_power_control_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
-  match operation_input_text(invocation: call.invocation, name: "action") {
-    Absent => BmcReplyFault { reason: "ChassisPowerControl was dispatched without an action input" as NonEmptyStr }
-    Present { value: verb } => match ipmi_chassis_control_action_of_verb(verb: verb) {
-      Absent => BmcReplyFault { reason: join(["ChassisPowerControl action `", verb, "` names no IPMI chassis control action the model carries"], "") as NonEmptyStr }
-      Present { value: action } => BmcReplied { stdout: ipmitool_chassis_power_control_reply(action: action), world: bmc_chassis_control(world: world, action: action, now: call.now).world }
+fn bmc_chassis_power_control_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
+  match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "action") {
+    Absent => BmcReplyFault { reason: "ChassisPowerControl was dispatched without an action input" as std.types.NonEmptyStr }
+    Present { value: verb } => match extdeps.bmc.ipmi_chassis_control.ipmi_chassis_control_action_of_verb(verb: verb) {
+      Absent => BmcReplyFault { reason: join(["ChassisPowerControl action `", verb, "` names no IPMI chassis control action the model carries"], "") as std.types.NonEmptyStr }
+      Present { value: action } => BmcReplied { stdout: extdeps.bmc.ipmi_chassis_control.ipmitool_chassis_power_control_reply(action: action), world: gunbc.bmc_model.bmc_chassis_control(world: world, action: action, now: call.now).world }
     }
   }
 }
 
-fn input_is(call: OperationCall, name: String, expected: String) -> Bool {
-  match operation_input_text(invocation: call.invocation, name: name) {
+fn input_is(call: v2.std.operation_realization.OperationCall, name: String, expected: String) -> Bool {
+  match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: name) {
     Present { value: v } => v == expected
     Absent => false
   }
 }
 
-fn bmc_bootparam_get_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
+fn bmc_bootparam_get_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
   if input_is(call: call, name: "parameter", expected: "5") {
     match world.boot_override {
-      BootOverrideNone => BmcReplied { stdout: ipmitool_bootparam5_no_override, world: world }
-      BootOverrideCdromEfiNextBoot => BmcReplied { stdout: ipmitool_bootparam5_cdrom_efi_next_boot, world: world }
+      gunbc.bmc_model.BootOverrideNone => BmcReplied { stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, world: world }
+      gunbc.bmc_model.BootOverrideCdromEfiNextBoot => BmcReplied { stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_cdrom_efi_next_boot, world: world }
       BootOverridePxeNextBoot => BmcRefused { exit_code: 1, stderr: "gunbc dry world: the next-boot PXE override has no committed capture of this controller's parameter-5 answer; the model does not answer it", world: world }
     }
   } else if input_is(call: call, name: "parameter", expected: "3") {
     BmcRefused { exit_code: 1, stderr: "gunbc dry world: boot parameter 3 has no committed capture of this controller's answer; the model does not answer it", world: world }
   } else {
-    BmcReplyFault { reason: "the model answers boot parameters 5 and 3 only" as NonEmptyStr }
+    BmcReplyFault { reason: "the model answers boot parameters 5 and 3 only" as std.types.NonEmptyStr }
   }
 }
 
-fn bmc_bootdev_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
+fn bmc_bootdev_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
   if input_is(call: call, name: "device", expected: "cdrom") && input_is(call: call, name: "options", expected: "efiboot") {
-    BmcReplied { stdout: ipmitool_bootdev_cdrom_reply, world: bmc_with_override(world: world, over: BootOverrideCdromEfiNextBoot) }
+    BmcReplied { stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_bootdev_cdrom_reply, world: gunbc.bmc_model.bmc_with_override(world: world, over: gunbc.bmc_model.BootOverrideCdromEfiNextBoot) }
   } else {
-    BmcReplyFault { reason: "the model carries the cdrom boot override with options=efiboot only" as NonEmptyStr }
+    BmcReplyFault { reason: "the model carries the cdrom boot override with options=efiboot only" as std.types.NonEmptyStr }
   }
 }
 
-fn bmc_boot_options_clear_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
+fn bmc_boot_options_clear_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
   match bmc_call_raw_request(call: call) {
-    Absent => BmcReplyFault { reason: "ChassisBootOptionsClear's argv did not materialize as an ipmitool raw request" as NonEmptyStr }
+    Absent => BmcReplyFault { reason: "ChassisBootOptionsClear's argv did not materialize as an ipmitool raw request" as std.types.NonEmptyStr }
     Present { value: req } =>
       let is_boot_flags_selector = match req.data.first() {
-        Present { value: s } => s == ipmi_boot_flags_parameter_selector
+        Present { value: s } => s == extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_parameter_selector
         Absent => false
       }
       if req.netfn != 0 || req.cmd != 8 || !is_boot_flags_selector {
-        BmcReplyFault { reason: "ChassisBootOptionsClear's argv is not a Set System Boot Options request for the boot-flags parameter" as NonEmptyStr }
-      } else if count(req.data) != 1 + ipmi_boot_flags_parameter_data_octets {
+        BmcReplyFault { reason: "ChassisBootOptionsClear's argv is not a Set System Boot Options request for the boot-flags parameter" as std.types.NonEmptyStr }
+      } else if count(req.data) != 1 + extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_parameter_data_octets {
         BmcRefused {
           exit_code: 1,
-          stderr: ipmitool_raw_refusal_stderr(netfn: req.netfn, cmd: req.cmd, completion: ipmi_completion_code_request_data_length_invalid.code, completion_name: ipmi_completion_code_request_data_length_invalid_name),
+          stderr: extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_refusal_stderr(netfn: req.netfn, cmd: req.cmd, completion: extdeps.bmc.ipmi.ipmi_completion_code_request_data_length_invalid.code, completion_name: extdeps.bmc.ipmi.ipmi_completion_code_request_data_length_invalid_name),
           world: world,
         }
       } else if !bmc_boot_options_clear_call_is_the_clear(call: call) {
-        BmcReplyFault { reason: "ChassisBootOptionsClear was dispatched with boot-flag data other than the invalid flag bytes (data 1 with the valid bit clear, data 2 selector 0, data 3-5 reserved): setting an override is ChassisBootDevWithOptions's operation" as NonEmptyStr }
+        BmcReplyFault { reason: "ChassisBootOptionsClear was dispatched with boot-flag data other than the invalid flag bytes (data 1 with the valid bit clear, data 2 selector 0, data 3-5 reserved): setting an override is ChassisBootDevWithOptions's operation" as std.types.NonEmptyStr }
       } else {
-        BmcReplied { stdout: "", world: bmc_with_override(world: world, over: BootOverrideNone) }
+        BmcReplied { stdout: "", world: gunbc.bmc_model.bmc_with_override(world: world, over: gunbc.bmc_model.BootOverrideNone) }
       }
   }
 }
 
-fn bmc_call_raw_request(call: OperationCall) -> IpmitoolRawRequest? {
-  match shell_materialize_operation_argv(call.invocation.at.path, call.invocation.at.service, call.invocation.at.operation, call.invocation.bindings) {
-    ArgvMaterialized { argv: a } => ipmitool_raw_request_of_argv(argv: a)
-    ArgvMaterializationRefused { at: _, cause: _ } => none
+fn bmc_call_raw_request(call: v2.std.operation_realization.OperationCall) -> extdeps.bmc.ipmitool_raw_reply.IpmitoolRawRequest? {
+  match std.operation_argv.shell_materialize_operation_argv(call.invocation.at.path, call.invocation.at.service, call.invocation.at.operation, call.invocation.bindings) {
+    std.operation_argv.ArgvMaterialized { argv: a } => extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_request_of_argv(argv: a)
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => none
   }
 }
 
-fn bmc_boot_options_clear_call_is_the_clear(call: OperationCall) -> Bool {
-  if !ipmi_boot_flags_clear_data_states_invalid() {
+fn bmc_boot_options_clear_call_is_the_clear(call: v2.std.operation_realization.OperationCall) -> Bool {
+  if !extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_clear_data_states_invalid() {
     false
   } else {
-    input_is(call: call, name: "boot_flag_data_1", expected: ipmi_boot_flag_data_1_clear as String)
-      && input_is(call: call, name: "boot_flag_data_2", expected: ipmi_boot_flag_data_2_clear as String)
-      && input_is(call: call, name: "boot_flag_data_3", expected: ipmi_boot_flag_data_3_clear as String)
-      && input_is(call: call, name: "boot_flag_data_4", expected: ipmi_boot_flag_data_4_clear as String)
-      && input_is(call: call, name: "boot_flag_data_5", expected: ipmi_boot_flag_data_5_clear as String)
+    input_is(call: call, name: "boot_flag_data_1", expected: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_1_clear as String)
+      && input_is(call: call, name: "boot_flag_data_2", expected: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_2_clear as String)
+      && input_is(call: call, name: "boot_flag_data_3", expected: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_3_clear as String)
+      && input_is(call: call, name: "boot_flag_data_4", expected: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_4_clear as String)
+      && input_is(call: call, name: "boot_flag_data_5", expected: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_5_clear as String)
   }
 }
 
-fn bmc_sel_elist_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
-  BmcReplied { stdout: join(map(world.sel, r => ipmitool_sel_elist_line(record_id_hex: r.id_hex, date: r.date, time: r.time, sensor: r.sensor, event: r.event, state: r.state)), ""), world: world }
+fn bmc_sel_elist_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
+  BmcReplied { stdout: join(map(world.sel, r => extdeps.bmc.ipmitool_observed_output.ipmitool_sel_elist_line(record_id_hex: r.id_hex, date: r.date, time: r.time, sensor: r.sensor, event: r.event, state: r.state)), ""), world: world }
 }
 
-fn bmc_mc_info_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
-  if bmc_controller_resetting(world: world) {
+fn bmc_mc_info_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
+  if gunbc.bmc_model.bmc_controller_resetting(world: world) {
     bmc_controller_silent(world: world, call: call, refused: false)
   } else {
     bmc_mc_info_answer(world: world)
   }
 }
 
-fn bmc_mc_info_answer(world: BmcWorld) -> BmcReply {
+fn bmc_mc_info_answer(world: gunbc.bmc_model.BmcWorld) -> BmcReply {
   match world.record_surfaces.mc_info {
-    Present { value: fields } => BmcReplied { stdout: render_ipmitool_mc_info_fields(fields: fields), world: world }
-    Absent => BmcReplyFault { reason: "the dry controller models no mc info answer, and another controller's stored reply is not an answer for this one" as NonEmptyStr }
+    Present { value: fields } => BmcReplied { stdout: extdeps.bmc.ipmitool_mc_info.render_ipmitool_mc_info_fields(fields: fields), world: world }
+    Absent => BmcReplyFault { reason: "the dry controller models no mc info answer, and another controller's stored reply is not an answer for this one" as std.types.NonEmptyStr }
   }
 }
 
-fn bmc_sdr_type_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
+fn bmc_sdr_type_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
   match world.record_surfaces.ipmi_sdr {
-    Absent => BmcReplyFault { reason: "the world does not model the controller's IPMI SDR surface" as NonEmptyStr }
-    Present { value: records } => match operation_input_text(invocation: call.invocation, name: "sensor_type") {
-      Absent => BmcReplyFault { reason: "SdrTypeList was dispatched without a sensor type" as NonEmptyStr }
-      Present { value: t } => BmcReplied { stdout: join(map(filter(records, r => (r.sensor_type as String) == t), r => concat(sdr_type_line_text(line: r.line), "\n")), ""), world: world }
+    Absent => BmcReplyFault { reason: "the world does not model the controller's IPMI SDR surface" as std.types.NonEmptyStr }
+    Present { value: records } => match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "sensor_type") {
+      Absent => BmcReplyFault { reason: "SdrTypeList was dispatched without a sensor type" as std.types.NonEmptyStr }
+      Present { value: t } => BmcReplied { stdout: join(map(filter(records, r => (r.sensor_type as String) == t), r => concat(extdeps.bmc.ipmi_sdr.sdr_type_line_text(line: r.line), "\n")), ""), world: world }
     }
   }
 }
 
-fn bmc_hpm_check_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
-  BmcReplied { stdout: ipmitool_hpm_check_bmc0_32, world: world }
+fn bmc_hpm_check_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
+  BmcReplied { stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32, world: world }
 }
 
 
 
-fn bmc_fru_print_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
+fn bmc_fru_print_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
   if input_is(call: call, name: "fru_id", expected: "0") {
-    BmcReplied { stdout: ipmitool_fru_print_0_mt_collins, world: world }
+    BmcReplied { stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins, world: world }
   } else {
-    BmcReplyFault { reason: "the model carries the board FRU capture for fru print 0 only" as NonEmptyStr }
+    BmcReplyFault { reason: "the model carries the board FRU capture for fru print 0 only" as std.types.NonEmptyStr }
   }
 }
 
-fn bmc_lift<S>(get: fn(S) -> BmcWorld, put: fn(S, BmcWorld) -> S, reply: fn(BmcWorld, OperationCall) -> BmcReply) -> fn(S, OperationCall) -> OperationStep<S> {
+fn bmc_lift<S>(get: fn(S) -> gunbc.bmc_model.BmcWorld, put: fn(S, gunbc.bmc_model.BmcWorld) -> S, reply: fn(gunbc.bmc_model.BmcWorld, v2.std.operation_realization.OperationCall) -> BmcReply) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
   fn(state, call) {
     match reply(get(state), call) {
-      BmcReplyFault { reason: r } => OperationHarnessFault { reason: r }
-      BmcReplied { stdout: out, world: w } => OperationObserved {
-        observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: out, stderr: "" } },
+      BmcReplyFault { reason: r } => v2.std.operation_realization.OperationHarnessFault { reason: r }
+      BmcReplied { stdout: out, world: w } => v2.std.operation_realization.OperationObserved {
+        observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: out, stderr: "" } },
         state: put(state, w),
-        elapsed: second(count: 1),
+        elapsed: std.measure.second(count: 1),
       }
-      BmcRefused { exit_code: code, stderr: err, world: w } => OperationObserved {
-        observation: ShellObserved { observation: ShellProcessExited { exit_code: code, stdout: "", stderr: err } },
+      BmcRefused { exit_code: code, stderr: err, world: w } => v2.std.operation_realization.OperationObserved {
+        observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: code, stdout: "", stderr: err } },
         state: put(state, w),
-        elapsed: second(count: 1),
+        elapsed: std.measure.second(count: 1),
       }
     }
   }
 }
 
-fn bmc_sdr_elist_verbose_reply(world: BmcWorld, call: OperationCall) -> BmcReply {
-  BmcReplyFault { reason: "SdrElistVerbose has no dry realization: no committed verbose SDR capture exists to ground a reply, and synthesizing vendor record bytes would fabricate the very evidence the admission rule must be grounded on" as NonEmptyStr }
+fn bmc_sdr_elist_verbose_reply(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> BmcReply {
+  BmcReplyFault { reason: "SdrElistVerbose has no dry realization: no committed verbose SDR capture exists to ground a reply, and synthesizing vendor record bytes would fabricate the very evidence the admission rule must be grounded on" as std.types.NonEmptyStr }
 }
 
-fn bmc_bindings<S>(get: fn(S) -> BmcWorld, put: fn(S, BmcWorld) -> S) -> List<OperationBinding<S>> {
+fn bmc_bindings<S>(get: fn(S) -> gunbc.bmc_model.BmcWorld, put: fn(S, gunbc.bmc_model.BmcWorld) -> S) -> std.types.List<v2.std.operation_realization.OperationBinding<S>> {
   [
-    OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: bmc_lift(get: get, put: put, reply: bmc_chassis_status_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: bmc_lift(get: get, put: put, reply: bmc_chassis_power_control_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "ChassisBootParamGet"), handler: bmc_lift(get: get, put: put, reply: bmc_bootparam_get_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "ChassisBootDevWithOptions"), handler: bmc_lift(get: get, put: put, reply: bmc_bootdev_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "ChassisBootOptionsClear"), handler: bmc_lift(get: get, put: put, reply: bmc_boot_options_clear_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "SelListAuthenticated"), handler: bmc_lift(get: get, put: put, reply: bmc_sel_elist_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "SelListAuthenticatedCached"), handler: bmc_lift(get: get, put: put, reply: bmc_sel_elist_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "McInfo"), handler: bmc_lift(get: get, put: put, reply: bmc_mc_info_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "McResetCold"), handler: bmc_lift(get: get, put: put, reply: bmc_mc_reset_cold_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "FruPrint"), handler: bmc_lift(get: get, put: put, reply: bmc_fru_print_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "HpmCheck"), handler: bmc_lift(get: get, put: put, reply: bmc_hpm_check_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "SdrTypeList"), handler: bmc_lift(get: get, put: put, reply: bmc_sdr_type_reply) },
-    OperationBinding { at: bmc_ipmi_operation(operation: "SdrElistVerbose"), handler: bmc_lift(get: get, put: put, reply: bmc_sdr_elist_verbose_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: bmc_lift(get: get, put: put, reply: bmc_chassis_status_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: bmc_lift(get: get, put: put, reply: bmc_chassis_power_control_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "ChassisBootParamGet"), handler: bmc_lift(get: get, put: put, reply: bmc_bootparam_get_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "ChassisBootDevWithOptions"), handler: bmc_lift(get: get, put: put, reply: bmc_bootdev_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "ChassisBootOptionsClear"), handler: bmc_lift(get: get, put: put, reply: bmc_boot_options_clear_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "SelListAuthenticated"), handler: bmc_lift(get: get, put: put, reply: bmc_sel_elist_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "SelListAuthenticatedCached"), handler: bmc_lift(get: get, put: put, reply: bmc_sel_elist_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "McInfo"), handler: bmc_lift(get: get, put: put, reply: bmc_mc_info_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "McResetCold"), handler: bmc_lift(get: get, put: put, reply: bmc_mc_reset_cold_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "FruPrint"), handler: bmc_lift(get: get, put: put, reply: bmc_fru_print_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "HpmCheck"), handler: bmc_lift(get: get, put: put, reply: bmc_hpm_check_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "SdrTypeList"), handler: bmc_lift(get: get, put: put, reply: bmc_sdr_type_reply) },
+    v2.std.operation_realization.OperationBinding { at: bmc_ipmi_operation(operation: "SdrElistVerbose"), handler: bmc_lift(get: get, put: put, reply: bmc_sdr_elist_verbose_reply) },
   ]
 }
 
-fn bmc_chassis_power_control_handler(world: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
+fn bmc_chassis_power_control_handler(world: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.bmc_model.BmcWorld> {
   let handler = bmc_lift(get: fn(w) { w }, put: fn(w, next) { next }, reply: bmc_chassis_power_control_reply)
   handler(world, call)
 }
 
-fn bmc_dry_realization(identity: NonEmptyStr, initial: BmcWorld, epoch: Second) -> OperationRealization<BmcWorld> {
-  OperationRealization {
+fn bmc_dry_realization(identity: std.types.NonEmptyStr, initial: gunbc.bmc_model.BmcWorld, epoch: std.measure.Second) -> v2.std.operation_realization.OperationRealization<gunbc.bmc_model.BmcWorld> {
+  v2.std.operation_realization.OperationRealization {
     identity: identity,
     initial: initial,
     epoch: epoch,
-    bindings: list_snoc_item(
+    bindings: std.algebra.list_snoc_item(
       xs: bmc_bindings(get: fn(w) { w }, put: fn(w, next) { next }),
-      item: virtual_delay_binding(at: sleep_delay_seconds_operation, seconds_input: "seconds"),
+      item: v2.std.operation_realization.virtual_delay_binding(at: sleep_delay_seconds_operation, seconds_input: "seconds"),
     ),
-    advance: bmc_advance,
+    advance: gunbc.bmc_model.bmc_advance,
   }
 }
 
 data megarac_operation_path: String = "dag/extdeps/bmc/megarac.dag"
 
-fn megarac_operation(operation: String) -> OperationRef {
-  OperationRef { path: megarac_operation_path, service: "megarac.Media", operation: operation }
+fn megarac_operation(operation: String) -> std.operation_argv.OperationRef {
+  std.operation_argv.OperationRef { path: megarac_operation_path, service: "megarac.Media", operation: operation }
 }
 
-fn curl_answer<S>(state: S, exit_code: Int, stdout: String, stderr: String) -> OperationStep<S> {
-  OperationObserved { observation: ShellObserved { observation: ShellProcessExited { exit_code: exit_code, stdout: stdout, stderr: stderr } }, state: state, elapsed: second(count: 1) }
+fn curl_answer<S>(state: S, exit_code: Int, stdout: String, stderr: String) -> v2.std.operation_realization.OperationStep<S> {
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: exit_code, stdout: stdout, stderr: stderr } }, state: state, elapsed: std.measure.second(count: 1) }
 }
 
-fn curl_refused_401<S>(state: S, with_status_line: Bool) -> OperationStep<S> {
-  curl_answer(state: state, exit_code: 22, stdout: if with_status_line { concat(megarac_invalid_session_body, "\n401") } else { megarac_invalid_session_body }, stderr: "curl: (22) The requested URL returned error: 401\n")
+fn curl_refused_401<S>(state: S, with_status_line: Bool) -> v2.std.operation_realization.OperationStep<S> {
+  curl_answer(state: state, exit_code: 22, stdout: if with_status_line { concat(extdeps.bmc.megarac_observed_output.megarac_invalid_session_body, "\n401") } else { extdeps.bmc.megarac_observed_output.megarac_invalid_session_body }, stderr: "curl: (22) The requested URL returned error: 401\n")
 }
 
-fn call_text(call: OperationCall, name: String) -> String {
-  match operation_input_text(invocation: call.invocation, name: name) { Present { value: v } => v Absent => "" }
+fn call_text(call: v2.std.operation_realization.OperationCall, name: String) -> String {
+  match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: name) { Present { value: v } => v Absent => "" }
 }
 
-fn megarac_configurations_body(media: MegaRacMediaWorld) -> String {
-  concat("[", concat(megarac_configuration_row(image_name: media.cd.image_name, redirection_status: media.cd.redirection_status, media_index: media.cd.media_index, session_index: media.cd.session_index), "]"))
+fn megarac_configurations_body(media: gunbc.megarac_media_model.MegaRacMediaWorld) -> String {
+  concat("[", concat(extdeps.bmc.megarac_observed_output.megarac_configuration_row(image_name: media.cd.image_name, redirection_status: media.cd.redirection_status, media_index: media.cd.media_index, session_index: media.cd.session_index), "]"))
 }
 
-fn megarac_images_body(media: MegaRacMediaWorld) -> String {
-  concat("[", concat(join(map(media.images, i => megarac_image_row(image_name: i.image_name, image_index: i.image_index)), ","), "]"))
+fn megarac_images_body(media: gunbc.megarac_media_model.MegaRacMediaWorld) -> String {
+  concat("[", concat(join(map(media.images, i => extdeps.bmc.megarac_observed_output.megarac_image_row(image_name: i.image_name, image_index: i.image_index)), ","), "]"))
 }
 
-fn megarac_read_header(fs: ModeledFilesystem, cwd: String, header_file: String) -> String {
-  match fs_file(fs: fs, path: fs_resolved(cwd: cwd, path: header_file)) {
+fn megarac_read_header(fs: gunbc.filesystem_model.ModeledFilesystem, cwd: String, header_file: String) -> String {
+  match gunbc.filesystem_model.fs_file(fs: fs, path: gunbc.filesystem_model.fs_resolved(cwd: cwd, path: header_file)) {
     Present { value: f } => f.content
     Absent => ""
   }
 }
 
 fn megarac_authenticated<S>(
-  get: fn(S) -> MegaRacMediaWorld,
-  fs: fn(S) -> ModeledFilesystem,
+  get: fn(S) -> gunbc.megarac_media_model.MegaRacMediaWorld,
+  fs: fn(S) -> gunbc.filesystem_model.ModeledFilesystem,
   cwd: fn(S) -> String,
-  render: fn(S, OperationCall) -> OperationStep<S>,
-) -> fn(S, OperationCall) -> OperationStep<S> {
+  render: fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S>,
+) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
   fn(state, call) {
-    if megarac_session_valid_by_header(
+    if gunbc.megarac_media_model.megarac_session_valid_by_header(
       world: get(state),
       cookie_jar: call_text(call: call, name: "cookie_jar"),
       header_content: megarac_read_header(fs: fs(state), cwd: cwd(state), header_file: call_text(call: call, name: "csrf_header_file")),
@@ -390,61 +340,61 @@ fn megarac_authenticated<S>(
   }
 }
 
-fn body_member_text(call: OperationCall, key: String) -> String? {
-  match parse_json_document(s: call_text(call: call, name: "json_body")) {
-    JsonDocumentParsed { value: doc } => json_string_member(doc: doc, key: key)
-    JsonDocumentUnreadable { gap: _ } => none
+fn body_member_text(call: v2.std.operation_realization.OperationCall, key: String) -> String? {
+  match extdeps.languages.json.parse.parse_json_document(s: call_text(call: call, name: "json_body")) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => gunbc.machine_intake.megarac_media_attach.json_string_member(doc: doc, key: key)
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
   }
 }
 
-fn body_member_int(call: OperationCall, key: String) -> Int? {
-  match parse_json_document(s: call_text(call: call, name: "json_body")) {
-    JsonDocumentParsed { value: doc } => match json_number_member(doc: doc, key: key) {
+fn body_member_int(call: v2.std.operation_realization.OperationCall, key: String) -> Int? {
+  match extdeps.languages.json.parse.parse_json_document(s: call_text(call: call, name: "json_body")) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match gunbc.machine_intake.megarac_media_attach.json_number_member(doc: doc, key: key) {
       Present { value: n } => parse_int(s: n)
       Absent => none
     }
-    JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
   }
 }
 
-fn megarac_bindings<S>(get: fn(S) -> MegaRacMediaWorld, put: fn(S, MegaRacMediaWorld) -> S, fs: fn(S) -> ModeledFilesystem, cwd: fn(S) -> String) -> List<OperationBinding<S>> {
+fn megarac_bindings<S>(get: fn(S) -> gunbc.megarac_media_model.MegaRacMediaWorld, put: fn(S, gunbc.megarac_media_model.MegaRacMediaWorld) -> S, fs: fn(S) -> gunbc.filesystem_model.ModeledFilesystem, cwd: fn(S) -> String) -> std.types.List<v2.std.operation_realization.OperationBinding<S>> {
   [
-    OperationBinding { at: megarac_operation(operation: "OpenSession"), handler: fn(state, call) {
-      let opened = megarac_open_session(world: get(state), cookie_jar: call_text(call: call, name: "cookie_jar"))
-      curl_answer(state: put(state, opened.world), exit_code: 0, stdout: megarac_session_body(csrf_token: opened.csrf_token), stderr: "")
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "OpenSession"), handler: fn(state, call) {
+      let opened = gunbc.megarac_media_model.megarac_open_session(world: get(state), cookie_jar: call_text(call: call, name: "cookie_jar"))
+      curl_answer(state: put(state, opened.world), exit_code: 0, stdout: extdeps.bmc.megarac_observed_output.megarac_session_body(csrf_token: opened.csrf_token), stderr: "")
     } },
-    OperationBinding { at: megarac_operation(operation: "ProbeSessionOnMediaRoute"), handler: fn(state, call) {
-      if megarac_session_valid_by_header(world: get(state), cookie_jar: call_text(call: call, name: "cookie_jar"), header_content: megarac_read_header(fs: fs(state), cwd: cwd(state), header_file: call_text(call: call, name: "csrf_header_file"))) {
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "ProbeSessionOnMediaRoute"), handler: fn(state, call) {
+      if gunbc.megarac_media_model.megarac_session_valid_by_header(world: get(state), cookie_jar: call_text(call: call, name: "cookie_jar"), header_content: megarac_read_header(fs: fs(state), cwd: cwd(state), header_file: call_text(call: call, name: "csrf_header_file"))) {
         curl_answer(state: state, exit_code: 0, stdout: concat(megarac_configurations_body(media: get(state)), "\n200"), stderr: "")
       } else { curl_refused_401(state: state, with_status_line: true) }
     } },
-    OperationBinding { at: megarac_operation(operation: "GetMediaGeneral"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "GetMediaGeneral"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
       let m = get(state)
-      curl_answer(state: state, exit_code: 0, stdout: megarac_media_general_body(server: m.share.server, source_path: m.share.source_path, share_type: m.share.share_type, mount_cd: m.mount_cd, cd_error_code: m.cd_error_code), stderr: "")
+      curl_answer(state: state, exit_code: 0, stdout: extdeps.bmc.megarac_observed_output.megarac_media_general_body(server: m.share.server, source_path: m.share.source_path, share_type: m.share.share_type, mount_cd: m.mount_cd, cd_error_code: m.cd_error_code), stderr: "")
     }) },
-    OperationBinding { at: megarac_operation(operation: "GetRemoteConfigurations"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "GetRemoteConfigurations"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
       curl_answer(state: state, exit_code: 0, stdout: megarac_configurations_body(media: get(state)), stderr: "")
     }) },
-    OperationBinding { at: megarac_operation(operation: "GetRemoteImages"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "GetRemoteImages"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
       curl_answer(state: state, exit_code: 0, stdout: megarac_images_body(media: get(state)), stderr: "")
     }) },
-    OperationBinding { at: megarac_operation(operation: "StartMedia"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "StartMedia"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
       match body_member_text(call: call, key: "image_name") {
-        Absent => OperationHarnessFault { reason: "start-media was dispatched without a readable image_name" as NonEmptyStr }
+        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "start-media was dispatched without a readable image_name" as std.types.NonEmptyStr }
         Present { value: name } => match body_member_int(call: call, key: "image_index") {
-          Absent => OperationHarnessFault { reason: "start-media was dispatched without a readable image_index" as NonEmptyStr }
-          Present { value: idx } => curl_answer(state: put(state, megarac_start_media(world: get(state), image_name: name, image_index: idx, now: call.now)), exit_code: 0, stdout: megarac_write_ack_body, stderr: "")
+          Absent => v2.std.operation_realization.OperationHarnessFault { reason: "start-media was dispatched without a readable image_index" as std.types.NonEmptyStr }
+          Present { value: idx } => curl_answer(state: put(state, gunbc.megarac_media_model.megarac_start_media(world: get(state), image_name: name, image_index: idx, now: call.now)), exit_code: 0, stdout: extdeps.bmc.megarac_observed_output.megarac_write_ack_body, stderr: "")
         }
       }
     }) },
-    OperationBinding { at: megarac_operation(operation: "StopMedia"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
-      curl_answer(state: put(state, megarac_stop_media(world: get(state))), exit_code: 0, stdout: megarac_write_ack_body, stderr: "")
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "StopMedia"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
+      curl_answer(state: put(state, gunbc.megarac_media_model.megarac_stop_media(world: get(state))), exit_code: 0, stdout: extdeps.bmc.megarac_observed_output.megarac_write_ack_body, stderr: "")
     }) },
-    OperationBinding { at: megarac_operation(operation: "CloseSession"), handler: fn(state, call) {
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "CloseSession"), handler: fn(state, call) {
       let cookie = call_text(call: call, name: "cookie_jar")
       let header = megarac_read_header(fs: fs(state), cwd: cwd(state), header_file: call_text(call: call, name: "csrf_header_file"))
-      if megarac_session_valid_by_header(world: get(state), cookie_jar: cookie, header_content: header) {
-        curl_answer(state: put(state, megarac_close_session_by_header(world: get(state), cookie_jar: cookie, header_content: header)), exit_code: 0, stdout: megarac_write_ack_body, stderr: "")
+      if gunbc.megarac_media_model.megarac_session_valid_by_header(world: get(state), cookie_jar: cookie, header_content: header) {
+        curl_answer(state: put(state, gunbc.megarac_media_model.megarac_close_session_by_header(world: get(state), cookie_jar: cookie, header_content: header)), exit_code: 0, stdout: extdeps.bmc.megarac_observed_output.megarac_write_ack_body, stderr: "")
       } else { curl_refused_401(state: state, with_status_line: false) }
     } },
   ]

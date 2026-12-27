@@ -1,32 +1,25 @@
 module extdeps.transports.file
 
-import std.optional { optional_absent, optional_present }
-import std.types { FermiDepth, Int, String }
-import std.measure { ByteSize, byte_size_count }
-import extdeps.filesystem.filesystem_io { FilesystemFailureKind }
-import std.fidelity { TransportFidelity }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/functions/read.html"
   }
 }
 
-data file_transport_fidelity: TransportFidelity = TransportFidelity { depth: S, hermetic: true }
+data file_transport_fidelity: std.fidelity.TransportFidelity = std.fidelity.TransportFidelity { depth: S, hermetic: true }
 
 type FileTransportConfig {
   base_path: String
 }
 
 type FileExchangeObservation
-  = FileOperationSucceeded { byte_count: ByteSize, content: String }
-  | FileOperationFailed { kind: FilesystemFailureKind, error: String }
+  = FileOperationSucceeded { byte_count: std.measure.ByteSize, content: String }
+  | FileOperationFailed { kind: extdeps.filesystem.filesystem_io.FilesystemFailureKind, error: String }
 
-fn file_observation_byte_count(bytes: ByteSize) -> Int {
-  byte_size_count(b: bytes) as Int
+fn file_observation_byte_count(bytes: std.measure.ByteSize) -> Int {
+  std.measure.byte_size_count(b: bytes) as Int
 }
 
 type FileOutputChannel
@@ -38,13 +31,13 @@ type FileOutputChannel
   | FileContent
 
 fn file_output_channel_of_key(key: String) -> FileOutputChannel? {
-  if key == "write_success" || key == "read_success" || key == "delete_success" || key == "list_success" || key == "success" { optional_present(value: FileSuccess) }
-  else if key == "bytes_written" || key == "bytes" || key == "byte_count" { optional_present(value: FileByteCount) }
-  else if key == "path" { optional_present(value: FilePath) }
-  else if key == "error" { optional_present(value: FileError) }
-  else if key == "error_kind" { optional_present(value: FileErrorKind) }
-  else if key == "content" || key == "entries" { optional_present(value: extdeps.transports.file.FileContent) }
-  else { optional_absent() }
+  if key == "write_success" || key == "read_success" || key == "delete_success" || key == "list_success" || key == "success" { std.optional.optional_present(value: FileSuccess) }
+  else if key == "bytes_written" || key == "bytes" || key == "byte_count" { std.optional.optional_present(value: FileByteCount) }
+  else if key == "path" { std.optional.optional_present(value: FilePath) }
+  else if key == "error" { std.optional.optional_present(value: FileError) }
+  else if key == "error_kind" { std.optional.optional_present(value: FileErrorKind) }
+  else if key == "content" || key == "entries" { std.optional.optional_present(value: extdeps.transports.file.FileContent) }
+  else { std.optional.optional_absent() }
 }
 
 type FileBindingField
@@ -52,7 +45,7 @@ type FileBindingField
   | FileBindingVerb
 
 fn file_binding_field_of_key(key: String) -> FileBindingField? {
-  if key == "path" { optional_present(value: FileBindingPath) }
-  else if key == "verb" { optional_present(value: FileBindingVerb) }
-  else { optional_absent() }
+  if key == "path" { std.optional.optional_present(value: FileBindingPath) }
+  else if key == "verb" { std.optional.optional_present(value: FileBindingVerb) }
+  else { std.optional.optional_absent() }
 }

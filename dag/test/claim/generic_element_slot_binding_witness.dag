@@ -1,12 +1,5 @@
 module test.claim.generic_element_slot_binding_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn slot_prelude() -> String {
   "type Payload {\n  digest: String\n}\n\ntype Hash = Payload\n\nfn sk<Q, K>(xs: List<Q>, key: fn(Q) -> K) -> List<Q> {\n  xs\n}\n\nfn take(p: Payload) -> String {\n  p.digest\n}\n\n"
@@ -72,44 +65,44 @@ fn slot_kernel_split_annotated_source() -> String {
   "module slotbind.kernelsplitann\n\nimport std.algebra { skip }\nimport std.optional { Present, Absent }\nimport std.types { List, String, Bool }\n\nfn second_nonempty(s: String) -> Bool {\n  let parts: List<String> = split(s: s, delimiter: \"/\")\n  match skip(parts, n: 1) |> first {\n    Present { value: v } => v != \"\"\n    Absent => false\n  }\n}\n"
 }
 
-test data a_lambda_key_reads_a_field_through_an_alias_element_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_alias_key_source())), "src/slotbind_aliaskey.rs", ["keyed"], ["compile_error"])
+test data a_lambda_key_reads_a_field_through_an_alias_element_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_alias_key_source())), "src/slotbind_aliaskey.rs", ["keyed"], ["compile_error"])
 
-test data a_kernel_built_list_binds_a_declared_generic_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_kernel_split_source())), "src/slotbind_kernelsplit.rs", ["second_nonempty"], ["compile_error"])
+test data a_kernel_built_list_binds_a_declared_generic_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_kernel_split_source())), "src/slotbind_kernelsplit.rs", ["second_nonempty"], ["compile_error"])
 
-test data a_kernel_built_list_with_an_annotated_let_binds_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_kernel_split_annotated_source())), "src/slotbind_kernelsplitann.rs", ["second_nonempty"], ["compile_error"])
+test data a_kernel_built_list_with_an_annotated_let_binds_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_kernel_split_annotated_source())), "src/slotbind_kernelsplitann.rs", ["second_nonempty"], ["compile_error"])
 
-test data an_unbound_parameter_element_still_refuses_a_field_read_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(slot_unbound_param_field_source())), "src/slotbind_unboundparam.rs")
+test data an_unbound_parameter_element_still_refuses_a_field_read_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_unbound_param_field_source())), "src/slotbind_unboundparam.rs")
 
-test data an_unbound_parameter_module_without_the_read_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_unbound_param_control_source())), "src/slotbind_unboundparam.rs", ["field_on_unbound"], ["compile_error"])
+test data an_unbound_parameter_module_without_the_read_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_unbound_param_control_source())), "src/slotbind_unboundparam.rs", ["field_on_unbound"], ["compile_error"])
 
-test data a_lambda_key_reads_a_field_through_a_record_element_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_record_key_source())), "src/slotbind_recordkey.rs", ["keyed"], ["compile_error"])
+test data a_lambda_key_reads_a_field_through_a_record_element_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_record_key_source())), "src/slotbind_recordkey.rs", ["keyed"], ["compile_error"])
 
-test data an_alias_element_inhabits_its_records_formal_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_alias_at_formal_source())), "src/slotbind_aliasformal.rs", ["keyed"], ["compile_error"])
+test data an_alias_element_inhabits_its_records_formal_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_alias_at_formal_source())), "src/slotbind_aliasformal.rs", ["keyed"], ["compile_error"])
 
-test data an_alias_element_still_refuses_an_undeclared_field_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(slot_alias_undeclared_source())), "src/slotbind_aliasnope.rs")
+test data an_alias_element_still_refuses_an_undeclared_field_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_alias_undeclared_source())), "src/slotbind_aliasnope.rs")
 
-test data an_alias_element_module_without_the_undeclared_read_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_alias_undeclared_control_source())), "src/slotbind_aliasnope.rs", ["keyed"], ["compile_error"])
+test data an_alias_element_module_without_the_undeclared_read_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_alias_undeclared_control_source())), "src/slotbind_aliasnope.rs", ["keyed"], ["compile_error"])
 
-test data a_mapped_lambda_key_reads_a_field_through_an_alias_element_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(mapped_alias_key_source())), "src/slotbind_mappedalias.rs", ["digests"], ["compile_error"])
+test data a_mapped_lambda_key_reads_a_field_through_an_alias_element_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(mapped_alias_key_source())), "src/slotbind_mappedalias.rs", ["digests"], ["compile_error"])
 
-test data a_mapped_lambda_key_reads_a_field_through_a_record_element_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(mapped_record_key_source())), "src/slotbind_mappedrecord.rs", ["digests"], ["compile_error"])
+test data a_mapped_lambda_key_reads_a_field_through_a_record_element_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(mapped_record_key_source())), "src/slotbind_mappedrecord.rs", ["digests"], ["compile_error"])
 
-test data a_mapped_alias_element_still_refuses_an_undeclared_field_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(mapped_alias_undeclared_source())), "src/slotbind_mappednope.rs")
+test data a_mapped_alias_element_still_refuses_an_undeclared_field_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(mapped_alias_undeclared_source())), "src/slotbind_mappednope.rs")
 
-test data a_mapped_alias_element_module_without_the_undeclared_read_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(mapped_alias_undeclared_control_source())), "src/slotbind_mappednope.rs", ["digests"], ["compile_error"])
+test data a_mapped_alias_element_module_without_the_undeclared_read_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(mapped_alias_undeclared_control_source())), "src/slotbind_mappednope.rs", ["digests"], ["compile_error"])
 
 fn slot_branch_join_source() -> String {
   "module slotbind.branchjoin\n\nimport std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length }\nimport std.types { List, String, Bool }\n\ntype Qn = FreeMonoid<String>\n\nfn qn_eq(a: Qn, b: Qn) -> Bool {\n  fold_list(xs: a, empty: false, cons: fn(any, e) { any || (e == \"x\") }) && fold_list(xs: b, empty: false, cons: fn(any, e) { any || (e == \"x\") })\n}\n\nfn has_example(examples: List<Qn>, module: Qn) -> Bool {\n  fold_list(xs: examples, empty: false, cons: fn(any, e) { any || qn_eq(a: e, b: module) })\n}\n\nfn add_example(examples: List<Qn>, module: Qn) -> List<Qn> {\n  if length(xs: examples) >= 2 {\n    examples\n  } else if has_example(examples: examples, module: module) {\n    examples\n  } else {\n    list_snoc_item(xs: examples, item: module)\n  }\n}\n"
@@ -119,11 +112,11 @@ fn slot_branch_join_control_source() -> String {
   "module slotbind.branchjoin\n\nimport std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length }\nimport std.types { List, String, Bool }\n\ntype Qn = FreeMonoid<String>\n\nfn qn_eq(a: Qn, b: Qn) -> Bool {\n  fold_list(xs: a, empty: false, cons: fn(any, e) { any || (e == \"x\") }) && fold_list(xs: b, empty: false, cons: fn(any, e) { any || (e == \"x\") })\n}\n\nfn has_example(examples: List<Qn>, module: Qn) -> Bool {\n  fold_list(xs: examples, empty: false, cons: fn(any, e) { any || qn_eq(a: e, b: module) })\n}\n\nfn add_example(examples: List<Qn>, module: Qn) -> List<Qn> {\n  if length(xs: examples) >= 2 {\n    examples\n  } else if has_example(examples: examples, module: module) {\n    examples\n  } else {\n    examples\n  }\n}\n"
 }
 
-test data a_branch_join_over_a_rebuilt_alias_list_types_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_branch_join_source())), "src/slotbind_branchjoin.rs", ["add_example"], ["compile_error"])
+test data a_branch_join_over_a_rebuilt_alias_list_types_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_branch_join_source())), "src/slotbind_branchjoin.rs", ["add_example"], ["compile_error"])
 
-test data a_branch_join_without_the_rebuild_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_branch_join_control_source())), "src/slotbind_branchjoin.rs", ["add_example"], ["compile_error"])
+test data a_branch_join_without_the_rebuild_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_branch_join_control_source())), "src/slotbind_branchjoin.rs", ["add_example"], ["compile_error"])
 
 fn slot_branch_join_wrapper_rebuild_source() -> String {
   "module slotbind.branchjoinwrapper\n\nimport std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length }\nimport std.types { List, String, Bool }\n\ntype Qn = FreeMonoid<String>\n\nfn qn_eq(a: Qn, b: Qn) -> Bool {\n  fold_list(xs: a, empty: false, cons: fn(any, e) { any || (e == \"x\") }) && fold_list(xs: b, empty: false, cons: fn(any, e) { any || (e == \"x\") })\n}\n\nfn has_example(examples: List<Qn>, module: Qn) -> Bool {\n  fold_list(xs: examples, empty: false, cons: fn(any, e) { any || qn_eq(a: e, b: module) })\n}\n\nfn qn_snoc<T>(xs: List<T>, item: T) -> List<T> {\n  list_snoc_item(xs: xs, item: item)\n}\n\nfn add_example(examples: List<Qn>, module: Qn) -> List<Qn> {\n  if length(xs: examples) >= 2 {\n    examples\n  } else if has_example(examples: examples, module: module) {\n    examples\n  } else {\n    qn_snoc(xs: examples, item: module)\n  }\n}\n"
@@ -133,11 +126,11 @@ fn slot_branch_join_wrapper_rebuild_control_source() -> String {
   "module slotbind.branchjoinwrapper\n\nimport std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length }\nimport std.types { List, String, Bool }\n\ntype Qn = FreeMonoid<String>\n\nfn qn_eq(a: Qn, b: Qn) -> Bool {\n  fold_list(xs: a, empty: false, cons: fn(any, e) { any || (e == \"x\") }) && fold_list(xs: b, empty: false, cons: fn(any, e) { any || (e == \"x\") })\n}\n\nfn has_example(examples: List<Qn>, module: Qn) -> Bool {\n  fold_list(xs: examples, empty: false, cons: fn(any, e) { any || qn_eq(a: e, b: module) })\n}\n\nfn qn_snoc<T>(xs: List<T>, item: T) -> List<T> {\n  list_snoc_item(xs: xs, item: item)\n}\n\nfn add_example(examples: List<Qn>, module: Qn) -> List<Qn> {\n  if length(xs: examples) >= 2 {\n    examples\n  } else if has_example(examples: examples, module: module) {\n    examples\n  } else {\n    examples\n  }\n}\n"
 }
 
-test data a_branch_join_over_a_wrapper_rebuilt_alias_list_types_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_branch_join_wrapper_rebuild_source())), "src/slotbind_branchjoinwrapper.rs", ["add_example"], ["compile_error"])
+test data a_branch_join_over_a_wrapper_rebuilt_alias_list_types_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_branch_join_wrapper_rebuild_source())), "src/slotbind_branchjoinwrapper.rs", ["add_example"], ["compile_error"])
 
-test data a_branch_join_over_a_wrapper_rebuilt_alias_list_without_the_rebuild_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_branch_join_wrapper_rebuild_control_source())), "src/slotbind_branchjoinwrapper.rs", ["add_example"], ["compile_error"])
+test data a_branch_join_over_a_wrapper_rebuilt_alias_list_without_the_rebuild_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_branch_join_wrapper_rebuild_control_source())), "src/slotbind_branchjoinwrapper.rs", ["add_example"], ["compile_error"])
 
 fn slot_branch_join_two_branch_source() -> String {
   "module slotbind.branchjointwo\n\nimport std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length }\nimport std.types { List, String, Bool }\n\ntype Qn = FreeMonoid<String>\n\nfn qn_eq(a: Qn, b: Qn) -> Bool {\n  fold_list(xs: a, empty: false, cons: fn(any, e) { any || (e == \"x\") }) && fold_list(xs: b, empty: false, cons: fn(any, e) { any || (e == \"x\") })\n}\n\nfn has_example(examples: List<Qn>, module: Qn) -> Bool {\n  fold_list(xs: examples, empty: false, cons: fn(any, e) { any || qn_eq(a: e, b: module) })\n}\n\nfn add_example(examples: List<Qn>, module: Qn) -> List<Qn> {\n  if has_example(examples: examples, module: module) {\n    examples\n  } else {\n    list_snoc_item(xs: examples, item: module)\n  }\n}\n"
@@ -147,29 +140,29 @@ fn slot_branch_join_two_branch_control_source() -> String {
   "module slotbind.branchjointwo\n\nimport std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length }\nimport std.types { List, String, Bool }\n\ntype Qn = FreeMonoid<String>\n\nfn qn_eq(a: Qn, b: Qn) -> Bool {\n  fold_list(xs: a, empty: false, cons: fn(any, e) { any || (e == \"x\") }) && fold_list(xs: b, empty: false, cons: fn(any, e) { any || (e == \"x\") })\n}\n\nfn has_example(examples: List<Qn>, module: Qn) -> Bool {\n  fold_list(xs: examples, empty: false, cons: fn(any, e) { any || qn_eq(a: e, b: module) })\n}\n\nfn add_example(examples: List<Qn>, module: Qn) -> List<Qn> {\n  if has_example(examples: examples, module: module) {\n    examples\n  } else {\n    examples\n  }\n}\n"
 }
 
-test data a_two_branch_join_over_a_rebuilt_alias_list_types_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_branch_join_two_branch_source())), "src/slotbind_branchjointwo.rs", ["add_example"], ["compile_error"])
+test data a_two_branch_join_over_a_rebuilt_alias_list_types_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_branch_join_two_branch_source())), "src/slotbind_branchjointwo.rs", ["add_example"], ["compile_error"])
 
-test data a_two_branch_join_over_a_rebuilt_alias_list_without_the_rebuild_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(slot_branch_join_two_branch_control_source())), "src/slotbind_branchjointwo.rs", ["add_example"], ["compile_error"])
+test data a_two_branch_join_over_a_rebuilt_alias_list_without_the_rebuild_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(slot_branch_join_two_branch_control_source())), "src/slotbind_branchjointwo.rs", ["add_example"], ["compile_error"])
 
 fn empty_element_join_source() -> String {
   "module slotbind.emptyjoin\n\nimport std.algebra { list_snoc_item }\nimport std.types { List, String, Bool }\n\nfn ladder_or_empty(flag: Bool, strings: List<String>) -> List<String> {\n  if flag {\n    list_snoc_item(xs: strings, item: \"x\")\n  } else {\n    []\n  }\n}\n"
 }
 
-test data a_branch_join_of_an_empty_list_against_a_concrete_list_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(empty_element_join_source())), "src/slotbind_emptyjoin.rs", ["ladder_or_empty"], ["compile_error"])
+test data a_branch_join_of_an_empty_list_against_a_concrete_list_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(empty_element_join_source())), "src/slotbind_emptyjoin.rs", ["ladder_or_empty"], ["compile_error"])
 
 fn incompatible_element_join_source() -> String {
   "module slotbind.incompatjoin\n\nimport std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list }\nimport std.types { List, String, Bool }\n\ntype Qn = FreeMonoid<String>\n\nfn qn_eq(a: Qn, b: Qn) -> Bool {\n  fold_list(xs: a, empty: false, cons: fn(any, e) { any || (e == \"x\") }) && fold_list(xs: b, empty: false, cons: fn(any, e) { any || (e == \"x\") })\n}\n\nfn has_example(examples: List<Qn>, module: Qn) -> Bool {\n  fold_list(xs: examples, empty: false, cons: fn(any, e) { any || qn_eq(a: e, b: module) })\n}\n\nfn rebuild_or_strings(flag: Bool, examples: List<Qn>, strs: List<String>, module: Qn) -> List<Qn> {\n  if flag {\n    list_snoc_item(xs: examples, item: module)\n  } else {\n    strs\n  }\n}\n"
 }
 
-test data a_branch_join_over_incompatible_elements_still_refuses_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(incompatible_element_join_source())), "src/slotbind_incompatjoin.rs")
+test data a_branch_join_over_incompatible_elements_still_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(incompatible_element_join_source())), "src/slotbind_incompatjoin.rs")
 
 fn generic_fold_field_defer_source() -> String {
   "module slotbind.genericfold\n\nimport std.algebra { fold_list }\nimport std.types { List, String, Bool }\n\nfn any_matching<T>(xs: List<T>, flag: Bool) -> Bool {\n  fold_list(xs: xs, empty: false, cons: fn(any, e) { any || flag })\n}\n"
 }
 
-test data a_generic_fold_lambda_param_keeps_type_variable_identity_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(generic_fold_field_defer_source())), "src/slotbind_genericfold.rs", ["any_matching"], ["compile_error"])
+test data a_generic_fold_lambda_param_keeps_type_variable_identity_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(generic_fold_field_defer_source())), "src/slotbind_genericfold.rs", ["any_matching"], ["compile_error"])

@@ -1,65 +1,53 @@
 module test.claim.env_execution_authority_witness
 
-import std.types { String, List }
-import std.algebra { length }
-import std.env_binding { EnvBinding, EnvSet, EnvUnset }
-import extdeps.tools.env {
-  env_absolute_program,
-  env_path_resolved_program,
-  env_binding_argv,
-  env_bindings_argv,
-  env_prefixed_argv,
-  env_prefixed_args,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn an_assignment_occupies_one_argv_element() -> Bool {
-  env_binding_argv(binding: EnvSet { name: "A", value: "b" }) == ["A=b"]
+  extdeps.tools.env.env_binding_argv(binding: std.env_binding.EnvSet { name: "A", value: "b" }) == ["A=b"]
 }
 
 test fn an_unset_occupies_two_argv_elements() -> Bool {
-  env_binding_argv(binding: EnvUnset { name: "A" }) == ["-u", "A"]
-    && length(xs: env_binding_argv(binding: EnvSet { name: "A", value: "b" })) == 1
+  extdeps.tools.env.env_binding_argv(binding: std.env_binding.EnvUnset { name: "A" }) == ["-u", "A"]
+    && std.algebra.length(xs: extdeps.tools.env.env_binding_argv(binding: std.env_binding.EnvSet { name: "A", value: "b" })) == 1
 }
 
 test fn setting_to_empty_is_not_the_same_as_unsetting() -> Bool {
-  env_binding_argv(binding: EnvSet { name: "RUSTC_WRAPPER", value: "" })
-    != env_binding_argv(binding: EnvUnset { name: "RUSTC_WRAPPER" })
+  extdeps.tools.env.env_binding_argv(binding: std.env_binding.EnvSet { name: "RUSTC_WRAPPER", value: "" })
+    != extdeps.tools.env.env_binding_argv(binding: std.env_binding.EnvUnset { name: "RUSTC_WRAPPER" })
 }
 
 test fn bindings_precede_the_command_and_the_binary_leads() -> Bool {
-  env_prefixed_argv(
-    bindings: [EnvSet { name: "GIT_INDEX_FILE", value: "/tmp/i" }],
+  extdeps.tools.env.env_prefixed_argv(
+    bindings: [std.env_binding.EnvSet { name: "GIT_INDEX_FILE", value: "/tmp/i" }],
     command_argv: ["git", "read-tree", "HEAD"],
   ) == ["/usr/bin/env", "GIT_INDEX_FILE=/tmp/i", "git", "read-tree", "HEAD"]
 }
 
 test fn the_tail_producer_is_the_vector_without_the_binary() -> Bool {
   concat(
-    [env_absolute_program().invocation as String],
-    env_prefixed_args(
-      bindings: [EnvUnset { name: "RUSTC_WRAPPER" }, EnvSet { name: "CARGO_BUILD_JOBS", value: "1" }],
+    [extdeps.tools.env.env_absolute_program().invocation as String],
+    extdeps.tools.env.env_prefixed_args(
+      bindings: [std.env_binding.EnvUnset { name: "RUSTC_WRAPPER" }, std.env_binding.EnvSet { name: "CARGO_BUILD_JOBS", value: "1" }],
       command_argv: ["cargo", "build"],
     ),
-  ) == env_prefixed_argv(
-    bindings: [EnvUnset { name: "RUSTC_WRAPPER" }, EnvSet { name: "CARGO_BUILD_JOBS", value: "1" }],
+  ) == extdeps.tools.env.env_prefixed_argv(
+    bindings: [std.env_binding.EnvUnset { name: "RUSTC_WRAPPER" }, std.env_binding.EnvSet { name: "CARGO_BUILD_JOBS", value: "1" }],
     command_argv: ["cargo", "build"],
   )
 }
 
 test fn the_binary_is_absolute_not_a_path_lookup() -> Bool {
-  (env_absolute_program().invocation as String) == "/usr/bin/env"
+  (extdeps.tools.env.env_absolute_program().invocation as String) == "/usr/bin/env"
 }
 
 test fn the_path_resolved_name_is_a_second_fact_not_the_binary_path() -> Bool {
-  (env_path_resolved_program().invocation as String) == "env"
-    && (env_absolute_program().invocation as String) == "/usr/bin/env"
-    && (env_path_resolved_program().invocation as String) != (env_absolute_program().invocation as String)
+  (extdeps.tools.env.env_path_resolved_program().invocation as String) == "env"
+    && (extdeps.tools.env.env_absolute_program().invocation as String) == "/usr/bin/env"
+    && (extdeps.tools.env.env_path_resolved_program().invocation as String) != (extdeps.tools.env.env_absolute_program().invocation as String)
 }
 
 test fn every_unset_precedes_every_assignment_whatever_the_list_order() -> Bool {
-  env_bindings_argv(bindings: [EnvSet { name: "A", value: "1" }, EnvUnset { name: "B" }, EnvSet { name: "C", value: "3" }, EnvUnset { name: "D" }])
+  extdeps.tools.env.env_bindings_argv(bindings: [std.env_binding.EnvSet { name: "A", value: "1" }, std.env_binding.EnvUnset { name: "B" }, std.env_binding.EnvSet { name: "C", value: "3" }, std.env_binding.EnvUnset { name: "D" }])
     == ["-u", "B", "-u", "D", "A=1", "C=3"]
 }

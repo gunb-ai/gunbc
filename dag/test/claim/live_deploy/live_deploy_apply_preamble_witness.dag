@@ -1,34 +1,9 @@
 module test.claim.live_deploy.live_deploy_apply_preamble_witness
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.algebra { list_map, length }
-import std.optional { Optional, Absent, Present }
-import extdeps.exec.command { argv_words }
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_ipv4 }
-import extdeps.network.ipv4 { ipv4_address }
-import gunbc.ci.ci_deploy_access { DeployAccess, ci_deploy_srv1_access }
-import gunbc.ci.ci_deploy_sudoers { deploy_sudoers_dropin_body }
-import gunbc.host.host_effect_realize {
-  LiveDeployPreambleStep, ScratchAcquire, SudoersStage, SudoersVisudoCheck, SudoersInstall,
-  SudoersPolicyFinal, GrantAdmission, PrincipalCheck, PrincipalEnsure, ScratchCleanup,
-  LiveDeployPreambleLeg, PreambleArgv, PreambleStdin, PreambleEffect, PreambleEither,
-  LiveDeployPreambleLegState, PreambleLegOk, PreambleLegFailed,
-  LegTransportRefused, LegExited, LegEffectRefusedArm,
-  LiveDeployPreambleInjected, AllLegsSucceed, PrincipalAbsent,
-  LiveDeployPreambleRun,
-  LiveDeployPreambleVerdict, PreambleConverged, PreambleRefused,
-  live_deploy_preamble_step_name, live_deploy_preamble_leg_step, live_deploy_preamble_legs,
-  live_deploy_preamble_fold, live_deploy_preamble_verdict,
-  live_deploy_apply_preamble_on_host,
-}
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,SshTarget, FleetSshExecutionContext }
-import gunbc.fleet.fleet_intent { srv1_host }
-import gunbc.host.host_effect { HostEffectTransport, FleetSsh }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_execution_context_hermetic_witness_fixture }
 
-data preamble_principal: NonEmptyStr = "gunbc-publish" as NonEmptyStr
+data preamble_principal: std.types.NonEmptyStr = "gunbc-publish" as std.types.NonEmptyStr
 
-data preamble_grant_count: Int = length(xs: ci_deploy_srv1_access.privileged_commands)
+data preamble_grant_count: Int = std.algebra.length(xs: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.privileged_commands)
 
 data preamble_leg_count: Int = 4 + preamble_grant_count + 1
 
@@ -36,101 +11,101 @@ data preamble_call_count_when_principal_exists: Int = preamble_leg_count
 
 data preamble_call_count_when_principal_absent: Int = preamble_leg_count + 1
 
-fn w_legs() -> List<LiveDeployPreambleLeg> {
-  live_deploy_preamble_legs(
-    access: ci_deploy_srv1_access,
+fn w_legs() -> std.types.List<gunbc.host.host_effect_realize.LiveDeployPreambleLeg> {
+  gunbc.host.host_effect_realize.live_deploy_preamble_legs(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
     scratch: "/tmp/gunbc-deploy-preamble.AAAAAA",
     principal: preamble_principal,
   )
 }
 
-fn w_fold(injected: LiveDeployPreambleInjected) -> LiveDeployPreambleRun {
-  live_deploy_preamble_fold(legs: w_legs(), injected: injected)
+fn w_fold(injected: gunbc.host.host_effect_realize.LiveDeployPreambleInjected) -> gunbc.host.host_effect_realize.LiveDeployPreambleRun {
+  gunbc.host.host_effect_realize.live_deploy_preamble_fold(legs: w_legs(), injected: injected)
 }
 
-fn w_state(run: LiveDeployPreambleRun) -> LiveDeployPreambleLegState {
-  match run { LiveDeployPreambleRun { state: st, observations: _ } => st }
+fn w_state(run: gunbc.host.host_effect_realize.LiveDeployPreambleRun) -> gunbc.host.host_effect_realize.LiveDeployPreambleLegState {
+  match run { gunbc.host.host_effect_realize.LiveDeployPreambleRun { state: st, observations: _ } => st }
 }
 
-fn w_calls(run: LiveDeployPreambleRun) -> Int {
-  match run { LiveDeployPreambleRun { state: _, observations: o } => o }
+fn w_calls(run: gunbc.host.host_effect_realize.LiveDeployPreambleRun) -> Int {
+  match run { gunbc.host.host_effect_realize.LiveDeployPreambleRun { state: _, observations: o } => o }
 }
 
-fn w_verdict(state: LiveDeployPreambleLegState, cleanup_failure: Optional<String>) -> LiveDeployPreambleVerdict {
-  live_deploy_preamble_verdict(state: state, cleanup_failure: cleanup_failure, scratch: "/tmp/gunbc-deploy-preamble.AAAAAA", principal: "gunbc-publish")
+fn w_verdict(state: gunbc.host.host_effect_realize.LiveDeployPreambleLegState, cleanup_failure: std.optional.Optional<String>) -> gunbc.host.host_effect_realize.LiveDeployPreambleVerdict {
+  gunbc.host.host_effect_realize.live_deploy_preamble_verdict(state: state, cleanup_failure: cleanup_failure, scratch: "/tmp/gunbc-deploy-preamble.AAAAAA", principal: "gunbc-publish")
 }
 
-fn w_leg_at(step: LiveDeployPreambleStep) -> Optional<LiveDeployPreambleLeg> {
-  let want = live_deploy_preamble_step_name(step: step)
+fn w_leg_at(step: gunbc.host.host_effect_realize.LiveDeployPreambleStep) -> std.optional.Optional<gunbc.host.host_effect_realize.LiveDeployPreambleLeg> {
+  let want = gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: step)
   fold(
     w_legs(),
-    init: Absent,
+    init: std.optional.Absent,
     f: (acc, leg) =>
       match acc {
-        Present { value: _ } => acc
-        Absent =>
-          if live_deploy_preamble_step_name(step: live_deploy_preamble_leg_step(leg: leg)) == want {
-            Present { value: leg }
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.live_deploy_preamble_leg_step(leg: leg)) == want {
+            std.optional.Present { value: leg }
           } else {
-            Absent
+            std.optional.Absent
           }
       },
   )
 }
 
-fn w_words(leg: LiveDeployPreambleLeg) -> String {
+fn w_words(leg: gunbc.host.host_effect_realize.LiveDeployPreambleLeg) -> String {
   match leg {
-    PreambleArgv { step: _, command: c } => join(argv_words(command: c), "\n")
-    PreambleStdin { step: _, command: c, payload: _ } => join(argv_words(command: c), "\n")
-    PreambleEffect { step: _, effect: _ } => ""
-    PreambleEither { check_step: _, check: c, act_step: _, act: a } =>
-      join([join(argv_words(command: c), "\n"), "\u{1f431}", join(argv_words(command: a), "\n")], "")
+    gunbc.host.host_effect_realize.PreambleArgv { step: _, command: c } => join(extdeps.exec.command.argv_words(command: c), "\n")
+    gunbc.host.host_effect_realize.PreambleStdin { step: _, command: c, payload: _ } => join(extdeps.exec.command.argv_words(command: c), "\n")
+    gunbc.host.host_effect_realize.PreambleEffect { step: _, effect: _ } => ""
+    gunbc.host.host_effect_realize.PreambleEither { check_step: _, check: c, act_step: _, act: a } =>
+      join([join(extdeps.exec.command.argv_words(command: c), "\n"), "\u{1f431}", join(extdeps.exec.command.argv_words(command: a), "\n")], "")
   }
 }
 
-fn w_payload(leg: LiveDeployPreambleLeg) -> String {
+fn w_payload(leg: gunbc.host.host_effect_realize.LiveDeployPreambleLeg) -> String {
   match leg {
-    PreambleStdin { step: _, command: _, payload: p } => p
+    gunbc.host.host_effect_realize.PreambleStdin { step: _, command: _, payload: p } => p
     _ => ""
   }
 }
 
 test fn every_script_command_has_its_own_named_step() -> Bool {
-  string_contains(s: live_deploy_preamble_step_name(step: ScratchAcquire), pattern: "scratch-acquire")
-    && string_contains(s: live_deploy_preamble_step_name(step: SudoersStage), pattern: "sudoers-stage")
-    && string_contains(s: live_deploy_preamble_step_name(step: SudoersVisudoCheck), pattern: "sudoers-visudo-check")
-    && string_contains(s: live_deploy_preamble_step_name(step: SudoersInstall), pattern: "sudoers-install")
-    && string_contains(s: live_deploy_preamble_step_name(step: SudoersPolicyFinal), pattern: "sudoers-policy-final")
-    && string_contains(s: live_deploy_preamble_step_name(step: GrantAdmission), pattern: "grant-admission")
-    && string_contains(s: live_deploy_preamble_step_name(step: PrincipalCheck), pattern: "principal-check")
-    && string_contains(s: live_deploy_preamble_step_name(step: PrincipalEnsure), pattern: "principal-ensure")
-    && string_contains(s: live_deploy_preamble_step_name(step: ScratchCleanup), pattern: "scratch-cleanup")
+  string_contains(s: gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.ScratchAcquire), pattern: "scratch-acquire")
+    && string_contains(s: gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.SudoersStage), pattern: "sudoers-stage")
+    && string_contains(s: gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.SudoersVisudoCheck), pattern: "sudoers-visudo-check")
+    && string_contains(s: gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.SudoersInstall), pattern: "sudoers-install")
+    && string_contains(s: gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.SudoersPolicyFinal), pattern: "sudoers-policy-final")
+    && string_contains(s: gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.GrantAdmission), pattern: "grant-admission")
+    && string_contains(s: gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.PrincipalCheck), pattern: "principal-check")
+    && string_contains(s: gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.PrincipalEnsure), pattern: "principal-ensure")
+    && string_contains(s: gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: gunbc.host.host_effect_realize.ScratchCleanup), pattern: "scratch-cleanup")
 }
 
-fn w_leg_step_text(leg: LiveDeployPreambleLeg) -> String {
+fn w_leg_step_text(leg: gunbc.host.host_effect_realize.LiveDeployPreambleLeg) -> String {
   match leg {
-    PreambleArgv { step: s, command: _ } => live_deploy_preamble_step_name(step: s)
-    PreambleStdin { step: s, command: _, payload: _ } => live_deploy_preamble_step_name(step: s)
-    PreambleEffect { step: s, effect: _ } => live_deploy_preamble_step_name(step: s)
-    PreambleEither { check_step: cs, check: _, act_step: as_, act: _ } =>
-      join([live_deploy_preamble_step_name(step: cs), live_deploy_preamble_step_name(step: as_)], " || ")
+    gunbc.host.host_effect_realize.PreambleArgv { step: s, command: _ } => gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s)
+    gunbc.host.host_effect_realize.PreambleStdin { step: s, command: _, payload: _ } => gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s)
+    gunbc.host.host_effect_realize.PreambleEffect { step: s, effect: _ } => gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s)
+    gunbc.host.host_effect_realize.PreambleEither { check_step: cs, check: _, act_step: as_, act: _ } =>
+      join([gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: cs), gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: as_)], " || ")
   }
 }
 
 test fn the_legs_are_written_in_the_scripts_order() -> Bool {
-  let names = list_map(xs: w_legs(), f: leg => w_leg_step_text(leg: leg))
+  let names = std.algebra.list_map(xs: w_legs(), f: leg => w_leg_step_text(leg: leg))
   let joined = join(names, ",")
   string_contains(s: joined, pattern: "sudoers-stage,sudoers-visudo-check,sudoers-install,sudoers-policy-final,")
-    && length(xs: names) == preamble_leg_count
-    && length(xs: names) == 4 + preamble_grant_count + 1
+    && std.algebra.length(xs: names) == preamble_leg_count
+    && std.algebra.length(xs: names) == 4 + preamble_grant_count + 1
     && string_contains(s: joined, pattern: "principal-check || principal-ensure")
 }
 
 test fn the_drop_in_body_crosses_as_payload_not_as_argv() -> Bool {
-  match w_leg_at(step: SudoersStage) {
-    Absent => false
-    Present { value: leg } =>
-      let body = deploy_sudoers_dropin_body(access: ci_deploy_srv1_access)
+  match w_leg_at(step: gunbc.host.host_effect_realize.SudoersStage) {
+    std.optional.Absent => false
+    std.optional.Present { value: leg } =>
+      let body = gunbc.ci.ci_deploy_sudoers.deploy_sudoers_dropin_body(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
       w_payload(leg: leg) == concat(body, "\n")
         && string_contains(s: w_payload(leg: leg), pattern: "GENERATED by dag/gunbc/ci/ci_deploy_sudoers.dag")
         && (!string_contains(s: w_words(leg: leg), pattern: "GENERATED by"))
@@ -138,9 +113,9 @@ test fn the_drop_in_body_crosses_as_payload_not_as_argv() -> Bool {
 }
 
 test fn the_install_argv_is_its_policy_owners_0440_from_the_granted_path() -> Bool {
-  match w_leg_at(step: SudoersInstall) {
-    Absent => false
-    Present { value: leg } =>
+  match w_leg_at(step: gunbc.host.host_effect_realize.SudoersInstall) {
+    std.optional.Absent => false
+    std.optional.Present { value: leg } =>
       let words = w_words(leg: leg)
       string_contains(s: words, pattern: "sudo")
         && string_contains(s: words, pattern: "-n")
@@ -153,7 +128,7 @@ test fn the_install_argv_is_its_policy_owners_0440_from_the_granted_path() -> Bo
 }
 
 test fn no_leg_carries_a_shell_metacharacter_or_a_second_command() -> Bool {
-  let joined_leg_words = join(list_map(xs: w_legs(), f: leg => w_words(leg: leg)), "\u{1f41f}")
+  let joined_leg_words = join(std.algebra.list_map(xs: w_legs(), f: leg => w_words(leg: leg)), "\u{1f41f}")
   (!string_contains(s: joined_leg_words, pattern: "&&"))
     && (!string_contains(s: joined_leg_words, pattern: ";"))
     && (!string_contains(s: joined_leg_words, pattern: "set -e"))
@@ -162,11 +137,11 @@ test fn no_leg_carries_a_shell_metacharacter_or_a_second_command() -> Bool {
 }
 
 test fn the_principal_is_one_either_leg_not_a_check_plus_an_unconditional_create() -> Bool {
-  match w_leg_at(step: PrincipalCheck) {
-    Absent => false
-    Present { value: leg } =>
+  match w_leg_at(step: gunbc.host.host_effect_realize.PrincipalCheck) {
+    std.optional.Absent => false
+    std.optional.Present { value: leg } =>
       match leg {
-        PreambleEither { check_step: _, check: _, act_step: _, act: _ } =>
+        gunbc.host.host_effect_realize.PreambleEither { check_step: _, check: _, act_step: _, act: _ } =>
           let words = w_words(leg: leg)
           string_contains(s: words, pattern: "id")
             && string_contains(s: words, pattern: "\u{1f431}")
@@ -178,198 +153,198 @@ test fn the_principal_is_one_either_leg_not_a_check_plus_an_unconditional_create
 }
 
 test fn the_happy_fold_consumes_every_leg_and_spends_one_call_per_leg() -> Bool {
-  let run = w_fold(injected: AllLegsSucceed)
+  let run = w_fold(injected: gunbc.host.host_effect_realize.AllLegsSucceed)
   match w_state(run: run) {
-    PreambleLegOk { consumed: n } =>
+    gunbc.host.host_effect_realize.PreambleLegOk { consumed: n } =>
       n == preamble_leg_count
         && w_calls(run: run) == preamble_call_count_when_principal_exists
-    PreambleLegFailed { step: _, reason: _, consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleLegFailed { step: _, reason: _, consumed: _ } => false
   }
 }
 
 test fn a_missing_principal_costs_exactly_one_extra_call() -> Bool {
-  let run = w_fold(injected: PrincipalAbsent)
+  let run = w_fold(injected: gunbc.host.host_effect_realize.PrincipalAbsent)
   match w_state(run: run) {
-    PreambleLegOk { consumed: n } =>
+    gunbc.host.host_effect_realize.PreambleLegOk { consumed: n } =>
       n == preamble_leg_count
         && w_calls(run: run) == preamble_call_count_when_principal_absent
-    PreambleLegFailed { step: _, reason: _, consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleLegFailed { step: _, reason: _, consumed: _ } => false
   }
 }
 
 test fn a_stage_that_could_not_be_written_stops_the_whole_preamble() -> Bool {
-  let run = w_fold(injected: LegTransportRefused { step: SudoersStage, reason: "ssh channel refused" })
+  let run = w_fold(injected: gunbc.host.host_effect_realize.LegTransportRefused { step: gunbc.host.host_effect_realize.SudoersStage, reason: "ssh channel refused" })
   match w_state(run: run) {
-    PreambleLegFailed { step: s, reason: r, consumed: c } =>
-      live_deploy_preamble_step_name(step: s) == "sudoers-stage"
+    gunbc.host.host_effect_realize.PreambleLegFailed { step: s, reason: r, consumed: c } =>
+      gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "sudoers-stage"
         && c == 0
         && w_calls(run: run) == 1
         && string_contains(s: r, pattern: "live_deploy_preamble: sudoers-stage refused")
         && string_contains(s: r, pattern: "ssh channel refused")
         && string_contains(s: r, pattern: "arm=PreambleLeg, step=sudoers-stage")
-    PreambleLegOk { consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleLegOk { consumed: _ } => false
   }
 }
 
 test fn a_broken_staged_sudoers_refuses_with_the_scripts_exit_code_and_never_installs() -> Bool {
-  let run = w_fold(injected: LegExited { step: SudoersVisudoCheck, exit_code: 1, stderr: ">>> syntax error at line 3" })
+  let run = w_fold(injected: gunbc.host.host_effect_realize.LegExited { step: gunbc.host.host_effect_realize.SudoersVisudoCheck, exit_code: 1, stderr: ">>> syntax error at line 3" })
   match w_state(run: run) {
-    PreambleLegFailed { step: s, reason: r, consumed: c } =>
-      live_deploy_preamble_step_name(step: s) == "sudoers-visudo-check"
+    gunbc.host.host_effect_realize.PreambleLegFailed { step: s, reason: r, consumed: c } =>
+      gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "sudoers-visudo-check"
         && c == 1
         && w_calls(run: run) == 2
         && string_contains(s: r, pattern: "exited 1")
         && string_contains(s: r, pattern: "syntax error at line 3")
-    PreambleLegOk { consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleLegOk { consumed: _ } => false
   }
 }
 
 test fn the_post_install_policy_check_refuses_naming_its_own_step() -> Bool {
-  let run = w_fold(injected: LegExited { step: SudoersPolicyFinal, exit_code: 1, stderr: "bad permissions" })
+  let run = w_fold(injected: gunbc.host.host_effect_realize.LegExited { step: gunbc.host.host_effect_realize.SudoersPolicyFinal, exit_code: 1, stderr: "bad permissions" })
   match w_state(run: run) {
-    PreambleLegFailed { step: s, reason: r, consumed: c } =>
-      live_deploy_preamble_step_name(step: s) == "sudoers-policy-final"
+    gunbc.host.host_effect_realize.PreambleLegFailed { step: s, reason: r, consumed: c } =>
+      gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "sudoers-policy-final"
         && c == 3
         && w_calls(run: run) == 4
         && string_contains(s: r, pattern: "sudoers-policy-final refused")
         && string_contains(s: r, pattern: "bad permissions")
-    PreambleLegOk { consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleLegOk { consumed: _ } => false
   }
 }
 
 test fn an_unadmitted_grant_refuses_at_the_grant_step() -> Bool {
-  let run = w_fold(injected: LegEffectRefusedArm { step: GrantAdmission, reason: "sudo -n -l does not list /usr/sbin/visudo" })
+  let run = w_fold(injected: gunbc.host.host_effect_realize.LegEffectRefusedArm { step: gunbc.host.host_effect_realize.GrantAdmission, reason: "sudo -n -l does not list /usr/sbin/visudo" })
   match w_state(run: run) {
-    PreambleLegFailed { step: s, reason: r, consumed: c } =>
-      live_deploy_preamble_step_name(step: s) == "grant-admission"
+    gunbc.host.host_effect_realize.PreambleLegFailed { step: s, reason: r, consumed: c } =>
+      gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "grant-admission"
         && c == 4
         && w_calls(run: run) == 5
         && string_contains(s: r, pattern: "grant-admission refused")
         && string_contains(s: r, pattern: "does not list /usr/sbin/visudo")
-    PreambleLegOk { consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleLegOk { consumed: _ } => false
   }
 }
 
 test fn a_principal_check_that_could_not_run_never_falls_through_to_useradd() -> Bool {
-  let run = w_fold(injected: LegTransportRefused { step: PrincipalCheck, reason: "transport down" })
+  let run = w_fold(injected: gunbc.host.host_effect_realize.LegTransportRefused { step: gunbc.host.host_effect_realize.PrincipalCheck, reason: "transport down" })
   match w_state(run: run) {
-    PreambleLegFailed { step: s, reason: r, consumed: c } =>
-      live_deploy_preamble_step_name(step: s) == "principal-check"
+    gunbc.host.host_effect_realize.PreambleLegFailed { step: s, reason: r, consumed: c } =>
+      gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "principal-check"
         && c == preamble_leg_count - 1
         && w_calls(run: run) == preamble_leg_count
         && string_contains(s: r, pattern: "principal-check refused")
         && string_contains(s: r, pattern: "precondition check could not run")
-    PreambleLegOk { consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleLegOk { consumed: _ } => false
   }
 }
 
 test fn a_failed_create_blames_the_act_and_costs_two_calls() -> Bool {
-  let run = w_fold(injected: LegExited { step: PrincipalEnsure, exit_code: 1, stderr: "useradd: cannot open /etc/passwd" })
+  let run = w_fold(injected: gunbc.host.host_effect_realize.LegExited { step: gunbc.host.host_effect_realize.PrincipalEnsure, exit_code: 1, stderr: "useradd: cannot open /etc/passwd" })
   match w_state(run: run) {
-    PreambleLegFailed { step: s, reason: r, consumed: c } =>
-      live_deploy_preamble_step_name(step: s) == "principal-ensure"
+    gunbc.host.host_effect_realize.PreambleLegFailed { step: s, reason: r, consumed: c } =>
+      gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "principal-ensure"
         && c == preamble_leg_count - 1
         && w_calls(run: run) == preamble_leg_count + 1
         && string_contains(s: r, pattern: "principal-ensure refused")
         && string_contains(s: r, pattern: "cannot open /etc/passwd")
-    PreambleLegOk { consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleLegOk { consumed: _ } => false
   }
 }
 
 test fn a_create_the_transport_refuses_blames_the_act_and_costs_two_calls() -> Bool {
-  let run = w_fold(injected: LegTransportRefused { step: PrincipalEnsure, reason: "ssh channel closed" })
+  let run = w_fold(injected: gunbc.host.host_effect_realize.LegTransportRefused { step: gunbc.host.host_effect_realize.PrincipalEnsure, reason: "ssh channel closed" })
   match w_state(run: run) {
-    PreambleLegFailed { step: s, reason: r, consumed: c } =>
-      live_deploy_preamble_step_name(step: s) == "principal-ensure"
+    gunbc.host.host_effect_realize.PreambleLegFailed { step: s, reason: r, consumed: c } =>
+      gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "principal-ensure"
         && c == preamble_leg_count - 1
         && w_calls(run: run) == preamble_leg_count + 1
         && string_contains(s: r, pattern: "principal-ensure refused")
         && string_contains(s: r, pattern: "ssh channel closed")
         && (!string_contains(s: r, pattern: "precondition check could not run"))
         && (!string_contains(s: r, pattern: "principal-check"))
-    PreambleLegOk { consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleLegOk { consumed: _ } => false
   }
 }
 
 test fn a_cleanup_failure_never_replaces_the_refusal_that_stopped_the_deploy() -> Bool {
-  let refused = w_state(run: w_fold(injected: LegExited { step: SudoersInstall, exit_code: 1, stderr: "No space left on device" }))
-  match w_verdict(state: refused, cleanup_failure: Present { value: "rm: Device or resource busy" }) {
-    PreambleRefused { step: s, reason: r, legs_consumed: c } =>
-      live_deploy_preamble_step_name(step: s) == "sudoers-install"
+  let refused = w_state(run: w_fold(injected: gunbc.host.host_effect_realize.LegExited { step: gunbc.host.host_effect_realize.SudoersInstall, exit_code: 1, stderr: "No space left on device" }))
+  match w_verdict(state: refused, cleanup_failure: (std.optional.Present { value: "rm: Device or resource busy" })) {
+    gunbc.host.host_effect_realize.PreambleRefused { step: s, reason: r, legs_consumed: c } =>
+      gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "sudoers-install"
         && c == 2
         && string_contains(s: r, pattern: "No space left on device")
         && string_contains(s: r, pattern: "scratch cleanup of /tmp/gunbc-deploy-preamble.AAAAAA also failed")
         && string_contains(s: r, pattern: "Device or resource busy")
-    PreambleConverged { principal: _, dropin: _, legs_consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleConverged { principal: _, dropin: _, legs_consumed: _ } => false
   }
 }
 
 test fn a_left_behind_scratch_directory_is_a_refusal_not_a_success() -> Bool {
-  let ok = w_state(run: w_fold(injected: AllLegsSucceed))
-  match w_verdict(state: ok, cleanup_failure: Present { value: "permission denied" }) {
-    PreambleRefused { step: s, reason: r, legs_consumed: c } =>
-      live_deploy_preamble_step_name(step: s) == "scratch-cleanup"
+  let ok = w_state(run: w_fold(injected: gunbc.host.host_effect_realize.AllLegsSucceed))
+  match w_verdict(state: ok, cleanup_failure: (std.optional.Present { value: "permission denied" })) {
+    gunbc.host.host_effect_realize.PreambleRefused { step: s, reason: r, legs_consumed: c } =>
+      gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "scratch-cleanup"
         && c == preamble_leg_count
         && string_contains(s: r, pattern: "scratch-cleanup refused")
         && string_contains(s: r, pattern: "permission denied")
-    PreambleConverged { principal: _, dropin: _, legs_consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleConverged { principal: _, dropin: _, legs_consumed: _ } => false
   }
 }
 
 test fn the_clean_preamble_converges_with_its_principal_and_drop_in() -> Bool {
-  let ok = w_state(run: w_fold(injected: AllLegsSucceed))
-  match w_verdict(state: ok, cleanup_failure: Absent) {
-    PreambleConverged { principal: p, dropin: d, legs_consumed: c } =>
+  let ok = w_state(run: w_fold(injected: gunbc.host.host_effect_realize.AllLegsSucceed))
+  match w_verdict(state: ok, cleanup_failure: std.optional.Absent) {
+    gunbc.host.host_effect_realize.PreambleConverged { principal: p, dropin: d, legs_consumed: c } =>
       p == "gunbc-publish"
         && c == preamble_leg_count
         && string_contains(s: d as String, pattern: "/etc/sudoers.d/gunbc-deploy")
-    PreambleRefused { step: _, reason: _, legs_consumed: _ } => false
+    gunbc.host.host_effect_realize.PreambleRefused { step: _, reason: _, legs_consumed: _ } => false
   }
 }
 
 test fn the_typed_preamble_refuses_a_fleet_ssh_transport_before_running_any_command() -> Bool {
-  let ctx: FleetSshExecutionContext? = fleet_ssh_execution_context_hermetic_witness_fixture()
+  let ctx: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext? = test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture()
   match ctx {
-    Absent => false
-    Present { value: ssh_ctx } =>
-      let access = DeployAccess {
-        principal: ci_deploy_srv1_access.principal,
-        host: srv1_host,
-        transport: FleetSsh {kind: ProbeLeg,
-          target: SshTarget {
-            address: socket_address(
-              host: host_by_ipv4(addr: ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: 7)),
+    std.optional.Absent => false
+    std.optional.Present { value: ssh_ctx } =>
+      let access = gunbc.ci.ci_deploy_access.DeployAccess {
+        principal: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.principal,
+        host: gunbc.fleet.fleet_intent.srv1_host,
+        transport: gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
+          target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget {
+            address: extdeps.network.endpoint.socket_address(
+              host: extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: 7)),
               port: 22,
             ),
-            principal: "gunbc" as NonEmptyStr,
+            principal: "gunbc" as std.types.NonEmptyStr,
           },
           context: ssh_ctx,
         },
-        privileged_commands: ci_deploy_srv1_access.privileged_commands,
+        privileged_commands: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.privileged_commands,
       }
-      match live_deploy_apply_preamble_on_host(access: access, principal: preamble_principal) {
-        PreambleRefused { step: s, reason: r, legs_consumed: c } =>
-          live_deploy_preamble_step_name(step: s) == "scratch-acquire"
+      match gunbc.host.host_effect_realize.live_deploy_apply_preamble_on_host(access: access, principal: preamble_principal) {
+        gunbc.host.host_effect_realize.PreambleRefused { step: s, reason: r, legs_consumed: c } =>
+          gunbc.host.host_effect_realize.live_deploy_preamble_step_name(step: s) == "scratch-acquire"
             && c == 0
             && string_contains(s: r, pattern: "scratch-acquire refused")
-        PreambleConverged { principal: _, dropin: _, legs_consumed: _ } => false
+        gunbc.host.host_effect_realize.PreambleConverged { principal: _, dropin: _, legs_consumed: _ } => false
       }
   }
 }
 
 test fn the_principal_act_creates_a_homeless_system_account() -> Bool {
-  match w_leg_at(step: PrincipalCheck) {
-    Absent => false
-    Present { value: leg } =>
+  match w_leg_at(step: gunbc.host.host_effect_realize.PrincipalCheck) {
+    std.optional.Absent => false
+    std.optional.Present { value: leg } =>
       match leg {
-        PreambleEither { check_step: _, check: _, act_step: _, act: a } =>
-          let words = argv_words(command: a)
+        gunbc.host.host_effect_realize.PreambleEither { check_step: _, check: _, act_step: _, act: a } =>
+          let words = extdeps.exec.command.argv_words(command: a)
           any(words, w => w == "--system")
             && any(words, w => w == "--no-create-home")
             && any(words, w => w == (preamble_principal as String))
-        PreambleArgv { step: _, command: _ } => false
-        PreambleStdin { step: _, command: _, payload: _ } => false
-        PreambleEffect { step: _, effect: _ } => false
+        gunbc.host.host_effect_realize.PreambleArgv { step: _, command: _ } => false
+        gunbc.host.host_effect_realize.PreambleStdin { step: _, command: _, payload: _ } => false
+        gunbc.host.host_effect_realize.PreambleEffect { step: _, effect: _ } => false
       }
   }
 }

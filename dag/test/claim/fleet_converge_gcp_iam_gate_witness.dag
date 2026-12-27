@@ -1,61 +1,44 @@
 module test.claim.fleet_converge_gcp_iam_gate_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import extdeps.github.expressions { Expression, ContextAccess, Needs, StringLiteral, Equals, NotEquals, LogicalAnd, LogicalOr, LogicalNot, FunctionCall, Cancelled, serialize_expression }
-import gunbc.fleet.fleet_workflow_steps { fleet_converge_release_bins_job_id }
-import gunbc.fleet.fleet_converge_workflow {
-  GcpIamConverge, BranchRunGrant, fleet_converge_dispatch_mode_is, fleet_converge_gcp_iam_bootstrap_job_id,
-  fleet_converge_gcp_iam_bootstrap_apply_job_gate, fleet_converge_gcp_iam_bootstrap_step_gate, fleet_converge_gcp_iam_job_gate,
-  fleet_converge_gcp_iam_bootstrap_job, fleet_converge_gcp_iam_bootstrap_request_job, fleet_converge_gcp_iam_converge_job_on,
-  fleet_converge_gcp_iam_bootstrap_request_job_id,
-}
-import gunbc.auth.gcp_iam_bootstrap_delta_run { gcp_iam_bootstrap_delta_approved_output }
-import v2.std.diagnostic { outcome_accepted_value }
-import extdeps.github.actions { RunStep, UsesStep }
-import gunbc.fleet.fleet_converge_workflow {
-  fleet_converge_bmc_secret_versions_read_step, fleet_converge_bmc_secret_versions_receipt_upload_step, fleet_converge_bmc_secret_versions_read_step_id,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn emitted_if_is(emitted: String?, gate: Expression) -> Bool {
-  match emitted { Present { value: g } => g == serialize_expression(expression: gate)  Absent => false }
+fn emitted_if_is(emitted: String?, gate: extdeps.github.expressions.Expression) -> Bool {
+  match emitted { std.optional.Present { value: g } => g == extdeps.github.expressions.serialize_expression(expression: gate)  std.optional.Absent => false }
 }
 
 test fn each_gcp_iam_gate_is_what_the_workflow_emits() -> Bool {
-  match outcome_accepted_value(fleet_converge_gcp_iam_bootstrap_job()) {
-    Present { value: j1 } => emitted_if_is(emitted: j1.if_condition, gate: fleet_converge_gcp_iam_bootstrap_apply_job_gate)
-      && match outcome_accepted_value(fleet_converge_gcp_iam_bootstrap_request_job()) {
-        Present { value: j2 } => emitted_if_is(emitted: j2.if_condition, gate: fleet_converge_gcp_iam_bootstrap_step_gate)
-          && match outcome_accepted_value(fleet_converge_gcp_iam_converge_job_on(host: "srv1" as NonEmptyStr)) {
-            Present { value: j3 } => emitted_if_is(emitted: j3.if_condition, gate: fleet_converge_gcp_iam_job_gate)
-            Absent => false
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_job()) {
+    std.optional.Present { value: j1 } => emitted_if_is(emitted: j1.if_condition, gate: gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_apply_job_gate)
+      && match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_request_job()) {
+        std.optional.Present { value: j2 } => emitted_if_is(emitted: j2.if_condition, gate: gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_step_gate)
+          && match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_converge_job_on(host: "srv1" as std.types.NonEmptyStr)) {
+            std.optional.Present { value: j3 } => emitted_if_is(emitted: j3.if_condition, gate: gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_job_gate)
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-data approved_conjunct: Expression = Equals {
-  left: ContextAccess { context: Needs, path: [fleet_converge_gcp_iam_bootstrap_request_job_id as String, "outputs", gcp_iam_bootstrap_delta_approved_output] },
-  right: StringLiteral { value: "true" },
+data approved_conjunct: extdeps.github.expressions.Expression = extdeps.github.expressions.Equals {
+  left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Needs, path: [gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_request_job_id as String, "outputs", gunbc.auth.gcp_iam_bootstrap_delta_run.gcp_iam_bootstrap_delta_approved_output] },
+  right: extdeps.github.expressions.StringLiteral { value: "true" },
 }
 
-fn admits_only_an_approved_delta(gate: Expression) -> Bool {
+fn admits_only_an_approved_delta(gate: extdeps.github.expressions.Expression) -> Bool {
   match gate {
-    LogicalAnd { left: l, right: r } =>
-      serialize_expression(expression: l) == serialize_expression(expression: fleet_converge_dispatch_mode_is(mode: GcpIamConverge))
-        && serialize_expression(expression: r) == serialize_expression(expression: approved_conjunct)
-    ContextAccess { context: _, path: _ } => false
-    FunctionCall { function: _, args: _ } => false
-    StringLiteral { value: _ } => false
-    LogicalOr { left: _, right: _ } => false
-    Equals { left: _, right: _ } => false
-    NotEquals { left: _, right: _ } => false
-    LogicalNot { operand: _ } => false
+    extdeps.github.expressions.LogicalAnd { left: l, right: r } =>
+      extdeps.github.expressions.serialize_expression(expression: l) == extdeps.github.expressions.serialize_expression(expression: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_mode_is(mode: gunbc.fleet.fleet_converge_workflow.GcpIamConverge))
+        && extdeps.github.expressions.serialize_expression(expression: r) == extdeps.github.expressions.serialize_expression(expression: approved_conjunct)
+    extdeps.github.expressions.ContextAccess { context: _, path: _ } => false
+    extdeps.github.expressions.FunctionCall { function: _, args: _ } => false
+    extdeps.github.expressions.StringLiteral { value: _ } => false
+    extdeps.github.expressions.LogicalOr { left: _, right: _ } => false
+    extdeps.github.expressions.Equals { left: _, right: _ } => false
+    extdeps.github.expressions.NotEquals { left: _, right: _ } => false
+    extdeps.github.expressions.LogicalNot { operand: _ } => false
     LessThan { left: _, right: _ } => false
     LessOrEqual { left: _, right: _ } => false
     GreaterThan { left: _, right: _ } => false
@@ -68,44 +51,44 @@ fn admits_only_an_approved_delta(gate: Expression) -> Bool {
 }
 
 test fn the_apply_gate_admits_only_an_approved_delta_under_the_converge_mode() -> Bool {
-  admits_only_an_approved_delta(gate: fleet_converge_gcp_iam_bootstrap_apply_job_gate)
+  admits_only_an_approved_delta(gate: gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_apply_job_gate)
 }
 
 test fn a_gate_without_the_approved_conjunct_is_refused() -> Bool {
-  !admits_only_an_approved_delta(gate: fleet_converge_dispatch_mode_is(mode: GcpIamConverge))
-    && !admits_only_an_approved_delta(gate: LogicalAnd { left: fleet_converge_dispatch_mode_is(mode: GcpIamConverge), right: StringLiteral { value: "true" } })
+  !admits_only_an_approved_delta(gate: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_mode_is(mode: gunbc.fleet.fleet_converge_workflow.GcpIamConverge))
+    && !admits_only_an_approved_delta(gate: extdeps.github.expressions.LogicalAnd { left: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_mode_is(mode: gunbc.fleet.fleet_converge_workflow.GcpIamConverge), right: extdeps.github.expressions.StringLiteral { value: "true" } })
 }
 
-fn needs_is(job: NonEmptyStr, field: String, value: String) -> Expression {
-  Equals { left: ContextAccess { context: Needs, path: [job as String, field] }, right: StringLiteral { value: value } }
+fn needs_is(job: std.types.NonEmptyStr, field: String, value: String) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.Equals { left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Needs, path: [job as String, field] }, right: extdeps.github.expressions.StringLiteral { value: value } }
 }
 
-fn converge_gate_with(not_cancelled: Bool, apply_results: List<String>) -> Expression {
-  let build = needs_is(job: fleet_converge_release_bins_job_id, field: "result", value: "success")
-  let first = if not_cancelled { LogicalAnd { left: LogicalNot { operand: FunctionCall { function: Cancelled, args: [] } }, right: build } } else { build }
-  let applied = fold(apply_results.skip(n: 1), init: needs_is(job: fleet_converge_gcp_iam_bootstrap_job_id, field: "result", value: join(apply_results.take(n: 1), "")),
-    f: (acc, r) => LogicalOr { left: acc, right: needs_is(job: fleet_converge_gcp_iam_bootstrap_job_id, field: "result", value: r) })
-  LogicalAnd {
-    left: LogicalAnd { left: first, right: applied },
-    right: LogicalOr { left: fleet_converge_dispatch_mode_is(mode: GcpIamConverge), right: fleet_converge_dispatch_mode_is(mode: BranchRunGrant) },
+fn converge_gate_with(not_cancelled: Bool, apply_results: std.types.List<String>) -> extdeps.github.expressions.Expression {
+  let build = needs_is(job: gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id, field: "result", value: "success")
+  let first = if not_cancelled { extdeps.github.expressions.LogicalAnd { left: extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.Cancelled, args: [] } }, right: build } } else { build }
+  let applied = fold(apply_results.skip(n: 1), init: needs_is(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_job_id, field: "result", value: join(apply_results.take(n: 1), "")),
+    f: (acc, r) => extdeps.github.expressions.LogicalOr { left: acc, right: needs_is(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_job_id, field: "result", value: r) })
+  extdeps.github.expressions.LogicalAnd {
+    left: extdeps.github.expressions.LogicalAnd { left: first, right: applied },
+    right: extdeps.github.expressions.LogicalOr { left: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_mode_is(mode: gunbc.fleet.fleet_converge_workflow.GcpIamConverge), right: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_mode_is(mode: gunbc.fleet.fleet_converge_workflow.BranchRunGrant) },
   }
 }
 
-fn admits_only_a_landed_or_absent_apply(gate: Expression) -> Bool {
-  serialize_expression(expression: gate) == serialize_expression(expression: converge_gate_with(not_cancelled: true, apply_results: ["success", "skipped"]))
+fn admits_only_a_landed_or_absent_apply(gate: extdeps.github.expressions.Expression) -> Bool {
+  extdeps.github.expressions.serialize_expression(expression: gate) == extdeps.github.expressions.serialize_expression(expression: converge_gate_with(not_cancelled: true, apply_results: ["success", "skipped"]))
 }
 
 test fn the_converge_gate_admits_only_a_succeeded_or_skipped_apply() -> Bool {
-  admits_only_a_landed_or_absent_apply(gate: fleet_converge_gcp_iam_job_gate)
+  admits_only_a_landed_or_absent_apply(gate: gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_job_gate)
 }
 
 test fn a_converge_gate_admitting_an_unlanded_apply_is_refused() -> Bool {
-  let neq_failure = LogicalAnd {
-    left: LogicalAnd {
-      left: LogicalAnd { left: LogicalNot { operand: FunctionCall { function: Cancelled, args: [] } }, right: needs_is(job: fleet_converge_release_bins_job_id, field: "result", value: "success") },
-      right: NotEquals { left: ContextAccess { context: Needs, path: [fleet_converge_gcp_iam_bootstrap_job_id as String, "result"] }, right: StringLiteral { value: "failure" } },
+  let neq_failure = extdeps.github.expressions.LogicalAnd {
+    left: extdeps.github.expressions.LogicalAnd {
+      left: extdeps.github.expressions.LogicalAnd { left: extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.Cancelled, args: [] } }, right: needs_is(job: gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id, field: "result", value: "success") },
+      right: extdeps.github.expressions.NotEquals { left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Needs, path: [gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_job_id as String, "result"] }, right: extdeps.github.expressions.StringLiteral { value: "failure" } },
     },
-    right: LogicalOr { left: fleet_converge_dispatch_mode_is(mode: GcpIamConverge), right: fleet_converge_dispatch_mode_is(mode: BranchRunGrant) },
+    right: extdeps.github.expressions.LogicalOr { left: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_mode_is(mode: gunbc.fleet.fleet_converge_workflow.GcpIamConverge), right: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_mode_is(mode: gunbc.fleet.fleet_converge_workflow.BranchRunGrant) },
   }
   !admits_only_a_landed_or_absent_apply(gate: converge_gate_with(not_cancelled: true, apply_results: ["success", "cancelled"]))
     && !admits_only_a_landed_or_absent_apply(gate: converge_gate_with(not_cancelled: true, apply_results: ["success", "skipped", "failure"]))
@@ -114,18 +97,18 @@ test fn a_converge_gate_admitting_an_unlanded_apply_is_refused() -> Bool {
 }
 
 test fn the_versions_receipt_uploads_only_when_the_read_reports_one_and_the_read_stays_blocking() -> Bool {
-  match outcome_accepted_value(fleet_converge_bmc_secret_versions_read_step()) {
-    Absent => false
-    Present { value: read } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step()) {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
       (match read {
-        RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: c, timeout_minutes: _ } => c == none
+        extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: c, timeout_minutes: _ } => c == none
         _ => false
       })
-        && match fleet_converge_bmc_secret_versions_receipt_upload_step() {
-          UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: Present { value: uif }, continue_on_error: uc, timeout_minutes: _ } =>
+        && match gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_receipt_upload_step() {
+          extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: std.optional.Present { value: uif }, continue_on_error: uc, timeout_minutes: _ } =>
             uc == none
               && string_contains(s: uif, pattern: "gcp_iam_converge")
-              && string_contains(s: uif, pattern: join(["steps.", fleet_converge_bmc_secret_versions_read_step_id as String, ".outputs.receipt == 'present'"], ""))
+              && string_contains(s: uif, pattern: join(["steps.", gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step_id as String, ".outputs.receipt == 'present'"], ""))
           _ => false
         }
   }

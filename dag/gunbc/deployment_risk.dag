@@ -1,24 +1,21 @@
 module gunbc.deployment_risk
 
-import std.types { String, NonEmptyStr, Int, List, Bool }
-import std.optional { Present, Absent }
-import gunbc.auth.github_apps { DeclaredGitHubApp, gunbai_bot_declared }
 
 type DeploymentId {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
 }
 
-fn deployment_id(name: NonEmptyStr) -> DeploymentId {
+fn deployment_id(name: std.types.NonEmptyStr) -> DeploymentId {
   DeploymentId { name: name }
 }
 
-data srv1_daily_workspace_deployment: DeploymentId = DeploymentId { name: "srv1-daily-workspace" as NonEmptyStr }
-data srv1_lab_codex_feedback_deployment: DeploymentId = DeploymentId { name: "srv1-lab-codex-feedback" as NonEmptyStr }
-data srv2_preview_codex_feedback_deployment: DeploymentId = DeploymentId { name: "srv2-preview-codex-feedback" as NonEmptyStr }
-data srv2_deploy_deployment: DeploymentId = DeploymentId { name: "srv2-deploy" as NonEmptyStr }
-data srv2_lab_v1_deletion_deployment: DeploymentId = DeploymentId { name: "srv2-lab-v1-deletion" as NonEmptyStr }
-data macbook_local_deployment: DeploymentId = DeploymentId { name: "macbook-local" as NonEmptyStr }
-data fleet_compute_hermetic_deployment: DeploymentId = DeploymentId { name: "fleet-compute-hermetic" as NonEmptyStr }
+data srv1_daily_workspace_deployment: DeploymentId = DeploymentId { name: "srv1-daily-workspace" as std.types.NonEmptyStr }
+data srv1_lab_codex_feedback_deployment: DeploymentId = DeploymentId { name: "srv1-lab-codex-feedback" as std.types.NonEmptyStr }
+data srv2_preview_codex_feedback_deployment: DeploymentId = DeploymentId { name: "srv2-preview-codex-feedback" as std.types.NonEmptyStr }
+data srv2_deploy_deployment: DeploymentId = DeploymentId { name: "srv2-deploy" as std.types.NonEmptyStr }
+data srv2_lab_v1_deletion_deployment: DeploymentId = DeploymentId { name: "srv2-lab-v1-deletion" as std.types.NonEmptyStr }
+data macbook_local_deployment: DeploymentId = DeploymentId { name: "macbook-local" as std.types.NonEmptyStr }
+data fleet_compute_hermetic_deployment: DeploymentId = DeploymentId { name: "fleet-compute-hermetic" as std.types.NonEmptyStr }
 
 type DeploymentRiskClass
   = TestRisk
@@ -38,7 +35,7 @@ fn deployment_risk_class(selection: ProdRoleSelection, deployment: DeploymentId)
 }
 
 type DeploymentExternalBindingSet {
-  publication_app: DeclaredGitHubApp
+  publication_app: gunbc.auth.github_apps.DeclaredGitHubApp
 }
 
 type DeploymentExternalBindingTable {
@@ -47,10 +44,10 @@ type DeploymentExternalBindingTable {
 }
 
 data deployment_external_binding_table: DeploymentExternalBindingTable = DeploymentExternalBindingTable {
-  prod: Present { value: DeploymentExternalBindingSet {
-    publication_app: gunbai_bot_declared,
+  prod: std.optional.Present { value: DeploymentExternalBindingSet {
+    publication_app: gunbc.auth.github_apps.gunbai_bot_declared,
   } },
-  test: Absent,
+  test: std.optional.Absent,
 }
 
 type DeploymentBindingResolution
@@ -74,7 +71,7 @@ fn resolve_deployment_bindings(
 ) -> DeploymentBindingResolution {
   let class = deployment_risk_class(selection: selection, deployment: deployment)
   match binding_set_for_class(table: table, class: class) {
-    Absent => DeploymentBindingSetAbsent { deployment: deployment, class: class }
-    Present { value: b } => DeploymentBindingsResolved { deployment: deployment, class: class, bindings: b }
+    std.optional.Absent => DeploymentBindingSetAbsent { deployment: deployment, class: class }
+    std.optional.Present { value: b } => DeploymentBindingsResolved { deployment: deployment, class: class, bindings: b }
   }
 }

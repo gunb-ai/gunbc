@@ -1,57 +1,51 @@
 module extdeps.tax.new_jersey_sales_and_use
 
-import std.measure { PartsPerMillion, parts_per_million }
-import extdeps.publication { SpecificationDocumentDate }
-import extdeps.tax.statutory_rate { StatutoryRate, TaxJurisdiction, EffectiveFrom, EffectiveDateUnread, statutory_rate_value }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nj.gov/treasury/taxation/salestax.shtml"
   }
 }
 
-data nj_uez_rate_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data nj_uez_rate_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "nj.gov/treasury/taxation/businesses/salestax/uez-over.shtml"
   }
 }
 
-data new_jersey: TaxJurisdiction = TaxJurisdiction {
-  display_name: "New Jersey" as NonEmptyStr,
+data new_jersey: extdeps.tax.statutory_rate.TaxJurisdiction = extdeps.tax.statutory_rate.TaxJurisdiction {
+  display_name: "New Jersey" as std.types.NonEmptyStr,
   authority: extdeps_external_authority_anchor,
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tax.new_jersey_sales_and_use",
       decl_name: "nj_statewide_sales_tax",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [nj_uez_rate_authority]
 }
 
-data nj_statewide_sales_tax: StatutoryRate = StatutoryRate {
-  jurisdiction: decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
-  rate: parts_per_million(count: 66250),
-  effective: EffectiveFrom {
-    date: SpecificationDocumentDate { year: 2018, month: 1, day: 1 },
-    instrument: "N.J.S.A. 54:32B-3, as published on the Division of Taxation Rates and Boundaries page" as NonEmptyStr,
+data nj_statewide_sales_tax: extdeps.tax.statutory_rate.StatutoryRate = extdeps.tax.statutory_rate.StatutoryRate {
+  jurisdiction: std.decl_ref.decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
+  rate: std.measure.parts_per_million(count: 66250),
+  effective: extdeps.tax.statutory_rate.EffectiveFrom {
+    date: extdeps.publication.SpecificationDocumentDate { year: 2018, month: 1, day: 1 },
+    instrument: "N.J.S.A. 54:32B-3, as published on the Division of Taxation Rates and Boundaries page" as std.types.NonEmptyStr,
   },
 }
 
 
-data nj_uez_reduced_sales_tax: StatutoryRate = StatutoryRate {
-  jurisdiction: decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
-  rate: parts_per_million(count: 33125),
-  effective: EffectiveDateUnread {
-    obligation: "Read the date from which the 3.3125 percent Urban Enterprise Zone rate applies. N.J.S.A. 52:27H-80 fixes it as half the statewide rate, so it presumptively tracks the statewide 2018-01-01 change, but presumptively is not read - the Division's UEZ publication states it." as NonEmptyStr,
+data nj_uez_reduced_sales_tax: extdeps.tax.statutory_rate.StatutoryRate = extdeps.tax.statutory_rate.StatutoryRate {
+  jurisdiction: std.decl_ref.decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
+  rate: std.measure.parts_per_million(count: 33125),
+  effective: extdeps.tax.statutory_rate.EffectiveDateUnread {
+    obligation: "Read the date from which the 3.3125 percent Urban Enterprise Zone rate applies. N.J.S.A. 52:27H-80 fixes it as half the statewide rate, so it presumptively tracks the statewide 2018-01-01 change, but presumptively is not read - the Division's UEZ publication states it." as std.types.NonEmptyStr,
   },
 }

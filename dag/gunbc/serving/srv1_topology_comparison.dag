@@ -1,109 +1,101 @@
 module gunbc.serving.srv1_topology_comparison
 
-import std.types { Bool, List, NonEmptyStr, HttpStatus }
-import std.nat { Nat }
-import std.optional { Optional, Present, Absent }
-import std.measure { TokensPerSecond, tokens_per_second, tokens_per_second_count, TokenCount, token_count, Millisecond, millisecond, Watt, watt }
-import extdeps.local_inference_lab.qwen3_8_flash_next { qwen3_8_flash_next_hub_repo, qwen3_8_flash_next_pinned_revision }
-import extdeps.huggingface.hub { HubRepoId }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import gunbc.serving.flash_next_topology { ServingTopology, topology_tp, topology_dp, width_one, width_two }
 
 type Srv1TopologyRunIdentity {
-  host: NonEmptyStr
-  image_digest: NonEmptyStr
-  serve_profile: NonEmptyStr
-  hardware_profile: NonEmptyStr
-  checkpoint: HubRepoId
-  checkpoint_revision: NonEmptyStr
-  kv_cache_dtype: NonEmptyStr
-  power_cap_each: Watt
+  host: std.types.NonEmptyStr
+  image_digest: std.types.NonEmptyStr
+  serve_profile: std.types.NonEmptyStr
+  hardware_profile: std.types.NonEmptyStr
+  checkpoint: extdeps.huggingface.hub.HubRepoId
+  checkpoint_revision: std.types.NonEmptyStr
+  kv_cache_dtype: std.types.NonEmptyStr
+  power_cap_each: std.measure.Watt
   gpu_peer_to_peer: Bool
-  date: NonEmptyStr
+  date: std.types.NonEmptyStr
 }
 
 data srv1_topology_run: Srv1TopologyRunIdentity = Srv1TopologyRunIdentity {
-  host: "srv1" as NonEmptyStr,
-  image_digest: "sha256:2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9" as NonEmptyStr,
-  serve_profile: "qwen38-flash-next" as NonEmptyStr,
-  hardware_profile: "rtx-pro-6000-pcie" as NonEmptyStr,
-  checkpoint: qwen3_8_flash_next_hub_repo,
-  checkpoint_revision: qwen3_8_flash_next_pinned_revision,
-  kv_cache_dtype: "fp8" as NonEmptyStr,
-  power_cap_each: watt(count: 300),
+  host: "srv1" as std.types.NonEmptyStr,
+  image_digest: "sha256:2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9" as std.types.NonEmptyStr,
+  serve_profile: "qwen38-flash-next" as std.types.NonEmptyStr,
+  hardware_profile: "rtx-pro-6000-pcie" as std.types.NonEmptyStr,
+  checkpoint: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_hub_repo,
+  checkpoint_revision: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision,
+  kv_cache_dtype: "fp8" as std.types.NonEmptyStr,
+  power_cap_each: std.measure.watt(count: 300),
   gpu_peer_to_peer: false,
-  date: "2026-11-08" as NonEmptyStr,
+  date: "2026-11-08" as std.types.NonEmptyStr,
 }
 
 type Srv1TopologyReading {
   run: Srv1TopologyRunIdentity
-  topology: ServingTopology
-  sessions: Nat
-  context: TokenCount
-  aggregate_output: TokensPerSecond
-  per_request_decode_p50: TokensPerSecond?
-  warm_ttft_p50: Millisecond
-  warm_ttft_max: Millisecond
-  cold_prefill_ttft_p50: Millisecond
-  standing: CitedFigureStanding
+  topology: gunbc.serving.flash_next_topology.ServingTopology
+  sessions: std.nat.Nat
+  context: std.measure.TokenCount
+  aggregate_output: std.measure.TokensPerSecond
+  per_request_decode_p50: std.measure.TokensPerSecond?
+  warm_ttft_p50: std.measure.Millisecond
+  warm_ttft_max: std.measure.Millisecond
+  cold_prefill_ttft_p50: std.measure.Millisecond
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type Srv1TopologyKvCapacity {
-  topology: ServingTopology
-  kv_tokens_per_replica: TokenCount
-  standing: CitedFigureStanding
+  topology: gunbc.serving.flash_next_topology.ServingTopology
+  kv_tokens_per_replica: std.measure.TokenCount
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn srv1_layout(tp: Nat, dp: Nat) -> ServingTopology {
-  ServingTopology { tensor_parallel: if tp == 2 { width_two } else { width_one }, data_parallel: if dp == 2 { width_two } else { width_one }, expert_parallel: false }
+fn srv1_layout(tp: std.nat.Nat, dp: std.nat.Nat) -> gunbc.serving.flash_next_topology.ServingTopology {
+  gunbc.serving.flash_next_topology.ServingTopology { tensor_parallel: if tp == 2 { gunbc.serving.flash_next_topology.width_two } else { gunbc.serving.flash_next_topology.width_one }, data_parallel: if dp == 2 { gunbc.serving.flash_next_topology.width_two } else { gunbc.serving.flash_next_topology.width_one }, expert_parallel: false }
 }
 
-fn srv1_relayed(what: String) -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: ("srv1 topology test 2026-11-08 (serve_test.sh), relayed by the operator: " + what + "; read srv1:~/lil/results/arm-*.json to ground it") as NonEmptyStr }
+fn srv1_relayed(what: String) -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: ("srv1 topology test 2026-11-08 (serve_test.sh), relayed by the operator: " + what + "; read srv1:~/lil/results/arm-*.json to ground it") as std.types.NonEmptyStr }
 }
 
-data srv1_topology_readings: List<Srv1TopologyReading> = [
-  Srv1TopologyReading { run: srv1_topology_run, topology: srv1_layout(tp: 1, dp: 2), sessions: 8, context: token_count(count: 150000), aggregate_output: tokens_per_second(count: 679), per_request_decode_p50: Present { value: tokens_per_second(count: 118) }, warm_ttft_p50: millisecond(count: 1540), warm_ttft_max: millisecond(count: 1570), cold_prefill_ttft_p50: millisecond(count: 18400), standing: srv1_relayed(what: "2xTP=1, 8 sessions, aggregate 679 tok/s, decode p50 118 tok/s") },
-  Srv1TopologyReading { run: srv1_topology_run, topology: srv1_layout(tp: 2, dp: 1), sessions: 8, context: token_count(count: 150000), aggregate_output: tokens_per_second(count: 297), per_request_decode_p50: Present { value: tokens_per_second(count: 71) }, warm_ttft_p50: millisecond(count: 4060), warm_ttft_max: millisecond(count: 7670), cold_prefill_ttft_p50: millisecond(count: 28500), standing: srv1_relayed(what: "TP=2 (NCCL fallback), 8 sessions, aggregate 298 tok/s, decode p50 71 tok/s") },
-  Srv1TopologyReading { run: srv1_topology_run, topology: srv1_layout(tp: 2, dp: 1), sessions: 16, context: token_count(count: 150000), aggregate_output: tokens_per_second(count: 213), per_request_decode_p50: Absent, warm_ttft_p50: millisecond(count: 8760), warm_ttft_max: millisecond(count: 34900), cold_prefill_ttft_p50: millisecond(count: 26400), standing: srv1_relayed(what: "TP=2 (NCCL fallback), 16 sessions, aggregate 214 tok/s") },
+data srv1_topology_readings: std.types.List<Srv1TopologyReading> = [
+  Srv1TopologyReading { run: srv1_topology_run, topology: srv1_layout(tp: 1, dp: 2), sessions: 8, context: std.measure.token_count(count: 150000), aggregate_output: std.measure.tokens_per_second(count: 679), per_request_decode_p50: std.optional.Present { value: std.measure.tokens_per_second(count: 118) }, warm_ttft_p50: std.measure.millisecond(count: 1540), warm_ttft_max: std.measure.millisecond(count: 1570), cold_prefill_ttft_p50: std.measure.millisecond(count: 18400), standing: srv1_relayed(what: "2xTP=1, 8 sessions, aggregate 679 tok/s, decode p50 118 tok/s") },
+  Srv1TopologyReading { run: srv1_topology_run, topology: srv1_layout(tp: 2, dp: 1), sessions: 8, context: std.measure.token_count(count: 150000), aggregate_output: std.measure.tokens_per_second(count: 297), per_request_decode_p50: std.optional.Present { value: std.measure.tokens_per_second(count: 71) }, warm_ttft_p50: std.measure.millisecond(count: 4060), warm_ttft_max: std.measure.millisecond(count: 7670), cold_prefill_ttft_p50: std.measure.millisecond(count: 28500), standing: srv1_relayed(what: "TP=2 (NCCL fallback), 8 sessions, aggregate 298 tok/s, decode p50 71 tok/s") },
+  Srv1TopologyReading { run: srv1_topology_run, topology: srv1_layout(tp: 2, dp: 1), sessions: 16, context: std.measure.token_count(count: 150000), aggregate_output: std.measure.tokens_per_second(count: 213), per_request_decode_p50: std.optional.Absent, warm_ttft_p50: std.measure.millisecond(count: 8760), warm_ttft_max: std.measure.millisecond(count: 34900), cold_prefill_ttft_p50: std.measure.millisecond(count: 26400), standing: srv1_relayed(what: "TP=2 (NCCL fallback), 16 sessions, aggregate 214 tok/s") },
 ]
 
-data srv1_topology_kv_capacities: List<Srv1TopologyKvCapacity> = [
-  Srv1TopologyKvCapacity { topology: srv1_layout(tp: 1, dp: 2), kv_tokens_per_replica: token_count(count: 744477), standing: srv1_relayed(what: "TP=1 KV pool 744,477 tokens per replica") },
-  Srv1TopologyKvCapacity { topology: srv1_layout(tp: 2, dp: 1), kv_tokens_per_replica: token_count(count: 4887258), standing: srv1_relayed(what: "TP=2 KV pool 4,887,258 tokens") },
+data srv1_topology_kv_capacities: std.types.List<Srv1TopologyKvCapacity> = [
+  Srv1TopologyKvCapacity { topology: srv1_layout(tp: 1, dp: 2), kv_tokens_per_replica: std.measure.token_count(count: 744477), standing: srv1_relayed(what: "TP=1 KV pool 744,477 tokens per replica") },
+  Srv1TopologyKvCapacity { topology: srv1_layout(tp: 2, dp: 1), kv_tokens_per_replica: std.measure.token_count(count: 4887258), standing: srv1_relayed(what: "TP=2 KV pool 4,887,258 tokens") },
 ]
 
-fn srv1_tp1_kv_capacity() -> Optional<Srv1TopologyKvCapacity> {
-  fold(srv1_topology_kv_capacities, init: Absent, f: (acc, r) =>
+fn srv1_tp1_kv_capacity() -> std.optional.Optional<Srv1TopologyKvCapacity> {
+  fold(srv1_topology_kv_capacities, init: std.optional.Absent, f: (acc, r) =>
     match acc {
-      Present { value: _ } => acc,
-      Absent => if topology_tp(t: r.topology) == 1 { Present { value: r } } else { Absent },
+      std.optional.Present { value: _ } => acc,
+      std.optional.Absent => if gunbc.serving.flash_next_topology.topology_tp(t: r.topology) == 1 { std.optional.Present { value: r } } else { std.optional.Absent },
     })
 }
 
-fn srv1_same_topology(a: ServingTopology, b: ServingTopology) -> Bool {
-  topology_tp(t: a) == topology_tp(t: b) && topology_dp(t: a) == topology_dp(t: b) && a.expert_parallel == b.expert_parallel
+fn srv1_same_topology(a: gunbc.serving.flash_next_topology.ServingTopology, b: gunbc.serving.flash_next_topology.ServingTopology) -> Bool {
+  gunbc.serving.flash_next_topology.topology_tp(t: a) == gunbc.serving.flash_next_topology.topology_tp(t: b) && gunbc.serving.flash_next_topology.topology_dp(t: a) == gunbc.serving.flash_next_topology.topology_dp(t: b) && a.expert_parallel == b.expert_parallel
 }
 
-fn srv1_topology_reading(topology: ServingTopology, sessions: Nat) -> Srv1TopologyReading? {
+fn srv1_topology_reading(topology: gunbc.serving.flash_next_topology.ServingTopology, sessions: std.nat.Nat) -> Srv1TopologyReading? {
   let matching = filter(srv1_topology_readings, r => srv1_same_topology(a: r.topology, b: topology) && r.sessions == sessions)
-  if count(matching) == 1 { fold(matching, init: Absent, f: (acc, r) => Present { value: r }) } else { Absent }
+  if count(matching) == 1 { fold(matching, init: std.optional.Absent, f: (acc, r) => std.optional.Present { value: r }) } else { std.optional.Absent }
 }
 
 type Srv1RelaunchDisruption {
-  upstream: NonEmptyStr
-  http_status: HttpStatus
-  count: Nat
-  window: NonEmptyStr
-  standing: CitedFigureStanding
+  upstream: std.types.NonEmptyStr
+  http_status: std.types.HttpStatus
+  count: std.nat.Nat
+  window: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-data srv1_relaunch_disruptions: List<Srv1RelaunchDisruption> = [
+data srv1_relaunch_disruptions: std.types.List<Srv1RelaunchDisruption> = [
   Srv1RelaunchDisruption {
-    upstream: "srv1-vllm" as NonEmptyStr,
+    upstream: "srv1-vllm" as std.types.NonEmptyStr,
     http_status: 502,
     count: 12,
-    window: "2026-11-08 relaunch windows of the topology test and the two-replica move" as NonEmptyStr,
+    window: "2026-11-08 relaunch windows of the topology test and the two-replica move" as std.types.NonEmptyStr,
     standing: srv1_relayed(what: "router counters upstream:srv1-vllm:502 = 12, all within the relaunch windows"),
   },
 ]

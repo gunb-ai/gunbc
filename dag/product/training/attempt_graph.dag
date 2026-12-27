@@ -1,46 +1,37 @@
 module product.training.attempt_graph
 
-import product.training.readback { TrainingRunSubject }
-import product.fabric.execution {
-  Attempt, ExecutionAttemptLineage,
-  InitialAttempt, InfrastructureRetry, CapabilityEscalation, RequestedReexecution,
-}
-import product.fabric.identity {
-  FabricIdentity, ExecutionAttemptKey, DemandKey, WorkKey, fabric_identity_eq,
-}
-import std.types { NonEmptyStr, List, Bool }
 
 type TrainingRunAttemptGraph<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  attempts: List<Attempt<P>>
+  subject: product.training.readback.TrainingRunSubject<P>
+  attempts: std.types.List<product.fabric.execution.Attempt<P>>
 }
 
 type AttemptGraphRefusal<P>
   = AttemptWorkOutsideSubject {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      declared_work: FabricIdentity<P, WorkKey>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      declared_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
     }
   | AttemptRootsInAnotherDemand {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      declared_demand: FabricIdentity<P, DemandKey>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      declared_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
     }
   | AttemptPredecessorAbsent {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      predecessor: FabricIdentity<P, ExecutionAttemptKey>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      predecessor: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
     }
-  | DuplicateAttemptIdentity { attempt: FabricIdentity<P, ExecutionAttemptKey> }
-  | AttemptLineageUnrooted { attempt: FabricIdentity<P, ExecutionAttemptKey> }
+  | DuplicateAttemptIdentity { attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey> }
+  | AttemptLineageUnrooted { attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey> }
 
 type AttemptGraphAdmission<P>
   = AttemptGraphAdmitted { graph: TrainingRunAttemptGraph<P> }
   | AttemptGraphRefused {
       first: AttemptGraphRefusal<P>,
-      more: List<AttemptGraphRefusal<P>>,
+      more: std.types.List<AttemptGraphRefusal<P>>,
     }
 
 fn attempt_graph_seal<P>(
-  subject: TrainingRunSubject<P>,
-  attempts: List<Attempt<P>>,
+  subject: product.training.readback.TrainingRunSubject<P>,
+  attempts: std.types.List<product.fabric.execution.Attempt<P>>,
 ) -> TrainingRunAttemptGraph<P>
   admit_callers: [
     decl_ref(module_path: "product.training.attempt_graph", decl_name: "admit_attempt_graph"),
@@ -48,50 +39,50 @@ fn attempt_graph_seal<P>(
   = TrainingRunAttemptGraph { subject: subject, attempts: attempts }
 
 fn lineage_predecessor<P>(
-  lineage: ExecutionAttemptLineage<P>,
-) -> FabricIdentity<P, ExecutionAttemptKey>? {
+  lineage: product.fabric.execution.ExecutionAttemptLineage<P>,
+) -> product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>? {
   match lineage {
-    InitialAttempt { initiating_demand: _ } => none
-    RequestedReexecution { initiating_demand: _ } => none
-    InfrastructureRetry { prior_attempt: p, cause_receipt: _ } => Present { value: p }
-    CapabilityEscalation { prior_attempt: p, cause_receipt: _ } => Present { value: p }
+    product.fabric.execution.InitialAttempt { initiating_demand: _ } => none
+    product.fabric.execution.RequestedReexecution { initiating_demand: _ } => none
+    product.fabric.execution.InfrastructureRetry { prior_attempt: p, cause_receipt: _ } => Present { value: p }
+    product.fabric.execution.CapabilityEscalation { prior_attempt: p, cause_receipt: _ } => Present { value: p }
   }
 }
 
-fn lineage_demand<P>(lineage: ExecutionAttemptLineage<P>) -> FabricIdentity<P, DemandKey>? {
+fn lineage_demand<P>(lineage: product.fabric.execution.ExecutionAttemptLineage<P>) -> product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>? {
   match lineage {
-    InitialAttempt { initiating_demand: d } => Present { value: d }
-    RequestedReexecution { initiating_demand: d } => Present { value: d }
-    InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => none
-    CapabilityEscalation { prior_attempt: _, cause_receipt: _ } => none
+    product.fabric.execution.InitialAttempt { initiating_demand: d } => Present { value: d }
+    product.fabric.execution.RequestedReexecution { initiating_demand: d } => Present { value: d }
+    product.fabric.execution.InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => none
+    product.fabric.execution.CapabilityEscalation { prior_attempt: _, cause_receipt: _ } => none
   }
 }
 
 fn contains_attempt<P>(
-  ids: List<FabricIdentity<P, ExecutionAttemptKey>>,
-  id: FabricIdentity<P, ExecutionAttemptKey>,
+  ids: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>>,
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
 ) -> Bool {
-  ids.any(x => fabric_identity_eq(left: x, right: id))
+  ids.any(x => product.fabric.identity.fabric_identity_eq(left: x, right: id))
 }
 
 fn work_refusals<P>(
-  subject: TrainingRunSubject<P>,
-  attempts: List<Attempt<P>>,
-) -> List<AttemptGraphRefusal<P>> {
+  subject: product.training.readback.TrainingRunSubject<P>,
+  attempts: std.types.List<product.fabric.execution.Attempt<P>>,
+) -> std.types.List<AttemptGraphRefusal<P>> {
   attempts
-    .filter(a => !fabric_identity_eq(left: a.work, right: subject.work))
+    .filter(a => !product.fabric.identity.fabric_identity_eq(left: a.work, right: subject.work))
     .map(a => AttemptWorkOutsideSubject { attempt: a.id, declared_work: a.work })
 }
 
 fn demand_refusals<P>(
-  subject: TrainingRunSubject<P>,
-  attempts: List<Attempt<P>>,
-) -> List<AttemptGraphRefusal<P>> {
+  subject: product.training.readback.TrainingRunSubject<P>,
+  attempts: std.types.List<product.fabric.execution.Attempt<P>>,
+) -> std.types.List<AttemptGraphRefusal<P>> {
   attempts.flat_map(a =>
     match lineage_demand(lineage: a.lineage) {
       none => []
       Present { value: d } =>
-        if fabric_identity_eq(left: d, right: subject.demand) {
+        if product.fabric.identity.fabric_identity_eq(left: d, right: subject.demand) {
           []
         } else {
           [AttemptRootsInAnotherDemand { attempt: a.id, declared_demand: d }]
@@ -100,7 +91,7 @@ fn demand_refusals<P>(
   )
 }
 
-fn predecessor_refusals<P>(attempts: List<Attempt<P>>) -> List<AttemptGraphRefusal<P>> {
+fn predecessor_refusals<P>(attempts: std.types.List<product.fabric.execution.Attempt<P>>) -> std.types.List<AttemptGraphRefusal<P>> {
   let ids = attempts.map(a => a.id)
   attempts.flat_map(a =>
     match lineage_predecessor(lineage: a.lineage) {
@@ -115,10 +106,10 @@ fn predecessor_refusals<P>(attempts: List<Attempt<P>>) -> List<AttemptGraphRefus
   )
 }
 
-fn duplicate_refusals<P>(attempts: List<Attempt<P>>) -> List<AttemptGraphRefusal<P>> {
+fn duplicate_refusals<P>(attempts: std.types.List<product.fabric.execution.Attempt<P>>) -> std.types.List<AttemptGraphRefusal<P>> {
   let ids = attempts.map(a => a.id)
   attempts.flat_map(a =>
-    if ids.filter(x => fabric_identity_eq(left: x, right: a.id)).length() > 1 {
+    if ids.filter(x => product.fabric.identity.fabric_identity_eq(left: x, right: a.id)).length() > 1 {
       [DuplicateAttemptIdentity { attempt: a.id }]
     } else {
       []
@@ -128,12 +119,12 @@ fn duplicate_refusals<P>(attempts: List<Attempt<P>>) -> List<AttemptGraphRefusal
 
 type RefusalSplit<P> {
   head_taken: Bool
-  more: List<AttemptGraphRefusal<P>>
+  more: std.types.List<AttemptGraphRefusal<P>>
 }
 
 fn refusals_after_head<P>(
-  refusals: List<AttemptGraphRefusal<P>>,
-) -> List<AttemptGraphRefusal<P>> {
+  refusals: std.types.List<AttemptGraphRefusal<P>>,
+) -> std.types.List<AttemptGraphRefusal<P>> {
   refusals
     .fold(
       RefusalSplit { head_taken: false, more: [] },
@@ -148,23 +139,23 @@ fn refusals_after_head<P>(
 }
 
 fn directly_rooted<P>(
-  subject: TrainingRunSubject<P>,
-  attempts: List<Attempt<P>>,
-) -> List<FabricIdentity<P, ExecutionAttemptKey>> {
+  subject: product.training.readback.TrainingRunSubject<P>,
+  attempts: std.types.List<product.fabric.execution.Attempt<P>>,
+) -> std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>> {
   attempts
     .filter(a =>
       match lineage_demand(lineage: a.lineage) {
         none => false
-        Present { value: d } => fabric_identity_eq(left: d, right: subject.demand)
+        Present { value: d } => product.fabric.identity.fabric_identity_eq(left: d, right: subject.demand)
       }
     )
     .map(a => a.id)
 }
 
 fn expand_rooted<P>(
-  attempts: List<Attempt<P>>,
-  rooted: List<FabricIdentity<P, ExecutionAttemptKey>>,
-) -> List<FabricIdentity<P, ExecutionAttemptKey>> {
+  attempts: std.types.List<product.fabric.execution.Attempt<P>>,
+  rooted: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>>,
+) -> std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>> {
   let added =
     attempts
       .filter(a =>
@@ -179,9 +170,9 @@ fn expand_rooted<P>(
 }
 
 fn rooted_attempts<P>(
-  subject: TrainingRunSubject<P>,
-  attempts: List<Attempt<P>>,
-) -> List<FabricIdentity<P, ExecutionAttemptKey>> {
+  subject: product.training.readback.TrainingRunSubject<P>,
+  attempts: std.types.List<product.fabric.execution.Attempt<P>>,
+) -> std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>> {
   attempts.fold(
     directly_rooted(subject: subject, attempts: attempts),
     (rooted, _each) => expand_rooted(attempts: attempts, rooted: rooted),
@@ -189,9 +180,9 @@ fn rooted_attempts<P>(
 }
 
 fn unrooted_refusals<P>(
-  subject: TrainingRunSubject<P>,
-  attempts: List<Attempt<P>>,
-) -> List<AttemptGraphRefusal<P>> {
+  subject: product.training.readback.TrainingRunSubject<P>,
+  attempts: std.types.List<product.fabric.execution.Attempt<P>>,
+) -> std.types.List<AttemptGraphRefusal<P>> {
   let rooted = rooted_attempts(subject: subject, attempts: attempts)
   attempts
     .filter(a => !contains_attempt(ids: rooted, id: a.id))
@@ -199,8 +190,8 @@ fn unrooted_refusals<P>(
 }
 
 fn admit_attempt_graph<P>(
-  subject: TrainingRunSubject<P>,
-  attempts: List<Attempt<P>>,
+  subject: product.training.readback.TrainingRunSubject<P>,
+  attempts: std.types.List<product.fabric.execution.Attempt<P>>,
 ) -> AttemptGraphAdmission<P> {
   let refusals =
     [
@@ -222,7 +213,7 @@ fn admit_attempt_graph<P>(
 
 fn graph_admits_attempt<P>(
   graph: TrainingRunAttemptGraph<P>,
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
 ) -> Bool {
   contains_attempt(ids: graph.attempts.map(a => a.id), id: attempt)
 }

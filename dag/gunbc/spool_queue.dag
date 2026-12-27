@@ -1,27 +1,5 @@
 module gunbc.spool_queue
 
-import std.types { String, NonEmptyStr, List, Bool, Int, FilePath, path_segment_is_safe }
-import std.nat { Nat, nat_to_decimal_string }
-import extdeps.shell
-import extdeps.exec.command { ArgvCommand }
-import extdeps.tools.gnu_coreutils { mkdir_create_only_command }
-import gunbc.filesystem_file_observe { filesystem_entry_presence_of_path }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-  filesystem_listing_observation, filesystem_listing_entry_names,
-  FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused,
-  filesystem_create_new, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized,
-  filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  filesystem_delete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized,
-}
-import std.algebra { trim }
-import std.algebra { unique, zip_map, skip, list_append, is_empty }
-import std.host_text { concat_separated }
-import std.optional { Optional, Present, Absent, optional_is_absent }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.decl_ref { decl_ref }
-import std.dissolution { unbound_dissolution }
 
 type SpoolKind
   = SpoolAttemptUnit
@@ -44,11 +22,11 @@ type SpoolPrincipal
 
 type SpoolEntryKind
   = SpoolEntryDirectory
-  | SpoolEntryFile { wire_suffix: NonEmptyStr }
+  | SpoolEntryFile { wire_suffix: std.types.NonEmptyStr }
 
 type SpoolStage {
   role: SpoolRole
-  directory: NonEmptyStr
+  directory: std.types.NonEmptyStr
 }
 
 type SpoolSoleConsumer
@@ -61,10 +39,10 @@ type SpoolExclusion
 type SpoolDeclaration {
   exclusion: SpoolExclusion
   entry_kind: SpoolEntryKind
-  chain: List<SpoolStage>
-  terminals: List<SpoolStage>
-  parked: List<SpoolStage>
-  held: List<SpoolStage>
+  chain: std.types.List<SpoolStage>
+  terminals: std.types.List<SpoolStage>
+  parked: std.types.List<SpoolStage>
+  held: std.types.List<SpoolStage>
   enqueuer: SpoolPrincipal
   claimant: SpoolPrincipal
   key_separator: String
@@ -112,26 +90,26 @@ fn spool_declaration(kind: SpoolKind) -> SpoolDeclaration {
   }
 }
 
-fn spool_role_dir(kind: SpoolKind, role: SpoolRole) -> Optional<NonEmptyStr> {
+fn spool_role_dir(kind: SpoolKind, role: SpoolRole) -> std.optional.Optional<std.types.NonEmptyStr> {
   match spool_stage_of(stages: spool_declaration(kind: kind).chain, role: role) {
-    Present { value: s } => Present { value: s.directory }
-    Absent =>
+    std.optional.Present { value: s } => std.optional.Present { value: s.directory }
+    std.optional.Absent =>
       match spool_stage_of(stages: spool_declaration(kind: kind).terminals, role: role) {
-        Present { value: s } => Present { value: s.directory }
-        Absent =>
+        std.optional.Present { value: s } => std.optional.Present { value: s.directory }
+        std.optional.Absent =>
           match spool_stage_of(stages: spool_declaration(kind: kind).parked, role: role) {
-            Present { value: s } => Present { value: s.directory }
-            Absent =>
+            std.optional.Present { value: s } => std.optional.Present { value: s.directory }
+            std.optional.Absent =>
               match spool_stage_of(stages: spool_declaration(kind: kind).held, role: role) {
-                Present { value: s } => Present { value: s.directory }
-                Absent => Absent
+                std.optional.Present { value: s } => std.optional.Present { value: s.directory }
+                std.optional.Absent => std.optional.Absent
               }
           }
       }
   }
 }
 
-fn spool_stage_of(stages: List<SpoolStage>, role: SpoolRole) -> SpoolStage? {
+fn spool_stage_of(stages: std.types.List<SpoolStage>, role: SpoolRole) -> SpoolStage? {
   stages |> filter(s => s.role == role) |> first()
 }
 
@@ -143,10 +121,10 @@ fn spool_needs_claim_stage(kind: SpoolKind, drainers: Int) -> Bool {
 }
 
 fn spool_claim_realized(kind: SpoolKind) -> Bool {
-  !is_empty(xs: spool_declaration(kind: kind).chain |> skip(n: 1))
+  !std.algebra.is_empty(xs: spool_declaration(kind: kind).chain |> skip(n: 1))
 }
 
-fn spool_pending_writers(kind: SpoolKind) -> List<SpoolPrincipal> {
+fn spool_pending_writers(kind: SpoolKind) -> std.types.List<SpoolPrincipal> {
   if spool_claim_realized(kind: kind) {
     [spool_declaration(kind: kind).enqueuer, spool_declaration(kind: kind).claimant]
   } else {
@@ -154,8 +132,8 @@ fn spool_pending_writers(kind: SpoolKind) -> List<SpoolPrincipal> {
   }
 }
 
-fn spool_role_writers(kind: SpoolKind, role: SpoolRole) -> List<SpoolPrincipal> {
-  if optional_is_absent(opt: spool_role_dir(kind: kind, role: role)) {
+fn spool_role_writers(kind: SpoolKind, role: SpoolRole) -> std.types.List<SpoolPrincipal> {
+  if std.optional.optional_is_absent(opt: spool_role_dir(kind: kind, role: role)) {
     []
   } else {
     match role {
@@ -172,7 +150,7 @@ fn spool_role_writers(kind: SpoolKind, role: SpoolRole) -> List<SpoolPrincipal> 
 
 type SpoolEntryKey sole_constructor {
   kind: SpoolKind
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
 }
 
 type SpoolKeyMint
@@ -180,17 +158,17 @@ type SpoolKeyMint
   | SpoolKeyRefused { detail: String }
 
 fn spool_part_admitted(part: String, separator: String) -> Bool {
-  path_segment_is_safe(raw: part) && !string_contains(s: part, pattern: separator)
+  std.types.path_segment_is_safe(raw: part) && !string_contains(s: part, pattern: separator)
 }
 
-fn spool_entry_key(kind: SpoolKind, parts: List<String>) -> SpoolKeyMint {
+fn spool_entry_key(kind: SpoolKind, parts: std.types.List<String>) -> SpoolKeyMint {
   let declaration = spool_declaration(kind: kind)
   if count(parts) != declaration.key_part_count {
     SpoolKeyRefused { detail: "the part count differs from the spool's declared key shape" }
   } else if parts |> any(p => !spool_part_admitted(part: p, separator: declaration.key_separator)) {
     SpoolKeyRefused { detail: "a key part is empty, unsafe as a path segment, or contains the spool's separator" }
   } else {
-    SpoolKeyMinted { key: SpoolEntryKey { kind: kind, name: join(parts, declaration.key_separator) as NonEmptyStr } }
+    SpoolKeyMinted { key: SpoolEntryKey { kind: kind, name: join(parts, declaration.key_separator) as std.types.NonEmptyStr } }
   }
 }
 
@@ -201,7 +179,7 @@ fn spool_entry_key_of_name(kind: SpoolKind, name: String) -> SpoolKeyMint {
 fn spool_entry_wire_name(key: SpoolEntryKey) -> String {
   match spool_declaration(kind: key.kind).entry_kind {
     SpoolEntryDirectory => key.name as String
-    SpoolEntryFile { wire_suffix: suffix } => concat_separated(fields: [key.name as String, suffix as String], separator: "")
+    SpoolEntryFile { wire_suffix: suffix } => std.host_text.concat_separated(fields: [key.name as String, suffix as String], separator: "")
   }
 }
 
@@ -210,8 +188,8 @@ fn spool_entry_key_of_wire_name(kind: SpoolKind, wire_name: String) -> SpoolKeyM
     SpoolEntryDirectory => spool_entry_key_of_name(kind: kind, name: wire_name)
     SpoolEntryFile { wire_suffix: suffix } =>
       match wire_name.split(delimiter: suffix as String) |> first() {
-        Absent => SpoolKeyRefused { detail: "a file entry name is empty" }
-        Present { value: stem } =>
+        std.optional.Absent => SpoolKeyRefused { detail: "a file entry name is empty" }
+        std.optional.Present { value: stem } =>
           match spool_entry_key_of_name(kind: kind, name: stem) {
             SpoolKeyRefused { detail: d } => SpoolKeyRefused { detail: d }
             SpoolKeyMinted { key: k } =>
@@ -225,14 +203,14 @@ fn spool_entry_key_of_wire_name(kind: SpoolKind, wire_name: String) -> SpoolKeyM
   }
 }
 
-fn spool_entry_key_parts(key: SpoolEntryKey) -> List<String> {
+fn spool_entry_key_parts(key: SpoolEntryKey) -> std.types.List<String> {
   (key.name as String).split(delimiter: spool_declaration(kind: key.kind).key_separator)
 }
 
 type SpoolEntryState
   = EntryAbsent
   | EntryStanding { role: SpoolRole }
-  | EntryAmbiguous { roles: List<SpoolRole> }
+  | EntryAmbiguous { roles: std.types.List<SpoolRole> }
   | EntryObservationUnavailable { detail: String }
 
 fn spool_role_is_terminal(kind: SpoolKind, role: SpoolRole) -> Bool {
@@ -255,8 +233,8 @@ type SpoolWithholdAssessment
 
 fn spool_withhold_assess(kind: SpoolKind, observed: SpoolEntryState) -> SpoolWithholdAssessment {
   match spool_declaration(kind: kind).held |> map(s => s.role) |> first() {
-    Absent => WithholdNotDeclared
-    Present { value: held } =>
+    std.optional.Absent => WithholdNotDeclared
+    std.optional.Present { value: held } =>
       match observed {
         EntryStanding { role: r } =>
           if spool_declaration(kind: kind).chain |> any(s => s.role == r) { WithholdEligible { from: r, into: held } } else { WithholdNotApplicable { state: observed } }
@@ -273,7 +251,7 @@ type SpoolParkAssessment
   | ParkNotDeclared
   | ParkRefused { detail: String }
 
-fn spool_park_roles(kind: SpoolKind) -> Optional<SpoolRole> {
+fn spool_park_roles(kind: SpoolKind) -> std.optional.Optional<SpoolRole> {
   spool_declaration(kind: kind).parked |> map(s => s.role) |> first()
 }
 
@@ -288,33 +266,29 @@ fn spool_park_over(kind: SpoolKind, observed: SpoolEntryState, from: SpoolRole, 
 
 fn spool_defer_assess(kind: SpoolKind, observed: SpoolEntryState) -> SpoolParkAssessment {
   match spool_park_roles(kind: kind) {
-    Absent => ParkNotDeclared
-    Present { value: parked } =>
+    std.optional.Absent => ParkNotDeclared
+    std.optional.Present { value: parked } =>
       match spool_requeue_target(kind: kind) {
-        Absent => ParkNotDeclared
-        Present { value: first_role } => spool_park_over(kind: kind, observed: observed, from: first_role, into: parked)
+        std.optional.Absent => ParkNotDeclared
+        std.optional.Present { value: first_role } => spool_park_over(kind: kind, observed: observed, from: first_role, into: parked)
       }
   }
 }
 
 fn spool_undefer_assess(kind: SpoolKind, observed: SpoolEntryState) -> SpoolParkAssessment {
   match spool_park_roles(kind: kind) {
-    Absent => ParkNotDeclared
-    Present { value: parked } =>
+    std.optional.Absent => ParkNotDeclared
+    std.optional.Present { value: parked } =>
       match spool_requeue_target(kind: kind) {
-        Absent => ParkNotDeclared
-        Present { value: first_role } => spool_park_over(kind: kind, observed: observed, from: parked, into: first_role)
+        std.optional.Absent => ParkNotDeclared
+        std.optional.Present { value: first_role } => spool_park_over(kind: kind, observed: observed, from: parked, into: first_role)
       }
   }
 }
 
 fn spool_chain_successor(kind: SpoolKind, role: SpoolRole) -> SpoolRole? {
   let chain = spool_declaration(kind: kind).chain
-  let followers = zip_map(a: chain, b: chain |> skip(n: 1), f: fn(x, y) { if (x.role == role) { Present { value: y.role } } else { Absent } }) |> filter(o => !optional_is_absent(opt: o))
-  match followers |> first() {
-    Absent => Absent
-    Present { value: o } => o
-  }
+  (std.algebra.zip_map(a: chain, b: chain |> skip(n: 1), f: fn(x, y) { if (x.role == role) { [y.role] } else { [] } }) |> flat_map(o => o)) |> first
 }
 
 type SpoolEnqueueAssessment
@@ -363,10 +337,10 @@ fn spool_claim_over(kind: SpoolKind, observed: SpoolEntryState) -> SpoolClaimAss
       } else if spool_role_is_held(kind: kind, role: r) {
         ClaimWithheld { role: r }
       } else {
-        if !optional_is_absent(opt: spool_role_dir(kind: kind, role: r)) {
+        if !std.optional.optional_is_absent(opt: spool_role_dir(kind: kind, role: r)) {
           match spool_chain_successor(kind: kind, role: r) {
-            Present { value: next } => ClaimEligible { from: r, into: next }
-            Absent => ClaimAlreadyClaimed
+            std.optional.Present { value: next } => ClaimEligible { from: r, into: next }
+            std.optional.Absent => ClaimAlreadyClaimed
           }
         } else {
           ClaimRoleUndeclared { role: r }
@@ -402,15 +376,15 @@ fn spool_complete_into(kind: SpoolKind, target: SpoolRole) -> SpoolCompleteAsses
 
 fn spool_role_is_last(kind: SpoolKind, role: SpoolRole) -> Bool {
   if spool_declaration(kind: kind).chain |> any(c => c.role == role) {
-    optional_is_absent(opt: spool_chain_successor(kind: kind, role: role))
+    std.optional.optional_is_absent(opt: spool_chain_successor(kind: kind, role: role))
   } else {
     false
   }
 }
 
 fn spool_declaration_wellformed(declaration: SpoolDeclaration) -> Bool {
-  let roles = list_append(left: list_append(left: list_append(left: declaration.chain |> map(s => s.role), right: declaration.terminals |> map(s => s.role)), right: declaration.parked |> map(s => s.role)), right: declaration.held |> map(s => s.role))
-  unique(xs: roles, eq: fn(a, b) { a == b }) && declaration.key_part_count > 0
+  let roles = std.algebra.list_append(left: std.algebra.list_append(left: std.algebra.list_append(left: declaration.chain |> map(s => s.role), right: declaration.terminals |> map(s => s.role)), right: declaration.parked |> map(s => s.role)), right: declaration.held |> map(s => s.role))
+  std.algebra.unique(xs: roles, eq: fn(a, b) { a == b }) && declaration.key_part_count > 0
 }
 
 fn spool_complete_assess(kind: SpoolKind, observed: SpoolEntryState, outcome: SpoolOutcome) -> SpoolCompleteAssessment {
@@ -428,15 +402,15 @@ fn spool_complete_assess(kind: SpoolKind, observed: SpoolEntryState, outcome: Sp
 }
 
 type SpoolClaimantLiveness
-  = ClaimantObservedLive { evidence: NonEmptyStr }
-  | ClaimantObservedDead { evidence: NonEmptyStr }
-  | ClaimantUnobservable { cause: NonEmptyStr }
+  = ClaimantObservedLive { evidence: std.types.NonEmptyStr }
+  | ClaimantObservedDead { evidence: std.types.NonEmptyStr }
+  | ClaimantUnobservable { cause: std.types.NonEmptyStr }
 
 type SpoolStaleAssessment
   = StaleNotApplicable { state: SpoolEntryState }
   | StaleClaimantLive
-  | StaleStopTheLine { evidence: NonEmptyStr }
-  | StaleRefused { cause: NonEmptyStr }
+  | StaleStopTheLine { evidence: std.types.NonEmptyStr }
+  | StaleRefused { cause: std.types.NonEmptyStr }
 
 fn spool_stale_assess(observed: SpoolEntryState, liveness: SpoolClaimantLiveness) -> SpoolStaleAssessment {
   match observed {
@@ -457,26 +431,26 @@ fn spool_stale_assess(observed: SpoolEntryState, liveness: SpoolClaimantLiveness
 }
 
 type SpoolRequeueEvidence
-  = BootsObserved { claim_boot_id: NonEmptyStr, current_boot_id: NonEmptyStr }
-  | NoClaimantObservation { cause: NonEmptyStr }
+  = BootsObserved { claim_boot_id: std.types.NonEmptyStr, current_boot_id: std.types.NonEmptyStr }
+  | NoClaimantObservation { cause: std.types.NonEmptyStr }
 
 type SpoolRequeueAssessment
   = RequeueEligible { from: SpoolRole, into: SpoolRole }
   | RequeueClaimantStillBound
   | RequeueNotClaimed { state: SpoolEntryState }
-  | RequeueRefused { cause: NonEmptyStr }
+  | RequeueRefused { cause: std.types.NonEmptyStr }
 
-fn spool_requeue_target(kind: SpoolKind) -> Optional<SpoolRole> {
+fn spool_requeue_target(kind: SpoolKind) -> std.optional.Optional<SpoolRole> {
   spool_declaration(kind: kind).chain |> map(s => s.role) |> first()
 }
 
-fn spool_requeue_on_boots(kind: SpoolKind, claim_boot_id: NonEmptyStr, current_boot_id: NonEmptyStr) -> SpoolRequeueAssessment {
+fn spool_requeue_on_boots(kind: SpoolKind, claim_boot_id: std.types.NonEmptyStr, current_boot_id: std.types.NonEmptyStr) -> SpoolRequeueAssessment {
   if (claim_boot_id == current_boot_id) {
     RequeueClaimantStillBound
   } else {
     match spool_requeue_target(kind: kind) {
-      Present { value: t } => RequeueEligible { from: RoleClaimed, into: t }
-      Absent => RequeueRefused { cause: "the spool declares no chain" as NonEmptyStr }
+      std.optional.Present { value: t } => RequeueEligible { from: RoleClaimed, into: t }
+      std.optional.Absent => RequeueRefused { cause: "the spool declares no chain" as std.types.NonEmptyStr }
     }
   }
 }
@@ -501,8 +475,8 @@ fn spool_requeue_assess(kind: SpoolKind, observed: SpoolEntryState, evidence: Sp
 
 fn spool_role_label(kind: SpoolKind, role: SpoolRole) -> String {
   match spool_role_dir(kind: kind, role: role) {
-    Present { value: d } => d
-    Absent =>
+    std.optional.Present { value: d } => d
+    std.optional.Absent =>
       match role {
         RolePending => "pending"
         RoleHandedOff => "handed-off"
@@ -548,10 +522,10 @@ fn spool_root_dir(store: SpoolStore) -> String {
   join([store.instance_root, "/", spool_root_name(kind: store.kind)], "")
 }
 
-fn spool_role_path(store: SpoolStore, role: SpoolRole) -> Optional<NonEmptyStr> {
+fn spool_role_path(store: SpoolStore, role: SpoolRole) -> std.optional.Optional<std.types.NonEmptyStr> {
   match spool_role_dir(kind: store.kind, role: role) {
-    Present { value: d } => Present { value: join([spool_root_dir(store: store), "/", d], "") as NonEmptyStr }
-    Absent => Absent
+    std.optional.Present { value: d } => std.optional.Present { value: join([spool_root_dir(store: store), "/", d], "") as std.types.NonEmptyStr }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
@@ -577,30 +551,30 @@ fn spool_entry_path(store: SpoolStore, role: SpoolRole, key: SpoolEntryKey) -> S
     SpoolKeyKindRefused { detail: d } => SpoolEntryKindRefused { detail: d }
     SpoolKeyKindAdmitted =>
       match spool_role_path(store: store, role: role) {
-        Present { value: d } => SpoolEntryPathReady { path: join([d, "/", spool_entry_wire_name(key: key)], "") }
-        Absent => SpoolEntryRoleUndeclared { role: role }
+        std.optional.Present { value: d } => SpoolEntryPathReady { path: join([d, "/", spool_entry_wire_name(key: key)], "") }
+        std.optional.Absent => SpoolEntryRoleUndeclared { role: role }
       }
   }
 }
 
 type SpoolListing
-  = SpoolListed { names: List<String> }
+  = SpoolListed { names: std.types.List<String> }
   | SpoolListingUnreadable { reason: String }
 
 fn spool_queue_list(store: SpoolStore, role: SpoolRole) -> SpoolListing {
   match spool_role_path(store: store, role: role) {
-    Absent => SpoolListingUnreadable { reason: "the spool declares no directory for this role" }
-    Present { value: dir } => spool_directory_listing(directory: dir)
+    std.optional.Absent => SpoolListingUnreadable { reason: "the spool declares no directory for this role" }
+    std.optional.Present { value: dir } => spool_directory_listing(directory: dir)
   }
 }
 
 fn spool_directory_listing(directory: String) -> SpoolListing {
-  let listed = Filesystem.List(path: directory)
-  match filesystem_listing_observation(directory: directory, success: listed.success, entries: listed.entries, error: listed.error) {
-    FilesystemDirectoryListed(admitted) => SpoolListed { names: filesystem_listing_entry_names(listing: admitted) }
-    FilesystemDirectoryListingRefused { directory, error } =>
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: directory, success: listed.success, entries: listed.entries, error: listed.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(admitted) => SpoolListed { names: extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: admitted) }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory, error } =>
       SpoolListingUnreadable { reason: join(["the spool role directory ", directory as String, " could not be listed: ", error], "") }
-    FilesystemDirectorySubjectRefused { directory, cause } =>
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory, cause } =>
       SpoolListingUnreadable { reason: join(["the spool role directory ", directory, " is not an admissible directory: ", cause], "") }
   }
 }
@@ -615,20 +589,20 @@ fn spool_role_presence(store: SpoolStore, role: SpoolRole, key: SpoolEntryKey) -
     SpoolEntryRoleUndeclared { role: _ } => PresenceNone
     SpoolEntryKindRefused { detail: d } => PresenceUnknown { detail: d }
     SpoolEntryPathReady { path: path } =>
-      match filesystem_entry_presence_of_path(path: path) {
-        FilesystemEntryAbsent(_) => PresenceNone
-        FilesystemEntryListed { directory: _, name: _ } => PresenceAt { role: role }
-        FilesystemEntryPresenceIndeterminate { cause } => PresenceUnknown { detail: cause }
-        FilesystemEntrySubjectRefused { directory: _, name: _, cause } => PresenceUnknown { detail: cause }
+      match gunbc.filesystem_file_observe.filesystem_entry_presence_of_path(path: path) {
+        extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => PresenceNone
+        extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => PresenceAt { role: role }
+        extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause } => PresenceUnknown { detail: cause }
+        extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause } => PresenceUnknown { detail: cause }
       }
   }
 }
 
-fn spool_declared_roles(kind: SpoolKind) -> List<SpoolRole> {
-  [RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, RoleDeferred, RoleWithheld] |> filter(r => !optional_is_absent(opt: spool_role_dir(kind: kind, role: r)))
+fn spool_declared_roles(kind: SpoolKind) -> std.types.List<SpoolRole> {
+  [RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, RoleDeferred, RoleWithheld] |> filter(r => !std.optional.optional_is_absent(opt: spool_role_dir(kind: kind, role: r)))
 }
 
-fn spool_watched_roles(kind: SpoolKind) -> List<SpoolRole> {
+fn spool_watched_roles(kind: SpoolKind) -> std.types.List<SpoolRole> {
   match kind {
     SpoolAttemptExit => [RolePending, RoleHandedOff]
     SpoolAttemptUnit => [RolePending]
@@ -636,10 +610,10 @@ fn spool_watched_roles(kind: SpoolKind) -> List<SpoolRole> {
   }
 }
 
-fn spool_role_dirs(kind: SpoolKind, instance_root: String, roles: List<SpoolRole>) -> List<NonEmptyStr> {
+fn spool_role_dirs(kind: SpoolKind, instance_root: String, roles: std.types.List<SpoolRole>) -> std.types.List<std.types.NonEmptyStr> {
   roles |> flat_map(r => match spool_role_path(store: spool_open(kind: kind, instance_root: instance_root), role: r) {
-    Present { value: d } => [d]
-    Absent => [] as List<NonEmptyStr>
+    std.optional.Present { value: d } => [d]
+    std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
   })
 }
 
@@ -654,20 +628,20 @@ fn spool_queue_observe_admitted(store: SpoolStore, key: SpoolEntryKey) -> SpoolE
   let seen = spool_declared_roles(kind: store.kind) |> map(r => spool_role_presence(store: store, role: r, key: key))
   let unknown = seen |> flat_map(p => match p {
     PresenceUnknown { detail } => [detail]
-    PresenceAt { role: _ } => [] as List<String>
-    PresenceNone => [] as List<String>
+    PresenceAt { role: _ } => [] as std.types.List<String>
+    PresenceNone => [] as std.types.List<String>
   })
   let here = seen |> flat_map(p => match p {
     PresenceAt { role } => [role]
-    PresenceUnknown { detail: _ } => [] as List<SpoolRole>
-    PresenceNone => [] as List<SpoolRole>
+    PresenceUnknown { detail: _ } => [] as std.types.List<SpoolRole>
+    PresenceNone => [] as std.types.List<SpoolRole>
   })
   match unknown.first() {
-    Present { value: d } => EntryObservationUnavailable { detail: d }
-    Absent =>
+    std.optional.Present { value: d } => EntryObservationUnavailable { detail: d }
+    std.optional.Absent =>
       match here.first() {
-        Absent => EntryAbsent
-        Present { value: r } => if count(here) > 1 { EntryAmbiguous { roles: here } } else { EntryStanding { role: r } }
+        std.optional.Absent => EntryAbsent
+        std.optional.Present { value: r } => if count(here) > 1 { EntryAmbiguous { roles: here } } else { EntryStanding { role: r } }
       }
   }
 }
@@ -686,8 +660,8 @@ fn spool_move_between(store: SpoolStore, key: SpoolEntryKey, from: SpoolRole, in
         SpoolEntryKindRefused { detail: d } => SpoolMoveRefused { detail: d }
         SpoolEntryPathReady { path: destination } => {
           let moved = match spool_declaration(kind: store.kind).entry_kind {
-            SpoolEntryDirectory => shell.Move.NoReplaceDirectory(source: source as FilePath, destination: destination as FilePath).success
-            SpoolEntryFile => shell.Move.File(source: source as FilePath, destination: destination as FilePath).success
+            SpoolEntryDirectory => extdeps.shell.shell.Move.NoReplaceDirectory(source: source as std.types.FilePath, destination: destination as std.types.FilePath).success
+            SpoolEntryFile => extdeps.shell.shell.Move.File(source: source as std.types.FilePath, destination: destination as std.types.FilePath).success
           }
           if moved { SpoolMoved } else { SpoolMoveRefused { detail: join(["the rename ", source, " -> ", destination, " failed"], "") } }
         }
@@ -698,13 +672,13 @@ fn spool_move_between(store: SpoolStore, key: SpoolEntryKey, from: SpoolRole, in
 data spool_claim_boot_file: String = "claim-boot-id"
 data spool_current_boot_id_path: String = "/proc/sys/kernel/random/boot_id"
 
-fn spool_current_boot_id() -> NonEmptyStr? {
-  let read = Filesystem.Read(path: spool_current_boot_id_path)
-  match filesystem_exact_read(path: spool_current_boot_id_path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
-    FilesystemExactPathRead { path: _, content } => if trim(content) == "" { Absent } else { Present { value: trim(content) as NonEmptyStr } }
-    FilesystemExactPathAbsent { path: _ } => Absent
-    FilesystemExactPathUnreadable { path: _, error: _ } => Absent
-    FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => Absent
+fn spool_current_boot_id() -> std.types.NonEmptyStr? {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: spool_current_boot_id_path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: spool_current_boot_id_path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => if std.algebra.trim(content) == "" { std.optional.Absent } else { std.optional.Present { value: std.algebra.trim(content) as std.types.NonEmptyStr } }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => std.optional.Absent
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, error: _ } => std.optional.Absent
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => std.optional.Absent
   }
 }
 
@@ -732,15 +706,15 @@ fn spool_claim_record_boot(store: SpoolStore, key: SpoolEntryKey, into: SpoolRol
           SpoolEntryKindRefused { detail: d } => SpoolClaimRecordRefused { detail: d }
           SpoolEntryPathReady { path: entry } =>
             match spool_current_boot_id() {
-              Absent => SpoolClaimRecordRefused { detail: "the current boot id could not be read" }
-              Present { value: boot } => {
+              std.optional.Absent => SpoolClaimRecordRefused { detail: "the current boot id could not be read" }
+              std.optional.Present { value: boot } => {
                 let path = join([entry, "/", spool_claim_boot_file], "")
-                let written = Filesystem.WriteCreateNew(path: path, content: boot as String)
-                match filesystem_create_new(path: path, success: written.success, error: written.error, error_kind: written.error_kind) {
-                  FilesystemCreated { path: _ } => SpoolClaimRecorded
-                  FilesystemCreateTargetOccupied { path: p } => SpoolClaimRecordRefused { detail: join(["a claim record already stands at ", p], "") }
-                  FilesystemCreateRefused { path: p, kind: _, error: e } => SpoolClaimRecordRefused { detail: join(["the claim record ", p, " was refused: ", e], "") }
-                  FilesystemCreateKindUnrecognized { path: p, observed: _, error: e } => SpoolClaimRecordRefused { detail: join(["the claim record ", p, " failed: ", e], "") }
+                let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: boot as String)
+                match extdeps.filesystem.filesystem_io.filesystem_create_new(path: path, success: written.success, error: written.error, error_kind: written.error_kind) {
+                  extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => SpoolClaimRecorded
+                  extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: p } => SpoolClaimRecordRefused { detail: join(["a claim record already stands at ", p], "") }
+                  extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: p, kind: _, error: e } => SpoolClaimRecordRefused { detail: join(["the claim record ", p, " was refused: ", e], "") }
+                  extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: p, observed: _, error: e } => SpoolClaimRecordRefused { detail: join(["the claim record ", p, " failed: ", e], "") }
                 }
               }
             }
@@ -840,20 +814,20 @@ type SpoolRequeueOutcome
 
 fn spool_queue_boot_evidence(store: SpoolStore, key: SpoolEntryKey) -> SpoolRequeueEvidence {
   match spool_entry_path(store: store, role: RoleClaimed, key: key) {
-    SpoolEntryRoleUndeclared { role: _ } => NoClaimantObservation { cause: "the spool has no claimed role" as NonEmptyStr }
-    SpoolEntryKindRefused { detail: d } => NoClaimantObservation { cause: d as NonEmptyStr }
+    SpoolEntryRoleUndeclared { role: _ } => NoClaimantObservation { cause: "the spool has no claimed role" as std.types.NonEmptyStr }
+    SpoolEntryKindRefused { detail: d } => NoClaimantObservation { cause: d as std.types.NonEmptyStr }
     SpoolEntryPathReady { path: entry } => {
       let path = join([entry, "/", spool_claim_boot_file], "")
-      let read = Filesystem.Read(path: path)
-      match filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
-        FilesystemExactPathRead { path: _, content } =>
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+        extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } =>
           match spool_current_boot_id() {
-            Present { value: now } => if trim(content) == "" { NoClaimantObservation { cause: "the claim record is empty" as NonEmptyStr } } else { BootsObserved { claim_boot_id: trim(content) as NonEmptyStr, current_boot_id: now } }
-            Absent => NoClaimantObservation { cause: "the current boot id could not be read" as NonEmptyStr }
+            std.optional.Present { value: now } => if std.algebra.trim(content) == "" { NoClaimantObservation { cause: "the claim record is empty" as std.types.NonEmptyStr } } else { BootsObserved { claim_boot_id: std.algebra.trim(content) as std.types.NonEmptyStr, current_boot_id: now } }
+            std.optional.Absent => NoClaimantObservation { cause: "the current boot id could not be read" as std.types.NonEmptyStr }
           }
-        FilesystemExactPathAbsent { path: _ } => NoClaimantObservation { cause: "the claim carries no boot record (claimed before the record existed)" as NonEmptyStr }
-        FilesystemExactPathUnreadable { path: _, error: e } => NoClaimantObservation { cause: join(["the claim record is unreadable: ", e], "") as NonEmptyStr }
-        FilesystemExactPathKindUnrecognized { path: _, observed: _, error: e } => NoClaimantObservation { cause: join(["the claim record is unreadable: ", e], "") as NonEmptyStr }
+        extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => NoClaimantObservation { cause: "the claim carries no boot record (claimed before the record existed)" as std.types.NonEmptyStr }
+        extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, error: e } => NoClaimantObservation { cause: join(["the claim record is unreadable: ", e], "") as std.types.NonEmptyStr }
+        extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: e } => NoClaimantObservation { cause: join(["the claim record is unreadable: ", e], "") as std.types.NonEmptyStr }
       }
     }
   }
@@ -868,12 +842,12 @@ fn spool_queue_requeue_on_evidence(store: SpoolStore, key: SpoolEntryKey, eviden
         SpoolEntryKindRefused { detail: d } => SpoolRequeueUnmovable { cause: d }
         SpoolEntryPathReady { path: entry } => {
           let record = join([entry, "/", spool_claim_boot_file], "")
-          let gone = Filesystem.Delete(path: record)
-          match filesystem_delete(path: record, success: gone.success, error: gone.error, error_kind: gone.error_kind) {
-            FilesystemDeleted { path: _ } => spool_requeue_move(store: store, key: key, from: from, into: into)
-            FilesystemDeleteTargetAbsent { path: _ } => spool_requeue_move(store: store, key: key, from: from, into: into)
-            FilesystemDeleteRefused { path: p, kind: _, error: e } => SpoolRequeueUnmovable { cause: join(["the claim record ", p, " could not be deleted: ", e], "") }
-            FilesystemDeleteKindUnrecognized { path: p, observed: _, error: e } => SpoolRequeueUnmovable { cause: join(["the claim record ", p, " could not be deleted: ", e], "") }
+          let gone = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: record)
+          match extdeps.filesystem.filesystem_io.filesystem_delete(path: record, success: gone.success, error: gone.error, error_kind: gone.error_kind) {
+            extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => spool_requeue_move(store: store, key: key, from: from, into: into)
+            extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => spool_requeue_move(store: store, key: key, from: from, into: into)
+            extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: p, kind: _, error: e } => SpoolRequeueUnmovable { cause: join(["the claim record ", p, " could not be deleted: ", e], "") }
+            extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: p, observed: _, error: e } => SpoolRequeueUnmovable { cause: join(["the claim record ", p, " could not be deleted: ", e], "") }
           }
         }
       }
@@ -898,12 +872,12 @@ fn spool_queue_refuse_foreign(store: SpoolStore, name: String) -> SpoolForeignOu
     SpoolKeyMinted { key: _ } => SpoolForeignIsAnEntry
     SpoolKeyRefused { detail: _ } =>
       match spool_role_path(store: store, role: RolePending) {
-        Absent => SpoolForeignUnmovable { cause: "the spool has no pending directory" }
-        Present { value: from } =>
+        std.optional.Absent => SpoolForeignUnmovable { cause: "the spool has no pending directory" }
+        std.optional.Present { value: from } =>
           match spool_role_path(store: store, role: RoleRefused) {
-            Absent => SpoolForeignUnmovable { cause: "the spool has no refused directory" }
-            Present { value: to } =>
-              if shell.Move.NoReplaceDirectory(source: join([from, "/", name], "") as FilePath, destination: join([to, "/", name], "") as FilePath).success {
+            std.optional.Absent => SpoolForeignUnmovable { cause: "the spool has no refused directory" }
+            std.optional.Present { value: to } =>
+              if extdeps.shell.shell.Move.NoReplaceDirectory(source: join([from, "/", name], "") as std.types.FilePath, destination: join([to, "/", name], "") as std.types.FilePath).success {
                 SpoolForeignRefused { name: name }
               } else {
                 SpoolForeignUnmovable { cause: join(["the rename of ", name, " to the refused role failed"], "") }
@@ -913,11 +887,11 @@ fn spool_queue_refuse_foreign(store: SpoolStore, name: String) -> SpoolForeignOu
   }
 }
 
-data spool_out_of_corpus_writers_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.spool_queue", decl_name: "spool_role_writers"),
+data spool_out_of_corpus_writers_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.spool_queue", decl_name: "spool_role_writers"),
     reason: "spool_role_writers names who MAY create an entry into a role, but the ExecStopPost hook writes the exit spool from outside the corpus and nothing refuses any other principal: the exclusion holds only by the declared writers' agreement (mitigation), never by the kernel",
-    dissolution: unbound_dissolution(description: "dissolve-on: each spool directory is creatable only by the principals spool_role_writers names, with every other principal kernel-refused (ownership and mode derived from spool_role_writers by gunbc.live_deploy.emit), and a permission-bits readback does not retire it. SUFFICIENT FOR deleting this row. The ownership authority is spool_role_writers, derived for the unit and publication pending directories; the kernel-refusal readback is the unbuilt capability.")
+    dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: each spool directory is creatable only by the principals spool_role_writers names, with every other principal kernel-refused (ownership and mode derived from spool_role_writers by gunbc.live_deploy.emit), and a permission-bits readback does not retire it. SUFFICIENT FOR deleting this row. The ownership authority is spool_role_writers, derived for the unit and publication pending directories; the kernel-refusal readback is the unbuilt capability.")
   )
 ]
 
@@ -939,10 +913,10 @@ fn partitioned_spool_base_dir(kind: PartitionedSpoolKind, instance_root: String)
   join([instance_root, "/", partitioned_spool_declaration(kind: kind).root_name], "")
 }
 
-fn partitioned_spool_uid_dir(kind: PartitionedSpoolKind, instance_root: String, uid: Nat) -> String {
-  join([partitioned_spool_base_dir(kind: kind, instance_root: instance_root), "/", nat_to_decimal_string(value: uid)], "")
+fn partitioned_spool_uid_dir(kind: PartitionedSpoolKind, instance_root: String, uid: std.nat.Nat) -> String {
+  join([partitioned_spool_base_dir(kind: kind, instance_root: instance_root), "/", std.nat.nat_to_decimal_string(value: uid)], "")
 }
 
-fn partitioned_spool_done_dir(kind: PartitionedSpoolKind, instance_root: String, uid: Nat) -> String {
+fn partitioned_spool_done_dir(kind: PartitionedSpoolKind, instance_root: String, uid: std.nat.Nat) -> String {
   join([partitioned_spool_uid_dir(kind: kind, instance_root: instance_root, uid: uid), "/", partitioned_spool_declaration(kind: kind).done_directory], "")
 }

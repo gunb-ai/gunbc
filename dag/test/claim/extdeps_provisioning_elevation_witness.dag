@@ -1,26 +1,18 @@
 module test.claim.extdeps_provisioning_elevation_witness
 
-import std.types { Bool, String }
-import extdeps.cache.sccache { sccache_release_0_15_0, sccache_installed_binary_path }
-import gunbc.host.sccache_verified_install { sccache_verified_install_script }
-import extdeps.container.docker_ce {
-  docker_ce_repo_install_script,
-  docker_ce_apt_repo_noble_arm64,
-  docker_ce_packages,
-}
 
 fn rendered_sccache_install() -> String {
-  sccache_verified_install_script(
-    rel: sccache_release_0_15_0,
+  gunbc.host.sccache_verified_install.sccache_verified_install_script(
+    rel: extdeps.cache.sccache.sccache_release_0_15_0,
     arch: "aarch64",
-    digest: sccache_release_0_15_0.digest_aarch64,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
   )
 }
 
 fn rendered_docker_install() -> String {
-  docker_ce_repo_install_script(
-    repo: docker_ce_apt_repo_noble_arm64,
-    packages: docker_ce_packages,
+  extdeps.container.docker_ce.docker_ce_repo_install_script(
+    repo: extdeps.container.docker_ce.docker_ce_apt_repo_noble_arm64,
+    packages: extdeps.container.docker_ce.docker_ce_packages,
   )
 }
 
@@ -29,9 +21,9 @@ test fn witness_sccache_mv_is_non_interactive() -> Bool {
     s: rendered_sccache_install(),
     pattern: join([
       "\n'/usr/bin/sudo' '-n' 'mv' '-T' '/tmp/sccache-",
-      sccache_release_0_15_0.version as String,
+      extdeps.cache.sccache.sccache_release_0_15_0.version as String,
       "-aarch64-unknown-linux-musl/sccache' '",
-      sccache_installed_binary_path,
+      extdeps.cache.sccache.sccache_installed_binary_path,
       "'\n",
     ], ""),
   )

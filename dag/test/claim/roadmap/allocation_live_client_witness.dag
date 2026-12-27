@@ -1,39 +1,27 @@
 module test.claim.roadmap.allocation_live_client_witness
 
-import std.types { String, Bool }
-import gunbc.roadmap.roadmap_allocation_page { allocation_page_with_stylesheet, AllocationViewerSignedIn, AllocationViewerSignedOut }
-import gunbc.roadmap.roadmap_allocation_style { allocation_rules }
-import gunbc.design.material { StaticRule, decl }
-import extdeps.languages.css.selectors { ClassSelector }
-import extdeps.languages.css.properties { Display }
-import gunbc.site.document { SiteStyles, site_styles, site_extend_styles, site_styles_css }
-import gunbc.roadmap.roadmap_allocation_client { allocation_live_source }
-import gunbc.roadmap.roadmap_allocation_location { allocation_list_path, allocation_item_prefix, allocation_release_suffix }
-import gunbc.workspace_allocation { workspace_profiles, workspace_profile_wire, workspace_profile_parse }
-import gunbc.roadmap.workspace_allocation_wire { workspace_write_unavailable_wire }
-import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
 
-data fx_roadmap_stylesheet: SiteStyles = site_styles(rules: [StaticRule { selector: ClassSelector { name: "fx-roadmap-sheet" }, decls: [decl(prop: Display, value: "block")] }])
+data fx_roadmap_stylesheet: gunbc.site.document.SiteStyles = gunbc.site.document.site_styles(rules: [gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: "fx-roadmap-sheet" }, decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "block")] }])
 data fx_csrf: String = "fx-csrf-token"
 
 fn allocation_preview_signed_in() -> String {
-  match try_serialize_html_source(node: allocation_page_with_stylesheet(viewer: AllocationViewerSignedIn { csrf: fx_csrf }, roadmap_stylesheet: fx_roadmap_stylesheet)) {
-    EmitOk { html } => html
-    EmitRejected { reason } => reason
+  match extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_allocation_page.allocation_page_with_stylesheet(viewer: (gunbc.roadmap.roadmap_allocation_page.AllocationViewerSignedIn { csrf: fx_csrf }), roadmap_stylesheet: fx_roadmap_stylesheet)) {
+    extdeps.languages.html.EmitOk { html } => html
+    extdeps.languages.html.EmitRejected { reason } => reason
   }
 }
 
 fn allocation_preview_signed_out() -> String {
-  match try_serialize_html_source(node: allocation_page_with_stylesheet(viewer: AllocationViewerSignedOut, roadmap_stylesheet: fx_roadmap_stylesheet)) {
-    EmitOk { html } => html
-    EmitRejected { reason } => reason
+  match extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_allocation_page.allocation_page_with_stylesheet(viewer: gunbc.roadmap.roadmap_allocation_page.AllocationViewerSignedOut, roadmap_stylesheet: fx_roadmap_stylesheet)) {
+    extdeps.languages.html.EmitOk { html } => html
+    extdeps.languages.html.EmitRejected { reason } => reason
   }
 }
 
 test fn witness_allocation_page_offers_exactly_the_backend_profiles() -> Bool {
   let html = allocation_preview_signed_in()
-  all(workspace_profiles(), p => string_contains(s: html, pattern: concat("value=\"", concat(workspace_profile_wire(profile: p) as String, "\"")))
-      && match workspace_profile_parse(value: workspace_profile_wire(profile: p) as String) { Present { value: parsed } => parsed == p Absent => false })
+  all(gunbc.workspace_allocation.workspace_profiles(), p => string_contains(s: html, pattern: concat("value=\"", concat(gunbc.workspace_allocation.workspace_profile_wire(profile: p) as String, "\"")))
+      && match gunbc.workspace_allocation.workspace_profile_parse(value: gunbc.workspace_allocation.workspace_profile_wire(profile: p) as String) { Present { value: parsed } => parsed == p Absent => false })
     && string_contains(s: html, pattern: "2 vCPU · 4 GiB memory")
     && string_contains(s: html, pattern: "4 vCPU · 8 GiB memory")
     && string_contains(s: html, pattern: "8 GiB, discarded on release")
@@ -43,7 +31,7 @@ test fn witness_allocation_page_offers_exactly_the_backend_profiles() -> Bool {
 }
 
 test fn witness_allocation_profile_outside_the_list_refuses() -> Bool {
-  match workspace_profile_parse(value: "8cpu-16gib") { Present { value: _ } => false Absent => match workspace_profile_parse(value: "") { Present { value: _ } => false Absent => true } }
+  match gunbc.workspace_allocation.workspace_profile_parse(value: "8cpu-16gib") { Present { value: _ } => false Absent => match gunbc.workspace_allocation.workspace_profile_parse(value: "") { Present { value: _ } => false Absent => true } }
 }
 
 test fn witness_allocation_signed_in_page_carries_csrf_and_a_live_control() -> Bool {
@@ -61,19 +49,19 @@ test fn witness_allocation_signed_out_cannot_request() -> Bool {
 }
 
 test fn witness_allocation_client_drives_the_real_contract() -> Bool {
-  let js = allocation_live_source()
-  string_contains(s: js, pattern: concat("'", concat(allocation_list_path, "'")))
-    && string_contains(s: js, pattern: concat("'", concat(allocation_item_prefix, "'")))
-    && string_contains(s: js, pattern: concat("'", concat(allocation_release_suffix, "'")))
+  let js = gunbc.roadmap.roadmap_allocation_client.allocation_live_source()
+  string_contains(s: js, pattern: concat("'", concat(gunbc.roadmap.roadmap_allocation_location.allocation_list_path, "'")))
+    && string_contains(s: js, pattern: concat("'", concat(gunbc.roadmap.roadmap_allocation_location.allocation_item_prefix, "'")))
+    && string_contains(s: js, pattern: concat("'", concat(gunbc.roadmap.roadmap_allocation_location.allocation_release_suffix, "'")))
     && string_contains(s: js, pattern: "csrf_token: allocationCsrf")
     && string_contains(s: js, pattern: "idempotency_key: intent.key, profile: intent.profile")
     && string_contains(s: js, pattern: "localStorage.setItem(allocationIntentStore, JSON.stringify(allocationHeldIntent))")
     && string_contains(s: js, pattern: "code.textContent = a.connection")
-    && string_contains(s: js, pattern: concat("body.availability === '", concat(workspace_write_unavailable_wire, "'")))
+    && string_contains(s: js, pattern: concat("body.availability === '", concat(gunbc.roadmap.workspace_allocation_wire.workspace_write_unavailable_wire, "'")))
     && string_contains(s: js, pattern: "body.cause")
     && !string_contains(s: js, pattern: "ssh")
 }
 
 test fn witness_allocation_head_carries_the_supplied_stylesheet_then_the_allocation_rules() -> Bool {
-  string_contains(s: allocation_preview_signed_in(), pattern: concat("<style>", site_styles_css(styles: site_extend_styles(base: fx_roadmap_stylesheet, rules: allocation_rules()))))
+  string_contains(s: allocation_preview_signed_in(), pattern: concat("<style>", gunbc.site.document.site_styles_css(styles: gunbc.site.document.site_extend_styles(base: fx_roadmap_stylesheet, rules: gunbc.roadmap.roadmap_allocation_style.allocation_rules()))))
 }

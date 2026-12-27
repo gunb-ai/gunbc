@@ -1,136 +1,113 @@
 module gunbc.ci.repository_ci_profile
 
-import std.types { NonEmptyStr, String, List, Bool, Int }
-import std.measure { Minute, minute, minute_count }
-import std.optional { Optional, Present, Absent }
-import extdeps.cron.schedule_model { CronSchedule, Exact, Listed, Wildcard }
-import gunbc.ci.ci_run_step_target {
-  GunbcRunStepTarget,
-  gunbc_ci_tier_o_drift_check_target,
-}
-import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_target_entry_or_refusal }
-import v2.std.diagnostic { Outcome, Accepted, Rejected, outcome_accepted }
-import v2.std.node {
-  Node
-}
 
-import gunbc.ci.ci_runner_target {
-  CiRunnerTarget,
-  FleetSelfHostedInDeclaredGroup,
-  DeclaredRunnerGroup,
-  selected_ci_runner_target,
-}
-import gunbc.runner.runner_group_restriction_ensure { restricted_runner_groups }
-import gunbc.required_ci_contract_epoch { required_ci_context_name }
-import gunbc.repo.repo_identity { gunbc_default_branch_name }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
 
 type DagInvocation {
-  entry: NonEmptyStr
-  function: NonEmptyStr
+  entry: std.types.NonEmptyStr
+  function: std.types.NonEmptyStr
 }
 
-fn dag_invocation_of_run_step_target(target: GunbcRunStepTarget) -> Outcome<DagInvocation> {
-  match gunbc_run_step_target_entry_or_refusal(target: target) {
-    Accepted { value: entry } => outcome_accepted(value: DagInvocation { entry: entry as NonEmptyStr, function: target.declaration.decl_name })
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+fn dag_invocation_of_run_step_target(target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget) -> v2.std.diagnostic.Outcome<DagInvocation> {
+  match v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_target_entry_or_refusal(target: target) {
+    v2.std.diagnostic.Accepted { value: entry } => v2.std.diagnostic.outcome_accepted(value: DagInvocation { entry: entry as std.types.NonEmptyStr, function: target.declaration.decl_name })
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 type RosterGate {
-  workflow_file: NonEmptyStr
-  workflow_name: NonEmptyStr
-  job_id: NonEmptyStr
-  job_display_name: NonEmptyStr
-  required_context: NonEmptyStr
-  runner: CiRunnerTarget
-  timeout: Minute
-  source_roots: List<String>
+  workflow_file: std.types.NonEmptyStr
+  workflow_name: std.types.NonEmptyStr
+  job_id: std.types.NonEmptyStr
+  job_display_name: std.types.NonEmptyStr
+  required_context: std.types.NonEmptyStr
+  runner: gunbc.ci.ci_runner_target.CiRunnerTarget
+  timeout: std.measure.Minute
+  source_roots: std.types.List<String>
 }
 
 type ProjectionDrift {
-  workflow_file: NonEmptyStr
-  workflow_name: NonEmptyStr
-  job_id: NonEmptyStr
-  job_display_name: NonEmptyStr
-  runner: CiRunnerTarget
-  timeout: Minute
-  cron: Optional<CronSchedule>
-  check: Outcome<DagInvocation>
+  workflow_file: std.types.NonEmptyStr
+  workflow_name: std.types.NonEmptyStr
+  job_id: std.types.NonEmptyStr
+  job_display_name: std.types.NonEmptyStr
+  runner: gunbc.ci.ci_runner_target.CiRunnerTarget
+  timeout: std.measure.Minute
+  cron: std.optional.Optional<extdeps.cron.schedule_model.CronSchedule>
+  check: v2.std.diagnostic.Outcome<DagInvocation>
 }
 
 type HealWorkflowPolicy {
-  workflow_file: NonEmptyStr
-  workflow_name: NonEmptyStr
-  job_id: NonEmptyStr
-  job_display_name: NonEmptyStr
-  runner: CiRunnerTarget
-  timeout: Minute
+  workflow_file: std.types.NonEmptyStr
+  workflow_name: std.types.NonEmptyStr
+  job_id: std.types.NonEmptyStr
+  job_display_name: std.types.NonEmptyStr
+  runner: gunbc.ci.ci_runner_target.CiRunnerTarget
+  timeout: std.measure.Minute
 }
 
 type CompilerSource
-  = Own_checkout_under_witness_floor { required_bins: List<NonEmptyStr> }
+  = Own_checkout_under_witness_floor { required_bins: std.types.List<std.types.NonEmptyStr> }
 
 type RepositoryCiProfile {
   repository: String
   default_branch: String
   roster: RosterGate
   source: CompilerSource
-  heal: Optional<HealWorkflowPolicy>
-  drift: Optional<ProjectionDrift>
+  heal: std.optional.Optional<HealWorkflowPolicy>
+  drift: std.optional.Optional<ProjectionDrift>
 }
 
 fn gunbc_repository_ci_profile() -> RepositoryCiProfile {
   RepositoryCiProfile {
     repository: gunbc_repository_name(),
-    default_branch: gunbc_default_branch_name,
+    default_branch: gunbc.repo.repo_identity.gunbc_default_branch_name,
     roster: RosterGate {
       workflow_file: "witnesses.yml",
       workflow_name: "witnesses",
-      job_id: required_ci_context_name,
-      job_display_name: required_ci_context_name,
-      required_context: required_ci_context_name,
-      runner: selected_ci_runner_target(),
-      timeout: minute(90),
-      source_roots: witness_layer_roots
+      job_id: gunbc.required_ci_contract_epoch.required_ci_context_name,
+      job_display_name: gunbc.required_ci_contract_epoch.required_ci_context_name,
+      required_context: gunbc.required_ci_contract_epoch.required_ci_context_name,
+      runner: gunbc.ci.ci_runner_target.selected_ci_runner_target(),
+      timeout: std.measure.minute(90),
+      source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots
     },
-    source: Own_checkout_under_witness_floor { required_bins: ["gunbc" as NonEmptyStr] },
-    heal: Present {
+    source: Own_checkout_under_witness_floor { required_bins: ["gunbc" as std.types.NonEmptyStr] },
+    heal: std.optional.Present {
       value: HealWorkflowPolicy {
         workflow_file: "heal.yml",
         workflow_name: heal_workflow_authority_name,
-        job_id: "heal-generated-artifacts" as NonEmptyStr,
-        job_display_name: "heal-generated-artifacts" as NonEmptyStr,
-        runner: selected_ci_runner_target(),
-        timeout: minute(90)
+        job_id: "heal-generated-artifacts" as std.types.NonEmptyStr,
+        job_display_name: "heal-generated-artifacts" as std.types.NonEmptyStr,
+        runner: gunbc.ci.ci_runner_target.selected_ci_runner_target(),
+        timeout: std.measure.minute(90)
       }
     },
-    drift: Present {
+    drift: std.optional.Present {
       value: ProjectionDrift {
         workflow_file: "drift-watch.yml",
         workflow_name: drift_watch_authority_name,
-        job_id: "tier-o-drift" as NonEmptyStr,
-        job_display_name: "tier-o-drift" as NonEmptyStr,
-        runner: selected_ci_runner_target(),
-        timeout: minute(60),
-        cron: Present {
-          value: CronSchedule {
-            minute: Exact { value: 17 },
-            hour: Exact { value: 5 },
-            day_of_month: Wildcard,
-            month: Wildcard,
-            day_of_week: Wildcard
+        job_id: "tier-o-drift" as std.types.NonEmptyStr,
+        job_display_name: "tier-o-drift" as std.types.NonEmptyStr,
+        runner: gunbc.ci.ci_runner_target.selected_ci_runner_target(),
+        timeout: std.measure.minute(60),
+        cron: std.optional.Present {
+          value: extdeps.cron.schedule_model.CronSchedule {
+            minute: extdeps.cron.schedule_model.Exact { value: 17 },
+            hour: extdeps.cron.schedule_model.Exact { value: 5 },
+            day_of_month: extdeps.cron.schedule_model.Wildcard,
+            month: extdeps.cron.schedule_model.Wildcard,
+            day_of_week: extdeps.cron.schedule_model.Wildcard
           }
         },
-        check: dag_invocation_of_run_step_target(target: gunbc_ci_tier_o_drift_check_target)
+        check: dag_invocation_of_run_step_target(target: gunbc.ci.ci_run_step_target.gunbc_ci_tier_o_drift_check_target)
       }
     }
   }
 }
 
-data heal_workflow_authority_name: NonEmptyStr = "heal"
+data heal_workflow_authority_name: std.types.NonEmptyStr = "heal"
 
-data drift_watch_authority_name: NonEmptyStr = "drift-watch"
+data drift_watch_authority_name: std.types.NonEmptyStr = "drift-watch"
 
 fn gunbc_roster_gate() -> RosterGate {
   gunbc_repository_ci_profile().roster
@@ -143,78 +120,78 @@ fn gunbc_required_context_name() -> String {
 
 
 
-fn gunbc_drift_watch_job() -> Optional<ProjectionDrift> {
+fn gunbc_drift_watch_job() -> std.optional.Optional<ProjectionDrift> {
   gunbc_repository_ci_profile().drift
 }
 
-fn gunbc_heal_job() -> Optional<HealWorkflowPolicy> {
+fn gunbc_heal_job() -> std.optional.Optional<HealWorkflowPolicy> {
   gunbc_repository_ci_profile().heal
 }
 
-data gunbc_repository_slug: NonEmptyStr = "gunb-ai/gunbc"
+data gunbc_repository_slug: std.types.NonEmptyStr = "gunb-ai/gunbc"
 
 fn gunbc_repository_name() -> String {
   gunbc_repository_slug as String
 }
 
-fn fleet_runner_group_target(group: NonEmptyStr) -> CiRunnerTarget {
-  FleetSelfHostedInDeclaredGroup { group: DeclaredRunnerGroup { name: group } }
+fn fleet_runner_group_target(group: std.types.NonEmptyStr) -> gunbc.ci.ci_runner_target.CiRunnerTarget {
+  gunbc.ci.ci_runner_target.FleetSelfHostedInDeclaredGroup { group: gunbc.ci.ci_runner_target.DeclaredRunnerGroup { name: group } }
 }
 
-fn profile_required_bins(profile: RepositoryCiProfile) -> List<NonEmptyStr> {
+fn profile_required_bins(profile: RepositoryCiProfile) -> std.types.List<std.types.NonEmptyStr> {
   match profile.source {
     Own_checkout_under_witness_floor { required_bins: bins } => bins
   }
 }
 
-fn repository_ci_profile_refusal(profile: RepositoryCiProfile) -> Optional<NonEmptyStr> {
+fn repository_ci_profile_refusal(profile: RepositoryCiProfile) -> std.optional.Optional<std.types.NonEmptyStr> {
   if any(runners_of(profile: profile), t => profile_runner_group_is_declared(target: t) == false) {
-    Present { value: "REFUSE: a job pins itself to a runner group that gunbc.runner.runner_group_restriction_ensure does not declare. Ensure the group, or select another CiRunnerTarget (gunbc.ci.ci_runner_target FleetSelfHostedInDeclaredGroup)." }
+    std.optional.Present { value: "REFUSE: a job pins itself to a runner group that gunbc.runner.runner_group_restriction_ensure does not declare. Ensure the group, or select another CiRunnerTarget (gunbc.ci.ci_runner_target FleetSelfHostedInDeclaredGroup)." }
   } else if profile_optional_job_timeouts_are_positive(profile: profile) == false {
-    Present { value: "REFUSE: a declared job carries a timeout that is not positive, so it would be killed before it could report a reason. The gate's timeout is refused at zero; heal and drift timeouts are held to the same bound (gunbc.ci.repository_ci_profile profile_optional_job_timeouts_are_positive)." }
-  } else if minute_count(m: profile.roster.timeout) == 0 {
-    Present { value: "REFUSE: the required gate declares a timeout that is not positive; it would be killed before it could report a reason." }
+    std.optional.Present { value: "REFUSE: a declared job carries a timeout that is not positive, so it would be killed before it could report a reason. The gate's timeout is refused at zero; heal and drift timeouts are held to the same bound (gunbc.ci.repository_ci_profile profile_optional_job_timeouts_are_positive)." }
+  } else if std.measure.minute_count(m: profile.roster.timeout) == 0 {
+    std.optional.Present { value: "REFUSE: the required gate declares a timeout that is not positive; it would be killed before it could report a reason." }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn runners_of(profile: RepositoryCiProfile) -> List<CiRunnerTarget> {
+fn runners_of(profile: RepositoryCiProfile) -> std.types.List<gunbc.ci.ci_runner_target.CiRunnerTarget> {
   concat(
     [profile.roster.runner],
     concat(
       match profile.heal {
-        Present { value: h } => [h.runner]
-        Absent => []
+        std.optional.Present { value: h } => [h.runner]
+        std.optional.Absent => []
       },
       match profile.drift {
-        Present { value: d } => [d.runner]
-        Absent => []
+        std.optional.Present { value: d } => [d.runner]
+        std.optional.Absent => []
       }
     )
   )
 }
 
-fn profile_runner_group_is_declared(target: CiRunnerTarget) -> Bool {
+fn profile_runner_group_is_declared(target: gunbc.ci.ci_runner_target.CiRunnerTarget) -> Bool {
   match target {
-    FleetSelfHostedInDeclaredGroup { group: group } =>
-      any(restricted_runner_groups(), g => g.name == group.name)
+    gunbc.ci.ci_runner_target.FleetSelfHostedInDeclaredGroup { group: group } =>
+      any(gunbc.runner.runner_group_restriction_ensure.restricted_runner_groups(), g => g.name == group.name)
     _ => true
   }
 }
 
 fn profile_optional_job_timeouts_are_positive(profile: RepositoryCiProfile) -> Bool {
   match profile.heal {
-    Present { value: h } => minute_count(m: h.timeout) > 0
-    Absent => true
+    std.optional.Present { value: h } => std.measure.minute_count(m: h.timeout) > 0
+    std.optional.Absent => true
   }
     && match profile.drift {
-        Present { value: d } => minute_count(m: d.timeout) > 0
-        Absent => true
+        std.optional.Present { value: d } => std.measure.minute_count(m: d.timeout) > 0
+        std.optional.Absent => true
       }
 }
 
-fn profile_with_roster_runner(profile: RepositoryCiProfile, runner: CiRunnerTarget) -> RepositoryCiProfile {
+fn profile_with_roster_runner(profile: RepositoryCiProfile, runner: gunbc.ci.ci_runner_target.CiRunnerTarget) -> RepositoryCiProfile {
   RepositoryCiProfile {
     repository: profile.repository,
     default_branch: profile.default_branch,
@@ -234,7 +211,7 @@ fn profile_with_roster_runner(profile: RepositoryCiProfile, runner: CiRunnerTarg
   }
 }
 
-fn profile_with_required_context(profile: RepositoryCiProfile, name: NonEmptyStr) -> RepositoryCiProfile {
+fn profile_with_required_context(profile: RepositoryCiProfile, name: std.types.NonEmptyStr) -> RepositoryCiProfile {
   RepositoryCiProfile {
     repository: profile.repository,
     default_branch: profile.default_branch,
@@ -254,15 +231,15 @@ fn profile_with_required_context(profile: RepositoryCiProfile, name: NonEmptyStr
   }
 }
 
-fn profile_with_heal_runner(profile: RepositoryCiProfile, runner: CiRunnerTarget) -> RepositoryCiProfile {
+fn profile_with_heal_runner(profile: RepositoryCiProfile, runner: gunbc.ci.ci_runner_target.CiRunnerTarget) -> RepositoryCiProfile {
   match profile.heal {
-    Absent => profile
-    Present { value: job } => RepositoryCiProfile {
+    std.optional.Absent => profile
+    std.optional.Present { value: job } => RepositoryCiProfile {
       repository: profile.repository,
       default_branch: profile.default_branch,
       roster: profile.roster,
       source: profile.source,
-      heal: Present {
+      heal: std.optional.Present {
         value: HealWorkflowPolicy {
           workflow_file: job.workflow_file,
           workflow_name: job.workflow_name,
@@ -277,16 +254,16 @@ fn profile_with_heal_runner(profile: RepositoryCiProfile, runner: CiRunnerTarget
   }
 }
 
-fn profile_with_drift_runner(profile: RepositoryCiProfile, runner: CiRunnerTarget) -> RepositoryCiProfile {
+fn profile_with_drift_runner(profile: RepositoryCiProfile, runner: gunbc.ci.ci_runner_target.CiRunnerTarget) -> RepositoryCiProfile {
   match profile.drift {
-    Absent => profile
-    Present { value: job } => RepositoryCiProfile {
+    std.optional.Absent => profile
+    std.optional.Present { value: job } => RepositoryCiProfile {
       repository: profile.repository,
       default_branch: profile.default_branch,
       roster: profile.roster,
       source: profile.source,
       heal: profile.heal,
-      drift: Present {
+      drift: std.optional.Present {
         value: ProjectionDrift {
           workflow_file: job.workflow_file,
           workflow_name: job.workflow_name,

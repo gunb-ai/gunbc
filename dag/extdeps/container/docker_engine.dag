@@ -1,32 +1,27 @@
 module extdeps.container.docker_engine
 
-import extdeps.container.engine { ContainerEngine, RootfulDaemon, RootlessDaemon }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor.docker_inc { docker_inc }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.docker.com/engine/security/rootless/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.container.docker_engine",
       decl_name: "docker_engine",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.container.docker_engine.extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data docker_engine: ContainerEngine = ContainerEngine {
-  vendor: docker_inc,
+data docker_engine: extdeps.container.engine.ContainerEngine = extdeps.container.engine.ContainerEngine {
+  vendor: extdeps.vendor.docker_inc.docker_inc,
   product_name: "Docker Engine",
-  privilege_modes: [RootfulDaemon, RootlessDaemon],
+  privilege_modes: [extdeps.container.engine.RootfulDaemon, extdeps.container.engine.RootlessDaemon],
 }

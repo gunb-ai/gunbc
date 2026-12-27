@@ -1,58 +1,42 @@
 module gunbc.host_command_binding
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.optional { Present }
-import extdeps.exec.command { ArgvCommand, argv_words, LocalExec }
-import extdeps.shell.exec { ProcessRunOutcome, ProcessRan, ProcessNotSpawned }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.ssh.session { ssh_client_error_exit_status }
-import gunbc.command_runner { run_shell_command_observe_outcome }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,SshTarget, FleetSshExecutionContext, ssh_target_wire }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecOutcome, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.file_access { FileTreeScope }
-import gunbc.typed_remote_file_write { NoValidation,
-  converge_typed_remote_file, typed_remote_file_write_seal,
-  TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused,
-  RemoteFileModeOwnerReadWriteWorldRead, RemoteFileAsSessionPrincipal,
-}
 
 type CommandHost
   = LocalCommandHost
-  | FleetSshCommandHost { target: SshTarget, context: FleetSshExecutionContext }
+  | FleetSshCommandHost { target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext }
 
 type HostLeg
   = LegNotDispatched { reason: String }
   | LegUnanswered { cause: String }
   | LegAnswered { exit_code: Int, stdout: String, stderr: String }
 
-fn host_leg_of_typed_argv(outcome: TypedArgvExecOutcome) -> HostLeg {
+fn host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> HostLeg {
   match outcome {
-  TypedArgvExecOverran { deadline: d } => LegUnanswered { cause: typed_argv_exec_overran_reason(leg_hint: "host command binding", deadline: d) }
-    TypedArgvExecRefused { reason: r } => LegNotDispatched { reason: r }
-    TypedArgvExecConverged { result: r } => LegAnswered { exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => LegUnanswered { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "host command binding", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: r } => LegNotDispatched { reason: r }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => LegAnswered { exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
   }
 }
 
-fn host_leg_of_local(outcome: ProcessRunOutcome) -> HostLeg {
+fn host_leg_of_local(outcome: extdeps.shell.exec.ProcessRunOutcome) -> HostLeg {
   match outcome {
-    ProcessNotSpawned { program: p, cause: c } => LegNotDispatched { reason: concat(p as String, ": ", c as String) }
-    ProcessRan { observation: o } => LegAnswered { exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr }
+    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => LegNotDispatched { reason: concat(p as String, ": ", c as String) }
+    extdeps.shell.exec.ProcessRan { observation: o } => LegAnswered { exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr }
   }
 }
 
-fn host_run(host: CommandHost, command: ArgvCommand) -> HostLeg {
+fn host_run(host: CommandHost, command: extdeps.exec.command.ArgvCommand) -> HostLeg {
   match host {
-    LocalCommandHost => host_leg_of_local(outcome: run_shell_command_observe_outcome(command: command, transport: LocalExec))
+    LocalCommandHost => host_leg_of_local(outcome: gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec))
     FleetSshCommandHost { target: t, context: c } =>
-      host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: t, context: c, argv: argv_words(command: command)))
+      host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: t, context: c, argv: extdeps.exec.command.argv_words(command: command)))
   }
 }
 
 fn host_label(host: CommandHost) -> String {
   match host {
     LocalCommandHost => "this host"
-    FleetSshCommandHost { target: t, context: _ } => ssh_target_wire(target: t) as String
+    FleetSshCommandHost { target: t, context: _ } => gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String
   }
 }
 
@@ -74,7 +58,7 @@ fn host_leg_reply_lost(kind: HostTransportKind, leg: HostLeg) -> Bool {
       match leg {
         LegNotDispatched { reason: _ } => false
         LegUnanswered { cause: _ } => true
-        LegAnswered { exit_code: c, stdout: _, stderr: _ } => c == ssh_client_error_exit_status
+        LegAnswered { exit_code: c, stdout: _, stderr: _ } => c == extdeps.ssh.session.ssh_client_error_exit_status
       }
   }
 }
@@ -97,15 +81,15 @@ fn host_command_outcome_of(kind: HostTransportKind, leg: HostLeg) -> HostCommand
   }
 }
 
-fn host_command(host: CommandHost, command: ArgvCommand) -> HostCommandOutcome {
+fn host_command(host: CommandHost, command: extdeps.exec.command.ArgvCommand) -> HostCommandOutcome {
   host_command_outcome_of(kind: host_transport_kind(host: host), leg: host_run(host: host, command: command))
 }
 
 fn host_command_outcome_text(e: HostCommandOutcome) -> String {
   match e {
     HostCommandDone { stdout: _ } => "done"
-    HostCommandFailed { exit_code: c, stderr: s } => concat("failed exit=", to_string(c), " ", trim(s: s))
-    HostCommandUnconfirmed { exit_code: c, stdout: _, stderr: s } => concat("UNCONFIRMED (reply lost) exit=", to_string(c), " ", trim(s: s))
+    HostCommandFailed { exit_code: c, stderr: s } => concat("failed exit=", to_string(c), " ", std.algebra.trim(s: s))
+    HostCommandUnconfirmed { exit_code: c, stdout: _, stderr: s } => concat("UNCONFIRMED (reply lost) exit=", to_string(c), " ", std.algebra.trim(s: s))
     HostCommandNotDispatched { reason: r } => concat("not dispatched: ", r)
     HostCommandUnanswered { cause: c } => concat("DISPATCHED, NO ANSWER (effect unknown): ", c)
   }
@@ -116,23 +100,23 @@ type HostFileWrite
   | HostFileWriteRefused { reason: String }
   | HostFileWriteNotConverged { reason: String }
 
-fn host_write_file(host: CommandHost, path: NonEmptyStr, content: String, scope_root: NonEmptyStr) -> HostFileWrite {
+fn host_write_file(host: CommandHost, path: std.types.NonEmptyStr, content: String, scope_root: std.types.NonEmptyStr) -> HostFileWrite {
   match host {
     LocalCommandHost => {
-      let wrote = Filesystem.Write(path: path as String, content: content)
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path as String, content: content)
       if wrote.success { HostFileWritten } else { HostFileWriteRefused { reason: concat("write ", path as String, ": ", wrote.error) } }
     }
     FleetSshCommandHost { target: t, context: c } =>
-      match converge_typed_remote_file(
+      match gunbc.typed_remote_file_write.converge_typed_remote_file(
         target: t,
         context: c,
-        admission: typed_remote_file_write_seal(path: path as String, content: content, allowed_scope: FileTreeScope { root_path: scope_root }),
-        mode: RemoteFileModeOwnerReadWriteWorldRead,
-        privilege: RemoteFileAsSessionPrincipal,
-        validation: NoValidation,
+        admission: gunbc.typed_remote_file_write.typed_remote_file_write_seal(path: path as String, content: content, allowed_scope: (gunbc.file_access.FileTreeScope { root_path: scope_root })),
+        mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+        privilege: gunbc.typed_remote_file_write.RemoteFileAsSessionPrincipal,
+        validation: gunbc.typed_remote_file_write.NoValidation,
       ) {
-        TypedRemoteFileConverged { converged: _ } => HostFileWritten
-        TypedRemoteFileConvergenceRefused { step: s, reason: r } =>
+        gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: _ } => HostFileWritten
+        gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: s, reason: r } =>
           if s == "admission" { HostFileWriteRefused { reason: r } }
           else { HostFileWriteNotConverged { reason: concat(s, ": ", r) } }
       }
@@ -153,23 +137,23 @@ type ScratchOutcome
   | CreationFailed { exit_code: Int, stderr: String }
   | CreationUnconfirmed { exit_code: Int, stdout: String, stderr: String }
   | CreationUnanswered { cause: String }
-  | Removed { dir: NonEmptyStr }
-  | RemovalFailed { dir: NonEmptyStr, exit_code: Int, stderr: String }
-  | RemovalUnconfirmed { dir: NonEmptyStr, exit_code: Int, stderr: String }
-  | RemovalUnanswered { dir: NonEmptyStr, cause: String }
-  | RemovalNotDispatched { dir: NonEmptyStr, reason: String }
+  | Removed { dir: std.types.NonEmptyStr }
+  | RemovalFailed { dir: std.types.NonEmptyStr, exit_code: Int, stderr: String }
+  | RemovalUnconfirmed { dir: std.types.NonEmptyStr, exit_code: Int, stderr: String }
+  | RemovalUnanswered { dir: std.types.NonEmptyStr, cause: String }
+  | RemovalNotDispatched { dir: std.types.NonEmptyStr, reason: String }
 
 type ScratchAcquisition
-  = ScratchAcquired { dir: NonEmptyStr }
+  = ScratchAcquired { dir: std.types.NonEmptyStr }
   | ScratchNotAcquired { outcome: ScratchOutcome }
 
 fn admitted_scratch_path(prefix: String, stdout: String) -> String? {
-  let dir = trim(s: stdout)
+  let dir = std.algebra.trim(s: stdout)
   if !starts_with(s: dir, prefix: prefix) || dir == prefix
       || string_contains(s: dir, pattern: "\n") || string_contains(s: dir, pattern: " ") || string_contains(s: dir, pattern: "/..") {
     none
   } else {
-    Present { value: dir }
+    std.optional.Present { value: dir }
   }
 }
 
@@ -182,12 +166,12 @@ fn scratch_acquisition_of(kind: HostTransportKind, prefix: String, leg: HostLeg)
     HostCommandDone { stdout: o } =>
       match admitted_scratch_path(prefix: prefix, stdout: o) {
         Absent => ScratchNotAcquired { outcome: CreationUnconfirmed { exit_code: 0, stdout: o, stderr: "" } }
-        Present { value: d } => ScratchAcquired { dir: d as NonEmptyStr }
+        std.optional.Present { value: d } => ScratchAcquired { dir: d as std.types.NonEmptyStr }
       }
   }
 }
 
-fn scratch_removal_of(kind: HostTransportKind, dir: NonEmptyStr, leg: HostLeg) -> ScratchOutcome {
+fn scratch_removal_of(kind: HostTransportKind, dir: std.types.NonEmptyStr, leg: HostLeg) -> ScratchOutcome {
   match host_command_outcome_of(kind: kind, leg: leg) {
     HostCommandNotDispatched { reason: r } => RemovalNotDispatched { dir: dir, reason: r }
     HostCommandUnanswered { cause: c } => RemovalUnanswered { dir: dir, cause: c }
@@ -216,14 +200,14 @@ fn render_scratch_outcome(label: String, prefix: String, o: ScratchOutcome) -> S
   match o {
     CreationNotRequested => concat(label, "=never created: creation was not requested\n")
     CreationNotDispatched { reason: r } => concat(label, "=never created: mktemp was not dispatched: ", r, "\n")
-    CreationFailed { exit_code: c, stderr: e } => concat(label, "=never created: mktemp reported failure exit=", to_string(c), " ", trim(s: e), "\n")
+    CreationFailed { exit_code: c, stderr: e } => concat(label, "=never created: mktemp reported failure exit=", to_string(c), " ", std.algebra.trim(s: e), "\n")
     CreationUnconfirmed { exit_code: c, stdout: out, stderr: e } =>
-      concat(label, "=CREATION UNCONFIRMED exit=", to_string(c), ": a directory under ", prefix, " MAY REMAIN (residue outstanding; not removed, nothing written into it); returned stdout=\"", out, "\" stderr=\"", trim(s: e), "\"\n")
+      concat(label, "=CREATION UNCONFIRMED exit=", to_string(c), ": a directory under ", prefix, " MAY REMAIN (residue outstanding; not removed, nothing written into it); returned stdout=\"", out, "\" stderr=\"", std.algebra.trim(s: e), "\"\n")
     CreationUnanswered { cause: c } =>
       concat(label, "=CREATION DISPATCHED, NO ANSWER (effect unknown): ", c, ": a directory under ", prefix, " MAY REMAIN at an unknown path (no path came back; never written into, never removed)\n")
     Removed { dir: d } => concat(label, "=", d as String, " removed\n")
-    RemovalFailed { dir: d, exit_code: c, stderr: e } => concat(label, "=", d as String, " REMOVAL FAILED exit=", to_string(c), " ", trim(s: e), " (the path may remain)\n")
-    RemovalUnconfirmed { dir: d, exit_code: c, stderr: e } => concat(label, "=", d as String, " REMOVAL UNCONFIRMED exit=", to_string(c), " ", trim(s: e), " (the reply was lost; the path may or may not remain)\n")
+    RemovalFailed { dir: d, exit_code: c, stderr: e } => concat(label, "=", d as String, " REMOVAL FAILED exit=", to_string(c), " ", std.algebra.trim(s: e), " (the path may remain)\n")
+    RemovalUnconfirmed { dir: d, exit_code: c, stderr: e } => concat(label, "=", d as String, " REMOVAL UNCONFIRMED exit=", to_string(c), " ", std.algebra.trim(s: e), " (the reply was lost; the path may or may not remain)\n")
     RemovalUnanswered { dir: d, cause: c } => concat(label, "=", d as String, " REMOVAL DISPATCHED, NO ANSWER (effect unknown): ", c, " (the path may remain; never re-attempted)\n")
     RemovalNotDispatched { dir: d, reason: r } => concat(label, "=", d as String, " NOT REMOVED: rm was not dispatched (residue outstanding): ", r, "\n")
   }

@@ -1,52 +1,44 @@
 module test.claim.approval_decision_store_wet_witness
 
-import extdeps.shell
-import std.types { String, NonEmptyStr, Timestamp }
-import std.scoped_authorization { AttemptIdentity }
-import gunbc.auth.approval_broker { BrokerDenied }
-import gunbc.auth.approval_decision_store {
-  StoredApprovalRequest, StoreWrite, StoreWritten, approval_mac_key_id,
-  file_approval_request, commit_broker_decision, pending_escalations, PendingEscalationsListed, PendingEscalationsRefused,
-}
 
 fn fresh_store_root() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_approval_store.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_approval_store.XXXXXX").path
 }
 
-fn wet_request(id: NonEmptyStr, expires_at: Timestamp) -> StoredApprovalRequest {
-  StoredApprovalRequest {
+fn wet_request(id: std.types.NonEmptyStr, expires_at: std.types.Timestamp) -> gunbc.auth.approval_decision_store.StoredApprovalRequest {
+  gunbc.auth.approval_decision_store.StoredApprovalRequest {
     escalation_id: id,
     request_revision: "sha256:abababababababababababababababababababababababababababababababab",
-    attempt: "wet-attempt-1" as AttemptIdentity,
+    attempt: "wet-attempt-1" as std.scoped_authorization.AttemptIdentity,
     requester: "proud-bee-531",
     purpose: "Exercise the pending listing against a real store.",
     destructive: false,
     issued_at: "2026-10-24T08:00:00Z",
     expires_at: expires_at,
-    key_id: approval_mac_key_id,
+    key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
 }
 
-fn written(w: StoreWrite) -> Bool {
+fn written(w: gunbc.auth.approval_decision_store.StoreWrite) -> Bool {
   match w {
-    StoreWritten => true
+    gunbc.auth.approval_decision_store.StoreWritten => true
     _ => false
   }
 }
 
 test fn the_store_lists_only_the_open_unexpired_request_by_real_execution() -> Bool {
   let root = fresh_store_root()
-  let open = file_approval_request(root: root as NonEmptyStr, request: wet_request(id: "esc-open", expires_at: "2026-10-25T08:00:00Z"))
-  let expired = file_approval_request(root: root as NonEmptyStr, request: wet_request(id: "esc-expired", expires_at: "2026-10-24T09:00:00Z"))
-  let decided = file_approval_request(root: root as NonEmptyStr, request: wet_request(id: "esc-denied", expires_at: "2026-10-25T08:00:00Z"))
-  let denial = commit_broker_decision(root: root as NonEmptyStr, decision: BrokerDenied {
+  let open = gunbc.auth.approval_decision_store.file_approval_request(root: root as std.types.NonEmptyStr, request: wet_request(id: "esc-open", expires_at: "2026-10-25T08:00:00Z"))
+  let expired = gunbc.auth.approval_decision_store.file_approval_request(root: root as std.types.NonEmptyStr, request: wet_request(id: "esc-expired", expires_at: "2026-10-24T09:00:00Z"))
+  let decided = gunbc.auth.approval_decision_store.file_approval_request(root: root as std.types.NonEmptyStr, request: wet_request(id: "esc-denied", expires_at: "2026-10-25T08:00:00Z"))
+  let denial = gunbc.auth.approval_decision_store.commit_broker_decision(root: root as std.types.NonEmptyStr, decision: gunbc.auth.approval_broker.BrokerDenied {
     escalation_id: "esc-denied", revision: "sha256:abababababababababababababababababababababababababababababababab",
     decided_by: "operator", decided_at: "2026-10-24T08:30:00Z", reason: "no",
   })
-  let listed = match pending_escalations(root: root as NonEmptyStr, observed_at: "2026-10-24T10:00:00Z") {
-    PendingEscalationsListed { pending: rows, unreadable: u } => join(map(rows, r => r.escalation_id as String), ",") + "|" + join(map(u, x => x as String), ",")
-    PendingEscalationsRefused { detail: d } => "refused: " + d
+  let listed = match gunbc.auth.approval_decision_store.pending_escalations(root: root as std.types.NonEmptyStr, observed_at: "2026-10-24T10:00:00Z") {
+    gunbc.auth.approval_decision_store.PendingEscalationsListed { pending: rows, unreadable: u } => join(map(rows, r => r.escalation_id as String), ",") + "|" + join(map(u, x => x as String), ",")
+    gunbc.auth.approval_decision_store.PendingEscalationsRefused { detail: d } => "refused: " + d
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   written(w: open) && written(w: expired) && written(w: decided) && written(w: denial) && listed == "esc-open|" && removed.success
 }

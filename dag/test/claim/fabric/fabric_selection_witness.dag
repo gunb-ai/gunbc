@@ -1,89 +1,41 @@
 module test.claim.fabric.fabric_selection_witness
 
-import test.claim.fabric.provider_use_fixture {
-  fixture_admitted_for_offer, fixture_unadmitted_for_offer, fixture_route,
-  fixture_route_sibling_region, fixture_demand_for, fixture_work_for,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.nat { Nat }
-import std.types { NonEmptyStr, List }
-import std.measure {
-  MoneyAmountMicro, MoneyRate, MoneyPerSecond, money_amount_micro, money_amount_micro_count,
-  Second, second,
-  HardwareThreadCount, hardware_thread_count,
-}
-import extdeps.currency.currency { Usd }
-import product.fabric.identity { FabricIdentity, OfferKey, DemandKey }
-import product.fabric.work {
-  Shape, HardRequirements, ExecutionRequirements, CapabilityManifestRef, TrustDomainRef,
-  CapacityClass, ControlPlaneCapacity, CustomerExecutableCapacity,
- WarmResidencyRequired,
-}
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.supply {
-  EqualCostOfferTieBreak, StableRosterOrder, AffinityKeyedRendezvous, PlacementAffinityKey,
-  SupplierOffer, OfferQuote, QuotedPerSecond, QuotedPerHour, ObservedSupply,
-  GrantDuration, ExactGrantDuration, UnobservedGrantDuration,
-}
-import product.fabric.selection {
-  ResourceBudgetPolicy, ResourceBudgetSelected, ResourceBudgetRefused, select_resource_budget_supply,
-  CommitmentUnread, StartCostUnread, TransitionCostUnread, OperatingCostUnread,
-  CandidateOffer, DispatchInputs, bind_candidate, CandidateBound, DispatchInputsNameAnotherOffer,
-  OfferNotAdmittedForUse, PermitNamesAnotherOffer, PermitNamesAnotherRoute,
-  PermitNamesAnotherWork, PermitNamesAnotherDemand,
-  AvailabilityObservation, AvailableForInterval, AvailableIndefinitely, AvailableRevocable, AvailabilityUnobserved,
-  CommitmentState, PayAsYouGo, PaidThrough,
-  StartCostObservation, StartCostMeasured,
-  TransitionCostObservation, NoTransitionRequired,
-  OperatingCostObservation, OperatingCostMeasured, OperatingCostBorneBySupplier,
-  OpportunityCostObservation, NoFeasibleAlternativeUse, AlternativeUseDisplaced, AlternativeUseUnread,
-  OfferCandidacy, OfferPriced, OfferNotPriceable, OfferUnavailableForGrant,
-  OfferCannotHoldAnUnboundedGrant, OfferRevocationNotAdmitted,
-  SupplySelection, OfferSelected, NoAdmissibleOffer, EqualCostTieUnresolved,
-  AffinityCollision, DuplicateOfferIdentity, AffinityProjectionAmbiguous, DigestCollisionOnDistinctKeys,
-  SelectionCost, selection_total, selection_liability,
-  CostBasis, ExactCost, ProjectedCost, CommitmentFloorCost,
-  CommitmentHorizon, CoveredByCommitment, BilledBeyondCommitment,
-  SpillPricedForUnobservedDuration,
-  select_supply, OpportunityCostAxis, AvailabilityAxis, SelectionInputAxis,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn t_caps() -> CapabilityManifestRef {
+fn t_caps() -> product.fabric.work.CapabilityManifestRef {
   "gunbc.capabilities.linux-rust-toolchain"
 }
 
-fn t_trust() -> TrustDomainRef {
+fn t_trust() -> product.fabric.work.TrustDomainRef {
   "gunbc.trust.internal-fleet"
 }
 
-fn t_open_isolation() -> IsolationProfile {
-  IsolationProfile { guarantees: [] }
+fn t_open_isolation() -> product.fabric.isolation.IsolationProfile {
+  product.fabric.isolation.IsolationProfile { guarantees: [] }
 }
 
-fn t_shape(threads: HardwareThreadCount) -> Shape {
-  Shape { hard: HardRequirements { threads: threads }, envelope: unstated_envelope() }
+fn t_shape(threads: std.measure.HardwareThreadCount) -> product.fabric.work.Shape {
+  product.fabric.work.Shape { hard: product.fabric.work.HardRequirements { threads: threads }, envelope: product.fabric.envelope.unstated_envelope() }
 }
 
-fn t_requirements() -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: t_shape(threads: hardware_thread_count(count: 8)),
+fn t_requirements() -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: t_shape(threads: std.measure.hardware_thread_count(count: 8)),
     capabilities: t_caps(),
     trust_domain: t_trust(),
     isolation: t_open_isolation(),
-    revocation: WarmResidencyRequired,
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }
 
-fn t_offer(key: OfferKey, quote: OfferQuote, quantum: Second) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
-    id: FabricIdentity { principal: "gunbc", key: key },
+fn t_offer(key: product.fabric.identity.OfferKey, quote: product.fabric.supply.OfferQuote, quantum: std.measure.Second) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key },
     executor: "gunbc",
-    route: fixture_route(),
-    shape: t_shape(threads: hardware_thread_count(count: 64)),
+    route: test.claim.fabric.provider_use_fixture.fixture_route(),
+    shape: t_shape(threads: std.measure.hardware_thread_count(count: 64)),
     capabilities: t_caps(),
     trust_domain: t_trust(),
     isolation: t_open_isolation(),
@@ -91,69 +43,69 @@ fn t_offer(key: OfferKey, quote: OfferQuote, quantum: Second) -> SupplierOffer<N
     ready_at: "2026-08-27T00:00:00Z",
     quote: quote,
     billing_quantum: quantum,
-    evidence: ObservedSupply {
+    evidence: product.fabric.supply.ObservedSupply {
       observed_at: "2026-08-27T00:00:00Z",
       receipt: "gunbc.observation.fleet-1",
     },
   }
 }
 
-fn t_owned_offer() -> SupplierOffer<NonEmptyStr> {
+fn t_owned_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   t_offer(
     key: "offer-owned-srv1",
-    quote: QuotedPerSecond(MoneyRate { amount: money_amount_micro(count: 0), currency: Usd }),
-    quantum: second(count: 0),
+    quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }),
+    quantum: std.measure.second(count: 0),
   )
 }
 
-fn t_rented_offer() -> SupplierOffer<NonEmptyStr> {
+fn t_rented_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   t_offer(
     key: "offer-rented-hourly",
-    quote: QuotedPerHour(MoneyRate { amount: money_amount_micro(count: 10000), currency: Usd }),
-    quantum: second(count: 3600),
+    quote: product.fabric.supply.QuotedPerHour(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 10000), currency: extdeps.currency.currency.Usd }),
+    quantum: std.measure.second(count: 3600),
   )
 }
 
 fn t_inputs(
-  key: OfferKey,
-  availability: AvailabilityObservation,
-  commitment: CommitmentState,
-  operating: OperatingCostObservation,
-  opportunity: OpportunityCostObservation,
-) -> DispatchInputs<NonEmptyStr> {
-  DispatchInputs {
-    offer: FabricIdentity { principal: "gunbc", key: key },
+  key: product.fabric.identity.OfferKey,
+  availability: product.fabric.selection.AvailabilityObservation,
+  commitment: product.fabric.selection.CommitmentState,
+  operating: product.fabric.selection.OperatingCostObservation,
+  opportunity: product.fabric.selection.OpportunityCostObservation,
+) -> product.fabric.selection.DispatchInputs<std.types.NonEmptyStr> {
+  product.fabric.selection.DispatchInputs {
+    offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key },
     availability: availability,
     commitment: commitment,
-    start: StartCostMeasured {
-      amount: MoneyRate { amount: money_amount_micro(count: 0), currency: Usd },
+    start: product.fabric.selection.StartCostMeasured {
+      amount: std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd },
       receipt: "gunbc.observation.start-cost-1",
     },
-    transition: NoTransitionRequired,
+    transition: product.fabric.selection.NoTransitionRequired,
     operating: operating,
     opportunity: opportunity,
   }
 }
 
-fn t_ready_now() -> AvailabilityObservation {
-  AvailableIndefinitely {
-    delay: second(count: 0),
+fn t_ready_now() -> product.fabric.selection.AvailabilityObservation {
+  product.fabric.selection.AvailableIndefinitely {
+    delay: std.measure.second(count: 0),
     receipt: "gunbc.observation.availability-1",
   }
 }
 
-fn t_idle() -> OpportunityCostObservation {
-  NoFeasibleAlternativeUse { receipt: "gunbc.observation.alternative-uses-1" }
+fn t_idle() -> product.fabric.selection.OpportunityCostObservation {
+  product.fabric.selection.NoFeasibleAlternativeUse { receipt: "gunbc.observation.alternative-uses-1" }
 }
 
-fn t_owned_operating() -> OperatingCostObservation {
-  OperatingCostMeasured {
-    rate: MoneyRate { amount: money_amount_micro(count: 100), currency: Usd },
+fn t_owned_operating() -> product.fabric.selection.OperatingCostObservation {
+  product.fabric.selection.OperatingCostMeasured {
+    rate: std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 100), currency: extdeps.currency.currency.Usd },
     receipt: "gunbc.observation.power-1",
   }
 }
 
-fn t_owned_candidate(commitment: CommitmentState, opportunity: OpportunityCostObservation) -> List<CandidateOffer<NonEmptyStr>> {
+fn t_owned_candidate(commitment: product.fabric.selection.CommitmentState, opportunity: product.fabric.selection.OpportunityCostObservation) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   t_bound(
     offer: t_owned_offer(),
     inputs: t_inputs(
@@ -167,134 +119,134 @@ fn t_owned_candidate(commitment: CommitmentState, opportunity: OpportunityCostOb
 }
 
 fn t_rented_candidate(
-  availability: AvailabilityObservation,
-  commitment: CommitmentState,
-  opportunity: OpportunityCostObservation,
-) -> List<CandidateOffer<NonEmptyStr>> {
+  availability: product.fabric.selection.AvailabilityObservation,
+  commitment: product.fabric.selection.CommitmentState,
+  opportunity: product.fabric.selection.OpportunityCostObservation,
+) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   t_bound(
     offer: t_rented_offer(),
     inputs: t_inputs(
       key: "offer-rented-hourly",
       availability: availability,
       commitment: commitment,
-      operating: OperatingCostBorneBySupplier,
+      operating: product.fabric.selection.OperatingCostBorneBySupplier,
       opportunity: opportunity,
     ),
   )
 }
 
-fn t_bound(offer: SupplierOffer<NonEmptyStr>, inputs: DispatchInputs<NonEmptyStr>) -> List<CandidateOffer<NonEmptyStr>> {
-  match bind_candidate(
+fn t_bound(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>, inputs: product.fabric.selection.DispatchInputs<std.types.NonEmptyStr>) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
+  match product.fabric.selection.bind_candidate(
     offer: offer,
     dispatch: inputs,
-    admission: fixture_admitted_for_offer(route: offer.route, offer: offer.id),
-    demand: fixture_demand_for(offer: offer.id),
-    work: fixture_work_for(offer: offer.id),
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_for_offer(route: offer.route, offer: offer.id),
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: offer.id),
+    work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: offer.id),
   ) {
-    CandidateBound { candidate: c } => [c]
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => []
-    OfferNotAdmittedForUse { offer: _, cause: _ } => []
-    PermitNamesAnotherOffer { offer: _, permit_names: _ } => []
-    PermitNamesAnotherRoute { offer: _ } => []
-    PermitNamesAnotherWork { permit_work: _, subject_work: _ } => []
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => []
+    product.fabric.selection.CandidateBound { candidate: c } => [c]
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => []
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => []
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: _ } => []
+    product.fabric.selection.PermitNamesAnotherRoute { offer: _ } => []
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => []
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => []
   }
 }
 
-fn t_ninety_seconds() -> GrantDuration {
-  ExactGrantDuration { seconds: second(count: 90) }
+fn t_ninety_seconds() -> product.fabric.supply.GrantDuration {
+  product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 90) }
 }
 
-fn t_no_delay_valuation() -> MoneyPerSecond {
-  MoneyRate { amount: money_amount_micro(count: 0), currency: Usd }
+fn t_no_delay_valuation() -> std.measure.MoneyPerSecond {
+  std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }
 }
 
-fn t_five_micros_per_second() -> MoneyPerSecond {
-  MoneyRate { amount: money_amount_micro(count: 5), currency: Usd }
+fn t_five_micros_per_second() -> std.measure.MoneyPerSecond {
+  std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 5), currency: extdeps.currency.currency.Usd }
 }
 
-fn t_select(candidates: List<CandidateOffer<NonEmptyStr>>) -> SupplySelection<NonEmptyStr> {
+fn t_select(candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>) -> product.fabric.selection.SupplySelection<std.types.NonEmptyStr> {
   t_select_for(candidates: candidates, duration: t_ninety_seconds())
 }
 
 fn t_select_for(
-  candidates: List<CandidateOffer<NonEmptyStr>>,
-  duration: GrantDuration,
-) -> SupplySelection<NonEmptyStr> {
-  select_supply(
+  candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>,
+  duration: product.fabric.supply.GrantDuration,
+) -> product.fabric.selection.SupplySelection<std.types.NonEmptyStr> {
+  product.fabric.selection.select_supply(
     requirements: t_requirements(),
     candidates: candidates,
     duration: duration,
-    maximum_buy_order: money_amount_micro(count: 1000000),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000000),
+    budget_currency: extdeps.currency.currency.Usd,
     delay_valuation: t_no_delay_valuation(),
-    tie: StableRosterOrder,
-    affinity: "test.demand" as PlacementAffinityKey,
+    tie: product.fabric.supply.StableRosterOrder,
+    affinity: "test.demand" as product.fabric.supply.PlacementAffinityKey,
   )
 }
 
-fn selected_key(s: SupplySelection<NonEmptyStr>) -> NonEmptyStr {
+fn selected_key(s: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match s {
-    OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => (sel.candidate.offer.id.key as NonEmptyStr)
-    NoAdmissibleOffer { considered: _ } => "none"
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => "tie-unresolved"
+    product.fabric.selection.OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => (sel.candidate.offer.id.key as std.types.NonEmptyStr)
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => "none"
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => "tie-unresolved"
   }
 }
 
-fn selected_total(s: SupplySelection<NonEmptyStr>) -> Nat {
+fn selected_total(s: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> std.nat.Nat {
   match s {
-    OfferSelected { candidate: _, cost: c, basis: _, horizon: _, considered: _, tie_policy: _ } =>
-      money_amount_micro_count(m: selection_total(c: c))
-    NoAdmissibleOffer { considered: _ } => 0
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => 0
+    product.fabric.selection.OfferSelected { candidate: _, cost: c, basis: _, horizon: _, considered: _, tie_policy: _ } =>
+      std.measure.money_amount_micro_count(m: product.fabric.selection.selection_total(c: c))
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => 0
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => 0
   }
 }
 
-fn considered_of(s: SupplySelection<NonEmptyStr>) -> List<OfferCandidacy<NonEmptyStr>> {
+fn considered_of(s: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> std.types.List<product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr>> {
   match s {
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: cs, tie_policy: _ } => cs
-    NoAdmissibleOffer { considered: cs } => cs
-    EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => cs
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: cs, tie_policy: _ } => cs
+    product.fabric.selection.NoAdmissibleOffer { considered: cs } => cs
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => cs
   }
 }
 
-fn unpriced_axes(cs: List<OfferCandidacy<NonEmptyStr>>) -> List<SelectionInputAxis> {
+fn unpriced_axes(cs: std.types.List<product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr>>) -> std.types.List<product.fabric.selection.SelectionInputAxis> {
   fold(cs, init: [], f: (acc, c) =>
     match c {
-      OfferNotPriceable { offer: _, unpriced: u } => concat(acc, [u.axis])
-      OfferPriced { offer: _, cost: _, basis: _, horizon: _ } => acc
+      product.fabric.selection.OfferNotPriceable { offer: _, unpriced: u } => concat(acc, [u.axis])
+      product.fabric.selection.OfferPriced { offer: _, cost: _, basis: _, horizon: _ } => acc
       OfferNotFungible { offer: _, fungibility: _ } => acc
-      OfferUnavailableForGrant { offer: _, needed: _, available: _ } => acc
-      OfferCannotHoldAnUnboundedGrant { offer: _, available: _ } => acc
+      product.fabric.selection.OfferUnavailableForGrant { offer: _, needed: _, available: _ } => acc
+      product.fabric.selection.OfferCannotHoldAnUnboundedGrant { offer: _, available: _ } => acc
       OfferWrongCurrency { offer: _, mismatch: _ } => acc
       OfferUnaffordable { offer: _, affordability: _ } => acc
       OfferLiabilityOverBuyOrder { offer: _, liability: _, maximum: _ } => acc
-      OfferRevocationNotAdmitted { offer: _ } => acc
+      product.fabric.selection.OfferRevocationNotAdmitted { offer: _ } => acc
     })
 }
 
-fn unavailable_count(cs: List<OfferCandidacy<NonEmptyStr>>) -> Nat {
+fn unavailable_count(cs: std.types.List<product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr>>) -> std.nat.Nat {
   fold(cs, init: 0, f: (n, c) =>
     match c {
-      OfferUnavailableForGrant { offer: _, needed: _, available: _ } => n + 1
-      OfferCannotHoldAnUnboundedGrant { offer: _, available: _ } => n
-      OfferPriced { offer: _, cost: _, basis: _, horizon: _ } => n
+      product.fabric.selection.OfferUnavailableForGrant { offer: _, needed: _, available: _ } => n + 1
+      product.fabric.selection.OfferCannotHoldAnUnboundedGrant { offer: _, available: _ } => n
+      product.fabric.selection.OfferPriced { offer: _, cost: _, basis: _, horizon: _ } => n
       OfferNotFungible { offer: _, fungibility: _ } => n
-      OfferNotPriceable { offer: _, unpriced: _ } => n
+      product.fabric.selection.OfferNotPriceable { offer: _, unpriced: _ } => n
       OfferWrongCurrency { offer: _, mismatch: _ } => n
       OfferUnaffordable { offer: _, affordability: _ } => n
       OfferLiabilityOverBuyOrder { offer: _, liability: _, maximum: _ } => n
-      OfferRevocationNotAdmitted { offer: _ } => n
+      product.fabric.selection.OfferRevocationNotAdmitted { offer: _ } => n
     })
 }
 
 test fn a_paid_through_rented_hour_beats_our_own_metal() -> Bool {
   let selection = t_select(candidates: concat(
-    t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()),
+    t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()),
     t_rented_candidate(
       availability: t_ready_now(),
-      commitment: PaidThrough {
-        remaining: second(count: 2400),
+      commitment: product.fabric.selection.PaidThrough {
+        remaining: std.measure.second(count: 2400),
         receipt: "gunbc.observation.hetzner-hour-1",
       },
       opportunity: t_idle(),
@@ -305,11 +257,11 @@ test fn a_paid_through_rented_hour_beats_our_own_metal() -> Bool {
 
 test fn an_expiring_commitment_buys_the_next_unit_and_stops_winning() -> Bool {
   let selection = t_select(candidates: concat(
-    t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()),
+    t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()),
     t_rented_candidate(
       availability: t_ready_now(),
-      commitment: PaidThrough {
-        remaining: second(count: 40),
+      commitment: product.fabric.selection.PaidThrough {
+        remaining: std.measure.second(count: 40),
         receipt: "gunbc.observation.hetzner-hour-2",
       },
       opportunity: t_idle(),
@@ -320,24 +272,24 @@ test fn an_expiring_commitment_buys_the_next_unit_and_stops_winning() -> Bool {
 
 test fn an_explicit_zero_quote_is_not_a_zero_running_cost() -> Bool {
   let selection = t_select(
-    candidates: t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()),
+    candidates: t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()),
   )
   selected_key(s: selection) == "offer-owned-srv1"
     && selected_total(s: selection) == 9000
-    && money_amount_micro_count(m: money_amount_micro(count: 0)) == 0
+    && std.measure.money_amount_micro_count(m: std.measure.money_amount_micro(count: 0)) == 0
 }
 
 test fn an_alternative_use_displaced_prices_a_paid_through_hour_above_zero() -> Bool {
   let selection = t_select(candidates: concat(
-    t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()),
+    t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()),
     t_rented_candidate(
       availability: t_ready_now(),
-      commitment: PaidThrough {
-        remaining: second(count: 2400),
+      commitment: product.fabric.selection.PaidThrough {
+        remaining: std.measure.second(count: 2400),
         receipt: "gunbc.observation.hetzner-hour-3",
       },
-      opportunity: AlternativeUseDisplaced {
-        forgone: MoneyRate { amount: money_amount_micro(count: 20000), currency: Usd },
+      opportunity: product.fabric.selection.AlternativeUseDisplaced {
+        forgone: std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 20000), currency: extdeps.currency.currency.Usd },
         receipt: "gunbc.observation.alternative-uses-2",
       },
     ),
@@ -347,14 +299,14 @@ test fn an_alternative_use_displaced_prices_a_paid_through_hour_above_zero() -> 
 
 test fn an_unread_alternative_use_refuses_rather_than_pricing_at_zero() -> Bool {
   let selection = t_select(candidates: concat(
-    t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()),
+    t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()),
     t_rented_candidate(
       availability: t_ready_now(),
-      commitment: PaidThrough {
-        remaining: second(count: 2400),
+      commitment: product.fabric.selection.PaidThrough {
+        remaining: std.measure.second(count: 2400),
         receipt: "gunbc.observation.hetzner-hour-4",
       },
-      opportunity: AlternativeUseUnread {
+      opportunity: product.fabric.selection.AlternativeUseUnread {
         obligation: "Alternative uses for this rented hour have not been read.",
       },
     ),
@@ -365,12 +317,12 @@ test fn an_unread_alternative_use_refuses_rather_than_pricing_at_zero() -> Bool 
 
 test fn an_unobserved_availability_refuses_on_the_availability_axis() -> Bool {
   let selection = t_select(candidates: concat(
-    t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()),
+    t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()),
     t_rented_candidate(
-      availability: AvailabilityUnobserved {
+      availability: product.fabric.selection.AvailabilityUnobserved {
         obligation: "Provisioning delay for this supplier has not been measured.",
       },
-      commitment: PayAsYouGo,
+      commitment: product.fabric.selection.PayAsYouGo,
       opportunity: t_idle(),
     ),
   ))
@@ -380,12 +332,12 @@ test fn an_unobserved_availability_refuses_on_the_availability_axis() -> Bool {
 
 test fn an_interval_shorter_than_the_grant_refuses_before_any_price_is_compared() -> Bool {
   let selection = t_select(candidates: t_rented_candidate(
-      availability: AvailableForInterval {
-        delay: second(count: 0),
-        interval: second(count: 30),
+      availability: product.fabric.selection.AvailableForInterval {
+        delay: std.measure.second(count: 0),
+        interval: std.measure.second(count: 30),
         receipt: "gunbc.observation.availability-2",
       },
-      commitment: PayAsYouGo,
+      commitment: product.fabric.selection.PayAsYouGo,
       opportunity: t_idle(),
     ))
   unavailable_count(cs: considered_of(s: selection)) == 1
@@ -394,247 +346,247 @@ test fn an_interval_shorter_than_the_grant_refuses_before_any_price_is_compared(
 
 test fn nothing_admissible_returns_every_typed_cause_and_selects_nothing() -> Bool {
   let selection = t_select(candidates: t_rented_candidate(
-      availability: AvailabilityUnobserved { obligation: "delay unmeasured" },
-      commitment: PayAsYouGo,
+      availability: product.fabric.selection.AvailabilityUnobserved { obligation: "delay unmeasured" },
+      commitment: product.fabric.selection.PayAsYouGo,
       opportunity: t_idle(),
     ))
   match selection {
-    NoAdmissibleOffer { considered: cs } => cs.length() == 1
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => false
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
+    product.fabric.selection.NoAdmissibleOffer { considered: cs } => cs.length() == 1
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => false
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
   }
 }
 
 test fn dispatch_inputs_naming_another_offer_refuse_to_bind() -> Bool {
-  match bind_candidate(
+  match product.fabric.selection.bind_candidate(
     offer: t_owned_offer(),
     dispatch: t_inputs(
       key: "offer-rented-hourly",
       availability: t_ready_now(),
-      commitment: PayAsYouGo,
-      operating: OperatingCostBorneBySupplier,
+      commitment: product.fabric.selection.PayAsYouGo,
+      operating: product.fabric.selection.OperatingCostBorneBySupplier,
       opportunity: t_idle(),
     ),
-    admission: fixture_admitted_for_offer(
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_for_offer(
       route: t_owned_offer().route, offer: t_owned_offer().id),
-    demand: fixture_demand_for(offer: t_owned_offer().id),
-    work: fixture_work_for(offer: t_owned_offer().id),
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: t_owned_offer().id),
+    work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: t_owned_offer().id),
   ) {
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: n } => (n.key as NonEmptyStr) == "offer-rented-hourly"
-    CandidateBound { candidate: _ } => false
-    OfferNotAdmittedForUse { offer: _, cause: _ } => false
-    PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
-    PermitNamesAnotherRoute { offer: _ } => false
-    PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: n } => (n.key as std.types.NonEmptyStr) == "offer-rented-hourly"
+    product.fabric.selection.CandidateBound { candidate: _ } => false
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => false
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
+    product.fabric.selection.PermitNamesAnotherRoute { offer: _ } => false
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
   }
 }
 
 test fn w_a_permit_for_another_offer_does_not_bind() -> Bool {
-  match bind_candidate(
+  match product.fabric.selection.bind_candidate(
     offer: t_owned_offer(),
     dispatch: t_owned_inputs(),
-    admission: fixture_admitted_for_offer(
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_for_offer(
       route: t_owned_offer().route, offer: t_rented_offer().id),
-    demand: fixture_demand_for(offer: t_rented_offer().id),
-    work: fixture_work_for(offer: t_rented_offer().id),
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: t_rented_offer().id),
+    work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: t_rented_offer().id),
   ) {
-    PermitNamesAnotherOffer { offer: _, permit_names: n } => (n.key as NonEmptyStr) == "offer-rented-hourly"
-    CandidateBound { candidate: _ } => false
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
-    OfferNotAdmittedForUse { offer: _, cause: _ } => false
-    PermitNamesAnotherRoute { offer: _ } => false
-    PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: n } => (n.key as std.types.NonEmptyStr) == "offer-rented-hourly"
+    product.fabric.selection.CandidateBound { candidate: _ } => false
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => false
+    product.fabric.selection.PermitNamesAnotherRoute { offer: _ } => false
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
   }
 }
 
 test fn w_a_permit_for_a_sibling_region_does_not_bind() -> Bool {
-  match bind_candidate(
+  match product.fabric.selection.bind_candidate(
     offer: t_owned_offer(),
     dispatch: t_owned_inputs(),
-    admission: fixture_admitted_for_offer(
-      route: fixture_route_sibling_region(), offer: t_owned_offer().id),
-    demand: fixture_demand_for(offer: t_owned_offer().id),
-    work: fixture_work_for(offer: t_owned_offer().id),
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_for_offer(
+      route: test.claim.fabric.provider_use_fixture.fixture_route_sibling_region(), offer: t_owned_offer().id),
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: t_owned_offer().id),
+    work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: t_owned_offer().id),
   ) {
-    PermitNamesAnotherRoute { offer: o } => (o.key as NonEmptyStr) == "offer-owned-srv1"
-    CandidateBound { candidate: _ } => false
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
-    OfferNotAdmittedForUse { offer: _, cause: _ } => false
-    PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
-    PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
+    product.fabric.selection.PermitNamesAnotherRoute { offer: o } => (o.key as std.types.NonEmptyStr) == "offer-owned-srv1"
+    product.fabric.selection.CandidateBound { candidate: _ } => false
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => false
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
   }
 }
 
 test fn w_a_permit_for_another_work_does_not_bind() -> Bool {
-  match bind_candidate(
+  match product.fabric.selection.bind_candidate(
     offer: t_owned_offer(),
     dispatch: t_owned_inputs(),
-    admission: fixture_admitted_for_offer(
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_for_offer(
       route: t_owned_offer().route, offer: t_owned_offer().id),
-    demand: fixture_demand_for(offer: t_owned_offer().id),
-    work: FabricIdentity { principal: "gunbc", key: "work-somewhere-else" },
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: t_owned_offer().id),
+    work: (product.fabric.identity.FabricIdentity { principal: "gunbc", key: "work-somewhere-else" }),
   ) {
-    PermitNamesAnotherWork { permit_work: _, subject_work: w } =>
-      (w.key as NonEmptyStr) == "work-somewhere-else"
-    CandidateBound { candidate: _ } => false
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
-    OfferNotAdmittedForUse { offer: _, cause: _ } => false
-    PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
-    PermitNamesAnotherRoute { offer: _ } => false
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: w } =>
+      (w.key as std.types.NonEmptyStr) == "work-somewhere-else"
+    product.fabric.selection.CandidateBound { candidate: _ } => false
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => false
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
+    product.fabric.selection.PermitNamesAnotherRoute { offer: _ } => false
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
   }
 }
 
 test fn w_a_permit_for_another_demand_does_not_bind() -> Bool {
-  match bind_candidate(
+  match product.fabric.selection.bind_candidate(
     offer: t_owned_offer(),
     dispatch: t_owned_inputs(),
-    admission: fixture_admitted_for_offer(
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_for_offer(
       route: t_owned_offer().route, offer: t_owned_offer().id),
-    demand: FabricIdentity { principal: "gunbc", key: "demand-somewhere-else" },
-    work: fixture_work_for(offer: t_owned_offer().id),
+    demand: (product.fabric.identity.FabricIdentity { principal: "gunbc", key: "demand-somewhere-else" }),
+    work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: t_owned_offer().id),
   ) {
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: d } =>
-      (d.key as NonEmptyStr) == "demand-somewhere-else"
-    CandidateBound { candidate: _ } => false
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
-    OfferNotAdmittedForUse { offer: _, cause: _ } => false
-    PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
-    PermitNamesAnotherRoute { offer: _ } => false
-    PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: d } =>
+      (d.key as std.types.NonEmptyStr) == "demand-somewhere-else"
+    product.fabric.selection.CandidateBound { candidate: _ } => false
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => false
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
+    product.fabric.selection.PermitNamesAnotherRoute { offer: _ } => false
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
   }
 }
 
 test fn w_the_same_offer_and_inputs_bind_on_their_own_route_and_offer() -> Bool {
-  match bind_candidate(
+  match product.fabric.selection.bind_candidate(
     offer: t_owned_offer(),
     dispatch: t_owned_inputs(),
-    admission: fixture_admitted_for_offer(
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_for_offer(
       route: t_owned_offer().route, offer: t_owned_offer().id),
-    demand: fixture_demand_for(offer: t_owned_offer().id),
-    work: fixture_work_for(offer: t_owned_offer().id),
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: t_owned_offer().id),
+    work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: t_owned_offer().id),
   ) {
-    CandidateBound { candidate: c } => (c.offer.id.key as NonEmptyStr) == "offer-owned-srv1"
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
-    OfferNotAdmittedForUse { offer: _, cause: _ } => false
-    PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
-    PermitNamesAnotherRoute { offer: _ } => false
-    PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
+    product.fabric.selection.CandidateBound { candidate: c } => (c.offer.id.key as std.types.NonEmptyStr) == "offer-owned-srv1"
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => false
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => false
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: _ } => false
+    product.fabric.selection.PermitNamesAnotherRoute { offer: _ } => false
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => false
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => false
   }
 }
 
 test fn valued_delay_enters_the_ranking_and_not_the_reservation() -> Bool {
-  let selection = select_supply(
+  let selection = product.fabric.selection.select_supply(
     requirements: t_requirements(),
     candidates: t_bound(
         offer: t_owned_offer(),
         inputs: t_inputs(
           key: "offer-owned-srv1",
-          availability: AvailableIndefinitely {
-            delay: second(count: 60),
+          availability: product.fabric.selection.AvailableIndefinitely {
+            delay: std.measure.second(count: 60),
             receipt: "gunbc.observation.availability-3",
           },
-          commitment: PayAsYouGo,
+          commitment: product.fabric.selection.PayAsYouGo,
           operating: t_owned_operating(),
           opportunity: t_idle(),
         ),
     ),
     duration: t_ninety_seconds(),
-    maximum_buy_order: money_amount_micro(count: 1000000),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000000),
+    budget_currency: extdeps.currency.currency.Usd,
     delay_valuation: t_five_micros_per_second(),
-    tie: StableRosterOrder,
-    affinity: "test.demand" as PlacementAffinityKey,
+    tie: product.fabric.supply.StableRosterOrder,
+    affinity: "test.demand" as product.fabric.supply.PlacementAffinityKey,
   )
   match selection {
-    OfferSelected { candidate: _, cost: c, basis: _, horizon: _, considered: _, tie_policy: _ } =>
-      money_amount_micro_count(m: selection_liability(c: c)) == 9000
-        && money_amount_micro_count(m: selection_total(c: c)) == 9300
-    NoAdmissibleOffer { considered: _ } => false
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => false
+    product.fabric.selection.OfferSelected { candidate: _, cost: c, basis: _, horizon: _, considered: _, tie_policy: _ } =>
+      std.measure.money_amount_micro_count(m: product.fabric.selection.selection_liability(c: c)) == 9000
+        && std.measure.money_amount_micro_count(m: product.fabric.selection.selection_total(c: c)) == 9300
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => false
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => false
   }
 }
 
-fn t_unknown_duration() -> GrantDuration {
-  UnobservedGrantDuration {
+fn t_unknown_duration() -> product.fabric.supply.GrantDuration {
+  product.fabric.supply.UnobservedGrantDuration {
     obligation: "This work has never been timed. Record its running time before pricing a rate quote against it.",
   }
 }
 
-fn t_fifty_minute_job() -> GrantDuration {
-  ExactGrantDuration { seconds: second(count: 3000) }
+fn t_fifty_minute_job() -> product.fabric.supply.GrantDuration {
+  product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 3000) }
 }
 
-fn t_rented_with_remainder(remaining: Second) -> List<CandidateOffer<NonEmptyStr>> {
+fn t_rented_with_remainder(remaining: std.measure.Second) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   t_rented_candidate(
-    availability: AvailableIndefinitely {
-      delay: second(count: 0),
+    availability: product.fabric.selection.AvailableIndefinitely {
+      delay: std.measure.second(count: 0),
       receipt: "gunbc.observation.availability-family",
     },
-    commitment: PaidThrough { remaining: remaining, receipt: "gunbc.observation.remainder" },
+    commitment: product.fabric.selection.PaidThrough { remaining: remaining, receipt: "gunbc.observation.remainder" },
     opportunity: t_idle(),
   )
 }
 
-fn horizon_of(s: SupplySelection<NonEmptyStr>) -> List<CommitmentHorizon> {
+fn horizon_of(s: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> std.types.List<product.fabric.selection.CommitmentHorizon> {
   match s {
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: h, considered: _, tie_policy: _ } => [h]
-    NoAdmissibleOffer { considered: _ } => []
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => []
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: h, considered: _, tie_policy: _ } => [h]
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => []
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => []
   }
 }
 
-fn spill_priced_for_unobserved(hs: List<CommitmentHorizon>) -> Bool {
+fn spill_priced_for_unobserved(hs: std.types.List<product.fabric.selection.CommitmentHorizon>) -> Bool {
   fold(hs, init: false, f: (hit, h) =>
     match h {
-      SpillPricedForUnobservedDuration { wall: _, billed: _, remainder: _ } => true
-      CoveredByCommitment { wall: _, billed: _, remainder: _ } => hit
-      BilledBeyondCommitment { wall: _, billed: _, remainder: _ } => hit
+      product.fabric.selection.SpillPricedForUnobservedDuration { wall: _, billed: _, remainder: _ } => true
+      product.fabric.selection.CoveredByCommitment { wall: _, billed: _, remainder: _ } => hit
+      product.fabric.selection.BilledBeyondCommitment { wall: _, billed: _, remainder: _ } => hit
     })
 }
 
-fn covered_by_commitment(hs: List<CommitmentHorizon>) -> Bool {
+fn covered_by_commitment(hs: std.types.List<product.fabric.selection.CommitmentHorizon>) -> Bool {
   fold(hs, init: false, f: (hit, h) =>
     match h {
-      CoveredByCommitment { wall: _, billed: _, remainder: _ } => true
-      SpillPricedForUnobservedDuration { wall: _, billed: _, remainder: _ } => hit
-      BilledBeyondCommitment { wall: _, billed: _, remainder: _ } => hit
+      product.fabric.selection.CoveredByCommitment { wall: _, billed: _, remainder: _ } => true
+      product.fabric.selection.SpillPricedForUnobservedDuration { wall: _, billed: _, remainder: _ } => hit
+      product.fabric.selection.BilledBeyondCommitment { wall: _, billed: _, remainder: _ } => hit
     })
 }
 
-fn billed_beyond_commitment(hs: List<CommitmentHorizon>) -> Bool {
+fn billed_beyond_commitment(hs: std.types.List<product.fabric.selection.CommitmentHorizon>) -> Bool {
   fold(hs, init: false, f: (hit, h) =>
     match h {
-      BilledBeyondCommitment { wall: _, billed: _, remainder: _ } => true
-      CoveredByCommitment { wall: _, billed: _, remainder: _ } => hit
-      SpillPricedForUnobservedDuration { wall: _, billed: _, remainder: _ } => hit
+      product.fabric.selection.BilledBeyondCommitment { wall: _, billed: _, remainder: _ } => true
+      product.fabric.selection.CoveredByCommitment { wall: _, billed: _, remainder: _ } => hit
+      product.fabric.selection.SpillPricedForUnobservedDuration { wall: _, billed: _, remainder: _ } => hit
     })
 }
 
-fn basis_of(s: SupplySelection<NonEmptyStr>) -> List<CostBasis> {
+fn basis_of(s: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> std.types.List<product.fabric.selection.CostBasis> {
   match s {
-    OfferSelected { candidate: _, cost: _, basis: b, horizon: _, considered: _, tie_policy: _ } => [b]
-    NoAdmissibleOffer { considered: _ } => []
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => []
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: b, horizon: _, considered: _, tie_policy: _ } => [b]
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => []
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => []
   }
 }
 
-fn is_commitment_floor(bs: List<CostBasis>) -> Bool {
+fn is_commitment_floor(bs: std.types.List<product.fabric.selection.CostBasis>) -> Bool {
   fold(bs, init: false, f: (hit, b) =>
     match b {
-      CommitmentFloorCost => true
-      ExactCost => hit
-      ProjectedCost => hit
+      product.fabric.selection.CommitmentFloorCost => true
+      product.fabric.selection.ExactCost => hit
+      product.fabric.selection.ProjectedCost => hit
     })
 }
 
 test fn seven_minutes_left_and_an_untimed_job_prices_the_spill_hour() -> Bool {
   let selection = t_select_for(
-    candidates: t_rented_with_remainder(remaining: second(count: 420)),
+    candidates: t_rented_with_remainder(remaining: std.measure.second(count: 420)),
     duration: t_unknown_duration(),
   )
   spill_priced_for_unobserved(hs: horizon_of(s: selection))
@@ -644,11 +596,11 @@ test fn seven_minutes_left_and_an_untimed_job_prices_the_spill_hour() -> Bool {
 
 test fn an_untimed_job_prices_the_same_against_seven_minutes_and_fifty_five() -> Bool {
   let short = t_select_for(
-    candidates: t_rented_with_remainder(remaining: second(count: 420)),
+    candidates: t_rented_with_remainder(remaining: std.measure.second(count: 420)),
     duration: t_unknown_duration(),
   )
   let long = t_select_for(
-    candidates: t_rented_with_remainder(remaining: second(count: 3300)),
+    candidates: t_rented_with_remainder(remaining: std.measure.second(count: 3300)),
     duration: t_unknown_duration(),
   )
   selected_total(s: short) == selected_total(s: long)
@@ -657,7 +609,7 @@ test fn an_untimed_job_prices_the_same_against_seven_minutes_and_fifty_five() ->
 
 test fn a_bounded_job_that_fits_the_remainder_is_covered_and_free() -> Bool {
   let selection = t_select_for(
-    candidates: t_rented_with_remainder(remaining: second(count: 420)),
+    candidates: t_rented_with_remainder(remaining: std.measure.second(count: 420)),
     duration: t_ninety_seconds(),
   )
   covered_by_commitment(hs: horizon_of(s: selection))
@@ -666,7 +618,7 @@ test fn a_bounded_job_that_fits_the_remainder_is_covered_and_free() -> Bool {
 
 test fn a_bounded_job_that_exceeds_the_remainder_is_billed_beyond_it() -> Bool {
   let selection = t_select_for(
-    candidates: t_rented_with_remainder(remaining: second(count: 420)),
+    candidates: t_rented_with_remainder(remaining: std.measure.second(count: 420)),
     duration: t_fifty_minute_job(),
   )
   billed_beyond_commitment(hs: horizon_of(s: selection))
@@ -675,7 +627,7 @@ test fn a_bounded_job_that_exceeds_the_remainder_is_billed_beyond_it() -> Bool {
 
 test fn spill_costs_nothing_on_continuous_capacity_without_a_special_case() -> Bool {
   let selection = t_select_for(
-    candidates: t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()),
+    candidates: t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()),
     duration: t_unknown_duration(),
   )
   spill_priced_for_unobserved(hs: horizon_of(s: selection))
@@ -686,8 +638,8 @@ test fn spill_costs_nothing_on_continuous_capacity_without_a_special_case() -> B
 test fn untimed_work_does_not_belong_on_a_seven_minute_remainder() -> Bool {
   let selection = t_select_for(
     candidates: concat(
-      t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()),
-      t_rented_with_remainder(remaining: second(count: 420)),
+      t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()),
+      t_rented_with_remainder(remaining: std.measure.second(count: 420)),
     ),
     duration: t_unknown_duration(),
   )
@@ -697,13 +649,13 @@ test fn untimed_work_does_not_belong_on_a_seven_minute_remainder() -> Bool {
 test fn a_finite_window_refuses_an_unbounded_job_rather_than_comparing() -> Bool {
   let selection = t_select_for(
     candidates: t_rented_candidate(
-      availability: AvailableForInterval {
-        delay: second(count: 0),
-        interval: second(count: 5000),
+      availability: product.fabric.selection.AvailableForInterval {
+        delay: std.measure.second(count: 0),
+        interval: std.measure.second(count: 5000),
         receipt: "gunbc.observation.availability-boxed",
       },
-      commitment: PaidThrough {
-        remaining: second(count: 420),
+      commitment: product.fabric.selection.PaidThrough {
+        remaining: std.measure.second(count: 420),
         receipt: "gunbc.observation.remainder-boxed",
       },
       opportunity: t_idle(),
@@ -711,37 +663,37 @@ test fn a_finite_window_refuses_an_unbounded_job_rather_than_comparing() -> Bool
     duration: t_unknown_duration(),
   )
   match selection {
-    NoAdmissibleOffer { considered: cs } => unbounded_refusals(cs: cs) == 1
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => false
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
+    product.fabric.selection.NoAdmissibleOffer { considered: cs } => unbounded_refusals(cs: cs) == 1
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => false
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
   }
 }
 
-fn unbounded_refusals(cs: List<OfferCandidacy<NonEmptyStr>>) -> Nat {
+fn unbounded_refusals(cs: std.types.List<product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr>>) -> std.nat.Nat {
   fold(cs, init: 0, f: (n, c) =>
     match c {
-      OfferCannotHoldAnUnboundedGrant { offer: _, available: _ } => n + 1
-      OfferUnavailableForGrant { offer: _, needed: _, available: _ } => n
-      OfferPriced { offer: _, cost: _, basis: _, horizon: _ } => n
+      product.fabric.selection.OfferCannotHoldAnUnboundedGrant { offer: _, available: _ } => n + 1
+      product.fabric.selection.OfferUnavailableForGrant { offer: _, needed: _, available: _ } => n
+      product.fabric.selection.OfferPriced { offer: _, cost: _, basis: _, horizon: _ } => n
       OfferNotFungible { offer: _, fungibility: _ } => n
-      OfferNotPriceable { offer: _, unpriced: _ } => n
+      product.fabric.selection.OfferNotPriceable { offer: _, unpriced: _ } => n
       OfferWrongCurrency { offer: _, mismatch: _ } => n
       OfferUnaffordable { offer: _, affordability: _ } => n
       OfferLiabilityOverBuyOrder { offer: _, liability: _, maximum: _ } => n
-      OfferRevocationNotAdmitted { offer: _ } => n
+      product.fabric.selection.OfferRevocationNotAdmitted { offer: _ } => n
     })
 }
 
 test fn a_finite_window_still_admits_a_bounded_job_that_fits_it() -> Bool {
   let selection = t_select_for(
     candidates: t_rented_candidate(
-      availability: AvailableForInterval {
-        delay: second(count: 0),
-        interval: second(count: 480),
+      availability: product.fabric.selection.AvailableForInterval {
+        delay: std.measure.second(count: 0),
+        interval: std.measure.second(count: 480),
         receipt: "gunbc.observation.availability-boxed-2",
       },
-      commitment: PaidThrough {
-        remaining: second(count: 420),
+      commitment: product.fabric.selection.PaidThrough {
+        remaining: std.measure.second(count: 420),
         receipt: "gunbc.observation.remainder-boxed-2",
       },
       opportunity: t_idle(),
@@ -754,32 +706,32 @@ test fn a_finite_window_still_admits_a_bounded_job_that_fits_it() -> Bool {
 
 
 fn t_unadmitted_bound(
-  offer: SupplierOffer<NonEmptyStr>,
-  inputs: DispatchInputs<NonEmptyStr>,
-) -> List<CandidateOffer<NonEmptyStr>> {
-  match bind_candidate(
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  inputs: product.fabric.selection.DispatchInputs<std.types.NonEmptyStr>,
+) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
+  match product.fabric.selection.bind_candidate(
     offer: offer,
     dispatch: inputs,
-    admission: fixture_unadmitted_for_offer(route: offer.route, offer: offer.id),
-    demand: fixture_demand_for(offer: offer.id),
-    work: fixture_work_for(offer: offer.id),
+    admission: test.claim.fabric.provider_use_fixture.fixture_unadmitted_for_offer(route: offer.route, offer: offer.id),
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: offer.id),
+    work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: offer.id),
   ) {
-    CandidateBound { candidate: c } => [c]
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => []
-    OfferNotAdmittedForUse { offer: _, cause: _ } => []
-    PermitNamesAnotherOffer { offer: _, permit_names: _ } => []
-    PermitNamesAnotherRoute { offer: _ } => []
-    PermitNamesAnotherWork { permit_work: _, subject_work: _ } => []
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => []
+    product.fabric.selection.CandidateBound { candidate: c } => [c]
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => []
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => []
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: _ } => []
+    product.fabric.selection.PermitNamesAnotherRoute { offer: _ } => []
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => []
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => []
   }
 }
 
-fn t_owned_inputs() -> DispatchInputs<NonEmptyStr> {
+fn t_owned_inputs() -> product.fabric.selection.DispatchInputs<std.types.NonEmptyStr> {
   t_inputs(
     key: "offer-owned-srv1",
     availability: t_ready_now(),
-    commitment: PayAsYouGo,
-    operating: OperatingCostBorneBySupplier,
+    commitment: product.fabric.selection.PayAsYouGo,
+    operating: product.fabric.selection.OperatingCostBorneBySupplier,
     opportunity: t_idle(),
   )
 }
@@ -789,7 +741,7 @@ test fn w_the_zero_priced_offer_wins_when_it_is_admitted() -> Bool {
     t_bound(offer: t_owned_offer(), inputs: t_owned_inputs()),
     t_rented_candidate(
       availability: t_ready_now(),
-      commitment: PayAsYouGo,
+      commitment: product.fabric.selection.PayAsYouGo,
       opportunity: t_idle(),
     ),
   ))) == "offer-owned-srv1"
@@ -800,7 +752,7 @@ test fn w_the_cheapest_offer_cannot_win_unadmitted() -> Bool {
     t_unadmitted_bound(offer: t_owned_offer(), inputs: t_owned_inputs()),
     t_rented_candidate(
       availability: t_ready_now(),
-      commitment: PayAsYouGo,
+      commitment: product.fabric.selection.PayAsYouGo,
       opportunity: t_idle(),
     ),
   ))) == "offer-rented-hourly"
@@ -818,162 +770,162 @@ test fn w_an_unadmitted_offer_is_indistinguishable_from_no_offer() -> Bool {
   )) == selected_key(s: t_select(candidates: []))
 }
 
-fn t_twin_offer(key: OfferKey) -> SupplierOffer<NonEmptyStr> {
+fn t_twin_offer(key: product.fabric.identity.OfferKey) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   t_offer(
     key: key,
-    quote: QuotedPerSecond(MoneyRate { amount: money_amount_micro(count: 0), currency: Usd }),
-    quantum: second(count: 0),
+    quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }),
+    quantum: std.measure.second(count: 0),
   )
 }
 
-fn t_twin_candidate(key: OfferKey) -> List<CandidateOffer<NonEmptyStr>> {
+fn t_twin_candidate(key: product.fabric.identity.OfferKey) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   t_bound(
     offer: t_twin_offer(key: key),
     inputs: t_inputs(
       key: key,
       availability: t_ready_now(),
-      commitment: PayAsYouGo,
-      operating: OperatingCostBorneBySupplier,
+      commitment: product.fabric.selection.PayAsYouGo,
+      operating: product.fabric.selection.OperatingCostBorneBySupplier,
       opportunity: t_idle(),
     ),
   )
 }
 
-fn t_twins() -> List<CandidateOffer<NonEmptyStr>> {
+fn t_twins() -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   concat(t_twin_candidate(key: "offer-group-a"), t_twin_candidate(key: "offer-group-b"))
 }
 
-fn t_twins_reversed() -> List<CandidateOffer<NonEmptyStr>> {
+fn t_twins_reversed() -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   concat(t_twin_candidate(key: "offer-group-b"), t_twin_candidate(key: "offer-group-a"))
 }
 
-fn t_select_tie(candidates: List<CandidateOffer<NonEmptyStr>>, tie: EqualCostOfferTieBreak, affinity: PlacementAffinityKey) -> SupplySelection<NonEmptyStr> {
-  select_supply(
+fn t_select_tie(candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>, tie: product.fabric.supply.EqualCostOfferTieBreak, affinity: product.fabric.supply.PlacementAffinityKey) -> product.fabric.selection.SupplySelection<std.types.NonEmptyStr> {
+  product.fabric.selection.select_supply(
     requirements: t_requirements(),
     candidates: candidates,
     duration: t_ninety_seconds(),
-    maximum_buy_order: money_amount_micro(count: 1000000),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000000),
+    budget_currency: extdeps.currency.currency.Usd,
     delay_valuation: t_no_delay_valuation(),
     tie: tie,
     affinity: affinity,
   )
 }
 
-fn t_rendezvous_winner(affinity: PlacementAffinityKey) -> NonEmptyStr {
-  selected_key(s: t_select_tie(candidates: t_twins(), tie: AffinityKeyedRendezvous, affinity: affinity))
+fn t_rendezvous_winner(affinity: product.fabric.supply.PlacementAffinityKey) -> std.types.NonEmptyStr {
+  selected_key(s: t_select_tie(candidates: t_twins(), tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: affinity))
 }
 
 test fn the_twin_offers_actually_tie() -> Bool {
-  let a = selected_total(s: t_select_tie(candidates: t_twin_candidate(key: "offer-group-a"), tie: StableRosterOrder, affinity: "d" as PlacementAffinityKey))
-  let b = selected_total(s: t_select_tie(candidates: t_twin_candidate(key: "offer-group-b"), tie: StableRosterOrder, affinity: "d" as PlacementAffinityKey))
+  let a = selected_total(s: t_select_tie(candidates: t_twin_candidate(key: "offer-group-a"), tie: product.fabric.supply.StableRosterOrder, affinity: "d" as product.fabric.supply.PlacementAffinityKey))
+  let b = selected_total(s: t_select_tie(candidates: t_twin_candidate(key: "offer-group-b"), tie: product.fabric.supply.StableRosterOrder, affinity: "d" as product.fabric.supply.PlacementAffinityKey))
   a == b && length(t_twins()) == 2
 }
 
 test fn stable_roster_order_returns_the_first_offer_handed_to_it() -> Bool {
-  (selected_key(s: t_select_tie(candidates: t_twins(), tie: StableRosterOrder, affinity: "d" as PlacementAffinityKey)) as String) == "offer-group-a"
-    && (selected_key(s: t_select_tie(candidates: t_twins_reversed(), tie: StableRosterOrder, affinity: "d" as PlacementAffinityKey)) as String) == "offer-group-b"
+  (selected_key(s: t_select_tie(candidates: t_twins(), tie: product.fabric.supply.StableRosterOrder, affinity: "d" as product.fabric.supply.PlacementAffinityKey)) as String) == "offer-group-a"
+    && (selected_key(s: t_select_tie(candidates: t_twins_reversed(), tie: product.fabric.supply.StableRosterOrder, affinity: "d" as product.fabric.supply.PlacementAffinityKey)) as String) == "offer-group-b"
 }
 
 test fn the_rendezvous_is_invariant_under_roster_order() -> Bool {
-  fold(["alpha" as PlacementAffinityKey, "beta" as PlacementAffinityKey, "gamma" as PlacementAffinityKey, "delta" as PlacementAffinityKey], init: true, f: (acc, d) =>
-    acc && ((selected_key(s: t_select_tie(candidates: t_twins(), tie: AffinityKeyedRendezvous, affinity: d)) as String)
-             == (selected_key(s: t_select_tie(candidates: t_twins_reversed(), tie: AffinityKeyedRendezvous, affinity: d)) as String)))
+  fold(["alpha" as product.fabric.supply.PlacementAffinityKey, "beta" as product.fabric.supply.PlacementAffinityKey, "gamma" as product.fabric.supply.PlacementAffinityKey, "delta" as product.fabric.supply.PlacementAffinityKey], init: true, f: (acc, d) =>
+    acc && ((selected_key(s: t_select_tie(candidates: t_twins(), tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: d)) as String)
+             == (selected_key(s: t_select_tie(candidates: t_twins_reversed(), tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: d)) as String)))
 }
 
 test fn one_demand_retries_onto_the_same_offer() -> Bool {
-  let first = t_rendezvous_winner(affinity: "worker:/w/session-a" as PlacementAffinityKey)
-  let second = t_rendezvous_winner(affinity: "worker:/w/session-a" as PlacementAffinityKey)
-  let third = t_rendezvous_winner(affinity: "worker:/w/session-a" as PlacementAffinityKey)
+  let first = t_rendezvous_winner(affinity: "worker:/w/session-a" as product.fabric.supply.PlacementAffinityKey)
+  let second = t_rendezvous_winner(affinity: "worker:/w/session-a" as product.fabric.supply.PlacementAffinityKey)
+  let third = t_rendezvous_winner(affinity: "worker:/w/session-a" as product.fabric.supply.PlacementAffinityKey)
   ((first as String) == (second as String)) && ((second as String) == (third as String))
 }
 
 test fn sequential_demands_do_not_all_take_the_roster_first_offer() -> Bool {
-  let keys = ["worker:/w/one" as PlacementAffinityKey, "worker:/w/two" as PlacementAffinityKey, "worker:/w/three" as PlacementAffinityKey, "worker:/w/four" as PlacementAffinityKey, "reviewer:/v/five" as PlacementAffinityKey, "auditor:/v/six" as PlacementAffinityKey]
+  let keys = ["worker:/w/one" as product.fabric.supply.PlacementAffinityKey, "worker:/w/two" as product.fabric.supply.PlacementAffinityKey, "worker:/w/three" as product.fabric.supply.PlacementAffinityKey, "worker:/w/four" as product.fabric.supply.PlacementAffinityKey, "reviewer:/v/five" as product.fabric.supply.PlacementAffinityKey, "auditor:/v/six" as product.fabric.supply.PlacementAffinityKey]
   let on_a = fold(keys, init: 0, f: (n, d) => if (t_rendezvous_winner(affinity: d) as String) == "offer-group-a" { n + 1 } else { n })
   on_a > 0 && on_a < length(keys)
 }
 
 test fn a_cheaper_offer_still_wins_under_the_rendezvous() -> Bool {
-  let mixed = concat(t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()), t_twin_candidate(key: "offer-group-b"))
-  let owned_total = selected_total(s: t_select_tie(candidates: t_owned_candidate(commitment: PayAsYouGo, opportunity: t_idle()), tie: StableRosterOrder, affinity: "d" as PlacementAffinityKey))
-  let twin_total = selected_total(s: t_select_tie(candidates: t_twin_candidate(key: "offer-group-b"), tie: StableRosterOrder, affinity: "d" as PlacementAffinityKey))
+  let mixed = concat(t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()), t_twin_candidate(key: "offer-group-b"))
+  let owned_total = selected_total(s: t_select_tie(candidates: t_owned_candidate(commitment: product.fabric.selection.PayAsYouGo, opportunity: t_idle()), tie: product.fabric.supply.StableRosterOrder, affinity: "d" as product.fabric.supply.PlacementAffinityKey))
+  let twin_total = selected_total(s: t_select_tie(candidates: t_twin_candidate(key: "offer-group-b"), tie: product.fabric.supply.StableRosterOrder, affinity: "d" as product.fabric.supply.PlacementAffinityKey))
   (owned_total != twin_total)
-    && (selected_key(s: t_select_tie(candidates: mixed, tie: AffinityKeyedRendezvous, affinity: "d" as PlacementAffinityKey)) as String)
+    && (selected_key(s: t_select_tie(candidates: mixed, tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: "d" as product.fabric.supply.PlacementAffinityKey)) as String)
         == (if owned_total < twin_total { "offer-owned-srv1" } else { "offer-group-b" })
 }
 
 test fn the_rendezvous_never_rescues_a_refused_offer() -> Bool {
   let unavailable = t_rented_candidate(
-    availability: AvailabilityUnobserved { obligation: "the vendor's console did not answer" as NonEmptyStr },
-    commitment: PayAsYouGo,
+    availability: product.fabric.selection.AvailabilityUnobserved { obligation: "the vendor's console did not answer" as std.types.NonEmptyStr },
+    commitment: product.fabric.selection.PayAsYouGo,
     opportunity: t_idle(),
   )
   let population = concat(unavailable, t_twin_candidate(key: "offer-group-a"))
-  fold(["one" as PlacementAffinityKey, "two" as PlacementAffinityKey, "three" as PlacementAffinityKey, "four" as PlacementAffinityKey], init: true, f: (acc, d) =>
-    acc && ((selected_key(s: t_select_tie(candidates: population, tie: AffinityKeyedRendezvous, affinity: d)) as String) == "offer-group-a"))
+  fold(["one" as product.fabric.supply.PlacementAffinityKey, "two" as product.fabric.supply.PlacementAffinityKey, "three" as product.fabric.supply.PlacementAffinityKey, "four" as product.fabric.supply.PlacementAffinityKey], init: true, f: (acc, d) =>
+    acc && ((selected_key(s: t_select_tie(candidates: population, tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: d)) as String) == "offer-group-a"))
 }
 
 test fn the_digest_keys_on_the_exact_offer_identity() -> Bool {
   let renamed = concat(t_twin_candidate(key: "offer-group-a"), t_twin_candidate(key: "offer-group-b@second-launch"))
-  fold(["one" as PlacementAffinityKey, "two" as PlacementAffinityKey, "three" as PlacementAffinityKey, "four" as PlacementAffinityKey, "five" as PlacementAffinityKey, "six" as PlacementAffinityKey], init: false, f: (acc, d) =>
-    acc || ((selected_key(s: t_select_tie(candidates: renamed, tie: AffinityKeyedRendezvous, affinity: d)) as String) == "offer-group-b@second-launch"))
+  fold(["one" as product.fabric.supply.PlacementAffinityKey, "two" as product.fabric.supply.PlacementAffinityKey, "three" as product.fabric.supply.PlacementAffinityKey, "four" as product.fabric.supply.PlacementAffinityKey, "five" as product.fabric.supply.PlacementAffinityKey, "six" as product.fabric.supply.PlacementAffinityKey], init: false, f: (acc, d) =>
+    acc || ((selected_key(s: t_select_tie(candidates: renamed, tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: d)) as String) == "offer-group-b@second-launch"))
 }
 
 test fn an_unresolvable_tie_refuses_instead_of_taking_the_first() -> Bool {
   let twinned = concat(t_twin_candidate(key: "offer-group-a"), t_twin_candidate(key: "offer-group-a"))
-  match t_select_tie(candidates: twinned, tie: AffinityKeyedRendezvous, affinity: "d" as PlacementAffinityKey) {
-    EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => length(cs) == 2
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
-    NoAdmissibleOffer { considered: _ } => false
+  match t_select_tie(candidates: twinned, tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: "d" as product.fabric.supply.PlacementAffinityKey) {
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => length(cs) == 2
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => false
   }
 }
 
 test fn a_collision_survives_a_later_candidate() -> Bool {
   let twinned = concat(concat(t_twin_candidate(key: "offer-group-a"), t_twin_candidate(key: "offer-group-a")), t_twin_candidate(key: "offer-group-b"))
-  match t_select_tie(candidates: twinned, tie: AffinityKeyedRendezvous, affinity: "d" as PlacementAffinityKey) {
-    EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => length(cs) == 3
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
-    NoAdmissibleOffer { considered: _ } => false
+  match t_select_tie(candidates: twinned, tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: "d" as product.fabric.supply.PlacementAffinityKey) {
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => length(cs) == 3
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => false
   }
 }
 
 test fn the_outcome_carries_the_policy_that_decided_it() -> Bool {
-  (match t_select_tie(candidates: t_twins(), tie: AffinityKeyedRendezvous, affinity: "d" as PlacementAffinityKey) {
-     OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: p } =>
-       match p { AffinityKeyedRendezvous => true  StableRosterOrder => false }
+  (match t_select_tie(candidates: t_twins(), tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: "d" as product.fabric.supply.PlacementAffinityKey) {
+     product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: p } =>
+       match p { product.fabric.supply.AffinityKeyedRendezvous => true  product.fabric.supply.StableRosterOrder => false }
      _ => false
    })
-    && (match t_select_tie(candidates: t_twins(), tie: StableRosterOrder, affinity: "d" as PlacementAffinityKey) {
-          OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: p } =>
-            match p { StableRosterOrder => true  AffinityKeyedRendezvous => false }
+    && (match t_select_tie(candidates: t_twins(), tie: product.fabric.supply.StableRosterOrder, affinity: "d" as product.fabric.supply.PlacementAffinityKey) {
+          product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: p } =>
+            match p { product.fabric.supply.StableRosterOrder => true  product.fabric.supply.AffinityKeyedRendezvous => false }
           _ => false
         })
 }
 
-fn t_dear_candidate(key: OfferKey) -> List<CandidateOffer<NonEmptyStr>> {
+fn t_dear_candidate(key: product.fabric.identity.OfferKey) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   t_bound(
     offer: t_twin_offer(key: key),
     inputs: t_inputs(
       key: key,
-      availability: AvailableIndefinitely { delay: second(count: 60), receipt: "gunbc.observation.availability-2" },
-      commitment: PayAsYouGo,
-      operating: OperatingCostBorneBySupplier,
+      availability: product.fabric.selection.AvailableIndefinitely { delay: std.measure.second(count: 60), receipt: "gunbc.observation.availability-2" },
+      commitment: product.fabric.selection.PayAsYouGo,
+      operating: product.fabric.selection.OperatingCostBorneBySupplier,
       opportunity: t_idle(),
     ),
   )
 }
 
-fn t_select_five_micros(candidates: List<CandidateOffer<NonEmptyStr>>) -> SupplySelection<NonEmptyStr> {
-  select_supply(
+fn t_select_five_micros(candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>) -> product.fabric.selection.SupplySelection<std.types.NonEmptyStr> {
+  product.fabric.selection.select_supply(
     requirements: t_requirements(),
     candidates: candidates,
     duration: t_ninety_seconds(),
-    maximum_buy_order: money_amount_micro(count: 1000000),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000000),
+    budget_currency: extdeps.currency.currency.Usd,
     delay_valuation: t_five_micros_per_second(),
-    tie: AffinityKeyedRendezvous,
-    affinity: "test.demand" as PlacementAffinityKey,
+    tie: product.fabric.supply.AffinityKeyedRendezvous,
+    affinity: "test.demand" as product.fabric.supply.PlacementAffinityKey,
   )
 }
 
@@ -987,11 +939,11 @@ test fn a_cheaper_candidate_after_a_collision_still_wins_in_either_order() -> Bo
     && ((selected_key(s: t_select_five_micros(candidates: concat(cheap, dear))) as String) == "offer-cheap")
 }
 
-fn t_tie_refuses(candidates: List<CandidateOffer<NonEmptyStr>>) -> Bool {
-  match t_select_tie(candidates: candidates, tie: AffinityKeyedRendezvous, affinity: "d" as PlacementAffinityKey) {
-    EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => length(cs) == 3
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
-    NoAdmissibleOffer { considered: _ } => false
+fn t_tie_refuses(candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>) -> Bool {
+  match t_select_tie(candidates: candidates, tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: "d" as product.fabric.supply.PlacementAffinityKey) {
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => length(cs) == 3
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => false
   }
 }
 
@@ -1003,39 +955,39 @@ test fn a_collision_refuses_in_every_roster_order() -> Bool {
     && t_tie_refuses(candidates: concat(concat(b, a), a))
 }
 
-fn t_offer_under(principal: NonEmptyStr, key: OfferKey) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
-    id: FabricIdentity { principal: principal, key: key },
-    route: fixture_route(),
+fn t_offer_under(principal: std.types.NonEmptyStr, key: product.fabric.identity.OfferKey) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: principal, key: key },
+    route: test.claim.fabric.provider_use_fixture.fixture_route(),
     executor: principal,
-    shape: t_shape(threads: hardware_thread_count(count: 64)),
+    shape: t_shape(threads: std.measure.hardware_thread_count(count: 64)),
     capabilities: t_caps(),
     trust_domain: t_trust(),
     isolation: t_open_isolation(),
     quantity_bound: 1,
     ready_at: "2026-08-27T00:00:00Z",
-    quote: QuotedPerSecond(MoneyRate { amount: money_amount_micro(count: 0), currency: Usd }),
-    billing_quantum: second(count: 0),
-    evidence: ObservedSupply { observed_at: "2026-08-27T00:00:00Z", receipt: "gunbc.observation.fleet-1" },
+    quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }),
+    billing_quantum: std.measure.second(count: 0),
+    evidence: product.fabric.supply.ObservedSupply { observed_at: "2026-08-27T00:00:00Z", receipt: "gunbc.observation.fleet-1" },
   }
 }
 
-fn t_inputs_under(principal: NonEmptyStr, key: OfferKey) -> DispatchInputs<NonEmptyStr> {
-  DispatchInputs {
-    offer: FabricIdentity { principal: principal, key: key },
+fn t_inputs_under(principal: std.types.NonEmptyStr, key: product.fabric.identity.OfferKey) -> product.fabric.selection.DispatchInputs<std.types.NonEmptyStr> {
+  product.fabric.selection.DispatchInputs {
+    offer: product.fabric.identity.FabricIdentity { principal: principal, key: key },
     availability: t_ready_now(),
-    commitment: PayAsYouGo,
-    start: StartCostMeasured {
-      amount: MoneyRate { amount: money_amount_micro(count: 0), currency: Usd },
+    commitment: product.fabric.selection.PayAsYouGo,
+    start: product.fabric.selection.StartCostMeasured {
+      amount: std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd },
       receipt: "gunbc.observation.start-cost-1",
     },
-    transition: NoTransitionRequired,
-    operating: OperatingCostBorneBySupplier,
+    transition: product.fabric.selection.NoTransitionRequired,
+    operating: product.fabric.selection.OperatingCostBorneBySupplier,
     opportunity: t_idle(),
   }
 }
 
-fn t_candidate_under(principal: NonEmptyStr, key: OfferKey) -> List<CandidateOffer<NonEmptyStr>> {
+fn t_candidate_under(principal: std.types.NonEmptyStr, key: product.fabric.identity.OfferKey) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   t_bound(offer: t_offer_under(principal: principal, key: key), inputs: t_inputs_under(principal: principal, key: key))
 }
 
@@ -1046,12 +998,12 @@ test fn the_cross_principal_fixture_actually_produces_two_candidates() -> Bool {
 
 test fn the_refusal_names_the_projection_ambiguity_rather_than_a_bare_digest() -> Bool {
   let shared = concat(t_candidate_under(principal: "tenant-a", key: "offer-shared"), t_candidate_under(principal: "tenant-b", key: "offer-shared"))
-  match t_select_tie(candidates: shared, tie: AffinityKeyedRendezvous, affinity: "d" as PlacementAffinityKey) {
-    EqualCostTieUnresolved { digest: _, cause: c, considered: _ } =>
+  match t_select_tie(candidates: shared, tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: "d" as product.fabric.supply.PlacementAffinityKey) {
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: c, considered: _ } =>
       match c {
-        AffinityProjectionAmbiguous { conflicting: xs } => length(xs) == 2
-        DuplicateOfferIdentity { offer: _ } => false
-        DigestCollisionOnDistinctKeys { conflicting: _ } => false
+        product.fabric.selection.AffinityProjectionAmbiguous { conflicting: xs } => length(xs) == 2
+        product.fabric.selection.DuplicateOfferIdentity { offer: _ } => false
+        product.fabric.selection.DigestCollisionOnDistinctKeys { conflicting: _ } => false
       }
     _ => false
   }
@@ -1059,12 +1011,12 @@ test fn the_refusal_names_the_projection_ambiguity_rather_than_a_bare_digest() -
 
 test fn a_repeated_offer_is_classified_as_a_duplicate_identity() -> Bool {
   let twinned = concat(t_twin_candidate(key: "offer-group-a"), t_twin_candidate(key: "offer-group-a"))
-  match t_select_tie(candidates: twinned, tie: AffinityKeyedRendezvous, affinity: "d" as PlacementAffinityKey) {
-    EqualCostTieUnresolved { digest: _, cause: c, considered: _ } =>
+  match t_select_tie(candidates: twinned, tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: "d" as product.fabric.supply.PlacementAffinityKey) {
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: c, considered: _ } =>
       match c {
-        DuplicateOfferIdentity { offer: o } => (o.key as String) == "offer-group-a"
-        AffinityProjectionAmbiguous { conflicting: _ } => false
-        DigestCollisionOnDistinctKeys { conflicting: _ } => false
+        product.fabric.selection.DuplicateOfferIdentity { offer: o } => (o.key as String) == "offer-group-a"
+        product.fabric.selection.AffinityProjectionAmbiguous { conflicting: _ } => false
+        product.fabric.selection.DigestCollisionOnDistinctKeys { conflicting: _ } => false
       }
     _ => false
   }
@@ -1072,46 +1024,46 @@ test fn a_repeated_offer_is_classified_as_a_duplicate_identity() -> Bool {
 
 test fn one_key_under_two_principals_refuses_rather_than_merging() -> Bool {
   let shared = concat(t_candidate_under(principal: "tenant-a", key: "offer-shared"), t_candidate_under(principal: "tenant-b", key: "offer-shared"))
-  match t_select_tie(candidates: shared, tie: AffinityKeyedRendezvous, affinity: "d" as PlacementAffinityKey) {
-    EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => length(cs) == 2
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
-    NoAdmissibleOffer { considered: _ } => false
+  match t_select_tie(candidates: shared, tie: product.fabric.supply.AffinityKeyedRendezvous, affinity: "d" as product.fabric.supply.PlacementAffinityKey) {
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: cs } => length(cs) == 2
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => false
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => false
   }
 }
 
 test fn the_roster_arm_still_answers_for_one_key_under_two_principals() -> Bool {
   let shared = concat(t_candidate_under(principal: "tenant-a", key: "offer-shared"), t_candidate_under(principal: "tenant-b", key: "offer-shared"))
-  match t_select_tie(candidates: shared, tie: StableRosterOrder, affinity: "d" as PlacementAffinityKey) {
-    OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => (sel.candidate.offer.id.principal as String) == "tenant-a"
+  match t_select_tie(candidates: shared, tie: product.fabric.supply.StableRosterOrder, affinity: "d" as product.fabric.supply.PlacementAffinityKey) {
+    product.fabric.selection.OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => (sel.candidate.offer.id.principal as String) == "tenant-a"
     _ => false
   }
 }
 
-fn t_resource_policy() -> ResourceBudgetPolicy<NonEmptyStr> {
+fn t_resource_policy() -> product.fabric.selection.ResourceBudgetPolicy<std.types.NonEmptyStr> {
   let offer = t_owned_offer()
-  ResourceBudgetPolicy { authority: "test.operator", revision: "test.resource-budget-v1",
-    demand: fixture_demand_for(offer: offer.id), work: fixture_work_for(offer: offer.id), allowed_offers: [offer.id] }
+  product.fabric.selection.ResourceBudgetPolicy { authority: "test.operator", revision: "test.resource-budget-v1",
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: offer.id), work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: offer.id), allowed_offers: [offer.id] }
 }
-fn t_unknown_cost_candidates(availability: AvailabilityObservation) -> List<CandidateOffer<NonEmptyStr>> {
+fn t_unknown_cost_candidates(availability: product.fabric.selection.AvailabilityObservation) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   let offer = t_owned_offer()
-  t_bound(offer: offer, inputs: DispatchInputs { offer: offer.id, availability: availability,
-    commitment: CommitmentUnread { obligation: "not measured" },
-    start: StartCostUnread { obligation: "not measured" },
-    transition: TransitionCostUnread { obligation: "not measured" },
-    operating: OperatingCostUnread { obligation: "not measured" },
-    opportunity: AlternativeUseUnread { obligation: "not measured" } })
+  t_bound(offer: offer, inputs: product.fabric.selection.DispatchInputs { offer: offer.id, availability: availability,
+    commitment: product.fabric.selection.CommitmentUnread { obligation: "not measured" },
+    start: product.fabric.selection.StartCostUnread { obligation: "not measured" },
+    transition: product.fabric.selection.TransitionCostUnread { obligation: "not measured" },
+    operating: product.fabric.selection.OperatingCostUnread { obligation: "not measured" },
+    opportunity: product.fabric.selection.AlternativeUseUnread { obligation: "not measured" } })
 }
 test fn resource_budget_preserves_unknown_costs_without_economic_ranking() -> Bool {
   let policy = t_resource_policy()
   let candidates = t_unknown_cost_candidates(availability: t_ready_now())
-  match select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
+  match product.fabric.selection.select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
     requirements: t_requirements(), duration: t_ninety_seconds(), candidates: candidates) {
-    ResourceBudgetSelected { candidate, policy: selected_policy } =>
+    product.fabric.selection.ResourceBudgetSelected { candidate, policy: selected_policy } =>
       selected_policy == policy && (match candidate.dispatch.operating {
-        OperatingCostUnread { obligation: _ } => true
+        product.fabric.selection.OperatingCostUnread { obligation: _ } => true
         _ => false
       }) && (match t_select(candidates: candidates) {
-        NoAdmissibleOffer { considered: _ } => true
+        product.fabric.selection.NoAdmissibleOffer { considered: _ } => true
         _ => false
       })
     _ => false
@@ -1119,41 +1071,41 @@ test fn resource_budget_preserves_unknown_costs_without_economic_ranking() -> Bo
 }
 test fn resource_budget_still_requires_observed_availability() -> Bool {
   let policy = t_resource_policy()
-  match select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
+  match product.fabric.selection.select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
     requirements: t_requirements(), duration: t_ninety_seconds(),
-    candidates: t_unknown_cost_candidates(availability: AvailabilityUnobserved { obligation: "not observed" })) {
-    ResourceBudgetRefused { reason: _ } => true
+    candidates: t_unknown_cost_candidates(availability: (product.fabric.selection.AvailabilityUnobserved { obligation: "not observed" }))) {
+    product.fabric.selection.ResourceBudgetRefused { reason: _ } => true
     _ => false
   }
 }
 test fn resource_budget_cannot_authorize_another_demand() -> Bool {
   let policy = t_resource_policy()
-  match select_resource_budget_supply(policy: policy, demand: FabricIdentity { principal: "gunbc", key: "different-demand" as DemandKey }, work: policy.work,
+  match product.fabric.selection.select_resource_budget_supply(policy: policy, demand: (product.fabric.identity.FabricIdentity { principal: "gunbc", key: "different-demand" as product.fabric.identity.DemandKey }), work: policy.work,
     requirements: t_requirements(), duration: t_ninety_seconds(), candidates: t_unknown_cost_candidates(availability: t_ready_now())) {
-    ResourceBudgetRefused { reason: _ } => true
+    product.fabric.selection.ResourceBudgetRefused { reason: _ } => true
     _ => false
   }
 }
 
 test fn resource_budget_cannot_buy_paid_capacity() -> Bool {
   let offer = t_rented_offer()
-  let policy = ResourceBudgetPolicy { authority: "test.operator", revision: "test.resource-budget-v1",
-    demand: fixture_demand_for(offer: offer.id), work: fixture_work_for(offer: offer.id), allowed_offers: [offer.id] }
+  let policy = product.fabric.selection.ResourceBudgetPolicy { authority: "test.operator", revision: "test.resource-budget-v1",
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: offer.id), work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: offer.id), allowed_offers: [offer.id] }
   let candidates = t_bound(offer: offer, inputs: t_inputs(key: offer.id.key, availability: t_ready_now(),
-    commitment: PayAsYouGo, operating: OperatingCostBorneBySupplier, opportunity: t_idle()))
-  match select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
+    commitment: product.fabric.selection.PayAsYouGo, operating: product.fabric.selection.OperatingCostBorneBySupplier, opportunity: t_idle()))
+  match product.fabric.selection.select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
     requirements: t_requirements(), duration: t_ninety_seconds(), candidates: candidates) {
-    ResourceBudgetRefused { reason: _ } => true
+    product.fabric.selection.ResourceBudgetRefused { reason: _ } => true
     _ => false
   }
 }
 test fn resource_budget_requires_an_explicit_allowed_offer() -> Bool {
   let original = t_resource_policy()
-  let policy = ResourceBudgetPolicy { authority: original.authority, revision: original.revision,
+  let policy = product.fabric.selection.ResourceBudgetPolicy { authority: original.authority, revision: original.revision,
     demand: original.demand, work: original.work, allowed_offers: [] }
-  match select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
+  match product.fabric.selection.select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
     requirements: t_requirements(), duration: t_ninety_seconds(), candidates: t_unknown_cost_candidates(availability: t_ready_now())) {
-    ResourceBudgetRefused { reason: _ } => true
+    product.fabric.selection.ResourceBudgetRefused { reason: _ } => true
     _ => false
   }
 }
@@ -1161,19 +1113,19 @@ test fn resource_budget_requires_an_explicit_allowed_offer() -> Bool {
 test fn resource_budget_refuses_duplicate_offer_identity() -> Bool {
   let policy = t_resource_policy()
   let candidates = t_unknown_cost_candidates(availability: t_ready_now())
-  match select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
+  match product.fabric.selection.select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
     requirements: t_requirements(), duration: t_ninety_seconds(), candidates: candidates + candidates) {
-    ResourceBudgetRefused { reason: _ } => true
+    product.fabric.selection.ResourceBudgetRefused { reason: _ } => true
     _ => false
   }
 }
 test fn resource_budget_requires_availability_for_the_whole_lease() -> Bool {
   let policy = t_resource_policy()
-  match select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
+  match product.fabric.selection.select_resource_budget_supply(policy: policy, demand: policy.demand, work: policy.work,
     requirements: t_requirements(), duration: t_ninety_seconds(),
-    candidates: t_unknown_cost_candidates(availability: AvailableForInterval {
-      delay: second(count: 0), interval: second(count: 89), receipt: "test.availability" })) {
-    ResourceBudgetRefused { reason: _ } => true
+    candidates: t_unknown_cost_candidates(availability: (product.fabric.selection.AvailableForInterval {
+      delay: std.measure.second(count: 0), interval: std.measure.second(count: 89), receipt: "test.availability" }))) {
+    product.fabric.selection.ResourceBudgetRefused { reason: _ } => true
     _ => false
   }
 }

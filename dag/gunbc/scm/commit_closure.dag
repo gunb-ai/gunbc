@@ -1,42 +1,9 @@
 module gunbc.scm.commit_closure
 
-import std.types { Bool, Int, List }
-import std.algebra { Cons, Empty, FreeSemigroup, length }
-import gunbc.scm.object_store {
-  ObjectId,
-  ObjectRecord,
-  ScmObject,
-  SemanticNodeObject,
-  AuthoredSourceObject,
-  CorpusManifestObject,
-  ObjectStore,
-  StoredEdge,
-  SemanticNodeTarget,
-  NodeRecordLookup,
-  NodeRecordFound,
-  NodeRecordAbsent,
-  NodeRecordIsAuthoredSource,
-  CorpusManifestRecord,
-  CorpusManifestEntry,
-  AuthoredSourceLookup,
-  AuthoredSourceFound,
-  AuthoredSourceAbsent,
-  AuthoredSourceIsSemanticNode,
-  AuthoredSourceIsCorpusManifest,
-  authored_source_target_locator,
-  authored_source_lookup_of,
-  node_record_lookup_of,
-  store_object_index,
-  find_object_via,
-  object_id_eq,
-  resolve_node_target,
-  node_target_locator,
-  store_records_in_dependency_order,
-}
 
 type AdmittedPartialCommitClosure sole_constructor {
   closure: CommitClosure
-  unresolved: FreeSemigroup<ObjectId>
+  unresolved: std.algebra.FreeSemigroup<gunbc.scm.object_store.ObjectId>
   reason: PartialClosureReason
   image: WellKindedClosure
 }
@@ -45,8 +12,8 @@ type PartialClosureAdmissionOutcome
   = PartialClosureAdmitted { admitted: AdmittedPartialCommitClosure }
   | ClosureCompleteSoNothingToAdmit
   | ClosureRequiresNodeAtWrongKind {
-      source_occupied: List<ObjectId>,
-      manifest_occupied: List<ObjectId>
+      source_occupied: std.types.List<gunbc.scm.object_store.ObjectId>,
+      manifest_occupied: std.types.List<gunbc.scm.object_store.ObjectId>
     }
 
 type PartialClosureReason
@@ -65,12 +32,12 @@ fn admit_partial_commit_closure(
       }
     WellKinded { admitted: image, unresolved: unresolved } =>
       match unresolved {
-        Empty => ClosureCompleteSoNothingToAdmit
-        Cons { head: h, tail: t } =>
+        std.algebra.Empty => ClosureCompleteSoNothingToAdmit
+        std.algebra.Cons { head: h, tail: t } =>
           PartialClosureAdmitted {
             admitted: AdmittedPartialCommitClosure {
               closure: closure,
-              unresolved: FreeSemigroup { head: h, tail: t },
+              unresolved: std.algebra.FreeSemigroup { head: h, tail: t },
               reason: reason,
               image: image,
             }
@@ -87,7 +54,7 @@ fn admitted_closure(admitted: AdmittedPartialCommitClosure) -> CommitClosure {
   admitted.closure
 }
 
-fn admitted_unresolved(admitted: AdmittedPartialCommitClosure) -> FreeSemigroup<ObjectId> {
+fn admitted_unresolved(admitted: AdmittedPartialCommitClosure) -> std.algebra.FreeSemigroup<gunbc.scm.object_store.ObjectId> {
   admitted.unresolved
 }
 
@@ -96,23 +63,23 @@ fn admitted_well_kinded(admitted: AdmittedPartialCommitClosure) -> WellKindedClo
 }
 
 type WellKindedClosure sole_constructor {
-  root: SemanticNodeTarget
-  nodes: List<ObjectRecord>
+  root: gunbc.scm.object_store.SemanticNodeTarget
+  nodes: std.types.List<gunbc.scm.object_store.ObjectRecord>
 }
 
 type WellKindedAdmission
   = WellKinded {
       admitted: WellKindedClosure,
-      unresolved: List<ObjectId>
+      unresolved: std.types.List<gunbc.scm.object_store.ObjectId>
     }
   | NotWellKinded {
-      source_occupied: List<ObjectId>,
-      manifest_occupied: List<ObjectId>
+      source_occupied: std.types.List<gunbc.scm.object_store.ObjectId>,
+      manifest_occupied: std.types.List<gunbc.scm.object_store.ObjectId>
     }
 
 fn admit_well_kinded_closure(closure: CommitClosure) -> WellKindedAdmission {
   let derived = derive_semantic_closure(store: closure.store, root: closure.root)
-  if length(xs: wrong_kind_identities(census: derived.census)) > 0 {
+  if std.algebra.length(xs: wrong_kind_identities(census: derived.census)) > 0 {
     NotWellKinded {
       source_occupied: derived.census.source_occupied,
       manifest_occupied: derived.census.manifest_occupied,
@@ -125,39 +92,39 @@ fn admit_well_kinded_closure(closure: CommitClosure) -> WellKindedAdmission {
   }
 }
 
-fn well_kinded_nodes(admitted: WellKindedClosure) -> List<ObjectRecord> {
+fn well_kinded_nodes(admitted: WellKindedClosure) -> std.types.List<gunbc.scm.object_store.ObjectRecord> {
   admitted.nodes
 }
 
-fn well_kinded_root(admitted: WellKindedClosure) -> SemanticNodeTarget {
+fn well_kinded_root(admitted: WellKindedClosure) -> gunbc.scm.object_store.SemanticNodeTarget {
   admitted.root
 }
 
 type CommitClosure {
-  store: ObjectStore
-  root: SemanticNodeTarget
+  store: gunbc.scm.object_store.ObjectStore
+  root: gunbc.scm.object_store.SemanticNodeTarget
 }
 
 type ClosureCensus {
-  absent: List<ObjectId>
-  source_occupied: List<ObjectId>
-  manifest_occupied: List<ObjectId>
+  absent: std.types.List<gunbc.scm.object_store.ObjectId>
+  source_occupied: std.types.List<gunbc.scm.object_store.ObjectId>
+  manifest_occupied: std.types.List<gunbc.scm.object_store.ObjectId>
 }
 
 fn empty_census() -> ClosureCensus {
   ClosureCensus { absent: [], source_occupied: [], manifest_occupied: [] }
 }
 
-fn census_of_target(index: Map<String, ScmObject>, acc: ClosureCensus, target: SemanticNodeTarget) -> ClosureCensus {
-  match node_record_lookup_of(object: find_object_via(index: index, identity: node_target_locator(target: target)), identity: node_target_locator(target: target)) {
-    NodeRecordFound(_) => acc
-    NodeRecordAbsent { identity: identity } =>
+fn census_of_target(index: Map<String, gunbc.scm.object_store.ScmObject>, acc: ClosureCensus, target: gunbc.scm.object_store.SemanticNodeTarget) -> ClosureCensus {
+  match gunbc.scm.object_store.node_record_lookup_of(object: gunbc.scm.object_store.find_object_via(index: index, identity: gunbc.scm.object_store.node_target_locator(target: target)), identity: gunbc.scm.object_store.node_target_locator(target: target)) {
+    gunbc.scm.object_store.NodeRecordFound(_) => acc
+    gunbc.scm.object_store.NodeRecordAbsent { identity: identity } =>
       ClosureCensus {
         absent: concat([identity], acc.absent),
         source_occupied: acc.source_occupied,
         manifest_occupied: acc.manifest_occupied,
       }
-    NodeRecordIsAuthoredSource { identity: identity } =>
+    gunbc.scm.object_store.NodeRecordIsAuthoredSource { identity: identity } =>
       ClosureCensus {
         absent: acc.absent,
         source_occupied: concat([identity], acc.source_occupied),
@@ -173,21 +140,21 @@ fn census_of_target(index: Map<String, ScmObject>, acc: ClosureCensus, target: S
 }
 
 type ClosureWalk {
-  nodes: List<ObjectRecord>
-  visited: List<ObjectId>
+  nodes: std.types.List<gunbc.scm.object_store.ObjectRecord>
+  visited: std.types.List<gunbc.scm.object_store.ObjectId>
   census: ClosureCensus
 }
 
-fn walk_visited(acc: ClosureWalk, identity: ObjectId) -> Bool {
+fn walk_visited(acc: ClosureWalk, identity: gunbc.scm.object_store.ObjectId) -> Bool {
   fold(
     acc.visited,
     init: false,
-    f: fn(seen, seen_id) { seen || object_id_eq(left: seen_id, right: identity) }
+    f: fn(seen, seen_id) { seen || gunbc.scm.object_store.object_id_eq(left: seen_id, right: identity) }
   )
 }
 
-fn walk_target(store: ObjectStore, acc: ClosureWalk, target: SemanticNodeTarget) -> ClosureWalk {
-  let locator = node_target_locator(target: target)
+fn walk_target(store: gunbc.scm.object_store.ObjectStore, acc: ClosureWalk, target: gunbc.scm.object_store.SemanticNodeTarget) -> ClosureWalk {
+  let locator = gunbc.scm.object_store.node_target_locator(target: target)
   if walk_visited(acc: acc, identity: locator) {
     acc
   } else {
@@ -196,8 +163,8 @@ fn walk_target(store: ObjectStore, acc: ClosureWalk, target: SemanticNodeTarget)
       visited: concat([locator], acc.visited),
       census: acc.census,
     }
-    match resolve_node_target(store: store, target: target) {
-      NodeRecordFound(record) =>
+    match gunbc.scm.object_store.resolve_node_target(store: store, target: target) {
+      gunbc.scm.object_store.NodeRecordFound(record) =>
         match fold(
           record.children,
           init: seen,
@@ -210,7 +177,7 @@ fn walk_target(store: ObjectStore, acc: ClosureWalk, target: SemanticNodeTarget)
               census: after.census,
             }
         }
-      NodeRecordAbsent { identity: identity } =>
+      gunbc.scm.object_store.NodeRecordAbsent { identity: identity } =>
         ClosureWalk {
           nodes: seen.nodes,
           visited: seen.visited,
@@ -220,7 +187,7 @@ fn walk_target(store: ObjectStore, acc: ClosureWalk, target: SemanticNodeTarget)
             manifest_occupied: seen.census.manifest_occupied,
           },
         }
-      NodeRecordIsAuthoredSource { identity: identity } =>
+      gunbc.scm.object_store.NodeRecordIsAuthoredSource { identity: identity } =>
         ClosureWalk {
           nodes: seen.nodes,
           visited: seen.visited,
@@ -245,13 +212,13 @@ fn walk_target(store: ObjectStore, acc: ClosureWalk, target: SemanticNodeTarget)
 }
 
 type SemanticClosureDerivation {
-  nodes: List<ObjectRecord>
+  nodes: std.types.List<gunbc.scm.object_store.ObjectRecord>
   census: ClosureCensus
 }
 
 fn derive_semantic_closure(
-  store: ObjectStore,
-  root: SemanticNodeTarget
+  store: gunbc.scm.object_store.ObjectStore,
+  root: gunbc.scm.object_store.SemanticNodeTarget
 ) -> SemanticClosureDerivation {
   match walk_target(
     store: store,
@@ -270,7 +237,7 @@ fn derive_semantic_closure(
   }
 }
 
-fn census_in_record(index: Map<String, ScmObject>, acc: ClosureCensus, record: ObjectRecord) -> ClosureCensus {
+fn census_in_record(index: Map<String, gunbc.scm.object_store.ScmObject>, acc: ClosureCensus, record: gunbc.scm.object_store.ObjectRecord) -> ClosureCensus {
   fold(
     record.children,
     init: acc,
@@ -278,18 +245,18 @@ fn census_in_record(index: Map<String, ScmObject>, acc: ClosureCensus, record: O
   )
 }
 
-fn census_in_object(index: Map<String, ScmObject>, acc: ClosureCensus, object: ScmObject) -> ClosureCensus {
+fn census_in_object(index: Map<String, gunbc.scm.object_store.ScmObject>, acc: ClosureCensus, object: gunbc.scm.object_store.ScmObject) -> ClosureCensus {
   match object {
-    AuthoredSourceObject(_) => acc
-    CorpusManifestObject(_) => acc
-    SemanticNodeObject(record) => census_in_record(index: index, acc: acc, record: record)
+    gunbc.scm.object_store.AuthoredSourceObject(_) => acc
+    gunbc.scm.object_store.CorpusManifestObject(_) => acc
+    gunbc.scm.object_store.SemanticNodeObject(record) => census_in_record(index: index, acc: acc, record: record)
   }
 }
 
-fn store_census(store: ObjectStore) -> ClosureCensus {
-  let index = store_object_index(store: store)
+fn store_census(store: gunbc.scm.object_store.ObjectStore) -> ClosureCensus {
+  let index = gunbc.scm.object_store.store_object_index(store: store)
   match fold(
-    store_records_in_dependency_order(store: store),
+    gunbc.scm.object_store.store_records_in_dependency_order(store: store),
     init: empty_census(),
     f: fn(acc, object) { census_in_object(index: index, acc: acc, object: object) }
   ) {
@@ -307,9 +274,9 @@ fn closure_census(closure: CommitClosure) -> ClosureCensus {
 }
 
 type ManifestSourceCensus {
-  absent: List<ObjectId>
-  node_occupied: List<ObjectId>
-  manifest_occupied: List<ObjectId>
+  absent: std.types.List<gunbc.scm.object_store.ObjectId>
+  node_occupied: std.types.List<gunbc.scm.object_store.ObjectId>
+  manifest_occupied: std.types.List<gunbc.scm.object_store.ObjectId>
 }
 
 fn empty_manifest_source_census() -> ManifestSourceCensus {
@@ -317,26 +284,26 @@ fn empty_manifest_source_census() -> ManifestSourceCensus {
 }
 
 fn manifest_source_census_of_entry(
-  index: Map<String, ScmObject>,
+  index: Map<String, gunbc.scm.object_store.ScmObject>,
   acc: ManifestSourceCensus,
-  entry: CorpusManifestEntry
+  entry: gunbc.scm.object_store.CorpusManifestEntry
 ) -> ManifestSourceCensus {
-  let identity = authored_source_target_locator(target: entry.source)
-  match authored_source_lookup_of(object: find_object_via(index: index, identity: identity), identity: identity) {
-    AuthoredSourceFound(_) => acc
-    AuthoredSourceAbsent { identity: absent_identity } =>
+  let identity = gunbc.scm.object_store.authored_source_target_locator(target: entry.source)
+  match gunbc.scm.object_store.authored_source_lookup_of(object: gunbc.scm.object_store.find_object_via(index: index, identity: identity), identity: identity) {
+    gunbc.scm.object_store.AuthoredSourceFound(_) => acc
+    gunbc.scm.object_store.AuthoredSourceAbsent { identity: absent_identity } =>
       ManifestSourceCensus {
         absent: concat([absent_identity], acc.absent),
         node_occupied: acc.node_occupied,
         manifest_occupied: acc.manifest_occupied,
       }
-    AuthoredSourceIsSemanticNode { identity: occupied } =>
+    gunbc.scm.object_store.AuthoredSourceIsSemanticNode { identity: occupied } =>
       ManifestSourceCensus {
         absent: acc.absent,
         node_occupied: concat([occupied], acc.node_occupied),
         manifest_occupied: acc.manifest_occupied,
       }
-    AuthoredSourceIsCorpusManifest { identity: occupied } =>
+    gunbc.scm.object_store.AuthoredSourceIsCorpusManifest { identity: occupied } =>
       ManifestSourceCensus {
         absent: acc.absent,
         node_occupied: acc.node_occupied,
@@ -346,14 +313,14 @@ fn manifest_source_census_of_entry(
 }
 
 fn manifest_source_census_in_object(
-  index: Map<String, ScmObject>,
+  index: Map<String, gunbc.scm.object_store.ScmObject>,
   acc: ManifestSourceCensus,
-  object: ScmObject
+  object: gunbc.scm.object_store.ScmObject
 ) -> ManifestSourceCensus {
   match object {
-    SemanticNodeObject(_) => acc
-    AuthoredSourceObject(_) => acc
-    CorpusManifestObject(record) =>
+    gunbc.scm.object_store.SemanticNodeObject(_) => acc
+    gunbc.scm.object_store.AuthoredSourceObject(_) => acc
+    gunbc.scm.object_store.CorpusManifestObject(record) =>
       fold(
         record.entries,
         init: acc,
@@ -364,10 +331,10 @@ fn manifest_source_census_in_object(
   }
 }
 
-fn manifest_source_census(store: ObjectStore) -> ManifestSourceCensus {
-  let index = store_object_index(store: store)
+fn manifest_source_census(store: gunbc.scm.object_store.ObjectStore) -> ManifestSourceCensus {
+  let index = gunbc.scm.object_store.store_object_index(store: store)
   match fold(
-    store_records_in_dependency_order(store: store),
+    gunbc.scm.object_store.store_records_in_dependency_order(store: store),
     init: empty_manifest_source_census(),
     f: fn(acc, object) { manifest_source_census_in_object(index: index, acc: acc, object: object) }
   ) {
@@ -382,30 +349,30 @@ fn manifest_source_census(store: ObjectStore) -> ManifestSourceCensus {
 
 
 
-fn table_unresolved_identities(store: ObjectStore) -> List<ObjectId> {
+fn table_unresolved_identities(store: gunbc.scm.object_store.ObjectStore) -> std.types.List<gunbc.scm.object_store.ObjectId> {
   store_census(store: store).absent
 }
 
 
 
-fn unresolved_identities(closure: CommitClosure) -> List<ObjectId> {
+fn unresolved_identities(closure: CommitClosure) -> std.types.List<gunbc.scm.object_store.ObjectId> {
   closure_census(closure: closure).absent
 }
 
-fn source_occupied_identities(closure: CommitClosure) -> List<ObjectId> {
+fn source_occupied_identities(closure: CommitClosure) -> std.types.List<gunbc.scm.object_store.ObjectId> {
   closure_census(closure: closure).source_occupied
 }
 
-fn manifest_occupied_identities(closure: CommitClosure) -> List<ObjectId> {
+fn manifest_occupied_identities(closure: CommitClosure) -> std.types.List<gunbc.scm.object_store.ObjectId> {
   closure_census(closure: closure).manifest_occupied
 }
 
-fn wrong_kind_identities(census: ClosureCensus) -> List<ObjectId> {
+fn wrong_kind_identities(census: ClosureCensus) -> std.types.List<gunbc.scm.object_store.ObjectId> {
   concat(census.source_occupied, census.manifest_occupied)
 }
 
 fn closure_is_complete(closure: CommitClosure) -> Bool {
   let census = closure_census(closure: closure)
-  (length(xs: census.absent) == 0)
-    && (length(xs: wrong_kind_identities(census: census)) == 0)
+  (std.algebra.length(xs: census.absent) == 0)
+    && (std.algebra.length(xs: wrong_kind_identities(census: census)) == 0)
 }

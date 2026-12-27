@@ -1,167 +1,105 @@
 module gunbc.instruments.fabric_m0_origin_object_probe
 
-import std.types { Bool, NonEmptyStr, String, FilePath }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.content_hash { Sha256Digest, Sha256DigestHex, content_hash_eq_cryptographic }
-import gunbc.auth.access_token_source {
-  AccessTokenSource, OperatorSuppliedToken,
-  SuppliedTokenReady, SuppliedTokenUnavailable, read_supplied_access_token,
-}
-import gunbc.fabric.fabric_m0_origin_readback {
-  OriginFetchOutcome,
-  OriginReading,
-  OriginObjectStaged,
-  OriginObjectAbsent,
-  OriginFetchUnavailable,
-  origin_reading_digest,
-}
-import std.measure { hardware_thread_count }
-import std.scoped_authorization { AttemptIdentity }
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.work { MaterializedProgram,
-  Work, WorkContract, WorkStep, ReceiptSatisfiable, ExecutionRequirements,
-  Shape, HardRequirements, ControlPlaneCapacity, work_for,
-  OutputObligation, OutputArtifactObligation, DeclaredOutputObligations,
- WarmResidencyRequired,
-}
-import gunbc.fabric.fabric_m0_completion {
-  ComputationSucceeded, CommittedOutput, ManifestMember, OriginObservation, ObligationSubject,
-}
-import gunbc.fabric.fabric_m0_commit { CommitNamespace, commit_slot_key }
-import gunbc.fabric.fabric_m0_origin_commit {
-  OriginCommitObservation, OriginObjectCommit, OriginObjectWrite, OriginObjectWritten, OriginObjectWriteRefused,
-  OriginWritePermitStanding, PermitAuthorisesThisOrigin, PermitNamesAnotherSink, PermitNamesAnotherRoute, PermitNamesAnotherOperation,
-  commit_manifest_to_origin, commit_object_to_origin,
-  process_exit_with_credential_custody, staging_residue_text, job_output_bytes, fabric_durable_origin_route,
-}
-import std.decl_ref { DeclarationRef, decl_ref }
-import product.fabric.provider_route { CompliancePostureRevision }
-import product.data_class {
-  DataHandlingMap, DataEffectAdmitted, DataEffectRefused, DataEffectRefusal,
-  CategoryDisagreesWithSink, CategoryUnmapped, SinkNotPermittedForCategory, RouteNotPermittedForCategory,
-  PurposeNotPermittedForSink, RecipientNotPermittedForSink, OperationNotPermittedForSink, PostureRevisionStale,
-  StoreDurably,
-  admit_data_effect, durable_origin_sink, build_output_category, public_fabric_map, public_fabric_posture,
-}
-import gunbc.fabric.fabric_m0_job_ending { end_required_job }
-import gunbc.cloudflare.r2_staged_transfer {
-  WriteCredentialShredded, WriteCredentialResidueRemains,
-}
-import std.delivery { Answered, ProvenNotSent, Uncertain }
-import gunbc.cloudflare.r2_origin_object {
-  OriginPut,
-  OriginPutStep,
-  OriginPutPreconditionRefused,
-  put_is_clean,
-  origin_put_outcome_admitted,
-  OriginObjectStored,
-  OriginObjectAlreadyPresent,
-  OriginPutStoreRefused,
-  put_origin_object,
-  OriginFetch,
-  fetch_origin_object,
-}
 
-data probe_fixture_path: NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/other_object.txt"
+data probe_fixture_path: std.types.NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/other_object.txt"
 
-data probe_key: NonEmptyStr = "probe/fabric-m0-origin-object/other_object.txt"
+data probe_key: std.types.NonEmptyStr = "probe/fabric-m0-origin-object/other_object.txt"
 
-data absent_key: NonEmptyStr = "probe/fabric-m0-origin-object/never-written"
+data absent_key: std.types.NonEmptyStr = "probe/fabric-m0-origin-object/never-written"
 
-fn expected_fixture_digest() -> Sha256Digest {
-  Sha256Digest { hex: "087a9dd54ce8aef4192f5b49cf09666244a10dd5751370d6e7295e968e77642f" as Sha256DigestHex }
+fn expected_fixture_digest() -> std.content_hash.Sha256Digest {
+  std.content_hash.Sha256Digest { hex: "087a9dd54ce8aef4192f5b49cf09666244a10dd5751370d6e7295e968e77642f" as std.content_hash.Sha256DigestHex }
 }
 
 type ProbeCredential
-  = ProbeCredentialReady { source: AccessTokenSource }
-  | ProbeCredentialUnavailable { cause: NonEmptyStr }
+  = ProbeCredentialReady { source: gunbc.auth.access_token_source.AccessTokenSource }
+  | ProbeCredentialUnavailable { cause: std.types.NonEmptyStr }
 
 fn probe_token_source() -> ProbeCredential {
-  match read_supplied_access_token() {
-    SuppliedTokenUnavailable { cause: cause } =>
-      ProbeCredentialUnavailable { cause: concat("NO GCP ACCESS TOKEN: ", cause as String) as NonEmptyStr }
-    SuppliedTokenReady { token: gcp_token } =>
-      ProbeCredentialReady { source: OperatorSuppliedToken { token: gcp_token } }
+  match gunbc.auth.access_token_source.read_supplied_access_token() {
+    gunbc.auth.access_token_source.SuppliedTokenUnavailable { cause: cause } =>
+      ProbeCredentialUnavailable { cause: concat("NO GCP ACCESS TOKEN: ", cause as String) as std.types.NonEmptyStr }
+    gunbc.auth.access_token_source.SuppliedTokenReady { token: gcp_token } =>
+      ProbeCredentialReady { source: gunbc.auth.access_token_source.OperatorSuppliedToken { token: gcp_token } }
   }
 }
 
-fn fetch_concluded(fetch: OriginFetch, concluded: ProcessExit, answered: String) -> ProcessExit {
-  let residue = staging_residue_text(s: fetch.staging)
+fn fetch_concluded(fetch: gunbc.cloudflare.r2_origin_object.OriginFetch, concluded: std.process.ProcessExit, answered: String) -> std.process.ProcessExit {
+  let residue = gunbc.fabric.fabric_m0_origin_commit.staging_residue_text(s: fetch.staging)
   if residue == "" {
     concluded
   } else {
-    exit_failure(reason: concat(residue, concat("; the origin answered ", answered)))
+    std.process.exit_failure(reason: concat(residue, concat("; the origin answered ", answered)))
   }
 }
 
-fn fetch_absent() -> ProcessExit {
+fn fetch_absent() -> std.process.ProcessExit {
   match probe_token_source() {
-    ProbeCredentialUnavailable { cause: cause } => exit_failure(reason: cause as String)
+    ProbeCredentialUnavailable { cause: cause } => std.process.exit_failure(reason: cause as String)
     ProbeCredentialReady { source: source } => {
-      let fetch = fetch_origin_object(key: absent_key, token_source: source)
+      let fetch = gunbc.cloudflare.r2_origin_object.fetch_origin_object(key: absent_key, token_source: source)
       match fetch.outcome {
-        OriginObjectAbsent { key: k } =>
-          fetch_concluded(fetch: fetch, answered: "absent", concluded: if k == absent_key { ExitSuccess } else { exit_failure(reason: "the absence names another key") })
-        OriginObjectStaged { key: _, reading: r } =>
-          fetch_concluded(fetch: fetch, answered: "staged", concluded: exit_failure(reason: concat("THE ORIGIN RETURNED AN OBJECT FOR A KEY NOTHING WROTE, digesting ", origin_reading_digest(reading: r).hex as String)))
-        OriginFetchUnavailable { key: _, cause: cause } =>
-          fetch_concluded(fetch: fetch, answered: "unavailable", concluded: exit_failure(reason: concat("THE FETCH DID NOT REACH A VERDICT: ", cause as String)))
+        gunbc.fabric.fabric_m0_origin_readback.OriginObjectAbsent { key: k } =>
+          fetch_concluded(fetch: fetch, answered: "absent", concluded: if k == absent_key { std.process.ExitSuccess } else { std.process.exit_failure(reason: "the absence names another key") })
+        gunbc.fabric.fabric_m0_origin_readback.OriginObjectStaged { key: _, reading: r } =>
+          fetch_concluded(fetch: fetch, answered: "staged", concluded: std.process.exit_failure(reason: concat("THE ORIGIN RETURNED AN OBJECT FOR A KEY NOTHING WROTE, digesting ", gunbc.fabric.fabric_m0_origin_readback.origin_reading_digest(reading: r).hex as String)))
+        gunbc.fabric.fabric_m0_origin_readback.OriginFetchUnavailable { key: _, cause: cause } =>
+          fetch_concluded(fetch: fetch, answered: "unavailable", concluded: std.process.exit_failure(reason: concat("THE FETCH DID NOT REACH A VERDICT: ", cause as String)))
       }
     }
   }
 }
 
-fn put_admitted(put: OriginPut) -> Bool {
+fn put_admitted(put: gunbc.cloudflare.r2_origin_object.OriginPut) -> Bool {
   match put.verdict {
-    OriginPutStep { delivery: d } => put_is_clean(put: put) && origin_put_outcome_admitted(d: d)
-    OriginPutPreconditionRefused { key: _, cause: _ } => false
+    gunbc.cloudflare.r2_origin_object.OriginPutStep { delivery: d } => gunbc.cloudflare.r2_origin_object.put_is_clean(put: put) && gunbc.cloudflare.r2_origin_object.origin_put_outcome_admitted(d: d)
+    gunbc.cloudflare.r2_origin_object.OriginPutPreconditionRefused { key: _, cause: _ } => false
   }
 }
 
-fn put_cause(put: OriginPut) -> String {
+fn put_cause(put: gunbc.cloudflare.r2_origin_object.OriginPut) -> String {
   let verdict = match put.verdict {
-    OriginPutPreconditionRefused { key: _, cause: cause } =>
+    gunbc.cloudflare.r2_origin_object.OriginPutPreconditionRefused { key: _, cause: cause } =>
       concat("PUT REFUSED BEFORE SEND (local precondition, no delivery): ", cause as String)
-    OriginPutStep { delivery: d } => match d {
-      Answered { answer: OriginObjectStored { key: _ }, running: _ } => "stored"
-      Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } => "already present"
-      Answered { answer: OriginPutStoreRefused { key: _, cause: cause }, running: _ } => concat("PUT REFUSED: ", cause as String)
-      ProvenNotSent { cause: u } => concat("PUT NOT SENT: ", u.cause as String)
-      Uncertain { cause: u } => concat("PUT OUTCOME UNKNOWN: ", u.cause as String)
+    gunbc.cloudflare.r2_origin_object.OriginPutStep { delivery: d } => match d {
+      std.delivery.Answered { answer: gunbc.cloudflare.r2_origin_object.OriginObjectStored { key: _ }, running: _ } => "stored"
+      std.delivery.Answered { answer: gunbc.cloudflare.r2_origin_object.OriginObjectAlreadyPresent { key: _ }, running: _ } => "already present"
+      std.delivery.Answered { answer: gunbc.cloudflare.r2_origin_object.OriginPutStoreRefused { key: _, cause: cause }, running: _ } => concat("PUT REFUSED: ", cause as String)
+      std.delivery.ProvenNotSent { cause: u } => concat("PUT NOT SENT: ", u.cause as String)
+      std.delivery.Uncertain { cause: u } => concat("PUT OUTCOME UNKNOWN: ", u.cause as String)
     }
   }
   match put.credential {
-    WriteCredentialShredded => verdict
-    WriteCredentialResidueRemains { cause: cause } => concat(verdict, concat("; AND CREDENTIAL RESIDUE: ", cause as String))
+    gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded => verdict
+    gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: cause } => concat(verdict, concat("; AND CREDENTIAL RESIDUE: ", cause as String))
   }
 }
 
-fn staged_digest_verdict(reading: OriginReading) -> ProcessExit {
-  if content_hash_eq_cryptographic(left: origin_reading_digest(reading: reading), right: expected_fixture_digest()) {
-    ExitSuccess
+fn staged_digest_verdict(reading: gunbc.fabric.fabric_m0_origin_readback.OriginReading) -> std.process.ProcessExit {
+  if std.content_hash.content_hash_eq_cryptographic(left: gunbc.fabric.fabric_m0_origin_readback.origin_reading_digest(reading: reading), right: expected_fixture_digest()) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat(
+    std.process.exit_failure(reason: concat(
       "THE STAGED BYTES DIGEST DIFFERENTLY FROM THE FIXTURE; the reading digested ",
-      origin_reading_digest(reading: reading).hex as String))
+      gunbc.fabric.fabric_m0_origin_readback.origin_reading_digest(reading: reading).hex as String))
   }
 }
 
-fn roundtrip() -> ProcessExit {
+fn roundtrip() -> std.process.ProcessExit {
   match probe_token_source() {
-    ProbeCredentialUnavailable { cause: cause } => exit_failure(reason: cause as String)
+    ProbeCredentialUnavailable { cause: cause } => std.process.exit_failure(reason: cause as String)
     ProbeCredentialReady { source: source } => {
-      let put = put_origin_object(local_path: probe_fixture_path as FilePath, key: probe_key, token_source: source)
+      let put = gunbc.cloudflare.r2_origin_object.put_origin_object(local_path: probe_fixture_path as std.types.FilePath, key: probe_key, token_source: source)
       if put_admitted(put: put) == false {
-        exit_failure(reason: put_cause(put: put))
+        std.process.exit_failure(reason: put_cause(put: put))
       } else {
-        let fetch = fetch_origin_object(key: probe_key, token_source: source)
+        let fetch = gunbc.cloudflare.r2_origin_object.fetch_origin_object(key: probe_key, token_source: source)
         match fetch.outcome {
-          OriginObjectAbsent { key: _ } =>
-            fetch_concluded(fetch: fetch, answered: "absent", concluded: exit_failure(reason: concat("THE PUT WAS ", concat(put_cause(put: put), " AND THE FETCH FOUND NOTHING AT THE KEY"))))
-          OriginFetchUnavailable { key: _, cause: cause } =>
-            fetch_concluded(fetch: fetch, answered: "unavailable", concluded: exit_failure(reason: concat("THE FETCH DID NOT REACH A VERDICT: ", cause as String)))
-          OriginObjectStaged { key: _, reading: r } =>
+          gunbc.fabric.fabric_m0_origin_readback.OriginObjectAbsent { key: _ } =>
+            fetch_concluded(fetch: fetch, answered: "absent", concluded: std.process.exit_failure(reason: concat("THE PUT WAS ", concat(put_cause(put: put), " AND THE FETCH FOUND NOTHING AT THE KEY"))))
+          gunbc.fabric.fabric_m0_origin_readback.OriginFetchUnavailable { key: _, cause: cause } =>
+            fetch_concluded(fetch: fetch, answered: "unavailable", concluded: std.process.exit_failure(reason: concat("THE FETCH DID NOT REACH A VERDICT: ", cause as String)))
+          gunbc.fabric.fabric_m0_origin_readback.OriginObjectStaged { key: _, reading: r } =>
             fetch_concluded(fetch: fetch, answered: "staged", concluded: staged_digest_verdict(reading: r))
         }
       }
@@ -169,109 +107,109 @@ fn roundtrip() -> ProcessExit {
   }
 }
 
-data canary_manifest_path: NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/staged_manifest.txt"
+data canary_manifest_path: std.types.NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/staged_manifest.txt"
 
-data canary_namespace: NonEmptyStr = "probe/fabric-m0-canary/v1/commit"
+data canary_namespace: std.types.NonEmptyStr = "probe/fabric-m0-canary/v1/commit"
 
-data canary_attempt: NonEmptyStr = "attempt-1"
+data canary_attempt: std.types.NonEmptyStr = "attempt-1"
 
-fn expected_manifest_digest() -> Sha256Digest {
-  Sha256Digest { hex: "47e3f235ff09282e7d5f556dd41b39f95ea05f4f04f643ff65740b7f28cd55ba" as Sha256DigestHex }
+fn expected_manifest_digest() -> std.content_hash.Sha256Digest {
+  std.content_hash.Sha256Digest { hex: "47e3f235ff09282e7d5f556dd41b39f95ea05f4f04f643ff65740b7f28cd55ba" as std.content_hash.Sha256DigestHex }
 }
 
-fn canary_object() -> OutputObligation {
-  OutputObligation { id: "canary-object", kind: OutputArtifactObligation {} }
+fn canary_object() -> product.fabric.work.OutputObligation {
+  product.fabric.work.OutputObligation { id: "canary-object", kind: product.fabric.work.OutputArtifactObligation {} }
 }
 
-fn canary_work() -> Work<NonEmptyStr> {
-  work_for(
-    principal: "gunbc" as NonEmptyStr,
-    contract: WorkContract {
-      execution: MaterializedProgram { program: "gunbc.fabric-m0.canary:1", source: "source:1", runtime_closure: "runtime:1" },
-      steps: [WorkStep { step_id: "fabric-m0-canary", resumability: ReceiptSatisfiable }],
+fn canary_work() -> product.fabric.work.Work<std.types.NonEmptyStr> {
+  product.fabric.work.work_for(
+    principal: "gunbc" as std.types.NonEmptyStr,
+    contract: product.fabric.work.WorkContract {
+      execution: product.fabric.work.MaterializedProgram { program: "gunbc.fabric-m0.canary:1", source: "source:1", runtime_closure: "runtime:1" },
+      steps: [product.fabric.work.WorkStep { step_id: "fabric-m0-canary", resumability: product.fabric.work.ReceiptSatisfiable }],
       inputs: "inputs:1",
       effect_contract: "effects:1", output_contract: "outputs:1",
-      output_obligations: DeclaredOutputObligations { required: [canary_object()] },
+      output_obligations: product.fabric.work.DeclaredOutputObligations { required: [canary_object()] },
     },
-    requirements: ExecutionRequirements {
-      capacity_class: ControlPlaneCapacity,
-      shape: Shape { hard: HardRequirements { threads: hardware_thread_count(8) }, envelope: unstated_envelope() },
-      capabilities: "linux-arm64", trust_domain: "fleet-owned", isolation: shared_kernel_sandbox_profile(),
-      revocation: WarmResidencyRequired,
+    requirements: product.fabric.work.ExecutionRequirements {
+      capacity_class: product.fabric.work.ControlPlaneCapacity,
+      shape: product.fabric.work.Shape { hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(8) }, envelope: product.fabric.envelope.unstated_envelope() },
+      capabilities: "linux-arm64", trust_domain: "fleet-owned", isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+      revocation: product.fabric.work.WarmResidencyRequired,
     },
   )
 }
 
-fn canary_object_key() -> NonEmptyStr {
-  commit_slot_key(namespace: (canary_namespace + "/objects") as CommitNamespace, attempt: canary_attempt as AttemptIdentity)
+fn canary_object_key() -> std.types.NonEmptyStr {
+  gunbc.fabric.fabric_m0_commit.commit_slot_key(namespace: (canary_namespace + "/objects") as gunbc.fabric.fabric_m0_commit.CommitNamespace, attempt: canary_attempt as std.scoped_authorization.AttemptIdentity)
 }
 
-fn canary_purpose() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.fabric.fabric_m0_commit", decl_name: "CommitNamespace")
+fn canary_purpose() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_m0_commit", decl_name: "CommitNamespace")
 }
 
-fn canary_recipient() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.cloudflare.r2_origin", decl_name: "gunbc_fleet_r2_bucket_allocations")
+fn canary_recipient() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.cloudflare.r2_origin", decl_name: "gunbc_fleet_r2_bucket_allocations")
 }
 
-fn refusal_reason(cause: DataEffectRefusal) -> String {
+fn refusal_reason(cause: product.data_class.DataEffectRefusal) -> String {
   match cause {
-    CategoryDisagreesWithSink { classified: _, sink: _ } => "the classified value's category disagrees with the sink's"
-    CategoryUnmapped { category: _, map: m } => "no data-handling row admits BuildOutput under map " + (m.module_path as String) + "." + (m.decl_name as String) + "; run with the private map"
-    SinkNotPermittedForCategory { category: _, sink: _ } => "the data-handling map admits BuildOutput to no durable origin"
-    RouteNotPermittedForCategory { category: _, route: _ } => "the data-handling map does not admit BuildOutput on the fleet R2 route"
-    PurposeNotPermittedForSink { category: _, sink: _, purpose: _ } => "the admitting row does not name the canary's purpose"
-    RecipientNotPermittedForSink { category: _, sink: _, recipient: _ } => "the admitting row does not name the durable origin bucket as recipient"
-    OperationNotPermittedForSink { category: _, sink: _, operation: _ } => "the admitting row does not admit a durable store"
-    PostureRevisionStale { evaluated: _, active: _ } => "the admitting row's posture revision is stale"
+    product.data_class.CategoryDisagreesWithSink { classified: _, sink: _ } => "the classified value's category disagrees with the sink's"
+    product.data_class.CategoryUnmapped { category: _, map: m } => "no data-handling row admits BuildOutput under map " + (m.module_path as String) + "." + (m.decl_name as String) + "; run with the private map"
+    product.data_class.SinkNotPermittedForCategory { category: _, sink: _ } => "the data-handling map admits BuildOutput to no durable origin"
+    product.data_class.RouteNotPermittedForCategory { category: _, route: _ } => "the data-handling map does not admit BuildOutput on the fleet R2 route"
+    product.data_class.PurposeNotPermittedForSink { category: _, sink: _, purpose: _ } => "the admitting row does not name the canary's purpose"
+    product.data_class.RecipientNotPermittedForSink { category: _, sink: _, recipient: _ } => "the admitting row does not name the durable origin bucket as recipient"
+    product.data_class.OperationNotPermittedForSink { category: _, sink: _, operation: _ } => "the admitting row does not admit a durable store"
+    product.data_class.PostureRevisionStale { evaluated: _, active: _ } => "the admitting row's posture revision is stale"
   }
 }
 
-fn write_refusal_reason(standing: OriginWritePermitStanding) -> String {
+fn write_refusal_reason(standing: gunbc.fabric.fabric_m0_origin_commit.OriginWritePermitStanding) -> String {
   match standing {
-    PermitAuthorisesThisOrigin => "authorised"
-    PermitNamesAnotherSink { sink: _ } => "the permit was admitted for another sink"
-    PermitNamesAnotherRoute { route: _ } => "the permit was admitted for a durable origin on another route"
-    PermitNamesAnotherOperation { operation: _ } => "the permit was admitted for another operation"
+    gunbc.fabric.fabric_m0_origin_commit.PermitAuthorisesThisOrigin => "authorised"
+    gunbc.fabric.fabric_m0_origin_commit.PermitNamesAnotherSink { sink: _ } => "the permit was admitted for another sink"
+    gunbc.fabric.fabric_m0_origin_commit.PermitNamesAnotherRoute { route: _ } => "the permit was admitted for a durable origin on another route"
+    gunbc.fabric.fabric_m0_origin_commit.PermitNamesAnotherOperation { operation: _ } => "the permit was admitted for another operation"
   }
 }
 
-fn canary_ending() -> ProcessExit {
-  canary_ending_under(handling_map: public_fabric_map(), posture: public_fabric_posture())
+fn canary_ending() -> std.process.ProcessExit {
+  canary_ending_under(handling_map: product.data_class.public_fabric_map(), posture: product.data_class.public_fabric_posture())
 }
 
-fn canary_ending_under(handling_map: DataHandlingMap, posture: CompliancePostureRevision) -> ProcessExit {
+fn canary_ending_under(handling_map: product.data_class.DataHandlingMap, posture: product.fabric.provider_route.CompliancePostureRevision) -> std.process.ProcessExit {
   match probe_token_source() {
-    ProbeCredentialUnavailable { cause: cause } => exit_failure(reason: cause as String)
+    ProbeCredentialUnavailable { cause: cause } => std.process.exit_failure(reason: cause as String)
     ProbeCredentialReady { source: source } => {
-      let attempt = canary_attempt as AttemptIdentity
-      let sink = durable_origin_sink(category: build_output_category(), route: fabric_durable_origin_route(), purpose: canary_purpose(), recipient: canary_recipient())
-      match admit_data_effect(classified: job_output_bytes(local_path: probe_fixture_path as FilePath), sink: sink, operation: StoreDurably, handling_map: handling_map, posture: posture) {
-        DataEffectRefused { cause: cause } => exit_failure(reason: "canary output not admitted to the durable origin: " + refusal_reason(cause: cause))
-        DataEffectAdmitted { permit: permit } =>
-          match commit_object_to_origin(permit: permit, key: canary_object_key(), token_source: source) {
-            OriginObjectWriteRefused { standing: standing } =>
-              exit_failure(reason: "canary permit does not authorise this origin: " + write_refusal_reason(standing: standing))
-            OriginObjectWritten { commit: object } => {
-              let commit = commit_manifest_to_origin(
-                namespace: canary_namespace as CommitNamespace,
+      let attempt = canary_attempt as std.scoped_authorization.AttemptIdentity
+      let sink = product.data_class.durable_origin_sink(category: product.data_class.build_output_category(), route: gunbc.fabric.fabric_m0_origin_commit.fabric_durable_origin_route(), purpose: canary_purpose(), recipient: canary_recipient())
+      match product.data_class.admit_data_effect(classified: gunbc.fabric.fabric_m0_origin_commit.job_output_bytes(local_path: probe_fixture_path as std.types.FilePath), sink: sink, operation: product.data_class.StoreDurably, handling_map: handling_map, posture: posture) {
+        product.data_class.DataEffectRefused { cause: cause } => std.process.exit_failure(reason: "canary output not admitted to the durable origin: " + refusal_reason(cause: cause))
+        product.data_class.DataEffectAdmitted { permit: permit } =>
+          match gunbc.fabric.fabric_m0_origin_commit.commit_object_to_origin(permit: permit, key: canary_object_key(), token_source: source) {
+            gunbc.fabric.fabric_m0_origin_commit.OriginObjectWriteRefused { standing: standing } =>
+              std.process.exit_failure(reason: "canary permit does not authorise this origin: " + write_refusal_reason(standing: standing))
+            gunbc.fabric.fabric_m0_origin_commit.OriginObjectWritten { commit: object } => {
+              let commit = gunbc.fabric.fabric_m0_origin_commit.commit_manifest_to_origin(
+                namespace: canary_namespace as gunbc.fabric.fabric_m0_commit.CommitNamespace,
                 attempt: attempt,
-                manifest_path: canary_manifest_path as FilePath,
+                manifest_path: canary_manifest_path as std.types.FilePath,
                 manifest_digest: expected_manifest_digest(),
                 token_source: source,
               )
-              process_exit_with_credential_custody(
+              gunbc.fabric.fabric_m0_origin_commit.process_exit_with_credential_custody(
                 custodies: [object.credential, commit.credential],
                 stagings: [object.staging, commit.staging],
-                ending: end_required_job(
+                ending: gunbc.fabric.fabric_m0_job_ending.end_required_job(
                   work: canary_work(),
                   attempt: attempt,
-                  computation: ComputationSucceeded,
-                  committed: [CommittedOutput { obligation: canary_object(), attempt: attempt, recorded_digest: expected_fixture_digest() }],
-                  observations: [OriginObservation { subject: ObligationSubject { obligation: canary_object() }, readback: object.readback }],
-                  namespace: canary_namespace as CommitNamespace,
+                  computation: gunbc.fabric.fabric_m0_completion.ComputationSucceeded,
+                  committed: [gunbc.fabric.fabric_m0_completion.CommittedOutput { obligation: canary_object(), attempt: attempt, recorded_digest: expected_fixture_digest() }],
+                  observations: [gunbc.fabric.fabric_m0_completion.OriginObservation { subject: gunbc.fabric.fabric_m0_completion.ObligationSubject { obligation: canary_object() }, readback: object.readback }],
+                  namespace: canary_namespace as gunbc.fabric.fabric_m0_commit.CommitNamespace,
                   manifest_digest: expected_manifest_digest(),
-                  members: [ManifestMember { obligation: canary_object(), content: expected_fixture_digest() }],
+                  members: [gunbc.fabric.fabric_m0_completion.ManifestMember { obligation: canary_object(), content: expected_fixture_digest() }],
                   transport: commit.transport,
                   observed: commit.observed,
                 )

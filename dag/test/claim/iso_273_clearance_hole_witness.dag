@@ -1,57 +1,48 @@
 module test.claim.iso_273_clearance_hole_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import extdeps.climbing_holds.types { FastenerThread, MetricCoarseThread }
-import extdeps.iso.iso_273 {
-  IsoClearanceSeries, FineSeries, MediumSeries, CoarseSeries,
-  IsoClearanceHoleRow, IsoClearanceLookup, IsoClearanceFound, IsoClearanceThreadNotPublished,
-  StandardTextProvenance, RelayedFromStandardText, VerifiedAgainstArchivedCopy,
-  iso_273_clearance_rows, iso_273_clearance_hole, m3_thread,
-}
 
 test fn w_the_fine_series_m3_clearance_hole_is_three_point_two_millimetres() -> Bool {
-  match iso_273_clearance_hole(thread: m3_thread, series: FineSeries) {
-    IsoClearanceFound { diameter: d, provenance: p } => micrometer_count(m: d) == 3200
-    IsoClearanceThreadNotPublished { requested: t, series: s } => false
+  match extdeps.iso.iso_273.iso_273_clearance_hole(thread: extdeps.iso.iso_273.m3_thread, series: extdeps.iso.iso_273.FineSeries) {
+    extdeps.iso.iso_273.IsoClearanceFound { diameter: d, provenance: p } => std.measure.micrometer_count(m: d) == 3200
+    extdeps.iso.iso_273.IsoClearanceThreadNotPublished { requested: t, series: s } => false
   }
 }
 
-data iso_thread_m8_unpublished: FastenerThread = MetricCoarseThread { designation: "M8" }
+data iso_thread_m8_unpublished: extdeps.climbing_holds.types.FastenerThread = extdeps.climbing_holds.types.MetricCoarseThread { designation: "M8" }
 
 test fn w_a_thread_the_standard_does_not_publish_refuses_by_name() -> Bool {
-  match iso_273_clearance_hole(thread: iso_thread_m8_unpublished, series: FineSeries) {
-    IsoClearanceThreadNotPublished { requested: t, series: s } => t == iso_thread_m8_unpublished
-    IsoClearanceFound { diameter: d, provenance: p } => false
+  match extdeps.iso.iso_273.iso_273_clearance_hole(thread: iso_thread_m8_unpublished, series: extdeps.iso.iso_273.FineSeries) {
+    extdeps.iso.iso_273.IsoClearanceThreadNotPublished { requested: t, series: s } => t == iso_thread_m8_unpublished
+    extdeps.iso.iso_273.IsoClearanceFound { diameter: d, provenance: p } => false
   }
 }
 
 test fn w_the_three_m3_series_are_strictly_increasing() -> Bool {
-  match iso_273_clearance_hole(thread: m3_thread, series: FineSeries) {
-    IsoClearanceThreadNotPublished { requested: t1, series: s1 } => false
-    IsoClearanceFound { diameter: fine, provenance: p1 } =>
-      match iso_273_clearance_hole(thread: m3_thread, series: MediumSeries) {
-        IsoClearanceThreadNotPublished { requested: t2, series: s2 } => false
-        IsoClearanceFound { diameter: medium, provenance: p2 } =>
-          match iso_273_clearance_hole(thread: m3_thread, series: CoarseSeries) {
-            IsoClearanceThreadNotPublished { requested: t3, series: s3 } => false
-            IsoClearanceFound { diameter: coarse, provenance: p3 } =>
-              micrometer_count(m: fine) < micrometer_count(m: medium)
-                && micrometer_count(m: medium) < micrometer_count(m: coarse)
+  match extdeps.iso.iso_273.iso_273_clearance_hole(thread: extdeps.iso.iso_273.m3_thread, series: extdeps.iso.iso_273.FineSeries) {
+    extdeps.iso.iso_273.IsoClearanceThreadNotPublished { requested: t1, series: s1 } => false
+    extdeps.iso.iso_273.IsoClearanceFound { diameter: fine, provenance: p1 } =>
+      match extdeps.iso.iso_273.iso_273_clearance_hole(thread: extdeps.iso.iso_273.m3_thread, series: extdeps.iso.iso_273.MediumSeries) {
+        extdeps.iso.iso_273.IsoClearanceThreadNotPublished { requested: t2, series: s2 } => false
+        extdeps.iso.iso_273.IsoClearanceFound { diameter: medium, provenance: p2 } =>
+          match extdeps.iso.iso_273.iso_273_clearance_hole(thread: extdeps.iso.iso_273.m3_thread, series: extdeps.iso.iso_273.CoarseSeries) {
+            extdeps.iso.iso_273.IsoClearanceThreadNotPublished { requested: t3, series: s3 } => false
+            extdeps.iso.iso_273.IsoClearanceFound { diameter: coarse, provenance: p3 } =>
+              std.measure.micrometer_count(m: fine) < std.measure.micrometer_count(m: medium)
+                && std.measure.micrometer_count(m: medium) < std.measure.micrometer_count(m: coarse)
           }
       }
   }
 }
 
-fn row_is_relayed(row: IsoClearanceHoleRow) -> Bool {
+fn row_is_relayed(row: extdeps.iso.iso_273.IsoClearanceHoleRow) -> Bool {
   match row.provenance {
-    RelayedFromStandardText { relay: r } => true
-    VerifiedAgainstArchivedCopy { artifact: a } => false
+    extdeps.iso.iso_273.RelayedFromStandardText { relay: r } => true
+    extdeps.iso.iso_273.VerifiedAgainstArchivedCopy { artifact: a } => false
   }
 }
 
 test fn w_no_row_claims_to_be_verified_against_an_archived_copy() -> Bool {
-  let relayed = iso_273_clearance_rows |> filter(r => row_is_relayed(row: r)) |> count
-  let total = iso_273_clearance_rows |> count
+  let relayed = extdeps.iso.iso_273.iso_273_clearance_rows |> filter(r => row_is_relayed(row: r)) |> count
+  let total = extdeps.iso.iso_273.iso_273_clearance_rows |> count
   total > 0 && relayed == total
 }

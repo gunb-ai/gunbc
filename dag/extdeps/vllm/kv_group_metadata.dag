@@ -1,28 +1,14 @@
 module extdeps.vllm.kv_group_metadata
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure {
-  TokenCount, token_count_value,
-  AttentionLayerCount, attention_layer_count_value,
-  ByteSize, byte_size_count,
-}
-import std.optional { Present, Absent }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision_1967a5627 }
-import extdeps.vllm.kv_layout { KvGroupLayout, KvGroupKind, FullAttention, SlidingWindowAttention, MambaState }
-import std.algebra { length }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "github.com/vllm-project/vllm/blob/1967a5627bc3710b680bbec24ecb99aaddedf22b/vllm/v1/engine/core.py",
   },
 }
 
-data kv_group_metadata_modeled_revision: VllmSourceRevision = vllm_source_revision_1967a5627
+data kv_group_metadata_modeled_revision: extdeps.vllm.server.VllmSourceRevision = extdeps.vllm.server.vllm_source_revision_1967a5627
 
 type VllmKvCacheSpecKind
   = VllmSpecKindFullAttention
@@ -36,144 +22,144 @@ type VllmKvCacheSpecKind
   | VllmSpecKindCrossAttention
   | VllmSpecKindUnknown
 
-fn vllm_kv_cache_spec_kind_wire(k: VllmKvCacheSpecKind) -> NonEmptyStr {
+fn vllm_kv_cache_spec_kind_wire(k: VllmKvCacheSpecKind) -> std.types.NonEmptyStr {
   match k {
-    VllmSpecKindFullAttention => "full_attention" as NonEmptyStr
-    VllmSpecKindMlaAttention => "mla_attention" as NonEmptyStr
-    VllmSpecKindSlidingWindow => "sliding_window" as NonEmptyStr
-    VllmSpecKindSlidingWindowMla => "sliding_window_mla" as NonEmptyStr
-    VllmSpecKindMamba => "mamba" as NonEmptyStr
-    VllmSpecKindChunkedLocalAttention => "chunked_local_attention" as NonEmptyStr
-    VllmSpecKindSinkFullAttention => "sink_full_attention" as NonEmptyStr
-    VllmSpecKindEncoderOnlyAttention => "encoder_only_attention" as NonEmptyStr
-    VllmSpecKindCrossAttention => "cross_attention" as NonEmptyStr
-    VllmSpecKindUnknown => "unknown" as NonEmptyStr
+    VllmSpecKindFullAttention => "full_attention" as std.types.NonEmptyStr
+    VllmSpecKindMlaAttention => "mla_attention" as std.types.NonEmptyStr
+    VllmSpecKindSlidingWindow => "sliding_window" as std.types.NonEmptyStr
+    VllmSpecKindSlidingWindowMla => "sliding_window_mla" as std.types.NonEmptyStr
+    VllmSpecKindMamba => "mamba" as std.types.NonEmptyStr
+    VllmSpecKindChunkedLocalAttention => "chunked_local_attention" as std.types.NonEmptyStr
+    VllmSpecKindSinkFullAttention => "sink_full_attention" as std.types.NonEmptyStr
+    VllmSpecKindEncoderOnlyAttention => "encoder_only_attention" as std.types.NonEmptyStr
+    VllmSpecKindCrossAttention => "cross_attention" as std.types.NonEmptyStr
+    VllmSpecKindUnknown => "unknown" as std.types.NonEmptyStr
   }
 }
 
 fn vllm_kv_cache_spec_kind_from_wire(wire: String) -> VllmKvCacheSpecKind? {
   if wire == "full_attention" {
-    Present { value: VllmSpecKindFullAttention }
+    std.optional.Present { value: VllmSpecKindFullAttention }
   } else if wire == "mla_attention" {
-    Present { value: VllmSpecKindMlaAttention }
+    std.optional.Present { value: VllmSpecKindMlaAttention }
   } else if wire == "sliding_window" {
-    Present { value: VllmSpecKindSlidingWindow }
+    std.optional.Present { value: VllmSpecKindSlidingWindow }
   } else if wire == "sliding_window_mla" {
-    Present { value: VllmSpecKindSlidingWindowMla }
+    std.optional.Present { value: VllmSpecKindSlidingWindowMla }
   } else if wire == "mamba" {
-    Present { value: VllmSpecKindMamba }
+    std.optional.Present { value: VllmSpecKindMamba }
   } else if wire == "chunked_local_attention" {
-    Present { value: VllmSpecKindChunkedLocalAttention }
+    std.optional.Present { value: VllmSpecKindChunkedLocalAttention }
   } else if wire == "sink_full_attention" {
-    Present { value: VllmSpecKindSinkFullAttention }
+    std.optional.Present { value: VllmSpecKindSinkFullAttention }
   } else if wire == "encoder_only_attention" {
-    Present { value: VllmSpecKindEncoderOnlyAttention }
+    std.optional.Present { value: VllmSpecKindEncoderOnlyAttention }
   } else if wire == "cross_attention" {
-    Present { value: VllmSpecKindCrossAttention }
+    std.optional.Present { value: VllmSpecKindCrossAttention }
   } else if wire == "unknown" {
-    Present { value: VllmSpecKindUnknown }
+    std.optional.Present { value: VllmSpecKindUnknown }
   } else {
     none
   }
 }
 
 type VllmKvGroupMetadata {
-  observed_at_revision: VllmSourceRevision
-  group_idx: Nat
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision
+  group_idx: std.nat.Nat
   kind: VllmKvCacheSpecKind
-  block_size: TokenCount
-  sliding_window: TokenCount?
-  layer_count: AttentionLayerCount?
-  page_size_bytes: ByteSize?
+  block_size: std.measure.TokenCount
+  sliding_window: std.measure.TokenCount?
+  layer_count: std.measure.AttentionLayerCount?
+  page_size_bytes: std.measure.ByteSize?
 }
 
-fn kv_group_metadata_revision_is_modeled(r: VllmSourceRevision) -> Bool {
+fn kv_group_metadata_revision_is_modeled(r: extdeps.vllm.server.VllmSourceRevision) -> Bool {
   (r.repository as String) == (kv_group_metadata_modeled_revision.repository as String)
     && (r.full_revision as String) == (kv_group_metadata_modeled_revision.full_revision as String)
 }
 
 type KvGroupKindFromEmission
-  = KvGroupKindFromEmissionReady { kind: KvGroupKind }
-  | KvGroupKindFromEmissionRefused { cause: NonEmptyStr }
+  = KvGroupKindFromEmissionReady { kind: extdeps.vllm.kv_layout.KvGroupKind }
+  | KvGroupKindFromEmissionRefused { cause: std.types.NonEmptyStr }
 
-fn kv_group_kind_from_emission(kind: VllmKvCacheSpecKind, window: TokenCount?) -> KvGroupKindFromEmission {
+fn kv_group_kind_from_emission(kind: VllmKvCacheSpecKind, window: std.measure.TokenCount?) -> KvGroupKindFromEmission {
   match kind {
     VllmSpecKindFullAttention =>
       match window {
-        Absent => KvGroupKindFromEmissionReady { kind: FullAttention }
-        Present { value: _ } =>
+        std.optional.Absent => KvGroupKindFromEmissionReady { kind: extdeps.vllm.kv_layout.FullAttention }
+        std.optional.Present { value: _ } =>
           KvGroupKindFromEmissionRefused {
-            cause: "the emission names a full-attention kind carrying a sliding window -- the hybrid-allocator-disabled shape upstream documents, whose windowed computation the FullAttention arm would misprice; model the shape before pricing it" as NonEmptyStr,
+            cause: "the emission names a full-attention kind carrying a sliding window -- the hybrid-allocator-disabled shape upstream documents, whose windowed computation the FullAttention arm would misprice; model the shape before pricing it" as std.types.NonEmptyStr,
           }
       }
     VllmSpecKindMlaAttention =>
       match window {
-        Absent => KvGroupKindFromEmissionReady { kind: FullAttention }
-        Present { value: _ } =>
+        std.optional.Absent => KvGroupKindFromEmissionReady { kind: extdeps.vllm.kv_layout.FullAttention }
+        std.optional.Present { value: _ } =>
           KvGroupKindFromEmissionRefused {
-            cause: "the emission names an MLA kind carrying a sliding window, a combination upstream's spec families do not produce; the capture and the shape disagree somewhere" as NonEmptyStr,
+            cause: "the emission names an MLA kind carrying a sliding window, a combination upstream's spec families do not produce; the capture and the shape disagree somewhere" as std.types.NonEmptyStr,
           }
       }
     VllmSpecKindSlidingWindow =>
       match window {
-        Present { value: w } => KvGroupKindFromEmissionReady { kind: SlidingWindowAttention { window: w } }
-        Absent =>
+        std.optional.Present { value: w } => KvGroupKindFromEmissionReady { kind: extdeps.vllm.kv_layout.SlidingWindowAttention { window: w } }
+        std.optional.Absent =>
           KvGroupKindFromEmissionRefused {
-            cause: "the emission names a windowed kind but carries no window: the cost fold would meet the malformed row as full-attention cost, so the kind refuses instead" as NonEmptyStr,
+            cause: "the emission names a windowed kind but carries no window: the cost fold would meet the malformed row as full-attention cost, so the kind refuses instead" as std.types.NonEmptyStr,
           }
       }
     VllmSpecKindSlidingWindowMla =>
       match window {
-        Present { value: w } => KvGroupKindFromEmissionReady { kind: SlidingWindowAttention { window: w } }
-        Absent =>
+        std.optional.Present { value: w } => KvGroupKindFromEmissionReady { kind: extdeps.vllm.kv_layout.SlidingWindowAttention { window: w } }
+        std.optional.Absent =>
           KvGroupKindFromEmissionRefused {
-            cause: "the emission names a windowed kind but carries no window: the cost fold would meet the malformed row as full-attention cost, so the kind refuses instead" as NonEmptyStr,
+            cause: "the emission names a windowed kind but carries no window: the cost fold would meet the malformed row as full-attention cost, so the kind refuses instead" as std.types.NonEmptyStr,
           }
       }
     VllmSpecKindMamba =>
       match window {
-        Absent => KvGroupKindFromEmissionReady { kind: MambaState }
-        Present { value: _ } =>
+        std.optional.Absent => KvGroupKindFromEmissionReady { kind: extdeps.vllm.kv_layout.MambaState }
+        std.optional.Present { value: _ } =>
           KvGroupKindFromEmissionRefused {
-            cause: "the emission names a mamba kind carrying a sliding window, which a mamba spec does not have; the capture and the shape disagree somewhere" as NonEmptyStr,
+            cause: "the emission names a mamba kind carrying a sliding window, which a mamba spec does not have; the capture and the shape disagree somewhere" as std.types.NonEmptyStr,
           }
       }
     VllmSpecKindChunkedLocalAttention =>
       KvGroupKindFromEmissionRefused {
-        cause: "chunked_local_attention grows in chunk-shaped admissions with a batch-dependent cap, and KvGroupKind has no arm for that growth shape; modeling it is a separate act, not an approximation" as NonEmptyStr,
+        cause: "chunked_local_attention grows in chunk-shaped admissions with a batch-dependent cap, and KvGroupKind has no arm for that growth shape; modeling it is a separate act, not an approximation" as std.types.NonEmptyStr,
       }
     VllmSpecKindSinkFullAttention =>
       KvGroupKindFromEmissionRefused {
-        cause: "sink_full_attention is a sink prefix plus full-context growth, and KvGroupKind has no arm that carries both; modeling it is a separate act, not an approximation" as NonEmptyStr,
+        cause: "sink_full_attention is a sink prefix plus full-context growth, and KvGroupKind has no arm that carries both; modeling it is a separate act, not an approximation" as std.types.NonEmptyStr,
       }
     VllmSpecKindEncoderOnlyAttention =>
       KvGroupKindFromEmissionRefused {
-        cause: "encoder_only_attention holds no request KV at all -- upstream prices its cache at zero -- so it is not a priced group and this fold will not invent a cost for it" as NonEmptyStr,
+        cause: "encoder_only_attention holds no request KV at all -- upstream prices its cache at zero -- so it is not a priced group and this fold will not invent a cost for it" as std.types.NonEmptyStr,
       }
     VllmSpecKindCrossAttention =>
       KvGroupKindFromEmissionRefused {
-        cause: "cross_attention is encoder-side state whose size is bounded by the encoder, not by the request's growth, and KvGroupKind has no arm for it" as NonEmptyStr,
+        cause: "cross_attention is encoder-side state whose size is bounded by the encoder, not by the request's growth, and KvGroupKind has no arm for it" as std.types.NonEmptyStr,
       }
     VllmSpecKindUnknown =>
       KvGroupKindFromEmissionRefused {
-        cause: "upstream's own kind dispatch answered unknown, so the emission names no growth shape to map" as NonEmptyStr,
+        cause: "upstream's own kind dispatch answered unknown, so the emission names no growth shape to map" as std.types.NonEmptyStr,
       }
   }
 }
 
 type KvGroupLayoutFromEmission
-  = KvGroupLayoutFromEmissionReady { layout: KvGroupLayout }
-  | KvGroupLayoutFromEmissionRefused { cause: NonEmptyStr }
+  = KvGroupLayoutFromEmissionReady { layout: extdeps.vllm.kv_layout.KvGroupLayout }
+  | KvGroupLayoutFromEmissionRefused { cause: std.types.NonEmptyStr }
 
-fn kv_group_layout_missing_emission_fields(m: VllmKvGroupMetadata) -> List<NonEmptyStr> {
+fn kv_group_layout_missing_emission_fields(m: VllmKvGroupMetadata) -> std.types.List<std.types.NonEmptyStr> {
   concat(
     match m.layer_count {
-      Absent => ["layer_count" as NonEmptyStr]
-      Present { value: _ } => [] as List<NonEmptyStr>
+      std.optional.Absent => ["layer_count" as std.types.NonEmptyStr]
+      std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
     },
     match m.page_size_bytes {
-      Absent => ["page_size_bytes" as NonEmptyStr]
-      Present { value: _ } => [] as List<NonEmptyStr>
+      std.optional.Absent => ["page_size_bytes" as std.types.NonEmptyStr]
+      std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
     },
   )
 }
@@ -185,39 +171,39 @@ fn kv_group_layout_from_emission(m: VllmKvGroupMetadata) -> KvGroupLayoutFromEmi
         "the emission was captured at ", m.observed_at_revision.repository as String, "@", m.observed_at_revision.full_revision as String,
         " but the emission shape modelled here was read at ", kv_group_metadata_modeled_revision.repository as String, "@", kv_group_metadata_modeled_revision.full_revision as String,
         ": the field set an upstream revision emits is a property of that revision, and an unread revision is not trusted",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else {
     match kv_group_kind_from_emission(kind: m.kind, window: m.sliding_window) {
       KvGroupKindFromEmissionRefused { cause: c } => KvGroupLayoutFromEmissionRefused { cause: c }
       KvGroupKindFromEmissionReady { kind: k } =>
         let missing = kv_group_layout_missing_emission_fields(m: m)
-        if length(missing) > 0 {
+        if std.algebra.length(missing) > 0 {
           KvGroupLayoutFromEmissionRefused {
             cause: join([
               "the emission does not vouch for every field KvGroupLayout prices: missing ",
               join(map(missing, f => f as String), ", "),
               ". At the modelled revision the engine's per-group emission carries group_idx, kind, block_size and sliding_window only; the layout is unconstructable from the emission alone rather than padded with invented fields",
-            ], "") as NonEmptyStr,
+            ], "") as std.types.NonEmptyStr,
           }
         } else {
           match m.layer_count {
-            Absent =>
-              KvGroupLayoutFromEmissionRefused { cause: "unreachable: the missing-field refusal above already named the absent layer count" as NonEmptyStr }
-            Present { value: layers } =>
+            std.optional.Absent =>
+              KvGroupLayoutFromEmissionRefused { cause: "unreachable: the missing-field refusal above already named the absent layer count" as std.types.NonEmptyStr }
+            std.optional.Present { value: layers } =>
               match m.page_size_bytes {
-                Absent =>
-                  KvGroupLayoutFromEmissionRefused { cause: "unreachable: the missing-field refusal above already named the absent page size" as NonEmptyStr }
-                Present { value: page } =>
-                  if token_count_value(t: m.block_size) == 0
-                    || attention_layer_count_value(c: layers) == 0
-                    || byte_size_count(b: page) == 0 {
+                std.optional.Absent =>
+                  KvGroupLayoutFromEmissionRefused { cause: "unreachable: the missing-field refusal above already named the absent page size" as std.types.NonEmptyStr }
+                std.optional.Present { value: page } =>
+                  if std.measure.token_count_value(t: m.block_size) == 0
+                    || std.measure.attention_layer_count_value(c: layers) == 0
+                    || std.measure.byte_size_count(b: page) == 0 {
                     KvGroupLayoutFromEmissionRefused {
-                      cause: "a cache group with a zero block size, a zero layer count or a zero-byte page is not a group, so the layout refuses rather than pricing a free or broken one" as NonEmptyStr,
+                      cause: "a cache group with a zero block size, a zero layer count or a zero-byte page is not a group, so the layout refuses rather than pricing a free or broken one" as std.types.NonEmptyStr,
                     }
                   } else {
                     KvGroupLayoutFromEmissionReady {
-                      layout: KvGroupLayout {
+                      layout: extdeps.vllm.kv_layout.KvGroupLayout {
                         kind: k,
                         layer_count: layers,
                         block_size: m.block_size,
@@ -232,4 +218,4 @@ fn kv_group_layout_from_emission(m: VllmKvGroupMetadata) -> KvGroupLayoutFromEmi
   }
 }
 
-data kv_group_metadata_capture_frontier: DissolutionCondition = unbound_dissolution(description: "TRIGGER: a capture of EngineCore.get_kv_cache_group_metadata's reply from a live launch of this arm is recorded against the launch (the bounded-experiment observer's capture leg, gated on the owner's go for the wet run of retired gunbc.spark.native_experiment_apply (deleted #13779)), and the emission vouches for layer counts and page bytes -- either because the engine revision's emission grew those fields and kv_group_metadata_modeled_revision advanced to it, or because another authority this repository can cite vouches for them beside the emission. SUFFICIENT FOR: kv_group_layout_from_emission's Ready arm executes against real captured bytes, the KV term of gunbc.spark.arm_memory_fit derives from the workload intent over the group-aware layout, and the missing-field refusal arm flips to a permanent regression control. THE PLAN RUNG: ResolvedKvAllocationPlan (extdeps.vllm.kv_layout) models the richer emission that carries those fields by construction; when its capture exists, this module's emission-gap model is the regression control the plan is checked against. WHAT REMAINS OPEN UNTIL THEN: every capture through the emission route lands on the missing-field arm, and the arm's KV-cache obligation stands." as NonEmptyStr)
+data kv_group_metadata_capture_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "TRIGGER: a capture of EngineCore.get_kv_cache_group_metadata's reply from a live launch of this arm is recorded against the launch (the bounded-experiment observer's capture leg, gated on the owner's go for the wet run of retired gunbc.spark.native_experiment_apply (deleted #13779)), and the emission vouches for layer counts and page bytes -- either because the engine revision's emission grew those fields and kv_group_metadata_modeled_revision advanced to it, or because another authority this repository can cite vouches for them beside the emission. SUFFICIENT FOR: kv_group_layout_from_emission's Ready arm executes against real captured bytes, the KV term of gunbc.spark.arm_memory_fit derives from the workload intent over the group-aware layout, and the missing-field refusal arm flips to a permanent regression control. THE PLAN RUNG: ResolvedKvAllocationPlan (extdeps.vllm.kv_layout) models the richer emission that carries those fields by construction; when its capture exists, this module's emission-gap model is the regression control the plan is checked against. WHAT REMAINS OPEN UNTIL THEN: every capture through the emission route lands on the missing-field arm, and the arm's KV-cache obligation stands." as std.types.NonEmptyStr)

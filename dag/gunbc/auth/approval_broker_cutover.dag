@@ -1,57 +1,20 @@
 module gunbc.auth.approval_broker_cutover
 
-import std.types { NonEmptyStr, String, Int, Bool, List, Port, HttpStatus }
-import std.measure { ByteSize }
-import gunbc.serve_liveness {
-  serve_liveness_path,
-  ServeLivenessRead, ServeLivenessUnreachable,
-  ServeLivenessObserved, ServeLivenessBodyUnparseable, ServeLivenessBodyNotAnObject,
-  ServeLivenessRevisionAbsent, ServeLivenessRevisionDuplicated, ServeLivenessRevisionNotAString,
-  ServeLivenessRevisionMalformed,
-  observe_serve_liveness, serve_liveness_read_reason,
-}
-import gunbc.auth.approval_broker_marker {
-  ApprovalBrokerMarker, approval_broker_marker_token, approval_broker_served_token, approval_broker_marker_agreement,
-  MarkerAgreement, MarkerAgrees, MarkerDiffers,
-  ObservedMarker, NoMarkerInBody, MarkerObserved,
-  DevicePendingHandlerObserved, SubmissionHandlerObserved, StatusHandlerObserved,
-}
-import gunbc.auth.approval_device_wire { approval_device_pending_path }
-import gunbc.auth.approval_broker_endpoint {
-  approval_broker_loopback_base_url, approval_broker_liveness_url,
-  approval_broker_listen_port,
-  approval_broker_submit_path,
-  approval_broker_status_path_template,
-  approval_broker_approve_front_door, approval_broker_status_front_door,
-}
-import extdeps.tailscale.serve { TailscaleServeEndpoint, tailscale_serve_enable_argv }
-import gunbc.auth.approval_broker_demand {
-  BrokerDemandReading, DemandUnmeasured, DemandMeasured,
-  BrokerDemandPhase, PeakOfIncarnationExercising, broker_demand_phase_label,
-}
-import gunbc.auth.approval_writer_authority {
-  ApprovalServingProcess, RoadmapProcess, BrokerProcess,
-}
-import gunbc.live_deploy.release_locus { ReleaseTreeReceiptRead, TreeReceiptObserved, TreeReceiptUnreadable, TreeReceiptMalformed }
-import gunbc.auth.approval_cutover_posture {
-  ApprovalCutoverPosture, RoadmapServesAndWrites, BrokerServesAndWrites, BrokerOwnsAlone,
-  approval_cutover_posture,
-}
 
 type ApprovalRouteOwnership
   = ApprovalPathsRoutedToRoadmap
   | ApprovalPathsRoutedToBroker
   | ApprovalPathsOwnedByBroker
 
-fn approval_route_ownership_for(posture: ApprovalCutoverPosture) -> ApprovalRouteOwnership {
+fn approval_route_ownership_for(posture: gunbc.auth.approval_cutover_posture.ApprovalCutoverPosture) -> ApprovalRouteOwnership {
   match posture {
-    RoadmapServesAndWrites => ApprovalPathsRoutedToRoadmap
-    BrokerServesAndWrites => ApprovalPathsRoutedToBroker
-    BrokerOwnsAlone => ApprovalPathsOwnedByBroker
+    gunbc.auth.approval_cutover_posture.RoadmapServesAndWrites => ApprovalPathsRoutedToRoadmap
+    gunbc.auth.approval_cutover_posture.BrokerServesAndWrites => ApprovalPathsRoutedToBroker
+    gunbc.auth.approval_cutover_posture.BrokerOwnsAlone => ApprovalPathsOwnedByBroker
   }
 }
 
-data approval_route_ownership: ApprovalRouteOwnership = approval_route_ownership_for(posture: approval_cutover_posture)
+data approval_route_ownership: ApprovalRouteOwnership = approval_route_ownership_for(posture: gunbc.auth.approval_cutover_posture.approval_cutover_posture)
 
 fn approval_front_door_mounts_installed() -> Bool {
   match approval_route_ownership {
@@ -85,56 +48,56 @@ type ApprovalBrokerCutoverStage
   | ProbeRouteClasses
   | RetireRoadmapRoutes
 
-fn approval_broker_cutover_stages() -> List<ApprovalBrokerCutoverStage> {
+fn approval_broker_cutover_stages() -> std.types.List<ApprovalBrokerCutoverStage> {
   [DeployDark, ProveRelease, MeasureDemand, RepointFrontDoor, ProbeRouteClasses, RetireRoadmapRoutes]
 }
 
-fn approval_broker_cutover_stage_label(stage: ApprovalBrokerCutoverStage) -> NonEmptyStr {
+fn approval_broker_cutover_stage_label(stage: ApprovalBrokerCutoverStage) -> std.types.NonEmptyStr {
   match stage {
-    DeployDark => "deploy-dark" as NonEmptyStr
-    ProveRelease => "prove-release" as NonEmptyStr
-    MeasureDemand => "measure-demand" as NonEmptyStr
-    RepointFrontDoor => "repoint-front-door" as NonEmptyStr
-    ProbeRouteClasses => "probe-route-classes" as NonEmptyStr
-    RetireRoadmapRoutes => "retire-roadmap-routes" as NonEmptyStr
+    DeployDark => "deploy-dark" as std.types.NonEmptyStr
+    ProveRelease => "prove-release" as std.types.NonEmptyStr
+    MeasureDemand => "measure-demand" as std.types.NonEmptyStr
+    RepointFrontDoor => "repoint-front-door" as std.types.NonEmptyStr
+    ProbeRouteClasses => "probe-route-classes" as std.types.NonEmptyStr
+    RetireRoadmapRoutes => "retire-roadmap-routes" as std.types.NonEmptyStr
   }
 }
 
 type DarkDeploymentStanding
-  = DarkUnitNotStarted { detail: NonEmptyStr }
-  | DarkUnitListening { port: Port }
+  = DarkUnitNotStarted { detail: std.types.NonEmptyStr }
+  | DarkUnitListening { port: std.types.Port }
 
 type ReleaseReadback
-  = ReleaseNotReadBack { detail: NonEmptyStr }
-  | ReleaseReadBack { revision: NonEmptyStr }
+  = ReleaseNotReadBack { detail: std.types.NonEmptyStr }
+  | ReleaseReadBack { revision: std.types.NonEmptyStr }
 
-fn release_readback_from_read(read: ServeLivenessRead) -> ReleaseReadback {
+fn release_readback_from_read(read: gunbc.serve_liveness.ServeLivenessRead) -> ReleaseReadback {
   match read {
-    ServeLivenessObserved { revision: rev } => ReleaseReadBack { revision: rev as String as NonEmptyStr }
-    ServeLivenessUnreachable { detail: _ } => ReleaseNotReadBack { detail: serve_liveness_read_reason(r: read) }
-    ServeLivenessBodyUnparseable => ReleaseNotReadBack { detail: serve_liveness_read_reason(r: read) }
-    ServeLivenessBodyNotAnObject => ReleaseNotReadBack { detail: serve_liveness_read_reason(r: read) }
-    ServeLivenessRevisionAbsent => ReleaseNotReadBack { detail: serve_liveness_read_reason(r: read) }
-    ServeLivenessRevisionDuplicated { count: _ } => ReleaseNotReadBack { detail: serve_liveness_read_reason(r: read) }
-    ServeLivenessRevisionNotAString => ReleaseNotReadBack { detail: serve_liveness_read_reason(r: read) }
-    ServeLivenessRevisionMalformed { text: _ } => ReleaseNotReadBack { detail: serve_liveness_read_reason(r: read) }
+    gunbc.serve_liveness.ServeLivenessObserved { revision: rev } => ReleaseReadBack { revision: rev as String as std.types.NonEmptyStr }
+    gunbc.serve_liveness.ServeLivenessUnreachable { detail: _ } => ReleaseNotReadBack { detail: gunbc.serve_liveness.serve_liveness_read_reason(r: read) }
+    gunbc.serve_liveness.ServeLivenessBodyUnparseable => ReleaseNotReadBack { detail: gunbc.serve_liveness.serve_liveness_read_reason(r: read) }
+    gunbc.serve_liveness.ServeLivenessBodyNotAnObject => ReleaseNotReadBack { detail: gunbc.serve_liveness.serve_liveness_read_reason(r: read) }
+    gunbc.serve_liveness.ServeLivenessRevisionAbsent => ReleaseNotReadBack { detail: gunbc.serve_liveness.serve_liveness_read_reason(r: read) }
+    gunbc.serve_liveness.ServeLivenessRevisionDuplicated { count: _ } => ReleaseNotReadBack { detail: gunbc.serve_liveness.serve_liveness_read_reason(r: read) }
+    gunbc.serve_liveness.ServeLivenessRevisionNotAString => ReleaseNotReadBack { detail: gunbc.serve_liveness.serve_liveness_read_reason(r: read) }
+    gunbc.serve_liveness.ServeLivenessRevisionMalformed { text: _ } => ReleaseNotReadBack { detail: gunbc.serve_liveness.serve_liveness_read_reason(r: read) }
   }
 }
 
 type FrontDoorStanding
   = FrontDoorPointsAtRoadmap
-  | FrontDoorPointsAtBroker { port: Port }
+  | FrontDoorPointsAtBroker { port: std.types.Port }
 
 type RouteClassProbe
   = RouteClassUnprobed
-  | RouteClassRefused { status: HttpStatus, detail: NonEmptyStr }
-  | RouteClassAnswered { status: HttpStatus, observed: ObservedMarker }
+  | RouteClassRefused { status: std.types.HttpStatus, detail: std.types.NonEmptyStr }
+  | RouteClassAnswered { status: std.types.HttpStatus, observed: gunbc.auth.approval_broker_marker.ObservedMarker }
 
 type ApprovalBrokerCutoverEvidence {
   dark: DarkDeploymentStanding
-  expected_release: NonEmptyStr
+  expected_release: std.types.NonEmptyStr
   release_readback: ReleaseReadback
-  demand: BrokerDemandReading
+  demand: gunbc.auth.approval_broker_demand.BrokerDemandReading
   front_door: FrontDoorStanding
   device_probe: RouteClassProbe
   submit_probe: RouteClassProbe
@@ -142,27 +105,27 @@ type ApprovalBrokerCutoverEvidence {
 }
 
 type CutoverRefusal
-  = DarkDeploymentNotListening { detail: NonEmptyStr }
-  | DarkDeploymentOnUnexpectedPort { observed: Port, expected: Port }
-  | ReleaseUnreadable { detail: NonEmptyStr }
-  | ReleaseDoesNotMatchCandidate { expected: NonEmptyStr, observed: NonEmptyStr }
-  | DemandNotMeasured { missing: NonEmptyStr }
+  = DarkDeploymentNotListening { detail: std.types.NonEmptyStr }
+  | DarkDeploymentOnUnexpectedPort { observed: std.types.Port, expected: std.types.Port }
+  | ReleaseUnreadable { detail: std.types.NonEmptyStr }
+  | ReleaseDoesNotMatchCandidate { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | DemandNotMeasured { missing: std.types.NonEmptyStr }
   | FrontDoorStillAtRoadmap
-  | RouteClassNotProbed { route: NonEmptyStr }
-  | RouteClassProbeRefused { route: NonEmptyStr, status: HttpStatus, detail: NonEmptyStr }
-  | RouteClassAnsweredByNoBroker { route: NonEmptyStr, status: HttpStatus }
-  | RouteClassAnsweredByWrongFold { route: NonEmptyStr, expected: NonEmptyStr, observed: NonEmptyStr }
-  | BothWritersWouldBeLive { detail: NonEmptyStr }
-  | TreeReceiptNotObserved { detail: NonEmptyStr }
-  | TreeIsNotTheCandidate { expected: NonEmptyStr, observed: NonEmptyStr }
+  | RouteClassNotProbed { route: std.types.NonEmptyStr }
+  | RouteClassProbeRefused { route: std.types.NonEmptyStr, status: std.types.HttpStatus, detail: std.types.NonEmptyStr }
+  | RouteClassAnsweredByNoBroker { route: std.types.NonEmptyStr, status: std.types.HttpStatus }
+  | RouteClassAnsweredByWrongFold { route: std.types.NonEmptyStr, expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | BothWritersWouldBeLive { detail: std.types.NonEmptyStr }
+  | TreeReceiptNotObserved { detail: std.types.NonEmptyStr }
+  | TreeIsNotTheCandidate { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
 
 type CutoverAdmission
   = StageAdmitted { stage: ApprovalBrokerCutoverStage }
   | StageRefused { stage: ApprovalBrokerCutoverStage, cause: CutoverRefusal }
 
 fn route_class_admission(
-  route: NonEmptyStr,
-  expected: ApprovalBrokerMarker,
+  route: std.types.NonEmptyStr,
+  expected: gunbc.auth.approval_broker_marker.ApprovalBrokerMarker,
   probe: RouteClassProbe,
 ) -> CutoverRefusal? {
   match probe {
@@ -171,26 +134,26 @@ fn route_class_admission(
       Present { value: RouteClassProbeRefused { route: route, status: st, detail: d } }
     RouteClassAnswered { status: st, observed: o } =>
       match o {
-        NoMarkerInBody => Present { value: RouteClassAnsweredByNoBroker { route: route, status: st } }
-        MarkerObserved { process: op, marker: m } =>
-          match approval_broker_marker_agreement(
+        gunbc.auth.approval_broker_marker.NoMarkerInBody => Present { value: RouteClassAnsweredByNoBroker { route: route, status: st } }
+        gunbc.auth.approval_broker_marker.MarkerObserved { process: op, marker: m } =>
+          match gunbc.auth.approval_broker_marker.approval_broker_marker_agreement(
             observed_process: op,
             observed: m,
-            expected_process: BrokerProcess,
+            expected_process: gunbc.auth.approval_writer_authority.BrokerProcess,
             expected: expected,
           ) {
-            MarkerAgrees => Absent
-            MarkerDiffers => Present { value: RouteClassAnsweredByWrongFold {
+            gunbc.auth.approval_broker_marker.MarkerAgrees => Absent
+            gunbc.auth.approval_broker_marker.MarkerDiffers => Present { value: RouteClassAnsweredByWrongFold {
               route: route,
-              expected: approval_broker_served_token(p: BrokerProcess, m: expected),
-              observed: approval_broker_served_token(p: op, m: m),
+              expected: gunbc.auth.approval_broker_marker.approval_broker_served_token(p: gunbc.auth.approval_writer_authority.BrokerProcess, m: expected),
+              observed: gunbc.auth.approval_broker_marker.approval_broker_served_token(p: op, m: m),
             } }
           }
       }
   }
 }
 
-fn first_refusal(causes: List<CutoverRefusal?>) -> CutoverRefusal? {
+fn first_refusal(causes: std.types.List<CutoverRefusal?>) -> CutoverRefusal? {
   fold(causes, init: none, f: (acc, c) =>
     match acc {
       Present { value: _ } => acc
@@ -201,9 +164,9 @@ fn first_refusal(causes: List<CutoverRefusal?>) -> CutoverRefusal? {
 
 fn all_route_classes_probed(e: ApprovalBrokerCutoverEvidence) -> CutoverRefusal? {
   first_refusal(causes: [
-    route_class_admission(route: approval_device_pending_path, expected: DevicePendingHandlerObserved, probe: e.device_probe),
-    route_class_admission(route: approval_broker_submit_path, expected: SubmissionHandlerObserved, probe: e.submit_probe),
-    route_class_admission(route: approval_broker_status_path_template, expected: StatusHandlerObserved, probe: e.status_probe),
+    route_class_admission(route: gunbc.auth.approval_device_wire.approval_device_pending_path, expected: gunbc.auth.approval_broker_marker.DevicePendingHandlerObserved, probe: e.device_probe),
+    route_class_admission(route: gunbc.auth.approval_broker_endpoint.approval_broker_submit_path, expected: gunbc.auth.approval_broker_marker.SubmissionHandlerObserved, probe: e.submit_probe),
+    route_class_admission(route: gunbc.auth.approval_broker_endpoint.approval_broker_status_path_template, expected: gunbc.auth.approval_broker_marker.StatusHandlerObserved, probe: e.status_probe),
   ])
 }
 
@@ -211,8 +174,8 @@ fn dark_deployment_admission(e: ApprovalBrokerCutoverEvidence) -> CutoverRefusal
   match e.dark {
     DarkUnitNotStarted { detail: d } => Present { value: DarkDeploymentNotListening { detail: d } }
     DarkUnitListening { port: p } =>
-      if !(p == approval_broker_listen_port) {
-        Present { value: DarkDeploymentOnUnexpectedPort { observed: p, expected: approval_broker_listen_port } }
+      if !(p == gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) {
+        Present { value: DarkDeploymentOnUnexpectedPort { observed: p, expected: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port } }
       } else {
         Absent
       }
@@ -221,9 +184,9 @@ fn dark_deployment_admission(e: ApprovalBrokerCutoverEvidence) -> CutoverRefusal
 
 type ReleaseCandidateMatch
   = RevisionMatchesCandidate
-  | RevisionDiffersFromCandidate { expected: NonEmptyStr, observed: NonEmptyStr }
+  | RevisionDiffersFromCandidate { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
 
-fn release_revision_match(expected: NonEmptyStr, observed: NonEmptyStr) -> ReleaseCandidateMatch {
+fn release_revision_match(expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr) -> ReleaseCandidateMatch {
   if (observed as String) == (expected as String) {
     RevisionMatchesCandidate
   } else {
@@ -245,8 +208,8 @@ fn release_admission(e: ApprovalBrokerCutoverEvidence) -> CutoverRefusal? {
 
 fn demand_admission(e: ApprovalBrokerCutoverEvidence) -> CutoverRefusal? {
   match e.demand {
-    DemandUnmeasured { missing: m } => Present { value: DemandNotMeasured { missing: m } }
-    DemandMeasured {
+    gunbc.auth.approval_broker_demand.DemandUnmeasured { missing: m } => Present { value: DemandNotMeasured { missing: m } }
+    gunbc.auth.approval_broker_demand.DemandMeasured {
       incarnation_peaks: _, idle_resident_before: _, idle_resident_after: _,
       declared_concurrency: _,
     } => Absent
@@ -340,20 +303,20 @@ fn approval_broker_cutover_stage_discharged(
   }
 }
 
-fn cutover_refusal_reason(c: CutoverRefusal) -> NonEmptyStr {
+fn cutover_refusal_reason(c: CutoverRefusal) -> std.types.NonEmptyStr {
   match c {
     DarkDeploymentNotListening { detail: d } =>
-      join(["the approval broker is not listening: ", d as String], "") as NonEmptyStr
+      join(["the approval broker is not listening: ", d as String], "") as std.types.NonEmptyStr
     DarkDeploymentOnUnexpectedPort { observed: o, expected: x } =>
       join([
         "the approval broker answered on port ", to_string(o), " but this deployment binds it to ",
         to_string(x), " for the process's whole life, so whatever answered is not the unit this ",
         "plan is reasoning about -- and every later reading, release, identity and demand alike, ",
         "would be about a process nobody deployed.",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     ReleaseUnreadable { detail: d } =>
       join(["the dark broker did not read back a release revision: ", d as String,
-            ". Every later stage's evidence would be about an unknown build."], "") as NonEmptyStr
+            ". Every later stage's evidence would be about an unknown build."], "") as std.types.NonEmptyStr
     ReleaseDoesNotMatchCandidate { expected: x, observed: o } =>
       join([
         "the broker is running release ", o as String, " but this deploy installed ", x as String,
@@ -361,22 +324,22 @@ fn cutover_refusal_reason(c: CutoverRefusal) -> NonEmptyStr {
         "the service did not restart, or restarted from an older admitted release. Every later ",
         "stage's readings would describe that process while reading as if they described this one, ",
         "which is why the demand measurement and the route probes sit BEHIND this stage.",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     DemandNotMeasured { missing: m } =>
       join([
         "the broker's own memory demand is unmeasured: ", m as String,
         ". Its slice bound is currently a declared policy budget over an unmeasured subject, and ",
         "repointing traffic before measuring would mean sizing a live writer from a number nothing ",
         "has observed.",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     FrontDoorStillAtRoadmap =>
-      "the front door still proxies the approval paths to the roadmap port; nothing has moved yet" as NonEmptyStr
+      "the front door still proxies the approval paths to the roadmap port; nothing has moved yet" as std.types.NonEmptyStr
     RouteClassNotProbed { route: r } =>
       join([
         "route class ", r as String, " was never probed through the front door. Unprobed is not ",
         "passing: it says nothing was learned, which is exactly the state the roadmap's rows must ",
         "not be removed under.",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     RouteClassAnsweredByNoBroker { route: r, status: st } =>
       join([
         "route class ", r as String, " answered ", to_string(st),
@@ -388,7 +351,7 @@ fn cutover_refusal_reason(c: CutoverRefusal) -> NonEmptyStr {
         "NOTE THE NEIGHBOURING ARM: a body marked roadmap/... is a DIFFERENT and more likely ",
         "failure -- the repoint not having taken -- and is refused as RouteClassAnsweredByWrongFold ",
         "rather than here, because something was learned and it named the wrong process.",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     RouteClassAnsweredByWrongFold { route: r, expected: ex, observed: ob } =>
       join([
         "route class ", r as String, " was answered by ", ob as String,
@@ -405,7 +368,7 @@ fn cutover_refusal_reason(c: CutoverRefusal) -> NonEmptyStr {
         "gunbc.auth.approval_broker_endpoint approval_broker_front_door_path_preservation names as ",
         "unsettled and this probe as the instrument that settles. Either way the repair is modeled, ",
         "with the roadmap still able to serve.",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     RouteClassProbeRefused { route: r, status: st, detail: d } =>
       join([
         "route class ", r as String, " answered ", to_string(st), " through the front door: ",
@@ -413,7 +376,7 @@ fn cutover_refusal_reason(c: CutoverRefusal) -> NonEmptyStr {
         ". This arm is the probe REFUSING -- no usable answer came back at all -- so there is no ",
         "body to read a marker from and nothing here discriminates which process was reached. The ",
         "prefix-strip question is settled by the marker arms above, on a probe that did answer.",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     TreeReceiptNotObserved { detail: d } =>
       join([
         "the broker's tree receipt was not observed, so nothing establishes which bytes the unit is ",
@@ -421,7 +384,7 @@ fn cutover_refusal_reason(c: CutoverRefusal) -> NonEmptyStr {
         " Until it is read, the only release evidence is the revision the process reports on /livez, ",
         "and that revision is a launch argument this deployment wrote into ExecStart -- the process ",
         "echoes it whatever tree it loaded.",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     TreeIsNotTheCandidate { expected: ex, observed: ob } =>
       join([
         "the broker's tree receipt names candidate ", ob as String,
@@ -429,9 +392,9 @@ fn cutover_refusal_reason(c: CutoverRefusal) -> NonEmptyStr {
         ". The tree at the broker root is from an EARLIER deploy: the copy step did not run, or ran ",
         "and left the previous receipt in place. A /livez readback cannot see this, because the unit ",
         "reports the revision it was launched with rather than the revision of the bytes it loaded.",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     BothWritersWouldBeLive { detail: d } =>
-      join(["refusing: this would leave two processes able to write the approval store -- ", d as String], "") as NonEmptyStr
+      join(["refusing: this would leave two processes able to write the approval store -- ", d as String], "") as std.types.NonEmptyStr
   }
 }
 
@@ -443,39 +406,39 @@ fn approval_broker_cutover_complete(e: ApprovalBrokerCutoverEvidence) -> Bool {
     }
 }
 
-fn approval_broker_front_door_endpoints(https_port: Port, backend_port: Port) -> List<TailscaleServeEndpoint> {
+fn approval_broker_front_door_endpoints(https_port: std.types.Port, backend_port: std.types.Port) -> std.types.List<extdeps.tailscale.serve.TailscaleServeEndpoint> {
   [
-    approval_broker_approve_front_door(https_port: https_port, backend_port: backend_port),
-    approval_broker_status_front_door(https_port: https_port, backend_port: backend_port),
+    gunbc.auth.approval_broker_endpoint.approval_broker_approve_front_door(https_port: https_port, backend_port: backend_port),
+    gunbc.auth.approval_broker_endpoint.approval_broker_status_front_door(https_port: https_port, backend_port: backend_port),
   ]
 }
 
-fn approval_broker_front_door_enable_argv(https_port: Port) -> List<List<String>> {
+fn approval_broker_front_door_enable_argv(https_port: std.types.Port) -> std.types.List<std.types.List<String>> {
   map(
-    approval_broker_front_door_endpoints(https_port: https_port, backend_port: approval_broker_listen_port),
-    e => tailscale_serve_enable_argv(endpoint: e),
+    approval_broker_front_door_endpoints(https_port: https_port, backend_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port),
+    e => extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: e),
   )
 }
 
 fn dark_install_evidence(
-  listening_port: Port,
-  read: ServeLivenessRead,
-  expected_release: NonEmptyStr,
+  listening_port: std.types.Port,
+  read: gunbc.serve_liveness.ServeLivenessRead,
+  expected_release: std.types.NonEmptyStr,
 ) -> ApprovalBrokerCutoverEvidence {
   ApprovalBrokerCutoverEvidence {
     expected_release: expected_release,
     dark: match read {
-      ServeLivenessUnreachable { detail: d } => DarkUnitNotStarted { detail: d }
-      ServeLivenessBodyUnparseable => DarkUnitListening { port: listening_port }
-      ServeLivenessBodyNotAnObject => DarkUnitListening { port: listening_port }
-      ServeLivenessRevisionAbsent => DarkUnitListening { port: listening_port }
-      ServeLivenessRevisionDuplicated { count: _ } => DarkUnitListening { port: listening_port }
-      ServeLivenessRevisionNotAString => DarkUnitListening { port: listening_port }
-      ServeLivenessRevisionMalformed { text: _ } => DarkUnitListening { port: listening_port }
-      ServeLivenessObserved { revision: _ } => DarkUnitListening { port: listening_port }
+      gunbc.serve_liveness.ServeLivenessUnreachable { detail: d } => DarkUnitNotStarted { detail: d }
+      gunbc.serve_liveness.ServeLivenessBodyUnparseable => DarkUnitListening { port: listening_port }
+      gunbc.serve_liveness.ServeLivenessBodyNotAnObject => DarkUnitListening { port: listening_port }
+      gunbc.serve_liveness.ServeLivenessRevisionAbsent => DarkUnitListening { port: listening_port }
+      gunbc.serve_liveness.ServeLivenessRevisionDuplicated { count: _ } => DarkUnitListening { port: listening_port }
+      gunbc.serve_liveness.ServeLivenessRevisionNotAString => DarkUnitListening { port: listening_port }
+      gunbc.serve_liveness.ServeLivenessRevisionMalformed { text: _ } => DarkUnitListening { port: listening_port }
+      gunbc.serve_liveness.ServeLivenessObserved { revision: _ } => DarkUnitListening { port: listening_port }
     },
     release_readback: release_readback_from_read(read: read),
-    demand: DemandUnmeasured { missing: "the six readings stage 3 takes against this dark process" as NonEmptyStr },
+    demand: gunbc.auth.approval_broker_demand.DemandUnmeasured { missing: "the six readings stage 3 takes against this dark process" as std.types.NonEmptyStr },
     front_door: FrontDoorPointsAtRoadmap,
     device_probe: RouteClassUnprobed,
     submit_probe: RouteClassUnprobed,
@@ -483,16 +446,16 @@ fn dark_install_evidence(
   }
 }
 
-fn tree_receipt_admission(read: ReleaseTreeReceiptRead, expected_release: NonEmptyStr) -> CutoverRefusal? {
+fn tree_receipt_admission(read: gunbc.live_deploy.release_locus.ReleaseTreeReceiptRead, expected_release: std.types.NonEmptyStr) -> CutoverRefusal? {
   match read {
-    TreeReceiptUnreadable { detail: d } =>
+    gunbc.live_deploy.release_locus.TreeReceiptUnreadable { detail: d } =>
       Present { value: TreeReceiptNotObserved { detail: join([
         "the broker tree receipt could not be read at the broker root: ", d as String,
         ". The copy step writes it at the end of the tree install, so an absent receipt means that step did not complete -- the unit may be pointed at a directory nothing populated.",
-      ], "") as NonEmptyStr } }
-    TreeReceiptMalformed { detail: d } =>
+      ], "") as std.types.NonEmptyStr } }
+    gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail: d } =>
       Present { value: TreeReceiptNotObserved { detail: d } }
-    TreeReceiptObserved { revision: r, installed_digest: _ } =>
+    gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: _ } =>
       match release_revision_match(expected: expected_release, observed: r) {
         RevisionMatchesCandidate => Absent
         RevisionDiffersFromCandidate { expected: ex, observed: ob } =>
@@ -502,10 +465,10 @@ fn tree_receipt_admission(read: ReleaseTreeReceiptRead, expected_release: NonEmp
 }
 
 fn dark_install_release_discharged(
-  listening_port: Port,
-  read: ServeLivenessRead,
-  tree_receipt: ReleaseTreeReceiptRead,
-  expected_release: NonEmptyStr,
+  listening_port: std.types.Port,
+  read: gunbc.serve_liveness.ServeLivenessRead,
+  tree_receipt: gunbc.live_deploy.release_locus.ReleaseTreeReceiptRead,
+  expected_release: std.types.NonEmptyStr,
 ) -> CutoverAdmission {
   match tree_receipt_admission(read: tree_receipt, expected_release: expected_release) {
     Present { value: cause } => StageRefused { stage: ProveRelease, cause: cause }

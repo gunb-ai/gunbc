@@ -1,82 +1,71 @@
 module extdeps.tools.mosquitto_pub
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import extdeps.shell.exec { ProcessObservation }
 
-import std.types { String, NonEmptyStr, Bool, Port, FilePath, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.version { VersionConstraint }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_bin_dir, package_mosquitto_clients }
-import extdeps.oasis.mqtt { MqttQos, mqtt_qos_wire_level, MqttEndpoint }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "mosquitto.org/man/mosquitto_pub-1.html"
   }
 }
 
-data mosquitto_pub_options_file_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data mosquitto_pub_options_file_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "mosquitto.org/man/mosquitto_pub-1.html#idm140"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.mosquitto_pub",
       decl_name: "mosquitto_publish_command",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.tools.mosquitto_pub.extdeps_external_authority_anchor,
   further_citations: [extdeps.tools.mosquitto_pub.mosquitto_pub_options_file_authority],
 }
 
-data mosquitto_pub_pinned_version: VersionConstraint = ">= 2.0"
+data mosquitto_pub_pinned_version: extdeps.version.VersionConstraint = ">= 2.0"
 
-data mosquitto_pub_cli_tool: CliTool = CliTool {
+data mosquitto_pub_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: mosquitto_pub_program(),
   min_version: Present { value: mosquitto_pub_pinned_version },
-  installable_via: [SourceApt { package: package_mosquitto_clients, bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_mosquitto_clients, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-fn mosquitto_pub_program() -> ProgramIdentity = cataloged_program(invocation: "mosquitto_pub")
+fn mosquitto_pub_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "mosquitto_pub")
 
-data mosquitto_pub_options_file_name: NonEmptyStr = "mosquitto_pub"
+data mosquitto_pub_options_file_name: std.types.NonEmptyStr = "mosquitto_pub"
 
-data mosquitto_pub_insecure_flag: NonEmptyStr = "--insecure"
+data mosquitto_pub_insecure_flag: std.types.NonEmptyStr = "--insecure"
 
 fn mosquitto_publish_command(
-  endpoint: MqttEndpoint,
-  topic: NonEmptyStr,
+  endpoint: extdeps.oasis.mqtt.MqttEndpoint,
+  topic: std.types.NonEmptyStr,
   payload: String,
-  qos: MqttQos,
-  ca_bundle: FilePath,
-) -> ArgvCommand {
-  argv_command(
+  qos: extdeps.oasis.mqtt.MqttQos,
+  ca_bundle: std.types.FilePath,
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: mosquitto_pub_program(),
     arguments: [
       "-h", endpoint.host as String,
       "-p", to_string(n: endpoint.port),
       "--cafile", ca_bundle as String,
       mosquitto_pub_insecure_flag as String,
-      "-q", to_string(n: mqtt_qos_wire_level(qos: qos)),
+      "-q", to_string(n: extdeps.oasis.mqtt.mqtt_qos_wire_level(qos: qos)),
       "-t", topic as String,
       "-m", payload,
     ],
   )
 }
 
-fn mosquitto_pub_help_command() -> ArgvCommand {
-  argv_command(program: mosquitto_pub_program(), arguments: ["--help"])
+fn mosquitto_pub_help_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: mosquitto_pub_program(), arguments: ["--help"])
 }
 
 fn mosquitto_pub_help_supports_private_options(stdout: String) -> Bool {
@@ -101,7 +90,7 @@ fn mosquitto_pub_version_line_supported(stdout: String) -> Bool {
   }
 }
 
-fn mosquitto_pub_help_observation_admitted(observation: ProcessObservation) -> Bool {
+fn mosquitto_pub_help_observation_admitted(observation: extdeps.shell.exec.ProcessObservation) -> Bool {
   (observation.exit_code == 0 || observation.exit_code == 1) &&
   mosquitto_pub_help_supports_private_options(stdout: observation.stdout)
 }

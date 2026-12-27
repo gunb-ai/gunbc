@@ -1,15 +1,10 @@
 module gunbc.recurring_failure_mode.a_type_outside_every_cycle_is_classified_recursive
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_type_outside_every_cycle_is_classified_recursive: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_type_outside_every_cycle_is_classified_recursive" as NonEmptyStr,
+data a_type_outside_every_cycle_is_classified_recursive: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_type_outside_every_cycle_is_classified_recursive" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundBelowTheLadder, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "cycle membership computed as strongly-connected-component membership -- a type is a member exactly when it reaches itself through local type dependencies, or names itself -- SUFFICIENT FOR every type that only DEPENDS ON a cycle (Kahn's leftover beyond the members) to leave the recursive set that v1.compiler.infer_cycle detect_type_cycles_kahn hands to resolution and to the emitter, so the class's last path closes and the set is derived, not over-approximated. The emitter consequence (fields of such a type lose a Box they never needed) is part of what that capability must be sufficient for: it changes stage0 mirror layouts, so its landing owes a consumer census of hand-authored Rust that constructs those fields." } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundBelowTheLadder, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "cycle membership computed as strongly-connected-component membership -- a type is a member exactly when it reaches itself through local type dependencies, or names itself -- SUFFICIENT FOR every type that only DEPENDS ON a cycle (Kahn's leftover beyond the members) to leave the recursive set that v1.compiler.infer_cycle detect_type_cycles_kahn hands to resolution and to the emitter, so the class's last path closes and the set is derived, not over-approximated. The emitter consequence (fields of such a type lose a Box they never needed) is part of what that capability must be sufficient for: it changes stage0 mirror layouts, so its landing owes a consumer census of hand-authored Rust that constructs those fields." } },
 
   receipts: [
     "**INVALID STATE: a module-local type that sits on no dependency cycle is a member of the module's recursive type set.** v1.compiler.infer_cycle detect_type_cycles_kahn is that set's only producer for module-local types; resolution reads it (v1.compiler.infer_resolve resolve_node_bounded keeps a recursive leaf as an unexpanded reference) and so does emission (v1.compiler.infer compute_emit_recursive_type_set, read by v1.compiler.emit_rust needs_box_wrapping). Nothing marks the membership as wrong, so the type silently stops expanding where the resolver meets it, and every field typed by it is emitted boxed.",
@@ -26,8 +21,8 @@ data a_type_outside_every_cycle_is_classified_recursive: RecurringFailureMode = 
   ],
 
   evidence: [
-    DeclarationRef { module_path: "v1.compiler.infer_cycle", decl_name: "kahn_cycle_drain", field: WholeDeclaration },
-    DeclarationRef { module_path: "test.claim.infer_cycle_membership_witness", decl_name: "a_records_only_list_element_is_read_through_cons_test", field: WholeDeclaration },
-    DeclarationRef { module_path: "test.claim.infer_cycle_membership_execution_witness", decl_name: "the_cons_recursion_reads_every_elements_host_in_order", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.infer_cycle", decl_name: "kahn_cycle_drain", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.infer_cycle_membership_witness", decl_name: "a_records_only_list_element_is_read_through_cons_test", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.infer_cycle_membership_execution_witness", decl_name: "the_cons_recursion_reads_every_elements_host_in_order", field: std.decl_ref.WholeDeclaration },
   ],
 }

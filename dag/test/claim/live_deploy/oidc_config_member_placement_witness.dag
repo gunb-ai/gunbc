@@ -1,21 +1,16 @@
 module test.claim.live_deploy.oidc_config_member_placement_witness
 
-import std.algebra { string_contains }
-import std.list { first_where }
-import gunbc.live_deploy.spec { deployment_oidc_config_steps, OidcConfigArtifact }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.auth.tracker_web_oauth_client { tracker_web_oidc_config_child_name }
 
 test fn the_srv1_oidc_config_member_is_placed_under_the_deploy_owned_config_root() -> Bool {
-  let oc = first_where(
-    xs: deployment_oidc_config_steps(instance: srv1_live_dashboard_instance()),
-    keep: fn(s) { match s.kind { ComposeOwned { kind: OidcConfigArtifact } => true, _ => false } },
+  let oc = std.list.first_where(
+    xs: gunbc.live_deploy.spec.deployment_oidc_config_steps(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()),
+    keep: fn(s) { match s.kind { ComposeOwned { kind: gunbc.live_deploy.spec.OidcConfigArtifact } => true, _ => false } },
   )
   match oc {
     Present { value: s } =>
       let p = s.path as String
-      starts_with(s: p, prefix: join([srv1_live_dashboard_instance().instance_root as String, "/", tracker_web_oidc_config_child_name as String, "/"], ""))
-        && !string_contains(s: p, pattern: "/etc/gunbc-oidc")
+      starts_with(s: p, prefix: join([gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().instance_root as String, "/", gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_config_child_name as String, "/"], ""))
+        && !std.algebra.string_contains(s: p, pattern: "/etc/gunbc-oidc")
     Absent => false
   }
 }

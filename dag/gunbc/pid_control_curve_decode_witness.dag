@@ -1,49 +1,25 @@
 module gunbc.pid_control_curve_decode_witness
 
-import std.live_tree { LiveTreeDisposition }
-import std.types { Bool, Int, List, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.decimal { exact_decimal_wire }
-import std.measure { measure_count }
-import extdeps.languages.json.emit { JsonValue, json_object }
-import extdeps.languages.json.parse { JsonDocumentParsed, parse_json_document }
-import extdeps.bmc.pid_control_program { DemandCurvePoint }
-import extdeps.bmc.pid_control_decode {
-  CurveDecoded,
-  CurveKeyDuplicated,
-  CurveKeyNotCanonical,
-  CurveKeyNotAnIndex,
-  CurveOutputWithoutReading,
-  CurveReadingWithoutOutput,
-  CurveRefused,
-  CurveSideMissing,
-  CurveValueNotANumber,
-  CurveValueOutsideExactFragment,
-  OutputSide,
-  ReadingSide,
-  decode_curve,
-  document_path,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
 
-fn parsed(text: String) -> JsonValue {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value } => value
-    other => json_object(members: [])
+fn parsed(text: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => value
+    other => extdeps.languages.json.emit.json_object(members: [])
   }
 }
 
 data deployed_curve_text: String = "\{\"reading\": \{\"0\": 40, \"1\": 55, \"2\": 62, \"3\": 66, \"4\": 70, \"5\": 74, \"6\": 78, \"7\": 82, \"8\": 85\}, \"output\": \{\"0\": 22, \"1\": 30, \"2\": 38, \"3\": 44, \"4\": 52, \"5\": 62, \"6\": 75, \"7\": 88, \"8\": 100\}\}"
 
-fn decoded_points(text: String) -> List<DemandCurvePoint> {
-  match decode_curve(container: parsed(text: text), path: document_path(text: "zones[0].pids[2].pid")) {
-    CurveDecoded { points } => points
+fn decoded_points(text: String) -> std.types.List<extdeps.bmc.pid_control_program.DemandCurvePoint> {
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: text), path: extdeps.bmc.pid_control_decode.document_path(text: "zones[0].pids[2].pid")) {
+    extdeps.bmc.pid_control_decode.CurveDecoded { points } => points
     other => []
   }
 }
 
-fn point_at(points: List<DemandCurvePoint>, index: Int) -> List<DemandCurvePoint> {
+fn point_at(points: std.types.List<extdeps.bmc.pid_control_program.DemandCurvePoint>, index: Int) -> std.types.List<extdeps.bmc.pid_control_program.DemandCurvePoint> {
   filter(points, p => p.index == index)
 }
 
@@ -55,8 +31,8 @@ fn the_deployed_curve_decodes_paired() -> Bool {
     Present { value: third_point } =>
       points.length() == 9
         && third.length() == 1
-        && exact_decimal_wire(d: measure_count(m: third_point.reading)) == "66"
-        && exact_decimal_wire(d: third_point.output.magnitude) == "44"
+        && std.decimal.exact_decimal_wire(d: std.measure.measure_count(m: third_point.reading)) == "66"
+        && std.decimal.exact_decimal_wire(d: third_point.output.magnitude) == "44"
   }
 }
 
@@ -74,9 +50,9 @@ fn pairing_survives_a_reordered_output_object() -> Bool {
         Present { value: zeroth_point } =>
           points.length() == 4
             && third.length() == 1
-            && exact_decimal_wire(d: third_point.output.magnitude) == "44"
+            && std.decimal.exact_decimal_wire(d: third_point.output.magnitude) == "44"
             && zeroth.length() == 1
-            && exact_decimal_wire(d: zeroth_point.output.magnitude) == "22"
+            && std.decimal.exact_decimal_wire(d: zeroth_point.output.magnitude) == "22"
       }
   }
 }
@@ -84,10 +60,10 @@ fn pairing_survives_a_reordered_output_object() -> Bool {
 data noncanonical_curve_text: String = "\{\"reading\": \{\"0\": 40, \"01\": 62\}, \"output\": \{\"0\": 22, \"01\": 38\}\}"
 
 fn a_noncanonical_key_refuses_and_names_the_canonical_spelling() -> Bool {
-  match decode_curve(container: parsed(text: noncanonical_curve_text), path: document_path(text: "p")) {
-    CurveRefused { refusal } =>
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: noncanonical_curve_text), path: extdeps.bmc.pid_control_decode.document_path(text: "p")) {
+    extdeps.bmc.pid_control_decode.CurveRefused { refusal } =>
       match refusal {
-        CurveKeyNotCanonical { path, side, key, canonical } => key == "01" && canonical == "1"
+        extdeps.bmc.pid_control_decode.CurveKeyNotCanonical { path, side, key, canonical } => key == "01" && canonical == "1"
         other => false
       }
     other => false
@@ -97,8 +73,8 @@ fn a_noncanonical_key_refuses_and_names_the_canonical_spelling() -> Bool {
 data cross_side_normalisation_text: String = "\{\"reading\": \{\"1\": 55\}, \"output\": \{\"01\": 30\}\}"
 
 fn keys_that_only_agree_after_normalisation_do_not_pair() -> Bool {
-  match decode_curve(container: parsed(text: cross_side_normalisation_text), path: document_path(text: "p")) {
-    CurveRefused { refusal } => true
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: cross_side_normalisation_text), path: extdeps.bmc.pid_control_decode.document_path(text: "p")) {
+    extdeps.bmc.pid_control_decode.CurveRefused { refusal } => true
     other => false
   }
 }
@@ -109,17 +85,17 @@ fn member_order_does_not_change_the_semantic_curve() -> Bool {
   let points = decoded_points(text: reordered_reading_curve_text)
   points.length() == 3
     && (match points.first() { Present { value: __v } => __v.index == 0  Absent => false })
-    && exact_decimal_wire(d: measure_count(m: points.first().reading)) == "40"
-    && exact_decimal_wire(d: measure_count(m: points.skip(n: 2).first().reading)) == "62"
+    && std.decimal.exact_decimal_wire(d: std.measure.measure_count(m: points.first().reading)) == "40"
+    && std.decimal.exact_decimal_wire(d: std.measure.measure_count(m: points.skip(n: 2).first().reading)) == "62"
 }
 
 data annotated_curve_text: String = "\{\"reading\": \{\"0\": 40, \"comment\": 55\}, \"output\": \{\"0\": 22, \"comment\": 30\}\}"
 
 fn a_non_index_key_refuses_by_name() -> Bool {
-  match decode_curve(container: parsed(text: annotated_curve_text), path: document_path(text: "p")) {
-    CurveRefused { refusal } =>
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: annotated_curve_text), path: extdeps.bmc.pid_control_decode.document_path(text: "p")) {
+    extdeps.bmc.pid_control_decode.CurveRefused { refusal } =>
       match refusal {
-        CurveKeyNotAnIndex { path, side, key } => key == "comment"
+        extdeps.bmc.pid_control_decode.CurveKeyNotAnIndex { path, side, key } => key == "comment"
         other => false
       }
     other => false
@@ -130,10 +106,10 @@ data reading_without_output_text: String = "\{\"reading\": \{\"0\": 40, \"1\": 5
 
 fn an_unpaired_reading_is_named_with_its_index() -> Bool {
   let counts_agree = true
-  match decode_curve(container: parsed(text: reading_without_output_text), path: document_path(text: "p")) {
-    CurveRefused { refusal } =>
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: reading_without_output_text), path: extdeps.bmc.pid_control_decode.document_path(text: "p")) {
+    extdeps.bmc.pid_control_decode.CurveRefused { refusal } =>
       match refusal {
-        CurveReadingWithoutOutput { path, index } => index == 1
+        extdeps.bmc.pid_control_decode.CurveReadingWithoutOutput { path, index } => index == 1
         other => false
       }
     other => false
@@ -143,10 +119,10 @@ fn an_unpaired_reading_is_named_with_its_index() -> Bool {
 data output_without_reading_text: String = "\{\"reading\": \{\"0\": 40\}, \"output\": \{\"0\": 22, \"7\": 30\}\}"
 
 fn an_unpaired_output_is_named_with_its_index() -> Bool {
-  match decode_curve(container: parsed(text: output_without_reading_text), path: document_path(text: "p")) {
-    CurveRefused { refusal } =>
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: output_without_reading_text), path: extdeps.bmc.pid_control_decode.document_path(text: "p")) {
+    extdeps.bmc.pid_control_decode.CurveRefused { refusal } =>
       match refusal {
-        CurveOutputWithoutReading { path, index } => index == 7
+        extdeps.bmc.pid_control_decode.CurveOutputWithoutReading { path, index } => index == 7
         other => false
       }
     other => false
@@ -156,10 +132,10 @@ fn an_unpaired_output_is_named_with_its_index() -> Bool {
 data quoted_value_curve_text: String = "\{\"reading\": \{\"0\": \"40\"\}, \"output\": \{\"0\": 22\}\}"
 
 fn a_quoted_curve_value_refuses() -> Bool {
-  match decode_curve(container: parsed(text: quoted_value_curve_text), path: document_path(text: "p")) {
-    CurveRefused { refusal } =>
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: quoted_value_curve_text), path: extdeps.bmc.pid_control_decode.document_path(text: "p")) {
+    extdeps.bmc.pid_control_decode.CurveRefused { refusal } =>
       match refusal {
-        CurveValueNotANumber { path, side, key } => key == "0"
+        extdeps.bmc.pid_control_decode.CurveValueNotANumber { path, side, key } => key == "0"
         other => false
       }
     other => false
@@ -169,10 +145,10 @@ fn a_quoted_curve_value_refuses() -> Bool {
 data exponent_value_curve_text: String = "\{\"reading\": \{\"0\": 4e1\}, \"output\": \{\"0\": 22\}\}"
 
 fn an_exponent_curve_value_refuses_as_outside_the_fragment() -> Bool {
-  match decode_curve(container: parsed(text: exponent_value_curve_text), path: document_path(text: "p")) {
-    CurveRefused { refusal } =>
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: exponent_value_curve_text), path: extdeps.bmc.pid_control_decode.document_path(text: "p")) {
+    extdeps.bmc.pid_control_decode.CurveRefused { refusal } =>
       match refusal {
-        CurveValueOutsideExactFragment { path, side, key } => key == "0"
+        extdeps.bmc.pid_control_decode.CurveValueOutsideExactFragment { path, side, key } => key == "0"
         other => false
       }
     other => false
@@ -182,13 +158,13 @@ fn an_exponent_curve_value_refuses_as_outside_the_fragment() -> Bool {
 data missing_output_side_text: String = "\{\"reading\": \{\"0\": 40\}\}"
 
 fn a_missing_side_refuses_and_names_which() -> Bool {
-  match decode_curve(container: parsed(text: missing_output_side_text), path: document_path(text: "p")) {
-    CurveRefused { refusal } =>
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: missing_output_side_text), path: extdeps.bmc.pid_control_decode.document_path(text: "p")) {
+    extdeps.bmc.pid_control_decode.CurveRefused { refusal } =>
       match refusal {
-        CurveSideMissing { path, side } =>
+        extdeps.bmc.pid_control_decode.CurveSideMissing { path, side } =>
           match side {
-            OutputSide => true
-            ReadingSide => false
+            extdeps.bmc.pid_control_decode.OutputSide => true
+            extdeps.bmc.pid_control_decode.ReadingSide => false
           }
         other => false
       }
@@ -199,17 +175,17 @@ fn a_missing_side_refuses_and_names_which() -> Bool {
 data duplicate_key_curve_text: String = "\{\"reading\": \{\"0\": 40, \"0\": 62\}, \"output\": \{\"0\": 22\}\}"
 
 fn a_duplicated_exact_key_refuses() -> Bool {
-  match decode_curve(container: parsed(text: duplicate_key_curve_text), path: document_path(text: "p")) {
-    CurveRefused { refusal } =>
+  match extdeps.bmc.pid_control_decode.decode_curve(container: parsed(text: duplicate_key_curve_text), path: extdeps.bmc.pid_control_decode.document_path(text: "p")) {
+    extdeps.bmc.pid_control_decode.CurveRefused { refusal } =>
       match refusal {
-        CurveKeyDuplicated { path, side, key, occurrences } => key == "0" && occurrences == 2
+        extdeps.bmc.pid_control_decode.CurveKeyDuplicated { path, side, key, occurrences } => key == "0" && occurrences == 2
         other => false
       }
     other => false
   }
 }
 
-fn pid_control_curve_decode_witness() -> ProcessExit {
+fn pid_control_curve_decode_witness() -> std.process.ProcessExit {
   if the_deployed_curve_decodes_paired()
     && pairing_survives_a_reordered_output_object()
     && a_noncanonical_key_refuses_and_names_the_canonical_spelling()
@@ -222,8 +198,8 @@ fn pid_control_curve_decode_witness() -> ProcessExit {
     && an_exponent_curve_value_refuses_as_outside_the_fragment()
     && a_missing_side_refuses_and_names_which()
     && a_duplicated_exact_key_refuses() {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "phosphor-pid-control curve decode: key-identity pairing, the normalisation-collision refusal, or the two-directional join changed")
+    std.process.exit_failure(reason: "phosphor-pid-control curve decode: key-identity pairing, the normalisation-collision refusal, or the two-directional join changed")
   }
 }

@@ -5,90 +5,35 @@ use self::OperandCarrierReading::*;
 use self::TextJudgment::*;
 use self::TextNotAskedReason::*;
 use self::TypeResolutionVerdict::*;
-pub use crate::gunbc_structural_realization_bindings::{
-    conversion_plan_rows, kernel_grounding_rows,
-};
-use crate::std_algebra::AlgebraProfile::{
-    ApproximateFieldProfile, BooleanAlgebraProfile, FinitePowerSetProfile,
-    FinitelySupportedFunctionProfile, FreeMonoidCollectionProfile, FreeMonoidScalarProfile,
-    OrderedRingProfile, PartialFunctionProfile,
-};
-use crate::std_algebra::AlgebraTypeTemplate::{
-    AlgebraTypeVariable, ContainerOf, NamedTemplate, OptionalOf, ReceiverElement,
-    ReceiverElementOrSelf, ReceiverKey, ReceiverSelf, ReceiverValue, TupleOf, WitnessOf,
-};
-use crate::std_algebra::ContainerSource::{Named, SameAsReceiver};
-pub use crate::std_algebra::{
-    algebra_carriers, algebra_templates_for_profile, kernel_algebra_profile, list_at_optional,
-    AlgebraFieldTemplate, AlgebraProfile, AlgebraTypeTemplate, ContainerSource,
-};
-use crate::std_coercion::ArithmeticCarrierSelection::{
-    ArithmeticCarrierAmbiguous, ArithmeticCarrierSelected, ArithmeticCarrierUndecided,
-    ArithmeticNoCarrier,
-};
-use crate::std_coercion::TextRepresentation::{
-    CodePointSequence, HostText, NotText, TextRepresentationUnidentified,
-};
-pub use crate::std_coercion::{
-    injection_targets, select_arithmetic_carrier, ArithmeticCarrierSelection, ConversionPlan,
-    TextRepresentation,
-};
-use crate::std_decl_ref::DeclField::{NamedField, TypeParameter, WholeDeclaration};
-pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclField, DeclarationRef};
-pub use crate::std_integer_interval::IntegerExtent;
-use crate::std_integer_interval::IntegerExtent::UnboundedIntegers;
+use self::WireEncodingDecision::*;
+use self::WireNamingDecision::*;
+use self::WireRowReading::*;
+use crate::std_algebra::AlgebraProfile::*;
+use crate::std_algebra::AlgebraTypeTemplate::*;
+pub use crate::std_algebra::{AlgebraFieldTemplate, AlgebraProfile, AlgebraTypeTemplate};
+use crate::std_coercion::ArithmeticCarrierSelection::*;
+pub use crate::std_coercion::{ArithmeticCarrierSelection, ConversionPlan};
+pub use crate::std_decl_ref::DeclarationRef;
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
-use crate::std_syntax::AlgebraFieldKind::AlgAdd;
-use crate::std_syntax::AlgebraFieldKind::{
-    AlgCompare, AlgJoin, AlgMeet, AlgMul, AlgQuotient, AlgReciprocal, AlgRemainder,
-};
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
+use crate::std_syntax::AlgebraFieldKind::*;
 use crate::std_syntax::BinOp::*;
-use crate::std_syntax::BinOp::{And, Eq, Ge, Gt, Le, Lt, Ne, NullCoalesce, Or};
-use crate::std_syntax::LiteralValue::LitStr;
-use crate::std_syntax::LiteralValue::{LitBool, LitFloat, LitInt, LitNull, LitSymbol};
+use crate::std_syntax::LiteralValue::*;
 pub use crate::std_syntax::{AlgebraFieldKind, BinOp, LiteralValue};
-pub use crate::std_types::is_kernel_type;
-pub use crate::std_types::{
-    container_expected_arity, container_param_name, container_spelling_is_algebra,
-    container_template_algebra, container_template_alias_algebra, container_template_alias_rows,
-    is_container_type, SourceSpan,
-};
-use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable;
-pub use crate::v1_compiler_infer_env::{
-    alias_names_settled_agree, alias_rhs_of_declaration, alias_settled_agree,
-    is_where_refinement_node, kernel_settled_name, parameterized_alias_of_declaration,
-    refinement_rhs_of_declaration, settled_type, text_crossing_by_identity,
-    text_representation_by_identity, type_reference_declaration_reading,
-    type_reference_declaration_ref, TypeBinding, TypeEnv, TypeReferenceDeclarationReading,
-};
-pub use crate::v1_compiler_type_head_exposure::type_declaration_identity_key;
+pub use crate::v1_compiler_infer_env::{SymbolIndex, TypeEnv};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Cardinality::{CardOptional, Required};
-use crate::v1_std_core::CompilerDiagnostic::{
-    AlgebraApplicationEvidenceUnavailable, InternalError,
-};
-use crate::v1_std_core::Connective::{Conj, Disj, NoConnective};
-use crate::v1_std_core::ContainerSpellingVerdict::{
-    ContainerSpellingDeclared, ContainerSpellingUnknown, NotAContainerSpelling,
-};
-use crate::v1_std_core::DeclarationMarker::Unmarked;
-use crate::v1_std_core::ExprData::{ExprError, ExprLiteral, NoExprData};
-use crate::v1_std_core::ExprErrorKind::{InternalExprError, SemanticExprError};
-use crate::v1_std_core::InferredNode::{CompilerError, Resolved, TypeVariable};
-pub use crate::v1_std_core::ParsedModuleItemKind;
+use crate::v1_std_core::CompilerDiagnostic::*;
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::DeclarationMarker::*;
+use crate::v1_std_core::ExprData::*;
+use crate::v1_std_core::ExprErrorKind::*;
+use crate::v1_std_core::InferredNode::*;
 use crate::v1_std_core::ParsedModuleItemKind::*;
-use crate::v1_std_core::UnaryOpKind::{Neg, Not};
+use crate::v1_std_core::UnaryOpKind::*;
 pub use crate::v1_std_core::{
-    authored_container_spelling_verdict, authored_name_at, bool_type, default_ident_span,
-    error_type, find_child_named, float_type, has_inferred, int_type, is_compiler_error,
-    kernel_span, leaf_node_with_span, make_error_node, make_expr_error_node, make_expr_node,
-    make_param_node, no_span, none_type, param_node_type_expr, qualified_last_segment, string_type,
-    symbol_type, type_name_compatible, unit_type, with_optional_cardinality,
-    with_required_cardinality, Cardinality, CompilerDiagnostic, Connective,
-    ContainerSpellingVerdict, DeclarationMarker, ErrorNode, ExprData, ExprErrorKind, InferredNode,
-    NewlineIndex, Node, UnaryOpKind,
+    CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, ExprErrorKind,
+    InferredNode, NewlineIndex, Node, ParsedModuleItemKind, UnaryOpKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -103,7 +48,7 @@ pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
 }
 
 pub fn type_variable_node(id: String) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
         name: "".to_string(),
@@ -113,7 +58,7 @@ pub fn type_variable_node(id: String) -> Rc<Node> {
         connective: Connective::NoConnective,
         params: Rc::new(vec![]),
         inferred: Some(Rc::new(InferredNode::TypeVariable { id: id.clone() })),
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -132,7 +77,7 @@ pub fn type_variable_node(id: String) -> Rc<Node> {
 pub fn resolved_type(n: Rc<Node>) -> Rc<Node> {
     match n.inferred.clone().as_deref().cloned() {
         Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
-        _ => error_type(),
+        _ => crate::v1_std_core::error_type(),
     }
 }
 
@@ -245,7 +190,7 @@ pub fn type_is_ordered_element_run(
     t: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    (((t.return_cardinality.clone() != Cardinality::CardOptional)
+    (((t.return_cardinality.clone() != crate::v1_std_core::Cardinality::CardOptional)
         && node_is_element_collection(t.clone(), source_indices.clone()))
         && !node_is_set_collection(t.clone(), source_indices.clone()))
 }
@@ -285,32 +230,35 @@ pub fn is_declared_container_alias_spelling(name: String) -> bool {
 }
 
 pub fn container_alias_canonical_spelling(algebra: String) -> Option<String> {
-    Rc::new(v1_rt::sorted_map_keys(&container_template_alias_rows()))
-        .iter()
-        .cloned()
-        .fold(std::option::Option::None, |acc: _, k: String| {
-            match acc.clone() {
-                Some(_) => acc.clone(),
-                std::option::Option::None => {
-                    match v1_rt::map_get(&container_template_alias_rows(), k.clone()) {
-                        Some(v) => {
-                            if (v.clone() == algebra.clone()) {
-                                Some(k.clone())
-                            } else {
-                                std::option::Option::None
-                            }
-                        }
-                        std::option::Option::None => std::option::Option::None,
+    Rc::new(v1_rt::sorted_map_keys(
+        &crate::std_types::container_template_alias_rows(),
+    ))
+    .iter()
+    .cloned()
+    .fold(std::option::Option::None, |acc: _, k: String| {
+        match acc.clone() {
+            Some(_) => acc.clone(),
+            std::option::Option::None => match v1_rt::map_get(
+                &crate::std_types::container_template_alias_rows(),
+                k.clone(),
+            ) {
+                Some(v) => {
+                    if (v.clone() == algebra.clone()) {
+                        Some(k.clone())
+                    } else {
+                        std::option::Option::None
                     }
                 }
-            }
-        })
+                std::option::Option::None => std::option::Option::None,
+            },
+        }
+    })
 }
 
 pub fn container_kind_canonical(name: String) -> String {
     {
         let last = crate::v1_std_core::qualified_last_segment(name);
-        match v1_rt::map_get(&kernel_algebra_profile(), last.clone()) {
+        match v1_rt::map_get(&crate::std_algebra::kernel_algebra_profile(), last.clone()) {
             Some(_) => last.clone(),
             std::option::Option::None => {
                 match crate::std_types::container_template_algebra(last.clone()) {
@@ -326,7 +274,10 @@ pub fn container_kind_canonical(name: String) -> String {
 }
 
 pub fn kernel_profile_lookup(name: String) -> Option<AlgebraProfile> {
-    v1_rt::map_get(&kernel_algebra_profile(), container_kind_canonical(name))
+    v1_rt::map_get(
+        &crate::std_algebra::kernel_algebra_profile(),
+        container_kind_canonical(name),
+    )
 }
 
 pub fn reground_alias_carrier_identity(
@@ -337,7 +288,7 @@ pub fn reground_alias_carrier_identity(
         && (n.name.clone() != crate::v1_std_core::authored_name_at(source_indices, n.clone())))
         && is_declared_container_alias_spelling(n.name.clone()))
     {
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: n.name.clone(),
@@ -456,7 +407,7 @@ pub fn reground_dotted_container_head(
                         if ((n.children.clone().len() as i64) != home_arity.clone()) {
                             n.clone()
                         } else {
-                            Rc::new(Node {
+                            Rc::new(crate::v1_std_core::Node {
                                 ident: std::option::Option::None,
                                 occurrence_identity: Rc::new(
                                     NodeOccurrenceIdentity::OccurrenceSynthetic,
@@ -499,7 +450,7 @@ pub fn structural_carrier_template_name(
 ) -> String {
     if (n.name.clone() != "".to_string()) {
         canonical_template_name(
-            Rc::new(Node {
+            Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 name: n.name.clone(),
@@ -594,7 +545,7 @@ pub fn callable_resolution_verdict(
     {
         let params_verdict = n.params.clone().iter().cloned().fold(
             Rc::new(TypeResolutionVerdict::FullyResolved),
-            |acc: Rc<TypeResolutionVerdict>, p: Rc<Node>| {
+            |acc: Rc<TypeResolutionVerdict>, p: Rc<crate::v1_std_core::Node>| {
                 combine_resolution_verdicts(
                     acc,
                     type_resolution_verdict(
@@ -645,9 +596,9 @@ pub fn type_resolution_verdict(
     crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingDeclared { arity: expected, .. } => if ((n.children.clone().len() as i64) < expected.clone()) {
                             Rc::new(TypeResolutionVerdict::UnderResolved)
                         } else {
-                            n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| combine_resolution_verdicts(acc, type_resolution_verdict(child_type_node(ch.clone()), source_indices.clone())))
+                            n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<crate::v1_std_core::Node>| combine_resolution_verdicts(acc, type_resolution_verdict(child_type_node(ch.clone()), source_indices.clone())))
                         },
-    crate::v1_std_core::ContainerSpellingVerdict::NotAContainerSpelling => n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| combine_resolution_verdicts(acc, type_resolution_verdict(child_type_node(ch.clone()), source_indices.clone()))),
+    crate::v1_std_core::ContainerSpellingVerdict::NotAContainerSpelling => n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<crate::v1_std_core::Node>| combine_resolution_verdicts(acc, type_resolution_verdict(child_type_node(ch.clone()), source_indices.clone()))),
 }
                     }
                 }
@@ -684,14 +635,14 @@ pub fn type_is_divergent(n: Rc<Node>) -> bool {
 pub fn bare_map_node() -> Option<Rc<Node>> {
     match crate::std_types::container_param_name("Map".to_string(), 0) {
         Some(key_id) => match crate::std_types::container_param_name("Map".to_string(), 1) {
-            Some(val_id) => Some(Rc::new(Node {
+            Some(val_id) => Some(Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 name: "Map".to_string(),
                 span: crate::v1_std_core::no_span(),
                 ident_span: Some(crate::v1_std_core::no_span()),
                 children: Rc::new(vec![
-                    Rc::new(Node {
+                    Rc::new(crate::v1_std_core::Node {
                         ident: std::option::Option::None,
                         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                         name: key_id.clone(),
@@ -703,7 +654,7 @@ pub fn bare_map_node() -> Option<Rc<Node>> {
                         inferred: Some(Rc::new(InferredNode::Resolved {
                             node: type_variable_node(key_id.clone()),
                         })),
-                        return_cardinality: Cardinality::Required,
+                        return_cardinality: crate::v1_std_core::Cardinality::Required,
                         uses: Rc::new(vec![]),
                         body: std::option::Option::None,
                         transport: std::option::Option::None,
@@ -717,7 +668,7 @@ pub fn bare_map_node() -> Option<Rc<Node>> {
                         declaration: std::option::Option::None,
                         expr_data: Rc::new(ExprData::NoExprData),
                     }),
-                    Rc::new(Node {
+                    Rc::new(crate::v1_std_core::Node {
                         ident: std::option::Option::None,
                         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                         name: val_id.clone(),
@@ -729,7 +680,7 @@ pub fn bare_map_node() -> Option<Rc<Node>> {
                         inferred: Some(Rc::new(InferredNode::Resolved {
                             node: type_variable_node(val_id.clone()),
                         })),
-                        return_cardinality: Cardinality::Required,
+                        return_cardinality: crate::v1_std_core::Cardinality::Required,
                         uses: Rc::new(vec![]),
                         body: std::option::Option::None,
                         transport: std::option::Option::None,
@@ -747,7 +698,7 @@ pub fn bare_map_node() -> Option<Rc<Node>> {
                 connective: Connective::NoConnective,
                 params: Rc::new(vec![]),
                 inferred: std::option::Option::None,
-                return_cardinality: Cardinality::Required,
+                return_cardinality: crate::v1_std_core::Cardinality::Required,
                 uses: Rc::new(vec![]),
                 body: std::option::Option::None,
                 transport: std::option::Option::None,
@@ -769,13 +720,13 @@ pub fn bare_map_node() -> Option<Rc<Node>> {
 
 pub fn bare_set_node() -> Option<Rc<Node>> {
     match crate::std_types::container_param_name("Set".to_string(), 0) {
-        Some(elem_id) => Some(Rc::new(Node {
+        Some(elem_id) => Some(Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "Set".to_string(),
             span: crate::v1_std_core::no_span(),
             ident_span: Some(crate::v1_std_core::no_span()),
-            children: Rc::new(vec![Rc::new(Node {
+            children: Rc::new(vec![Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 name: elem_id.clone(),
@@ -787,7 +738,7 @@ pub fn bare_set_node() -> Option<Rc<Node>> {
                 inferred: Some(Rc::new(InferredNode::Resolved {
                     node: type_variable_node(elem_id.clone()),
                 })),
-                return_cardinality: Cardinality::Required,
+                return_cardinality: crate::v1_std_core::Cardinality::Required,
                 uses: Rc::new(vec![]),
                 body: std::option::Option::None,
                 transport: std::option::Option::None,
@@ -804,7 +755,7 @@ pub fn bare_set_node() -> Option<Rc<Node>> {
             connective: Connective::NoConnective,
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -844,7 +795,7 @@ pub fn missing_kernel_container_profile_type(kind_name: String) -> Rc<Node> {
             "missing kernel container profile: ".to_string(),
             kind_name.clone(),
         );
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "".to_string(),
@@ -857,7 +808,7 @@ pub fn missing_kernel_container_profile_type(kind_name: String) -> Rc<Node> {
                 message: msg.clone(),
                 span: crate::v1_std_core::no_span(),
             })),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -879,12 +830,12 @@ pub fn missing_kernel_container_profile_type(kind_name: String) -> Rc<Node> {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KernelTypeBuild {
-    pub ty: Rc<Node>,
-    pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
+    pub ty: Rc<crate::v1_std_core::Node>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
 
 pub fn make_kernel_record_field(field_name: String, field_type: Rc<Node>) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
         name: field_name.clone(),
@@ -896,7 +847,7 @@ pub fn make_kernel_record_field(field_name: String, field_type: Rc<Node>) -> Rc<
         inferred: Some(Rc::new(InferredNode::Resolved {
             node: field_type.clone(),
         })),
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -913,7 +864,7 @@ pub fn make_kernel_record_field(field_name: String, field_type: Rc<Node>) -> Rc<
 }
 
 pub fn make_kernel_record_type(type_name: String, fields: Rc<Vec<Rc<Node>>>) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
         name: type_name.clone(),
@@ -923,7 +874,7 @@ pub fn make_kernel_record_type(type_name: String, fields: Rc<Vec<Rc<Node>>>) -> 
         connective: Connective::Conj,
         params: Rc::new(vec![]),
         inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -939,16 +890,48 @@ pub fn make_kernel_record_type(type_name: String, fields: Rc<Vec<Rc<Node>>>) -> 
     })
 }
 
+pub fn kernel_container_carrier_module() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "std.algebra".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn kernel_container_carrier(name: String) -> Option<Rc<DeclarationRef>> {
+    match crate::std_types::container_template_alias_algebra(name) {
+        Some(carrier) => Some(crate::std_decl_ref::decl_ref(
+            kernel_container_carrier_module(),
+            carrier.clone(),
+        )),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn kernel_container_declaration(kind_name: String) -> Option<Rc<DeclarationRef>> {
+    match crate::std_kernel_spelling::kernel_spelling_admission_optional(kind_name) {
+        Some(row) => {
+            if ((row.declarations.clone().len() as i64) == 1) {
+                row.declarations.clone().first().cloned()
+            } else {
+                std::option::Option::None
+            }
+        }
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
 pub fn make_container_type(kind_name: String, element: Rc<Node>) -> Rc<KernelTypeBuild> {
     match crate::std_types::container_param_name(kind_name.clone(), 0) {
         Some(param_name) => Rc::new(KernelTypeBuild {
-            ty: Rc::new(Node {
+            ty: Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 name: kind_name.clone(),
                 span: crate::v1_std_core::kernel_span(kind_name.clone()),
                 ident_span: Some(crate::v1_std_core::kernel_span(kind_name.clone())),
-                children: Rc::new(vec![Rc::new(Node {
+                children: Rc::new(vec![Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                     name: param_name.clone(),
@@ -960,7 +943,7 @@ pub fn make_container_type(kind_name: String, element: Rc<Node>) -> Rc<KernelTyp
                     inferred: Some(Rc::new(InferredNode::Resolved {
                         node: element.clone(),
                     })),
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -977,7 +960,7 @@ pub fn make_container_type(kind_name: String, element: Rc<Node>) -> Rc<KernelTyp
                 connective: Connective::NoConnective,
                 params: Rc::new(vec![]),
                 inferred: std::option::Option::None,
-                return_cardinality: Cardinality::Required,
+                return_cardinality: crate::v1_std_core::Cardinality::Required,
                 uses: Rc::new(vec![]),
                 body: std::option::Option::None,
                 transport: std::option::Option::None,
@@ -988,7 +971,7 @@ pub fn make_container_type(kind_name: String, element: Rc<Node>) -> Rc<KernelTyp
                 match_pattern: std::option::Option::None,
                 module_item_kind: ParsedModuleItemKind::NotAModuleItem,
                 declaration_marker: DeclarationMarker::Unmarked,
-                declaration: std::option::Option::None,
+                declaration: kernel_container_declaration(kind_name.clone()),
                 expr_data: Rc::new(ExprData::NoExprData),
             }),
             diagnostics: Rc::new(vec![]),
@@ -1006,14 +989,14 @@ pub fn make_map_type(key: Rc<Node>, value: Rc<Node>) -> Rc<KernelTypeBuild> {
     match crate::std_types::container_param_name("Map".to_string(), 0) {
         Some(key_name) => match crate::std_types::container_param_name("Map".to_string(), 1) {
             Some(val_name) => Rc::new(KernelTypeBuild {
-                ty: Rc::new(Node {
+                ty: Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                     name: "Map".to_string(),
                     span: crate::v1_std_core::kernel_span("Map".to_string()),
                     ident_span: Some(crate::v1_std_core::kernel_span("Map".to_string())),
                     children: Rc::new(vec![
-                        Rc::new(Node {
+                        Rc::new(crate::v1_std_core::Node {
                             ident: std::option::Option::None,
                             occurrence_identity: Rc::new(
                                 NodeOccurrenceIdentity::OccurrenceSynthetic,
@@ -1025,7 +1008,7 @@ pub fn make_map_type(key: Rc<Node>, value: Rc<Node>) -> Rc<KernelTypeBuild> {
                             connective: Connective::NoConnective,
                             params: Rc::new(vec![]),
                             inferred: Some(Rc::new(InferredNode::Resolved { node: key.clone() })),
-                            return_cardinality: Cardinality::Required,
+                            return_cardinality: crate::v1_std_core::Cardinality::Required,
                             uses: Rc::new(vec![]),
                             body: std::option::Option::None,
                             transport: std::option::Option::None,
@@ -1039,7 +1022,7 @@ pub fn make_map_type(key: Rc<Node>, value: Rc<Node>) -> Rc<KernelTypeBuild> {
                             declaration: std::option::Option::None,
                             expr_data: Rc::new(ExprData::NoExprData),
                         }),
-                        Rc::new(Node {
+                        Rc::new(crate::v1_std_core::Node {
                             ident: std::option::Option::None,
                             occurrence_identity: Rc::new(
                                 NodeOccurrenceIdentity::OccurrenceSynthetic,
@@ -1053,7 +1036,7 @@ pub fn make_map_type(key: Rc<Node>, value: Rc<Node>) -> Rc<KernelTypeBuild> {
                             inferred: Some(Rc::new(InferredNode::Resolved {
                                 node: value.clone(),
                             })),
-                            return_cardinality: Cardinality::Required,
+                            return_cardinality: crate::v1_std_core::Cardinality::Required,
                             uses: Rc::new(vec![]),
                             body: std::option::Option::None,
                             transport: std::option::Option::None,
@@ -1071,7 +1054,7 @@ pub fn make_map_type(key: Rc<Node>, value: Rc<Node>) -> Rc<KernelTypeBuild> {
                     connective: Connective::NoConnective,
                     params: Rc::new(vec![]),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -1104,7 +1087,7 @@ pub fn make_map_type(key: Rc<Node>, value: Rc<Node>) -> Rc<KernelTypeBuild> {
 }
 
 pub fn make_callable_type(func_params: Rc<Vec<Rc<Node>>>, ret: Rc<Node>) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
         name: "Callable".to_string(),
@@ -1114,7 +1097,7 @@ pub fn make_callable_type(func_params: Rc<Vec<Rc<Node>>>, ret: Rc<Node>) -> Rc<N
         connective: Connective::Arrow,
         params: func_params.clone(),
         inferred: Some(Rc::new(InferredNode::Resolved { node: ret.clone() })),
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -1131,14 +1114,14 @@ pub fn make_callable_type(func_params: Rc<Vec<Rc<Node>>>, ret: Rc<Node>) -> Rc<N
 }
 
 pub fn make_tuple_type(first: Rc<Node>, second: Rc<Node>) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
         name: "".to_string(),
         span: crate::v1_std_core::no_span(),
         ident_span: std::option::Option::None,
         children: Rc::new(vec![
-            Rc::new(Node {
+            Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 name: "first".to_string(),
@@ -1150,7 +1133,7 @@ pub fn make_tuple_type(first: Rc<Node>, second: Rc<Node>) -> Rc<Node> {
                 inferred: Some(Rc::new(InferredNode::Resolved {
                     node: first.clone(),
                 })),
-                return_cardinality: Cardinality::Required,
+                return_cardinality: crate::v1_std_core::Cardinality::Required,
                 uses: Rc::new(vec![]),
                 body: std::option::Option::None,
                 transport: std::option::Option::None,
@@ -1164,7 +1147,7 @@ pub fn make_tuple_type(first: Rc<Node>, second: Rc<Node>) -> Rc<Node> {
                 declaration: std::option::Option::None,
                 expr_data: Rc::new(ExprData::NoExprData),
             }),
-            Rc::new(Node {
+            Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 name: "second".to_string(),
@@ -1176,7 +1159,7 @@ pub fn make_tuple_type(first: Rc<Node>, second: Rc<Node>) -> Rc<Node> {
                 inferred: Some(Rc::new(InferredNode::Resolved {
                     node: second.clone(),
                 })),
-                return_cardinality: Cardinality::Required,
+                return_cardinality: crate::v1_std_core::Cardinality::Required,
                 uses: Rc::new(vec![]),
                 body: std::option::Option::None,
                 transport: std::option::Option::None,
@@ -1194,7 +1177,7 @@ pub fn make_tuple_type(first: Rc<Node>, second: Rc<Node>) -> Rc<Node> {
         connective: Connective::Conj,
         params: Rc::new(vec![]),
         inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -1211,7 +1194,7 @@ pub fn make_tuple_type(first: Rc<Node>, second: Rc<Node>) -> Rc<Node> {
 }
 
 pub fn algebra_value_field(name: String, type_node: Rc<Node>) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
         name: name.clone(),
@@ -1223,7 +1206,7 @@ pub fn algebra_value_field(name: String, type_node: Rc<Node>) -> Rc<Node> {
         inferred: Some(Rc::new(InferredNode::Resolved {
             node: type_node.clone(),
         })),
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -1260,7 +1243,7 @@ pub fn algebra_method_field(
             __result
         });
         let callable = make_callable_type(params, return_type);
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: name.clone(),
@@ -1272,7 +1255,7 @@ pub fn algebra_method_field(
             inferred: Some(Rc::new(InferredNode::Resolved {
                 node: callable.clone(),
             })),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -1294,7 +1277,7 @@ pub fn enrich_base_with_fields(
     base: Rc<Node>,
     fields: Rc<Vec<Rc<Node>>>,
 ) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: base.occurrence_identity.clone(),
         name: name.clone(),
@@ -1842,7 +1825,7 @@ pub fn is_receiver_self(t: Rc<AlgebraTypeTemplate>) -> bool {
 }
 
 pub fn build_type_substitution(
-    param_templates: Rc<Vec<Rc<AlgebraTypeTemplate>>>,
+    param_templates: Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>>,
     arg_types: Rc<Vec<Rc<Node>>>,
     receiver: Rc<Node>,
     base_subst: Rc<HashMap<String, Rc<Node>>>,
@@ -1914,7 +1897,7 @@ pub fn build_type_substitution(
                 .cloned()
                 {
                     Some(a) => a.clone(),
-                    std::option::Option::None => error_type(),
+                    std::option::Option::None => crate::v1_std_core::error_type(),
                 };
                 unify_template(
                     pair.1.clone(),
@@ -2348,8 +2331,8 @@ pub fn callable_inferred(n: Rc<Node>) -> Rc<Node> {
                         make_callable_type(n.params.clone(), ret.clone())
                     }
                 }
-                std::option::Option::None => error_type(),
-                _ => error_type(),
+                std::option::Option::None => crate::v1_std_core::error_type(),
+                _ => crate::v1_std_core::error_type(),
             }
         } else {
             n.clone()
@@ -2361,7 +2344,7 @@ pub fn callable_return_type(n: Rc<Node>) -> Rc<Node> {
     if ((n.params.clone().len() as i64) == 0) {
         match n.inferred.clone().as_deref().cloned() {
             Some(crate::v1_std_core::InferredNode::Resolved { node: ret, .. }) => ret.clone(),
-            _ => error_type(),
+            _ => crate::v1_std_core::error_type(),
         }
     } else {
         match callable_inferred(n.clone())
@@ -2375,10 +2358,10 @@ pub fn callable_return_type(n: Rc<Node>) -> Rc<Node> {
                     Some(crate::v1_std_core::InferredNode::Resolved { node: ret, .. }) => {
                         ret.clone()
                     }
-                    _ => error_type(),
+                    _ => crate::v1_std_core::error_type(),
                 }
             }
-            _ => error_type(),
+            _ => crate::v1_std_core::error_type(),
         }
     }
 }
@@ -2534,8 +2517,8 @@ pub fn node_type_shape(
                             {
                                 let __is_container =
                                     node_is_element_collection(n.clone(), source_indices.clone());
-                                let is_optional =
-                                    (n.return_cardinality.clone() == Cardinality::CardOptional);
+                                let is_optional = (n.return_cardinality.clone()
+                                    == crate::v1_std_core::Cardinality::CardOptional);
                                 let is_map =
                                     node_is_keyed_collection(n.clone(), source_indices.clone());
                                 if __is_container.clone() {
@@ -2623,8 +2606,12 @@ pub fn node_type_shape(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum TextJudgment {
-    TextJudgedIn { env: Rc<TypeEnv> },
-    TextNotAsked { reason: TextNotAskedReason },
+    TextJudgedIn {
+        env: Rc<crate::v1_compiler_infer_env::TypeEnv>,
+    },
+    TextNotAsked {
+        reason: TextNotAskedReason,
+    },
 }
 
 #[derive(
@@ -2890,7 +2877,7 @@ pub fn optional_instance_at_payload_of(
     instance: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    if (instance.return_cardinality.clone() != Cardinality::Required) {
+    if (instance.return_cardinality.clone() != crate::v1_std_core::Cardinality::Required) {
         false
     } else {
         match declaration_carried_through_resolution(instance.clone(), 3) {
@@ -2938,8 +2925,10 @@ pub fn node_type_compatible(
         } else {
             false
         };
-        let left_opt = (left.return_cardinality.clone() == Cardinality::CardOptional);
-        let right_opt = (right.return_cardinality.clone() == Cardinality::CardOptional);
+        let left_opt =
+            (left.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
+        let right_opt =
+            (right.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         let right_is_unit = is_unit_like(right.clone());
         let left_is_unit = is_unit_like(left.clone());
         if (left_err.clone() || right_err.clone()) {
@@ -3311,7 +3300,8 @@ pub fn prefer_specific_type(
 ) -> Rc<Node> {
     {
         let left_is_container = node_is_element_collection(left.clone(), source_indices.clone());
-        let left_is_optional = (left.return_cardinality.clone() == Cardinality::CardOptional);
+        let left_is_optional =
+            (left.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         let left_first_child = left.children.clone().first().cloned();
         let left_norm_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), left.clone());
@@ -3335,7 +3325,8 @@ pub fn prefer_specific_type(
             }
         };
         let right_is_container = node_is_element_collection(right.clone(), source_indices.clone());
-        let right_is_optional = (right.return_cardinality.clone() == Cardinality::CardOptional);
+        let right_is_optional =
+            (right.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         let same_kind = if (left_is_container.clone() && right_is_container.clone()) {
             (left_norm_name.clone()
                 == crate::v1_std_core::authored_name_at(source_indices.clone(), right.clone()))
@@ -3399,8 +3390,10 @@ pub fn node_type_equals(
         } else {
             false
         };
-        let left_opt = (left.return_cardinality.clone() == Cardinality::CardOptional);
-        let right_opt = (right.return_cardinality.clone() == Cardinality::CardOptional);
+        let left_opt =
+            (left.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
+        let right_opt =
+            (right.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         let right_is_unit_eq = is_unit_like(right.clone());
         let left_is_unit_eq = is_unit_like(left.clone());
         if (left_err.clone() || right_err.clone()) {
@@ -3911,14 +3904,22 @@ pub fn node_type_deps(
 
 pub fn infer_literal_node(lit: Rc<LiteralValue>) -> Rc<Node> {
     match (*lit.clone()).clone() {
-        crate::std_syntax::LiteralValue::LitStr { value: _, .. } => string_type(),
-        crate::std_syntax::LiteralValue::LitInt { value: _, .. } => int_type(),
-        crate::std_syntax::LiteralValue::LitFloat { value: _, .. } => float_type(),
-        crate::std_syntax::LiteralValue::LitBool { value: _, .. } => bool_type(),
-        crate::std_syntax::LiteralValue::LitNull => {
-            crate::v1_std_core::with_optional_cardinality(unit_type())
+        crate::std_syntax::LiteralValue::LitStr { value: _, .. } => {
+            crate::v1_std_core::string_type()
         }
-        crate::std_syntax::LiteralValue::LitSymbol { value: _, .. } => symbol_type(),
+        crate::std_syntax::LiteralValue::LitInt { value: _, .. } => crate::v1_std_core::int_type(),
+        crate::std_syntax::LiteralValue::LitFloat { value: _, .. } => {
+            crate::v1_std_core::float_type()
+        }
+        crate::std_syntax::LiteralValue::LitBool { value: _, .. } => {
+            crate::v1_std_core::bool_type()
+        }
+        crate::std_syntax::LiteralValue::LitNull => {
+            crate::v1_std_core::with_optional_cardinality(crate::v1_std_core::unit_type())
+        }
+        crate::std_syntax::LiteralValue::LitSymbol { value: _, .. } => {
+            crate::v1_std_core::symbol_type()
+        }
     }
 }
 
@@ -3954,7 +3955,8 @@ pub fn method_receiver_element_node(
 
 pub fn extract_optional_inner_node(n: Rc<Node>) -> Rc<Node> {
     {
-        let is_optional = (n.return_cardinality.clone() == Cardinality::CardOptional);
+        let is_optional =
+            (n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         if is_optional.clone() {
             crate::v1_std_core::with_required_cardinality(n.clone())
         } else {
@@ -3985,7 +3987,7 @@ pub fn algebra_field_kind_name(kind: AlgebraFieldKind) -> String {
     }
 }
 
-pub fn binop_algebra_fields(op: BinOp) -> Rc<Vec<AlgebraFieldKind>> {
+pub fn binop_algebra_fields(op: BinOp) -> Rc<Vec<crate::std_syntax::AlgebraFieldKind>> {
     match op.clone() {
         crate::std_syntax::BinOp::Add => Rc::new(vec![AlgebraFieldKind::AlgAdd]),
         crate::std_syntax::BinOp::Sub => Rc::new(vec![AlgebraFieldKind::AlgAdd]),
@@ -4009,13 +4011,13 @@ pub fn binop_algebra_fields(op: BinOp) -> Rc<Vec<AlgebraFieldKind>> {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AlgebraFieldMatch {
-    pub field_kind: AlgebraFieldKind,
-    pub field_node: Rc<Node>,
+    pub field_kind: crate::std_syntax::AlgebraFieldKind,
+    pub field_node: Rc<crate::v1_std_core::Node>,
 }
 
 pub fn first_matching_algebra_field(
     mut __tco_loop_n: Rc<Node>,
-    mut __tco_loop_candidates: Rc<Vec<AlgebraFieldKind>>,
+    mut __tco_loop_candidates: Rc<Vec<crate::std_syntax::AlgebraFieldKind>>,
     mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<AlgebraFieldMatch>> {
     {
@@ -4060,8 +4062,8 @@ pub fn first_matching_algebra_field(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BinOpInferred {
-    pub result_type: Rc<Node>,
-    pub algebra_field: Option<AlgebraFieldKind>,
+    pub result_type: Rc<crate::v1_std_core::Node>,
+    pub algebra_field: Option<crate::std_syntax::AlgebraFieldKind>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4173,12 +4175,14 @@ pub fn operand_carrier_chain_unbounded(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum OperandCarrierReading {
-    OperandCarrierNamed { carrier: Rc<DeclarationRef> },
+    OperandCarrierNamed {
+        carrier: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
     OperandCarrierUnnamed,
     OperandCarrierChainUnbounded,
 }
 impl OperandCarrierReading {
-    pub fn carrier(&self) -> Rc<DeclarationRef> {
+    pub fn carrier(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             OperandCarrierReading::OperandCarrierNamed { carrier: __val, .. } => __val.clone(),
             OperandCarrierReading::OperandCarrierUnnamed => panic!("no carrier on unit variant"),
@@ -4287,32 +4291,15 @@ continue;
                             if (kernel.clone() != "Int".to_string()) {
                                 break Rc::new(OperandCarrierReading::OperandCarrierUnnamed);
                             } else {
-                                match Rc::new({
-                                    let mut __result = Vec::new();
-                                    for g in kernel_grounding_rows().iter().cloned() {
-                                        if match (*g.extent.clone()).clone() {
+                                match Rc::new({ let mut __result = Vec::new(); for g in crate::gunbc_structural_realization_bindings::kernel_grounding_rows().iter().cloned() { if match (*g.extent.clone()).clone() {
     crate::std_integer_interval::IntegerExtent::UnboundedIntegers => true,
     _ => false,
-} { __result.push(g); }
-                                    }
-                                    __result
-                                })
-                                .first()
-                                .cloned()
-                                {
-                                    Some(g) => {
-                                        break Rc::new(
-                                            OperandCarrierReading::OperandCarrierNamed {
-                                                carrier: g.carrier.clone(),
-                                            },
-                                        );
-                                    }
-                                    std::option::Option::None => {
-                                        break Rc::new(
-                                            OperandCarrierReading::OperandCarrierUnnamed,
-                                        );
-                                    }
-                                }
+} { __result.push(g); } } __result }).first().cloned() {
+    Some(g) => { break Rc::new(OperandCarrierReading::OperandCarrierNamed {
+    carrier: g.carrier.clone(),
+}); },
+    std::option::Option::None => { break Rc::new(OperandCarrierReading::OperandCarrierUnnamed); },
+}
                             }
                         }
                         std::option::Option::None => {
@@ -4408,16 +4395,17 @@ pub fn arithmetic_carrier_selection(
             ));
         }
         match operand_carrier_ref(left_type.clone(), source_indices.clone(), env.clone()) {
-            std::option::Option::None => match right_type.clone() {
-                std::option::Option::None => std::option::Option::None,
-                Some(rt) => {
-                    match operand_carrier_ref(rt.clone(), source_indices.clone(), env.clone()) {
-                        std::option::Option::None => std::option::Option::None,
-                        Some(r) => {
-                            if (carrier_reaches_field(
+            std::option::Option::None => {
+                match right_type.clone() {
+                    std::option::Option::None => std::option::Option::None,
+                    Some(rt) => {
+                        match operand_carrier_ref(rt.clone(), source_indices.clone(), env.clone()) {
+                            std::option::Option::None => std::option::Option::None,
+                            Some(r) => if (carrier_reaches_field(
                                 r.clone(),
                                 requirement.clone(),
-                                conversion_plan_rows(),
+                                crate::gunbc_structural_realization_bindings::conversion_plan_rows(
+                                ),
                             ) && !operand_identity_unknown(
                                 left_type.clone(),
                                 source_indices.clone(),
@@ -4426,13 +4414,13 @@ pub fn arithmetic_carrier_selection(
                                 Some(Rc::new(ArithmeticCarrierSelection::ArithmeticNoCarrier))
                             } else {
                                 std::option::Option::None
-                            }
+                            },
                         }
                     }
                 }
-            },
+            }
             Some(left) => {
-                let rows = conversion_plan_rows();
+                let rows = crate::gunbc_structural_realization_bindings::conversion_plan_rows();
                 let right = match right_type.clone() {
                     std::option::Option::None => std::option::Option::None,
                     Some(rt) => {
@@ -4451,24 +4439,24 @@ pub fn arithmetic_carrier_selection(
                     Some(r) => !carrier_reaches_field(
                         r.clone(),
                         requirement.clone(),
-                        conversion_plan_rows(),
+                        crate::gunbc_structural_realization_bindings::conversion_plan_rows(),
                     ),
                 };
                 let pair_differs = match right.clone() {
                     std::option::Option::None => false,
                     Some(r) => !crate::std_decl_ref::declaration_ref_eq(left.clone(), r.clone()),
                 };
-                let one_outside = match right.clone() {
-                    std::option::Option::None => false,
-                    Some(r) => {
-                        (right_outside.clone()
+                let one_outside =
+                    match right.clone() {
+                        std::option::Option::None => false,
+                        Some(r) => (right_outside.clone()
                             || !carrier_reaches_field(
                                 left.clone(),
                                 requirement.clone(),
-                                conversion_plan_rows(),
-                            ))
-                    }
-                };
+                                crate::gunbc_structural_realization_bindings::conversion_plan_rows(
+                                ),
+                            )),
+                    };
                 let right_blind = match right_type.clone() {
                     std::option::Option::None => false,
                     Some(rt) => {
@@ -4477,23 +4465,23 @@ pub fn arithmetic_carrier_selection(
                 };
                 let pair_concatenates = ((requirement.field.clone() == "add".to_string())
                     && carrier_defines_field(left.clone(), "append".to_string()));
-                let same_without_algebra = match right.clone() {
-                    std::option::Option::None => false,
-                    Some(_) => {
-                        ((!pair_differs.clone()
+                let same_without_algebra =
+                    match right.clone() {
+                        std::option::Option::None => false,
+                        Some(_) => ((!pair_differs.clone()
                             && !carrier_reaches_field(
                                 left.clone(),
                                 requirement.clone(),
-                                conversion_plan_rows(),
+                                crate::gunbc_structural_realization_bindings::conversion_plan_rows(
+                                ),
                             ))
-                            && !pair_concatenates.clone())
-                    }
-                };
+                            && !pair_concatenates.clone()),
+                    };
                 if ((((right_missing.clone()
                     && carrier_reaches_field(
                         left.clone(),
                         requirement.clone(),
-                        conversion_plan_rows(),
+                        crate::gunbc_structural_realization_bindings::conversion_plan_rows(),
                     ))
                     && !right_blind.clone())
                     || (pair_differs.clone() && one_outside.clone()))
@@ -4505,7 +4493,7 @@ pub fn arithmetic_carrier_selection(
                         || !carrier_reaches_field(
                             left.clone(),
                             requirement.clone(),
-                            conversion_plan_rows(),
+                            crate::gunbc_structural_realization_bindings::conversion_plan_rows(),
                         ))
                     {
                         std::option::Option::None
@@ -4640,18 +4628,18 @@ pub fn infer_binop_type_node(
                 candidates: _,
                 ..
             }) => Rc::new(BinOpInferred {
-                result_type: error_type(),
+                result_type: crate::v1_std_core::error_type(),
                 algebra_field: std::option::Option::None,
             }),
             Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticNoCarrier) => {
                 Rc::new(BinOpInferred {
-                    result_type: error_type(),
+                    result_type: crate::v1_std_core::error_type(),
                     algebra_field: std::option::Option::None,
                 })
             }
             Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierUndecided) => {
                 Rc::new(BinOpInferred {
-                    result_type: error_type(),
+                    result_type: crate::v1_std_core::error_type(),
                     algebra_field: std::option::Option::None,
                 })
             }
@@ -4694,12 +4682,12 @@ pub fn infer_neg_type_node(
             Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierAmbiguous {
                 candidates: _,
                 ..
-            }) => error_type(),
+            }) => crate::v1_std_core::error_type(),
             Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticNoCarrier) => {
-                error_type()
+                crate::v1_std_core::error_type()
             }
             Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierUndecided) => {
-                error_type()
+                crate::v1_std_core::error_type()
             }
             std::option::Option::None => operand_type.clone(),
         },
@@ -4713,35 +4701,35 @@ pub fn infer_arithmetic_binop_type_node(
 ) -> Rc<BinOpInferred> {
     match op.clone() {
         crate::std_syntax::BinOp::Eq => Rc::new(BinOpInferred {
-            result_type: bool_type(),
+            result_type: crate::v1_std_core::bool_type(),
             algebra_field: std::option::Option::None,
         }),
         crate::std_syntax::BinOp::Ne => Rc::new(BinOpInferred {
-            result_type: bool_type(),
+            result_type: crate::v1_std_core::bool_type(),
             algebra_field: std::option::Option::None,
         }),
         crate::std_syntax::BinOp::Lt => Rc::new(BinOpInferred {
-            result_type: bool_type(),
+            result_type: crate::v1_std_core::bool_type(),
             algebra_field: std::option::Option::None,
         }),
         crate::std_syntax::BinOp::Gt => Rc::new(BinOpInferred {
-            result_type: bool_type(),
+            result_type: crate::v1_std_core::bool_type(),
             algebra_field: std::option::Option::None,
         }),
         crate::std_syntax::BinOp::Le => Rc::new(BinOpInferred {
-            result_type: bool_type(),
+            result_type: crate::v1_std_core::bool_type(),
             algebra_field: std::option::Option::None,
         }),
         crate::std_syntax::BinOp::Ge => Rc::new(BinOpInferred {
-            result_type: bool_type(),
+            result_type: crate::v1_std_core::bool_type(),
             algebra_field: std::option::Option::None,
         }),
         crate::std_syntax::BinOp::And => Rc::new(BinOpInferred {
-            result_type: bool_type(),
+            result_type: crate::v1_std_core::bool_type(),
             algebra_field: std::option::Option::None,
         }),
         crate::std_syntax::BinOp::Or => Rc::new(BinOpInferred {
-            result_type: bool_type(),
+            result_type: crate::v1_std_core::bool_type(),
             algebra_field: std::option::Option::None,
         }),
         crate::std_syntax::BinOp::NullCoalesce => Rc::new(BinOpInferred {
@@ -4811,7 +4799,7 @@ pub fn for_each_element_type_node(
                     && (crate::v1_std_core::authored_name_at(source_indices, normed.clone())
                         == "String".to_string()))
                 {
-                    string_type()
+                    crate::v1_std_core::string_type()
                 } else {
                     normed.clone()
                 }
@@ -4824,6 +4812,1215 @@ pub fn emit_map_has(m: Rc<HashMap<String, bool>>, key: String) -> bool {
     match v1_rt::map_get(&m, key.clone()) {
         Some(_) => true,
         std::option::Option::None => false,
+    }
+}
+
+pub fn coproduct_wire_contract_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("std.serialization".to_string(), "CoproductWireContract".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn variant_encoding_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("std.serialization".to_string(), "VariantEncoding".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn variant_naming_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("std.serialization".to_string(), "VariantNaming".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DeclaredCoproductIdentity {
+    pub module_path: String,
+    pub decl_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum WireNamingDecision {
+    NamingAsAuthored,
+    NamingSnakeCase,
+    NamingScreamingSnakeCase,
+    NamingStripPrefixAndSnakeCase { prefix: String },
+    NamingStripSuffixAndSnakeCase { suffix: String },
+    NamingStripPrefixSuffixAndSnakeCase { prefix: String, suffix: String },
+    NamingRefused { message: String },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum WireEncodingDecision {
+    EncodingStringVariant {
+        naming: Rc<WireNamingDecision>,
+    },
+    EncodingInternallyTagged {
+        tag_field: String,
+        naming: Rc<WireNamingDecision>,
+    },
+    EncodingUntagged,
+    EncodingTaggedObject,
+    EncodingRefused {
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DeclaredWireContractRow {
+    pub target: Rc<DeclaredCoproductIdentity>,
+    pub encoding: Rc<WireEncodingDecision>,
+    pub declared_in: String,
+    pub problem: Option<String>,
+}
+
+pub fn wire_literal_string(n: Rc<Node>) -> Option<String> {
+    match (*n.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
+            match (*lv.clone()).clone() {
+                crate::std_syntax::LiteralValue::LitStr { value: s, .. } => Some(s.clone()),
+                _ => std::option::Option::None,
+            }
+        }
+        _ => std::option::Option::None,
+    }
+}
+
+pub fn wire_field_value(
+    record: Rc<Node>,
+    field_name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    match crate::v1_std_core::find_field_init_named(
+        record.children.clone(),
+        field_name,
+        source_indices,
+    ) {
+        Some(fi) => Some(crate::v1_std_core::field_init_node_value(fi.clone())),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn wire_record_string_field(
+    record: Rc<Node>,
+    field_name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<String> {
+    match wire_field_value(record, field_name, source_indices) {
+        Some(value_node) => wire_literal_string(value_node.clone()),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn wire_module_node(
+    modules: Rc<Vec<Rc<Node>>>,
+    module_path: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for m in modules.iter().cloned() {
+            if (crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone())
+                == module_path.clone())
+            {
+                __result.push(m);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+}
+
+pub fn wire_type_item(
+    module: Rc<Node>,
+    decl_name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for item in crate::v1_std_core::module_items(module).iter().cloned() {
+            if ((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
+                && (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())
+                    == decl_name.clone()))
+            {
+                __result.push(item);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+}
+
+pub fn wire_coproduct_arm_names(
+    module: Rc<Node>,
+    decl_name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
+    match wire_type_item(module, decl_name, source_indices.clone()) {
+        Some(item) => {
+            if (item.connective.clone() == Connective::Disj) {
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for arm in item.children.clone().iter().cloned() {
+                        __result.push(crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            arm.clone(),
+                        ));
+                    }
+                    __result
+                })
+            } else {
+                Rc::new(vec![])
+            }
+        }
+        std::option::Option::None => Rc::new(vec![]),
+    }
+}
+
+pub fn wire_declaration_names(d: Rc<DeclarationRef>, anchor: Rc<DeclarationRef>) -> bool {
+    ((d.module_path.clone() == anchor.module_path.clone())
+        && (d.decl_name.clone() == anchor.decl_name.clone()))
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WireArmParent {
+    pub module_path: String,
+    pub decl_name: String,
+}
+
+pub fn wire_arm_names_of_item(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
+    if (item.connective.clone() == Connective::Disj) {
+        Rc::new({
+            let mut __result = Vec::new();
+            for arm in item.children.clone().iter().cloned() {
+                __result.push(crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    arm.clone(),
+                ));
+            }
+            __result
+        })
+    } else {
+        Rc::new(vec![])
+    }
+}
+
+pub fn wire_coproduct_parents_with_arm(
+    arm: String,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<WireArmParent>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for m in modules.iter().cloned() {
+            __result.extend(
+                (*{
+                    let module_path =
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone());
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for item in Rc::new({
+                            let mut __result = Vec::new();
+                            for item in crate::v1_std_core::module_items(m.clone()).iter().cloned()
+                            {
+                                if ((item.module_item_kind.clone()
+                                    == ParsedModuleItemKind::ModuleItemTypeDeclaration)
+                                    && {
+                                        let mut __found = false;
+                                        for name in wire_arm_names_of_item(
+                                            item.clone(),
+                                            source_indices.clone(),
+                                        )
+                                        .iter()
+                                        .cloned()
+                                        {
+                                            if (name.clone() == arm.clone()) {
+                                                __found = true;
+                                                break;
+                                            }
+                                        }
+                                        __found
+                                    })
+                                {
+                                    __result.push(item);
+                                }
+                            }
+                            __result
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(Rc::new(WireArmParent {
+                                module_path: module_path.clone(),
+                                decl_name: crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    item.clone(),
+                                ),
+                            }));
+                        }
+                        __result
+                    })
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+}
+
+pub fn wire_node_spells_an_arm(node: Rc<Node>) -> bool {
+    match (*node.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => true,
+        crate::v1_std_core::ExprData::ExprVar {
+            binding_kind: binding,
+            ..
+        } => match binding.clone().as_deref().cloned() {
+            Some(crate::v1_std_core::VarBindingKind::VariantValueBinding { .. }) => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+pub fn wire_resolved_to_anchor(
+    mut __tco_loop_annotation: Rc<Node>,
+    mut __tco_loop_anchor_item: Rc<Node>,
+    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    mut __tco_loop_hops: i64,
+) -> bool {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut annotation = __tco_loop_annotation;
+            #[allow(unused_mut)]
+            let mut anchor_item = __tco_loop_anchor_item;
+            #[allow(unused_mut)]
+            let mut source_indices = __tco_loop_source_indices;
+            #[allow(unused_mut)]
+            let mut hops = __tco_loop_hops;
+            if (node_declaration_identity(annotation.clone(), source_indices.clone())
+                == node_declaration_identity(anchor_item.clone(), source_indices.clone()))
+            {
+                break true;
+            } else {
+                if (hops.clone() <= 0) {
+                    break false;
+                } else {
+                    match annotation.inferred.clone().as_deref().cloned() {
+                        Some(crate::v1_std_core::InferredNode::Resolved { node: r, .. }) => {
+                            let __tco_0 = r.clone();
+                            let __tco_1 = anchor_item;
+                            let __tco_2 = source_indices;
+                            let __tco_3 = v1_rt::int_sub(hops, 1);
+                            __tco_loop_annotation = __tco_0;
+                            __tco_loop_anchor_item = __tco_1;
+                            __tco_loop_source_indices = __tco_2;
+                            __tco_loop_hops = __tco_3;
+                            continue;
+                        }
+                        _ => {
+                            break false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn wire_annotation_names(
+    annotation: Rc<Node>,
+    anchor: Rc<DeclarationRef>,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match declaration_carried_through_resolution(annotation.clone(), 3) {
+        Some(d) => wire_declaration_names(d.clone(), anchor.clone()),
+        std::option::Option::None => {
+            match wire_module_node(modules, anchor.module_path.clone(), source_indices.clone()) {
+                std::option::Option::None => false,
+                Some(module) => match wire_type_item(
+                    module.clone(),
+                    anchor.decl_name.clone(),
+                    source_indices.clone(),
+                ) {
+                    std::option::Option::None => false,
+                    Some(item) => wire_resolved_to_anchor(
+                        annotation.clone(),
+                        item.clone(),
+                        source_indices.clone(),
+                        3,
+                    ),
+                },
+            }
+        }
+    }
+}
+
+pub fn wire_declared_arm_name(
+    node: Rc<Node>,
+    anchor: Rc<DeclarationRef>,
+    current_module: Rc<Node>,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<String> {
+    {
+        let spelled = crate::v1_std_core::authored_name_at(source_indices.clone(), node.clone());
+        let arm = crate::v1_std_core::qualified_last_segment(spelled.clone());
+        let prefix = crate::v1_compiler_infer_env::qualified_all_but_last(spelled.clone());
+        let anchor_module = anchor.module_path.clone();
+        if ((arm.clone() == "".to_string()) || !wire_node_spells_an_arm(node.clone())) {
+            std::option::Option::None
+        } else {
+            match wire_module_node(
+                modules.clone(),
+                anchor_module.clone(),
+                source_indices.clone(),
+            ) {
+                std::option::Option::None => std::option::Option::None,
+                Some(module) => {
+                    if !{
+                        let mut __found = false;
+                        for name in wire_coproduct_arm_names(
+                            module.clone(),
+                            anchor.decl_name.clone(),
+                            source_indices.clone(),
+                        )
+                        .iter()
+                        .cloned()
+                        {
+                            if (name.clone() == arm.clone()) {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    } {
+                        std::option::Option::None
+                    } else {
+                        if (prefix.clone() != "".to_string()) {
+                            if (prefix.clone() == anchor_module.clone()) {
+                                Some(arm.clone())
+                            } else {
+                                std::option::Option::None
+                            }
+                        } else {
+                            if match wire_type_item(
+                                current_module,
+                                arm.clone(),
+                                source_indices.clone(),
+                            ) {
+                                Some(_) => true,
+                                std::option::Option::None => false,
+                            } {
+                                std::option::Option::None
+                            } else {
+                                {
+                                    let parents = wire_coproduct_parents_with_arm(
+                                        arm.clone(),
+                                        modules.clone(),
+                                        source_indices.clone(),
+                                    );
+                                    let only_parent = parents.iter().cloned().fold(
+                                        "".to_string(),
+                                        |acc: String, p: Rc<WireArmParent>| {
+                                            if (acc.clone() == "".to_string()) {
+                                                v1_rt::concat(
+                                                    p.module_path.clone(),
+                                                    v1_rt::concat(
+                                                        "::".to_string(),
+                                                        p.decl_name.clone(),
+                                                    ),
+                                                )
+                                            } else {
+                                                acc.clone()
+                                            }
+                                        },
+                                    );
+                                    if (((parents.clone().len() as i64) == 1)
+                                        && (only_parent.clone()
+                                            == v1_rt::concat(
+                                                anchor_module.clone(),
+                                                v1_rt::concat(
+                                                    "::".to_string(),
+                                                    anchor.decl_name.clone(),
+                                                ),
+                                            )))
+                                    {
+                                        Some(arm.clone())
+                                    } else {
+                                        std::option::Option::None
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn wire_data_item_in_module(
+    module: Rc<Node>,
+    name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for item in crate::v1_std_core::module_items(module).iter().cloned() {
+            if ((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
+                && (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())
+                    == name.clone()))
+            {
+                __result.push(item);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WireAliasTarget {
+    pub module: Rc<crate::v1_std_core::Node>,
+    pub item: Rc<crate::v1_std_core::Node>,
+}
+
+pub fn wire_alias_target(
+    node: Rc<Node>,
+    current_module: Rc<Node>,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<WireAliasTarget>> {
+    {
+        let spelled = crate::v1_std_core::authored_name_at(source_indices.clone(), node);
+        let item_name = crate::v1_std_core::qualified_last_segment(spelled.clone());
+        let module_path = crate::v1_compiler_infer_env::qualified_all_but_last(spelled.clone());
+        if (item_name.clone() == "".to_string()) {
+            std::option::Option::None
+        } else {
+            if (module_path.clone() == "".to_string()) {
+                match wire_data_item_in_module(
+                    current_module.clone(),
+                    item_name.clone(),
+                    source_indices.clone(),
+                ) {
+                    std::option::Option::None => std::option::Option::None,
+                    Some(item) => Some(Rc::new(WireAliasTarget {
+                        module: current_module.clone(),
+                        item: item.clone(),
+                    })),
+                }
+            } else {
+                match wire_module_node(modules, module_path.clone(), source_indices.clone()) {
+                    std::option::Option::None => std::option::Option::None,
+                    Some(module) => match wire_data_item_in_module(
+                        module.clone(),
+                        item_name.clone(),
+                        source_indices.clone(),
+                    ) {
+                        std::option::Option::None => std::option::Option::None,
+                        Some(item) => Some(Rc::new(WireAliasTarget {
+                            module: module.clone(),
+                            item: item.clone(),
+                        })),
+                    },
+                }
+            }
+        }
+    }
+}
+
+pub fn resolve_declared_wire_naming(
+    node: Rc<Node>,
+    current_module: Rc<Node>,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<WireNamingDecision> {
+    match wire_declared_arm_name(
+        node.clone(),
+        variant_naming_declaration(),
+        current_module,
+        modules,
+        source_indices.clone(),
+    ) {
+        std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
+            message:
+                "the naming does not name an arm of the declared std.serialization.VariantNaming"
+                    .to_string(),
+        }),
+        Some(arm) => match arm.clone().as_str() {
+            "AsAuthored" => Rc::new(WireNamingDecision::NamingAsAuthored),
+            "SnakeCase" => Rc::new(WireNamingDecision::NamingSnakeCase),
+            "ScreamingSnakeCase" => Rc::new(WireNamingDecision::NamingScreamingSnakeCase),
+            "StripPrefixAndSnakeCase" => match wire_record_string_field(
+                node.clone(),
+                "prefix".to_string(),
+                source_indices.clone(),
+            ) {
+                Some(prefix) => Rc::new(WireNamingDecision::NamingStripPrefixAndSnakeCase {
+                    prefix: prefix.clone(),
+                }),
+                std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
+                    message: v1_rt::concat(
+                        "VariantNaming.StripPrefixAndSnakeCase names no prefix literal: "
+                            .to_string(),
+                        arm.clone(),
+                    ),
+                }),
+            },
+            "StripSuffixAndSnakeCase" => match wire_record_string_field(
+                node.clone(),
+                "suffix".to_string(),
+                source_indices.clone(),
+            ) {
+                Some(suffix) => Rc::new(WireNamingDecision::NamingStripSuffixAndSnakeCase {
+                    suffix: suffix.clone(),
+                }),
+                std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
+                    message: v1_rt::concat(
+                        "VariantNaming.StripSuffixAndSnakeCase names no suffix literal: "
+                            .to_string(),
+                        arm.clone(),
+                    ),
+                }),
+            },
+            "StripPrefixSuffixAndSnakeCase" => match wire_record_string_field(
+                node.clone(),
+                "prefix".to_string(),
+                source_indices.clone(),
+            ) {
+                Some(prefix) => match wire_record_string_field(
+                    node.clone(),
+                    "suffix".to_string(),
+                    source_indices.clone(),
+                ) {
+                    Some(suffix) => {
+                        Rc::new(WireNamingDecision::NamingStripPrefixSuffixAndSnakeCase {
+                            prefix: prefix.clone(),
+                            suffix: suffix.clone(),
+                        })
+                    }
+                    std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
+                        message: v1_rt::concat(
+                            "VariantNaming.StripPrefixSuffixAndSnakeCase names no suffix literal: "
+                                .to_string(),
+                            arm.clone(),
+                        ),
+                    }),
+                },
+                std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
+                    message: v1_rt::concat(
+                        "VariantNaming.StripPrefixSuffixAndSnakeCase names no prefix literal: "
+                            .to_string(),
+                        arm.clone(),
+                    ),
+                }),
+            },
+            _ => Rc::new(WireNamingDecision::NamingRefused {
+                message: v1_rt::concat(
+                    "declared VariantNaming arm has no behaviour in this compiler: ".to_string(),
+                    arm.clone(),
+                ),
+            }),
+        },
+    }
+}
+
+pub fn resolve_declared_wire_encoding(
+    mut __tco_loop_node: Rc<Node>,
+    mut __tco_loop_current_module: Rc<Node>,
+    mut __tco_loop_modules: Rc<Vec<Rc<Node>>>,
+    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    mut __tco_loop_fuel: i64,
+) -> Rc<WireEncodingDecision> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut node = __tco_loop_node;
+            #[allow(unused_mut)]
+            let mut current_module = __tco_loop_current_module;
+            #[allow(unused_mut)]
+            let mut modules = __tco_loop_modules;
+            #[allow(unused_mut)]
+            let mut source_indices = __tco_loop_source_indices;
+            #[allow(unused_mut)]
+            let mut fuel = __tco_loop_fuel;
+            if (fuel.clone() <= 0) {
+                break Rc::new(WireEncodingDecision::EncodingRefused {
+                    message: "the VariantEncoding alias chain exceeded its fuel".to_string(),
+                });
+            } else {
+                match wire_declared_arm_name(
+                    node.clone(),
+                    variant_encoding_declaration(),
+                    current_module.clone(),
+                    modules.clone(),
+                    source_indices.clone(),
+                ) {
+                    std::option::Option::None => {
+                        if match (*node.expr_data.clone()).clone() {
+                            crate::v1_std_core::ExprData::ExprVar {
+                                binding_kind: _, ..
+                            } => true,
+                            _ => false,
+                        } {
+                            match wire_alias_target(
+                                node.clone(),
+                                current_module.clone(),
+                                modules.clone(),
+                                source_indices.clone(),
+                            ) {
+                                std::option::Option::None => {
+                                    break Rc::new(WireEncodingDecision::EncodingRefused {
+    message: "the VariantEncoding alias names no data item in the module graph".to_string(),
+});
+                                }
+                                Some(target) => match target.item.body.clone() {
+                                    Some(body) => {
+                                        let __tco_0 = body.clone();
+                                        let __tco_1 = target.module.clone();
+                                        let __tco_2 = modules;
+                                        let __tco_3 = source_indices;
+                                        let __tco_4 = v1_rt::int_sub(fuel, 1);
+                                        __tco_loop_node = __tco_0;
+                                        __tco_loop_current_module = __tco_1;
+                                        __tco_loop_modules = __tco_2;
+                                        __tco_loop_source_indices = __tco_3;
+                                        __tco_loop_fuel = __tco_4;
+                                        continue;
+                                    }
+                                    std::option::Option::None => {
+                                        break Rc::new(WireEncodingDecision::EncodingRefused {
+    message: "the VariantEncoding alias data item has no initializer".to_string(),
+});
+                                    }
+                                },
+                            }
+                        } else {
+                            break Rc::new(WireEncodingDecision::EncodingRefused {
+    message: "the encoding does not name an arm of the declared std.serialization.VariantEncoding".to_string(),
+});
+                        }
+                    }
+                    Some(arm) => {
+                        match arm.clone().as_str() {
+                            "StringVariant" => {
+                                match wire_field_value(
+                                    node.clone(),
+                                    "naming".to_string(),
+                                    source_indices.clone(),
+                                ) {
+                                    std::option::Option::None => {
+                                        break Rc::new(WireEncodingDecision::EncodingRefused {
+                                            message:
+                                                "VariantEncoding.StringVariant names no naming"
+                                                    .to_string(),
+                                        });
+                                    }
+                                    Some(naming_node) => {
+                                        break Rc::new(
+                                            WireEncodingDecision::EncodingStringVariant {
+                                                naming: resolve_declared_wire_naming(
+                                                    naming_node.clone(),
+                                                    current_module.clone(),
+                                                    modules.clone(),
+                                                    source_indices.clone(),
+                                                ),
+                                            },
+                                        );
+                                    }
+                                }
+                            }
+                            "InternallyTaggedObject" => {
+                                match wire_record_string_field(
+                                    node.clone(),
+                                    "tag_field".to_string(),
+                                    source_indices.clone(),
+                                ) {
+                                    std::option::Option::None => {
+                                        break Rc::new(WireEncodingDecision::EncodingRefused {
+    message: "VariantEncoding.InternallyTaggedObject names no tag_field literal".to_string(),
+});
+                                    }
+                                    Some(tag_field) => {
+                                        match wire_field_value(
+                                            node.clone(),
+                                            "naming".to_string(),
+                                            source_indices.clone(),
+                                        ) {
+                                            std::option::Option::None => {
+                                                break Rc::new(WireEncodingDecision::EncodingRefused {
+    message: "VariantEncoding.InternallyTaggedObject names no naming".to_string(),
+});
+                                            }
+                                            Some(naming_node) => {
+                                                break Rc::new(WireEncodingDecision::EncodingInternallyTagged {
+    tag_field: tag_field.clone(),
+    naming: resolve_declared_wire_naming(naming_node.clone(), current_module.clone(), modules.clone(), source_indices.clone()),
+});
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            "UntaggedVariant" => {
+                                break Rc::new(WireEncodingDecision::EncodingUntagged);
+                            }
+                            "TaggedVariant" => {
+                                break Rc::new(WireEncodingDecision::EncodingTaggedObject);
+                            }
+                            _ => {
+                                break Rc::new(WireEncodingDecision::EncodingRefused {
+    message: v1_rt::concat("declared VariantEncoding arm has no behaviour in this compiler: ".to_string(), arm.clone()),
+});
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn wire_row_is_coproduct_wire_contract(
+    item: Rc<Node>,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match item.type_annotation.clone() {
+        std::option::Option::None => false,
+        Some(ta) => wire_annotation_names(
+            ta.clone(),
+            coproduct_wire_contract_declaration(),
+            modules,
+            source_indices,
+        ),
+    }
+}
+
+pub fn declared_wire_contract_row(
+    item: Rc<Node>,
+    current_module: Rc<Node>,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<DeclaredWireContractRow>> {
+    if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemDataValue) {
+        std::option::Option::None
+    } else {
+        if !wire_row_is_coproduct_wire_contract(
+            item.clone(),
+            modules.clone(),
+            source_indices.clone(),
+        ) {
+            std::option::Option::None
+        } else {
+            {
+                let declared_in = crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    current_module.clone(),
+                );
+                let row_name =
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
+                match wire_row_target(item.clone(), source_indices.clone()) {
+                    std::option::Option::None => {
+                        let where__ = v1_rt::concat(
+                            "data ".to_string(),
+                            v1_rt::concat(
+                                row_name.clone(),
+                                v1_rt::concat(" in module ".to_string(), declared_in.clone()),
+                            ),
+                        );
+                        let why = v1_rt::concat(
+                            "the CoproductWireContract row ".to_string(),
+                            v1_rt::concat(
+                                where__.clone(),
+                                " does not name its coproduct with a literal DeclarationRef"
+                                    .to_string(),
+                            ),
+                        );
+                        Some(Rc::new(DeclaredWireContractRow {
+                            target: Rc::new(DeclaredCoproductIdentity {
+                                module_path: declared_in.clone(),
+                                decl_name: "".to_string(),
+                            }),
+                            encoding: Rc::new(WireEncodingDecision::EncodingRefused {
+                                message: why.clone(),
+                            }),
+                            declared_in: declared_in.clone(),
+                            problem: Some(why.clone()),
+                        }))
+                    }
+                    Some(target) => match item.body.clone() {
+                        std::option::Option::None => Some(Rc::new(DeclaredWireContractRow {
+                            target: target.clone(),
+                            encoding: Rc::new(WireEncodingDecision::EncodingRefused {
+                                message: "the CoproductWireContract row has no initializer"
+                                    .to_string(),
+                            }),
+                            declared_in: declared_in.clone(),
+                            problem: std::option::Option::None,
+                        })),
+                        Some(body) => match wire_field_value(
+                            body.clone(),
+                            "encoding".to_string(),
+                            source_indices.clone(),
+                        ) {
+                            std::option::Option::None => Some(Rc::new(DeclaredWireContractRow {
+                                target: target.clone(),
+                                encoding: Rc::new(WireEncodingDecision::EncodingRefused {
+                                    message: "the CoproductWireContract row names no encoding"
+                                        .to_string(),
+                                }),
+                                declared_in: declared_in.clone(),
+                                problem: std::option::Option::None,
+                            })),
+                            Some(encoding_node) => Some(Rc::new(DeclaredWireContractRow {
+                                target: target.clone(),
+                                encoding: resolve_declared_wire_encoding(
+                                    encoding_node.clone(),
+                                    current_module.clone(),
+                                    modules.clone(),
+                                    source_indices.clone(),
+                                    32,
+                                ),
+                                declared_in: declared_in.clone(),
+                                problem: std::option::Option::None,
+                            })),
+                        },
+                    },
+                }
+            }
+        }
+    }
+}
+
+pub fn wire_row_with_target_checked(
+    row: Rc<DeclaredWireContractRow>,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<DeclaredWireContractRow> {
+    if (row.problem.clone() != std::option::Option::None) {
+        row.clone()
+    } else {
+        match wire_module_node(
+            modules,
+            row.target.module_path.clone(),
+            source_indices.clone(),
+        ) {
+            std::option::Option::None => row.clone(),
+            Some(module) => {
+                if ((wire_coproduct_arm_names(
+                    module.clone(),
+                    row.target.decl_name.clone(),
+                    source_indices.clone(),
+                )
+                .len() as i64)
+                    == 0)
+                {
+                    {
+                        let why = v1_rt::concat(
+                            "the CoproductWireContract row in module ".to_string(),
+                            v1_rt::concat(
+                                row.declared_in.clone(),
+                                v1_rt::concat(
+                                    " names ".to_string(),
+                                    v1_rt::concat(
+                                        row.target.module_path.clone(),
+                                        v1_rt::concat(
+                                            "::".to_string(),
+                                            v1_rt::concat(
+                                                row.target.decl_name.clone(),
+                                                ", which declares no coproduct".to_string(),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        );
+                        Rc::new(DeclaredWireContractRow {
+                            problem: Some(why.clone()),
+                            encoding: Rc::new(WireEncodingDecision::EncodingRefused {
+                                message: why.clone(),
+                            }),
+                            ..(*row.clone()).clone()
+                        })
+                    }
+                } else {
+                    row.clone()
+                }
+            }
+        }
+    }
+}
+
+pub fn declared_module_wire_encoding(
+    item: Rc<Node>,
+    current_module: Rc<Node>,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<WireEncodingDecision>> {
+    if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemDataValue) {
+        std::option::Option::None
+    } else {
+        if (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())
+            != "wire_contract".to_string())
+        {
+            std::option::Option::None
+        } else {
+            match item.type_annotation.clone() {
+                std::option::Option::None => std::option::Option::None,
+                Some(ta) => {
+                    if !wire_annotation_names(
+                        ta.clone(),
+                        variant_encoding_declaration(),
+                        modules.clone(),
+                        source_indices.clone(),
+                    ) {
+                        std::option::Option::None
+                    } else {
+                        match item.body.clone() {
+                            std::option::Option::None => {
+                                Some(Rc::new(WireEncodingDecision::EncodingRefused {
+                                    message: "the module-wide wire_contract row has no initializer"
+                                        .to_string(),
+                                }))
+                            }
+                            Some(body) => Some(resolve_declared_wire_encoding(
+                                body.clone(),
+                                current_module,
+                                modules.clone(),
+                                source_indices.clone(),
+                                32,
+                            )),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn declared_module_wire_encoding_in_items(
+    items: Rc<Vec<Rc<Node>>>,
+    module: Rc<Node>,
+    modules: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<WireEncodingDecision>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for item in items.iter().cloned() {
+            __result.extend(
+                (*match declared_module_wire_encoding(
+                    item.clone(),
+                    module.clone(),
+                    modules.clone(),
+                    source_indices.clone(),
+                ) {
+                    std::option::Option::None => Rc::new(vec![]),
+                    Some(encoding) => Rc::new(vec![encoding.clone()]),
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+    .first()
+    .cloned()
+}
+
+pub fn one_module_wire_encoding(
+    module_path: String,
+    own: Option<Rc<WireEncodingDecision>>,
+    sidecar: Option<Rc<WireEncodingDecision>>,
+) -> Option<Rc<WireEncodingDecision>> {
+    match own.clone() {
+    std::option::Option::None => sidecar.clone(),
+    Some(_) => match sidecar.clone() {
+    std::option::Option::None => own.clone(),
+    Some(_) => Some(Rc::new(WireEncodingDecision::EncodingRefused {
+    message: v1_rt::concat("the module ".to_string(), v1_rt::concat(module_path.clone(), v1_rt::concat(" and its sidecar ".to_string(), v1_rt::concat(module_path.clone(), "_contracts both declare a module-wide wire_contract; the type cannot pick one".to_string())))),
+})),
+},
+}
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum WireRowReading {
+    WireRowAdmitted {
+        target: Option<Rc<DeclaredCoproductIdentity>>,
+    },
+    WireRowPossible {
+        reason: String,
+    },
+    WireRowRejected {
+        reason: String,
+    },
+}
+
+pub fn declared_anchor_name(anchor: Rc<DeclarationRef>) -> String {
+    v1_rt::concat(
+        anchor.module_path.clone(),
+        v1_rt::concat(".".to_string(), anchor.decl_name.clone()),
+    )
+}
+
+pub fn wire_row_target(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<DeclaredCoproductIdentity>> {
+    match item.body.clone() {
+        std::option::Option::None => std::option::Option::None,
+        Some(body) => match wire_field_value(
+            body.clone(),
+            "coproduct".to_string(),
+            source_indices.clone(),
+        ) {
+            std::option::Option::None => std::option::Option::None,
+            Some(decl_ref_node) => match wire_record_string_field(
+                decl_ref_node.clone(),
+                "module_path".to_string(),
+                source_indices.clone(),
+            ) {
+                std::option::Option::None => std::option::Option::None,
+                Some(module_path) => match wire_record_string_field(
+                    decl_ref_node.clone(),
+                    "decl_name".to_string(),
+                    source_indices.clone(),
+                ) {
+                    std::option::Option::None => std::option::Option::None,
+                    Some(decl_name) => Some(Rc::new(DeclaredCoproductIdentity {
+                        module_path: module_path.clone(),
+                        decl_name: decl_name.clone(),
+                    })),
+                },
+            },
+        },
+    }
+}
+
+pub fn wire_row_reading_by_declaration_identity(
+    found: Rc<Node>,
+    anchor: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    item: Rc<Node>,
+) -> Rc<WireRowReading> {
+    if (node_declaration_identity(found.clone(), source_indices.clone())
+        == node_declaration_identity(anchor, source_indices.clone()))
+    {
+        Rc::new(WireRowReading::WireRowAdmitted {
+            target: wire_row_target(item, source_indices.clone()),
+        })
+    } else {
+        Rc::new(WireRowReading::WireRowRejected {
+            reason: v1_rt::concat(
+                "the annotation resolves to a declaration in ".to_string(),
+                node_declaration_file(found.clone()),
+            ),
+        })
+    }
+}
+
+pub fn declared_wire_contract_target_early(
+    item: Rc<Node>,
+    owner_module_path: String,
+    census: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<WireRowReading> {
+    declared_wire_row_reading(
+        item,
+        owner_module_path,
+        coproduct_wire_contract_declaration(),
+        census,
+        source_indices,
+    )
+}
+
+pub fn declared_module_wire_encoding_row_early(
+    item: Rc<Node>,
+    owner_module_path: String,
+    census: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<WireRowReading> {
+    declared_wire_row_reading(
+        item,
+        owner_module_path,
+        variant_encoding_declaration(),
+        census,
+        source_indices,
+    )
+}
+
+pub fn declared_wire_row_reading(
+    item: Rc<Node>,
+    owner_module_path: String,
+    anchor: Rc<DeclarationRef>,
+    census: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<WireRowReading> {
+    if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemDataValue) {
+        Rc::new(WireRowReading::WireRowRejected {
+            reason: "the candidate row is not a data item".to_string(),
+        })
+    } else {
+        match item.type_annotation.clone() {
+    std::option::Option::None => Rc::new(WireRowReading::WireRowPossible {
+    reason: "the candidate row carries no type annotation".to_string(),
+}),
+    Some(ta) => match crate::v1_compiler_infer_env::type_reference_declaration_ref(ta.clone(), source_indices.clone(), crate::v1_compiler_infer_env::census_declaration_type_env(census.clone(), owner_module_path, Rc::new(vec![]), source_indices.clone())) {
+    Some(d) => if wire_declaration_names(d.clone(), anchor.clone()) {
+            Rc::new(WireRowReading::WireRowAdmitted {
+    target: wire_row_target(item.clone(), source_indices.clone()),
+})
+        } else {
+            Rc::new(WireRowReading::WireRowRejected {
+    reason: v1_rt::concat("the annotation names ".to_string(), v1_rt::concat(d.module_path.clone(), v1_rt::concat("::".to_string(), d.decl_name.clone()))),
+})
+        },
+    std::option::Option::None => match crate::v1_compiler_infer_env::symbol_index_lookup(census.clone(), declared_anchor_name(anchor.clone())) {
+    std::option::Option::None => Rc::new(WireRowReading::WireRowPossible {
+    reason: "the anchor declaration is not loaded, so no annotation can be refused here".to_string(),
+}),
+    Some(anchor_node) => {
+            let authored = crate::v1_std_core::authored_name_at(source_indices.clone(), ta.clone());
+match crate::v1_compiler_infer_env::symbol_index_lookup(census.clone(), authored.clone()) {
+    Some(found) => wire_row_reading_by_declaration_identity(found.clone(), anchor_node.clone(), source_indices.clone(), item.clone()),
+    std::option::Option::None => match (*crate::v1_compiler_infer_env::bare_occurrence_binding(census.clone(), authored.clone(), ta.clone())).clone() {
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile { declaration: found, .. } => wire_row_reading_by_declaration_identity(found.clone(), anchor_node.clone(), source_indices.clone(), item.clone()),
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { declaration: found, .. } => wire_row_reading_by_declaration_identity(found.clone(), anchor_node.clone(), source_indices.clone(), item.clone()),
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceIsKernelName => Rc::new(WireRowReading::WireRowRejected {
+    reason: "the annotation names a kernel name".to_string(),
+}),
+    _ => Rc::new(WireRowReading::WireRowPossible {
+    reason: "the annotation's scope cannot answer before inference".to_string(),
+}),
+},
+}
+},
+},
+},
+}
     }
 }
 

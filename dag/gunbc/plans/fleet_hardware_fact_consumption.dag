@@ -1,37 +1,5 @@
 module gunbc.plans.fleet_hardware_fact_consumption
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Absent, Present, optional_is_absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { unbound_dissolution }
-import std.markdown { MarkdownBlock, MarkdownTableRow, TableBlock, AlignNone }
-import gunbc.plan { Plan, PlanRetiresWhen, PlanIsAuthorityOnly }
-import gunbc.markdown_helpers { h2, p, li, ul, cell, row }
-import gunbc.fleet.gpu_interconnect_observation {
-  gpu_pair_peer_access_is_absent, gpu_pair_interconnect_readings_complete, srv1_acs_redirects_at_both_root_ports,
-  srv1_iommu_translates_both_gpu_groups, srv1_gpu_peer_access_readings, srv1_collective_transport_readings,
-  srv1_interconnect_explanations, srv1_reading_is_read, srv1_reading_obligation, peer_access_is_absent,
-  HypothesisStanding, Hypothesis, Bet,
-}
-import gunbc.fleet.gpu_power_cap_boot_state {
-  srv1_power_cap_boot_units, srv1_cap_application_claims, srv1_gunbc_cap_unit_presence, unit_lines_can_fail,
-  gunbc_cap_unit_is_installed, boot_cap_actually_reduces_the_device_default, board_rests_on_its_own_default,
-  cap_application_claim_starts_from_the_device_default,
-  hand_applied_cap_mechanisms, hand_applied_cap_mechanisms_on, cap_unit_digest_discharge_read,
-  declared_path_host_hash_read, EveryCardOnTheHost, OneCardByUuid,
-  srv4_cap_unit_render_is_the_host_file, ken_t10_script_transcription_is_the_host_file,
-  cap_mechanisms_with_unread_lines,
-}
-import gunbc.fleet.cpu_freq_cap_boot_state {
-  cpu_freq_cap_mechanisms, cpu_freq_cap_mechanisms_on, cpu_freq_cap_standing_discharge_read,
-  cpu_freq_ceiling_standing_read, ceiling_backed_by_a_reading,
-  CeilingStands, CeilingSuperseded, CeilingStandingUnsaid,
-}
-import gunbc.fleet.fleet_host_power { confounded_host_power_readings, host_figure_is_still_inferred }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_e2d4b7, operator_host_srv1, operator_host_srv3, operator_host_srv4,
-}
-import gunbc.fleet.fleet_physical_inventory { gpu_board_01, gpu_board_04 }
 
 type MigrationReadings
   = ReadingsNotOwed
@@ -41,17 +9,17 @@ type MigrationReadings
 
 type MigrationStanding
   = MigrationUnstarted
-  | MigrationStartedHere { what: NonEmptyStr }
-  | MigrationOwnedByProgram { program: DeclarationRef }
+  | MigrationStartedHere { what: std.types.NonEmptyStr }
+  | MigrationOwnedByProgram { program: std.decl_ref.DeclarationRef }
 
 type ConsumerMigrationRow {
-  consumer: NonEmptyStr
+  consumer: std.types.NonEmptyStr
   readings: MigrationReadings
-  owner: DeclarationRef
-  inputs: NonEmptyStr
-  superseded: NonEmptyStr
-  waits_on: List<NonEmptyStr>
-  closes_on: NonEmptyStr
+  owner: std.decl_ref.DeclarationRef
+  inputs: std.types.NonEmptyStr
+  superseded: std.types.NonEmptyStr
+  waits_on: std.types.List<std.types.NonEmptyStr>
+  closes_on: std.types.NonEmptyStr
   standing: MigrationStanding
 }
 
@@ -63,17 +31,17 @@ fn migration_standing_text(s: MigrationStanding) -> String {
   }
 }
 
-fn owner_text(d: DeclarationRef) -> String {
+fn owner_text(d: std.decl_ref.DeclarationRef) -> String {
   join([d.module_path as String, "::", d.decl_name as String], "")
 }
 
-data thermal_program: DeclarationRef = decl_ref(module_path: "gunbc.plans.host_thermal_operating_point", decl_name: "host_thermal_operating_point_plan")
+data thermal_program: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.plans.host_thermal_operating_point", decl_name: "host_thermal_operating_point_plan")
 
-data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
+data fleet_hardware_consumer_migrations: std.types.List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "assembly, inventory and GPU card census",
     readings: ReadingsNotOwed,
-    owner: decl_ref(module_path: "gunbc.fleet.fleet_host_assembly", decl_name: "srv_assembly_components"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_assembly", decl_name: "srv_assembly_components"),
     inputs: "canonical asset identities, installation, lifecycle, catalog binding, procurement lot",
     superseded: "unread psu_srv1..psu_srv4 catalog rows; the census row naming the Max-Q only as a rental; RTX 2000 Ada with no host",
     waits_on: ["operator: srv2..srv4 and every other host's supply", "operator: owned T10 / spare module counts"],
@@ -83,7 +51,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "GPU power-cap realization",
     readings: Srv1PowerCapReadings,
-    owner: decl_ref(module_path: "gunbc.serving.gpu_power_state_policy", decl_name: "installed_gpu_cap_intents"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.serving.gpu_power_state_policy", decl_name: "installed_gpu_cap_intents"),
     inputs: "asset-to-device binding (gunbc.fleet.gpu_device_observation), the selected cap, the device range, the policy revision, the installed boot mechanism (gunbc.fleet.gpu_power_cap_boot_state) and the post-write per-UUID readback (gunbc.fleet.gpu_power_cap_converge)",
     superseded: "caps set by hand with nvidia-smi -pl, lost at reboot or device reinitialization",
     waits_on: ["the srv1 boot run of gunbc.fleet.gpu_power_cap_converge (the owed inhabitance receipt)", "re-realization on device reinitialization and on a device appearing (named obligations at gunbc.live_deploy.srv1_gpu_power_cap_unit srv1_gpu_power_cap_realization_triggers)"],
@@ -93,7 +61,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "boot and serving launch device selection",
     readings: ReadingsNotOwed,
-    owner: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_launch"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_launch"),
     inputs: "the declared GPU group and its resolved device identities; the cap readbacks the group requires",
     superseded: "--device nvidia.com/gpu=all and route device_index 0, which silently change meaning when a card is added",
     waits_on: ["GPU power-cap realization"],
@@ -103,7 +71,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "host power qualification",
     readings: ReadingsNotOwed,
-    owner: decl_ref(module_path: "product.node_power_envelope", decl_name: "psu_adequacy"),
+    owner: std.decl_ref.decl_ref(module_path: "product.node_power_envelope", decl_name: "psu_adequacy"),
     inputs: "the installed supply (assembly), supply paths (port, cable, connector), component budgets incl. accelerators, operating mode",
     superseded: "the frozen aggregate envelope, which has no accelerator term and admits no new host",
     waits_on: ["the MemoryConfiguration cutover (gunbc.host.memory_change_evaluation memory_change_consumer_frontiers)"],
@@ -113,7 +81,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "runner admission width",
     readings: ReadingsNotOwed,
-    owner: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "derived_runner_slots_of"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "derived_runner_slots_of"),
     inputs: "the existing CPU, memory and disk axes plus the host's adopted operating restrictions (thermal ceiling, clock cap)",
     superseded: "runner caps set outside the canonical width (the srv3/srv4 12-runner restriction of 2026-11-05)",
     waits_on: [],
@@ -123,7 +91,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "cooling policy adoption and qualification",
     readings: ReadingsNotOwed,
-    owner: decl_ref(module_path: "gunbc.bmc.altrad8ud_fan_program", decl_name: "altrad8ud_fan_check"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.bmc.altrad8ud_fan_program", decl_name: "altrad8ud_fan_check"),
     inputs: "installed cooling, fan wiring, zone reach, workload and thermal evidence",
     superseded: "a CPU-cooler catalog compatibility verdict standing in for GPU or DIMM thermal qualification",
     waits_on: [],
@@ -133,7 +101,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "serving memory and host budget",
     readings: ReadingsNotOwed,
-    owner: decl_ref(module_path: "gunbc.serving.serving_host_memory", decl_name: "serving_host_memory_consumer_frontier"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_host_memory", decl_name: "serving_host_memory_consumer_frontier"),
     inputs: "the engine and cache allowance, the effective cgroup hierarchy, shared-host claims",
     superseded: "srv1-inference.slice MemoryMax=80G beside a container --memory=130g, each authored separately",
     waits_on: ["a read of srv1's effective cgroup hierarchy"],
@@ -143,7 +111,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "topology and benchmark applicability",
     readings: Srv1InterconnectReadings,
-    owner: decl_ref(module_path: "gunbc.serving.flash_next_maxq_fork_measurements", decl_name: "flash_next_maxq_fork_measurements_frontier"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.serving.flash_next_maxq_fork_measurements", decl_name: "flash_next_maxq_fork_measurements_frontier"),
     inputs: "the exact device group, placement, interconnect, software, caps and workload a reading was taken on",
     superseded: "readings from a rented two-card PCIe 5 host read as if they described srv1's PCIe 4 pair",
     waits_on: ["a cross-topology read on this host -- the same instrument at TP=2 and at 2xTP=1 -- named in srv1_collective_read_obligation. The unloaded re-run this row used to wait on is EXECUTED and recorded (srv1_collective_read_executed_2026_11_09, 2026-11-09T22:40:35Z): the 2x delta between the arms did not survive an unloaded host, so it is no longer a reason to distrust these readings; what stays open is that the TP margin itself is still unexplained."],
@@ -153,7 +121,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "router admission ceiling",
     readings: ReadingsNotOwed,
-    owner: decl_ref(module_path: "gunbc.serving.serving_enrollment", decl_name: "serving_replica_route"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_enrollment", decl_name: "serving_replica_route"),
     inputs: "applicable serving evidence and the operator's explicit ceiling",
     superseded: "capacity raised because a card was installed",
     waits_on: ["topology and benchmark applicability"],
@@ -163,7 +131,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "mechanical and card-cooling artifacts",
     readings: ReadingsNotOwed,
-    owner: decl_ref(module_path: "product.printed_chassis.duct_card_catalog", decl_name: "duct_card_catalog_consumer_frontier"),
+    owner: std.decl_ref.decl_ref(module_path: "product.printed_chassis.duct_card_catalog", decl_name: "duct_card_catalog_consumer_frontier"),
     inputs: "the selected card's geometry, installation envelope, cable bend clearance, fan geometry",
     superseded: "card-cooling route reports on A16-specific inputs",
     waits_on: [],
@@ -173,7 +141,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "energy and cost",
     readings: HandAppliedPowerCapReadings,
-    owner: decl_ref(module_path: "gunbc.fleet.fleet_work_energy_cost", decl_name: "work_energy_cost"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_work_energy_cost", decl_name: "work_energy_cost"),
     inputs: "an applicable observed power reading, its measurement scope, workload attribution, and the host's power STATE -- the GPU cap it runs under and the CPU frequency ceiling its cores are held at",
     superseded: "gunbc.fleet.fleet_host_power srv1_power (94 W, 2026-09-05) selected by host name for a materially changed assembly, and a draw figure priced as if it described a host whose clock nobody can name",
     waits_on: ["a measured host draw taken against each host's declared assembly: srv1 and srv4 keep REFUSING the 94 W accelerator-free basis (gunbc.fleet.fleet_work_energy_cost), and srv3 and srv4 now price under a ceiling that STANDS (gunbc.fleet.cpu_freq_cap_boot_state CeilingStands, the operator's 2026-11-24 22:03-22:05 UTC ssh pass), so the measurement -- not the clock, not the cap digests, which this row used to wait on -- is what is left open"],
@@ -183,7 +151,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "owned-hardware population and dispositions",
     readings: ReadingsNotOwed,
-    owner: decl_ref(module_path: "gunbc.hostname_allocation", decl_name: "operator_hosts"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.hostname_allocation", decl_name: "operator_hosts"),
     inputs: "physical units, assemblies, ownership and lifecycle (installed, pending qualification, spare, retired or disposed, provider-managed)",
     superseded: "the identity roster read as a count of machines (srv13 and srv15 name one board; provider guests are rows)",
     waits_on: ["operator: addresses or access for srv3, srv13..srv16, mtcollins1, mtjade1, the host-* machines and the Sparks"],
@@ -193,7 +161,7 @@ data fleet_hardware_consumer_migrations: List<ConsumerMigrationRow> = [
   ConsumerMigrationRow {
     consumer: "CPU clock realization, and the cap files' own hashes",
     readings: HandAppliedPowerCapReadings,
-    owner: decl_ref(module_path: "gunbc.fleet.cpu_freq_cap_boot_state", decl_name: "cpu_freq_cap_mechanisms"),
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.fleet.cpu_freq_cap_boot_state", decl_name: "cpu_freq_cap_mechanisms"),
     inputs: "cpu-freq-cap.service and /usr/local/sbin/cpu-freq-cap.sh as bytes (rendered, digest-checked), the hosts' current scaling limits (read holding on all five hosts), the srv4 GPU cap unit and ken's T10 cap script (rendered and transcribed), and the two cap files whose bytes the final-state pass hashed without quoting",
     superseded: "the cap files kept current by hand on each host with no observation leg to say what they hold, and the applied 2.0 GHz read as if it were the clock the hosts are under now -- both halves of which the 2026-11-24 final-state pass retired: the emitted bytes hash to what the hosts hashed, and the standing is read rather than asserted",
     waits_on: [
@@ -215,49 +183,49 @@ fn migration_evidence_text(r: ConsumerMigrationRow) -> String {
 }
 
 fn cap_mechanisms_recorded_phrase() -> String {
-  let on_srv3 = hand_applied_cap_mechanisms_on(host: operator_host_srv3)
-  let on_srv4 = hand_applied_cap_mechanisms_on(host: operator_host_srv4)
-  let on_ken = hand_applied_cap_mechanisms_on(host: operator_host_e2d4b7)
-  if hand_applied_cap_mechanisms.length() == 3 && on_srv3.length() == 1 && on_srv4.length() == 1 && on_ken.length() == 1 { "all three hand-applied GPU caps on their hosts" } else { "A HAND-APPLIED GPU CAP IS OFF ITS HOST" }
+  let on_srv3 = gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let on_srv4 = gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  let on_ken = gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+  if gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms.length() == 3 && on_srv3.length() == 1 && on_srv4.length() == 1 && on_ken.length() == 1 { "all three hand-applied GPU caps on their hosts" } else { "A HAND-APPLIED GPU CAP IS OFF ITS HOST" }
 }
 
 fn cap_reaches_every_card_phrase() -> String {
-  if hand_applied_cap_mechanisms.all(m => match m.reaches {
-    EveryCardOnTheHost => true
-    OneCardByUuid { gpu_uuid: _ } => false
+  if gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms.all(m => match m.reaches {
+    gunbc.fleet.gpu_power_cap_boot_state.EveryCardOnTheHost => true
+    gunbc.fleet.gpu_power_cap_boot_state.OneCardByUuid { gpu_uuid: _ } => false
   }) { "each cap reaches every card on its host" } else { "A CAP CLAIMS ONLY ONE CARD, WHICH THE 2026-11-24 READ DID NOT SHOW" }
 }
 
 fn cap_digests_verifiable_phrase() -> String {
-  let each_honest = hand_applied_cap_mechanisms.all(m => match cap_unit_digest_discharge_read(d: m.content_digest) {
-    Present { value: owed } => (owed as String) == (declared_path_host_hash_read as String)
-    Absent => true
+  let each_honest = gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms.all(m => match gunbc.fleet.gpu_power_cap_boot_state.cap_unit_digest_discharge_read(d: m.content_digest) {
+    std.optional.Present { value: owed } => (owed as String) == (gunbc.fleet.gpu_power_cap_boot_state.declared_path_host_hash_read as String)
+    std.optional.Absent => true
   })
-  if each_honest && srv4_cap_unit_render_is_the_host_file() && ken_t10_script_transcription_is_the_host_file()
-    && cap_mechanisms_with_unread_lines().length() == 1 {
+  if each_honest && gunbc.fleet.gpu_power_cap_boot_state.srv4_cap_unit_render_is_the_host_file() && gunbc.fleet.gpu_power_cap_boot_state.ken_t10_script_transcription_is_the_host_file()
+    && gunbc.fleet.gpu_power_cap_boot_state.cap_mechanisms_with_unread_lines().length() == 1 {
       "every cap file digest is read and rendered, or a marking carrying the hash read it owes"
     } else { "A CAP FILE DIGEST CLAIMS MORE THAN ITS BYTES SUPPORT" }
 }
 
 fn cpu_ceiling_standing_phrase() -> String {
-  let each_answers_with_its_read = cpu_freq_cap_mechanisms.all(m =>
+  let each_answers_with_its_read = gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_mechanisms.all(m =>
     match m.standing {
-      CeilingStands { applied_on: _ } =>
-        ceiling_backed_by_a_reading(m: m) && optional_is_absent(opt: cpu_freq_cap_standing_discharge_read(m: m))
-      CeilingSuperseded { applied_on: _, superseded_on: _, superseded_by: _, figure_standing_today: _, why: _ } => true
-      CeilingStandingUnsaid { applied_on: _, unsaid_because: _, competing_reports: _, figure_standing_today: _ } =>
-        match cpu_freq_cap_standing_discharge_read(m: m) {
-          Present { value: owed } => (owed as String) == (cpu_freq_ceiling_standing_read as String)
-          Absent => false
+      gunbc.fleet.cpu_freq_cap_boot_state.CeilingStands { applied_on: _ } =>
+        gunbc.fleet.cpu_freq_cap_boot_state.ceiling_backed_by_a_reading(m: m) && std.optional.optional_is_absent(opt: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_standing_discharge_read(m: m))
+      gunbc.fleet.cpu_freq_cap_boot_state.CeilingSuperseded { applied_on: _, superseded_on: _, superseded_by: _, figure_standing_today: _, why: _ } => true
+      gunbc.fleet.cpu_freq_cap_boot_state.CeilingStandingUnsaid { applied_on: _, unsaid_because: _, competing_reports: _, figure_standing_today: _ } =>
+        match gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_standing_discharge_read(m: m) {
+          std.optional.Present { value: owed } => (owed as String) == (gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_ceiling_standing_read as String)
+          std.optional.Absent => false
         }
     })
-  if cpu_freq_cap_mechanisms.length() == 8 && each_answers_with_its_read {
+  if gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_mechanisms.length() == 8 && each_answers_with_its_read {
     "all eight CPU ceilings stand under a read; none answers without the read it owes"
   } else { "A CPU CEILING ANSWERS WITHOUT THE READ IT OWES, OR A HOST LOST ITS ROW" }
 }
 
 fn confounded_wattage_phrase() -> String {
-  if confounded_host_power_readings.length() == 2 && confounded_host_power_readings.all(r => host_figure_is_still_inferred(host: r.host)) { "the cap-day wattages stay out of the priced figures, both hosts still inferred" } else { "A CONFOUNDED WATTAGE HAS REACHED A PRICED FIGURE" }
+  if gunbc.fleet.fleet_host_power.confounded_host_power_readings.length() == 2 && gunbc.fleet.fleet_host_power.confounded_host_power_readings.all(r => gunbc.fleet.fleet_host_power.host_figure_is_still_inferred(host: r.host)) { "the cap-day wattages stay out of the priced figures, both hosts still inferred" } else { "A CONFOUNDED WATTAGE HAS REACHED A PRICED FIGURE" }
 }
 
 fn hand_applied_power_cap_evidence() -> String {
@@ -265,40 +233,40 @@ fn hand_applied_power_cap_evidence() -> String {
 }
 
 fn peer_access_phrase() -> String {
-  if gpu_pair_peer_access_is_absent(host: operator_host_srv1, left_board: gpu_board_04, right_board: gpu_board_01) { "peer access refused in both directions" } else { "PEER ACCESS NOT ESTABLISHED" }
+  if gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01) { "peer access refused in both directions" } else { "PEER ACCESS NOT ESTABLISHED" }
 }
 
 fn pair_readings_phrase() -> String {
-  if gpu_pair_interconnect_readings_complete(host: operator_host_srv1, left_board: gpu_board_04, right_board: gpu_board_01) { "pair readings complete" } else { "PAIR READINGS INCOMPLETE" }
+  if gunbc.fleet.gpu_interconnect_observation.gpu_pair_interconnect_readings_complete(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01) { "pair readings complete" } else { "PAIR READINGS INCOMPLETE" }
 }
 
 fn first_hand_phrase() -> String {
-  if srv1_gpu_peer_access_readings.all(r => srv1_reading_is_read(w: r.warrant)) && srv1_collective_transport_readings.all(c => srv1_reading_is_read(w: c.warrant)) { "every row first-hand" } else { "A ROW IS NOT FIRST-HAND" }
+  if gunbc.fleet.gpu_interconnect_observation.srv1_gpu_peer_access_readings.all(r => gunbc.fleet.gpu_interconnect_observation.srv1_reading_is_read(w: r.warrant)) && gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings.all(c => gunbc.fleet.gpu_interconnect_observation.srv1_reading_is_read(w: c.warrant)) { "every row first-hand" } else { "A ROW IS NOT FIRST-HAND" }
 }
 
 fn acs_phrase() -> String {
-  if srv1_acs_redirects_at_both_root_ports() { "ACS redirecting" } else { "ACS NOT REDIRECTING" }
+  if gunbc.fleet.gpu_interconnect_observation.srv1_acs_redirects_at_both_root_ports() { "ACS redirecting" } else { "ACS NOT REDIRECTING" }
 }
 
 fn iommu_phrase() -> String {
-  if srv1_iommu_translates_both_gpu_groups() { "SMMU translating" } else { "SMMU NOT TRANSLATING" }
+  if gunbc.fleet.gpu_interconnect_observation.srv1_iommu_translates_both_gpu_groups() { "SMMU translating" } else { "SMMU NOT TRANSLATING" }
 }
 
 fn reread_phrase() -> String {
-  let owed_here = srv1_gpu_peer_access_readings.any(r => match srv1_reading_obligation(w: r.warrant) {
-    Absent => false
-    Present { value: _ } => true
-  }) || srv1_collective_transport_readings.any(c => match srv1_reading_obligation(w: c.warrant) {
-    Absent => false
-    Present { value: _ } => true
+  let owed_here = gunbc.fleet.gpu_interconnect_observation.srv1_gpu_peer_access_readings.any(r => match gunbc.fleet.gpu_interconnect_observation.srv1_reading_obligation(w: r.warrant) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  }) || gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings.any(c => match gunbc.fleet.gpu_interconnect_observation.srv1_reading_obligation(w: c.warrant) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   })
   if owed_here { "re-read owed" } else { "nothing re-read owed" }
 }
 
 fn explanation_phrase() -> String {
-  if srv1_interconnect_explanations.all(e => match e.standing {
-    Hypothesis { claim: _, would_be_settled_by: _ } => true
-    Bet { claim: _, would_be_settled_by: _ } => true
+  if gunbc.fleet.gpu_interconnect_observation.srv1_interconnect_explanations.all(e => match e.standing {
+    gunbc.fleet.gpu_interconnect_observation.Hypothesis { claim: _, would_be_settled_by: _ } => true
+    gunbc.fleet.gpu_interconnect_observation.Bet { claim: _, would_be_settled_by: _ } => true
   }) { "explanations stand as hypothesis or bet" } else { "AN EXPLANATION IS OVERSTATED" }
 }
 
@@ -307,66 +275,66 @@ fn srv1_interconnect_evidence() -> String {
 }
 
 fn unit_lines_phrase() -> String {
-  if srv1_power_cap_boot_units.all(u => unit_lines_can_fail(unit: u)) { "boot unit installed, its lines can fail it" } else { "BOOT UNIT SILENCED, ABSENT OR EMPTY" }
+  if gunbc.fleet.gpu_power_cap_boot_state.srv1_power_cap_boot_units.all(u => gunbc.fleet.gpu_power_cap_boot_state.unit_lines_can_fail(unit: u)) { "boot unit installed, its lines can fail it" } else { "BOOT UNIT SILENCED, ABSENT OR EMPTY" }
 }
 
 fn cap_below_default_phrase() -> String {
-  if srv1_power_cap_boot_units.all(u => boot_cap_actually_reduces_the_device_default(unit: u)) { "cap sits below the card's own read default" } else { "CAP NOT BELOW THE READ DEFAULT" }
+  if gunbc.fleet.gpu_power_cap_boot_state.srv1_power_cap_boot_units.all(u => gunbc.fleet.gpu_power_cap_boot_state.boot_cap_actually_reduces_the_device_default(unit: u)) { "cap sits below the card's own read default" } else { "CAP NOT BELOW THE READ DEFAULT" }
 }
 
 fn max_q_phrase() -> String {
-  if board_rests_on_its_own_default(board: gpu_board_04) { "Max-Q rests on its own default" } else { "MAX-Q NOT ON ITS DEFAULT" }
+  if gunbc.fleet.gpu_power_cap_boot_state.board_rests_on_its_own_default(board: gunbc.fleet.fleet_asset_identity.gpu_board_04) { "Max-Q rests on its own default" } else { "MAX-Q NOT ON ITS DEFAULT" }
 }
 
 fn journal_phrase() -> String {
-  if srv1_cap_application_claims.all(c => cap_application_claim_starts_from_the_device_default(claim: c)) { "journal's from-watts matches the read default" } else { "JOURNAL AND DEVICE ROW DISAGREE" }
+  if gunbc.fleet.gpu_power_cap_boot_state.srv1_cap_application_claims.all(c => gunbc.fleet.gpu_power_cap_boot_state.cap_application_claim_starts_from_the_device_default(claim: c)) { "journal's from-watts matches the read default" } else { "JOURNAL AND DEVICE ROW DISAGREE" }
 }
 
 fn gunbc_unit_phrase() -> String {
-  if gunbc_cap_unit_is_installed(p: srv1_gunbc_cap_unit_presence) { "gunbc's unit installed" } else { "gunbc's unit not installed" }
+  if gunbc.fleet.gpu_power_cap_boot_state.gunbc_cap_unit_is_installed(p: gunbc.fleet.gpu_power_cap_boot_state.srv1_gunbc_cap_unit_presence) { "gunbc's unit installed" } else { "gunbc's unit not installed" }
 }
 
 fn srv1_power_cap_evidence() -> String {
   join([unit_lines_phrase(), "; ", cap_below_default_phrase(), "; ", max_q_phrase(), "; ", journal_phrase(), "; ", gunbc_unit_phrase()])
 }
 
-fn migration_row_markdown(r: ConsumerMigrationRow) -> MarkdownTableRow {
-  row(cells: [
-    cell(text: r.consumer as String),
-    cell(text: owner_text(d: r.owner)),
-    cell(text: r.superseded as String),
-    cell(text: r.closes_on as String),
-    cell(text: migration_standing_text(s: r.standing)),
-    cell(text: migration_evidence_text(r: r)),
+fn migration_row_markdown(r: ConsumerMigrationRow) -> std.markdown.MarkdownTableRow {
+  gunbc.markdown_helpers.row(cells: [
+    gunbc.markdown_helpers.cell(text: r.consumer as String),
+    gunbc.markdown_helpers.cell(text: owner_text(d: r.owner)),
+    gunbc.markdown_helpers.cell(text: r.superseded as String),
+    gunbc.markdown_helpers.cell(text: r.closes_on as String),
+    gunbc.markdown_helpers.cell(text: migration_standing_text(s: r.standing)),
+    gunbc.markdown_helpers.cell(text: migration_evidence_text(r: r)),
   ])
 }
 
-fn fleet_hardware_fact_consumption_body() -> List<MarkdownBlock> {
+fn fleet_hardware_fact_consumption_body() -> std.types.List<std.markdown.MarkdownBlock> {
   [
-    p(text: "The operator's intent (2026-11-07): changing installed hardware or an operating decision changes the configuration, admission or capacity it bears on, and the repository keeps that intent. srv1's two RTX PRO 6000 cards at the operator's 300 W cap on an ASRock PG-1600G are the first complete example."),
-    h2(text: "Consumer migrations"),
-    p(text: "One row per consumer that must come to read the hardware authority instead of an independent value or a bypass. A row closes on its stated evidence only: a merged model, an adopted decision, a matching host and a setting that survives its lifecycle are four separate states."),
-    TableBlock {
-      header: row(cells: [cell(text: "consumer"), cell(text: "owner"), cell(text: "superseded"), cell(text: "closes on"), cell(text: "standing"), cell(text: "readings (computed from the reading modules)")]),
-      alignments: [AlignNone, AlignNone, AlignNone, AlignNone, AlignNone, AlignNone],
+    gunbc.markdown_helpers.p(text: "The operator's intent (2026-11-07): changing installed hardware or an operating decision changes the configuration, admission or capacity it bears on, and the repository keeps that intent. srv1's two RTX PRO 6000 cards at the operator's 300 W cap on an ASRock PG-1600G are the first complete example."),
+    gunbc.markdown_helpers.h2(text: "Consumer migrations"),
+    gunbc.markdown_helpers.p(text: "One row per consumer that must come to read the hardware authority instead of an independent value or a bypass. A row closes on its stated evidence only: a merged model, an adopted decision, a matching host and a setting that survives its lifecycle are four separate states."),
+    std.markdown.TableBlock {
+      header: gunbc.markdown_helpers.row(cells: [gunbc.markdown_helpers.cell(text: "consumer"), gunbc.markdown_helpers.cell(text: "owner"), gunbc.markdown_helpers.cell(text: "superseded"), gunbc.markdown_helpers.cell(text: "closes on"), gunbc.markdown_helpers.cell(text: "standing"), gunbc.markdown_helpers.cell(text: "readings (computed from the reading modules)")]),
+      alignments: [std.markdown.AlignNone, std.markdown.AlignNone, std.markdown.AlignNone, std.markdown.AlignNone, std.markdown.AlignNone, std.markdown.AlignNone],
       rows: map(fleet_hardware_consumer_migrations, r => migration_row_markdown(r: r)),
     },
-    h2(text: "Sequence"),
-    ul(items: [
-      li(text: "1. Reconcile facts and persist decisions already made: assembly, GPU assets and device observations, procurement, the 300 W decision, census, population dispositions, and these rows."),
-      li(text: "2. One real path for manual GPU policy: resolve devices, validate, apply, read back independently, gate the selected serving configuration on it, re-realize after lifecycle changes."),
-      li(text: "3. Migrate the remaining consumers across the fleet, removing each superseded authoring as its consumer moves; historical readings stay as history and stop serving as current evidence."),
-      li(text: "4. Qualify the mixed-card TP=2 configuration once the second card is powered, then transition through the existing maintenance path."),
+    gunbc.markdown_helpers.h2(text: "Sequence"),
+    gunbc.markdown_helpers.ul(items: [
+      gunbc.markdown_helpers.li(text: "1. Reconcile facts and persist decisions already made: assembly, GPU assets and device observations, procurement, the 300 W decision, census, population dispositions, and these rows."),
+      gunbc.markdown_helpers.li(text: "2. One real path for manual GPU policy: resolve devices, validate, apply, read back independently, gate the selected serving configuration on it, re-realize after lifecycle changes."),
+      gunbc.markdown_helpers.li(text: "3. Migrate the remaining consumers across the fleet, removing each superseded authoring as its consumer moves; historical readings stay as history and stop serving as current evidence."),
+      gunbc.markdown_helpers.li(text: "4. Qualify the mixed-card TP=2 configuration once the second card is powered, then transition through the existing maintenance path."),
     ]),
   ]
 }
 
-data fleet_hardware_fact_consumption_plan: Plan = Plan {
+data fleet_hardware_fact_consumption_plan: gunbc.plan.Plan = gunbc.plan.Plan {
   slug: "fleet-hardware-fact-consumption",
   title: "Fleet hardware facts, consumed: every installed-hardware fact and operating decision read by the configuration, admission and capacity derivations it bears on",
   body: fleet_hardware_fact_consumption_body(),
-  retirement: PlanRetiresWhen {
-    condition: unbound_dissolution(description: "Retire when every row of fleet_hardware_consumer_migrations has closed on its stated evidence (or moved to the program that owns it and closed there), each superseded independent authoring or bypass is removed, and the owned-hardware population carries an explicit disposition for every physical unit."),
+  retirement: gunbc.plan.PlanRetiresWhen {
+    condition: std.dissolution.unbound_dissolution(description: "Retire when every row of fleet_hardware_consumer_migrations has closed on its stated evidence (or moved to the program that owns it and closed there), each superseded independent authoring or bypass is removed, and the owned-hardware population carries an explicit disposition for every physical unit."),
   },
-  projection: PlanIsAuthorityOnly,
+  projection: gunbc.plan.PlanIsAuthorityOnly,
 }

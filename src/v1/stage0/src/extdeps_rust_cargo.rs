@@ -7,17 +7,12 @@ use self::CargoTarget::*;
 use self::RustEdition::*;
 use self::TestHarness::*;
 pub use crate::extdeps_external_authority::ExternalAuthority;
-pub use crate::extdeps_rust_version::{
-    CargoPackageVersion, CargoToolVersionFloor, CargoVersionRequirement,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_types::{Bool, FilePathParts, List, NonEmptyStr};
-use crate::std_workspace_artifact::FootprintProvenance::CitedUpstream;
-use crate::std_workspace_artifact::IgnoreReason::{LocalCacheState, RegenerableFromSource};
-pub use crate::std_workspace_artifact::{
-    FootprintProvenance, IgnoreReason, WorkspaceArtifact, WorkspaceFootprint,
-};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+pub use crate::std_types::FilePathParts;
+use crate::std_workspace_artifact::FootprintProvenance::*;
+use crate::std_workspace_artifact::IgnoreReason::*;
+pub use crate::std_workspace_artifact::{FootprintProvenance, IgnoreReason, WorkspaceFootprint};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -28,8 +23,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "doc.rust-lang.org/cargo/".to_string(),
     }),
@@ -68,20 +63,20 @@ pub fn default_rust_edition() -> RustEdition {
     CACHED.with(|c: &RustEdition| c.clone())
 }
 
-pub fn min_cargo_version() -> CargoToolVersionFloor {
+pub fn min_cargo_version() -> crate::extdeps_rust_version::CargoToolVersionFloor {
     thread_local! {
-        static CACHED: CargoToolVersionFloor = {
+        static CACHED: crate::extdeps_rust_version::CargoToolVersionFloor = {
             serde_json::from_str("\">= 1.56\"")
                 .expect("valid data definition")
         };
     }
-    CACHED.with(|c: &CargoToolVersionFloor| c.clone())
+    CACHED.with(|c: &crate::extdeps_rust_version::CargoToolVersionFloor| c.clone())
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CargoPackage {
     pub name: String,
-    pub version: CargoPackageVersion,
+    pub version: crate::extdeps_rust_version::CargoPackageVersion,
     pub edition: RustEdition,
     pub path: String,
 }
@@ -90,7 +85,7 @@ pub struct CargoPackage {
 #[serde(tag = "_variant")]
 pub enum CargoDepSource {
     RegistryDep {
-        version: CargoVersionRequirement,
+        version: crate::extdeps_rust_version::CargoVersionRequirement,
         default_features: bool,
         features: Rc<Vec<String>>,
     },
@@ -131,16 +126,16 @@ pub fn cargo_target_source_path(
     package_name: String,
 ) -> Rc<FilePathParts> {
     match (*target.clone()).clone() {
-        crate::extdeps_rust_cargo::CargoTarget::Lib => Rc::new(FilePathParts {
+        crate::extdeps_rust_cargo::CargoTarget::Lib => Rc::new(crate::std_types::FilePathParts {
             segments: Rc::new(vec!["src".to_string(), "lib.rs".to_string()]),
         }),
         crate::extdeps_rust_cargo::CargoTarget::Bin { name: name, .. } => {
             if (name.clone() == package_name.clone()) {
-                Rc::new(FilePathParts {
+                Rc::new(crate::std_types::FilePathParts {
                     segments: Rc::new(vec!["src".to_string(), "main.rs".to_string()]),
                 })
             } else {
-                Rc::new(FilePathParts {
+                Rc::new(crate::std_types::FilePathParts {
                     segments: Rc::new(vec![
                         "src".to_string(),
                         "bin".to_string(),
@@ -150,7 +145,7 @@ pub fn cargo_target_source_path(
             }
         }
         crate::extdeps_rust_cargo::CargoTarget::CargoTest { name: name, .. } => {
-            Rc::new(FilePathParts {
+            Rc::new(crate::std_types::FilePathParts {
                 segments: Rc::new(vec![
                     "tests".to_string(),
                     v1_rt::concat(name.clone(), ".rs".to_string()),
@@ -158,7 +153,7 @@ pub fn cargo_target_source_path(
             })
         }
         crate::extdeps_rust_cargo::CargoTarget::Example { name: name, .. } => {
-            Rc::new(FilePathParts {
+            Rc::new(crate::std_types::FilePathParts {
                 segments: Rc::new(vec![
                     "examples".to_string(),
                     v1_rt::concat(name.clone(), ".rs".to_string()),
@@ -166,7 +161,7 @@ pub fn cargo_target_source_path(
             })
         }
         crate::extdeps_rust_cargo::CargoTarget::Bench { name: name, .. } => {
-            Rc::new(FilePathParts {
+            Rc::new(crate::std_types::FilePathParts {
                 segments: Rc::new(vec![
                     "benches".to_string(),
                     v1_rt::concat(name.clone(), ".rs".to_string()),
@@ -178,13 +173,13 @@ pub fn cargo_target_source_path(
 
 pub fn rust_module_candidate_paths(stem: String) -> Rc<Vec<Rc<FilePathParts>>> {
     Rc::new(vec![
-        Rc::new(FilePathParts {
+        Rc::new(crate::std_types::FilePathParts {
             segments: Rc::new(vec![
                 "src".to_string(),
                 v1_rt::concat(stem.clone(), ".rs".to_string()),
             ]),
         }),
-        Rc::new(FilePathParts {
+        Rc::new(crate::std_types::FilePathParts {
             segments: Rc::new(vec!["src".to_string(), stem.clone(), "mod.rs".to_string()]),
         }),
     ])
@@ -228,8 +223,8 @@ pub fn default_profile() -> String {
 pub fn cargo_environment_variables_authority() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "doc.rust-lang.org/cargo/reference/environment-variables.html".to_string(),
     }),
@@ -275,7 +270,7 @@ pub fn cargo_workspace_footprint(
     target_dir_patterns: Rc<Vec<String>>,
     cargo_home_pattern: String,
 ) -> Rc<WorkspaceFootprint> {
-    Rc::new(WorkspaceFootprint {
+    Rc::new(crate::std_workspace_artifact::WorkspaceFootprint {
         provenance: Rc::new(FootprintProvenance::CitedUpstream {
             display: "Cargo build artifacts".to_string(),
             upstream: "doc.rust-lang.org/cargo/".to_string(),
@@ -284,7 +279,7 @@ pub fn cargo_workspace_footprint(
             Rc::new({
                 let mut __result = Vec::new();
                 for p in target_dir_patterns.iter().cloned() {
-                    __result.push(Rc::new(WorkspaceArtifact {
+                    __result.push(Rc::new(crate::std_workspace_artifact::WorkspaceArtifact {
                         pattern: p.clone(),
                         meaning: "cargo build output tree (compiled artifacts, incremental state)"
                             .to_string(),
@@ -293,11 +288,13 @@ pub fn cargo_workspace_footprint(
                 }
                 __result
             }),
-            Rc::new(vec![Rc::new(WorkspaceArtifact {
-                pattern: cargo_home_pattern.clone(),
-                meaning: "CARGO_HOME registry/cache; may include git checkouts".to_string(),
-                reason: Rc::new(IgnoreReason::LocalCacheState),
-            })]),
+            Rc::new(vec![Rc::new(
+                crate::std_workspace_artifact::WorkspaceArtifact {
+                    pattern: cargo_home_pattern.clone(),
+                    meaning: "CARGO_HOME registry/cache; may include git checkouts".to_string(),
+                    reason: Rc::new(IgnoreReason::LocalCacheState),
+                },
+            )]),
         ),
     })
 }

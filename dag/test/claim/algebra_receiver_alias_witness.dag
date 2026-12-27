@@ -1,55 +1,43 @@
 module test.claim.algebra_receiver_alias_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_all_blocking,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-}
 
 data nominal_return_source: String = "module alias_nominal_return\nimport std.types { Int, List }\nimport std.algebra { Empty, FreeMonoid }\nfn asks() -> FreeMonoid<Int> { [1, 2] |> fold(init: Empty, f: fn(acc, value) { acc |> list_push(value) }) }\n"
 data alias_return_source: String = "module alias_return\nimport std.types { Int, List }\nimport std.algebra { Empty, FreeMonoid }\nfn asks() -> List<Int> { [1, 2] |> fold(init: Empty, f: fn(acc, value) { acc |> list_push(value) }) }\n"
 data alias_field_source: String = "module alias_field\nimport std.types { Int, List }\nimport std.algebra { Empty, FreeMonoid }\ntype Box { values: List<Int> }\nfn asks() -> List<Int> { let b = Box { values: [1, 2] |> fold(init: Empty, f: fn(acc, value) { acc |> list_push(value) }) }; b.values }\n"
 data alias_initializer_source: String = "module alias_initializer\nimport std.types { Int, List }\nimport std.algebra { Empty, FreeMonoid }\nfn asks() -> List<Int> { let initial: FreeMonoid<Int> = Empty; [1, 2] |> fold(init: initial, f: fn(acc, value) { acc |> list_push(value) }) }\n"
 
-test fn nominal_return_is_an_acceptance_fixture() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: nominal_return_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn nominal_return_is_an_acceptance_fixture() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nominal_return_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-test fn alias_return_is_a_refusal_fixture() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: alias_return_source)),
-    selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
-    cmp: cmp_at_least(),
-    k: 1, measure: measure_occurrences()
+test fn alias_return_is_a_refusal_fixture() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: alias_return_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-test fn alias_field_is_a_refusal_fixture() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: alias_field_source)),
-    selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
-    cmp: cmp_at_least(),
-    k: 1, measure: measure_occurrences()
+test fn alias_field_is_a_refusal_fixture() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: alias_field_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-test fn explicit_initializer_is_an_acceptance_fixture() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: alias_initializer_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn explicit_initializer_is_an_acceptance_fixture() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: alias_initializer_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }

@@ -1,14 +1,7 @@
 module test.claim.live_deploy.approval_broker_helper_readback_real_execution
 
-import std.types { String, List }
-import extdeps.exec.command { LocalExec }
-import extdeps.languages.bash.invocation { bash_program_command }
-import gunbc.command_runner { run_shell_command_observe }
-import gunbc.live_deploy.emit { helper_snapshot_readback_command_at }
-import v2.extdeps.languages.bash_build { bash_build_word_cmdsubst, bash_build_command_from_lits }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data grant_marker: String = "GUNBC-GRANT-REACHED"
 
@@ -21,10 +14,10 @@ fn readback_program(setup: String) -> String {
     "cd \"$T\"\n",
     "mkdir -p a/b\n",
     setup,
-    helper_snapshot_readback_command_at(
+    gunbc.live_deploy.emit.helper_snapshot_readback_command_at(
       ancestors: ["a", "a/b"],
       dir: "a/b/snap",
-      owner: bash_build_word_cmdsubst(body: bash_build_command_from_lits(lits: ["id", "-un"])),
+      owner: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["id", "-un"])),
     ),
     "\n",
     "echo ", grant_marker, "\n",
@@ -38,46 +31,46 @@ fn reached(stdout: String) -> Bool {
 }
 
 test fn a_clean_observable_snapshot_reaches_the_grant_by_real_execution() -> Bool {
-  let obs = run_shell_command_observe(command: bash_program_command(script: readback_program(setup: clean_snapshot_setup)), transport: LocalExec)
+  let obs = gunbc.command_runner.run_shell_command_observe(command: extdeps.languages.bash.invocation.bash_program_command(script: readback_program(setup: clean_snapshot_setup)), transport: extdeps.exec.command.LocalExec)
   obs.exit_code == 0 && reached(stdout: obs.stdout)
 }
 
 test fn a_missing_snapshot_stops_before_the_grant_by_real_execution() -> Bool {
-  let obs = run_shell_command_observe(command: bash_program_command(script: readback_program(setup: "")), transport: LocalExec)
+  let obs = gunbc.command_runner.run_shell_command_observe(command: extdeps.languages.bash.invocation.bash_program_command(script: readback_program(setup: "")), transport: extdeps.exec.command.LocalExec)
   obs.exit_code != 0 && !reached(stdout: obs.stdout)
 }
 
 test fn a_missing_ancestor_stops_before_the_grant_by_real_execution() -> Bool {
-  let obs = run_shell_command_observe(
-    command: bash_program_command(script: readback_program(setup: concat(clean_snapshot_setup, "mv a/b a/moved\n"))),
-    transport: LocalExec,
+  let obs = gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.languages.bash.invocation.bash_program_command(script: readback_program(setup: concat(clean_snapshot_setup, "mv a/b a/moved\n"))),
+    transport: extdeps.exec.command.LocalExec,
   )
   obs.exit_code != 0 && !reached(stdout: obs.stdout)
 }
 
 test fn a_writable_entry_stops_before_the_grant_by_real_execution() -> Bool {
-  let obs = run_shell_command_observe(
-    command: bash_program_command(script: readback_program(setup: concat(clean_snapshot_setup, "chmod 664 a/b/snap/dag/sub/f.dag\n"))),
-    transport: LocalExec,
+  let obs = gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.languages.bash.invocation.bash_program_command(script: readback_program(setup: concat(clean_snapshot_setup, "chmod 664 a/b/snap/dag/sub/f.dag\n"))),
+    transport: extdeps.exec.command.LocalExec,
   )
   obs.exit_code != 0 && !reached(stdout: obs.stdout)
 }
 
 test fn a_symlink_in_the_snapshot_stops_before_the_grant_by_real_execution() -> Bool {
-  let obs = run_shell_command_observe(
-    command: bash_program_command(script: readback_program(setup: concat(clean_snapshot_setup, "ln -s /etc/passwd a/b/snap/dag/link\n"))),
-    transport: LocalExec,
+  let obs = gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.languages.bash.invocation.bash_program_command(script: readback_program(setup: concat(clean_snapshot_setup, "ln -s /etc/passwd a/b/snap/dag/link\n"))),
+    transport: extdeps.exec.command.LocalExec,
   )
   obs.exit_code != 0 && !reached(stdout: obs.stdout)
 }
 
 test fn a_symlinked_ancestor_stops_before_the_grant_by_real_execution() -> Bool {
-  let obs = run_shell_command_observe(
-    command: bash_program_command(script: readback_program(setup: concat(
+  let obs = gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.languages.bash.invocation.bash_program_command(script: readback_program(setup: concat(
       clean_snapshot_setup,
       "mv a/b a/real\nln -s \"$T/a/real\" a/b\n",
     ))),
-    transport: LocalExec,
+    transport: extdeps.exec.command.LocalExec,
   )
   obs.exit_code != 0 && !reached(stdout: obs.stdout)
 }

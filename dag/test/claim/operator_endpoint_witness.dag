@@ -1,329 +1,297 @@
 module test.claim.operator_endpoint_witness
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.optional { Present, Absent }
-import gunbc.harness.harness_operator_route {
-  operator_pin_plan, operator_pinned_post_request, operator_pinned_probe_request,
-  harness_router_operator_route, harness_strata_operator_route, harness_operator_unit_policy, operator_route_for_unit, HarnessOperatorRoute, PinnedServerCertificate, operator_models_url, operator_chat_completions_url, operator_endpoint_origin,
-  operator_header_line_from_key_text, operator_route_standing, operator_class_admission, operator_route_refusal_detail,
-  OperatorClassAdmitted, OperatorClassRefused,
-  OperatorModelsReading, OperatorFrontUnanswered, OperatorFrontCertificateRefused, OperatorProbeNotSent, OperatorModelsRefused, OperatorModelsAnswered,
-  operator_certificate_pin_decision, operator_round_fault, operator_round_fault_text, OperatorRoundFault, OperatorCertificateNotPinned, OperatorCertificateNotVerifiedForHost,
-  OperatorRouteServing, OperatorRouteModelNotAdmitted, OperatorRouteUnreachable, OperatorRouteUnreadable,
-  operator_custody_file_path, operator_credential_custody_of, OperatorCredentialCustody,
-  OperatorCredentialHandedByManager, OperatorCredentialInHome, OperatorCredentialUnlocated,
-  router_concurrency_budget_policy, strata_srv4_https_port, strata_srv4_certificate_not_after,
-}
-import gunbc.harness.harness_operator_credential { operator_route_credential_file, operator_route_certificate_file }
-import extdeps.cited_field { row_field_grounded, row_field_obligation }
-import gunbc.serving.router_dev_policy { router_dev_srv1_site }
-import gunbc.harness.harness_backend {
-  harness_operator_roster_step, harness_roster_of, HarnessRosterFold, HarnessBackendRoster,
-  HarnessBackendServing, HarnessBackendModelNotAdmitted,
-  HarnessRosterServing, HarnessRosterNoneServing, HarnessBackendUnreachable, HarnessBackendUnreadable,
-}
-import gunbc.harness.harness_hosted_route { BackendAdmittedByOperatorEndpoint, BackendAdmittedBySeat }
-import gunbc.harness.harness_turn { harness_backend_header_file }
-import gunbc.harness.harness_seat { harness_requirement_placement, harness_operator_placement_for_unit, AnyAdmittedModel }
-import gunbc.harness.harness_reasoning_wire {
-  Qwen3_8_27bOnNinfer, Qwen38FlashNextOnFabricRouter, Qwen38FlashNextIq3sOnSrv4Strata, NemotronUltraFreeOnOpenRouter, harness_serving_unit_wire, RunOnOperatorEndpoint, PlacedOnFleetSeat, LeasedFromHostedQuota,
-  harness_reasoning_kwargs_for, harness_strata_reasoning_kwargs, harness_unit_server_parses_reasoning, ReasoningOff, ReasoningStandard, ReasoningMaximum, ReasoningKwargsAdmitted, ReasoningLevelUnsupported,
-  harness_unit_model_id, harness_unit_reasoning_field,
-}
-import gunbc.serving.turn_admission { InteractiveQualitySensitive, BatchQualityTolerant }
-import std.operation_argv { operation_argv_bind_text, operation_argv_tokens_or_refusal_label, shell_materialize_operation_argv }
 
-fn w_empty_fold() -> HarnessRosterFold {
-  HarnessRosterFold { serving: [], declined: [], unresolved: [] }
+fn w_empty_fold() -> gunbc.harness.harness_backend.HarnessRosterFold {
+  gunbc.harness.harness_backend.HarnessRosterFold { serving: [], declined: [], unresolved: [] }
 }
 
 fn w_models_body(id: String) -> String {
   join(["{\"data\":[{\"id\":\"", id, "\",\"max_model_len\":262144,\"owned_by\":\"ninfer\"}]}"], "")
 }
 
-fn w_roster_after(reading: OperatorModelsReading) -> HarnessBackendRoster {
-  match operator_route_for_unit(unit: harness_operator_unit_policy) {
-    Present { value: route } => harness_roster_of(folded: harness_operator_roster_step(
-      acc: w_empty_fold(), route: route, standing: operator_route_standing(route: route, reading: reading)))
-    none => harness_roster_of(folded: HarnessRosterFold {
+fn w_roster_after(reading: gunbc.harness.harness_operator_route.OperatorModelsReading) -> gunbc.harness.harness_backend.HarnessBackendRoster {
+  match gunbc.harness.harness_operator_route.operator_route_for_unit(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy) {
+    std.optional.Present { value: route } => gunbc.harness.harness_backend.harness_roster_of(folded: gunbc.harness.harness_backend.harness_operator_roster_step(
+      acc: w_empty_fold(), route: route, standing: gunbc.harness.harness_operator_route.operator_route_standing(route: route, reading: reading)))
+    none => gunbc.harness.harness_backend.harness_roster_of(folded: gunbc.harness.harness_backend.HarnessRosterFold {
       serving: [], declined: [],
-      unresolved: [operator_route_refusal_detail(unit: harness_operator_unit_policy) as NonEmptyStr],
+      unresolved: [gunbc.harness.harness_operator_route.operator_route_refusal_detail(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy) as std.types.NonEmptyStr],
     })
   }
 }
 
 test fn the_roster_sees_the_operator_route_when_models_answers_with_its_model() -> Bool {
-  match w_roster_after(reading: OperatorModelsAnswered { body: w_models_body(id: "flash-next") }) {
-    HarnessRosterServing { serving: s, declined: d, unresolved: _ } =>
+  match w_roster_after(reading: (gunbc.harness.harness_operator_route.OperatorModelsAnswered { body: w_models_body(id: "flash-next") })) {
+    gunbc.harness.harness_backend.HarnessRosterServing { serving: s, declined: d, unresolved: _ } =>
       count(s) == 1 && count(d) == 0
-    HarnessRosterNoneServing { declined: _, unresolved: _ } => false
+    gunbc.harness.harness_backend.HarnessRosterNoneServing { declined: _, unresolved: _ } => false
   }
 }
 
 test fn an_unanswered_front_reads_unreachable_and_leaves_none_serving() -> Bool {
-  match w_roster_after(reading: OperatorFrontUnanswered { url: "https://192.168.1.203:18443/v1/models" }) {
-    HarnessRosterNoneServing { declined: d, unresolved: _ } =>
+  match w_roster_after(reading: (gunbc.harness.harness_operator_route.OperatorFrontUnanswered { url: "https://192.168.1.203:18443/v1/models" })) {
+    gunbc.harness.harness_backend.HarnessRosterNoneServing { declined: d, unresolved: _ } =>
       count(d) == 1 && fold(d, init: false, f: (hit, x) => hit || (match x.standing {
-        HarnessBackendUnreachable { url: _ } => true
-        HarnessBackendUnreadable { cause: _ } => false
-        HarnessBackendModelNotAdmitted { advertised: _ } => false
-        HarnessBackendServing { model: _, unit: _, readback: _ } => false
+        gunbc.harness.harness_backend.HarnessBackendUnreachable { url: _ } => true
+        gunbc.harness.harness_backend.HarnessBackendUnreadable { cause: _ } => false
+        gunbc.harness.harness_backend.HarnessBackendModelNotAdmitted { advertised: _ } => false
+        gunbc.harness.harness_backend.HarnessBackendServing { model: _, unit: _, readback: _ } => false
       }))
-    HarnessRosterServing { serving: _, declined: _, unresolved: _ } => false
+    gunbc.harness.harness_backend.HarnessRosterServing { serving: _, declined: _, unresolved: _ } => false
   }
 }
 
 test fn a_front_that_rejects_the_key_reads_unreadable_not_unreachable() -> Bool {
-  match operator_route_standing(route: harness_router_operator_route, reading: OperatorModelsRefused { url: "https://192.168.1.203:18443/v1/models", status: "401" }) {
-    OperatorRouteUnreadable { cause: c } => string_contains(s: c, pattern: "401")
-    OperatorRouteServing { model: _ } => false
-    OperatorRouteModelNotAdmitted { advertised: _ } => false
-    OperatorRouteUnreachable { url: _ } => false
+  match gunbc.harness.harness_operator_route.operator_route_standing(route: gunbc.harness.harness_operator_route.harness_router_operator_route, reading: (gunbc.harness.harness_operator_route.OperatorModelsRefused { url: "https://192.168.1.203:18443/v1/models", status: "401" })) {
+    gunbc.harness.harness_operator_route.OperatorRouteUnreadable { cause: c } => string_contains(s: c, pattern: "401")
+    gunbc.harness.harness_operator_route.OperatorRouteServing { model: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteModelNotAdmitted { advertised: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteUnreachable { url: _ } => false
   }
 }
 
 test fn a_refused_certificate_and_an_unsent_probe_read_unreadable_and_name_it() -> Bool {
-  (match operator_route_standing(route: harness_router_operator_route, reading: OperatorFrontCertificateRefused { url: "https://192.168.1.203:18443/v1/models", fault: OperatorCertificateNotPinned { curl_exit: 90 } }) {
-    OperatorRouteUnreadable { cause: c } => string_contains(s: c, pattern: "not the pinned one") && string_contains(s: c, pattern: "nothing was sent") && !string_contains(s: c, pattern: "trusted anchor")
-    OperatorRouteServing { model: _ } => false
-    OperatorRouteModelNotAdmitted { advertised: _ } => false
-    OperatorRouteUnreachable { url: _ } => false
-  }) && (match operator_route_standing(route: harness_router_operator_route, reading: OperatorFrontCertificateRefused { url: "https://192.168.1.203:18443/v1/models", fault: OperatorCertificateNotVerifiedForHost { curl_exit: 60 } }) {
-    OperatorRouteUnreadable { cause: c } => string_contains(s: c, pattern: "trusted anchor") && !string_contains(s: c, pattern: "not the pinned one")
-    OperatorRouteServing { model: _ } => false
-    OperatorRouteModelNotAdmitted { advertised: _ } => false
-    OperatorRouteUnreachable { url: _ } => false
-  }) && (match operator_route_standing(route: harness_router_operator_route, reading: OperatorProbeNotSent { url: "https://192.168.1.203:18443/v1/models", detail: "no credential" }) {
-    OperatorRouteUnreadable { cause: c } => string_contains(s: c, pattern: "was not sent")
-    OperatorRouteServing { model: _ } => false
-    OperatorRouteModelNotAdmitted { advertised: _ } => false
-    OperatorRouteUnreachable { url: _ } => false
+  (match gunbc.harness.harness_operator_route.operator_route_standing(route: gunbc.harness.harness_operator_route.harness_router_operator_route, reading: (gunbc.harness.harness_operator_route.OperatorFrontCertificateRefused { url: "https://192.168.1.203:18443/v1/models", fault: (gunbc.harness.harness_operator_route.OperatorCertificateNotPinned { curl_exit: 90 }) })) {
+    gunbc.harness.harness_operator_route.OperatorRouteUnreadable { cause: c } => string_contains(s: c, pattern: "not the pinned one") && string_contains(s: c, pattern: "nothing was sent") && !string_contains(s: c, pattern: "trusted anchor")
+    gunbc.harness.harness_operator_route.OperatorRouteServing { model: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteModelNotAdmitted { advertised: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteUnreachable { url: _ } => false
+  }) && (match gunbc.harness.harness_operator_route.operator_route_standing(route: gunbc.harness.harness_operator_route.harness_router_operator_route, reading: (gunbc.harness.harness_operator_route.OperatorFrontCertificateRefused { url: "https://192.168.1.203:18443/v1/models", fault: (gunbc.harness.harness_operator_route.OperatorCertificateNotVerifiedForHost { curl_exit: 60 }) })) {
+    gunbc.harness.harness_operator_route.OperatorRouteUnreadable { cause: c } => string_contains(s: c, pattern: "trusted anchor") && !string_contains(s: c, pattern: "not the pinned one")
+    gunbc.harness.harness_operator_route.OperatorRouteServing { model: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteModelNotAdmitted { advertised: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteUnreachable { url: _ } => false
+  }) && (match gunbc.harness.harness_operator_route.operator_route_standing(route: gunbc.harness.harness_operator_route.harness_router_operator_route, reading: (gunbc.harness.harness_operator_route.OperatorProbeNotSent { url: "https://192.168.1.203:18443/v1/models", detail: "no credential" })) {
+    gunbc.harness.harness_operator_route.OperatorRouteUnreadable { cause: c } => string_contains(s: c, pattern: "was not sent")
+    gunbc.harness.harness_operator_route.OperatorRouteServing { model: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteModelNotAdmitted { advertised: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteUnreachable { url: _ } => false
   })
 }
 
 test fn a_route_advertising_another_model_is_not_admitted_and_names_what_it_advertises() -> Bool {
-  match operator_route_standing(route: harness_router_operator_route, reading: OperatorModelsAnswered { body: w_models_body(id: "something-else") }) {
-    OperatorRouteModelNotAdmitted { advertised: a } => a == "something-else"
-    OperatorRouteServing { model: _ } => false
-    OperatorRouteUnreachable { url: _ } => false
-    OperatorRouteUnreadable { cause: _ } => false
+  match gunbc.harness.harness_operator_route.operator_route_standing(route: gunbc.harness.harness_operator_route.harness_router_operator_route, reading: (gunbc.harness.harness_operator_route.OperatorModelsAnswered { body: w_models_body(id: "something-else") })) {
+    gunbc.harness.harness_operator_route.OperatorRouteModelNotAdmitted { advertised: a } => a == "something-else"
+    gunbc.harness.harness_operator_route.OperatorRouteServing { model: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteUnreachable { url: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteUnreadable { cause: _ } => false
   }
 }
 
 test fn an_unparseable_models_body_reads_unreadable() -> Bool {
-  match operator_route_standing(route: harness_router_operator_route, reading: OperatorModelsAnswered { body: "not json" }) {
-    OperatorRouteUnreadable { cause: _ } => true
-    OperatorRouteServing { model: _ } => false
-    OperatorRouteModelNotAdmitted { advertised: _ } => false
-    OperatorRouteUnreachable { url: _ } => false
+  match gunbc.harness.harness_operator_route.operator_route_standing(route: gunbc.harness.harness_operator_route.harness_router_operator_route, reading: (gunbc.harness.harness_operator_route.OperatorModelsAnswered { body: "not json" })) {
+    gunbc.harness.harness_operator_route.OperatorRouteUnreadable { cause: _ } => true
+    gunbc.harness.harness_operator_route.OperatorRouteServing { model: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteModelNotAdmitted { advertised: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteUnreachable { url: _ } => false
   }
 }
 
 test fn the_header_line_is_bearer_plus_the_trimmed_key_text() -> Bool {
-  match operator_header_line_from_key_text(text: "k-123\n") {
-    Present { value: l } => (l as String) == "Authorization: Bearer k-123\n"
-    Absent => false
+  match gunbc.harness.harness_operator_route.operator_header_line_from_key_text(text: "k-123\n") {
+    std.optional.Present { value: l } => (l as String) == "Authorization: Bearer k-123\n"
+    std.optional.Absent => false
   }
 }
 
 test fn an_empty_credential_file_is_refused_not_sent_as_an_empty_bearer() -> Bool {
-  match operator_header_line_from_key_text(text: "\n") {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.harness.harness_operator_route.operator_header_line_from_key_text(text: "\n") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn custody_path_text(path: NonEmptyStr?) -> String {
+fn custody_path_text(path: std.types.NonEmptyStr?) -> String {
   match path {
-    Absent => ""
-    Present { value: p } => p as String
+    std.optional.Absent => ""
+    std.optional.Present { value: p } => p as String
   }
 }
 
-fn custody_text(custody: OperatorCredentialCustody) -> String {
+fn custody_text(custody: gunbc.harness.harness_operator_route.OperatorCredentialCustody) -> String {
   match custody {
-    OperatorCredentialHandedByManager { directory: d } => join(["handed:", d as String], "")
-    OperatorCredentialInHome { home: h } => join(["home:", h as String], "")
-    OperatorCredentialUnlocated => "unlocated"
+    gunbc.harness.harness_operator_route.OperatorCredentialHandedByManager { directory: d } => join(["handed:", d as String], "")
+    gunbc.harness.harness_operator_route.OperatorCredentialInHome { home: h } => join(["home:", h as String], "")
+    gunbc.harness.harness_operator_route.OperatorCredentialUnlocated => "unlocated"
   }
 }
 
 test fn handed_credentials_are_read_from_the_managers_directory_and_a_home_only_from_its_custody() -> Bool {
-  let file = harness_router_operator_route.credential
-  let handed = OperatorCredentialHandedByManager { directory: "/run/credentials/gunbc-attempt-n-k.service" as NonEmptyStr }
-  let home = OperatorCredentialInHome { home: "/home/svc" as NonEmptyStr }
-  (file.identifier as String) == (operator_route_credential_file.identifier as String)
-    && (file.relative_path as String) == (operator_route_credential_file.relative_path as String)
-    && custody_path_text(path: operator_custody_file_path(custody: handed, file: file))
+  let file = gunbc.harness.harness_operator_route.harness_router_operator_route.credential
+  let handed = gunbc.harness.harness_operator_route.OperatorCredentialHandedByManager { directory: "/run/credentials/gunbc-attempt-n-k.service" as std.types.NonEmptyStr }
+  let home = gunbc.harness.harness_operator_route.OperatorCredentialInHome { home: "/home/svc" as std.types.NonEmptyStr }
+  (file.identifier as String) == (gunbc.harness.harness_operator_credential.operator_route_credential_file.identifier as String)
+    && (file.relative_path as String) == (gunbc.harness.harness_operator_credential.operator_route_credential_file.relative_path as String)
+    && custody_path_text(path: gunbc.harness.harness_operator_route.operator_custody_file_path(custody: handed, file: file))
       == "/run/credentials/gunbc-attempt-n-k.service/gunbc-router-client-key"
-    && custody_path_text(path: operator_custody_file_path(custody: home, file: file))
+    && custody_path_text(path: gunbc.harness.harness_operator_route.operator_custody_file_path(custody: home, file: file))
       == "/home/svc/.config/gunbc-router/client.key"
-    && custody_path_text(path: operator_custody_file_path(custody: OperatorCredentialUnlocated, file: file)) == ""
-    && custody_text(custody: operator_credential_custody_of(credentials_directory: Present { value: "/run/c" }, home: Present { value: "/home/svc" })) == "handed:/run/c"
-    && custody_text(custody: operator_credential_custody_of(credentials_directory: Present { value: "" }, home: Present { value: "/home/svc" })) == "unlocated"
-    && custody_text(custody: operator_credential_custody_of(credentials_directory: Absent, home: Present { value: "/home/svc" })) == "home:/home/svc"
-    && custody_text(custody: operator_credential_custody_of(credentials_directory: Absent, home: Absent)) == "unlocated"
+    && custody_path_text(path: gunbc.harness.harness_operator_route.operator_custody_file_path(custody: gunbc.harness.harness_operator_route.OperatorCredentialUnlocated, file: file)) == ""
+    && custody_text(custody: gunbc.harness.harness_operator_route.operator_credential_custody_of(credentials_directory: std.optional.Present { value: "/run/c" }, home: std.optional.Present { value: "/home/svc" })) == "handed:/run/c"
+    && custody_text(custody: gunbc.harness.harness_operator_route.operator_credential_custody_of(credentials_directory: std.optional.Present { value: "" }, home: std.optional.Present { value: "/home/svc" })) == "unlocated"
+    && custody_text(custody: gunbc.harness.harness_operator_route.operator_credential_custody_of(credentials_directory: std.optional.Absent, home: std.optional.Present { value: "/home/svc" })) == "home:/home/svc"
+    && custody_text(custody: gunbc.harness.harness_operator_route.operator_credential_custody_of(credentials_directory: std.optional.Absent, home: std.optional.Absent)) == "unlocated"
 }
 
 test fn the_operator_backend_access_hands_the_turn_its_header_file_and_a_seat_has_none() -> Bool {
-  let hf = "/tmp/hdr/authorization" as NonEmptyStr
-  (match harness_backend_header_file(access: BackendAdmittedByOperatorEndpoint { header_file: hf }) {
-    Present { value: f } => (f as String) == "/tmp/hdr/authorization"
-    Absent => false
-  }) && (match harness_backend_header_file(access: BackendAdmittedBySeat) {
-    Absent => true
-    Present { value: _ } => false
+  let hf = "/tmp/hdr/authorization" as std.types.NonEmptyStr
+  (match gunbc.harness.harness_turn.harness_backend_header_file(access: (gunbc.harness.harness_hosted_route.BackendAdmittedByOperatorEndpoint { header_file: hf })) {
+    std.optional.Present { value: f } => (f as String) == "/tmp/hdr/authorization"
+    std.optional.Absent => false
+  }) && (match gunbc.harness.harness_turn.harness_backend_header_file(access: gunbc.harness.harness_hosted_route.BackendAdmittedBySeat) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   })
 }
 
 test fn any_admitted_model_places_on_the_operator_endpoint_not_a_fleet_seat() -> Bool {
-  match harness_requirement_placement(requirement: AnyAdmittedModel, class: BatchQualityTolerant) {
-    Present { value: RunOnOperatorEndpoint } => true
-    Present { value: PlacedOnFleetSeat } => false
-    Present { value: LeasedFromHostedQuota } => false
+  match gunbc.harness.harness_seat.harness_requirement_placement(requirement: gunbc.harness.harness_seat.AnyAdmittedModel, class: gunbc.serving.turn_admission.BatchQualityTolerant) {
+    std.optional.Present { value: gunbc.harness.harness_reasoning_wire.RunOnOperatorEndpoint } => true
+    std.optional.Present { value: gunbc.harness.harness_reasoning_wire.PlacedOnFleetSeat } => false
+    std.optional.Present { value: gunbc.harness.harness_reasoning_wire.LeasedFromHostedQuota } => false
     none => false
   }
 }
 
 test fn a_quality_sensitive_any_model_turn_keeps_its_fleet_seat() -> Bool {
-  match harness_requirement_placement(requirement: AnyAdmittedModel, class: InteractiveQualitySensitive) {
-    Present { value: PlacedOnFleetSeat } => true
-    Present { value: RunOnOperatorEndpoint } => false
-    Present { value: LeasedFromHostedQuota } => false
+  match gunbc.harness.harness_seat.harness_requirement_placement(requirement: gunbc.harness.harness_seat.AnyAdmittedModel, class: gunbc.serving.turn_admission.InteractiveQualitySensitive) {
+    std.optional.Present { value: gunbc.harness.harness_reasoning_wire.PlacedOnFleetSeat } => true
+    std.optional.Present { value: gunbc.harness.harness_reasoning_wire.RunOnOperatorEndpoint } => false
+    std.optional.Present { value: gunbc.harness.harness_reasoning_wire.LeasedFromHostedQuota } => false
     none => false
   }
 }
 
 test fn the_floor_refuses_a_quality_sensitive_turn_with_its_consequence_and_admits_batch() -> Bool {
-  (match operator_class_admission(route: harness_router_operator_route, class: InteractiveQualitySensitive) {
-    OperatorClassRefused { detail: d } => string_contains(s: d, pattern: "ANY upstream") && string_contains(s: d, pattern: "quantization")
-    OperatorClassAdmitted => false
-  }) && (match operator_class_admission(route: harness_router_operator_route, class: BatchQualityTolerant) {
-    OperatorClassAdmitted => true
-    OperatorClassRefused { detail: _ } => false
+  (match gunbc.harness.harness_operator_route.operator_class_admission(route: gunbc.harness.harness_operator_route.harness_router_operator_route, class: gunbc.serving.turn_admission.InteractiveQualitySensitive) {
+    gunbc.harness.harness_operator_route.OperatorClassRefused { detail: d } => string_contains(s: d, pattern: "ANY upstream") && string_contains(s: d, pattern: "quantization")
+    gunbc.harness.harness_operator_route.OperatorClassAdmitted => false
+  }) && (match gunbc.harness.harness_operator_route.operator_class_admission(route: gunbc.harness.harness_operator_route.harness_router_operator_route, class: gunbc.serving.turn_admission.BatchQualityTolerant) {
+    gunbc.harness.harness_operator_route.OperatorClassAdmitted => true
+    gunbc.harness.harness_operator_route.OperatorClassRefused { detail: _ } => false
   })
 }
 
 test fn the_route_urls_are_the_routers_origin_plus_its_declared_paths() -> Bool {
-  let site = router_dev_srv1_site()
+  let site = gunbc.serving.router_dev_policy.router_dev_srv1_site()
   let origin = join(["https://srv1.tailecbe08.ts.net:", to_string(site.listen_port)], "")
   origin == "https://srv1.tailecbe08.ts.net:18443"
     && !string_contains(s: origin, pattern: site.listen_address)
-    && (match operator_endpoint_origin(route: harness_router_operator_route) { Present { value: o } => (o as String) == origin  Absent => false })
-    && (match operator_models_url(route: harness_router_operator_route) { Present { value: u } => (u as String) == "https://srv1.tailecbe08.ts.net:18443/v1/models"  Absent => false })
-    && (match operator_chat_completions_url(route: harness_router_operator_route) { Present { value: u } => (u as String) == "https://srv1.tailecbe08.ts.net:18443/v1/chat/completions"  Absent => false })
+    && (match gunbc.harness.harness_operator_route.operator_endpoint_origin(route: gunbc.harness.harness_operator_route.harness_router_operator_route) { std.optional.Present { value: o } => (o as String) == origin  std.optional.Absent => false })
+    && (match gunbc.harness.harness_operator_route.operator_models_url(route: gunbc.harness.harness_operator_route.harness_router_operator_route) { std.optional.Present { value: u } => (u as String) == "https://srv1.tailecbe08.ts.net:18443/v1/models"  std.optional.Absent => false })
+    && (match gunbc.harness.harness_operator_route.operator_chat_completions_url(route: gunbc.harness.harness_operator_route.harness_router_operator_route) { std.optional.Present { value: u } => (u as String) == "https://srv1.tailecbe08.ts.net:18443/v1/chat/completions"  std.optional.Absent => false })
 }
 
-data other_pinned_certificate: PinnedServerCertificate = PinnedServerCertificate { sha256_fingerprint: "AA:BB:CC:DD" as NonEmptyStr }
+data other_pinned_certificate: gunbc.harness.harness_operator_route.PinnedServerCertificate = gunbc.harness.harness_operator_route.PinnedServerCertificate { sha256_fingerprint: "AA:BB:CC:DD" as std.types.NonEmptyStr }
 
-data other_operator_route: HarnessOperatorRoute = HarnessOperatorRoute {
-  unit: harness_router_operator_route.unit,
-  origin: "https://203.0.113.9:9443" as NonEmptyStr,
-  models_path: harness_router_operator_route.models_path,
-  chat_completions_path: harness_router_operator_route.chat_completions_path,
+data other_operator_route: gunbc.harness.harness_operator_route.HarnessOperatorRoute = gunbc.harness.harness_operator_route.HarnessOperatorRoute {
+  unit: gunbc.harness.harness_operator_route.harness_router_operator_route.unit,
+  origin: "https://203.0.113.9:9443" as std.types.NonEmptyStr,
+  models_path: gunbc.harness.harness_operator_route.harness_router_operator_route.models_path,
+  chat_completions_path: gunbc.harness.harness_operator_route.harness_router_operator_route.chat_completions_path,
   pinned_certificate: other_pinned_certificate,
-  group_wire: "operator:other" as NonEmptyStr,
-  credential: harness_router_operator_route.credential,
-  certificate: harness_router_operator_route.certificate,
-  concurrency_ceiling: harness_router_operator_route.concurrency_ceiling,
-  quality_floor: harness_router_operator_route.quality_floor,
+  group_wire: "operator:other" as std.types.NonEmptyStr,
+  credential: gunbc.harness.harness_operator_route.harness_router_operator_route.credential,
+  certificate: gunbc.harness.harness_operator_route.harness_router_operator_route.certificate,
+  concurrency_ceiling: gunbc.harness.harness_operator_route.harness_router_operator_route.concurrency_ceiling,
+  quality_floor: gunbc.harness.harness_operator_route.harness_router_operator_route.quality_floor,
 }
 
 test fn a_second_route_is_answered_with_its_own_origin_and_its_own_pin() -> Bool {
-  let router_fp = join(["sha256 Fingerprint=", harness_router_operator_route.pinned_certificate.sha256_fingerprint as String, "\n"], "")
-  (match operator_models_url(route: other_operator_route) { Present { value: u } => (u as String) == "https://203.0.113.9:9443/v1/models"  Absent => false })
-    && operator_certificate_pin_decision(pinned: other_pinned_certificate, fingerprint_stdout: "sha256 Fingerprint=AA:BB:CC:DD\n")
-    && !operator_certificate_pin_decision(pinned: other_operator_route.pinned_certificate, fingerprint_stdout: router_fp)
-    && !operator_certificate_pin_decision(pinned: harness_router_operator_route.pinned_certificate, fingerprint_stdout: "sha256 Fingerprint=AA:BB:CC:DD\n")
+  let router_fp = join(["sha256 Fingerprint=", gunbc.harness.harness_operator_route.harness_router_operator_route.pinned_certificate.sha256_fingerprint as String, "\n"], "")
+  (match gunbc.harness.harness_operator_route.operator_models_url(route: other_operator_route) { std.optional.Present { value: u } => (u as String) == "https://203.0.113.9:9443/v1/models"  std.optional.Absent => false })
+    && gunbc.harness.harness_operator_route.operator_certificate_pin_decision(pinned: other_pinned_certificate, fingerprint_stdout: "sha256 Fingerprint=AA:BB:CC:DD\n")
+    && !gunbc.harness.harness_operator_route.operator_certificate_pin_decision(pinned: other_operator_route.pinned_certificate, fingerprint_stdout: router_fp)
+    && !gunbc.harness.harness_operator_route.operator_certificate_pin_decision(pinned: gunbc.harness.harness_operator_route.harness_router_operator_route.pinned_certificate, fingerprint_stdout: "sha256 Fingerprint=AA:BB:CC:DD\n")
 }
 
 test fn the_selected_route_is_the_router_row_serving_the_flash_next_alias() -> Bool {
-  match operator_route_for_unit(unit: harness_operator_unit_policy) {
-    Present { value: route } =>
-      (route.group_wire as String) == (harness_router_operator_route.group_wire as String)
+  match gunbc.harness.harness_operator_route.operator_route_for_unit(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy) {
+    std.optional.Present { value: route } =>
+      (route.group_wire as String) == (gunbc.harness.harness_operator_route.harness_router_operator_route.group_wire as String)
         && (route.group_wire as String) == "operator:fabric-router"
-        && (harness_unit_model_id(unit: route.unit) as String) == router_dev_srv1_site().model_alias
-        && (match route.unit { Qwen38FlashNextOnFabricRouter => true  _ => false })
+        && (gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: route.unit) as String) == gunbc.serving.router_dev_policy.router_dev_srv1_site().model_alias
+        && (match route.unit { gunbc.harness.harness_reasoning_wire.Qwen38FlashNextOnFabricRouter => true  _ => false })
     none => false
   }
 }
 
 test fn the_route_carries_the_labs_declared_ceiling_and_its_reason_not_a_reading() -> Bool {
-  match operator_route_for_unit(unit: harness_operator_unit_policy) {
+  match gunbc.harness.harness_operator_route.operator_route_for_unit(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy) {
     none => false
-    Present { value: route } =>
-      route.concurrency_ceiling == router_concurrency_budget_policy.value
-        && router_concurrency_budget_policy.value == 8
-        && string_contains(s: router_concurrency_budget_policy.reason as String, pattern: "policy")
-        && string_contains(s: router_concurrency_budget_policy.reason as String, pattern: "not a reading")
+    std.optional.Present { value: route } =>
+      route.concurrency_ceiling == gunbc.harness.harness_operator_route.router_concurrency_budget_policy.value
+        && gunbc.harness.harness_operator_route.router_concurrency_budget_policy.value == 8
+        && string_contains(s: gunbc.harness.harness_operator_route.router_concurrency_budget_policy.reason as String, pattern: "policy")
+        && string_contains(s: gunbc.harness.harness_operator_route.router_concurrency_budget_policy.reason as String, pattern: "not a reading")
   }
 }
 
 test fn a_certificate_with_another_fingerprint_is_not_pinned() -> Bool {
-  let pinned = harness_router_operator_route.pinned_certificate.sha256_fingerprint as String
-  (operator_certificate_pin_decision(pinned: harness_router_operator_route.pinned_certificate, fingerprint_stdout: join(["sha256 Fingerprint=", pinned, "\n"], "")))
-    && !(operator_certificate_pin_decision(pinned: harness_router_operator_route.pinned_certificate, fingerprint_stdout: "sha256 Fingerprint=1B:A2:8E:1C:CE:C3:5B:91:39:8F:63:17:8E:35:99:3D:9D:26:F0:A5:E6:35:D0:A7:45:07:FB:C5:6E:81:4C:53\n"))
-    && !(operator_certificate_pin_decision(pinned: harness_router_operator_route.pinned_certificate, fingerprint_stdout: "sha256 Fingerprint=AA:BB:CC\n"))
-    && !(operator_certificate_pin_decision(pinned: harness_router_operator_route.pinned_certificate, fingerprint_stdout: ""))
+  let pinned = gunbc.harness.harness_operator_route.harness_router_operator_route.pinned_certificate.sha256_fingerprint as String
+  (gunbc.harness.harness_operator_route.operator_certificate_pin_decision(pinned: gunbc.harness.harness_operator_route.harness_router_operator_route.pinned_certificate, fingerprint_stdout: join(["sha256 Fingerprint=", pinned, "\n"], "")))
+    && !(gunbc.harness.harness_operator_route.operator_certificate_pin_decision(pinned: gunbc.harness.harness_operator_route.harness_router_operator_route.pinned_certificate, fingerprint_stdout: "sha256 Fingerprint=1B:A2:8E:1C:CE:C3:5B:91:39:8F:63:17:8E:35:99:3D:9D:26:F0:A5:E6:35:D0:A7:45:07:FB:C5:6E:81:4C:53\n"))
+    && !(gunbc.harness.harness_operator_route.operator_certificate_pin_decision(pinned: gunbc.harness.harness_operator_route.harness_router_operator_route.pinned_certificate, fingerprint_stdout: "sha256 Fingerprint=AA:BB:CC\n"))
+    && !(gunbc.harness.harness_operator_route.operator_certificate_pin_decision(pinned: gunbc.harness.harness_operator_route.harness_router_operator_route.pinned_certificate, fingerprint_stdout: ""))
 }
 
 test fn the_pinned_certificate_is_the_routers_listener_certificate() -> Bool {
-  (harness_router_operator_route.pinned_certificate.sha256_fingerprint as String) == "F9:F4:6C:61:3C:2F:D7:1D:9B:07:59:1D:D2:AC:C8:35:F5:BE:4D:7D:81:D9:C7:23:34:0B:2B:48:D0:B0:E3:4F"
-    && (harness_router_operator_route.certificate.identifier as String) == (operator_route_certificate_file.identifier as String)
-    && (harness_router_operator_route.certificate.relative_path as String) == (operator_route_certificate_file.relative_path as String)
+  (gunbc.harness.harness_operator_route.harness_router_operator_route.pinned_certificate.sha256_fingerprint as String) == "F9:F4:6C:61:3C:2F:D7:1D:9B:07:59:1D:D2:AC:C8:35:F5:BE:4D:7D:81:D9:C7:23:34:0B:2B:48:D0:B0:E3:4F"
+    && (gunbc.harness.harness_operator_route.harness_router_operator_route.certificate.identifier as String) == (gunbc.harness.harness_operator_credential.operator_route_certificate_file.identifier as String)
+    && (gunbc.harness.harness_operator_route.harness_router_operator_route.certificate.relative_path as String) == (gunbc.harness.harness_operator_credential.operator_route_certificate_file.relative_path as String)
 }
 
-fn peer_exit_fault(code: Int) -> OperatorRoundFault? {
-  operator_round_fault(success: false, curl_exit: code)
+fn peer_exit_fault(code: Int) -> gunbc.harness.harness_operator_route.OperatorRoundFault? {
+  gunbc.harness.harness_operator_route.operator_round_fault(success: false, curl_exit: code)
 }
 
 test fn a_curl_exit_60_is_a_host_verification_refusal_typed_apart_from_a_different_certificate() -> Bool {
   match peer_exit_fault(code: 60) {
-    Present { value: OperatorCertificateNotVerifiedForHost { curl_exit: x } } => x == 60
-    Present { value: OperatorCertificateNotPinned { curl_exit: _ } } => false
-    Absent => false
+    std.optional.Present { value: gunbc.harness.harness_operator_route.OperatorCertificateNotVerifiedForHost { curl_exit: x } } => x == 60
+    std.optional.Present { value: gunbc.harness.harness_operator_route.OperatorCertificateNotPinned { curl_exit: _ } } => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_pinned_public_key_mismatch_curl_exit_90_is_not_pinned_and_never_retried() -> Bool {
   (match peer_exit_fault(code: 90) {
-    Present { value: OperatorCertificateNotPinned { curl_exit: x } } => x == 90
-    Present { value: OperatorCertificateNotVerifiedForHost { curl_exit: _ } } => false
-    Absent => false
-  }) && string_contains(s: (match peer_exit_fault(code: 90) { Present { value: f } => operator_round_fault_text(fault: f)  Absent => "" }), pattern: "not retried")
+    std.optional.Present { value: gunbc.harness.harness_operator_route.OperatorCertificateNotPinned { curl_exit: x } } => x == 90
+    std.optional.Present { value: gunbc.harness.harness_operator_route.OperatorCertificateNotVerifiedForHost { curl_exit: _ } } => false
+    std.optional.Absent => false
+  }) && string_contains(s: (match peer_exit_fault(code: 90) { std.optional.Present { value: f } => gunbc.harness.harness_operator_route.operator_round_fault_text(fault: f)  std.optional.Absent => "" }), pattern: "not retried")
 }
 
 test fn a_success_and_an_unconnected_transport_carry_no_certificate_fault() -> Bool {
-  (match operator_round_fault(success: true, curl_exit: 0) { Present { value: _ } => false  Absent => true })
-    && (match peer_exit_fault(code: 7) { Present { value: _ } => false  Absent => true })
+  (match gunbc.harness.harness_operator_route.operator_round_fault(success: true, curl_exit: 0) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match peer_exit_fault(code: 7) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
 }
 
 test fn the_pin_plan_is_the_files_curl_is_handed_and_lies_beside_the_header_file() -> Bool {
-  let plan = operator_pin_plan(header_file: "/s/d/authorization" as NonEmptyStr)
+  let plan = gunbc.harness.harness_operator_route.operator_pin_plan(header_file: "/s/d/authorization" as std.types.NonEmptyStr)
   (plan.ca_file as String) == "/s/d/pinned-ca.pem"
     && (plan.pubkey_file as String) == "/s/d/pinned-pubkey.pem"
 }
 
 test fn the_real_client_argv_inhabits_the_pinned_request_shape() -> Bool {
-  let req = operator_pinned_post_request(
-    url: "https://192.168.1.203:18443/v1/chat/completions" as NonEmptyStr,
-    request_body_file: "/s/req.json" as NonEmptyStr,
-    response_headers_file: "/s/req.headers" as NonEmptyStr,
-    max_seconds: "600" as NonEmptyStr,
-    hf: "/s/d/authorization" as NonEmptyStr
+  let req = gunbc.harness.harness_operator_route.operator_pinned_post_request(
+    url: "https://192.168.1.203:18443/v1/chat/completions" as std.types.NonEmptyStr,
+    request_body_file: "/s/req.json" as std.types.NonEmptyStr,
+    response_headers_file: "/s/req.headers" as std.types.NonEmptyStr,
+    max_seconds: "600" as std.types.NonEmptyStr,
+    hf: "/s/d/authorization" as std.types.NonEmptyStr
   )
-  let argv = join(operation_argv_tokens_or_refusal_label(m: shell_materialize_operation_argv(
+  let argv = join(std.operation_argv.operation_argv_tokens_or_refusal_label(m: std.operation_argv.shell_materialize_operation_argv(
     "dag/extdeps/http/client.dag",
     "http.Client",
     "PostJsonFromFileWithHeaderFilePinned",
     [
-      operation_argv_bind_text(name: "url", text: req.url as String),
-      operation_argv_bind_text(name: "request_body_file", text: req.request_body_file as String),
-      operation_argv_bind_text(name: "header_file", text: req.header_file as String),
-      operation_argv_bind_text(name: "response_headers_file", text: req.response_headers_file as String),
-      operation_argv_bind_text(name: "ca_file", text: req.ca_file as String),
-      operation_argv_bind_text(name: "pinned_pubkey_file", text: req.pinned_pubkey_file as String),
-      operation_argv_bind_text(name: "max_seconds", text: req.max_seconds as String),
+      std.operation_argv.operation_argv_bind_text(name: "url", text: req.url as String),
+      std.operation_argv.operation_argv_bind_text(name: "request_body_file", text: req.request_body_file as String),
+      std.operation_argv.operation_argv_bind_text(name: "header_file", text: req.header_file as String),
+      std.operation_argv.operation_argv_bind_text(name: "response_headers_file", text: req.response_headers_file as String),
+      std.operation_argv.operation_argv_bind_text(name: "ca_file", text: req.ca_file as String),
+      std.operation_argv.operation_argv_bind_text(name: "pinned_pubkey_file", text: req.pinned_pubkey_file as String),
+      std.operation_argv.operation_argv_bind_text(name: "max_seconds", text: req.max_seconds as String),
     ]
   )), " ")
   string_contains(s: argv, pattern: "https://192.168.1.203:18443/v1/chat/completions")
@@ -336,23 +304,23 @@ test fn the_real_client_argv_inhabits_the_pinned_request_shape() -> Bool {
 }
 
 test fn the_probe_argv_trusts_the_pinned_files_beside_the_header_file() -> Bool {
-  let req = operator_pinned_probe_request(
-    url: "https://192.168.1.203:18443/v1/models" as NonEmptyStr,
-    dir: "/s/d" as NonEmptyStr,
-    max_seconds: "10" as NonEmptyStr,
-    hf: "/s/d/authorization" as NonEmptyStr
+  let req = gunbc.harness.harness_operator_route.operator_pinned_probe_request(
+    url: "https://192.168.1.203:18443/v1/models" as std.types.NonEmptyStr,
+    dir: "/s/d" as std.types.NonEmptyStr,
+    max_seconds: "10" as std.types.NonEmptyStr,
+    hf: "/s/d/authorization" as std.types.NonEmptyStr
   )
-  let argv = join(operation_argv_tokens_or_refusal_label(m: shell_materialize_operation_argv(
+  let argv = join(std.operation_argv.operation_argv_tokens_or_refusal_label(m: std.operation_argv.shell_materialize_operation_argv(
     "dag/extdeps/http/client.dag",
     "http.Client",
     "GetBoundedWithHeaderFilePinned",
     [
-      operation_argv_bind_text(name: "url", text: req.url as String),
-      operation_argv_bind_text(name: "header_file", text: req.header_file as String),
-      operation_argv_bind_text(name: "response_headers_file", text: req.response_headers_file as String),
-      operation_argv_bind_text(name: "ca_file", text: req.ca_file as String),
-      operation_argv_bind_text(name: "pinned_pubkey_file", text: req.pinned_pubkey_file as String),
-      operation_argv_bind_text(name: "max_seconds", text: req.max_seconds as String),
+      std.operation_argv.operation_argv_bind_text(name: "url", text: req.url as String),
+      std.operation_argv.operation_argv_bind_text(name: "header_file", text: req.header_file as String),
+      std.operation_argv.operation_argv_bind_text(name: "response_headers_file", text: req.response_headers_file as String),
+      std.operation_argv.operation_argv_bind_text(name: "ca_file", text: req.ca_file as String),
+      std.operation_argv.operation_argv_bind_text(name: "pinned_pubkey_file", text: req.pinned_pubkey_file as String),
+      std.operation_argv.operation_argv_bind_text(name: "max_seconds", text: req.max_seconds as String),
     ]
   )), " ")
   string_contains(s: argv, pattern: "--cacert /s/d/pinned-ca.pem")
@@ -362,97 +330,97 @@ test fn the_probe_argv_trusts_the_pinned_files_beside_the_header_file() -> Bool 
 }
 
 test fn the_qwen_unit_refuses_reasoning_off_because_no_per_request_switch_was_read() -> Bool {
-  (match harness_reasoning_kwargs_for(unit: Qwen3_8_27bOnNinfer, level: ReasoningOff) {
-    ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => true
-    ReasoningKwargsAdmitted { kwargs: _ } => false
-  }) && (match harness_reasoning_kwargs_for(unit: Qwen3_8_27bOnNinfer, level: ReasoningMaximum) {
-    ReasoningKwargsAdmitted { kwargs: _ } => true
-    ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => false
+  (match gunbc.harness.harness_reasoning_wire.harness_reasoning_kwargs_for(unit: gunbc.harness.harness_reasoning_wire.Qwen3_8_27bOnNinfer, level: gunbc.harness.harness_reasoning_wire.ReasoningOff) {
+    gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => true
+    gunbc.harness.harness_reasoning_wire.ReasoningKwargsAdmitted { kwargs: _ } => false
+  }) && (match gunbc.harness.harness_reasoning_wire.harness_reasoning_kwargs_for(unit: gunbc.harness.harness_reasoning_wire.Qwen3_8_27bOnNinfer, level: gunbc.harness.harness_reasoning_wire.ReasoningMaximum) {
+    gunbc.harness.harness_reasoning_wire.ReasoningKwargsAdmitted { kwargs: _ } => true
+    gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => false
   })
 }
 
 test fn a_models_document_with_no_data_array_is_unreadable_not_an_empty_list() -> Bool {
-  match operator_route_standing(route: harness_router_operator_route, reading: OperatorModelsAnswered { body: "{\"error\":{\"code\":\"invalid_api_key\"}}" }) {
-    OperatorRouteUnreadable { cause: _ } => true
-    OperatorRouteServing { model: _ } => false
-    OperatorRouteModelNotAdmitted { advertised: _ } => false
-    OperatorRouteUnreachable { url: _ } => false
+  match gunbc.harness.harness_operator_route.operator_route_standing(route: gunbc.harness.harness_operator_route.harness_router_operator_route, reading: (gunbc.harness.harness_operator_route.OperatorModelsAnswered { body: "{\"error\":{\"code\":\"invalid_api_key\"}}" })) {
+    gunbc.harness.harness_operator_route.OperatorRouteUnreadable { cause: _ } => true
+    gunbc.harness.harness_operator_route.OperatorRouteServing { model: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteModelNotAdmitted { advertised: _ } => false
+    gunbc.harness.harness_operator_route.OperatorRouteUnreachable { url: _ } => false
   }
 }
 
 test fn the_containers_own_name_is_not_admitted_by_the_cards_list() -> Bool {
-  match w_roster_after(reading: OperatorModelsAnswered { body: w_models_body(id: "qwen3.8-27b") }) {
-    HarnessRosterServing { serving: _, declined: _, unresolved: _ } => false
-    HarnessRosterNoneServing { declined: d, unresolved: _ } => count(d) == 1
+  match w_roster_after(reading: (gunbc.harness.harness_operator_route.OperatorModelsAnswered { body: w_models_body(id: "qwen3.8-27b") })) {
+    gunbc.harness.harness_backend.HarnessRosterServing { serving: _, declined: _, unresolved: _ } => false
+    gunbc.harness.harness_backend.HarnessRosterNoneServing { declined: d, unresolved: _ } => count(d) == 1
   }
 }
 
 test fn the_cards_reasoning_is_read_from_the_member_ninfer_emits() -> Bool {
-  match harness_unit_reasoning_field(unit: Qwen3_8_27bOnNinfer) {
-    Present { value: f } => f == ("reasoning_content" as NonEmptyStr)
-    Absent => false
+  match gunbc.harness.harness_reasoning_wire.harness_unit_reasoning_field(unit: gunbc.harness.harness_reasoning_wire.Qwen3_8_27bOnNinfer) {
+    std.optional.Present { value: f } => f == ("reasoning_content" as std.types.NonEmptyStr)
+    std.optional.Absent => false
   }
 }
 
 fn w_refusal_detail_names_the_unit_and_offers_no_fallback() -> Bool {
-  let detail = operator_route_refusal_detail(unit: NemotronUltraFreeOnOpenRouter)
+  let detail = gunbc.harness.harness_operator_route.operator_route_refusal_detail(unit: gunbc.harness.harness_reasoning_wire.NemotronUltraFreeOnOpenRouter)
   string_contains(s: detail, pattern: "no route row carries it")
-  && string_contains(s: detail, pattern: harness_serving_unit_wire(unit: NemotronUltraFreeOnOpenRouter) as String)
+  && string_contains(s: detail, pattern: gunbc.harness.harness_reasoning_wire.harness_serving_unit_wire(unit: gunbc.harness.harness_reasoning_wire.NemotronUltraFreeOnOpenRouter) as String)
   && !string_contains(s: detail, pattern: "the fabric router")
 }
 
 test fn the_policy_names_the_fabric_router_and_the_lookup_resolves_the_router_row() -> Bool {
-  match harness_operator_unit_policy {
-    Qwen38FlashNextOnFabricRouter =>
-      match operator_route_for_unit(unit: harness_operator_unit_policy) {
-        Present { value: r } =>
-          r.unit == Qwen38FlashNextOnFabricRouter
-          && (match operator_endpoint_origin(route: harness_router_operator_route) { Present { value: origin } => origin == r.origin  Absent => false })
-          && r.concurrency_ceiling == router_concurrency_budget_policy.value
-        Absent => false
+  match gunbc.harness.harness_operator_route.harness_operator_unit_policy {
+    gunbc.harness.harness_reasoning_wire.Qwen38FlashNextOnFabricRouter =>
+      match gunbc.harness.harness_operator_route.operator_route_for_unit(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy) {
+        std.optional.Present { value: r } =>
+          r.unit == gunbc.harness.harness_reasoning_wire.Qwen38FlashNextOnFabricRouter
+          && (match gunbc.harness.harness_operator_route.operator_endpoint_origin(route: gunbc.harness.harness_operator_route.harness_router_operator_route) { std.optional.Present { value: origin } => origin == r.origin  std.optional.Absent => false })
+          && r.concurrency_ceiling == gunbc.harness.harness_operator_route.router_concurrency_budget_policy.value
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
 test fn the_strata_row_resolves_by_its_unit_and_carries_the_engine_surface() -> Bool {
-  match operator_route_for_unit(unit: Qwen38FlashNextIq3sOnSrv4Strata) {
-    Present { value: r } =>
-      r.unit == Qwen38FlashNextIq3sOnSrv4Strata
-      && r.chat_completions_path == ("/v1/chat/completions" as NonEmptyStr)
-      && r.group_wire == ("operator:srv4-strata" as NonEmptyStr)
+  match gunbc.harness.harness_operator_route.operator_route_for_unit(unit: gunbc.harness.harness_reasoning_wire.Qwen38FlashNextIq3sOnSrv4Strata) {
+    std.optional.Present { value: r } =>
+      r.unit == gunbc.harness.harness_reasoning_wire.Qwen38FlashNextIq3sOnSrv4Strata
+      && r.chat_completions_path == ("/v1/chat/completions" as std.types.NonEmptyStr)
+      && r.group_wire == ("operator:srv4-strata" as std.types.NonEmptyStr)
       && r.concurrency_ceiling == 2
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_unit_with_no_row_refuses_by_name_and_never_falls_back_to_the_router() -> Bool {
-  match operator_route_for_unit(unit: NemotronUltraFreeOnOpenRouter) {
-    Absent => w_refusal_detail_names_the_unit_and_offers_no_fallback()
-    Present { value: _ } => false
+  match gunbc.harness.harness_operator_route.operator_route_for_unit(unit: gunbc.harness.harness_reasoning_wire.NemotronUltraFreeOnOpenRouter) {
+    std.optional.Absent => w_refusal_detail_names_the_unit_and_offers_no_fallback()
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn the_placement_path_refuses_when_no_row_carries_the_named_unit() -> Bool {
-  match harness_operator_placement_for_unit(unit: NemotronUltraFreeOnOpenRouter, class: BatchQualityTolerant) {
+  match gunbc.harness.harness_seat.harness_operator_placement_for_unit(unit: gunbc.harness.harness_reasoning_wire.NemotronUltraFreeOnOpenRouter, class: gunbc.serving.turn_admission.BatchQualityTolerant) {
     none => w_refusal_detail_names_the_unit_and_offers_no_fallback()
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn the_policy_named_unit_still_places_on_the_operator_endpoint() -> Bool {
-  harness_operator_placement_for_unit(unit: harness_operator_unit_policy, class: BatchQualityTolerant)
-    == Present { value: RunOnOperatorEndpoint }
+  gunbc.harness.harness_seat.harness_operator_placement_for_unit(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy, class: gunbc.serving.turn_admission.BatchQualityTolerant)
+    == std.optional.Present { value: gunbc.harness.harness_reasoning_wire.RunOnOperatorEndpoint }
 }
 
 
 test fn no_strata_reasoning_level_sends_an_ungrounded_word() -> Bool {
-  match harness_strata_reasoning_kwargs(unit: Qwen38FlashNextIq3sOnSrv4Strata, level: ReasoningOff) {
-    ReasoningLevelUnsupported { cause: c1 } =>
-      match harness_strata_reasoning_kwargs(unit: Qwen38FlashNextIq3sOnSrv4Strata, level: ReasoningStandard) {
-        ReasoningLevelUnsupported { cause: c2 } =>
-          match harness_strata_reasoning_kwargs(unit: Qwen38FlashNextIq3sOnSrv4Strata, level: ReasoningMaximum) {
-            ReasoningLevelUnsupported { cause: c3 } => c1 != c2 && c2 != c3 && c1 != c3
+  match gunbc.harness.harness_reasoning_wire.harness_strata_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.Qwen38FlashNextIq3sOnSrv4Strata, level: gunbc.harness.harness_reasoning_wire.ReasoningOff) {
+    gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { cause: c1 } =>
+      match gunbc.harness.harness_reasoning_wire.harness_strata_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.Qwen38FlashNextIq3sOnSrv4Strata, level: gunbc.harness.harness_reasoning_wire.ReasoningStandard) {
+        gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { cause: c2 } =>
+          match gunbc.harness.harness_reasoning_wire.harness_strata_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.Qwen38FlashNextIq3sOnSrv4Strata, level: gunbc.harness.harness_reasoning_wire.ReasoningMaximum) {
+            gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { cause: c3 } => c1 != c2 && c2 != c3 && c1 != c3
             _ => false
           }
         _ => false
@@ -462,26 +430,26 @@ test fn no_strata_reasoning_level_sends_an_ungrounded_word() -> Bool {
 }
 
 test fn the_ungrounded_server_parses_side_keeps_the_split_armed() -> Bool {
-  harness_unit_server_parses_reasoning(unit: Qwen38FlashNextIq3sOnSrv4Strata) == false
+  gunbc.harness.harness_reasoning_wire.harness_unit_server_parses_reasoning(unit: gunbc.harness.harness_reasoning_wire.Qwen38FlashNextIq3sOnSrv4Strata) == false
 }
 
 
 test fn the_strata_origin_is_built_from_the_fleet_row() -> Bool {
-  match operator_endpoint_origin(route: harness_strata_operator_route) {
-    Present { value: o } =>
+  match gunbc.harness.harness_operator_route.operator_endpoint_origin(route: gunbc.harness.harness_operator_route.harness_strata_operator_route) {
+    std.optional.Present { value: o } =>
       string_contains(s: o as String, pattern: "https://srv4.tailecbe08.ts.net:")
         && !string_contains(s: o as String, pattern: "192.168.")
-        && string_contains(s: o as String, pattern: to_string(strata_srv4_https_port) as String)
+        && string_contains(s: o as String, pattern: to_string(gunbc.harness.harness_operator_route.strata_srv4_https_port) as String)
         && string_contains(s: o as String, pattern: "https://")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 
 test fn the_certificate_expiry_is_gated_and_carries_its_renewal_obligation() -> Bool {
-  row_field_grounded(field: strata_srv4_certificate_not_after) == none
-    && (match row_field_obligation(field: strata_srv4_certificate_not_after) {
-      Present { value: obligation } => string_contains(s: obligation as String, pattern: "rotate it with the fingerprint")
-      Absent => false
+  extdeps.cited_field.row_field_grounded(field: gunbc.harness.harness_operator_route.strata_srv4_certificate_not_after) == none
+    && (match extdeps.cited_field.row_field_obligation(field: gunbc.harness.harness_operator_route.strata_srv4_certificate_not_after) {
+      std.optional.Present { value: obligation } => string_contains(s: obligation as String, pattern: "rotate it with the fingerprint")
+      std.optional.Absent => false
     })
 }

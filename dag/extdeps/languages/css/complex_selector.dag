@@ -1,13 +1,9 @@
 module extdeps.languages.css.complex_selector
 
-import std.types { String, List }
-import std.optional { Optional, Absent, Present }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/selectors-4/"
   }
 }
@@ -22,16 +18,16 @@ type SimpleSelector
   | PseudoElementPart { name: String }
 
 type CompoundSelector {
-  type_selector: Optional<TypeSelector>
-  parts: List<SimpleSelector>
+  type_selector: std.optional.Optional<TypeSelector>
+  parts: std.types.List<SimpleSelector>
 }
 
 type ComplexSelector {
-  compounds: List<CompoundSelector>
+  compounds: std.types.List<CompoundSelector>
 }
 
 type SelectorList {
-  selectors: List<ComplexSelector>
+  selectors: std.types.List<ComplexSelector>
 }
 
 fn type_selector_wire(t: TypeSelector) -> String {
@@ -51,8 +47,8 @@ fn simple_selector_wire(s: SimpleSelector) -> String {
 
 fn compound_selector_wire(c: CompoundSelector) -> String {
   let head = match c.type_selector {
-    Present { value: t } => type_selector_wire(t: t)
-    Absent => ""
+    std.optional.Present { value: t } => type_selector_wire(t: t)
+    std.optional.Absent => ""
   }
   join([head, join(map(c.parts, p => simple_selector_wire(s: p)), "")], "")
 }
@@ -66,9 +62,9 @@ fn selector_list_wire(l: SelectorList) -> String {
 }
 
 fn class_compound(name: String) -> CompoundSelector {
-  CompoundSelector { type_selector: Absent, parts: [ClassPart { name: name }] }
+  CompoundSelector { type_selector: std.optional.Absent, parts: [ClassPart { name: name }] }
 }
 
 fn element_compound(tag: String) -> CompoundSelector {
-  CompoundSelector { type_selector: Present { value: ElementType { tag: tag } }, parts: [] }
+  CompoundSelector { type_selector: std.optional.Present { value: ElementType { tag: tag } }, parts: [] }
 }

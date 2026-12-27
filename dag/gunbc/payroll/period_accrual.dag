@@ -1,68 +1,59 @@
 module gunbc.payroll.period_accrual
 
-import std.types { NonEmptyStr, List }
-import std.measure { MoneyAmountMicro, money_amount_micro, measure_add }
-import extdeps.currency.currency { CurrencyCode }
-import extdeps.payroll.contribution {
-  ContributionSpec, AssessedPosition, ContributionOutcome, ContributionRefusal,
-  ContributionOriginated, ContributionRefused,
-  BearingParty, Employer, Worker,
-  contribution_for_period,
-}
 
 type PeriodAccrual {
-  currency: CurrencyCode
-  worker_borne: MoneyAmountMicro
-  employer_borne: MoneyAmountMicro
-  lines: List<ContributionOutcome>
+  currency: extdeps.currency.currency.CurrencyCode
+  worker_borne: std.measure.MoneyAmountMicro
+  employer_borne: std.measure.MoneyAmountMicro
+  lines: std.types.List<extdeps.payroll.contribution.ContributionOutcome>
 }
 
 type AccrualRefusal =
-  | ContributionCause { cause: ContributionRefusal }
-  | PositionUnavailableForBase { spec: NonEmptyStr, required_base: NonEmptyStr }
+  | ContributionCause { cause: extdeps.payroll.contribution.ContributionRefusal }
+  | PositionUnavailableForBase { spec: std.types.NonEmptyStr, required_base: std.types.NonEmptyStr }
   | AccrualCurrencyMismatch {
-      spec: NonEmptyStr,
-      accrual_currency: CurrencyCode,
-      spec_currency: CurrencyCode
+      spec: std.types.NonEmptyStr,
+      accrual_currency: extdeps.currency.currency.CurrencyCode,
+      spec_currency: extdeps.currency.currency.CurrencyCode
     }
 
 type PeriodAccrualOutcome =
   | AccrualDerived { accrual: PeriodAccrual }
-  | AccrualRefusedWhole { causes: List<AccrualRefusal> }
+  | AccrualRefusedWhole { causes: std.types.List<AccrualRefusal> }
 
 type AccrualAccumulator {
-  worker_borne: MoneyAmountMicro
-  employer_borne: MoneyAmountMicro
-  refusals: List<AccrualRefusal>
-  lines: List<ContributionOutcome>
+  worker_borne: std.measure.MoneyAmountMicro
+  employer_borne: std.measure.MoneyAmountMicro
+  refusals: std.types.List<AccrualRefusal>
+  lines: std.types.List<extdeps.payroll.contribution.ContributionOutcome>
 }
 
-fn positions_for_base(positions: List<AssessedPosition>, base: NonEmptyStr) -> List<AssessedPosition> {
+fn positions_for_base(positions: std.types.List<extdeps.payroll.contribution.AssessedPosition>, base: std.types.NonEmptyStr) -> std.types.List<extdeps.payroll.contribution.AssessedPosition> {
   filter(positions, p => p.contribution_base == base)
 }
 
 fn accumulate_borne(
   acc: AccrualAccumulator,
-  borne_by: BearingParty,
-  amount: MoneyAmountMicro,
+  borne_by: extdeps.payroll.contribution.BearingParty,
+  amount: std.measure.MoneyAmountMicro,
 ) -> AccrualAccumulator {
   match borne_by {
-    Worker => AccrualAccumulator {
-      worker_borne: measure_add(a: acc.worker_borne, b: amount),
+    extdeps.payroll.contribution.Worker => AccrualAccumulator {
+      worker_borne: std.measure.measure_add(a: acc.worker_borne, b: amount),
       employer_borne: acc.employer_borne,
       refusals: acc.refusals,
       lines: acc.lines,
     }
-    Employer => AccrualAccumulator {
+    extdeps.payroll.contribution.Employer => AccrualAccumulator {
       worker_borne: acc.worker_borne,
-      employer_borne: measure_add(a: acc.employer_borne, b: amount),
+      employer_borne: std.measure.measure_add(a: acc.employer_borne, b: amount),
       refusals: acc.refusals,
       lines: acc.lines,
     }
   }
 }
 
-fn with_line(acc: AccrualAccumulator, outcome: ContributionOutcome) -> AccrualAccumulator {
+fn with_line(acc: AccrualAccumulator, outcome: extdeps.payroll.contribution.ContributionOutcome) -> AccrualAccumulator {
   AccrualAccumulator {
     worker_borne: acc.worker_borne,
     employer_borne: acc.employer_borne,
@@ -71,11 +62,11 @@ fn with_line(acc: AccrualAccumulator, outcome: ContributionOutcome) -> AccrualAc
   }
 }
 
-fn accumulate_outcome(acc: AccrualAccumulator, outcome: ContributionOutcome) -> AccrualAccumulator {
+fn accumulate_outcome(acc: AccrualAccumulator, outcome: extdeps.payroll.contribution.ContributionOutcome) -> AccrualAccumulator {
   match outcome {
-    ContributionOriginated { spec, borne_by, subject_wages, amount } =>
+    extdeps.payroll.contribution.ContributionOriginated { spec, borne_by, subject_wages, amount } =>
       accumulate_borne(acc: with_line(acc: acc, outcome: outcome), borne_by: borne_by, amount: amount)
-    ContributionRefused { cause } => AccrualAccumulator {
+    extdeps.payroll.contribution.ContributionRefused { cause } => AccrualAccumulator {
       worker_borne: acc.worker_borne,
       employer_borne: acc.employer_borne,
       refusals: concat(acc.refusals, [ContributionCause { cause: cause }]),
@@ -86,9 +77,9 @@ fn accumulate_outcome(acc: AccrualAccumulator, outcome: ContributionOutcome) -> 
 
 fn accumulate_spec(
   acc: AccrualAccumulator,
-  spec: ContributionSpec,
-  positions: List<AssessedPosition>,
-  currency: CurrencyCode,
+  spec: extdeps.payroll.contribution.ContributionSpec,
+  positions: std.types.List<extdeps.payroll.contribution.AssessedPosition>,
+  currency: extdeps.currency.currency.CurrencyCode,
 ) -> AccrualAccumulator {
   if spec.currency != currency {
     return AccrualAccumulator {
@@ -114,20 +105,20 @@ fn accumulate_spec(
       lines: acc.lines,
     }
     Present { value: p } =>
-      accumulate_outcome(acc: acc, outcome: contribution_for_period(spec: spec, position: p))
+      accumulate_outcome(acc: acc, outcome: extdeps.payroll.contribution.contribution_for_period(spec: spec, position: p))
   }
 }
 
 fn accrue_period(
-  currency: CurrencyCode,
-  specs: List<ContributionSpec>,
-  positions: List<AssessedPosition>,
+  currency: extdeps.currency.currency.CurrencyCode,
+  specs: std.types.List<extdeps.payroll.contribution.ContributionSpec>,
+  positions: std.types.List<extdeps.payroll.contribution.AssessedPosition>,
 ) -> PeriodAccrualOutcome {
   let acc = fold(
     specs,
     init: AccrualAccumulator {
-      worker_borne: money_amount_micro(count: 0),
-      employer_borne: money_amount_micro(count: 0),
+      worker_borne: std.measure.money_amount_micro(count: 0),
+      employer_borne: std.measure.money_amount_micro(count: 0),
       refusals: [],
       lines: [],
     },

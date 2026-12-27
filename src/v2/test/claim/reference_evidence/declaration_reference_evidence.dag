@@ -1,128 +1,101 @@
 module v2.test.claim.reference_evidence.declaration_reference_evidence
 
-import v2.std.member_declaration_kind { no_member_declaration_kinds }
-import v2.compiler.body_lowering_fold { type_declaration_modifiers_covering_no_modules }
-import v2.compiler.resolve { ResolvedTree }
-import v2.std.symbol_index { symbol_index_lookup }
-import v2.compiler.infer { infer, inferred_facts_grounding_derived }
-import v2.std.logic { bool_node }
-import v2.compiler.inferred_tree { DerivedGrounding, GroundingNotDerived, InferredFacts, ObligatedInferredTree }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, fold_list, list_at_optional }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.compiler.source_authority { SourceRootIngest }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { node_equal_ignoring_provenance, positional_child_target_nodes, Node, NodeFold, TypeNode, Atom, Arrow, ComputationNode, Transform, fold_node, NotADeclaration }
-import v2.std.node_query { find_named_child }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, declaration_reference_path_optional, parameter_reference_node }
-import v2.test.lens_common.infer_fixture { ClaimParam, ClaimRecord, claim_callable_arrow, claim_int_literal, claim_minted, claim_minted_atom, claim_record_declaration, claim_resolved_call_tree }
-import v2.test.lens_common.resolve_fixture { ClaimLoweredModule, ClaimLoweredParam, claim_lowered_atom, claim_lowered_function, claim_lowered_record, claim_resolve_lowered }
-import v2.std.symbol_index { symbol_index_insert }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.diagnostic { outcome_accepted }
-import v2.std.node { Authored, Edge, Positional }
 
-data dre_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data dre_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^declaration_reference_evidence_artifact,
   file_path: "src/v2/pilot/declaration_reference_evidence_pilot.dag"
 }
 
-fn dre_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn dre_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: dre_artifact,
         compilation_unit: ^declaration_reference_evidence_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn dre_reference_source() -> Outcome<ResolvedTree> {
+fn dre_reference_source() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   dre_assemble(src: "module p\n\nfn callee(only_arg: Int) -> Int {\n  only_arg\n}\n\nfn consumer(y: Int) -> Int {\n  callee(only_arg: y)\n}\n")
 }
 
-fn dre_leaf_of(path: QualifiedName) -> Optional<Symbol> {
-  fold_list(xs: path, empty: optional_absent(), cons: fn(_acc, seg) { optional_present(value: seg) })
+fn dre_leaf_of(path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<Symbol> {
+  std.algebra.fold_list(xs: path, empty: std.optional.optional_absent(), cons: fn(_acc, seg) { std.optional.optional_present(value: seg) })
 }
 
-fn dre_use_here(n: Node, wanted: Symbol) -> List<Node> {
-  match declaration_reference_path_optional(node: n) {
-    Absent => []
-    Present { value: path } =>
+fn dre_use_here(n: v2.std.node.Node, wanted: Symbol) -> List<v2.std.node.Node> {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+    std.optional.Absent => []
+    std.optional.Present { value: path } =>
       match dre_leaf_of(path: path) {
-        Absent => []
-        Present { value: leaf } => if leaf == wanted { [n] } else { [] }
+        std.optional.Absent => []
+        std.optional.Present { value: leaf } => if leaf == wanted { [n] } else { [] }
       }
   }
 }
 
-fn dre_uses_of(root: Node, wanted: Symbol) -> List<Node> {
-  fold_node(
+fn dre_uses_of(root: v2.std.node.Node, wanted: Symbol) -> List<v2.std.node.Node> {
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) { dre_use_here(n: n0, wanted: wanted) },
       step: fn(acc, _e, child) { concat(acc, child) }
     }
   )
 }
 
-fn dre_grounded_domain_labels(facts: InferredFacts) -> Optional<List<Symbol>> {
+fn dre_grounded_domain_labels(facts: v2.compiler.inferred_tree.InferredFacts) -> std.optional.Optional<List<Symbol>> {
   match facts.grounding {
-    GroundingNotDerived { node: _, site: _ } => optional_absent()
-    DerivedGrounding { grounding: g } =>
+    v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => std.optional.optional_absent()
+    v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
       match arrow_domain_binder_labels(children: g.witness.structural.evidence.children) {
-        DomainBinderLabelsUnreadable => optional_absent()
-        DomainBinderLabels { labels: ls } => optional_present(value: ls)
+        DomainBinderLabelsUnreadable => std.optional.optional_absent()
+        DomainBinderLabels { labels: ls } => std.optional.optional_present(value: ls)
       }
   }
 }
 
-fn dre_single_use_domain_labels(inferred: ObligatedInferredTree, wanted: Symbol) -> Optional<List<Symbol>> {
+fn dre_single_use_domain_labels(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, wanted: Symbol) -> std.optional.Optional<List<Symbol>> {
   match dre_uses_of(root: inferred.root, wanted: wanted) {
-    Cons { head: use_node, tail: rest } =>
+    std.algebra.Cons { head: use_node, tail: rest } =>
       match rest {
-        Empty =>
+        std.algebra.Empty =>
           match inferred.facts.lookup(use_node) {
-            Absent => optional_absent()
-            Present { value: facts } => dre_grounded_domain_labels(facts: facts)
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: facts } => dre_grounded_domain_labels(facts: facts)
           }
-        Cons { head: _, tail: _ } => optional_absent()
+        std.algebra.Cons { head: _, tail: _ } => std.optional.optional_absent()
       }
-    Empty => optional_absent()
+    std.algebra.Empty => std.optional.optional_absent()
   }
 }
 
 type DreReading {
-  domain_labels: Optional<List<Symbol>>
+  domain_labels: std.optional.Optional<List<Symbol>>
   call_grounded: Bool
   infer_refuses: Bool
-  declared_return: Optional<Node>
+  declared_return: std.optional.Optional<v2.std.node.Node>
 }
 
-fn dre_reading(o: Outcome<ResolvedTree>, wanted: Symbol) -> DreReading {
+fn dre_reading(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, wanted: Symbol) -> DreReading {
   let declared = dre_declared_return_of(o: o)
   match o {
-    Rejected { diagnostics: _ } =>
-      DreReading { domain_labels: optional_absent(), call_grounded: false, infer_refuses: false, declared_return: declared }
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: _ } =>
-          DreReading { domain_labels: optional_absent(), call_grounded: false, infer_refuses: true, declared_return: declared }
-        Accepted { value: inferred, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      DreReading { domain_labels: std.optional.optional_absent(), call_grounded: false, infer_refuses: false, declared_return: declared }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          DreReading { domain_labels: std.optional.optional_absent(), call_grounded: false, infer_refuses: true, declared_return: declared }
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
           DreReading {
             domain_labels: dre_single_use_domain_labels(inferred: inferred, wanted: wanted),
             call_grounded: dre_call_is_grounded_for(inferred: inferred, wanted: wanted),
@@ -133,40 +106,40 @@ fn dre_reading(o: Outcome<ResolvedTree>, wanted: Symbol) -> DreReading {
   }
 }
 
-fn dre_int_type() -> Node {
-  claim_minted_atom(identity: ^dag_binding_type_int, n: 3)
+fn dre_int_type() -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^dag_binding_type_int, n: 3)
 }
 
-fn dre_only_arg(type_node: Node) -> List<ClaimParam> {
-  [ClaimParam { name: ^only_arg, type_node: type_node }]
+fn dre_only_arg(type_node: v2.std.node.Node) -> List<v2.test.lens_common.infer_fixture.ClaimParam> {
+  [v2.test.lens_common.infer_fixture.ClaimParam { name: ^only_arg, type_node: type_node }]
 }
 
-fn dre_supplied_reading(callee: Symbol, params: List<ClaimParam>, codomain: Node, body: Node, actual: Node) -> DreReading {
+fn dre_supplied_reading(callee: Symbol, params: List<v2.test.lens_common.infer_fixture.ClaimParam>, codomain: v2.std.node.Node, body: v2.std.node.Node, actual: v2.std.node.Node) -> DreReading {
   dre_reading(
-    o: outcome_accepted(value: claim_resolved_call_tree(
+    o: v2.std.diagnostic.outcome_accepted(value: v2.test.lens_common.infer_fixture.claim_resolved_call_tree(
       callee_path: [^p, callee],
       callee: callee,
       params: params,
       codomain: codomain,
       body: body,
-      actuals: [Edge { label: Authored { name: ^only_arg }, target: actual, declaration: NotADeclaration }],
+      actuals: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^only_arg }, target: actual, declaration: v2.std.node.NotADeclaration }],
       reference_site: 21
     )),
     wanted: callee
   )
 }
 
-fn dre_labels_are_exactly(labels: Optional<List<Symbol>>, wanted: Symbol) -> Bool {
+fn dre_labels_are_exactly(labels: std.optional.Optional<List<Symbol>>, wanted: Symbol) -> Bool {
   match labels {
-    Absent => false
-    Present { value: ls } =>
+    std.optional.Absent => false
+    std.optional.Present { value: ls } =>
       match ls {
-        Cons { head: first, tail: rest } =>
+        std.algebra.Cons { head: first, tail: rest } =>
           match rest {
-            Empty => first == wanted
-            Cons { head: _, tail: _ } => false
+            std.algebra.Empty => first == wanted
+            std.algebra.Cons { head: _, tail: _ } => false
           }
-        Empty => false
+        std.algebra.Empty => false
       }
   }
 }
@@ -179,37 +152,37 @@ test fn dre_a_reference_grounds_to_its_declarations_contract_holds() -> Bool {
   dre_labels_are_exactly(labels: dre_reference_reading().domain_labels, wanted: ^only_arg)
 }
 
-fn dre_lowered_same_leaf_module() -> ClaimLoweredModule {
-  ClaimLoweredModule {
+fn dre_lowered_same_leaf_module() -> v2.test.lens_common.resolve_fixture.ClaimLoweredModule {
+  v2.test.lens_common.resolve_fixture.ClaimLoweredModule {
     module: [^p],
     members: [
-      Edge {
-        label: Authored { name: ^shared },
-        target: claim_lowered_function(
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^shared },
+        target: v2.test.lens_common.resolve_fixture.claim_lowered_function(
           site: 20,
-          params: [ClaimLoweredParam { name: ^alpha, type_node: claim_lowered_atom(identity: ^Int, n: 21) }],
-          codomain: claim_lowered_atom(identity: ^Int, n: 22),
-          body: claim_lowered_atom(identity: ^alpha, n: 23)
+          params: [v2.test.lens_common.resolve_fixture.ClaimLoweredParam { name: ^alpha, type_node: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 21) }],
+          codomain: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 22),
+          body: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^alpha, n: 23)
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Authored { name: ^Wrap }, target: claim_lowered_record(fields: [ClaimLoweredParam { name: ^shared, type_node: claim_lowered_atom(identity: ^Int, n: 11) }], site: 10), declaration: NotADeclaration },
-      Edge {
-        label: Authored { name: ^consumer },
-        target: claim_lowered_function(
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Wrap }, target: v2.test.lens_common.resolve_fixture.claim_lowered_record(fields: [v2.test.lens_common.resolve_fixture.ClaimLoweredParam { name: ^shared, type_node: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 11) }], site: 10), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^consumer },
+        target: v2.test.lens_common.resolve_fixture.claim_lowered_function(
           site: 30,
-          params: [ClaimLoweredParam { name: ^y, type_node: claim_lowered_atom(identity: ^Int, n: 31) }],
-          codomain: claim_lowered_atom(identity: ^Int, n: 32),
-          body: Node {
-            kind: ComputationNode { behavior: Transform },
+          params: [v2.test.lens_common.resolve_fixture.ClaimLoweredParam { name: ^y, type_node: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 31) }],
+          codomain: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 32),
+          body: v2.std.node.Node {
+            kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
             children: [
-              Edge { label: Positional, target: claim_lowered_atom(identity: ^shared, n: 33), declaration: NotADeclaration },
-              Edge { label: Authored { name: ^alpha }, target: claim_lowered_atom(identity: ^y, n: 34), declaration: NotADeclaration }
+              v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^shared, n: 33), declaration: v2.std.node.NotADeclaration },
+              v2.std.node.Edge { label: v2.std.node.Authored { name: ^alpha }, target: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^y, n: 34), declaration: v2.std.node.NotADeclaration }
             ],
-            occurrence_id: OccurrenceSynthetic
+            occurrence_id: std.occurrence_identity.OccurrenceSynthetic
           }
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
     records: [^Wrap],
@@ -217,73 +190,73 @@ fn dre_lowered_same_leaf_module() -> ClaimLoweredModule {
   }
 }
 
-fn dre_same_leaf_shared_declaration() -> Node {
-  claim_callable_arrow(
+fn dre_same_leaf_shared_declaration() -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_callable_arrow(
     site: 1,
     params: dre_only_alpha(),
     codomain: dre_int_type(),
-    body: parameter_reference_node(qn: [^p, ^shared, ^alpha], occurrence_id: claim_minted(n: 4))
+    body: v2.std.qualified_name.parameter_reference_node(qn: [^p, ^shared, ^alpha], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 4))
   )
 }
 
-fn dre_only_alpha() -> List<ClaimParam> {
-  [ClaimParam { name: ^alpha, type_node: dre_int_type() }]
+fn dre_only_alpha() -> List<v2.test.lens_common.infer_fixture.ClaimParam> {
+  [v2.test.lens_common.infer_fixture.ClaimParam { name: ^alpha, type_node: dre_int_type() }]
 }
 
-fn dre_same_leaf_wrap_declaration() -> Node {
-  claim_record_declaration(r: ClaimRecord { path: [^p, ^Wrap], fields: [ClaimParam { name: ^shared, type_node: dre_int_type() }], site: 40 })
+fn dre_same_leaf_wrap_declaration() -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_record_declaration(r: v2.test.lens_common.infer_fixture.ClaimRecord { path: [^p, ^Wrap], fields: [v2.test.lens_common.infer_fixture.ClaimParam { name: ^shared, type_node: dre_int_type() }], site: 40 })
 }
 
-fn dre_same_leaf_resolved() -> ResolvedTree {
-  let call = claim_resolved_call_tree(
+fn dre_same_leaf_resolved() -> v2.compiler.resolve.ResolvedTree {
+  let call = v2.test.lens_common.infer_fixture.claim_resolved_call_tree(
     callee_path: [^p, ^shared],
     callee: ^shared,
     params: dre_only_alpha(),
     codomain: dre_int_type(),
-    body: parameter_reference_node(qn: [^p, ^shared, ^alpha], occurrence_id: claim_minted(n: 4)),
-    actuals: [Edge { label: Authored { name: ^alpha }, target: claim_int_literal(lexeme: "3", n: 23), declaration: NotADeclaration }],
+    body: v2.std.qualified_name.parameter_reference_node(qn: [^p, ^shared, ^alpha], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 4)),
+    actuals: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^alpha }, target: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "3", n: 23), declaration: v2.std.node.NotADeclaration }],
     reference_site: 21
   )
-  ResolvedTree {
+  v2.compiler.resolve.ResolvedTree {
     root: call.root,
     symbol_index: call.symbol_index,
-    resolved_declarations: symbol_index_insert(index: call.resolved_declarations, qualified_path: [^p, ^Wrap], resolved: dre_same_leaf_wrap_declaration()),
+    resolved_declarations: v2.std.symbol_index.symbol_index_insert(index: call.resolved_declarations, qualified_path: [^p, ^Wrap], resolved: dre_same_leaf_wrap_declaration()),
     occurrence_resolutions: call.occurrence_resolutions, duplicate_binding_records: call.duplicate_binding_records,
     module_outcomes: call.module_outcomes, outcome_index: call.outcome_index,
-    member_kinds: no_member_declaration_kinds(),
-    type_declaration_modifiers: type_declaration_modifiers_covering_no_modules(),
-    constructing_module: optional_absent()
+    member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(),
+    type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(),
+    constructing_module: std.optional.optional_absent()
   }
 }
 
-fn dre_declared_equal(a: ResolvedTree, b: ResolvedTree, path: QualifiedName) -> Bool {
-  match symbol_index_lookup(index: a.resolved_declarations, qualified_path: path) {
-    Absent => false
-    Present { value: x } =>
-      match symbol_index_lookup(index: b.resolved_declarations, qualified_path: path) {
-        Absent => false
-        Present { value: y } => node_equal_ignoring_provenance(a: x, b: y)
+fn dre_declared_equal(a: v2.compiler.resolve.ResolvedTree, b: v2.compiler.resolve.ResolvedTree, path: v2.std.qualified_name.QualifiedName) -> Bool {
+  match v2.std.symbol_index.symbol_index_lookup(index: a.resolved_declarations, qualified_path: path) {
+    std.optional.Absent => false
+    std.optional.Present { value: x } =>
+      match v2.std.symbol_index.symbol_index_lookup(index: b.resolved_declarations, qualified_path: path) {
+        std.optional.Absent => false
+        std.optional.Present { value: y } => v2.std.node.node_equal_ignoring_provenance(a: x, b: y)
       }
   }
 }
 
-fn dre_single_use_path(root: Node, wanted: Symbol) -> Optional<QualifiedName> {
+fn dre_single_use_path(root: v2.std.node.Node, wanted: Symbol) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
   match dre_uses_of(root: root, wanted: wanted) {
-    Cons { head: use_node, tail: rest } =>
+    std.algebra.Cons { head: use_node, tail: rest } =>
       match rest {
-        Empty => declaration_reference_path_optional(node: use_node)
-        Cons { head: _, tail: _ } => optional_absent()
+        std.algebra.Empty => v2.std.qualified_name.declaration_reference_path_optional(node: use_node)
+        std.algebra.Cons { head: _, tail: _ } => std.optional.optional_absent()
       }
-    Empty => optional_absent()
+    std.algebra.Empty => std.optional.optional_absent()
   }
 }
 
 fn dre_same_leaf_resolve_matches_the_named_shape() -> Bool {
-  match claim_resolve_lowered(modules: [dre_lowered_same_leaf_module()], subject: [^p]) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: real, diagnostics: _ } =>
-      (dre_single_use_path(root: real.root, wanted: ^shared) == optional_present(value: [^p, ^shared]))
-        && (dre_single_use_path(root: dre_same_leaf_resolved().root, wanted: ^shared) == optional_present(value: [^p, ^shared]))
+  match v2.test.lens_common.resolve_fixture.claim_resolve_lowered(modules: [dre_lowered_same_leaf_module()], subject: [^p]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: real, diagnostics: _ } =>
+      (dre_single_use_path(root: real.root, wanted: ^shared) == std.optional.optional_present(value: [^p, ^shared]))
+        && (dre_single_use_path(root: dre_same_leaf_resolved().root, wanted: ^shared) == std.optional.optional_present(value: [^p, ^shared]))
         && dre_declared_equal(a: real, b: dre_same_leaf_resolved(), path: [^p, ^shared])
         && dre_declared_equal(a: real, b: dre_same_leaf_resolved(), path: [^p, ^Wrap])
   }
@@ -294,7 +267,7 @@ test fn dre_a_same_leaf_reference_resolves_to_its_own_declaration_holds() -> Boo
 }
 
 fn dre_same_leaf_reading() -> DreReading {
-  dre_reading(o: outcome_accepted(value: dre_same_leaf_resolved()), wanted: ^shared)
+  dre_reading(o: v2.std.diagnostic.outcome_accepted(value: dre_same_leaf_resolved()), wanted: ^shared)
 }
 
 test fn dre_a_same_leaf_reference_gets_its_own_declarations_contract_holds() -> Bool {
@@ -309,9 +282,9 @@ fn dre_execution_reading() -> DreReading {
   dre_supplied_reading(
     callee: ^truth,
     params: dre_only_arg(type_node: dre_int_type()),
-    codomain: claim_minted_atom(identity: ^bool_node_symbol, n: 2),
-    body: claim_minted_atom(identity: ^dag_token_kw_true, n: 4),
-    actual: claim_int_literal(lexeme: "3", n: 23)
+    codomain: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^bool_node_symbol, n: 2),
+    body: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^dag_token_kw_true, n: 4),
+    actual: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "3", n: 23)
   )
 }
 
@@ -319,66 +292,66 @@ test fn dre_a_named_call_to_a_bool_fn_is_grounded_holds() -> Bool {
   dre_execution_reading().call_grounded
 }
 
-fn dre_call_is_grounded_for(inferred: ObligatedInferredTree, wanted: Symbol) -> Bool {
+fn dre_call_is_grounded_for(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, wanted: Symbol) -> Bool {
   match dre_first_application_for(n: inferred.root, wanted: wanted) {
-    Absent => false
-    Present { value: call } =>
+    std.optional.Absent => false
+    std.optional.Present { value: call } =>
       match inferred.facts.lookup(call) {
-        Absent => false
-        Present { value: facts } => inferred_facts_grounding_derived(facts: facts)
+        std.optional.Absent => false
+        std.optional.Present { value: facts } => v2.compiler.infer.inferred_facts_grounding_derived(facts: facts)
       }
   }
 }
 
-fn dre_first_application_for(n: Node, wanted: Symbol) -> Optional<Node> {
-  fold_node(
+fn dre_first_application_for(n: v2.std.node.Node, wanted: Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  v2.std.node.fold_node(
     n: n,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) {
         match n0.kind {
-          ComputationNode { behavior: Transform } =>
+          v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
             match dre_uses_of(root: n0, wanted: wanted) {
-              Cons { head: _, tail: _ } => optional_present(value: n0)
-              Empty => optional_absent()
+              std.algebra.Cons { head: _, tail: _ } => std.optional.optional_present(value: n0)
+              std.algebra.Empty => std.optional.optional_absent()
             }
-          _ => optional_absent()
+          _ => std.optional.optional_absent()
         }
       },
       step: fn(acc, _e, child) {
-        match acc { Present { value: _ } => acc  Absent => child }
+        match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child }
       }
     }
   )
 }
 
 
-fn dre_bool_param_source() -> Outcome<ResolvedTree> {
+fn dre_bool_param_source() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   dre_assemble(src: "module p\n\nfn truth(only_arg: Bool) -> Bool {\n  only_arg\n}\n\nfn consumer(y: Bool) -> Bool {\n  truth(only_arg: y)\n}\n")
 }
 
 
-fn dre_return_atom_of(o: Outcome<ResolvedTree>, wanted: Symbol) -> Optional<Symbol> {
+fn dre_return_atom_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, wanted: Symbol) -> std.optional.Optional<Symbol> {
   match o {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: inferred, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
           match dre_uses_of(root: inferred.root, wanted: wanted) {
-            Empty => optional_absent()
-            Cons { head: use_node, tail: _ } =>
+            std.algebra.Empty => std.optional.optional_absent()
+            std.algebra.Cons { head: use_node, tail: _ } =>
               match inferred.facts.lookup(use_node) {
-                Absent => optional_absent()
-                Present { value: facts } =>
+                std.optional.Absent => std.optional.optional_absent()
+                std.optional.Present { value: facts } =>
                   match facts.grounding {
-                    GroundingNotDerived { node: _, site: _ } => optional_absent()
-                    DerivedGrounding { grounding: g } =>
-                      match list_at_optional(xs: positional_child_target_nodes(node: g.witness.structural.evidence), index: 1) {
-                        Absent => optional_absent()
-                        Present { value: ret } =>
+                    v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => std.optional.optional_absent()
+                    v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
+                      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: g.witness.structural.evidence), index: 1) {
+                        std.optional.Absent => std.optional.optional_absent()
+                        std.optional.Present { value: ret } =>
                           match ret.kind {
-                            TypeNode { connective: Atom { identity: id } } => optional_present(value: id)
-                            _ => optional_absent()
+                            v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.optional_present(value: id)
+                            _ => std.optional.optional_absent()
                           }
                       }
                   }
@@ -394,11 +367,11 @@ fn dre_return_atom_of(o: Outcome<ResolvedTree>, wanted: Symbol) -> Optional<Symb
 
 
 
-fn dre_bool_declared_int_body() -> Outcome<ResolvedTree> {
+fn dre_bool_declared_int_body() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   dre_assemble(src: "module p\n\nfn wrong(only_arg: Int) -> Bool {\n  only_arg\n}\n")
 }
 
-fn dre_int_declared_bool_body() -> Outcome<ResolvedTree> {
+fn dre_int_declared_bool_body() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   dre_assemble(src: "module p\n\nfn wrong(only_arg: Bool) -> Int {\n  only_arg\n}\n")
 }
 
@@ -418,29 +391,29 @@ test fn dre_an_int_declared_bool_body_still_refuses_holds() -> Bool {
   dre_int_declared_bool_body_reading().infer_refuses
 }
 
-fn dre_file(src: String, id: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: "src/v2/pilot/declaration_reference_evidence_pilot.dag" },
+fn dre_file(src: String, id: Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: "src/v2/pilot/declaration_reference_evidence_pilot.dag" },
     compilation_unit: id,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
 fn dre_unresolved_signature_reading() -> DreReading {
   dre_supplied_reading(
     callee: ^opaque,
-    params: dre_only_arg(type_node: declaration_reference_node(qn: [^p, ^Nonexistent], occurrence_id: claim_minted(n: 3))),
+    params: dre_only_arg(type_node: v2.std.qualified_name.declaration_reference_node(qn: [^p, ^Nonexistent], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 3))),
     codomain: dre_int_type(),
-    body: claim_int_literal(lexeme: "1", n: 4),
-    actual: claim_int_literal(lexeme: "3", n: 23)
+    body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "1", n: 4),
+    actual: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "3", n: 23)
   )
 }
 
 test fn dre_an_unresolved_signature_does_not_ground_holds() -> Bool {
   match dre_unresolved_signature_reading().domain_labels {
-    Absent => dre_unresolved_signature_reading().infer_refuses
-    Present { value: _ } => false
+    std.optional.Absent => dre_unresolved_signature_reading().infer_refuses
+    std.optional.Present { value: _ } => false
   }
 }
 
@@ -449,8 +422,8 @@ fn dre_invalid_argument_reading() -> DreReading {
     callee: ^wants_int,
     params: dre_only_arg(type_node: dre_int_type()),
     codomain: dre_int_type(),
-    body: parameter_reference_node(qn: [^p, ^wants_int, ^only_arg], occurrence_id: claim_minted(n: 4)),
-    actual: claim_minted_atom(identity: ^dag_token_kw_true, n: 23)
+    body: v2.std.qualified_name.parameter_reference_node(qn: [^p, ^wants_int, ^only_arg], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 4)),
+    actual: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^dag_token_kw_true, n: 23)
   )
 }
 
@@ -458,20 +431,20 @@ test fn dre_an_invalid_argument_call_does_not_ground_holds() -> Bool {
   (dre_invalid_argument_reading().call_grounded == false) && dre_invalid_argument_reading().infer_refuses
 }
 
-fn dre_imported_reference_source() -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn dre_imported_reference_source() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: dre_file(src: "module m.lib\n\nfn helper(only_arg: Int) -> Int {\n  only_arg\n}\n\ntype Leg {\n  target: Int\n}\n", id: ^dre_imported_lib_cu),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: dre_file(src: "module m.app\n\nimport m.lib { helper }\n\nfn consumer(y: Int) -> Int {\n  helper(only_arg: y)\n}\n\nfn read(l: m.lib.Leg) -> Int {\n  l.target\n}\n", id: ^dre_imported_app_cu),
-        tail: Empty
+        tail: std.algebra.Empty
       }
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^m, tail: Cons { head: ^app, tail: Empty } } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^m, tail: std.algebra.Cons { head: ^app, tail: std.algebra.Empty } } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
@@ -481,15 +454,15 @@ fn dre_imported_reference_reading() -> DreReading {
 
 fn dre_imported_route_passes_both_narrow_functions() -> Bool {
   match dre_imported_reference_source() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: real, diagnostics: _ } =>
-      (dre_single_use_path(root: real.root, wanted: ^Leg) == optional_present(value: [^m, ^lib, ^Leg]))
-        && match symbol_index_lookup(index: real.resolved_declarations, qualified_path: [^m, ^lib, ^Leg]) {
-          Absent => false
-          Present { value: indexed } =>
-            node_equal_ignoring_provenance(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: real, diagnostics: _ } =>
+      (dre_single_use_path(root: real.root, wanted: ^Leg) == std.optional.optional_present(value: [^m, ^lib, ^Leg]))
+        && match v2.std.symbol_index.symbol_index_lookup(index: real.resolved_declarations, qualified_path: [^m, ^lib, ^Leg]) {
+          std.optional.Absent => false
+          std.optional.Present { value: indexed } =>
+            v2.std.node.node_equal_ignoring_provenance(
               a: indexed,
-              b: claim_record_declaration(r: ClaimRecord { path: [^m, ^lib, ^Leg], fields: [ClaimParam { name: ^target, type_node: dre_int_type() }], site: 40 })
+              b: v2.test.lens_common.infer_fixture.claim_record_declaration(r: v2.test.lens_common.infer_fixture.ClaimRecord { path: [^m, ^lib, ^Leg], fields: [v2.test.lens_common.infer_fixture.ClaimParam { name: ^target, type_node: dre_int_type() }], site: 40 })
             )
         }
   }
@@ -499,42 +472,42 @@ test fn dre_an_imported_reference_grounds_through_the_closure_index_holds() -> B
   dre_imported_reference_reading().call_grounded && dre_imported_route_passes_both_narrow_functions()
 }
 
-fn dre_arrow_of(o: Outcome<ResolvedTree>) -> Optional<Node> {
+fn dre_arrow_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.node.Node> {
   match o {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: r, diagnostics: _ } =>
-      fold_node(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: r, diagnostics: _ } =>
+      v2.std.node.fold_node(
         n: r.root,
-        algebra: NodeFold {
+        algebra: v2.std.node.NodeFold {
           init: fn(n0) {
-            match n0.kind { TypeNode { connective: Arrow } => optional_present(value: n0)  _ => optional_absent() }
+            match n0.kind { v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.optional_present(value: n0)  _ => std.optional.optional_absent() }
           },
-          step: fn(acc, _e, child) { match acc { Present { value: _ } => acc  Absent => child } }
+          step: fn(acc, _e, child) { match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child } }
         }
       )
   }
 }
 
-fn dre_declared_return_of(o: Outcome<ResolvedTree>) -> Optional<Node> {
+fn dre_declared_return_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.node.Node> {
   match dre_arrow_of(o: o) {
-    Absent => optional_absent()
-    Present { value: a } => list_at_optional(xs: positional_child_target_nodes(node: a), index: 1)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: a } => std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: a), index: 1)
   }
 }
 
 test fn dre_a_declared_bool_return_is_already_the_bool_value_type_holds() -> Bool {
   match dre_bool_declared_int_body_reading().declared_return {
-    Absent => false
-    Present { value: ret } => node_equal_ignoring_provenance(a: ret, b: bool_node())
+    std.optional.Absent => false
+    std.optional.Present { value: ret } => v2.std.node.node_equal_ignoring_provenance(a: ret, b: v2.std.logic.bool_node())
   }
 }
 
 test fn dre_a_declared_int_return_is_the_int_binding_holds() -> Bool {
   match dre_int_declared_bool_body_reading().declared_return {
-    Absent => false
-    Present { value: ret } =>
+    std.optional.Absent => false
+    std.optional.Present { value: ret } =>
       match ret.kind {
-        TypeNode { connective: Atom { identity: s } } => s == ^dag_binding_type_int
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } => s == ^dag_binding_type_int
         _ => false
       }
   }

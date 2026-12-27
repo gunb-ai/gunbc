@@ -1,44 +1,27 @@
 module test.claim.supermicro_oem_fan_witness
 
-import std.types { Bool, String }
-import extdeps.external_authority { CitedFigureStanding, cited_figure_read_obligation }
-import extdeps.bmc.ipmitool_raw_reply { ipmitool_raw_byte_text }
-import std.optional { Present, Absent }
-import std.measure { percent, percent_count }
-import extdeps.bmc.supermicro_oem_fan {
-  SupermicroFanMode,
-  supermicro_fan_mode_answer,
-  supermicro_fan_mode_name,
-  supermicro_zone_duty_answer,
-  supermicro_duty_argument,
-  supermicro_duty_argument_wire,
-  supermicro_fan_zone,
-  supermicro_fan_zone_wire,
-  supermicro_fan_mode_argument,
-  supermicro_fan_mode_argument_wire
-}
 
 data h11_get_fan_mode_capture: String = " 01\n"
 data h11_get_zone0_duty_capture: String = " 1d\n"
 data h11_get_zone1_duty_capture: String = " 64\n"
 
-fn is_uncited(s: CitedFigureStanding) -> Bool {
-  match cited_figure_read_obligation(standing: s) { Present { value: _ } => true  Absent => false }
+fn is_uncited(s: extdeps.external_authority.CitedFigureStanding) -> Bool {
+  match extdeps.external_authority.cited_figure_read_obligation(standing: s) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
 }
 
 fn duty_of(stdout: String) -> Int {
-  match supermicro_zone_duty_answer(stdout: stdout) {
-    Present { value } => percent_count(value) as Int
-    Absent => -1
+  match extdeps.bmc.supermicro_oem_fan.supermicro_zone_duty_answer(stdout: stdout) {
+    std.optional.Present { value } => std.measure.percent_count(value) as Int
+    std.optional.Absent => -1
   }
 }
 
 test fn the_captured_answers_parse() -> Bool {
-  match supermicro_fan_mode_answer(stdout: h11_get_fan_mode_capture) {
-    Absent => false
-    Present { value: m } => m.code == 1 && match supermicro_fan_mode_name(mode: m) {
-      Present { value: n } => (n.name as String) == "Full" && is_uncited(s: n.standing)
-      Absent => false
+  match extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_answer(stdout: h11_get_fan_mode_capture) {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => m.code == 1 && match extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_name(mode: m) {
+      std.optional.Present { value: n } => (n.name as String) == "Full" && is_uncited(s: n.standing)
+      std.optional.Absent => false
     }
   }
     && duty_of(stdout: h11_get_zone0_duty_capture) == 29
@@ -46,37 +29,37 @@ test fn the_captured_answers_parse() -> Bool {
 }
 
 test fn malformed_answers_are_no_reading() -> Bool {
-  match supermicro_fan_mode_answer(stdout: " 01 02") { Absent => true  Present { value: _ } => false }
-    && match supermicro_fan_mode_answer(stdout: " zz") { Absent => true  Present { value: _ } => false }
-    && match supermicro_fan_mode_answer(stdout: "") { Absent => true  Present { value: _ } => false }
+  match extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_answer(stdout: " 01 02") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && match extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_answer(stdout: " zz") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && match extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_answer(stdout: "") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
     && duty_of(stdout: " 65") == -1
-    && match supermicro_fan_mode_answer(stdout: " 03") {
-      Absent => false
-      Present { value: m } => match supermicro_fan_mode_name(mode: m) { Absent => true  Present { value: _ } => false }
+    && match extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_answer(stdout: " 03") {
+      std.optional.Absent => false
+      std.optional.Present { value: m } => match extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_name(mode: m) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
     }
 }
 
 test fn the_set_arguments_are_constructed_and_read_back() -> Bool {
-  match supermicro_duty_argument(duty: percent(count: 29)) {
-    Absent => false
-    Present { value: a } => {
-      let w = supermicro_duty_argument_wire(a: a) as String
+  match extdeps.bmc.supermicro_oem_fan.supermicro_duty_argument(duty: std.measure.percent(count: 29)) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => {
+      let w = extdeps.bmc.supermicro_oem_fan.supermicro_duty_argument_wire(a: a) as String
       w == "0x1d" && duty_of(stdout: concat(" ", substring(s: w, start: 2, end: 4))) == 29
     }
   }
-    && match supermicro_duty_argument(duty: percent(count: 100)) { Present { value: a } => (supermicro_duty_argument_wire(a: a) as String) == "0x64"  Absent => false }
-    && match supermicro_duty_argument(duty: percent(count: 255)) { Absent => true  Present { value: _ } => false }
-    && match supermicro_fan_zone(index: 1) { Present { value: z } => (supermicro_fan_zone_wire(z: z) as String) == "0x01"  Absent => false }
-    && match supermicro_fan_zone(index: 256) { Absent => true  Present { value: _ } => false }
-    && match supermicro_fan_mode_answer(stdout: h11_get_fan_mode_capture) {
-      Absent => false
-      Present { value: m } => match supermicro_fan_mode_argument(mode: m) { Present { value: a } => (supermicro_fan_mode_argument_wire(a: a) as String) == "0x01"  Absent => false }
+    && match extdeps.bmc.supermicro_oem_fan.supermicro_duty_argument(duty: std.measure.percent(count: 100)) { std.optional.Present { value: a } => (extdeps.bmc.supermicro_oem_fan.supermicro_duty_argument_wire(a: a) as String) == "0x64"  std.optional.Absent => false }
+    && match extdeps.bmc.supermicro_oem_fan.supermicro_duty_argument(duty: std.measure.percent(count: 255)) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && match extdeps.bmc.supermicro_oem_fan.supermicro_fan_zone(index: 1) { std.optional.Present { value: z } => (extdeps.bmc.supermicro_oem_fan.supermicro_fan_zone_wire(z: z) as String) == "0x01"  std.optional.Absent => false }
+    && match extdeps.bmc.supermicro_oem_fan.supermicro_fan_zone(index: 256) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && match extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_answer(stdout: h11_get_fan_mode_capture) {
+      std.optional.Absent => false
+      std.optional.Present { value: m } => match extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_argument(mode: m) { std.optional.Present { value: a } => (extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_argument_wire(a: a) as String) == "0x01"  std.optional.Absent => false }
     }
 }
 
 test fn the_raw_byte_formatter_spells_only_a_byte() -> Bool {
-  match ipmitool_raw_byte_text(n: 0) { Present { value: t } => t == "0x00"  Absent => false }
-    && match ipmitool_raw_byte_text(n: 255) { Present { value: t } => t == "0xff"  Absent => false }
-    && match ipmitool_raw_byte_text(n: -1) { Absent => true  Present { value: _ } => false }
-    && match ipmitool_raw_byte_text(n: 256) { Absent => true  Present { value: _ } => false }
+  match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: 0) { std.optional.Present { value: t } => t == "0x00"  std.optional.Absent => false }
+    && match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: 255) { std.optional.Present { value: t } => t == "0xff"  std.optional.Absent => false }
+    && match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: -1) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: 256) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
 }

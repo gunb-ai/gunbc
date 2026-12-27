@@ -1,38 +1,36 @@
 module test.claim.runner.install_readback_sort_probe
 
-import gunbc.host.host_effect_realize { tree_hash_lines, tree_ancestor_directories, TreeFileHash }
-import std.algebra { list_append, length, FreeMonoid }
 
-data stress: FreeMonoid<TreeFileHash> = [
-  TreeFileHash { hex: "01", path: "a/b" },
-  TreeFileHash { hex: "02", path: "a.b" },
-  TreeFileHash { hex: "03", path: "foo" },
-  TreeFileHash { hex: "04", path: "foo/bar" },
-  TreeFileHash { hex: "05", path: "foobar" },
-  TreeFileHash { hex: "06", path: "A" },
-  TreeFileHash { hex: "07", path: "a" },
-  TreeFileHash { hex: "08", path: "Z" },
-  TreeFileHash { hex: "10", path: "/root" },
-  TreeFileHash { hex: "11", path: "root" },
-  TreeFileHash { hex: "12", path: "a b" },
-  TreeFileHash { hex: "13", path: "a/b" },
-  TreeFileHash { hex: "14", path: "é" },
-  TreeFileHash { hex: "15", path: "z" },
-  TreeFileHash { hex: "16", path: "foo/bar" }
+data stress: std.algebra.FreeMonoid<gunbc.host.host_effect_realize.TreeFileHash> = [
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "01", path: "a/b" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "02", path: "a.b" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "03", path: "foo" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "04", path: "foo/bar" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "05", path: "foobar" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "06", path: "A" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "07", path: "a" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "08", path: "Z" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "10", path: "/root" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "11", path: "root" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "12", path: "a b" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "13", path: "a/b" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "14", path: "é" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "15", path: "z" },
+  gunbc.host.host_effect_realize.TreeFileHash { hex: "16", path: "foo/bar" }
 ]
-fn dbl(current: FreeMonoid<TreeFileHash>, target: Int) -> FreeMonoid<TreeFileHash> {
-  if length(xs: current) >= target { current }
-  else { dbl(current: list_append(left: current, right: current), target: target) }
+fn dbl(current: std.algebra.FreeMonoid<gunbc.host.host_effect_realize.TreeFileHash>, target: Int) -> std.algebra.FreeMonoid<gunbc.host.host_effect_realize.TreeFileHash> {
+  if std.algebra.length(xs: current) >= target { current }
+  else { dbl(current: std.algebra.list_append(left: current, right: current), target: target) }
 }
 test fn real_hash_lines_bytewise_order() -> Bool {
-  let l = tree_hash_lines(entries: stress)
+  let l = gunbc.host.host_effect_realize.tree_hash_lines(entries: stress)
   starts_with(s: l, prefix: "10  /root\n") && ends_with(s: l, suffix: "14  é\n")
 }
 test fn real_hash_lines_completes_at_8000() -> Bool {
-  let big = dbl(current: [TreeFileHash { hex: "aa", path: "aa/bb" }], target: 8000)
-  starts_with(s: tree_hash_lines(entries: big), prefix: "aa  ")
+  let big = dbl(current: [gunbc.host.host_effect_realize.TreeFileHash { hex: "aa", path: "aa/bb" }], target: 8000)
+  starts_with(s: gunbc.host.host_effect_realize.tree_hash_lines(entries: big), prefix: "aa  ")
 }
 test fn real_ancestor_dirs_completes_at_8000() -> Bool {
-  let big = dbl(current: [TreeFileHash { hex: "aa", path: "deep/dir/tree/leaf/below/x" }], target: 8000)
-  length(xs: tree_ancestor_directories(files: big)) > 0
+  let big = dbl(current: [gunbc.host.host_effect_realize.TreeFileHash { hex: "aa", path: "deep/dir/tree/leaf/below/x" }], target: 8000)
+  std.algebra.length(xs: gunbc.host.host_effect_realize.tree_ancestor_directories(files: big)) > 0
 }

@@ -1,21 +1,5 @@
 module gunbc.instruments.dag_compile_clean_shard_transport
 
-import extdeps.shell
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import v2.std.subject_evidence { EvidenceInstrumentRefused, EvidenceSubjectCompleted, SubjectEvidence, subject_evidence_establishes }
-import gunbc.instruments.host_prelude {
-  WitnessBin,
-  witness_bin,
-  witness_bin_ensure_built_typed,
-  WitnessBinReady,
-  WitnessBinRefused,
-  WitnessBinRefusal
-}
-import gunbc.instruments.dag_compile_clean_transport {
-  dcc_fixture_only_compile_args
-}
 
 data shard_a_exemplar_entry_dir: String = "dag/std"
 data shard_a_exemplar_entry_file: String = "logic.dag"
@@ -24,52 +8,52 @@ fn shard_a_exemplar_entry_path() -> String {
   concat(shard_a_exemplar_entry_dir, concat("/", shard_a_exemplar_entry_file))
 }
 
-fn single_module_shard_compile_typed(compiler: WitnessBin, entry_dir: String, entry_file: String) -> SubjectEvidence<WitnessBinRefusal, Bool> {
-  let root = git.Inspect.Toplevel()
-  match witness_bin_ensure_built_typed(root: root.path, bin: compiler) {
-    WitnessBinRefused { bin_name: b, path: p, reason: r } =>
-      EvidenceInstrumentRefused { cause: WitnessBinRefusal { bin_name: b, path: p, reason: r } }
-    WitnessBinReady { path: gunbc_bin } => EvidenceSubjectCompleted {
+fn single_module_shard_compile_typed(compiler: gunbc.instruments.host_prelude.WitnessBin, entry_dir: String, entry_file: String) -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  match gunbc.instruments.host_prelude.witness_bin_ensure_built_typed(root: root.path, bin: compiler) {
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: b, path: p, reason: r } =>
+      v2.std.subject_evidence.EvidenceInstrumentRefused { cause: gunbc.instruments.host_prelude.WitnessBinRefusal { bin_name: b, path: p, reason: r } }
+    gunbc.instruments.host_prelude.WitnessBinReady { path: gunbc_bin } => v2.std.subject_evidence.EvidenceSubjectCompleted {
       outcome: single_module_shard_compile_staged(root: root.path, gunbc_bin: gunbc_bin, entry_dir: entry_dir, entry_file: entry_file)
     }
   }
 }
 
 fn single_module_shard_compile_staged(root: String, gunbc_bin: String, entry_dir: String, entry_file: String) -> Bool {
-  let stage = shell.Mktemp.Dir()
+  let stage = extdeps.shell.shell.Mktemp.Dir()
   if stage.success {
-    let staged = shell.Copy.File(
+    let staged = extdeps.shell.shell.Copy.File(
       source: concat(root, concat("/", concat(entry_dir, concat("/", entry_file)))),
       destination: stage.path
     )
-    let compile = gunbc.WitnessBin.Run(
+    let compile = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: root,
       bin_path: gunbc_bin,
-      args: dcc_fixture_only_compile_args(tmp: stage.path, entry_file: entry_file)
+      args: gunbc.instruments.dag_compile_clean_transport.dcc_fixture_only_compile_args(tmp: stage.path, entry_file: entry_file)
     )
-    let cleaned_stage = shell.Remove.RecursiveForce(path: stage.path)
+    let cleaned_stage = extdeps.shell.shell.Remove.RecursiveForce(path: stage.path)
     staged.success && compile.success && cleaned_stage.success
   } else {
     false
   }
 }
 
-fn run_shard_a_exemplar_compile_evidence() -> SubjectEvidence<WitnessBinRefusal, Bool> {
+fn run_shard_a_exemplar_compile_evidence() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
   single_module_shard_compile_typed(
-    compiler: witness_bin(var_name: "GUNBC", bin_name: "gunbc"),
+    compiler: gunbc.instruments.host_prelude.witness_bin(var_name: "GUNBC", bin_name: "gunbc"),
     entry_dir: shard_a_exemplar_entry_dir,
     entry_file: shard_a_exemplar_entry_file
   )
 }
 
-fn run_shard_a_exemplar_compile_with_unenrolled_compiler() -> SubjectEvidence<WitnessBinRefusal, Bool> {
+fn run_shard_a_exemplar_compile_with_unenrolled_compiler() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
   single_module_shard_compile_typed(
-    compiler: witness_bin(var_name: "NO_SUCH", bin_name: "no_such_witness_bin_zzz"),
+    compiler: gunbc.instruments.host_prelude.witness_bin(var_name: "NO_SUCH", bin_name: "no_such_witness_bin_zzz"),
     entry_dir: shard_a_exemplar_entry_dir,
     entry_file: shard_a_exemplar_entry_file
   )
 }
 
 fn run_shard_a_exemplar_compile() -> Bool {
-  subject_evidence_establishes(evidence: run_shard_a_exemplar_compile_evidence(), licenses: fn(held) { held })
+  v2.std.subject_evidence.subject_evidence_establishes(evidence: run_shard_a_exemplar_compile_evidence(), licenses: fn(held) { held })
 }

@@ -1,37 +1,15 @@
 module gunbc.review_sheet_drive_converge
 
-import std.types { NonEmptyStr, String, Int, List, Bool, Secret }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure { EnsurePolicy, EnsureObserveOnly, EnsureMayApply }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import extdeps.google.drive {
-  DrivePermission,
-  DrivePermissionList,
-  DriveFile,
-  DriveFileList,
-  DrivePermissionRole,
-  RoleFileOrganizer,
-  RoleOrganizer,
-  drive_permission_role_wire,
-  drive_permission_role_from_wire,
-  DrivePrincipalType,
-  PrincipalUser,
-  PrincipalGroup,
-  PrincipalDomain,
-  PrincipalAnyone,
-  drive_principal_type_from_wire,
-  google_sheet_mime_type,
-}
 
-data review_sheet_marker_property_key: NonEmptyStr = "gunbcReviewSheet"
+data review_sheet_marker_property_key: std.types.NonEmptyStr = "gunbcReviewSheet"
 
-data ci_prospect_sheet_marker_value: NonEmptyStr = "ci-prospect-sheet"
+data ci_prospect_sheet_marker_value: std.types.NonEmptyStr = "ci-prospect-sheet"
 
-data review_sheet_current_marker_field: NonEmptyStr = "properties"
+data review_sheet_current_marker_field: std.types.NonEmptyStr = "properties"
 
-data review_sheet_superseded_marker_field: NonEmptyStr = "appProperties"
+data review_sheet_superseded_marker_field: std.types.NonEmptyStr = "appProperties"
 
-fn review_sheet_marker_query(marker_field: NonEmptyStr, marker_value: NonEmptyStr) -> String {
+fn review_sheet_marker_query(marker_field: std.types.NonEmptyStr, marker_value: std.types.NonEmptyStr) -> String {
   join(
     [
       marker_field as String,
@@ -40,14 +18,14 @@ fn review_sheet_marker_query(marker_field: NonEmptyStr, marker_value: NonEmptySt
       "' and value='",
       marker_value as String,
       "' } and mimeType='",
-      google_sheet_mime_type as String,
+      extdeps.google.drive.google_sheet_mime_type as String,
       "' and trashed=false",
     ],
     "",
   )
 }
 
-fn review_sheet_search_query(marker_value: NonEmptyStr) -> String {
+fn review_sheet_search_query(marker_value: std.types.NonEmptyStr) -> String {
   review_sheet_marker_query(
     marker_field: review_sheet_current_marker_field,
     marker_value: marker_value,
@@ -55,15 +33,15 @@ fn review_sheet_search_query(marker_value: NonEmptyStr) -> String {
 }
 
 type DriveMembershipObservation
-  = MembershipObserved { role: DrivePermissionRole }
+  = MembershipObserved { role: extdeps.google.drive.DrivePermissionRole }
   | MembershipAbsent
-  | MembershipUnreadable { reason: NonEmptyStr }
+  | MembershipUnreadable { reason: std.types.NonEmptyStr }
   | MembershipPageIncomplete { next_page_token: String }
 
 type MembershipGrantPlan {
-  drive_id: NonEmptyStr
-  writer: ServiceAccountEmail
-  role: DrivePermissionRole
+  drive_id: std.types.NonEmptyStr
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail
+  role: extdeps.google.drive.DrivePermissionRole
 }
 
 type PermissionRowStanding
@@ -71,13 +49,13 @@ type PermissionRowStanding
   | RowNamesWriterUnderUnreadableType { raw: String }
   | RowIsNotWriter
 
-fn permission_row_standing(p: DrivePermission, writer: ServiceAccountEmail) -> PermissionRowStanding {
-  match drive_principal_type_from_wire(raw: p.type) {
-    Present { value: PrincipalUser } =>
+fn permission_row_standing(p: extdeps.google.drive.DrivePermission, writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> PermissionRowStanding {
+  match extdeps.google.drive.drive_principal_type_from_wire(raw: p.type) {
+    Present { value: extdeps.google.drive.PrincipalUser } =>
       if permission_email_is_writer(p: p, writer: writer) { RowNamesWriter } else { RowIsNotWriter }
-    Present { value: PrincipalGroup } => RowIsNotWriter
-    Present { value: PrincipalDomain } => RowIsNotWriter
-    Present { value: PrincipalAnyone } => RowIsNotWriter
+    Present { value: extdeps.google.drive.PrincipalGroup } => RowIsNotWriter
+    Present { value: extdeps.google.drive.PrincipalDomain } => RowIsNotWriter
+    Present { value: extdeps.google.drive.PrincipalAnyone } => RowIsNotWriter
     Absent =>
       if permission_email_is_writer(p: p, writer: writer) {
         RowNamesWriterUnderUnreadableType { raw: p.type }
@@ -87,7 +65,7 @@ fn permission_row_standing(p: DrivePermission, writer: ServiceAccountEmail) -> P
   }
 }
 
-fn permission_names_writer(p: DrivePermission, writer: ServiceAccountEmail) -> Bool {
+fn permission_names_writer(p: extdeps.google.drive.DrivePermission, writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
   match permission_row_standing(p: p, writer: writer) {
     RowNamesWriter => true
     RowNamesWriterUnderUnreadableType { raw: _ } => false
@@ -95,7 +73,7 @@ fn permission_names_writer(p: DrivePermission, writer: ServiceAccountEmail) -> B
   }
 }
 
-fn permission_type_is_unreadable_for_writer(p: DrivePermission, writer: ServiceAccountEmail) -> Bool {
+fn permission_type_is_unreadable_for_writer(p: extdeps.google.drive.DrivePermission, writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
   match permission_row_standing(p: p, writer: writer) {
     RowNamesWriterUnderUnreadableType { raw: _ } => true
     RowNamesWriter => false
@@ -103,27 +81,27 @@ fn permission_type_is_unreadable_for_writer(p: DrivePermission, writer: ServiceA
   }
 }
 
-fn permission_email_is_writer(p: DrivePermission, writer: ServiceAccountEmail) -> Bool {
+fn permission_email_is_writer(p: extdeps.google.drive.DrivePermission, writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
   match p.emailAddress {
     Absent => false
     Present { value: e } => e == (writer as String)
   }
 }
 
-fn membership_from_matched_rows(matched: List<DrivePermission>) -> DriveMembershipObservation {
+fn membership_from_matched_rows(matched: std.types.List<extdeps.google.drive.DrivePermission>) -> DriveMembershipObservation {
   if count(matched) == 0 {
     MembershipAbsent
   } else {
     match first(matched) {
       Absent =>
         MembershipUnreadable {
-          reason: "a non-empty match yielded no first row" as NonEmptyStr
+          reason: "a non-empty match yielded no first row" as std.types.NonEmptyStr
         }
       Present { value: row } =>
-        match drive_permission_role_from_wire(raw: row.role) {
+        match extdeps.google.drive.drive_permission_role_from_wire(raw: row.role) {
           Absent =>
             MembershipUnreadable {
-              reason: join(["writer is present with an unmodeled role: ", row.role], "") as NonEmptyStr
+              reason: join(["writer is present with an unmodeled role: ", row.role], "") as std.types.NonEmptyStr
             }
           Present { value: r } => MembershipObserved { role: r }
         }
@@ -132,8 +110,8 @@ fn membership_from_matched_rows(matched: List<DrivePermission>) -> DriveMembersh
 }
 
 fn membership_from_permissions(
-  list: DrivePermissionList,
-  writer: ServiceAccountEmail,
+  list: extdeps.google.drive.DrivePermissionList,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
 ) -> DriveMembershipObservation {
   match list.nextPageToken {
     Present { value: t } => MembershipPageIncomplete { next_page_token: t }
@@ -142,18 +120,18 @@ fn membership_from_permissions(
 }
 
 fn membership_from_complete_page(
-  list: DrivePermissionList,
-  writer: ServiceAccountEmail,
+  list: extdeps.google.drive.DrivePermissionList,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
 ) -> DriveMembershipObservation {
   match list.permissions {
     Absent =>
       MembershipUnreadable {
-        reason: "permissions field absent from the response; an unread list is not an empty one" as NonEmptyStr
+        reason: "permissions field absent from the response; an unread list is not an empty one" as std.types.NonEmptyStr
       }
     Present { value: rows } =>
       if count(filter(rows, p => permission_type_is_unreadable_for_writer(p: p, writer: writer))) > 0 {
         MembershipUnreadable {
-          reason: "a permission row carries the writer's address under a principal type this model cannot read, so whether the writer is already a member is unknown; reporting absence here would authorize a create against a principal that may already hold access" as NonEmptyStr
+          reason: "a permission row carries the writer's address under a principal type this model cannot read, so whether the writer is already a member is unknown; reporting absence here would authorize a create against a principal that may already hold access" as std.types.NonEmptyStr
         }
       } else {
         membership_from_matched_rows(
@@ -163,10 +141,10 @@ fn membership_from_complete_page(
   }
 }
 
-fn membership_role_satisfies(observed: DrivePermissionRole) -> Bool {
+fn membership_role_satisfies(observed: extdeps.google.drive.DrivePermissionRole) -> Bool {
   match observed {
-    RoleOrganizer => true
-    RoleFileOrganizer => true
+    extdeps.google.drive.RoleOrganizer => true
+    extdeps.google.drive.RoleFileOrganizer => true
     RoleWriter => false
     RoleCommenter => false
     RoleReader => false
@@ -174,52 +152,52 @@ fn membership_role_satisfies(observed: DrivePermissionRole) -> Bool {
 }
 
 fn ensure_drive_membership(
-  policy: EnsurePolicy,
+  policy: gunbc.ensure.EnsurePolicy,
   observed: DriveMembershipObservation,
-  drive_id: NonEmptyStr,
-  writer: ServiceAccountEmail,
-) -> UpsertDecision<MembershipGrantPlan> {
+  drive_id: std.types.NonEmptyStr,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+) -> std.upsert_decision.UpsertDecision<MembershipGrantPlan> {
   match observed {
     MembershipPageIncomplete { next_page_token: _ } =>
-      Refuse {
+      std.upsert_decision.Refuse {
         reason: join(
           ["the permission list for ", drive_id as String, " is one page of several; absence on this page is not absence from the drive"],
           "",
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
-    MembershipUnreadable { reason: r } => Refuse { reason: r }
+    MembershipUnreadable { reason: r } => std.upsert_decision.Refuse { reason: r }
     MembershipObserved { role: role } =>
       if membership_role_satisfies(observed: role) {
-        Noop
+        std.upsert_decision.Noop
       } else {
-        Refuse {
+        std.upsert_decision.Refuse {
           reason: join(
             [
               "writer is already a member of ",
               drive_id as String,
               " with role ",
-              drive_permission_role_wire(r: role),
+              extdeps.google.drive.drive_permission_role_wire(r: role),
               ", which does not satisfy content-manager; a second permission would not replace the first, so the existing grant is an operator decision to change",
             ],
             "",
-          ) as NonEmptyStr,
+          ) as std.types.NonEmptyStr,
         }
       }
     MembershipAbsent =>
       match policy {
-        EnsureObserveOnly =>
-          Refuse {
+        gunbc.ensure.EnsureObserveOnly =>
+          std.upsert_decision.Refuse {
             reason: join(
               ["writer is not a member of ", drive_id as String, " and policy is observe-only"],
               "",
-            ) as NonEmptyStr,
+            ) as std.types.NonEmptyStr,
           }
-        EnsureMayApply =>
-          Apply {
+        gunbc.ensure.EnsureMayApply =>
+          std.upsert_decision.Apply {
             plan: MembershipGrantPlan {
               drive_id: drive_id,
               writer: writer,
-              role: RoleFileOrganizer,
+              role: extdeps.google.drive.RoleFileOrganizer,
             }
           }
       }
@@ -227,27 +205,27 @@ fn ensure_drive_membership(
 }
 
 type ReviewSpreadsheetObservation
-  = SheetObservedOne { file_id: NonEmptyStr }
+  = SheetObservedOne { file_id: std.types.NonEmptyStr }
   | SheetAbsent
-  | SheetDuplicated { file_ids: List<String> }
+  | SheetDuplicated { file_ids: std.types.List<String> }
   | SheetSearchIncomplete
   | SheetPageIncomplete { next_page_token: String }
-  | SheetSearchUnreadable { reason: NonEmptyStr }
+  | SheetSearchUnreadable { reason: std.types.NonEmptyStr }
 
 type SpreadsheetCreatePlan {
-  drive_id: NonEmptyStr
-  name: NonEmptyStr
-  marker_property_value: NonEmptyStr
+  drive_id: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  marker_property_value: std.types.NonEmptyStr
 }
 
-fn spreadsheet_from_file_list(list: DriveFileList) -> ReviewSpreadsheetObservation {
+fn spreadsheet_from_file_list(list: extdeps.google.drive.DriveFileList) -> ReviewSpreadsheetObservation {
   match list.nextPageToken {
     Present { value: t } => SheetPageIncomplete { next_page_token: t }
     Absent => spreadsheet_from_single_page(list: list)
   }
 }
 
-fn spreadsheet_from_single_page(list: DriveFileList) -> ReviewSpreadsheetObservation {
+fn spreadsheet_from_single_page(list: extdeps.google.drive.DriveFileList) -> ReviewSpreadsheetObservation {
   match list.incompleteSearch {
     Present { value: incomplete } =>
       if incomplete { SheetSearchIncomplete } else { spreadsheet_from_complete_list(list: list) }
@@ -255,17 +233,17 @@ fn spreadsheet_from_single_page(list: DriveFileList) -> ReviewSpreadsheetObserva
   }
 }
 
-fn spreadsheet_from_complete_list(list: DriveFileList) -> ReviewSpreadsheetObservation {
+fn spreadsheet_from_complete_list(list: extdeps.google.drive.DriveFileList) -> ReviewSpreadsheetObservation {
   match list.files {
     Absent =>
       SheetSearchUnreadable {
-        reason: "files field absent from the response; an unread result is not an empty one" as NonEmptyStr
+        reason: "files field absent from the response; an unread result is not an empty one" as std.types.NonEmptyStr
       }
     Present { value: files } => spreadsheet_from_files(files: files)
   }
 }
 
-fn spreadsheet_from_files(files: List<DriveFile>) -> ReviewSpreadsheetObservation {
+fn spreadsheet_from_files(files: std.types.List<extdeps.google.drive.DriveFile>) -> ReviewSpreadsheetObservation {
   if count(files) == 0 {
     SheetAbsent
   } else {
@@ -275,9 +253,9 @@ fn spreadsheet_from_files(files: List<DriveFile>) -> ReviewSpreadsheetObservatio
       match first(files) {
         Absent =>
           SheetSearchUnreadable {
-            reason: "a single-element list yielded no first file" as NonEmptyStr
+            reason: "a single-element list yielded no first file" as std.types.NonEmptyStr
           }
-        Present { value: only } => SheetObservedOne { file_id: only.id as NonEmptyStr }
+        Present { value: only } => SheetObservedOne { file_id: only.id as std.types.NonEmptyStr }
       }
     }
   }

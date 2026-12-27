@@ -1,199 +1,180 @@
 module extdeps.bmc.supermicro
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.algebra { trim, skip }
-import std.host_text { chars }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import std.measure { Mebibyte, mebibyte, MegatransfersPerSecond, megatransfers_per_second }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.endpoint { BmcProtocol, Ipmi }
-import extdeps.firmware.types { FirmwareSemanticVersion, firmware_semantic_version }
-import extdeps.languages.json.emit { JsonValue, JsonArray, JsonNull, JsonBool, JsonNumber, JsonString, JsonObject }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string,
-}
-import extdeps.languages.xml.read { XmlElement, XmlParsed, XmlRefused, read_xml_subset, xml_attribute, xml_children }
 
-data supermicro_bmc_resources_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data supermicro_bmc_resources_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.supermicro.com/en/solutions/management-software/bmc-resources"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = supermicro_bmc_resources_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = supermicro_bmc_resources_authority
 
-data supermicro_redfish_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data supermicro_redfish_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.supermicro.com/en/solutions/management-software/redfish"
   }
 }
 
-data supermicro_unique_password_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data supermicro_unique_password_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.supermicro.com/support/BMC_Unique_Password_Guide.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.supermicro",
       decl_name: "supermicro_bmc_modeled_releases",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [supermicro_redfish_authority, supermicro_unique_password_authority]
 }
 
-type SupermicroBmcModeledRelease { version: FirmwareSemanticVersion }
+type SupermicroBmcModeledRelease { version: extdeps.firmware.types.FirmwareSemanticVersion }
 
-data supermicro_bmc_modeled_releases: List<SupermicroBmcModeledRelease> = [
-  SupermicroBmcModeledRelease { version: firmware_semantic_version(major: 1, minor: 52, patch: 0) },
-  SupermicroBmcModeledRelease { version: firmware_semantic_version(major: 1, minor: 52, patch: 25) },
+data supermicro_bmc_modeled_releases: std.types.List<SupermicroBmcModeledRelease> = [
+  SupermicroBmcModeledRelease { version: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 52, patch: 0) },
+  SupermicroBmcModeledRelease { version: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 52, patch: 25) },
 ]
 
-fn supermicro_bmc_release_is_modeled(version: FirmwareSemanticVersion) -> Bool {
+fn supermicro_bmc_release_is_modeled(version: extdeps.firmware.types.FirmwareSemanticVersion) -> Bool {
   any(supermicro_bmc_modeled_releases, r => r.version == version)
 }
 
-fn decimal_digits(s: String) -> Nat? {
+fn decimal_digits(s: String) -> std.nat.Nat? {
   if s != "" && all(s |> chars, c => c >= 48 && c <= 57) {
     match parse_int(s: s) {
-      Absent => none
-      Present { value: i } => checked_int_to_nat(n: i)
+      std.optional.Absent => none
+      std.optional.Present { value: i } => std.checked_arithmetic.checked_int_to_nat(n: i)
     }
   } else { none }
 }
 
-fn decimal_pair(s: String, start: Int) -> Nat? {
+fn decimal_pair(s: String, start: Int) -> std.nat.Nat? {
   decimal_digits(s: substring(s: s, start: start, end: start + 2))
 }
 
-fn supermicro_cgi_firmware_version_of_wire(wire: String) -> FirmwareSemanticVersion? {
-  let t = trim(wire)
+fn supermicro_cgi_firmware_version_of_wire(wire: String) -> extdeps.firmware.types.FirmwareSemanticVersion? {
+  let t = std.algebra.trim(wire)
   if string_length(s: t) != 6 { none } else {
     match decimal_pair(s: t, start: 0) {
-      Absent => none
-      Present { value: major } => match decimal_pair(s: t, start: 2) {
-        Absent => none
-        Present { value: minor } => match decimal_pair(s: t, start: 4) {
-          Absent => none
-          Present { value: patch } => Present { value: firmware_semantic_version(major: major, minor: minor, patch: patch) }
+      std.optional.Absent => none
+      std.optional.Present { value: major } => match decimal_pair(s: t, start: 2) {
+        std.optional.Absent => none
+        std.optional.Present { value: minor } => match decimal_pair(s: t, start: 4) {
+          std.optional.Absent => none
+          std.optional.Present { value: patch } => std.optional.Present { value: extdeps.firmware.types.firmware_semantic_version(major: major, minor: minor, patch: patch) }
         }
       }
     }
   }
 }
 
-fn supermicro_redfish_firmware_version_of_wire(wire: String) -> FirmwareSemanticVersion? {
+fn supermicro_redfish_firmware_version_of_wire(wire: String) -> extdeps.firmware.types.FirmwareSemanticVersion? {
   let fields = split(s: wire, delimiter: ".")
   if fields.length() != 3 || string_length(s: wire) != 8 { none } else {
     supermicro_cgi_firmware_version_of_wire(wire: join(fields, ""))
   }
 }
 
-data supermicro_factory_username: NonEmptyStr = "ADMIN"
+data supermicro_factory_username: std.types.NonEmptyStr = "ADMIN"
 
-data supermicro_factory_password_form: NonEmptyStr = "exactly 10 uppercase alphabetic letters, printed on the board's BMC password sticker"
+data supermicro_factory_password_form: std.types.NonEmptyStr = "exactly 10 uppercase alphabetic letters, printed on the board's BMC password sticker"
 
 type SupermicroFactoryCredentialForm
   = SupermicroDefaultAdminCredential
   | SupermicroUniqueStickerCredential
 
-data supermicro_supported_protocols_floor: List<BmcProtocol> = [Ipmi]
+data supermicro_supported_protocols_floor: std.types.List<extdeps.bmc.endpoint.BmcProtocol> = [extdeps.bmc.endpoint.Ipmi]
 
-data supermicro_licence_refusal_message_ids: List<NonEmptyStr> = [
+data supermicro_licence_refusal_message_ids: std.types.List<std.types.NonEmptyStr> = [
   "Base.v1_4_0.OemLicenseNotPassed",
   "SMC.1.0.OemLicenseNotPassed",
 ]
 
-data supermicro_licence_message_standing: CitedFigureStanding = TranscribedUncited {
+data supermicro_licence_message_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "The Supermicro Redfish Reference Guide's statement of the OemLicenseNotPassed message (its MessageArgs licence tokens and which resources each licence gates). The ids and tokens here are what the H11SSL units served (artifacts/bmc/h11ssl-unit2-first-contact-redfish-root.json, artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/), not a documented contract.",
 }
 
 type SupermicroLicence = SupermicroLicenceSum | SupermicroLicenceDcms | SupermicroLicenceOob
 
-type SupermicroLicenceToken { token: NonEmptyStr, licence: SupermicroLicence }
+type SupermicroLicenceToken { token: std.types.NonEmptyStr, licence: SupermicroLicence }
 
-data supermicro_licence_tokens: List<SupermicroLicenceToken> = [
+data supermicro_licence_tokens: std.types.List<SupermicroLicenceToken> = [
   SupermicroLicenceToken { token: "SUM", licence: SupermicroLicenceSum },
   SupermicroLicenceToken { token: "DCMS", licence: SupermicroLicenceDcms },
   SupermicroLicenceToken { token: "OOB", licence: SupermicroLicenceOob },
 ]
 
 type SupermicroLicenceGate
-  = SupermicroLicenceRefused { message_id: NonEmptyStr, any_of: List<SupermicroLicence> }
+  = SupermicroLicenceRefused { message_id: std.types.NonEmptyStr, any_of: std.types.List<SupermicroLicence> }
   | SupermicroLicenceNotRefused
-  | SupermicroLicenceUnreadable { cause: NonEmptyStr }
+  | SupermicroLicenceUnreadable { cause: std.types.NonEmptyStr }
 
 fn licence_of_token(token: String) -> SupermicroLicence? {
   match first(filter(supermicro_licence_tokens, t => (t.token as String) == token)) {
-    Absent => none
-    Present { value: t } => Present { value: t.licence }
+    std.optional.Absent => none
+    std.optional.Present { value: t } => std.optional.Present { value: t.licence }
   }
 }
 
-type LicenceTokenFold = LicenceTokensRead { licences: List<SupermicroLicence> } | LicenceTokenUnknown { token: String }
+type LicenceTokenFold = LicenceTokensRead { licences: std.types.List<SupermicroLicence> } | LicenceTokenUnknown { token: String }
 
 fn supermicro_licences_of_message_args(args: String) -> LicenceTokenFold {
-  let none_yet: List<SupermicroLicence> = []
+  let none_yet: std.types.List<SupermicroLicence> = []
   let init: LicenceTokenFold = LicenceTokensRead { licences: none_yet }
   fold(filter(split(s: args, delimiter: " "), t => t != ""), init: init, f: (acc, t) => match acc {
     LicenceTokenUnknown { token: u } => LicenceTokenUnknown { token: u }
     LicenceTokensRead { licences: ls } => match licence_of_token(token: t) {
-      Absent => LicenceTokenUnknown { token: t }
-      Present { value: l } => LicenceTokensRead { licences: concat(ls, [l]) }
+      std.optional.Absent => LicenceTokenUnknown { token: t }
+      std.optional.Present { value: l } => LicenceTokensRead { licences: concat(ls, [l]) }
     }
   })
 }
 
-fn json_first_string(v: JsonValue) -> String? {
+fn json_first_string(v: extdeps.languages.json.emit.JsonValue) -> String? {
   match v {
-    JsonArray { elements: es } => match first(es) {
-      Absent => none
-      Present { value: e } => match e {
-        JsonString { value: s } => Present { value: s }
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: es } => match first(es) {
+      std.optional.Absent => none
+      std.optional.Present { value: e } => match e {
+        extdeps.languages.json.emit.JsonString { value: s } => std.optional.Present { value: s }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
     }
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonNumber { lexeme: _ } => none
-    JsonString { value: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn licence_gate_of_message(message: JsonValue) -> SupermicroLicenceGate {
-  match json_field_string(obj: message, key: "MessageId") {
-    FieldAbsent => SupermicroLicenceNotRefused
-    FieldMalformed { cause: c } => SupermicroLicenceUnreadable { cause: c as NonEmptyStr }
-    FieldRead { value: id } =>
+fn licence_gate_of_message(message: extdeps.languages.json.emit.JsonValue) -> SupermicroLicenceGate {
+  match extdeps.languages.json.parse.json_field_string(obj: message, key: "MessageId") {
+    extdeps.languages.json.parse.FieldAbsent => SupermicroLicenceNotRefused
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => SupermicroLicenceUnreadable { cause: c as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldRead { value: id } =>
       if !any(supermicro_licence_refusal_message_ids, m => (m as String) == id) { SupermicroLicenceNotRefused } else {
-        match json_field(obj: message, key: "MessageArgs") {
-          FieldAbsent => SupermicroLicenceUnreadable { cause: "a licence refusal carries no MessageArgs naming the licences" }
-          FieldMalformed { cause: c } => SupermicroLicenceUnreadable { cause: c as NonEmptyStr }
-          FieldRead { value: args } => match json_first_string(v: args) {
-            Absent => SupermicroLicenceUnreadable { cause: "a licence refusal's MessageArgs is not an array whose first member is a string" }
-            Present { value: s } => match supermicro_licences_of_message_args(args: s) {
-              LicenceTokenUnknown { token: u } => SupermicroLicenceUnreadable { cause: concat("a licence refusal names a licence this model has no row for: ", u) as NonEmptyStr }
+        match extdeps.languages.json.parse.json_field(obj: message, key: "MessageArgs") {
+          extdeps.languages.json.parse.FieldAbsent => SupermicroLicenceUnreadable { cause: "a licence refusal carries no MessageArgs naming the licences" }
+          extdeps.languages.json.parse.FieldMalformed { cause: c } => SupermicroLicenceUnreadable { cause: c as std.types.NonEmptyStr }
+          extdeps.languages.json.parse.FieldRead { value: args } => match json_first_string(v: args) {
+            std.optional.Absent => SupermicroLicenceUnreadable { cause: "a licence refusal's MessageArgs is not an array whose first member is a string" }
+            std.optional.Present { value: s } => match supermicro_licences_of_message_args(args: s) {
+              LicenceTokenUnknown { token: u } => SupermicroLicenceUnreadable { cause: concat("a licence refusal names a licence this model has no row for: ", u) as std.types.NonEmptyStr }
               LicenceTokensRead { licences: ls } =>
                 if ls.length() == 0 { SupermicroLicenceUnreadable { cause: "a licence refusal names no licence" } }
-                else { SupermicroLicenceRefused { message_id: id as NonEmptyStr, any_of: ls } }
+                else { SupermicroLicenceRefused { message_id: id as std.types.NonEmptyStr, any_of: ls } }
             }
           }
         }
@@ -202,16 +183,16 @@ fn licence_gate_of_message(message: JsonValue) -> SupermicroLicenceGate {
 }
 
 fn supermicro_redfish_licence_gate(body: String) -> SupermicroLicenceGate {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: g } => SupermicroLicenceUnreadable { cause: concat("the response body is not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }
-    JsonDocumentParsed { value: doc } => match json_field(obj: doc, key: "error") {
-      FieldAbsent => SupermicroLicenceNotRefused
-      FieldMalformed { cause: c } => SupermicroLicenceUnreadable { cause: c as NonEmptyStr }
-      FieldRead { value: err } => match json_field(obj: err, key: "@Message.ExtendedInfo") {
-        FieldAbsent => SupermicroLicenceNotRefused
-        FieldMalformed { cause: c } => SupermicroLicenceUnreadable { cause: c as NonEmptyStr }
-        FieldRead { value: info } => match info {
-          JsonArray { elements: es } => {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => SupermicroLicenceUnreadable { cause: concat("the response body is not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_field(obj: doc, key: "error") {
+      extdeps.languages.json.parse.FieldAbsent => SupermicroLicenceNotRefused
+      extdeps.languages.json.parse.FieldMalformed { cause: c } => SupermicroLicenceUnreadable { cause: c as std.types.NonEmptyStr }
+      extdeps.languages.json.parse.FieldRead { value: err } => match extdeps.languages.json.parse.json_field(obj: err, key: "@Message.ExtendedInfo") {
+        extdeps.languages.json.parse.FieldAbsent => SupermicroLicenceNotRefused
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => SupermicroLicenceUnreadable { cause: c as std.types.NonEmptyStr }
+        extdeps.languages.json.parse.FieldRead { value: info } => match info {
+          extdeps.languages.json.emit.JsonArray { elements: es } => {
             let init: SupermicroLicenceGate = SupermicroLicenceNotRefused
             fold(es, init: init, f: (acc, m) => match acc {
               SupermicroLicenceRefused { message_id: _, any_of: _ } => acc
@@ -219,62 +200,62 @@ fn supermicro_redfish_licence_gate(body: String) -> SupermicroLicenceGate {
               SupermicroLicenceNotRefused => licence_gate_of_message(message: m)
             })
           }
-          JsonNull => SupermicroLicenceNotRefused
-          JsonBool { value: _ } => SupermicroLicenceUnreadable { cause: "@Message.ExtendedInfo is not an array" }
-          JsonNumber { lexeme: _ } => SupermicroLicenceUnreadable { cause: "@Message.ExtendedInfo is not an array" }
-          JsonString { value: _ } => SupermicroLicenceUnreadable { cause: "@Message.ExtendedInfo is not an array" }
-          JsonObject { members: _ } => SupermicroLicenceUnreadable { cause: "@Message.ExtendedInfo is not an array" }
+          extdeps.languages.json.emit.JsonNull => SupermicroLicenceNotRefused
+          extdeps.languages.json.emit.JsonBool { value: _ } => SupermicroLicenceUnreadable { cause: "@Message.ExtendedInfo is not an array" }
+          extdeps.languages.json.emit.JsonNumber { lexeme: _ } => SupermicroLicenceUnreadable { cause: "@Message.ExtendedInfo is not an array" }
+          extdeps.languages.json.emit.JsonString { value: _ } => SupermicroLicenceUnreadable { cause: "@Message.ExtendedInfo is not an array" }
+          extdeps.languages.json.emit.JsonObject { members: _ } => SupermicroLicenceUnreadable { cause: "@Message.ExtendedInfo is not an array" }
         }
       }
     }
   }
 }
 
-data supermicro_cgi_licence_activate_op: NonEmptyStr = "BIOS_LINCENSE_ACTIVATE.XML"
+data supermicro_cgi_licence_activate_op: std.types.NonEmptyStr = "BIOS_LINCENSE_ACTIVATE.XML"
 
-data supermicro_redfish_oem_key: NonEmptyStr = "Supermicro"
+data supermicro_redfish_oem_key: std.types.NonEmptyStr = "Supermicro"
 
-data supermicro_redfish_oem_key_standing: CitedFigureStanding = TranscribedUncited {
+data supermicro_redfish_oem_key_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "The Supermicro Redfish Reference Guide's Oem member name for the Manager resource, with the release that names it. Read off Managers/1 on firmware 01.52.25 (artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Managers_1.json), not cited.",
 }
 
-data supermicro_boot_target_extension_tokens: List<NonEmptyStr> = ["UsbCd"]
+data supermicro_boot_target_extension_tokens: std.types.List<std.types.NonEmptyStr> = ["UsbCd"]
 
 type SupermicroCgiRead<T>
   = SupermicroCgiPageRead { page: T }
   | SupermicroCgiSessionRedirect
-  | SupermicroCgiUnreadable { cause: NonEmptyStr }
+  | SupermicroCgiUnreadable { cause: std.types.NonEmptyStr }
 
 fn supermicro_cgi_is_session_redirect(body: String) -> Bool {
   string_contains(s: body, pattern: "HTTP-EQUIV=\"refresh\"") && string_contains(s: body, pattern: "CONTENT=\"0;URL=/\"")
 }
 
-fn supermicro_cgi_root(body: String) -> SupermicroCgiRead<XmlElement> {
+fn supermicro_cgi_root(body: String) -> SupermicroCgiRead<extdeps.languages.xml.read.XmlElement> {
   if supermicro_cgi_is_session_redirect(body: body) { SupermicroCgiSessionRedirect } else {
-    match read_xml_subset(s: body) {
-      XmlRefused => SupermicroCgiUnreadable { cause: "the page is not an XML document this reader admits" }
-      XmlParsed { element: e, next: _ } =>
-        if e.name != "IPMI" { SupermicroCgiUnreadable { cause: concat("the page's root element is not IPMI: ", e.name) as NonEmptyStr } }
+    match extdeps.languages.xml.read.read_xml_subset(s: body) {
+      extdeps.languages.xml.read.XmlRefused => SupermicroCgiUnreadable { cause: "the page is not an XML document this reader admits" }
+      extdeps.languages.xml.read.XmlParsed { element: e, next: _ } =>
+        if e.name != "IPMI" { SupermicroCgiUnreadable { cause: concat("the page's root element is not IPMI: ", e.name) as std.types.NonEmptyStr } }
         else { SupermicroCgiPageRead { page: e } }
     }
   }
 }
 
-fn only_child(e: XmlElement, name: String) -> XmlElement? {
-  let cs = xml_children(e: e, name: name)
+fn only_child(e: extdeps.languages.xml.read.XmlElement, name: String) -> extdeps.languages.xml.read.XmlElement? {
+  let cs = extdeps.languages.xml.read.xml_children(e: e, name: name)
   if cs.length() == 1 { first(cs) } else { none }
 }
 
 type SupermicroGenericInfo {
-  bmc_mac_as_read: NonEmptyStr
-  firmware_tag: NonEmptyStr
-  firmware_version: FirmwareSemanticVersion
-  firmware_build_date: NonEmptyStr
+  bmc_mac_as_read: std.types.NonEmptyStr
+  firmware_tag: std.types.NonEmptyStr
+  firmware_version: extdeps.firmware.types.FirmwareSemanticVersion
+  firmware_build_date: std.types.NonEmptyStr
 }
 
-fn nonempty_attribute(e: XmlElement, name: String) -> NonEmptyStr? {
-  let v = trim(xml_attribute(e: e, name: name))
-  if v == "" { none } else { Present { value: v as NonEmptyStr } }
+fn nonempty_attribute(e: extdeps.languages.xml.read.XmlElement, name: String) -> std.types.NonEmptyStr? {
+  let v = std.algebra.trim(extdeps.languages.xml.read.xml_attribute(e: e, name: name))
+  if v == "" { none } else { std.optional.Present { value: v as std.types.NonEmptyStr } }
 }
 
 fn supermicro_cgi_generic_info_of(body: String) -> SupermicroCgiRead<SupermicroGenericInfo> {
@@ -282,18 +263,18 @@ fn supermicro_cgi_generic_info_of(body: String) -> SupermicroCgiRead<SupermicroG
     SupermicroCgiSessionRedirect => SupermicroCgiSessionRedirect
     SupermicroCgiUnreadable { cause: c } => SupermicroCgiUnreadable { cause: c }
     SupermicroCgiPageRead { page: root } => match only_child(e: root, name: "GENERIC_INFO") {
-      Absent => SupermicroCgiUnreadable { cause: "the page carries no single GENERIC_INFO element" }
-      Present { value: info } => match only_child(e: info, name: "GENERIC") {
-        Absent => SupermicroCgiUnreadable { cause: "GENERIC_INFO carries no single GENERIC element" }
-        Present { value: g } => match nonempty_attribute(e: g, name: "BMC_MAC") {
-          Absent => SupermicroCgiUnreadable { cause: "GENERIC carries no BMC_MAC" }
-          Present { value: mac } => match nonempty_attribute(e: g, name: "IPMIFW_TAG") {
-            Absent => SupermicroCgiUnreadable { cause: "GENERIC carries no IPMIFW_TAG" }
-            Present { value: tag } => match supermicro_cgi_firmware_version_of_wire(wire: xml_attribute(e: g, name: "IPMIFW_VERSION")) {
-              Absent => SupermicroCgiUnreadable { cause: concat("IPMIFW_VERSION is not six decimal digits: ", xml_attribute(e: g, name: "IPMIFW_VERSION")) as NonEmptyStr }
-              Present { value: v } => match nonempty_attribute(e: g, name: "IPMIFW_BLDTIME") {
-                Absent => SupermicroCgiUnreadable { cause: "GENERIC carries no IPMIFW_BLDTIME" }
-                Present { value: built } => SupermicroCgiPageRead { page: SupermicroGenericInfo { bmc_mac_as_read: mac, firmware_tag: tag, firmware_version: v, firmware_build_date: built } }
+      std.optional.Absent => SupermicroCgiUnreadable { cause: "the page carries no single GENERIC_INFO element" }
+      std.optional.Present { value: info } => match only_child(e: info, name: "GENERIC") {
+        std.optional.Absent => SupermicroCgiUnreadable { cause: "GENERIC_INFO carries no single GENERIC element" }
+        std.optional.Present { value: g } => match nonempty_attribute(e: g, name: "BMC_MAC") {
+          std.optional.Absent => SupermicroCgiUnreadable { cause: "GENERIC carries no BMC_MAC" }
+          std.optional.Present { value: mac } => match nonempty_attribute(e: g, name: "IPMIFW_TAG") {
+            std.optional.Absent => SupermicroCgiUnreadable { cause: "GENERIC carries no IPMIFW_TAG" }
+            std.optional.Present { value: tag } => match supermicro_cgi_firmware_version_of_wire(wire: extdeps.languages.xml.read.xml_attribute(e: g, name: "IPMIFW_VERSION")) {
+              std.optional.Absent => SupermicroCgiUnreadable { cause: concat("IPMIFW_VERSION is not six decimal digits: ", extdeps.languages.xml.read.xml_attribute(e: g, name: "IPMIFW_VERSION")) as std.types.NonEmptyStr }
+              std.optional.Present { value: v } => match nonempty_attribute(e: g, name: "IPMIFW_BLDTIME") {
+                std.optional.Absent => SupermicroCgiUnreadable { cause: "GENERIC carries no IPMIFW_BLDTIME" }
+                std.optional.Present { value: built } => SupermicroCgiPageRead { page: SupermicroGenericInfo { bmc_mac_as_read: mac, firmware_tag: tag, firmware_version: v, firmware_build_date: built } }
               }
             }
           }
@@ -304,66 +285,66 @@ fn supermicro_cgi_generic_info_of(body: String) -> SupermicroCgiRead<SupermicroG
 }
 
 type SupermicroSmbiosDimm {
-  location: NonEmptyStr
+  location: std.types.NonEmptyStr
   bank_location: String
-  size: Mebibyte
-  configured_speed: MegatransfersPerSecond
+  size: std.measure.Mebibyte
+  configured_speed: std.measure.MegatransfersPerSecond
   manufacturer_as_read: String
   part_number_as_read: String
   serial_as_read: String
 }
 
-fn count_with_unit(s: String, unit: String) -> Nat? {
-  let parts = split(s: trim(s), delimiter: " ")
+fn count_with_unit(s: String, unit: String) -> std.nat.Nat? {
+  let parts = split(s: std.algebra.trim(s), delimiter: " ")
   if parts.length() != 2 { none } else {
     match parts.skip(n: 1).first() {
-      Absent => none
-      Present { value: u } => if u != unit { none } else {
+      std.optional.Absent => none
+      std.optional.Present { value: u } => if u != unit { none } else {
         match first(parts) {
-          Absent => none
-          Present { value: n } => decimal_digits(s: n)
+          std.optional.Absent => none
+          std.optional.Present { value: n } => decimal_digits(s: n)
         }
       }
     }
   }
 }
 
-type SmbiosDimmFold = SmbiosDimmsRead { dimms: List<SupermicroSmbiosDimm> } | SmbiosDimmRefused { cause: NonEmptyStr }
+type SmbiosDimmFold = SmbiosDimmsRead { dimms: std.types.List<SupermicroSmbiosDimm> } | SmbiosDimmRefused { cause: std.types.NonEmptyStr }
 
-fn smbios_dimm_of(e: XmlElement) -> ObservationAttempt<SupermicroSmbiosDimm, NonEmptyStr> {
+fn smbios_dimm_of(e: extdeps.languages.xml.read.XmlElement) -> std.goal_assessment.ObservationAttempt<SupermicroSmbiosDimm, std.types.NonEmptyStr> {
   match nonempty_attribute(e: e, name: "LOCATION") {
-    Absent => ObservationRefused { cause: "a DIMM element carries no LOCATION" }
-    Present { value: loc } => match count_with_unit(s: xml_attribute(e: e, name: "SIZE"), unit: "MiB") {
-      Absent => ObservationRefused { cause: concat(concat("DIMM ", loc), " SIZE is not '<n> MiB'") as NonEmptyStr }
-      Present { value: mib } => match count_with_unit(s: xml_attribute(e: e, name: "CFG_SPEED"), unit: "MHz") {
-        Absent => ObservationRefused { cause: concat(concat("DIMM ", loc), " CFG_SPEED is not '<n> MHz'") as NonEmptyStr }
-        Present { value: rate } => ObservationEstablished { observed: SupermicroSmbiosDimm {
+    std.optional.Absent => std.goal_assessment.ObservationRefused { cause: "a DIMM element carries no LOCATION" }
+    std.optional.Present { value: loc } => match count_with_unit(s: extdeps.languages.xml.read.xml_attribute(e: e, name: "SIZE"), unit: "MiB") {
+      std.optional.Absent => std.goal_assessment.ObservationRefused { cause: concat(concat("DIMM ", loc), " SIZE is not '<n> MiB'") as std.types.NonEmptyStr }
+      std.optional.Present { value: mib } => match count_with_unit(s: extdeps.languages.xml.read.xml_attribute(e: e, name: "CFG_SPEED"), unit: "MHz") {
+        std.optional.Absent => std.goal_assessment.ObservationRefused { cause: concat(concat("DIMM ", loc), " CFG_SPEED is not '<n> MHz'") as std.types.NonEmptyStr }
+        std.optional.Present { value: rate } => std.goal_assessment.ObservationEstablished { observed: SupermicroSmbiosDimm {
           location: loc,
-          bank_location: trim(xml_attribute(e: e, name: "BANK_LOCATION")),
-          size: mebibyte(count: mib),
-          configured_speed: megatransfers_per_second(count: rate),
-          manufacturer_as_read: trim(xml_attribute(e: e, name: "MANUFACTURER")),
-          part_number_as_read: trim(xml_attribute(e: e, name: "PN")),
-          serial_as_read: trim(xml_attribute(e: e, name: "SN")),
+          bank_location: std.algebra.trim(extdeps.languages.xml.read.xml_attribute(e: e, name: "BANK_LOCATION")),
+          size: std.measure.mebibyte(count: mib),
+          configured_speed: std.measure.megatransfers_per_second(count: rate),
+          manufacturer_as_read: std.algebra.trim(extdeps.languages.xml.read.xml_attribute(e: e, name: "MANUFACTURER")),
+          part_number_as_read: std.algebra.trim(extdeps.languages.xml.read.xml_attribute(e: e, name: "PN")),
+          serial_as_read: std.algebra.trim(extdeps.languages.xml.read.xml_attribute(e: e, name: "SN")),
         } }
       }
     }
   }
 }
 
-fn supermicro_cgi_smbios_dimms_of(body: String) -> SupermicroCgiRead<List<SupermicroSmbiosDimm>> {
+fn supermicro_cgi_smbios_dimms_of(body: String) -> SupermicroCgiRead<std.types.List<SupermicroSmbiosDimm>> {
   match supermicro_cgi_root(body: body) {
     SupermicroCgiSessionRedirect => SupermicroCgiSessionRedirect
     SupermicroCgiUnreadable { cause: c } => SupermicroCgiUnreadable { cause: c }
     SupermicroCgiPageRead { page: root } =>
-      if xml_children(e: root, name: "BIOS").length() != 1 { SupermicroCgiUnreadable { cause: "the page carries no single BIOS element, so it is not an SMBIOS_INFO page" } } else {
-        let none_yet: List<SupermicroSmbiosDimm> = []
+      if extdeps.languages.xml.read.xml_children(e: root, name: "BIOS").length() != 1 { SupermicroCgiUnreadable { cause: "the page carries no single BIOS element, so it is not an SMBIOS_INFO page" } } else {
+        let none_yet: std.types.List<SupermicroSmbiosDimm> = []
         let init: SmbiosDimmFold = SmbiosDimmsRead { dimms: none_yet }
-        match fold(xml_children(e: root, name: "DIMM"), init: init, f: (acc, d) => match acc {
+        match fold(extdeps.languages.xml.read.xml_children(e: root, name: "DIMM"), init: init, f: (acc, d) => match acc {
           SmbiosDimmRefused { cause: c } => SmbiosDimmRefused { cause: c }
           SmbiosDimmsRead { dimms: ds } => match smbios_dimm_of(e: d) {
-            ObservationRefused { cause: c } => SmbiosDimmRefused { cause: c }
-            ObservationEstablished { observed: dimm } => SmbiosDimmsRead { dimms: concat(ds, [dimm]) }
+            std.goal_assessment.ObservationRefused { cause: c } => SmbiosDimmRefused { cause: c }
+            std.goal_assessment.ObservationEstablished { observed: dimm } => SmbiosDimmsRead { dimms: concat(ds, [dimm]) }
           }
         }) {
           SmbiosDimmRefused { cause: c } => SupermicroCgiUnreadable { cause: c }
@@ -373,13 +354,13 @@ fn supermicro_cgi_smbios_dimms_of(body: String) -> SupermicroCgiRead<List<Superm
   }
 }
 
-data supermicro_aux_revision_standing: CitedFigureStanding = TranscribedUncited {
+data supermicro_aux_revision_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Supermicro's statement of what the Get Device ID auxiliary firmware revision bytes carry. Inferred from 01.52.25 answering aux byte 0x25 while its Manager resource reports FirmwareVersion 01.52.25 (artifacts/bmc/h11ssl-unit1-ipmitool-2026-10-27/raw-0x06-0x01.txt).",
 }
 
-data iana_enterprise_numbers_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data iana_enterprise_numbers_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.iana.org/assignments/enterprise-numbers/"
   }
 }
@@ -389,52 +370,52 @@ data supermicro_ipmi_manufacturer_id: Int = 10876
 type SupermicroDeviceIdentity {
   manufacturer_id: Int
   product_id: Int
-  firmware_version: FirmwareSemanticVersion
+  firmware_version: extdeps.firmware.types.FirmwareSemanticVersion
 }
 
-fn bcd_byte(b: Int) -> Nat? {
-  if b < 0 || b > 255 || b / 16 > 9 || b % 16 > 9 { none } else { checked_int_to_nat(n: (b / 16) * 10 + b % 16) }
+fn bcd_byte(b: Int) -> std.nat.Nat? {
+  if b < 0 || b > 255 || b / 16 > 9 || b % 16 > 9 { none } else { std.checked_arithmetic.checked_int_to_nat(n: (b / 16) * 10 + b % 16) }
 }
 
-fn byte_at(bytes: List<Int>, i: Int) -> Int? { first(bytes.skip(n: i)) }
+fn byte_at(bytes: std.types.List<Int>, i: Int) -> Int? { first(bytes.skip(n: i)) }
 
-fn bcd_at(bytes: List<Int>, i: Int) -> Nat? {
+fn bcd_at(bytes: std.types.List<Int>, i: Int) -> std.nat.Nat? {
   match byte_at(bytes: bytes, i: i) {
-    Absent => none
-    Present { value: b } => bcd_byte(b: b)
+    std.optional.Absent => none
+    std.optional.Present { value: b } => bcd_byte(b: b)
   }
 }
 
-fn little_endian_at(bytes: List<Int>, start: Int, count: Int) -> Int? {
-  if count == 0 { Present { value: 0 } } else {
+fn little_endian_at(bytes: std.types.List<Int>, start: Int, count: Int) -> Int? {
+  if count == 0 { std.optional.Present { value: 0 } } else {
     match byte_at(bytes: bytes, i: start) {
-      Absent => none
-      Present { value: b } => match little_endian_at(bytes: bytes, start: start + 1, count: count - 1) {
-        Absent => none
-        Present { value: rest } => Present { value: b + rest * 256 }
+      std.optional.Absent => none
+      std.optional.Present { value: b } => match little_endian_at(bytes: bytes, start: start + 1, count: count - 1) {
+        std.optional.Absent => none
+        std.optional.Present { value: rest } => std.optional.Present { value: b + rest * 256 }
       }
     }
   }
 }
 
-fn supermicro_device_identity_of_get_device_id(bytes: List<Int>) -> SupermicroDeviceIdentity? {
+fn supermicro_device_identity_of_get_device_id(bytes: std.types.List<Int>) -> SupermicroDeviceIdentity? {
   if bytes.length() != 15 { none } else {
     match byte_at(bytes: bytes, i: 2) {
-      Absent => none
-      Present { value: fw1 } => match checked_int_to_nat(n: fw1 % 128) {
-        Absent => none
-        Present { value: major } => match bcd_at(bytes: bytes, i: 3) {
-          Absent => none
-          Present { value: minor } => match bcd_at(bytes: bytes, i: 11) {
-            Absent => none
-            Present { value: patch } => match little_endian_at(bytes: bytes, start: 6, count: 3) {
-              Absent => none
-              Present { value: manufacturer } => match little_endian_at(bytes: bytes, start: 9, count: 2) {
-                Absent => none
-                Present { value: product } => Present { value: SupermicroDeviceIdentity {
+      std.optional.Absent => none
+      std.optional.Present { value: fw1 } => match std.checked_arithmetic.checked_int_to_nat(n: fw1 % 128) {
+        std.optional.Absent => none
+        std.optional.Present { value: major } => match bcd_at(bytes: bytes, i: 3) {
+          std.optional.Absent => none
+          std.optional.Present { value: minor } => match bcd_at(bytes: bytes, i: 11) {
+            std.optional.Absent => none
+            std.optional.Present { value: patch } => match little_endian_at(bytes: bytes, start: 6, count: 3) {
+              std.optional.Absent => none
+              std.optional.Present { value: manufacturer } => match little_endian_at(bytes: bytes, start: 9, count: 2) {
+                std.optional.Absent => none
+                std.optional.Present { value: product } => std.optional.Present { value: SupermicroDeviceIdentity {
                   manufacturer_id: manufacturer,
                   product_id: product,
-                  firmware_version: firmware_semantic_version(major: major, minor: minor, patch: patch),
+                  firmware_version: extdeps.firmware.types.firmware_semantic_version(major: major, minor: minor, patch: patch),
                 } }
               }
             }

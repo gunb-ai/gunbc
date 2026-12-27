@@ -1,68 +1,38 @@
 module test.claim.live_deploy.tailnet_door_witness
 
-import std.types { Bool, String, NonEmptyStr, CommitSha, List }
-import std.layout { render }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file }
-import extdeps.tailscale.serve { tailscale_serve_enable_argv, tailscale_serve_unix_target_path, tailscale_serve_backend_is_unix_target }
-import gunbc.live_deploy.desired { deployment_spec_srv1, selected_deployment_spec, srv1_lab_desired_deployment }
-import gunbc.live_deploy.emit {
-  live_deploy_serve_unit_emission, LiveDeployServeUnitEmitted, LiveDeployServeUnitOidcReadbackRefused, LiveDeployServeUnitGrammarRefused,
-  live_deploy_tailnet_door_unit_file, live_deploy_protocol,
-  LiveDeployTailnetDoorUnitEmitted, LiveDeployTailnetDoorUnitNotDeployed,
-  LiveDeployTailnetDoorUnitOidcReadbackRefused,
-}
-import gunbc.live_deploy.release_locus { ReleaseRevisionBinding, RevisionBoundAtEmission }
-import gunbc.live_deploy.spec {
-  DeploymentSpec, DeploymentStep, ArtifactStep, Dependency, TailnetDoorServeUnit, TailscaleServeMapping,
-  ComposeOwned, UpsertOwned,
-  deployment_tailnet_door_socket, deployment_tailnet_door_unit_path, deployment_tailnet_door_steps,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, dashboard_instance_tailnet_door_socket }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_door }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
-import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
-import gunbc.readiness { Ready, Pending, Refused }
-import gunbc.host.host_effect { LocalShell }
-import extdeps.http.client { http_client_get_unix_socket_argv }
-import std.measure { second }
-import gunbc.live_deploy.readiness {
-  ServiceReadiness, ServiceReadyEvidence, ServiceProbeUnanswered, ServiceReadinessIdentityPending, ServiceTailnetDoorPending,
-  ProcessRevisionMismatch, HealthzBodyRead, HealthzAnsweredUnhealthy, HealthzProbeRefused,
-  service_readiness_with_tailnet_door, service_readiness_reason, live_deploy_healthz_get_for_socket,
-}
 
-fn door_revision() -> ReleaseRevisionBinding {
-  RevisionBoundAtEmission { revision: "b2dd729f92954e50e3d8d9bbd65022c2d58f14dd" as CommitSha }
+fn door_revision() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "b2dd729f92954e50e3d8d9bbd65022c2d58f14dd" as std.types.CommitSha }
 }
 
 fn door_socket() -> String {
-  dashboard_instance_tailnet_door_socket(instance: srv1_live_dashboard_instance()) as String
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_tailnet_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) as String
 }
 
-fn unit_text(spec: DeploymentSpec) -> String {
-  match live_deploy_tailnet_door_unit_file(spec: spec, revision: door_revision(), now_epoch: claim_oidc_now_for(spec: spec)) {
-    LiveDeployTailnetDoorUnitNotDeployed => ""
-    LiveDeployTailnetDoorUnitOidcReadbackRefused { cause: _ } => ""
-    LiveDeployTailnetDoorUnitEmitted { file } => serialize_systemd_unit_file(file: file)
+fn unit_text(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
+  match gunbc.live_deploy.emit.live_deploy_tailnet_door_unit_file(spec: spec, revision: door_revision(), now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec)) {
+    gunbc.live_deploy.emit.LiveDeployTailnetDoorUnitNotDeployed => ""
+    gunbc.live_deploy.emit.LiveDeployTailnetDoorUnitOidcReadbackRefused { cause: _ } => ""
+    gunbc.live_deploy.emit.LiveDeployTailnetDoorUnitEmitted { file } => extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)
   }
 }
 
 test fn production_serve_route_unit_and_mapping_name_one_door_socket() -> Bool {
-  let spec = deployment_spec_srv1()
-  let argv = join(tailscale_serve_enable_argv(endpoint: spec.names.tailscale_serve_endpoint), " ")
-  tailscale_serve_backend_is_unix_target(endpoint: spec.names.tailscale_serve_endpoint)
-    && deployment_tailnet_door_socket(names: spec.names) == Present { value: door_socket() as NonEmptyStr }
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let argv = join(extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: spec.names.tailscale_serve_endpoint), " ")
+  extdeps.tailscale.serve.tailscale_serve_backend_is_unix_target(endpoint: spec.names.tailscale_serve_endpoint)
+    && gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) == Present { value: door_socket() as std.types.NonEmptyStr }
     && argv == join(["serve --bg --https=443 unix:", door_socket()], "")
     && string_contains(s: unit_text(spec: spec), pattern: join([" --arg listener=unix:", door_socket(), " "], ""))
 }
 
 test fn the_door_unit_differs_from_the_loopback_unit_only_in_entry_and_listener() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let door = unit_text(spec: spec)
-  let loopback = match live_deploy_serve_unit_emission(spec: spec, revision: door_revision(), now_epoch: claim_oidc_now_for(spec: spec)) {
-    LiveDeployServeUnitEmitted { file } => serialize_systemd_unit_file(file: file)
-    LiveDeployServeUnitOidcReadbackRefused { cause: _ } => ""
-    LiveDeployServeUnitGrammarRefused { binary_path: _, reason: _ } => ""
+  let loopback = match gunbc.live_deploy.emit.live_deploy_serve_unit_emission(spec: spec, revision: door_revision(), now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec)) {
+    gunbc.live_deploy.emit.LiveDeployServeUnitEmitted { file } => extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)
+    gunbc.live_deploy.emit.LiveDeployServeUnitOidcReadbackRefused { cause: _ } => ""
+    gunbc.live_deploy.emit.LiveDeployServeUnitGrammarRefused { binary_path: _, reason: _ } => ""
   }
   let rebuilt = door
     .replace(from: "gunbc roadmap tailnet door (gunbc run, ingress binding)", to: "gunbc roadmap HTTP server (gunbc run, ingress binding)")
@@ -73,14 +43,14 @@ test fn the_door_unit_differs_from_the_loopback_unit_only_in_entry_and_listener(
     && !string_contains(s: door, pattern: "listener=tcp:")
 }
 
-fn step_is(step: DeploymentStep, door: Bool) -> Bool {
+fn step_is(step: gunbc.live_deploy.spec.DeploymentStep, door: Bool) -> Bool {
   match step {
-    ArtifactStep { step: art } => if door { art.kind == ComposeOwned { kind: TailnetDoorServeUnit } } else { art.kind == UpsertOwned { kind: TailscaleServeMapping } }
-    Dependency { step: _ } => false
+    gunbc.live_deploy.spec.ArtifactStep { step: art } => if door { art.kind == gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.TailnetDoorServeUnit } } else { art.kind == gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.TailscaleServeMapping } }
+    gunbc.live_deploy.spec.Dependency { step: _ } => false
   }
 }
 
-fn door_is_first_of_the_pair(steps: List<DeploymentStep>) -> Bool {
+fn door_is_first_of_the_pair(steps: std.types.List<gunbc.live_deploy.spec.DeploymentStep>) -> Bool {
   match first(filter(steps, s => step_is(step: s, door: true) || step_is(step: s, door: false))) {
     Present { value: s } => step_is(step: s, door: true)
     Absent => false
@@ -88,76 +58,76 @@ fn door_is_first_of_the_pair(steps: List<DeploymentStep>) -> Bool {
 }
 
 test fn the_door_unit_precedes_the_mapping_and_a_port_routed_deployment_has_none() -> Bool {
-  let spec = deployment_spec_srv1()
-  let twin = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  let doors = deployment_tailnet_door_steps(names: spec.names)
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let twin = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  let doors = gunbc.live_deploy.spec.deployment_tailnet_door_steps(names: spec.names)
   count(doors) == 1
-    && all(doors, d => d.path == deployment_tailnet_door_unit_path(names: spec.names))
+    && all(doors, d => d.path == gunbc.live_deploy.spec.deployment_tailnet_door_unit_path(names: spec.names))
     && count(filter(spec.steps, s => step_is(step: s, door: true))) == 1
     && count(filter(spec.steps, s => step_is(step: s, door: false))) == 1
     && door_is_first_of_the_pair(steps: spec.steps)
-    && deployment_tailnet_door_socket(names: twin.names) == none
+    && gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: twin.names) == none
     && unit_text(spec: twin) == ""
     && count(filter(twin.steps, s => step_is(step: s, door: true))) == 0
 }
 
 test fn the_door_entry_answers_a_request_with_an_attested_peer() -> Bool {
-  let response = roadmap_serve_handle_door(
+  let response = gunbc.roadmap.roadmap_serve.roadmap_serve_handle_door(
     method: "GET",
     path: "/dispatch/door-fixture",
     body: "",
     tailscale_identity: "operator@example.invalid",
     peer_user: "root",
     request_headers: [],
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   response.status == 405 && string_contains(s: response.body, pattern: "POST")
 }
 
-fn ready() -> ServiceReadiness {
-  Ready { evidence: ServiceReadyEvidence { body: "loopback healthz body" } }
+fn ready() -> gunbc.live_deploy.readiness.ServiceReadiness {
+  gunbc.readiness.Ready { evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence { body: "loopback healthz body" } }
 }
 
-fn door_join(loopback: ServiceReadiness, door: ServiceReadiness) -> ServiceReadiness {
-  service_readiness_with_tailnet_door(loopback: loopback, door_socket: Present { value: door_socket() as NonEmptyStr }, door: fn() { door })
+fn door_join(loopback: gunbc.live_deploy.readiness.ServiceReadiness, door: gunbc.live_deploy.readiness.ServiceReadiness) -> gunbc.live_deploy.readiness.ServiceReadiness {
+  gunbc.live_deploy.readiness.service_readiness_with_tailnet_door(loopback: loopback, door_socket: Present { value: door_socket() as std.types.NonEmptyStr }, door: fn() { door })
 }
 
-fn is_door_pending_naming(r: ServiceReadiness, text: String) -> Bool {
+fn is_door_pending_naming(r: gunbc.live_deploy.readiness.ServiceReadiness, text: String) -> Bool {
   match r {
-    Pending { cause: ServiceTailnetDoorPending { socket, detail: _ } } =>
+    gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceTailnetDoorPending { socket, detail: _ } } =>
       (socket as String) == door_socket()
-        && string_contains(s: service_readiness_reason(r: r), pattern: door_socket())
-        && string_contains(s: service_readiness_reason(r: r), pattern: text)
-    Pending { cause: ServiceProbeUnanswered { detail: _ } } => false
-    Pending { cause: ServiceObservedUnhealthy { status: _, detail: _ } } => false
-    Pending { cause: ServiceReadinessIdentityPending { cause: _ } } => false
-    Ready { evidence: _ } => false
-    Refused { cause: _ } => false
+        && string_contains(s: gunbc.live_deploy.readiness.service_readiness_reason(r: r), pattern: door_socket())
+        && string_contains(s: gunbc.live_deploy.readiness.service_readiness_reason(r: r), pattern: text)
+    gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceProbeUnanswered { detail: _ } } => false
+    gunbc.readiness.Pending { cause: ServiceObservedUnhealthy { status: _, detail: _ } } => false
+    gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceReadinessIdentityPending { cause: _ } } => false
+    gunbc.readiness.Ready { evidence: _ } => false
+    gunbc.readiness.Refused { cause: _ } => false
   }
 }
 
 test fn a_dead_or_stale_door_holds_a_ready_loopback_listener_pending() -> Bool {
-  let dead = door_join(loopback: ready(), door: Pending { cause: ServiceProbeUnanswered { detail: "curl: (7) Couldn't connect to server" } })
-  let stale = door_join(loopback: ready(), door: Pending { cause: ServiceReadinessIdentityPending { cause: ProcessRevisionMismatch { expected: "aaaa", observed: "bbbb" } } })
+  let dead = door_join(loopback: ready(), door: gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceProbeUnanswered { detail: "curl: (7) Couldn't connect to server" } })
+  let stale = door_join(loopback: ready(), door: gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceReadinessIdentityPending { cause: gunbc.live_deploy.readiness.ProcessRevisionMismatch { expected: "aaaa", observed: "bbbb" } } })
   is_door_pending_naming(r: dead, text: "curl: (7)")
     && is_door_pending_naming(r: stale, text: "bbbb")
 }
 
 test fn the_door_join_is_ready_only_when_both_listeners_are() -> Bool {
-  let unanswered = Pending { cause: ServiceProbeUnanswered { detail: "loopback not answering" } }
+  let unanswered = gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceProbeUnanswered { detail: "loopback not answering" } }
   let both = door_join(loopback: ready(), door: ready())
-  let no_door = service_readiness_with_tailnet_door(loopback: ready(), door_socket: none, door: fn() { unanswered })
+  let no_door = gunbc.live_deploy.readiness.service_readiness_with_tailnet_door(loopback: ready(), door_socket: none, door: fn() { unanswered })
   let loopback_down = door_join(loopback: unanswered, door: ready())
   both == ready() && no_door == ready() && loopback_down == unanswered
 }
 
 test fn the_door_probe_over_an_unanswering_socket_is_a_refused_probe() -> Bool {
-  let read = live_deploy_healthz_get_for_socket(socket: "/nonexistent/gunbc-fixture/tailnet-door.sock" as NonEmptyStr, spec: deployment_spec_srv1(), transport: LocalShell)
-  let argv = join(http_client_get_unix_socket_argv(socket: door_socket() as NonEmptyStr, url: "http://localhost/healthz" as NonEmptyStr, max_time: second(count: 5)), " ")
+  let read = gunbc.live_deploy.readiness.live_deploy_healthz_get_for_socket(socket: "/nonexistent/gunbc-fixture/tailnet-door.sock" as std.types.NonEmptyStr, spec: gunbc.live_deploy.desired.deployment_spec_srv1(), transport: gunbc.host.host_effect.LocalShell)
+  let argv = join(extdeps.http.client.http_client_get_unix_socket_argv(socket: door_socket() as std.types.NonEmptyStr, url: "http://localhost/healthz" as std.types.NonEmptyStr, max_time: std.measure.second(count: 5)), " ")
   (match read {
-    HealthzProbeRefused { probe_error: _ } => true
-    HealthzBodyRead { body: _ } => false
-    HealthzAnsweredUnhealthy { status: _, detail: _ } => false
+    gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: _ } => true
+    gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: _ } => false
+    gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status: _, detail: _ } => false
   })
     && string_contains(s: argv, pattern: join(["--unix-socket ", door_socket(), " "], ""))
     && !string_contains(s: argv, pattern: "127.0.0.1")

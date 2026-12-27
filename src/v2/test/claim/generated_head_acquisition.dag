@@ -1,35 +1,24 @@
 module v2.test.claim.generated_head_acquisition
 
-import std.types { Bool }
-import v2.compiler.module_acquisition { AcquisitionMemberReadOk, AcquisitionMemberReadRefused, acquisition_env_over, acquisition_member_requests }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.parse { prepare_grammar }
-import v2.compiler.tokenize { prepare_lex_rules }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.compiler.source_authority { ModuleFileRef }
-import std.algebra { length }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.text { String }
 
 fn owed_in(content: String, spelling: String) -> Bool {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_member_requests(
-        env: acquisition_env_over(
-          layout: repository_storage_layout(),
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_member_requests(
+        env: v2.compiler.module_acquisition.acquisition_env_over(
+          layout: v2.cli.repository_layout.repository_storage_layout(),
           bindings: [],
-          lex: prepare_lex_rules(rules: dag_language_model().lex),
+          lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
           grammar: prepared
         ),
         module: "v2.test.subject",
-        file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" },
+        file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }),
         content: content
       ) {
-        AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
-          length(xs: requests.members |> filter(fn(r) { r == spelling })) > 0
-        AcquisitionMemberReadRefused { refusal: _ } => false
+        v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: _ } =>
+          std.algebra.length(xs: requests.members |> filter(fn(r) { r == spelling })) > 0
+        v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: _ } => false
       }
   }
 }

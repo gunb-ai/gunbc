@@ -1,57 +1,13 @@
 module v2.workflow.dag_acceptance
 
-import std.types { List }
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
-import v2.compiler.compile {
-  CompileOutput,
-  compile_inferred,
-  Eval,
-  EvalResult,
-  TranslateResult,
-  TranslateTo
-}
-import v2.compiler.infer { InferredTree }
-import v2.compiler.staged_front_end {
-  FrontEndRun,
-  FrontEndStage,
-  FrontEndStagePassed,
-  FrontEndStageReceipt,
-  FrontEndStageRejected,
-  FrontEndStageStep,
-  FrontEndTokenize,
-  FrontEndParse,
-  FrontEndNormalize,
-  FrontEndResolve,
-  FrontEndResolvedModule,
-  FrontEndBoundReached,
-  FrontEndRefused,
-  front_end_stage_index,
-  front_end_full_depth,
-  run_front_end_to
-}
-import std.algebra { FreeSemigroup, list_snoc_item }
-import v2.std.compilers.target_model { TargetModel }
-import std.measure { Millisecond, millisecond, millisecond_count }
-import v2.std.diagnostic { Accepted, Diagnostics, None, NonEmptyDiagnostics, Rejected, Some }
-import v2.std.leaf_model_verification {
-  TargetCompileAccepted,
-  TargetCompileRejected,
-  TargetCompileVerdict
-}
-import v2.std.node { Node, Symbol, node_subtree_count }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.compiler.resolve { ResolvedTree }
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type DagCandidate {
-  file: Symbol,
+  file: v2.std.node.Symbol,
   source: String
 }
 
-fn candidate_identity(candidate: DagCandidate) -> Fnv1a64Structural {
-  content_hash_atom(value: candidate.source)
+fn candidate_identity(candidate: DagCandidate) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: candidate.source)
 }
 
 type EvalExpectation
@@ -63,22 +19,22 @@ type CandidateEvalBudget
   | CandidateCpuBudgetMs { limit_ms: Int }
 
 type EvalClaim {
-  identity: Symbol,
-  evaluated_function: Symbol,
-  runtime: Node,
+  identity: v2.std.node.Symbol,
+  evaluated_function: v2.std.node.Symbol,
+  runtime: v2.std.node.Node,
   budget: CandidateEvalBudget,
   expectation: EvalExpectation
 }
 
 type TranslationClaim {
-  target: TargetModel,
-  target_identity: Symbol,
-  emitter_identity: Symbol
+  target: v2.std.compilers.target_model.TargetModel,
+  target_identity: v2.std.node.Symbol,
+  emitter_identity: v2.std.node.Symbol
 }
 
 type TargetCompileClaim {
   translation: TranslationClaim,
-  toolchain_identity: Symbol
+  toolchain_identity: v2.std.node.Symbol
 }
 
 type DagStageObligation
@@ -91,7 +47,7 @@ type DagStageObligation
   | TranslateStage { claim: TranslationClaim }
   | TargetCompileStage { claim: TargetCompileClaim }
 
-fn obligation_prerequisites(obligation: DagStageObligation) -> List<DagStageObligation> {
+fn obligation_prerequisites(obligation: DagStageObligation) -> std.types.List<DagStageObligation> {
   match obligation {
     TokenizeStage => []
     ParseStage => [TokenizeStage]
@@ -111,15 +67,15 @@ type DagBackEndStage
   | BackEndTargetCompile { claim: TargetCompileClaim }
 
 type DagObligationPartition
-  = FrontEndObligation { stage: FrontEndStage }
+  = FrontEndObligation { stage: v2.compiler.staged_front_end.FrontEndStage }
   | BackEndObligation { stage: DagBackEndStage }
 
 fn obligation_partition(obligation: DagStageObligation) -> DagObligationPartition {
   match obligation {
-    TokenizeStage => FrontEndObligation { stage: FrontEndTokenize }
-    ParseStage => FrontEndObligation { stage: FrontEndParse }
-    NormalizeStage => FrontEndObligation { stage: FrontEndNormalize }
-    ResolveStage => FrontEndObligation { stage: FrontEndResolve }
+    TokenizeStage => FrontEndObligation { stage: v2.compiler.staged_front_end.FrontEndTokenize }
+    ParseStage => FrontEndObligation { stage: v2.compiler.staged_front_end.FrontEndParse }
+    NormalizeStage => FrontEndObligation { stage: v2.compiler.staged_front_end.FrontEndNormalize }
+    ResolveStage => FrontEndObligation { stage: v2.compiler.staged_front_end.FrontEndResolve }
     InferStage => BackEndObligation { stage: BackEndInfer }
     EvalStage { claim: c } => BackEndObligation { stage: BackEndEval { claim: c } }
     TranslateStage { claim: c } => BackEndObligation { stage: BackEndTranslate { claim: c } }
@@ -154,7 +110,7 @@ fn obligation_eq(a: DagStageObligation, b: DagStageObligation) -> Bool {
   }
 }
 
-fn obligation_label(obligation: DagStageObligation) -> Symbol {
+fn obligation_label(obligation: DagStageObligation) -> v2.std.node.Symbol {
   match obligation {
     TokenizeStage => ^obligation_tokenize
     ParseStage => ^obligation_parse
@@ -173,22 +129,22 @@ type AcceptancePolicy
 
 type StageCostRow {
   obligation: DagStageObligation,
-  required: Millisecond
+  required: std.measure.Millisecond
 }
 
 type VerifierBudgetLedger
   = VerifierBudgetUnbounded
-  | VerifierBudgetTotal { total: Millisecond }
+  | VerifierBudgetTotal { total: std.measure.Millisecond }
 
 type DagAcceptanceContract {
-  name: Symbol,
-  obligations: FreeSemigroup<DagStageObligation>,
+  name: v2.std.node.Symbol,
+  obligations: std.algebra.FreeSemigroup<DagStageObligation>,
   policy: AcceptancePolicy,
-  stage_costs: List<StageCostRow>
+  stage_costs: std.types.List<StageCostRow>
 }
 
 type TargetCompileObservation
-  = TargetCompileDecided { verdict: TargetCompileVerdict }
+  = TargetCompileDecided { verdict: v2.std.leaf_model_verification.TargetCompileVerdict }
   | TargetCompileFailedUnparsed { exit_code: Int, stderr_length: Int }
   | TargetCompilerUnavailable { cause: String }
 
@@ -202,25 +158,25 @@ type AcceptanceEnvironment {
 }
 
 type StageReceipt
-  = FrontEndReceiptRow { stage: FrontEndStage, receipt: FrontEndStageReceipt }
+  = FrontEndReceiptRow { stage: v2.compiler.staged_front_end.FrontEndStage, receipt: v2.compiler.staged_front_end.FrontEndStageReceipt }
   | InferReceiptRow { node_count: Int }
   | EvalReceiptRow { claim: EvalClaim, result_node_count: Int }
   | TranslateReceiptRow { claim: TranslationClaim, emitted_length: Int }
   | TargetCompileReceiptRow { claim: TargetCompileClaim }
 
 type StageRefusal
-  = StageDiagnosticRefusal { diagnostics: NonEmptyDiagnostics }
+  = StageDiagnosticRefusal { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
   | EvalExpectationUnmet { claim: EvalClaim, observed_node_count: Int, expected_node_count: Int }
   | TargetCompileRefusal { claim: TargetCompileClaim, observation: TargetCompileObservation }
 
 type StageNotRunReason
   = NotRequiredByContract
-  | BlockedByPrerequisite { prerequisite: Symbol }
-  | SkippedAfterDecisiveRejection { rejected_obligation: Symbol }
+  | BlockedByPrerequisite { prerequisite: v2.std.node.Symbol }
+  | SkippedAfterDecisiveRejection { rejected_obligation: v2.std.node.Symbol }
   | VerifierBudgetUnavailable {
-      required: Millisecond,
-      budget_total: Millisecond,
-      already_spent: Millisecond
+      required: std.measure.Millisecond,
+      budget_total: std.measure.Millisecond,
+      already_spent: std.measure.Millisecond
     }
   | ExecutorUnavailable { cause: String }
 
@@ -232,55 +188,55 @@ type StageExecution
   | StagePassedWithFrontier {
       obligation: DagStageObligation,
       receipt: StageReceipt,
-      diagnostics: NonEmptyDiagnostics
+      diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
     }
   | StageRejected { obligation: DagStageObligation, refusal: StageRefusal }
   | StageNotRun { obligation: DagStageObligation, reason: StageNotRunReason }
   | StageUndecided { obligation: DagStageObligation, cause: StageUndecidedCause }
 
 type DagAcceptanceVerdict
-  = AcceptanceContractSatisfied { frontier_stages: List<Symbol> }
-  | AcceptanceContractRejected { first_rejection: Symbol, further_rejections: List<Symbol> }
-  | AcceptanceContractIncomplete { first_unfinished: Symbol, further_unfinished: List<Symbol> }
+  = AcceptanceContractSatisfied { frontier_stages: std.types.List<v2.std.node.Symbol> }
+  | AcceptanceContractRejected { first_rejection: v2.std.node.Symbol, further_rejections: std.types.List<v2.std.node.Symbol> }
+  | AcceptanceContractIncomplete { first_unfinished: v2.std.node.Symbol, further_unfinished: std.types.List<v2.std.node.Symbol> }
 
 type DagAcceptanceReceipt {
-  contract_name: Symbol,
-  candidate_identity: Fnv1a64Structural,
-  rows: List<StageExecution>
+  contract_name: v2.std.node.Symbol,
+  candidate_identity: std.content_hash.Fnv1a64Structural,
+  rows: std.types.List<StageExecution>
 }
 
-fn no_obligations() -> List<DagStageObligation> {
+fn no_obligations() -> std.types.List<DagStageObligation> {
   []
 }
 
-fn no_rows() -> List<StageExecution> {
+fn no_rows() -> std.types.List<StageExecution> {
   []
 }
 
-fn no_labels() -> List<Symbol> {
+fn no_labels() -> std.types.List<v2.std.node.Symbol> {
   []
 }
 
-fn no_translations() -> List<TranslationOutputRow> {
+fn no_translations() -> std.types.List<TranslationOutputRow> {
   []
 }
 
-fn contract_obligation_list(contract: DagAcceptanceContract) -> List<DagStageObligation> {
+fn contract_obligation_list(contract: DagAcceptanceContract) -> std.types.List<DagStageObligation> {
   concat([contract.obligations.head], contract.obligations.tail)
 }
 
-fn obligation_member(xs: List<DagStageObligation>, obligation: DagStageObligation) -> Bool {
+fn obligation_member(xs: std.types.List<DagStageObligation>, obligation: DagStageObligation) -> Bool {
   fold(xs, init: false, f: fn(acc, x) { acc || obligation_eq(a: x, b: obligation) })
 }
 
-fn dedupe_obligations(xs: List<DagStageObligation>) -> List<DagStageObligation> {
+fn dedupe_obligations(xs: std.types.List<DagStageObligation>) -> std.types.List<DagStageObligation> {
   fold(xs, init: no_obligations(), f: fn(acc, o) {
-    if obligation_member(xs: acc, obligation: o) { acc } else { list_snoc_item(xs: acc, item: o) }
+    if obligation_member(xs: acc, obligation: o) { acc } else { std.algebra.list_snoc_item(xs: acc, item: o) }
   })
 }
 
-fn obligation_closure(obligation: DagStageObligation) -> List<DagStageObligation> {
-  list_snoc_item(
+fn obligation_closure(obligation: DagStageObligation) -> std.types.List<DagStageObligation> {
+  std.algebra.list_snoc_item(
     xs: fold(obligation_prerequisites(obligation: obligation), init: no_obligations(), f: fn(acc, p) {
       concat(acc, obligation_closure(obligation: p))
     }),
@@ -288,7 +244,7 @@ fn obligation_closure(obligation: DagStageObligation) -> List<DagStageObligation
   )
 }
 
-fn effective_obligations(contract: DagAcceptanceContract) -> List<DagStageObligation> {
+fn effective_obligations(contract: DagAcceptanceContract) -> std.types.List<DagStageObligation> {
   dedupe_obligations(
     xs: fold(contract_obligation_list(contract: contract), init: no_obligations(), f: fn(acc, o) {
       concat(acc, obligation_closure(obligation: o))
@@ -298,45 +254,45 @@ fn effective_obligations(contract: DagAcceptanceContract) -> List<DagStageObliga
 
 fn obligation_front_end_depth(obligation: DagStageObligation) -> Int {
   match obligation_partition(obligation: obligation) {
-    FrontEndObligation { stage: stage } => front_end_stage_index(stage: stage)
-    BackEndObligation { stage: _ } => front_end_full_depth
+    FrontEndObligation { stage: stage } => v2.compiler.staged_front_end.front_end_stage_index(stage: stage)
+    BackEndObligation { stage: _ } => v2.compiler.staged_front_end.front_end_full_depth
   }
 }
 
-fn required_front_end_depth(obligations: List<DagStageObligation>) -> Int {
+fn required_front_end_depth(obligations: std.types.List<DagStageObligation>) -> Int {
   fold(obligations, init: 1, f: fn(acc, o) {
     let d = obligation_front_end_depth(obligation: o)
     if d > acc { d } else { acc }
   })
 }
 
-fn no_cost() -> Millisecond {
-  millisecond(count: 0)
+fn no_cost() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 0)
 }
 
-fn stage_cost(contract: DagAcceptanceContract, obligation: DagStageObligation) -> Millisecond {
+fn stage_cost(contract: DagAcceptanceContract, obligation: DagStageObligation) -> std.measure.Millisecond {
   fold(contract.stage_costs, init: no_cost(), f: fn(acc, row) {
     if obligation_eq(a: row.obligation, b: obligation) { row.required } else { acc }
   })
 }
 
-fn millisecond_sum(a: Millisecond, b: Millisecond) -> Millisecond {
-  millisecond(count: millisecond_count(m: a) + millisecond_count(m: b))
+fn millisecond_sum(a: std.measure.Millisecond, b: std.measure.Millisecond) -> std.measure.Millisecond {
+  std.measure.millisecond(count: std.measure.millisecond_count(m: a) + std.measure.millisecond_count(m: b))
 }
 
 fn ledger_admits(
   ledger: VerifierBudgetLedger,
-  spent: Millisecond,
-  required: Millisecond
+  spent: std.measure.Millisecond,
+  required: std.measure.Millisecond
 ) -> Bool {
   match ledger {
     VerifierBudgetUnbounded => true
     VerifierBudgetTotal { total: total } =>
-      !(millisecond_count(m: millisecond_sum(a: spent, b: required)) > millisecond_count(m: total))
+      !(std.measure.millisecond_count(m: millisecond_sum(a: spent, b: required)) > std.measure.millisecond_count(m: total))
   }
 }
 
-fn ledger_total(ledger: VerifierBudgetLedger) -> Millisecond {
+fn ledger_total(ledger: VerifierBudgetLedger) -> std.measure.Millisecond {
   match ledger {
     VerifierBudgetUnbounded => no_cost()
     VerifierBudgetTotal { total: total } => total
@@ -349,32 +305,32 @@ type TranslationOutputRow {
 }
 
 type AcceptanceRunState {
-  rows: List<StageExecution>,
-  resolved: Optional<ResolvedTree>,
-  inferred: Optional<InferredTree>,
-  translations: List<TranslationOutputRow>,
-  spent: Millisecond,
-  first_rejection: Optional<Symbol>
+  rows: std.types.List<StageExecution>,
+  resolved: std.optional.Optional<v2.compiler.resolve.ResolvedTree>,
+  inferred: std.optional.Optional<v2.compiler.inferred_tree.InferredTree>,
+  translations: std.types.List<TranslationOutputRow>,
+  spent: std.measure.Millisecond,
+  first_rejection: std.optional.Optional<v2.std.node.Symbol>
 }
 
-fn front_end_stage_obligation(stage: FrontEndStage) -> DagStageObligation {
+fn front_end_stage_obligation(stage: v2.compiler.staged_front_end.FrontEndStage) -> DagStageObligation {
   match stage {
-    FrontEndTokenize => TokenizeStage
-    FrontEndParse => ParseStage
-    FrontEndNormalize => NormalizeStage
-    FrontEndResolve => ResolveStage
+    v2.compiler.staged_front_end.FrontEndTokenize => TokenizeStage
+    v2.compiler.staged_front_end.FrontEndParse => ParseStage
+    v2.compiler.staged_front_end.FrontEndNormalize => NormalizeStage
+    v2.compiler.staged_front_end.FrontEndResolve => ResolveStage
   }
 }
 
-fn front_end_step_row(step: FrontEndStageStep) -> StageExecution {
+fn front_end_step_row(step: v2.compiler.staged_front_end.FrontEndStageStep) -> StageExecution {
   match step {
-    FrontEndStagePassed { stage: s, receipt: r, diagnostics: d } =>
+    v2.compiler.staged_front_end.FrontEndStagePassed { stage: s, receipt: r, diagnostics: d } =>
       passed_row(
         obligation: front_end_stage_obligation(stage: s),
         receipt: FrontEndReceiptRow { stage: s, receipt: r },
         diagnostics: d
       )
-    FrontEndStageRejected { stage: s, diagnostics: d } =>
+    v2.compiler.staged_front_end.FrontEndStageRejected { stage: s, diagnostics: d } =>
       StageRejected {
         obligation: front_end_stage_obligation(stage: s),
         refusal: StageDiagnosticRefusal { diagnostics: d }
@@ -383,35 +339,35 @@ fn front_end_step_row(step: FrontEndStageStep) -> StageExecution {
 }
 
 fn front_end_step_for_stage(
-  run: FrontEndRun,
-  stage: FrontEndStage
-) -> Optional<FrontEndStageStep> {
-  fold(run.steps, init: optional_absent(), f: fn(acc, step) {
+  run: v2.compiler.staged_front_end.FrontEndRun,
+  stage: v2.compiler.staged_front_end.FrontEndStage
+) -> std.optional.Optional<v2.compiler.staged_front_end.FrontEndStageStep> {
+  fold(run.steps, init: std.optional.optional_absent(), f: fn(acc, step) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if front_end_step_stage_matches(step: step, stage: stage) {
-          optional_present(value: step)
+          std.optional.optional_present(value: step)
         } else {
-          optional_absent()
+          std.optional.optional_absent()
         }
     }
   })
 }
 
-fn front_end_step_stage_matches(step: FrontEndStageStep, stage: FrontEndStage) -> Bool {
+fn front_end_step_stage_matches(step: v2.compiler.staged_front_end.FrontEndStageStep, stage: v2.compiler.staged_front_end.FrontEndStage) -> Bool {
   match step {
-    FrontEndStagePassed { stage: s, receipt: _, diagnostics: _ } =>
+    v2.compiler.staged_front_end.FrontEndStagePassed { stage: s, receipt: _, diagnostics: _ } =>
       discriminant(v: s) == discriminant(v: stage)
-    FrontEndStageRejected { stage: s, diagnostics: _ } =>
+    v2.compiler.staged_front_end.FrontEndStageRejected { stage: s, diagnostics: _ } =>
       discriminant(v: s) == discriminant(v: stage)
   }
 }
 
 fn front_end_row_for_stage(
-  run: FrontEndRun,
-  stage: FrontEndStage,
-  effective: List<DagStageObligation>,
+  run: v2.compiler.staged_front_end.FrontEndRun,
+  stage: v2.compiler.staged_front_end.FrontEndStage,
+  effective: std.types.List<DagStageObligation>,
   admitted: Bool,
   budget_refusal: StageNotRunReason
 ) -> StageExecution {
@@ -425,8 +381,8 @@ fn front_end_row_for_stage(
     }
   } else {
     match front_end_step_for_stage(run: run, stage: stage) {
-      Present { value: step } => front_end_step_row(step: step)
-      Absent =>
+      std.optional.Present { value: step } => front_end_step_row(step: step)
+      std.optional.Absent =>
         StageNotRun {
           obligation: obligation,
           reason: missing_step_reason(obligation: obligation)
@@ -435,30 +391,30 @@ fn front_end_row_for_stage(
   }
 }
 
-fn first_prerequisite_label(obligation: DagStageObligation) -> Optional<Symbol> {
-  fold(obligation_prerequisites(obligation: obligation), init: optional_absent(), f: fn(acc, p) {
+fn first_prerequisite_label(obligation: DagStageObligation) -> std.optional.Optional<v2.std.node.Symbol> {
+  fold(obligation_prerequisites(obligation: obligation), init: std.optional.optional_absent(), f: fn(acc, p) {
     match acc {
-      Present { value: _ } => acc
-      Absent => optional_present(value: obligation_label(obligation: p))
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => std.optional.optional_present(value: obligation_label(obligation: p))
     }
   })
 }
 
 fn missing_step_reason(obligation: DagStageObligation) -> StageNotRunReason {
   match first_prerequisite_label(obligation: obligation) {
-    Present { value: label } => BlockedByPrerequisite { prerequisite: label }
-    Absent => ExecutorUnavailable { cause: "staged front end returned no step for its first stage" }
+    std.optional.Present { value: label } => BlockedByPrerequisite { prerequisite: label }
+    std.optional.Absent => ExecutorUnavailable { cause: "staged front end returned no step for its first stage" }
   }
 }
 
-fn front_end_stage_order() -> List<FrontEndStage> {
-  [FrontEndTokenize, FrontEndParse, FrontEndNormalize, FrontEndResolve]
+fn front_end_stage_order() -> std.types.List<v2.compiler.staged_front_end.FrontEndStage> {
+  [v2.compiler.staged_front_end.FrontEndTokenize, v2.compiler.staged_front_end.FrontEndParse, v2.compiler.staged_front_end.FrontEndNormalize, v2.compiler.staged_front_end.FrontEndResolve]
 }
 
 fn front_end_declared_cost(
   contract: DagAcceptanceContract,
-  effective: List<DagStageObligation>
-) -> Millisecond {
+  effective: std.types.List<DagStageObligation>
+) -> std.measure.Millisecond {
   fold(front_end_stage_order(), init: no_cost(), f: fn(acc, stage) {
     let obligation = front_end_stage_obligation(stage: stage)
     if obligation_member(xs: effective, obligation: obligation) {
@@ -469,22 +425,22 @@ fn front_end_declared_cost(
   })
 }
 
-fn front_end_run_resolved(run: FrontEndRun) -> Optional<ResolvedTree> {
+fn front_end_run_resolved(run: v2.compiler.staged_front_end.FrontEndRun) -> std.optional.Optional<v2.compiler.resolve.ResolvedTree> {
   match run.completion {
-    FrontEndResolvedModule { resolved: n } => optional_present(value: n)
-    FrontEndBoundReached { last: _ } => optional_absent()
-    FrontEndRefused => Absent
+    v2.compiler.staged_front_end.FrontEndResolvedModule { resolved: n } => std.optional.optional_present(value: n)
+    v2.compiler.staged_front_end.FrontEndBoundReached { last: _ } => std.optional.optional_absent()
+    v2.compiler.staged_front_end.FrontEndRefused => std.optional.Absent
   }
 }
 
 fn passed_row(
   obligation: DagStageObligation,
   receipt: StageReceipt,
-  diagnostics: Diagnostics
+  diagnostics: v2.std.diagnostic.Diagnostics
 ) -> StageExecution {
   match diagnostics {
-    None => StagePassed { obligation: obligation, receipt: receipt }
-    Some { diagnostics: d } =>
+    v2.std.diagnostic.None => StagePassed { obligation: obligation, receipt: receipt }
+    v2.std.diagnostic.Some { diagnostics: d } =>
       StagePassedWithFrontier { obligation: obligation, receipt: receipt, diagnostics: d }
   }
 }
@@ -509,41 +465,41 @@ fn row_passed(row: StageExecution) -> Bool {
   }
 }
 
-fn obligation_passed_in(rows: List<StageExecution>, obligation: DagStageObligation) -> Bool {
+fn obligation_passed_in(rows: std.types.List<StageExecution>, obligation: DagStageObligation) -> Bool {
   fold(rows, init: false, f: fn(acc, row) {
     acc || (obligation_eq(a: row_obligation(row: row), b: obligation) && row_passed(row: row))
   })
 }
 
 fn unsatisfied_prerequisite(
-  rows: List<StageExecution>,
+  rows: std.types.List<StageExecution>,
   obligation: DagStageObligation
-) -> Optional<Symbol> {
-  fold(obligation_prerequisites(obligation: obligation), init: optional_absent(), f: fn(acc, p) {
+) -> std.optional.Optional<v2.std.node.Symbol> {
+  fold(obligation_prerequisites(obligation: obligation), init: std.optional.optional_absent(), f: fn(acc, p) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if obligation_passed_in(rows: rows, obligation: p) {
-          optional_absent()
+          std.optional.optional_absent()
         } else {
-          optional_present(value: obligation_label(obligation: p))
+          std.optional.optional_present(value: obligation_label(obligation: p))
         }
     }
   })
 }
 
 fn translation_for(
-  translations: List<TranslationOutputRow>,
+  translations: std.types.List<TranslationOutputRow>,
   claim: TranslationClaim
-) -> Optional<String> {
-  fold(translations, init: optional_absent(), f: fn(acc, row) {
+) -> std.optional.Optional<String> {
+  fold(translations, init: std.optional.optional_absent(), f: fn(acc, row) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if translation_claim_eq(a: row.claim, b: claim) {
-          optional_present(value: row.emitted)
+          std.optional.optional_present(value: row.emitted)
         } else {
-          optional_absent()
+          std.optional.optional_absent()
         }
     }
   })
@@ -551,7 +507,7 @@ fn translation_for(
 
 fn state_with_row(state: AcceptanceRunState, row: StageExecution) -> AcceptanceRunState {
   AcceptanceRunState {
-    rows: list_snoc_item(xs: state.rows, item: row),
+    rows: std.algebra.list_snoc_item(xs: state.rows, item: row),
     resolved: state.resolved,
     inferred: state.inferred,
     translations: state.translations,
@@ -560,23 +516,23 @@ fn state_with_row(state: AcceptanceRunState, row: StageExecution) -> AcceptanceR
   }
 }
 
-fn acceptance_first_rejection(prior: Optional<Symbol>, row: StageExecution) -> Optional<Symbol> {
+fn acceptance_first_rejection(prior: std.optional.Optional<v2.std.node.Symbol>, row: StageExecution) -> std.optional.Optional<v2.std.node.Symbol> {
   match prior {
-    Present { value: _ } => prior
-    Absent =>
+    std.optional.Present { value: _ } => prior
+    std.optional.Absent =>
       match stage_execution_outcome(row: row) {
-        OutcomeRejected => optional_present(value: obligation_label(obligation: row_obligation(row: row)))
-        OutcomePassed => optional_absent()
-        OutcomePassedWithFrontier => optional_absent()
-        OutcomeUnfinished => optional_absent()
-        OutcomeNotRequired => optional_absent()
+        OutcomeRejected => std.optional.optional_present(value: obligation_label(obligation: row_obligation(row: row)))
+        OutcomePassed => std.optional.optional_absent()
+        OutcomePassedWithFrontier => std.optional.optional_absent()
+        OutcomeUnfinished => std.optional.optional_absent()
+        OutcomeNotRequired => std.optional.optional_absent()
       }
   }
 }
 
 fn infer_execution(state: AcceptanceRunState) -> AcceptanceRunState {
   match state.resolved {
-    Absent =>
+    std.optional.Absent =>
       state_with_row(
         state: state,
         row: StageNotRun {
@@ -584,9 +540,9 @@ fn infer_execution(state: AcceptanceRunState) -> AcceptanceRunState {
           reason: ExecutorUnavailable { cause: "resolve passed but the staged front end carried no resolved module" }
         }
       )
-    Present { value: resolved } =>
-      match infer_and_discharge(tree: resolved) {
-        Rejected { diagnostics: d } =>
+    std.optional.Present { value: resolved } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           state_with_row(
             state: state,
             row: StageRejected {
@@ -594,13 +550,13 @@ fn infer_execution(state: AcceptanceRunState) -> AcceptanceRunState {
               refusal: StageDiagnosticRefusal { diagnostics: d }
             }
           )
-        Accepted { value: inferred, diagnostics: d } =>
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: d } =>
           state_with_inferred(
             state: state_with_row(
               state: state,
               row: passed_row(
                 obligation: InferStage,
-                receipt: InferReceiptRow { node_count: node_subtree_count(n: inferred.root) },
+                receipt: InferReceiptRow { node_count: v2.std.node.node_subtree_count(n: inferred.root) },
                 diagnostics: d
               )
             ),
@@ -610,11 +566,11 @@ fn infer_execution(state: AcceptanceRunState) -> AcceptanceRunState {
   }
 }
 
-fn state_with_inferred(state: AcceptanceRunState, inferred: InferredTree) -> AcceptanceRunState {
+fn state_with_inferred(state: AcceptanceRunState, inferred: v2.compiler.inferred_tree.InferredTree) -> AcceptanceRunState {
   AcceptanceRunState {
     rows: state.rows,
     resolved: state.resolved,
-    inferred: optional_present(value: inferred),
+    inferred: std.optional.optional_present(value: inferred),
     translations: state.translations,
     spent: state.spent,
     first_rejection: state.first_rejection
@@ -629,13 +585,13 @@ fn state_with_translation(
     rows: state.rows,
     resolved: state.resolved,
     inferred: state.inferred,
-    translations: list_snoc_item(xs: state.translations, item: row),
+    translations: std.algebra.list_snoc_item(xs: state.translations, item: row),
     spent: state.spent,
     first_rejection: state.first_rejection
   }
 }
 
-fn state_with_spent(state: AcceptanceRunState, spent: Millisecond) -> AcceptanceRunState {
+fn state_with_spent(state: AcceptanceRunState, spent: std.measure.Millisecond) -> AcceptanceRunState {
   AcceptanceRunState {
     rows: state.rows,
     resolved: state.resolved,
@@ -649,7 +605,7 @@ fn state_with_spent(state: AcceptanceRunState, spent: Millisecond) -> Acceptance
 fn eval_expectation_row(
   claim: EvalClaim,
   observed_node_count: Int,
-  diagnostics: Diagnostics
+  diagnostics: v2.std.diagnostic.Diagnostics
 ) -> StageExecution {
   match claim.expectation {
     EvaluatesWithoutRefusal =>
@@ -690,7 +646,7 @@ fn eval_execution(state: AcceptanceRunState, claim: EvalClaim) -> AcceptanceRunS
       )
     NoDeclaredCandidateBudget =>
       match state.inferred {
-        Absent =>
+        std.optional.Absent =>
           state_with_row(
             state: state,
             row: StageNotRun {
@@ -698,9 +654,9 @@ fn eval_execution(state: AcceptanceRunState, claim: EvalClaim) -> AcceptanceRunS
               reason: ExecutorUnavailable { cause: "infer passed but no inferred tree was carried" }
             }
           )
-        Present { value: inferred } =>
-          match compile_inferred(inferred: inferred, mode: Eval { runtime: claim.runtime }) {
-            Rejected { diagnostics: d } =>
+        std.optional.Present { value: inferred } =>
+          match v2.compiler.compile.compile_inferred(inferred: inferred, mode: (v2.compiler.compile.Eval { runtime: claim.runtime })) {
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
               state_with_row(
                 state: state,
                 row: StageRejected {
@@ -708,7 +664,7 @@ fn eval_execution(state: AcceptanceRunState, claim: EvalClaim) -> AcceptanceRunS
                   refusal: StageDiagnosticRefusal { diagnostics: d }
                 }
               )
-            Accepted { value: compiled, diagnostics: d } =>
+            v2.std.diagnostic.Accepted { value: compiled, diagnostics: d } =>
               state_with_row(
                 state: state,
                 row: eval_output_row(claim: claim, output: compiled, diagnostics: d)
@@ -720,17 +676,17 @@ fn eval_execution(state: AcceptanceRunState, claim: EvalClaim) -> AcceptanceRunS
 
 fn eval_output_row(
   claim: EvalClaim,
-  output: CompileOutput,
-  diagnostics: Diagnostics
+  output: v2.compiler.compile.CompileOutput,
+  diagnostics: v2.std.diagnostic.Diagnostics
 ) -> StageExecution {
   match output {
-    EvalResult { value: m } =>
+    v2.compiler.compile.EvalResult { value: m } =>
       eval_expectation_row(
         claim: claim,
-        observed_node_count: node_subtree_count(n: m.carried),
+        observed_node_count: v2.std.node.node_subtree_count(n: m.carried),
         diagnostics: diagnostics
       )
-    TranslateResult { source: _ } =>
+    v2.compiler.compile.TranslateResult { source: _ } =>
       StageNotRun {
         obligation: EvalStage { claim: claim },
         reason: ExecutorUnavailable { cause: "eval mode returned a translation output" }
@@ -740,7 +696,7 @@ fn eval_output_row(
 
 fn translate_execution(state: AcceptanceRunState, claim: TranslationClaim) -> AcceptanceRunState {
   match state.inferred {
-    Absent =>
+    std.optional.Absent =>
       state_with_row(
         state: state,
         row: StageNotRun {
@@ -748,9 +704,9 @@ fn translate_execution(state: AcceptanceRunState, claim: TranslationClaim) -> Ac
           reason: ExecutorUnavailable { cause: "infer passed but no inferred tree was carried" }
         }
       )
-    Present { value: inferred } =>
-      match compile_inferred(inferred: inferred, mode: TranslateTo { target: claim.target }) {
-        Rejected { diagnostics: d } =>
+    std.optional.Present { value: inferred } =>
+      match v2.compiler.compile.compile_inferred(inferred: inferred, mode: (v2.compiler.compile.TranslateTo { target: claim.target })) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           state_with_row(
             state: state,
             row: StageRejected {
@@ -758,7 +714,7 @@ fn translate_execution(state: AcceptanceRunState, claim: TranslationClaim) -> Ac
               refusal: StageDiagnosticRefusal { diagnostics: d }
             }
           )
-        Accepted { value: compiled, diagnostics: d } =>
+        v2.std.diagnostic.Accepted { value: compiled, diagnostics: d } =>
           translate_output_state(state: state, claim: claim, output: compiled, diagnostics: d)
       }
   }
@@ -767,11 +723,11 @@ fn translate_execution(state: AcceptanceRunState, claim: TranslationClaim) -> Ac
 fn translate_output_state(
   state: AcceptanceRunState,
   claim: TranslationClaim,
-  output: CompileOutput,
-  diagnostics: Diagnostics
+  output: v2.compiler.compile.CompileOutput,
+  diagnostics: v2.std.diagnostic.Diagnostics
 ) -> AcceptanceRunState {
   match output {
-    TranslateResult { source: m } =>
+    v2.compiler.compile.TranslateResult { source: m } =>
       state_with_row(
         state: state_with_translation(
           state: state,
@@ -783,7 +739,7 @@ fn translate_output_state(
           diagnostics: diagnostics
         )
       )
-    EvalResult { value: _ } =>
+    v2.compiler.compile.EvalResult { value: _ } =>
       state_with_row(
         state: state,
         row: StageNotRun {
@@ -816,16 +772,16 @@ fn target_compile_row(
 
 fn target_compile_decided_row(
   claim: TargetCompileClaim,
-  verdict: TargetCompileVerdict,
+  verdict: v2.std.leaf_model_verification.TargetCompileVerdict,
   observation: TargetCompileObservation
 ) -> StageExecution {
   match verdict {
-    TargetCompileAccepted =>
+    v2.std.leaf_model_verification.TargetCompileAccepted =>
       StagePassed {
         obligation: TargetCompileStage { claim: claim },
         receipt: TargetCompileReceiptRow { claim: claim }
       }
-    TargetCompileRejected { diagnostic_code: _ } =>
+    v2.std.leaf_model_verification.TargetCompileRejected { diagnostic_code: _ } =>
       StageRejected {
         obligation: TargetCompileStage { claim: claim },
         refusal: TargetCompileRefusal { claim: claim, observation: observation }
@@ -839,7 +795,7 @@ fn target_compile_execution(
   claim: TargetCompileClaim
 ) -> AcceptanceRunState {
   match translation_for(translations: state.translations, claim: claim.translation) {
-    Absent =>
+    std.optional.Absent =>
       state_with_row(
         state: state,
         row: StageNotRun {
@@ -847,7 +803,7 @@ fn target_compile_execution(
           reason: ExecutorUnavailable { cause: "no emitted target source was recorded for the declared translation" }
         }
       )
-    Present { value: emitted } =>
+    std.optional.Present { value: emitted } =>
       state_with_row(
         state: state,
         row: target_compile_row(
@@ -862,19 +818,19 @@ fn declined_reason(
   contract: DagAcceptanceContract,
   state: AcceptanceRunState,
   obligation: DagStageObligation,
-  required: Millisecond,
+  required: std.measure.Millisecond,
   ledger: VerifierBudgetLedger
-) -> Optional<StageNotRunReason> {
+) -> std.optional.Optional<StageNotRunReason> {
   match unsatisfied_prerequisite(rows: state.rows, obligation: obligation) {
-    Present { value: p } => optional_present(value: BlockedByPrerequisite { prerequisite: p })
-    Absent =>
+    std.optional.Present { value: p } => std.optional.optional_present(value: BlockedByPrerequisite { prerequisite: p })
+    std.optional.Absent =>
       match fail_fast_skip_reason(contract: contract, state: state) {
-        Present { value: r } => optional_present(value: r)
-        Absent =>
+        std.optional.Present { value: r } => std.optional.optional_present(value: r)
+        std.optional.Absent =>
           if ledger_admits(ledger: ledger, spent: state.spent, required: required) {
-            optional_absent()
+            std.optional.optional_absent()
           } else {
-            optional_present(
+            std.optional.optional_present(
               value: budget_refusal(ledger: ledger, spent: state.spent, required: required)
             )
           }
@@ -885,14 +841,14 @@ fn declined_reason(
 fn fail_fast_skip_reason(
   contract: DagAcceptanceContract,
   state: AcceptanceRunState
-) -> Optional<StageNotRunReason> {
+) -> std.optional.Optional<StageNotRunReason> {
   match contract.policy {
-    FullLedger => optional_absent()
+    FullLedger => std.optional.optional_absent()
     InteractiveFailFast =>
       match state.first_rejection {
-        Absent => optional_absent()
-        Present { value: label } =>
-          optional_present(value: SkippedAfterDecisiveRejection { rejected_obligation: label })
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: label } =>
+          std.optional.optional_present(value: SkippedAfterDecisiveRejection { rejected_obligation: label })
       }
   }
 }
@@ -935,9 +891,9 @@ fn attempt_obligation(
     required: required,
     ledger: env.budget
   ) {
-    Present { value: reason } =>
+    std.optional.Present { value: reason } =>
       state_with_row(state: state, row: StageNotRun { obligation: obligation, reason: reason })
-    Absent =>
+    std.optional.Absent =>
       state_with_spent(
         state: execute_obligation(state: state, env: env, obligation: obligation),
         spent: millisecond_sum(a: state.spent, b: required)
@@ -952,22 +908,22 @@ fn is_front_end_obligation(obligation: DagStageObligation) -> Bool {
   }
 }
 
-fn post_front_end_obligations(effective: List<DagStageObligation>) -> List<DagStageObligation> {
+fn post_front_end_obligations(effective: std.types.List<DagStageObligation>) -> std.types.List<DagStageObligation> {
   fold(effective, init: no_obligations(), f: fn(acc, o) {
-    if is_front_end_obligation(obligation: o) { acc } else { list_snoc_item(xs: acc, item: o) }
+    if is_front_end_obligation(obligation: o) { acc } else { std.algebra.list_snoc_item(xs: acc, item: o) }
   })
 }
 
-fn rows_first_rejection(rows: List<StageExecution>) -> Optional<Symbol> {
-  fold(rows, init: optional_absent(), f: fn(acc, row) { acceptance_first_rejection(prior: acc, row: row) })
+fn rows_first_rejection(rows: std.types.List<StageExecution>) -> std.optional.Optional<v2.std.node.Symbol> {
+  fold(rows, init: std.optional.optional_absent(), f: fn(acc, row) { acceptance_first_rejection(prior: acc, row: row) })
 }
 
 fn front_end_rows(
-  run: FrontEndRun,
-  effective: List<DagStageObligation>
-) -> List<StageExecution> {
+  run: v2.compiler.staged_front_end.FrontEndRun,
+  effective: std.types.List<DagStageObligation>
+) -> std.types.List<StageExecution> {
   fold(front_end_stage_order(), init: no_rows(), f: fn(acc, stage) {
-    list_snoc_item(
+    std.algebra.list_snoc_item(
       xs: acc,
       item: front_end_row_for_stage(
         run: run,
@@ -982,8 +938,8 @@ fn front_end_rows(
 
 fn budget_refusal(
   ledger: VerifierBudgetLedger,
-  spent: Millisecond,
-  required: Millisecond
+  spent: std.measure.Millisecond,
+  required: std.measure.Millisecond
 ) -> StageNotRunReason {
   VerifierBudgetUnavailable {
     required: required,
@@ -994,11 +950,11 @@ fn budget_refusal(
 
 fn budget_refused_rows(
   contract: DagAcceptanceContract,
-  effective: List<DagStageObligation>,
+  effective: std.types.List<DagStageObligation>,
   ledger: VerifierBudgetLedger
-) -> List<StageExecution> {
+) -> std.types.List<StageExecution> {
   fold(effective, init: no_rows(), f: fn(acc, o) {
-    list_snoc_item(
+    std.algebra.list_snoc_item(
       xs: acc,
       item: StageNotRun {
         obligation: o,
@@ -1012,12 +968,12 @@ fn budget_refused_rows(
   })
 }
 
-fn unrequired_fixed_rows(effective: List<DagStageObligation>) -> List<StageExecution> {
+fn unrequired_fixed_rows(effective: std.types.List<DagStageObligation>) -> std.types.List<StageExecution> {
   fold([InferStage], init: no_rows(), f: fn(acc, o) {
     if obligation_member(xs: effective, obligation: o) {
       acc
     } else {
-      list_snoc_item(xs: acc, item: StageNotRun { obligation: o, reason: NotRequiredByContract })
+      std.algebra.list_snoc_item(xs: acc, item: StageNotRun { obligation: o, reason: NotRequiredByContract })
     }
   })
 }
@@ -1026,10 +982,10 @@ fn acceptance_rows_admitted(
   contract: DagAcceptanceContract,
   candidate: DagCandidate,
   env: AcceptanceEnvironment,
-  effective: List<DagStageObligation>,
-  front_end_cost: Millisecond
-) -> List<StageExecution> {
-  let run = run_front_end_to(
+  effective: std.types.List<DagStageObligation>,
+  front_end_cost: std.measure.Millisecond
+) -> std.types.List<StageExecution> {
+  let run = v2.compiler.staged_front_end.run_front_end_to(
     source: candidate.source,
     file: candidate.file,
     depth: required_front_end_depth(obligations: effective)
@@ -1043,7 +999,7 @@ fn acceptance_rows_admitted(
     init: AcceptanceRunState {
       rows: initial_rows,
       resolved: front_end_run_resolved(run: run),
-      inferred: optional_absent(),
+      inferred: std.optional.optional_absent(),
       translations: no_translations(),
       spent: front_end_cost,
       first_rejection: rows_first_rejection(rows: initial_rows)
@@ -1058,7 +1014,7 @@ fn acceptance_rows(
   contract: DagAcceptanceContract,
   candidate: DagCandidate,
   env: AcceptanceEnvironment
-) -> List<StageExecution> {
+) -> std.types.List<StageExecution> {
   let effective = effective_obligations(contract: contract)
   let front_end_cost = front_end_declared_cost(contract: contract, effective: effective)
   if ledger_admits(ledger: env.budget, spent: no_cost(), required: front_end_cost) {
@@ -1110,90 +1066,90 @@ fn stage_execution_outcome(row: StageExecution) -> StageExecutionOutcome {
   }
 }
 
-fn row_rejection_label(row: StageExecution) -> Optional<Symbol> {
+fn row_rejection_label(row: StageExecution) -> std.optional.Optional<v2.std.node.Symbol> {
   match stage_execution_outcome(row: row) {
-    OutcomeRejected => optional_present(value: obligation_label(obligation: row_obligation(row: row)))
-    OutcomePassed => optional_absent()
-    OutcomePassedWithFrontier => optional_absent()
-    OutcomeUnfinished => optional_absent()
-    OutcomeNotRequired => optional_absent()
+    OutcomeRejected => std.optional.optional_present(value: obligation_label(obligation: row_obligation(row: row)))
+    OutcomePassed => std.optional.optional_absent()
+    OutcomePassedWithFrontier => std.optional.optional_absent()
+    OutcomeUnfinished => std.optional.optional_absent()
+    OutcomeNotRequired => std.optional.optional_absent()
   }
 }
 
-fn row_unfinished_label(row: StageExecution) -> Optional<Symbol> {
+fn row_unfinished_label(row: StageExecution) -> std.optional.Optional<v2.std.node.Symbol> {
   match stage_execution_outcome(row: row) {
-    OutcomeUnfinished => optional_present(value: obligation_label(obligation: row_obligation(row: row)))
-    OutcomePassed => optional_absent()
-    OutcomePassedWithFrontier => optional_absent()
-    OutcomeRejected => optional_absent()
-    OutcomeNotRequired => optional_absent()
+    OutcomeUnfinished => std.optional.optional_present(value: obligation_label(obligation: row_obligation(row: row)))
+    OutcomePassed => std.optional.optional_absent()
+    OutcomePassedWithFrontier => std.optional.optional_absent()
+    OutcomeRejected => std.optional.optional_absent()
+    OutcomeNotRequired => std.optional.optional_absent()
   }
 }
 
-fn row_frontier_label(row: StageExecution) -> Optional<Symbol> {
+fn row_frontier_label(row: StageExecution) -> std.optional.Optional<v2.std.node.Symbol> {
   match stage_execution_outcome(row: row) {
     OutcomePassedWithFrontier =>
-      optional_present(value: obligation_label(obligation: row_obligation(row: row)))
-    OutcomePassed => optional_absent()
-    OutcomeRejected => optional_absent()
-    OutcomeUnfinished => optional_absent()
-    OutcomeNotRequired => optional_absent()
+      std.optional.optional_present(value: obligation_label(obligation: row_obligation(row: row)))
+    OutcomePassed => std.optional.optional_absent()
+    OutcomeRejected => std.optional.optional_absent()
+    OutcomeUnfinished => std.optional.optional_absent()
+    OutcomeNotRequired => std.optional.optional_absent()
   }
 }
 
 fn collect_labels(
-  rows: List<StageExecution>,
-  select: fn(StageExecution) -> Optional<Symbol>
-) -> List<Symbol> {
+  rows: std.types.List<StageExecution>,
+  select: fn(StageExecution) -> std.optional.Optional<v2.std.node.Symbol>
+) -> std.types.List<v2.std.node.Symbol> {
   fold(rows, init: no_labels(), f: fn(acc, row) {
     match select(row) {
-      Present { value: label } => list_snoc_item(xs: acc, item: label)
-      Absent => acc
+      std.optional.Present { value: label } => std.algebra.list_snoc_item(xs: acc, item: label)
+      std.optional.Absent => acc
     }
   })
 }
 
-fn labels_verdict_rejected(labels: List<Symbol>) -> Optional<DagAcceptanceVerdict> {
-  fold(labels, init: optional_absent(), f: fn(acc, label) {
+fn labels_verdict_rejected(labels: std.types.List<v2.std.node.Symbol>) -> std.optional.Optional<DagAcceptanceVerdict> {
+  fold(labels, init: std.optional.optional_absent(), f: fn(acc, label) {
     match acc {
-      Absent =>
-        optional_present(
+      std.optional.Absent =>
+        std.optional.optional_present(
           value: AcceptanceContractRejected { first_rejection: label, further_rejections: no_labels() }
         )
-      Present { value: v } => optional_present(value: verdict_with_further_rejection(verdict: v, label: label))
+      std.optional.Present { value: v } => std.optional.optional_present(value: verdict_with_further_rejection(verdict: v, label: label))
     }
   })
 }
 
-fn verdict_with_further_rejection(verdict: DagAcceptanceVerdict, label: Symbol) -> DagAcceptanceVerdict {
+fn verdict_with_further_rejection(verdict: DagAcceptanceVerdict, label: v2.std.node.Symbol) -> DagAcceptanceVerdict {
   match verdict {
     AcceptanceContractRejected { first_rejection: first, further_rejections: further } =>
       AcceptanceContractRejected {
         first_rejection: first,
-        further_rejections: list_snoc_item(xs: further, item: label)
+        further_rejections: std.algebra.list_snoc_item(xs: further, item: label)
       }
     _ => verdict
   }
 }
 
-fn labels_verdict_incomplete(labels: List<Symbol>) -> Optional<DagAcceptanceVerdict> {
-  fold(labels, init: optional_absent(), f: fn(acc, label) {
+fn labels_verdict_incomplete(labels: std.types.List<v2.std.node.Symbol>) -> std.optional.Optional<DagAcceptanceVerdict> {
+  fold(labels, init: std.optional.optional_absent(), f: fn(acc, label) {
     match acc {
-      Absent =>
-        optional_present(
+      std.optional.Absent =>
+        std.optional.optional_present(
           value: AcceptanceContractIncomplete { first_unfinished: label, further_unfinished: no_labels() }
         )
-      Present { value: v } => optional_present(value: verdict_with_further_unfinished(verdict: v, label: label))
+      std.optional.Present { value: v } => std.optional.optional_present(value: verdict_with_further_unfinished(verdict: v, label: label))
     }
   })
 }
 
-fn verdict_with_further_unfinished(verdict: DagAcceptanceVerdict, label: Symbol) -> DagAcceptanceVerdict {
+fn verdict_with_further_unfinished(verdict: DagAcceptanceVerdict, label: v2.std.node.Symbol) -> DagAcceptanceVerdict {
   match verdict {
     AcceptanceContractIncomplete { first_unfinished: first, further_unfinished: further } =>
       AcceptanceContractIncomplete {
         first_unfinished: first,
-        further_unfinished: list_snoc_item(xs: further, item: label)
+        further_unfinished: std.algebra.list_snoc_item(xs: further, item: label)
       }
     _ => verdict
   }
@@ -1201,11 +1157,11 @@ fn verdict_with_further_unfinished(verdict: DagAcceptanceVerdict, label: Symbol)
 
 fn acceptance_verdict(receipt: DagAcceptanceReceipt) -> DagAcceptanceVerdict {
   match labels_verdict_rejected(labels: collect_labels(rows: receipt.rows, select: row_rejection_label)) {
-    Present { value: v } => v
-    Absent =>
+    std.optional.Present { value: v } => v
+    std.optional.Absent =>
       match labels_verdict_incomplete(labels: collect_labels(rows: receipt.rows, select: row_unfinished_label)) {
-        Present { value: v } => v
-        Absent =>
+        std.optional.Present { value: v } => v
+        std.optional.Absent =>
           AcceptanceContractSatisfied {
             frontier_stages: collect_labels(rows: receipt.rows, select: row_frontier_label)
           }
@@ -1217,21 +1173,21 @@ data nfr_reason_acceptance_obligation_eq: String = "KEYED-IDENTITY equality over
 
 data nfr_reason_acceptance_verdict_append: String = "one-variant append over DagAcceptanceVerdict (three arms): verdict_with_further_rejection extends AcceptanceContractRejected and verdict_with_further_unfinished extends AcceptanceContractIncomplete, each returning the other two verdicts unchanged through one wildcard identity arm. Landed with the .dag acceptance harness (#8821, 2026-08-21) unrostered and surfaced by the whole-corpus nfr receipt (cli_run nfr_roster_receipt) on 2026-08-29; declared so the ratchet re-arms"
 
-data nfr_dissolve_acceptance_verdict_append: DissolutionCondition = unbound_dissolution(description: "the verdict is assembled once from the receipt's derived outcome partition (first and further labels computed together) rather than appended one label at a time, so the two append fns have no caller and delete with their rows — or the two matches become total over the three verdict arms")
+data nfr_dissolve_acceptance_verdict_append: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the verdict is assembled once from the receipt's derived outcome partition (first and further labels computed together) rather than appended one label at a time, so the two append fns have no caller and delete with their rows — or the two matches become total over the three verdict arms")
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow {
-      subject: PathSubject { path: "obligation_eq" },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "obligation_eq" },
       reason: nfr_reason_acceptance_obligation_eq,
-      dissolution: unbound_dissolution(description: "THE TRIGGER IS A CAPABILITY: ClaimRef declares claim.identity as its declared identity, so DagStageObligation equality is the derived == over that declared key and obligation_eq deletes with this row"),
+      dissolution: std.dissolution.unbound_dissolution(description: "THE TRIGGER IS A CAPABILITY: ClaimRef declares claim.identity as its declared identity, so DagStageObligation equality is the derived == over that declared key and obligation_eq deletes with this row"),
     },
-  FrontierRow {
-      subject: PathSubject { path: "verdict_with_further_rejection" },
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "verdict_with_further_rejection" },
       reason: nfr_reason_acceptance_verdict_append,
       dissolution: nfr_dissolve_acceptance_verdict_append,
     },
-  FrontierRow {
-      subject: PathSubject { path: "verdict_with_further_unfinished" },
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "verdict_with_further_unfinished" },
       reason: nfr_reason_acceptance_verdict_append,
       dissolution: nfr_dissolve_acceptance_verdict_append,
     },

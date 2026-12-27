@@ -1,74 +1,56 @@
 module extdeps.systems.nvidia_dgx_spark_pxe
 
-import std.types { NonEmptyStr, String }
-import extdeps.uri { Uri, Https, uri_wire }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.firmware.kernel_cmdline { KernelFlag, KernelKeyValue, kernel_cmdline_render }
-import std.algebra { FreeSemigroup }
-import extdeps.provisioning.network_boot {
-  ClientNetworkBootMode,
-  UefiPxe,
-  NetworkBootLoaderChain,
-  NetworkBootLoaderMember,
-  FirstStageLoader,
-  LoaderConfiguration,
-  KernelImage,
-  InitrdImage,
-  FirmwareSignatureDatabase,
-  NotAuthenticated,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/dgx/dgx-spark/pxe.html"
   }
 }
 
-data dgx_spark_uefi_settings_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data dgx_spark_uefi_settings_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/dgx/dgx-spark/uefi-settings.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systems.nvidia_dgx_spark_pxe",
       decl_name: "spark_pxe_loader_chain",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [dgx_spark_uefi_settings_authority]
 }
 
-data spark_pxe_bootloader_filename: NonEmptyStr = "grubnetaa64.efi.signed"
+data spark_pxe_bootloader_filename: std.types.NonEmptyStr = "grubnetaa64.efi.signed"
 
 type SparkPxeBootImageKind
   = FastOsRecoveryTarball
   | DgxOsIsoImage
 
-fn spark_pxe_loader_chain(image: SparkPxeBootImageKind) -> NetworkBootLoaderChain {
+fn spark_pxe_loader_chain(image: SparkPxeBootImageKind) -> extdeps.provisioning.network_boot.NetworkBootLoaderChain {
   let stem = match image {
     FastOsRecoveryTarball => "fastos"
     DgxOsIsoImage => "baseos"
   }
-  NetworkBootLoaderChain {
-    members: FreeSemigroup {
-      head: NetworkBootLoaderMember { role: FirstStageLoader, served_path: spark_pxe_bootloader_filename, verifier: FirmwareSignatureDatabase },
+  extdeps.provisioning.network_boot.NetworkBootLoaderChain {
+    members: std.algebra.FreeSemigroup {
+      head: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.FirstStageLoader, served_path: spark_pxe_bootloader_filename, verifier: extdeps.provisioning.network_boot.FirmwareSignatureDatabase },
       tail: [
-        NetworkBootLoaderMember { role: LoaderConfiguration, served_path: "grub/grub.cfg", verifier: NotAuthenticated },
-        NetworkBootLoaderMember { role: KernelImage, served_path: concat(stem, "/vmlinuz") as NonEmptyStr, verifier: NotAuthenticated },
-        NetworkBootLoaderMember { role: InitrdImage, served_path: concat(stem, "/initrd") as NonEmptyStr, verifier: NotAuthenticated },
+        extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.LoaderConfiguration, served_path: "grub/grub.cfg", verifier: extdeps.provisioning.network_boot.NotAuthenticated },
+        extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.KernelImage, served_path: concat(stem, "/vmlinuz") as std.types.NonEmptyStr, verifier: extdeps.provisioning.network_boot.NotAuthenticated },
+        extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.InitrdImage, served_path: concat(stem, "/initrd") as std.types.NonEmptyStr, verifier: extdeps.provisioning.network_boot.NotAuthenticated },
       ],
     },
   }
 }
 
-fn spark_pxe_http_install_image_path(image: SparkPxeBootImageKind) -> NonEmptyStr {
+fn spark_pxe_http_install_image_path(image: SparkPxeBootImageKind) -> std.types.NonEmptyStr {
   match image {
     FastOsRecoveryTarball => "fastos/usb.customer.tar.gz"
     DgxOsIsoImage => "base_os_7.0.0/base_os_7.0.0.iso"
@@ -82,7 +64,7 @@ type SparkInstallerKernelParameterName
   | SparkInstallerAutoinstall
   | SparkInstallerPxeInstall
 
-fn spark_installer_kernel_parameter_name(p: SparkInstallerKernelParameterName) -> NonEmptyStr {
+fn spark_installer_kernel_parameter_name(p: SparkInstallerKernelParameterName) -> std.types.NonEmptyStr {
   match p {
     SparkInstallerUsbSkipFw => "usb.skipfw"
     SparkInstallerUsbShell => "usb.shell"
@@ -94,47 +76,47 @@ fn spark_installer_kernel_parameter_name(p: SparkInstallerKernelParameterName) -
 
 type SparkPxeSecureBootPrerequisite
   = SecureBootDisabledForPxe
-  | BootloaderEnrolledForPxe { bootloader: NonEmptyStr }
+  | BootloaderEnrolledForPxe { bootloader: std.types.NonEmptyStr }
 
-fn spark_fastos_unattended_kernel_cmdline(http_image_root: Uri) -> String {
-  kernel_cmdline_render(args: [
-    KernelKeyValue { key: "nouveau.modeset", value: "0" },
-    KernelFlag { name: "console=tty0" },
-    KernelFlag { name: "console=ttyS0,921600" },
-    KernelKeyValue { key: "sbsa_gwdt.action", value: "1" },
-    KernelFlag { name: spark_installer_kernel_parameter_name(p: SparkInstallerNoui) },
-    KernelKeyValue {
+fn spark_fastos_unattended_kernel_cmdline(http_image_root: extdeps.uri.Uri) -> String {
+  extdeps.firmware.kernel_cmdline.kernel_cmdline_render(args: [
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "nouveau.modeset", value: "0" },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: "console=tty0" },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: "console=ttyS0,921600" },
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "sbsa_gwdt.action", value: "1" },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: spark_installer_kernel_parameter_name(p: SparkInstallerNoui) },
+    extdeps.firmware.kernel_cmdline.KernelKeyValue {
       key: spark_installer_kernel_parameter_name(p: SparkInstallerPxeInstall),
       value: "true",
     },
-    KernelKeyValue {
+    extdeps.firmware.kernel_cmdline.KernelKeyValue {
       key: "fastos_usbimg_url",
       value: concat(
-        uri_wire(uri: http_image_root),
+        extdeps.uri.uri_wire(uri: http_image_root),
         concat("/", spark_pxe_http_install_image_path(image: FastOsRecoveryTarball) as String),
       ),
     },
-    KernelFlag { name: "ip=dhcp" },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: "ip=dhcp" },
   ])
 }
 
-fn spark_dgx_os_unattended_kernel_cmdline(http_image_root: Uri) -> String {
-  kernel_cmdline_render(args: [
-    KernelFlag { name: "fsck.mode=skip" },
-    KernelFlag { name: spark_installer_kernel_parameter_name(p: SparkInstallerAutoinstall) },
-    KernelFlag { name: "ip=dhcp" },
-    KernelKeyValue {
+fn spark_dgx_os_unattended_kernel_cmdline(http_image_root: extdeps.uri.Uri) -> String {
+  extdeps.firmware.kernel_cmdline.kernel_cmdline_render(args: [
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: "fsck.mode=skip" },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: spark_installer_kernel_parameter_name(p: SparkInstallerAutoinstall) },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: "ip=dhcp" },
+    extdeps.firmware.kernel_cmdline.KernelKeyValue {
       key: "url",
       value: concat(
-        uri_wire(uri: http_image_root),
+        extdeps.uri.uri_wire(uri: http_image_root),
         concat("/", spark_pxe_http_install_image_path(image: DgxOsIsoImage) as String),
       ),
     },
-    KernelFlag { name: "nvme-core.multipath=n" },
-    KernelKeyValue { key: "nouveau.modeset", value: "0" },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: "nvme-core.multipath=n" },
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "nouveau.modeset", value: "0" },
   ])
 }
 
-fn spark_pxe_client_boot_mode(tftp_root: Uri) -> ClientNetworkBootMode {
-  UefiPxe { tftp_root: tftp_root }
+fn spark_pxe_client_boot_mode(tftp_root: extdeps.uri.Uri) -> extdeps.provisioning.network_boot.ClientNetworkBootMode {
+  extdeps.provisioning.network_boot.UefiPxe { tftp_root: tftp_root }
 }

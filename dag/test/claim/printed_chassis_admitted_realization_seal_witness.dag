@@ -1,96 +1,80 @@
 module test.claim.printed_chassis_admitted_realization_seal_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  cmp_at_least,
-  cmp_eq,
-  census_relation_count_delta,
-  delta_cmp_at_least,
-  inline_fixture_module,
-  row_count,
-  row_census_pair,
-  selector_classes,
-  selector_located,
-  severity_blocking,
-  single_module_fixture
-}
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data forged_source: String = "module probe_chassis_forged_admitted\nimport product.printed_chassis.realization_contract { DecodedRealizationV0 }\nimport product.printed_chassis.coupon { PlateDimensions, plate_dimensions, CouponOperation }\nimport std.measure { micrometer }\nimport std.types { List }\nfn forged() -> DecodedRealizationV0 {\n  DecodedRealizationV0 {\n    plate: plate_dimensions(size_x: micrometer(count: 1), size_y: micrometer(count: 1), size_z: micrometer(count: 1)),\n    features: [],\n  }\n}\n"
 data lawful_source: String = "module probe_chassis_lawful_admitted\nimport product.printed_chassis.realization_contract { DecodedRealizationV0 }\nimport product.printed_chassis.coupon { PlateDimensions, plate_dimensions, CouponOperation }\nimport std.measure { micrometer }\nimport std.types { List }\nfn lawful(value: DecodedRealizationV0) -> DecodedRealizationV0 {\n  value\n}\n"
 
-test fn w_foreign_record_literal_of_admitted_realization_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_source)), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "DecodedRealizationV0", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn w_foreign_record_literal_of_admitted_realization_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "DecodedRealizationV0", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_lawful_foreign_use_of_admitted_realization_is_unsealed() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lawful_source)), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "DecodedRealizationV0", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn w_lawful_foreign_use_of_admitted_realization_is_unsealed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "DecodedRealizationV0", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_the_seal_is_the_only_difference_between_the_two_sources() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_source)),
+test fn w_the_seal_is_the_only_difference_between_the_two_sources() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)),
     source_b: lawful_source,
-    relation: census_relation_count_delta(selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "DecodedRealizationV0", severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "DecodedRealizationV0", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   )
 }
 
 data forged_admitted_carrier_source: String = "module probe_chassis_forged_carrier\nimport product.printed_chassis.realization_contract { AdmittedRealizationV0 }\nimport product.printed_chassis.coupon { CouponSpecimen }\nfn forged(specimen: CouponSpecimen) -> AdmittedRealizationV0 {\n  AdmittedRealizationV0 { specimen: specimen }\n}\n"
 data lawful_admitted_carrier_source: String = "module probe_chassis_lawful_carrier\nimport product.printed_chassis.realization_contract { AdmittedRealizationV0 }\nimport product.printed_chassis.coupon { CouponSpecimen }\nfn lawful(value: AdmittedRealizationV0) -> AdmittedRealizationV0 {\n  value\n}\n"
 
-test fn w_foreign_record_literal_of_the_admitted_carrier_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_admitted_carrier_source)), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedRealizationV0", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn w_foreign_record_literal_of_the_admitted_carrier_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_admitted_carrier_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedRealizationV0", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_lawful_foreign_use_of_the_admitted_carrier_is_unsealed() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lawful_admitted_carrier_source)), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedRealizationV0", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn w_lawful_foreign_use_of_the_admitted_carrier_is_unsealed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_admitted_carrier_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedRealizationV0", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_the_admitted_carrier_seal_is_the_only_difference() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_admitted_carrier_source)),
+test fn w_the_admitted_carrier_seal_is_the_only_difference() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_admitted_carrier_source)),
     source_b: lawful_admitted_carrier_source,
-    relation: census_relation_count_delta(selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedRealizationV0", severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedRealizationV0", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   )
 }
 
 data forged_instruction_source: String = "module probe_chassis_forged_instruction\nimport product.printed_chassis.cadquery_realization { CadQueryInstructionV0, InstructionSubjectV0 }\nfn forged(subject: InstructionSubjectV0) -> CadQueryInstructionV0 {\n  CadQueryInstructionV0 { subject: subject }\n}\n"
 data lawful_instruction_source: String = "module probe_chassis_lawful_instruction\nimport product.printed_chassis.cadquery_realization { CadQueryInstructionV0, InstructionSubjectV0 }\nfn lawful(value: CadQueryInstructionV0) -> CadQueryInstructionV0 {\n  value\n}\n"
 
-test fn w_foreign_construction_of_a_sealed_instruction_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_instruction_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn w_foreign_construction_of_a_sealed_instruction_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_instruction_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_lawful_foreign_use_of_a_sealed_instruction_is_unsealed() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lawful_instruction_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn w_lawful_foreign_use_of_a_sealed_instruction_is_unsealed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_instruction_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_the_instruction_seal_is_the_only_difference() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_instruction_source)),
+test fn w_the_instruction_seal_is_the_only_difference() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_instruction_source)),
     source_b: lawful_instruction_source,
-    relation: census_relation_count_delta(selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   )
 }
 
 data forged_plan_source: String = "module probe_chassis_forged_plan\nimport product.printed_chassis.cadquery_realization { CadQueryEmissionPlanV0 }\nfn forged() -> CadQueryEmissionPlanV0 {\n  CadQueryEmissionPlanV0 { instructions: [] }\n}\n"
 data lawful_plan_source: String = "module probe_chassis_lawful_plan\nimport product.printed_chassis.cadquery_realization { CadQueryEmissionPlanV0 }\nfn lawful(value: CadQueryEmissionPlanV0) -> CadQueryEmissionPlanV0 {\n  value\n}\n"
 
-test fn w_foreign_construction_of_an_empty_emission_plan_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_plan_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn w_foreign_construction_of_an_empty_emission_plan_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_plan_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_lawful_foreign_use_of_an_emission_plan_is_unsealed() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lawful_plan_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn w_lawful_foreign_use_of_an_emission_plan_is_unsealed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_plan_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_the_plan_seal_is_the_only_difference() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_plan_source)),
+test fn w_the_plan_seal_is_the_only_difference() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_plan_source)),
     source_b: lawful_plan_source,
-    relation: census_relation_count_delta(selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   )
 }

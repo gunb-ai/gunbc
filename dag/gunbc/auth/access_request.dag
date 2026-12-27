@@ -1,27 +1,25 @@
 module gunbc.auth.access_request
 
-import std.types { NonEmptyStr, String, Int, Timestamp, Seconds }
-import std.scoped_authorization { AttemptIdentity }
 
 type AccessRequestJustification {
-  originating_refusal: NonEmptyStr
-  justification: NonEmptyStr
-  dissolution: NonEmptyStr
+  originating_refusal: std.types.NonEmptyStr
+  justification: std.types.NonEmptyStr
+  dissolution: std.types.NonEmptyStr
 }
 
-data default_access_lifetime_seconds: Seconds = 86400
-data maximum_access_lifetime_seconds: Seconds = 2592000
+data default_access_lifetime_seconds: std.types.Seconds = 86400
+data maximum_access_lifetime_seconds: std.types.Seconds = 2592000
 
-data lifetime_ceiling_note: NonEmptyStr = "24 hours default, 30 days maximum, per the brief. The ceiling is enforced when the request is built rather than when the operator reads it, because a refusal the operator has to notice is not a wall -- it is a request that a tired person spot a wrong number in a push notification."
+data lifetime_ceiling_note: std.types.NonEmptyStr = "24 hours default, 30 days maximum, per the brief. The ceiling is enforced when the request is built rather than when the operator reads it, because a refusal the operator has to notice is not a wall -- it is a request that a tired person spot a wrong number in a push notification."
 
 type AccessLifetime
-  = LifetimeSeconds { seconds: Seconds }
+  = LifetimeSeconds { seconds: std.types.Seconds }
   | LifetimeStanding
 
 type LifetimeAdmission
   = LifetimeAdmitted { lifetime: AccessLifetime }
-  | LifetimeExceedsCeiling { requested: Seconds, ceiling: Seconds }
-  | LifetimeNotPositive { requested: Seconds }
+  | LifetimeExceedsCeiling { requested: std.types.Seconds, ceiling: std.types.Seconds }
+  | LifetimeNotPositive { requested: std.types.Seconds }
   | LifetimeStandingNotJustified
 
 fn admit_lifetime(requested: AccessLifetime, standing_requested: Bool) -> LifetimeAdmission {
@@ -56,22 +54,22 @@ fn lifetime_admission_reason(a: LifetimeAdmission) -> String {
 }
 
 type RequestDeadlines {
-  link_expires_at: Timestamp
-  execution_expires_at: Timestamp
+  link_expires_at: std.types.Timestamp
+  execution_expires_at: std.types.Timestamp
   access_lifetime: AccessLifetime
 }
 
-data three_deadlines_note: NonEmptyStr = "Link expiry, execution expiry and access lifetime are three different facts. The operator-facing sentence must state the ACCESS lifetime; saying access ends when the link expires is false whenever the granted binding outlives the URL, which is every case. A bounded access lifetime must be enforced by a provider-side condition, because an unconditioned binding plus an intention to revoke later is a standing grant with extra steps."
+data three_deadlines_note: std.types.NonEmptyStr = "Link expiry, execution expiry and access lifetime are three different facts. The operator-facing sentence must state the ACCESS lifetime; saying access ends when the link expires is false whenever the granted binding outlives the URL, which is every case. A bounded access lifetime must be enforced by a provider-side condition, because an unconditioned binding plus an intention to revoke later is a standing grant with extra steps."
 
 type AccessRequest<Subject> {
-  escalation_id: NonEmptyStr
-  revision: NonEmptyStr
-  authority: NonEmptyStr
+  escalation_id: std.types.NonEmptyStr
+  revision: std.types.NonEmptyStr
+  authority: std.types.NonEmptyStr
   subject: Subject
-  beneficiary: NonEmptyStr
-  attempt: AttemptIdentity
+  beneficiary: std.types.NonEmptyStr
+  attempt: std.scoped_authorization.AttemptIdentity
   justification: AccessRequestJustification
   deadlines: RequestDeadlines
 }
 
-data revision_binds_consent_note: NonEmptyStr = "An approval is consent to the request AS STATED. revision is carried into the signed capability so that changing the beneficiary, the resource, the lifetime or the justification after a notification has gone out cannot be answered by the approval already in flight -- the operator consented to text they would no longer recognize."
+data revision_binds_consent_note: std.types.NonEmptyStr = "An approval is consent to the request AS STATED. revision is carried into the signed capability so that changing the beneficiary, the resource, the lifetime or the justification after a notification has gone out cannot be answered by the approval already in flight -- the operator consented to text they would no longer recognize."

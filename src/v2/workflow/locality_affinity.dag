@@ -1,107 +1,91 @@
 module v2.workflow.locality_affinity
 
-import std.machine_shape { ExecutionDomain, LevelId, MemoryLevel }
-import std.measure { ByteSize, byte_size, measure_add, measure_le }
-import std.types { Int, List }
-import std.content_hash { ContentHash, Fnv1a64 }
-import std.algebra { length }
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import v2.std.dependency { DependencyView }
-import v2.std.materialize { hashes_contain }
-import v2.std.node { content_hash }
-import v2.workflow.operand_flow { OperandFlow, OperandFlowRefused, OperandFlowRefusalCause, OperandFlowRow }
 
-fn list_add_distinct_hash(xs: List<ContentHash>, v: ContentHash) -> List<ContentHash> {
-  if hashes_contain(hs: xs, h: v) { xs } else { concat(xs, [v]) }
+fn list_add_distinct_hash(xs: std.types.List<std.content_hash.ContentHash>, v: std.content_hash.ContentHash) -> std.types.List<std.content_hash.ContentHash> {
+  if v2.std.materialize.hashes_contain(hs: xs, h: v) { xs } else { concat(xs, [v]) }
 }
 
 type AffinityRefusalCause
-  = AffinityInsufficientConsumers { operand: ContentHash }
-  | AffinityFlowRefused { edge: DependencyView, cause: OperandFlowRefusalCause }
-  | AffinityNoFittingLevel { operand: ContentHash, footprint: ByteSize }
-  | AffinityFootprintUnresolved { operand: ContentHash }
-  | AffinityOperandMismatch { expected: ContentHash, found: ContentHash }
-  | AffinityFootprintMismatch { operand: ContentHash, expected: ByteSize, found: ByteSize }
+  = AffinityInsufficientConsumers { operand: std.content_hash.ContentHash }
+  | AffinityFlowRefused { edge: v2.std.dependency.DependencyView, cause: v2.workflow.operand_flow.OperandFlowRefusalCause }
+  | AffinityNoFittingLevel { operand: std.content_hash.ContentHash, footprint: std.measure.ByteSize }
+  | AffinityFootprintUnresolved { operand: std.content_hash.ContentHash }
+  | AffinityOperandMismatch { expected: std.content_hash.ContentHash, found: std.content_hash.ContentHash }
+  | AffinityFootprintMismatch { operand: std.content_hash.ContentHash, expected: std.measure.ByteSize, found: std.measure.ByteSize }
 
 type AffinityDecision
-  = AffinityClaim { operand: ContentHash, level: LevelId, footprint: ByteSize, consumers: List<ContentHash> }
-  | AffinityRefused { operand: ContentHash, cause: AffinityRefusalCause }
+  = AffinityClaim { operand: std.content_hash.ContentHash, level: std.machine_shape.LevelId, footprint: std.measure.ByteSize, consumers: std.types.List<std.content_hash.ContentHash> }
+  | AffinityRefused { operand: std.content_hash.ContentHash, cause: AffinityRefusalCause }
 
 type AffinityCollectAcc
-  = AffinityCollectOk { footprint: Optional<ByteSize>, consumers: List<ContentHash> }
+  = AffinityCollectOk { footprint: std.optional.Optional<std.measure.ByteSize>, consumers: std.types.List<std.content_hash.ContentHash> }
   | AffinityCollectRefused { cause: AffinityRefusalCause }
 
-fn affinity_collect_step(expected: ContentHash, acc: AffinityCollectAcc, row: OperandFlowRow) -> AffinityCollectAcc {
+fn affinity_collect_step(expected: std.content_hash.ContentHash, acc: AffinityCollectAcc, row: v2.workflow.operand_flow.OperandFlowRow) -> AffinityCollectAcc {
   match acc {
     AffinityCollectRefused { cause: c } => AffinityCollectRefused { cause: c }
     AffinityCollectOk { footprint: fp, consumers: cs } =>
       match row {
-        OperandFlow { edge: e, operand: op, footprint: f } =>
+        v2.workflow.operand_flow.OperandFlow { edge: e, operand: op, footprint: f } =>
           if op == expected {
             match fp {
-              Present { value: prior } =>
-                if measure_le(a: prior, b: f) && measure_le(a: f, b: prior) {
+              std.optional.Present { value: prior } =>
+                if std.measure.measure_le(a: prior, b: f) && std.measure.measure_le(a: f, b: prior) {
                   AffinityCollectOk {
                     footprint: fp,
-                    consumers: list_add_distinct_hash(xs: cs, v: Fnv1a64(content_hash(n: e.dependent)))
+                    consumers: list_add_distinct_hash(xs: cs, v: std.content_hash.Fnv1a64(v2.std.node.content_hash(n: e.dependent)))
                   }
                 } else {
                   AffinityCollectRefused {
                     cause: AffinityFootprintMismatch { operand: expected, expected: prior, found: f }
                   }
                 }
-              Absent =>
+              std.optional.Absent =>
                 AffinityCollectOk {
-                  footprint: optional_present(value: f),
-                  consumers: list_add_distinct_hash(xs: cs, v: Fnv1a64(content_hash(n: e.dependent)))
+                  footprint: std.optional.optional_present(value: f),
+                  consumers: list_add_distinct_hash(xs: cs, v: std.content_hash.Fnv1a64(v2.std.node.content_hash(n: e.dependent)))
                 }
             }
           } else {
             AffinityCollectRefused { cause: AffinityOperandMismatch { expected: expected, found: op } }
           }
-        OperandFlowRefused { edge: e, cause: c } =>
+        v2.workflow.operand_flow.OperandFlowRefused { edge: e, cause: c } =>
           AffinityCollectRefused { cause: AffinityFlowRefused { edge: e, cause: c } }
       }
   }
 }
 
-fn find_fitting_level(levels: List<MemoryLevel>, footprint: ByteSize) -> Optional<LevelId> {
-  fold(levels, init: optional_absent(), f: fn(found, level) {
+fn find_fitting_level(levels: std.types.List<std.machine_shape.MemoryLevel>, footprint: std.measure.ByteSize) -> std.optional.Optional<std.machine_shape.LevelId> {
+  fold(levels, init: std.optional.optional_absent(), f: fn(found, level) {
     match found {
-      Present { value: _ } => found
-      Absent => if measure_le(a: footprint, b: level.capacity) {
-        optional_present(value: level.id)
+      std.optional.Present { value: _ } => found
+      std.optional.Absent => if std.measure.measure_le(a: footprint, b: level.capacity) {
+        std.optional.optional_present(value: level.id)
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
     }
   })
 }
 
-fn derive_affinity(operand: ContentHash, flows: List<OperandFlowRow>, domain: ExecutionDomain) -> AffinityDecision {
-  match fold(flows, init: AffinityCollectOk { footprint: optional_absent(), consumers: [] }, f: fn(acc, row) {
+fn derive_affinity(operand: std.content_hash.ContentHash, flows: std.types.List<v2.workflow.operand_flow.OperandFlowRow>, domain: std.machine_shape.ExecutionDomain) -> AffinityDecision {
+  match fold(flows, init: AffinityCollectOk { footprint: std.optional.optional_absent(), consumers: [] }, f: fn(acc, row) {
     affinity_collect_step(expected: operand, acc: acc, row: row)
   }) {
     AffinityCollectRefused { cause: c } => AffinityRefused { operand: operand, cause: c }
     AffinityCollectOk { footprint: fp, consumers: cs } =>
-      if length(xs: cs) < 2 {
+      if std.algebra.length(xs: cs) < 2 {
         AffinityRefused { operand: operand, cause: AffinityInsufficientConsumers { operand: operand } }
       } else {
         match fp {
-          Present { value: footprint } =>
+          std.optional.Present { value: footprint } =>
             match find_fitting_level(levels: domain.memory, footprint: footprint) {
-              Present { value: level_id } =>
+              std.optional.Present { value: level_id } =>
                 AffinityClaim { operand: operand, level: level_id, footprint: footprint, consumers: cs }
-              Absent =>
+              std.optional.Absent =>
                 AffinityRefused { operand: operand, cause: AffinityNoFittingLevel { operand: operand, footprint: footprint } }
             }
-          Absent =>
+          std.optional.Absent =>
             AffinityRefused { operand: operand, cause: AffinityFootprintUnresolved { operand: operand } }
         }
       }
@@ -109,7 +93,7 @@ fn derive_affinity(operand: ContentHash, flows: List<OperandFlowRow>, domain: Ex
 }
 
 type ConsumerBatch {
-  consumer: ContentHash
+  consumer: std.content_hash.ContentHash
   batch: Int
 }
 
@@ -118,7 +102,7 @@ type BatchLookup
   | BatchLookupMissing
   | BatchLookupConflict { first: Int, second: Int }
 
-fn batch_for_consumer(assignment: List<ConsumerBatch>, consumer: ContentHash) -> BatchLookup {
+fn batch_for_consumer(assignment: std.types.List<ConsumerBatch>, consumer: std.content_hash.ContentHash) -> BatchLookup {
   fold(assignment, init: BatchLookupMissing, f: fn(found, cb) {
     match found {
       BatchLookupConflict { first: _, second: _ } => found
@@ -138,11 +122,11 @@ fn batch_for_consumer(assignment: List<ConsumerBatch>, consumer: ContentHash) ->
 }
 
 type BatchCollectResult
-  = BatchCollectOk { batches: List<Int> }
-  | BatchCollectMissing { consumer: ContentHash }
-  | BatchCollectConflict { consumer: ContentHash, first: Int, second: Int }
+  = BatchCollectOk { batches: std.types.List<Int> }
+  | BatchCollectMissing { consumer: std.content_hash.ContentHash }
+  | BatchCollectConflict { consumer: std.content_hash.ContentHash, first: Int, second: Int }
 
-fn distinct_batches_for_consumers(consumers: List<ContentHash>, assignment: List<ConsumerBatch>) -> BatchCollectResult {
+fn distinct_batches_for_consumers(consumers: std.types.List<std.content_hash.ContentHash>, assignment: std.types.List<ConsumerBatch>) -> BatchCollectResult {
   fold(consumers, init: BatchCollectOk { batches: [] }, f: fn(acc, consumer) {
     match acc {
       BatchCollectMissing { consumer: c } => BatchCollectMissing { consumer: c }
@@ -161,24 +145,24 @@ fn distinct_batches_for_consumers(consumers: List<ContentHash>, assignment: List
 }
 
 type TrafficAccountRow {
-  level: LevelId
-  bytes: ByteSize
+  level: std.machine_shape.LevelId
+  bytes: std.measure.ByteSize
 }
 
 type TrafficPricingRefusalCause
-  = TrafficAffinityRefused { operand: ContentHash, cause: AffinityRefusalCause }
-  | TrafficBatchAssignmentMissing { operand: ContentHash, consumer: ContentHash }
-  | TrafficBatchAssignmentConflict { operand: ContentHash, consumer: ContentHash, first: Int, second: Int }
+  = TrafficAffinityRefused { operand: std.content_hash.ContentHash, cause: AffinityRefusalCause }
+  | TrafficBatchAssignmentMissing { operand: std.content_hash.ContentHash, consumer: std.content_hash.ContentHash }
+  | TrafficBatchAssignmentConflict { operand: std.content_hash.ContentHash, consumer: std.content_hash.ContentHash, first: Int, second: Int }
 
 type TrafficPricing
   = TrafficPriced { account: TrafficAccountRow, crossings: Int }
-  | TrafficPricingRefused { operand: ContentHash, cause: TrafficPricingRefusalCause }
+  | TrafficPricingRefused { operand: std.content_hash.ContentHash, cause: TrafficPricingRefusalCause }
 
 fn price_operand_traffic(
-  operand: ContentHash,
-  flows: List<OperandFlowRow>,
-  domain: ExecutionDomain,
-  assignment: List<ConsumerBatch>
+  operand: std.content_hash.ContentHash,
+  flows: std.types.List<v2.workflow.operand_flow.OperandFlowRow>,
+  domain: std.machine_shape.ExecutionDomain,
+  assignment: std.types.List<ConsumerBatch>
 ) -> TrafficPricing {
   match derive_affinity(operand: operand, flows: flows, domain: domain) {
     AffinityRefused { operand: op, cause: c } =>
@@ -193,8 +177,8 @@ fn price_operand_traffic(
             cause: TrafficBatchAssignmentConflict { operand: op, consumer: conflicted, first: f, second: s }
           }
         BatchCollectOk { batches: bs } =>
-          let crossings = length(xs: bs)
-          let bytes = fold(bs, init: byte_size(count: 0), f: fn(acc, _b) { measure_add(a: acc, b: fp) })
+          let crossings = std.algebra.length(xs: bs)
+          let bytes = fold(bs, init: std.measure.byte_size(count: 0), f: fn(acc, _b) { std.measure.measure_add(a: acc, b: fp) })
           TrafficPriced { account: TrafficAccountRow { level: lvl, bytes: bytes }, crossings: crossings }
       }
   }

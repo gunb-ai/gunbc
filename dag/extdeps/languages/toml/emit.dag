@@ -1,19 +1,11 @@
 module extdeps.languages.toml.emit
-import std.optional { Absent, Optional, Present }
-import std.types { Bool, String, List, Int }
-import std.algebra { list_head, skip, list_at_optional }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.toml.types { TomlValue, TomlKeyValue, TomlEntry, TomlTable, TomlDocument, TomlString, TomlInteger, TomlBool, TomlArray, TomlInlineTable }
-import std.host_text { chars }
-import std.integer { int_to_decimal_string }
 
 
 
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "toml.io/en/v1.0.0"
   }
 }
@@ -41,18 +33,18 @@ fn toml_escape_short_forms(s: String) -> String {
   ) |> replace(from: "\r", to: "\\r")
 }
 
-data toml_hex_digits: List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
+data toml_hex_digits: std.types.List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
 
 fn toml_hex_nibble(n: Int) -> String {
-  match list_at_optional(xs: toml_hex_digits, index: n) {
-    Present { value: d } => d
-    Absent => "0"
+  match std.algebra.list_at_optional(xs: toml_hex_digits, index: n) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => "0"
   }
 }
 
 type TomlControlRow { point: Int, spelled: String }
 
-data toml_control_rows: List<TomlControlRow> = [
+data toml_control_rows: std.types.List<TomlControlRow> = [
   TomlControlRow { point: 0, spelled: "\u{0}" },
   TomlControlRow { point: 1, spelled: "\u{1}" },
   TomlControlRow { point: 2, spelled: "\u{2}" },
@@ -106,7 +98,7 @@ fn toml_char_is_bare_key(p: Int) -> Bool {
 }
 
 fn toml_key_is_bare(key: String) -> Bool {
-  let cs = chars(text: key)
+  let cs = std.host_text.chars(text: key)
   ((cs |> count) > 0) && ((cs |> filter(p => !toml_char_is_bare_key(p: p)) |> count) == 0)
 }
 
@@ -118,23 +110,23 @@ fn toml_render_key(key: String) -> String {
   }
 }
 
-fn toml_render_value(v: TomlValue) -> String {
+fn toml_render_value(v: extdeps.languages.toml.types.TomlValue) -> String {
   match v {
-    TomlString { value } => concat("\"", concat(toml_escape_basic_string(s: value), "\""))
-    TomlInteger { value } => int_to_decimal_string(value: value)
-    TomlBool { value } => if value { "true" } else { "false" }
-    TomlArray { elements } =>
+    extdeps.languages.toml.types.TomlString { value } => concat("\"", concat(toml_escape_basic_string(s: value), "\""))
+    extdeps.languages.toml.types.TomlInteger { value } => std.integer.int_to_decimal_string(value: value)
+    extdeps.languages.toml.types.TomlBool { value } => if value { "true" } else { "false" }
+    extdeps.languages.toml.types.TomlArray { elements } =>
       concat("[", concat(elements |> map(toml_render_value) |> join(separator: ", "), "]"))
-    TomlInlineTable { entries } =>
+    extdeps.languages.toml.types.TomlInlineTable { entries } =>
       concat("{ ", concat(entries |> map(toml_render_pair) |> join(separator: ", "), " }"))
   }
 }
 
-fn toml_render_pair(kv: TomlKeyValue) -> String {
+fn toml_render_pair(kv: extdeps.languages.toml.types.TomlKeyValue) -> String {
   concat(toml_render_key(key: kv.key), concat(" = ", toml_render_value(v: kv.value)))
 }
 
-fn toml_comment_lines(text: String) -> List<String> {
+fn toml_comment_lines(text: String) -> std.types.List<String> {
   split(s: replace(s: text, from: "\r\n", to: "\n"), delimiter: "\n")
     |> map(line => toml_escape_controls_except(s: line, kept: 9))
 }
@@ -145,28 +137,28 @@ fn toml_render_comment(text: String) -> String {
 
 fn toml_render_trailing_comment(text: String) -> String {
   let lines = toml_comment_lines(text: text)
-  match list_head(xs: lines) {
-    Present { value: first } =>
+  match std.algebra.list_head(xs: lines) {
+    std.optional.Present { value: first } =>
       concat(
         concat("  # ", concat(first, "\n")),
-        skip(xs: lines, n: 1) |> map(line => concat("# ", concat(line, "\n"))) |> join(separator: "")
+        std.algebra.skip(xs: lines, n: 1) |> map(line => concat("# ", concat(line, "\n"))) |> join(separator: "")
       )
-    Absent => "\n"
+    std.optional.Absent => "\n"
   }
 }
 
-fn toml_render_comments(texts: List<String>) -> String {
+fn toml_render_comments(texts: std.types.List<String>) -> String {
   texts |> map(toml_render_comment) |> join(separator: "")
 }
 
-fn toml_render_entry(e: TomlEntry) -> String {
+fn toml_render_entry(e: extdeps.languages.toml.types.TomlEntry) -> String {
   concat(
     toml_render_comments(texts: e.leading_comments),
     concat(
       toml_render_pair(kv: e.pair),
       match e.trailing_comment {
-        Present { value: c } => toml_render_trailing_comment(text: c)
-        Absent => "\n"
+        std.optional.Present { value: c } => toml_render_trailing_comment(text: c)
+        std.optional.Absent => "\n"
       }
     )
   )
@@ -174,12 +166,12 @@ fn toml_render_entry(e: TomlEntry) -> String {
 
 fn toml_render_table_header(name: String?) -> String {
   match name {
-    Present { value: n } => concat("[", concat(toml_render_key(key: n), "]\n"))
-    Absent => ""
+    std.optional.Present { value: n } => concat("[", concat(toml_render_key(key: n), "]\n"))
+    std.optional.Absent => ""
   }
 }
 
-fn toml_render_table(t: TomlTable) -> String {
+fn toml_render_table(t: extdeps.languages.toml.types.TomlTable) -> String {
   concat(
     toml_render_comments(texts: t.leading_comments),
     concat(
@@ -189,7 +181,7 @@ fn toml_render_table(t: TomlTable) -> String {
   )
 }
 
-fn serialize_toml(doc: TomlDocument) -> String {
+fn serialize_toml(doc: extdeps.languages.toml.types.TomlDocument) -> String {
   concat(
     concat(
       toml_render_comments(texts: doc.preamble_comments),

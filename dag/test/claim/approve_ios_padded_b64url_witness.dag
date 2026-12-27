@@ -1,46 +1,35 @@
 module test.claim.approve_ios_padded_b64url_witness
 
-import std.types { String, NonEmptyStr }
-import std.measure { byte_size_count }
-import extdeps.crypto.signature {
-  VerifyingKey, SignatureBytes, EcdsaP256Sha256, Sec1Uncompressed, P1363FixedWidth,
-  SignatureMalformed, verify_signature,
-}
-import gunbc.auth.approval_device_wire {
-  GoogleEnrolmentRequest, MobileIos, google_enrolment_request_json, decode_google_enrolment_request,
-  SignedRedemption, signed_redemption_json, decode_signed_redemption, WireDecoded, WireRefused, IosAppAttestAssertion,
-}
-import gunbc.auth.approval_device_redemption_fixtures { fx_signing_input }
 
-data padded_point: NonEmptyStr = "BGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk="
-data padded_signature: NonEmptyStr = "79SLKqy2qP0RQN2c1F6B1p0sh3tWqvmRw00OqE6vNxb3yxyULWV8QdQ2x6G24p9l8-kA27mv9AZNxKsvhDrNqA=="
-data padded_short_signature: NonEmptyStr = "79SLKqy2qP0RQN2c1F6B1p0sh3tWqvmRw00OqE6vNxb3yxyULWV8QdQ2x6G24p9l8-kA27mv9AZNxKsvhDo="
+data padded_point: std.types.NonEmptyStr = "BGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk="
+data padded_signature: std.types.NonEmptyStr = "79SLKqy2qP0RQN2c1F6B1p0sh3tWqvmRw00OqE6vNxb3yxyULWV8QdQ2x6G24p9l8-kA27mv9AZNxKsvhDrNqA=="
+data padded_short_signature: std.types.NonEmptyStr = "79SLKqy2qP0RQN2c1F6B1p0sh3tWqvmRw00OqE6vNxb3yxyULWV8QdQ2x6G24p9l8-kA27mv9AZNxKsvhDo="
 
-fn padded_key() -> VerifyingKey { VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: padded_point } }
+fn padded_key() -> extdeps.crypto.signature.VerifyingKey { extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: padded_point } }
 
 test fn a_padded_decision_key_is_admitted_at_the_enrolment_decoder() -> Bool {
-  match decode_google_enrolment_request(text: google_enrolment_request_json(r: GoogleEnrolmentRequest {
-    platform: MobileIos, decision_key: padded_key(), attest_key_id: "attest-key-1", attestation_b64: "o2NmbXRvYXBwbGUtYXBwYXR0ZXN0", id_token: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln",
-  })) {
-    WireDecoded { value: r } => r.decision_key.point_b64url == padded_point
-    WireRefused { at: _, cause: _ } => false
+  match gunbc.auth.approval_device_wire.decode_google_enrolment_request(text: gunbc.auth.approval_device_wire.google_enrolment_request_json(r: (gunbc.auth.approval_device_wire.GoogleEnrolmentRequest {
+    platform: gunbc.auth.approval_device_wire.MobileIos, decision_key: padded_key(), attest_key_id: "attest-key-1", attestation_b64: "o2NmbXRvYXBwbGUtYXBwYXR0ZXN0", id_token: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln",
+  }))) {
+    gunbc.auth.approval_device_wire.WireDecoded { value: r } => r.decision_key.point_b64url == padded_point
+    gunbc.auth.approval_device_wire.WireRefused { at: _, cause: _ } => false
   }
 }
 
 test fn a_padded_signature_is_admitted_at_the_redemption_decoder() -> Bool {
-  match decode_signed_redemption(text: signed_redemption_json(r: SignedRedemption {
-    signing_input: fx_signing_input(),
-    signature: SignatureBytes { suite: EcdsaP256Sha256, encoding: P1363FixedWidth, b64url: padded_signature },
-    platform_proof: IosAppAttestAssertion { assertion_b64: "omlzaWduYXR1cmU" },
-  })) {
-    WireDecoded { value: r } => r.signature.b64url == padded_signature
-    WireRefused { at: _, cause: _ } => false
+  match gunbc.auth.approval_device_wire.decode_signed_redemption(text: gunbc.auth.approval_device_wire.signed_redemption_json(r: (gunbc.auth.approval_device_wire.SignedRedemption {
+    signing_input: gunbc.auth.approval_device_redemption_fixtures.fx_signing_input(),
+    signature: (extdeps.crypto.signature.SignatureBytes { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.P1363FixedWidth, b64url: padded_signature }),
+    platform_proof: (gunbc.auth.approval_device_wire.IosAppAttestAssertion { assertion_b64: "omlzaWduYXR1cmU" }),
+  }))) {
+    gunbc.auth.approval_device_wire.WireDecoded { value: r } => r.signature.b64url == padded_signature
+    gunbc.auth.approval_device_wire.WireRefused { at: _, cause: _ } => false
   }
 }
 
 test fn padded_carriers_decode_and_are_measured_by_verify_signature() -> Bool {
-  match verify_signature(key: padded_key(), signature: SignatureBytes { suite: EcdsaP256Sha256, encoding: P1363FixedWidth, b64url: padded_short_signature }, message: "sample") {
-    SignatureMalformed { declared: d, expected: e } => byte_size_count(b: d) == 62 && byte_size_count(b: e) == 64
+  match extdeps.crypto.signature.verify_signature(key: padded_key(), signature: (extdeps.crypto.signature.SignatureBytes { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.P1363FixedWidth, b64url: padded_short_signature }), message: "sample") {
+    extdeps.crypto.signature.SignatureMalformed { declared: d, expected: e } => std.measure.byte_size_count(b: d) == 62 && std.measure.byte_size_count(b: e) == 64
     _ => false
   }
 }

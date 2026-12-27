@@ -1,100 +1,76 @@
 module gunbc.live_deploy.lab_host_plan
 
-import std.types { Int, NonEmptyStr, String, FilePath }
-import std.dissolution { DissolutionCondition, bound_dissolution }
-import std.decl_ref { decl_ref }
-import std.optional { Optional, Absent, Present }
-import std.os.types { OsPackageManager }
-import gunbc.host.host_software_surface {
-  HostSoftwareSurface,
-  HostPackageManagerKnown,
-  HostPackageManagerUnobserved,
-  UserManagerDoesNotEnforceSandbox,
-  UserManagerSandboxUnobserved,
-  UserManagerSandboxEnforcementUnobserved,
-  UserManagerSandboxSysctlUnreadable,
-  UserManagerSandboxEnforcement,
-  host_software_surface_for_identity,
-  host_os_package_manager,
-  user_manager_sandbox_enforcement,
-  host_tailscale_client,
-  host_toolchain_read_obligation,
-  srv1_software_surface,
-}
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_intent { ComputeHost }
-import extdeps.tailscale.serve { TailscaleServeCapability }
 
 type WorkerSandboxChoice
   = | SystemManagerLauncherSelected
 
 type WorkerSandboxSelection
   = WorkerSandboxChosen { choice: WorkerSandboxChoice }
-  | WorkerSandboxRefused { cause: UserManagerSandboxEnforcement }
+  | WorkerSandboxRefused { cause: gunbc.host.host_software_surface.UserManagerSandboxEnforcement }
 
 type LabDeployPlanRefusal
-  = LabOsUnobserved { obligation: NonEmptyStr }
-  | LabSandbox { cause: UserManagerSandboxEnforcement }
-  | LabToolchainUnobserved { obligation: NonEmptyStr }
+  = LabOsUnobserved { obligation: std.types.NonEmptyStr }
+  | LabSandbox { cause: gunbc.host.host_software_surface.UserManagerSandboxEnforcement }
+  | LabToolchainUnobserved { obligation: std.types.NonEmptyStr }
 
 type LabDeployPlan
   = LabPlanReady {
-      host: HostIdentity
-      os_package_manager: OsPackageManager
-      tailscale_client: TailscaleServeCapability
-      git_path: FilePath
-      jq_path: FilePath
-      timeout_path: FilePath
+      host: product.host_identity.HostIdentity
+      os_package_manager: std.os.types.OsPackageManager
+      tailscale_client: extdeps.tailscale.serve.TailscaleServeCapability
+      git_path: std.types.FilePath
+      jq_path: std.types.FilePath
+      timeout_path: std.types.FilePath
       worker_sandbox: WorkerSandboxChoice
     }
   | LabPlanRefused { cause: LabDeployPlanRefusal }
 
-fn lab_plan_worker_sandbox_choice(plan: LabDeployPlan) -> Optional<WorkerSandboxChoice> {
+fn lab_plan_worker_sandbox_choice(plan: LabDeployPlan) -> std.optional.Optional<WorkerSandboxChoice> {
   match plan {
-    LabPlanRefused { cause: _ } => Absent
+    LabPlanRefused { cause: _ } => std.optional.Absent
     LabPlanReady { host: _, os_package_manager: _, tailscale_client: _, git_path: _, jq_path: _, timeout_path: _, worker_sandbox: choice } =>
-      Present { value: choice }
+      std.optional.Present { value: choice }
   }
 }
 
-fn select_worker_sandbox(surface: HostSoftwareSurface) -> WorkerSandboxSelection {
-  match user_manager_sandbox_enforcement(surface: surface) {
-    UserManagerDoesNotEnforceSandbox { wrote_into_home: _ } =>
+fn select_worker_sandbox(surface: gunbc.host.host_software_surface.HostSoftwareSurface) -> WorkerSandboxSelection {
+  match gunbc.host.host_software_surface.user_manager_sandbox_enforcement(surface: surface) {
+    gunbc.host.host_software_surface.UserManagerDoesNotEnforceSandbox { wrote_into_home: _ } =>
       WorkerSandboxChosen { choice: SystemManagerLauncherSelected }
-    UserManagerSandboxUnobserved { obligation: o } =>
-      WorkerSandboxRefused { cause: UserManagerSandboxUnobserved { obligation: o } }
-    UserManagerSandboxEnforcementUnobserved { obligation: o } =>
-      WorkerSandboxRefused { cause: UserManagerSandboxEnforcementUnobserved { obligation: o } }
-    UserManagerSandboxSysctlUnreadable { value: n } =>
-      WorkerSandboxRefused { cause: UserManagerSandboxSysctlUnreadable { value: n } }
+    gunbc.host.host_software_surface.UserManagerSandboxUnobserved { obligation: o } =>
+      WorkerSandboxRefused { cause: gunbc.host.host_software_surface.UserManagerSandboxUnobserved { obligation: o } }
+    gunbc.host.host_software_surface.UserManagerSandboxEnforcementUnobserved { obligation: o } =>
+      WorkerSandboxRefused { cause: gunbc.host.host_software_surface.UserManagerSandboxEnforcementUnobserved { obligation: o } }
+    gunbc.host.host_software_surface.UserManagerSandboxSysctlUnreadable { value: n } =>
+      WorkerSandboxRefused { cause: gunbc.host.host_software_surface.UserManagerSandboxSysctlUnreadable { value: n } }
   }
 }
 
-fn lab_deploy_plan_from_software(surface: HostSoftwareSurface) -> LabDeployPlan {
-  match host_os_package_manager(surface: surface) {
-    HostPackageManagerUnobserved { obligation: o } => LabPlanRefused { cause: LabOsUnobserved { obligation: o } }
-    HostPackageManagerKnown { manager: manager } =>
+fn lab_deploy_plan_from_software(surface: gunbc.host.host_software_surface.HostSoftwareSurface) -> LabDeployPlan {
+  match gunbc.host.host_software_surface.host_os_package_manager(surface: surface) {
+    gunbc.host.host_software_surface.HostPackageManagerUnobserved { obligation: o } => LabPlanRefused { cause: LabOsUnobserved { obligation: o } }
+    gunbc.host.host_software_surface.HostPackageManagerKnown { manager: manager } =>
       match select_worker_sandbox(surface: surface) {
         WorkerSandboxRefused { cause: c } => LabPlanRefused { cause: LabSandbox { cause: c } }
         WorkerSandboxChosen { choice: choice } =>
           match surface.toolchain_paths.value.git {
-            Absent => LabPlanRefused {
-              cause: LabToolchainUnobserved { obligation: host_toolchain_read_obligation(surface: surface) }
+            std.optional.Absent => LabPlanRefused {
+              cause: LabToolchainUnobserved { obligation: gunbc.host.host_software_surface.host_toolchain_read_obligation(surface: surface) }
             }
-            Present { value: git } =>
+            std.optional.Present { value: git } =>
               match surface.toolchain_paths.value.jq {
-                Absent => LabPlanRefused {
-                  cause: LabToolchainUnobserved { obligation: host_toolchain_read_obligation(surface: surface) }
+                std.optional.Absent => LabPlanRefused {
+                  cause: LabToolchainUnobserved { obligation: gunbc.host.host_software_surface.host_toolchain_read_obligation(surface: surface) }
                 }
-                Present { value: jq } =>
+                std.optional.Present { value: jq } =>
                   match surface.toolchain_paths.value.timeout {
-                    Absent => LabPlanRefused {
-                      cause: LabToolchainUnobserved { obligation: host_toolchain_read_obligation(surface: surface) }
+                    std.optional.Absent => LabPlanRefused {
+                      cause: LabToolchainUnobserved { obligation: gunbc.host.host_software_surface.host_toolchain_read_obligation(surface: surface) }
                     }
-                    Present { value: timeout } => LabPlanReady {
+                    std.optional.Present { value: timeout } => LabPlanReady {
                       host: surface.host,
                       os_package_manager: manager,
-                      tailscale_client: host_tailscale_client(surface: surface),
+                      tailscale_client: gunbc.host.host_software_surface.host_tailscale_client(surface: surface),
                       git_path: git,
                       jq_path: jq,
                       timeout_path: timeout,
@@ -107,33 +83,33 @@ fn lab_deploy_plan_from_software(surface: HostSoftwareSurface) -> LabDeployPlan 
   }
 }
 
-fn lab_deploy_plan_for_host_identity(identity: HostIdentity) -> LabDeployPlan {
-  lab_deploy_plan_from_software(surface: host_software_surface_for_identity(identity: identity))
+fn lab_deploy_plan_for_host_identity(identity: product.host_identity.HostIdentity) -> LabDeployPlan {
+  lab_deploy_plan_from_software(surface: gunbc.host.host_software_surface.host_software_surface_for_identity(identity: identity))
 }
 
-fn lab_deploy_plan_for_compute_host(host: ComputeHost) -> LabDeployPlan {
+fn lab_deploy_plan_for_compute_host(host: gunbc.fleet.fleet_intent.ComputeHost) -> LabDeployPlan {
   lab_deploy_plan_for_host_identity(identity: host.identity)
 }
 
 fn srv1_lab_deploy_plan() -> LabDeployPlan {
-  lab_deploy_plan_from_software(surface: srv1_software_surface())
+  lab_deploy_plan_from_software(surface: gunbc.host.host_software_surface.srv1_software_surface())
 }
 
-data system_manager_launcher_wiring_frontier: DissolutionCondition = bound_dissolution(
-  ref: decl_ref(module_path: "gunbc.live_deploy.apply_legs", decl_name: "deploy_apply_worker_sandbox_plan"),
+data system_manager_launcher_wiring_frontier: std.dissolution.DissolutionCondition = std.dissolution.bound_dissolution(
+  ref: std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply_legs", decl_name: "deploy_apply_worker_sandbox_plan"),
 )
 
-fn lab_plan_refusal_reason(cause: LabDeployPlanRefusal) -> NonEmptyStr {
+fn lab_plan_refusal_reason(cause: LabDeployPlanRefusal) -> std.types.NonEmptyStr {
   match cause {
     LabOsUnobserved { obligation: o } => o
     LabToolchainUnobserved { obligation: o } => o
     LabSandbox { cause: e } =>
       match e {
-        UserManagerSandboxUnobserved { obligation: o } => o
-        UserManagerSandboxEnforcementUnobserved { obligation: o } => o
-        UserManagerDoesNotEnforceSandbox { wrote_into_home: r } => r
-        UserManagerSandboxSysctlUnreadable { value: n } =>
-          join(["apparmor userns sysctl unreadable: ", to_string(n)], "") as NonEmptyStr
+        gunbc.host.host_software_surface.UserManagerSandboxUnobserved { obligation: o } => o
+        gunbc.host.host_software_surface.UserManagerSandboxEnforcementUnobserved { obligation: o } => o
+        gunbc.host.host_software_surface.UserManagerDoesNotEnforceSandbox { wrote_into_home: r } => r
+        gunbc.host.host_software_surface.UserManagerSandboxSysctlUnreadable { value: n } =>
+          join(["apparmor userns sysctl unreadable: ", to_string(n)], "") as std.types.NonEmptyStr
       }
   }
 }

@@ -1,86 +1,54 @@
 module test.claim.long.fleet_release_bins_key_witness
 
-import std.types { String, List, Bool }
-import std.integer { int_to_decimal_string, int_add, int_sub, int_mul, int_div_result, int_eq }
-import v2.std.node { Node }
-import std.optional { Present, Absent }
-import v2.std.diagnostic { Outcome }
-import extdeps.shell.exec { TransportScript }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.output_policy { ExpectFailure }
-import gunbc.fleet.fleet_release_bins_key {
-  lit, var, words, cmd, cmdl, assign_sub, test_words, seq, rooted,
-  release_bins_emitted, release_bins_transport, release_bins_executables,
-  release_bins_key_statements, fleet_release_bins_product, release_bins_pack_statements, release_bins_outcome_statements,
-  release_bins_consumer_statements, release_bins_lab_consumer_statements, release_bins_key_kind, release_bins_download_dir, release_bins_main_lookup_ref, lookup_decode_statements,
-  release_bins_dispatch_lookup_ref, release_bins_dispatch_scope_ref_env,
-  release_bins_lookup_file, release_bins_staging_dir, release_bins_manifest_name,
-  release_bins_preimage_name, source_closure_statements, release_bins_environment_statements,
-  release_bins_credential_pattern,
-  release_bins_retention_decide_statements, release_bins_retention_answer_file,
-  release_bins_retention_statements, release_bins_outcome_with_retention_script,
-  release_bins_script_text,
-  release_bins_outcome_with_retention_statements, release_bins_retention_answer_page_basename,
-  release_bins_retention_ids_basename, release_bins_retention_ids_dedup_basename,
-  release_bins_retention_union_basename, release_bins_retention_incomplete_basename,
-  release_bins_retention_page1_program, release_bins_retention_page_program, release_bins_retention_union_program,
-  fleet_converge_release_bins_retention_census_refusal, release_bins_retention_census_refusal_of,
-}
-import std.error_primitives { Ok, Err }
-import gunbc.ci.ci_release_bins { ci_release_bins_archive_name }
-import v2.extdeps.languages.bash_build {
-  bash_build_assign, bash_build_with_redir_to_file, bash_build_and_then, bash_build_word_cmdsubst,
-  bash_build_if_else, bash_build_stmt_list_from_nodes, bash_build_pipe,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn fx(t: String) -> v2.std.node.Node { gunbc.fleet.fleet_release_bins_key.lit(t: t) }
+
+fn in_t(path: String) -> v2.std.node.Node { gunbc.fleet.fleet_release_bins_key.words(ws: [gunbc.fleet.fleet_release_bins_key.var(n: "T"), gunbc.fleet.fleet_release_bins_key.lit(t: path)]) }
+
+fn write_file(path: v2.std.node.Node, lines: std.types.List<String>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmd(ws: concat([fx(t: "printf"), fx(t: "%s\\n")], map(lines, l => fx(t: l)))), path: path)
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn fx(t: String) -> Node { lit(t: t) }
-
-fn in_t(path: String) -> Node { words(ws: [var(n: "T"), lit(t: path)]) }
-
-fn write_file(path: Node, lines: List<String>) -> Node {
-  bash_build_with_redir_to_file(inner: cmd(ws: concat([fx(t: "printf"), fx(t: "%s\\n")], map(lines, l => fx(t: l)))), path: path)
-}
-
-fn fake_tool(name: String, lines: List<String>) -> List<Node> {
+fn fake_tool(name: String, lines: std.types.List<String>) -> std.types.List<v2.std.node.Node> {
   [
     write_file(path: in_t(path: join(["/bin/", name], "")), lines: concat(["#!/bin/sh"], lines)),
-    cmd(ws: [fx(t: "chmod"), fx(t: "+x"), in_t(path: join(["/bin/", name], ""))]),
+    gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "chmod"), fx(t: "+x"), in_t(path: join(["/bin/", name], ""))]),
   ]
 }
 
-fn fixture_env() -> List<Node> {
-  seq(parts: [
+fn fixture_env() -> std.types.List<v2.std.node.Node> {
+  gunbc.fleet.fleet_release_bins_key.seq(parts: [
     [
-      assign_sub(name: "T", body: cmdl(ls: ["mktemp", "-d", "/tmp/gunbc_release_bins.XXXXXX"])),
-      cmdl(ls: ["trap", "rm -rf \"$T\"", "EXIT"]),
-      cmdl(ls: ["unset", "RUSTC", "RUSTC_WORKSPACE_WRAPPER", "RUSTC_WRAPPER", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"]),
-      cmd(ws: [lit(t: "unset"), bash_build_word_cmdsubst(body: bash_build_pipe(
-        left: bash_build_pipe(left: cmdl(ls: ["env"]), right: cmd(ws: [lit(t: "grep"), lit(t: "-oE"), lit(t: release_bins_credential_pattern)])),
-        right: cmdl(ls: ["cut", "-d=", "-f1"]),
+      gunbc.fleet.fleet_release_bins_key.assign_sub(name: "T", body: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["mktemp", "-d", "/tmp/gunbc_release_bins.XXXXXX"])),
+      gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["trap", "rm -rf \"$T\"", "EXIT"]),
+      gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["unset", "RUSTC", "RUSTC_WORKSPACE_WRAPPER", "RUSTC_WRAPPER", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [gunbc.fleet.fleet_release_bins_key.lit(t: "unset"), v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_pipe(
+        left: v2.extdeps.languages.bash_build.bash_build_pipe(left: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["env"]), right: gunbc.fleet.fleet_release_bins_key.cmd(ws: [gunbc.fleet.fleet_release_bins_key.lit(t: "grep"), gunbc.fleet.fleet_release_bins_key.lit(t: "-oE"), gunbc.fleet.fleet_release_bins_key.lit(t: gunbc.fleet.fleet_release_bins_key.release_bins_credential_pattern)])),
+        right: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["cut", "-d=", "-f1"]),
       ))]),
-      cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), in_t(path: "/bin"), in_t(path: "/rt"), in_t(path: "/ws/target/release")]),
-      cmd(ws: [fx(t: "export"), words(ws: [fx(t: "RUNNER_TEMP="), in_t(path: "/rt")])]),
-      cmd(ws: [fx(t: "export"), words(ws: [fx(t: "GITHUB_OUTPUT="), in_t(path: "/rt/output")])]),
-      cmd(ws: [fx(t: "export"), words(ws: [fx(t: "GITHUB_ENV="), in_t(path: "/rt/env")])]),
-      cmd(ws: [fx(t: "touch"), in_t(path: "/rt/output"), in_t(path: "/rt/env")]),
-      cmdl(ls: ["export", "GITHUB_REF=refs/heads/main", "GITHUB_RUN_ID=1", "GITHUB_RUN_ATTEMPT=1"]),
-      cmd(ws: [fx(t: "export"), words(ws: [fx(t: "CARGO_BIN="), in_t(path: "/bin/cargo")])]),
-      cmd(ws: [fx(t: "export"), words(ws: [fx(t: "PATH="), in_t(path: "/bin:"), var(n: "PATH")])]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), in_t(path: "/bin"), in_t(path: "/rt"), in_t(path: "/ws/target/release")]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "export"), gunbc.fleet.fleet_release_bins_key.words(ws: [fx(t: "RUNNER_TEMP="), in_t(path: "/rt")])]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "export"), gunbc.fleet.fleet_release_bins_key.words(ws: [fx(t: "GITHUB_OUTPUT="), in_t(path: "/rt/output")])]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "export"), gunbc.fleet.fleet_release_bins_key.words(ws: [fx(t: "GITHUB_ENV="), in_t(path: "/rt/env")])]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "touch"), in_t(path: "/rt/output"), in_t(path: "/rt/env")]),
+      gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["export", "GITHUB_REF=refs/heads/main", "GITHUB_RUN_ID=1", "GITHUB_RUN_ATTEMPT=1"]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "export"), gunbc.fleet.fleet_release_bins_key.words(ws: [fx(t: "CARGO_BIN="), in_t(path: "/bin/cargo")])]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "export"), gunbc.fleet.fleet_release_bins_key.words(ws: [fx(t: "PATH="), in_t(path: "/bin:"), gunbc.fleet.fleet_release_bins_key.var(n: "PATH")])]),
     ],
     [
-      cmd(ws: [fx(t: "cd"), in_t(path: "/ws")]),
-      cmdl(ls: ["git", "init", "-q"]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "cd"), in_t(path: "/ws")]),
+      gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["git", "init", "-q"]),
       write_file(path: fx(t: "src.txt"), lines: ["fixture source"]),
-      cmdl(ls: ["git", "add", "src.txt"]),
-      cmdl(ls: ["git", "-c", "user.email=fixture@example.invalid", "-c", "user.name=fixture", "commit", "-qm", "fixture"]),
+      gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["git", "add", "src.txt"]),
+      gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["git", "-c", "user.email=fixture@example.invalid", "-c", "user.name=fixture", "commit", "-qm", "fixture"]),
     ],
   ])
 }
 
-fn fixture() -> List<Node> {
-  seq(parts: [
+fn fixture() -> std.types.List<v2.std.node.Node> {
+  gunbc.fleet.fleet_release_bins_key.seq(parts: [
     fixture_env(),
     fake_tool(name: "rustc", lines: ["echo 'rustc 1.93.0 (fixture)'", "echo 'host: aarch64-unknown-linux-gnu'"]),
     fake_tool(name: "cargo", lines: ["echo 'cargo 1.93.0 (fixture)'"]),
@@ -90,181 +58,181 @@ fn fixture() -> List<Node> {
   ])
 }
 
-fn packed_members() -> List<String> { release_bins_executables(product: fleet_release_bins_product()) }
+fn packed_members() -> std.types.List<String> { gunbc.fleet.fleet_release_bins_key.release_bins_executables(product: gunbc.fleet.fleet_release_bins_key.fleet_release_bins_product()) }
 
-fn fixture_members() -> List<Node> {
+fn fixture_members() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_with_redir_to_file(
-      inner: bash_build_pipe(
-        left: cmdl(ls: ["printf", "#!/bin/sh\nexit 0\n"]),
-        right: cmd(ws: concat([fx(t: "tee")], map(packed_members(), m => fx(t: join(["target/release/", m], ""))))),
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+      inner: v2.extdeps.languages.bash_build.bash_build_pipe(
+        left: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["printf", "#!/bin/sh\nexit 0\n"]),
+        right: gunbc.fleet.fleet_release_bins_key.cmd(ws: concat([fx(t: "tee")], map(packed_members(), m => fx(t: join(["target/release/", m], ""))))),
       ),
       path: fx(t: "/dev/null"),
     ),
-    cmd(ws: concat([fx(t: "chmod"), fx(t: "+x")], map(packed_members(), m => fx(t: join(["target/release/", m], ""))))),
+    gunbc.fleet.fleet_release_bins_key.cmd(ws: concat([fx(t: "chmod"), fx(t: "+x")], map(packed_members(), m => fx(t: join(["target/release/", m], ""))))),
   ]
 }
 
-fn supplied_key() -> List<Node> {
-  seq(parts: [
-    [assign_sub(name: "ROOT", body: cmdl(ls: ["git", "rev-parse", "--show-toplevel"]))],
-    source_closure_statements(),
+fn supplied_key() -> std.types.List<v2.std.node.Node> {
+  gunbc.fleet.fleet_release_bins_key.seq(parts: [
+    [gunbc.fleet.fleet_release_bins_key.assign_sub(name: "ROOT", body: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["git", "rev-parse", "--show-toplevel"]))],
+    gunbc.fleet.fleet_release_bins_key.source_closure_statements(),
     [
-      bash_build_assign(name: "EXPECTED", value: words(ws: [var(n: "RUNNER_TEMP"), fx(t: join(["/", release_bins_preimage_name, ".expected"], ""))])),
-      bash_build_with_redir_to_file(
-        inner: cmd(ws: [fx(t: "printf"), fx(t: "kind=fixture\nsource_closure=%s\n"), var(n: "SOURCE_CLOSURE")]),
-        path: var(n: "EXPECTED"),
+      v2.extdeps.languages.bash_build.bash_build_assign(name: "EXPECTED", value: gunbc.fleet.fleet_release_bins_key.words(ws: [gunbc.fleet.fleet_release_bins_key.var(n: "RUNNER_TEMP"), fx(t: join(["/", gunbc.fleet.fleet_release_bins_key.release_bins_preimage_name, ".expected"], ""))])),
+      v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+        inner: gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "printf"), fx(t: "kind=fixture\nsource_closure=%s\n"), gunbc.fleet.fleet_release_bins_key.var(n: "SOURCE_CLOSURE")]),
+        path: gunbc.fleet.fleet_release_bins_key.var(n: "EXPECTED"),
       ),
-      bash_build_with_redir_to_file(inner: cmd(ws: [fx(t: "sha256sum"), var(n: "EXPECTED")]), path: in_t(path: "/preimage.sum")),
-      assign_sub(name: "SUPPLIED_DIGEST", body: cmd(ws: [fx(t: "cut"), fx(t: "-c"), fx(t: "1-64"), in_t(path: "/preimage.sum")])),
-      cmd(ws: [fx(t: "export"), words(ws: [fx(t: "RELEASE_BINS_KEY=release-bins-"), var(n: "SUPPLIED_DIGEST")])]),
+      v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "sha256sum"), gunbc.fleet.fleet_release_bins_key.var(n: "EXPECTED")]), path: in_t(path: "/preimage.sum")),
+      gunbc.fleet.fleet_release_bins_key.assign_sub(name: "SUPPLIED_DIGEST", body: gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "cut"), fx(t: "-c"), fx(t: "1-64"), in_t(path: "/preimage.sum")])),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "export"), gunbc.fleet.fleet_release_bins_key.words(ws: [fx(t: "RELEASE_BINS_KEY=release-bins-"), gunbc.fleet.fleet_release_bins_key.var(n: "SUPPLIED_DIGEST")])]),
     ],
   ])
 }
 
-fn produced_store() -> List<Node> {
-  seq(parts: [
+fn produced_store() -> std.types.List<v2.std.node.Node> {
+  gunbc.fleet.fleet_release_bins_key.seq(parts: [
     fixture_env(),
     fixture_members(),
     supplied_key(),
-    release_bins_pack_statements(product: fleet_release_bins_product()),
-    [cmd(ws: [fx(t: "cp"), fx(t: "-r"), fx(t: release_bins_staging_dir), in_t(path: "/store")])],
+    gunbc.fleet.fleet_release_bins_key.release_bins_pack_statements(product: gunbc.fleet.fleet_release_bins_key.fleet_release_bins_product()),
+    [gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "cp"), fx(t: "-r"), fx(t: gunbc.fleet.fleet_release_bins_key.release_bins_staging_dir), in_t(path: "/store")])],
   ])
 }
 
-fn repack(edit: List<Node>, names: List<String>) -> List<Node> {
-  seq(parts: [
+fn repack(edit: std.types.List<v2.std.node.Node>, names: std.types.List<String>) -> std.types.List<v2.std.node.Node> {
+  gunbc.fleet.fleet_release_bins_key.seq(parts: [
     [
-      cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), in_t(path: "/re")]),
-      cmd(ws: [fx(t: "tar"), fx(t: "-xzf"), in_t(path: join(["/store/", ci_release_bins_archive_name], "")), fx(t: "-C"), in_t(path: "/re")]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), in_t(path: "/re")]),
+      gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "tar"), fx(t: "-xzf"), in_t(path: join(["/store/", gunbc.ci.ci_release_bins.ci_release_bins_archive_name], "")), fx(t: "-C"), in_t(path: "/re")]),
     ],
     edit,
-    [cmd(ws: concat([fx(t: "tar"), fx(t: "-czf"), in_t(path: join(["/store/", ci_release_bins_archive_name], "")), fx(t: "-C"), in_t(path: "/re")], map(names, n => fx(t: n))))],
+    [gunbc.fleet.fleet_release_bins_key.cmd(ws: concat([fx(t: "tar"), fx(t: "-czf"), in_t(path: join(["/store/", gunbc.ci.ci_release_bins.ci_release_bins_archive_name], "")), fx(t: "-C"), in_t(path: "/re")], map(names, n => fx(t: n))))],
   ])
 }
 
-fn run_script(script: TransportScript?) -> ShellRun {
+fn run_script(script: extdeps.shell.exec.TransportScript?) -> ShellRun {
   match script {
-    Present { value: script } => {
-      let r = shell.Exec.Run(script: script, expect: ExpectFailure)
+    std.optional.Present { value: script } => {
+      let r = extdeps.shell.exec.shell.Exec.Run(script: script, expect: gunbc.output_policy.ExpectFailure)
       ShellRun { ran: true, success: r.success, stdout: r.stdout }
     }
-    Absent => ShellRun { ran: false, success: false, stdout: "" }
+    std.optional.Absent => ShellRun { ran: false, success: false, stdout: "" }
   }
 }
 
 type ShellRun { ran: Bool, success: Bool, stdout: String }
 
-fn refused_as(script: TransportScript?, refusal: String) -> Bool {
+fn refused_as(script: extdeps.shell.exec.TransportScript?, refusal: String) -> Bool {
   let r = run_script(script: script)
   r.ran && !r.success && string_contains(s: r.stdout, pattern: join(["title=release-bins ", refusal, "::"], ""))
 }
 
-fn succeeded_with(script: TransportScript?, marker: String) -> Bool {
+fn succeeded_with(script: extdeps.shell.exec.TransportScript?, marker: String) -> Bool {
   let r = run_script(script: script)
   r.ran && r.success && string_contains(s: r.stdout, pattern: marker)
 }
 
-fn e(statements: List<Node>) -> Outcome<String> { release_bins_emitted(statements: statements) }
+fn e(statements: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<String> { gunbc.fleet.fleet_release_bins_key.release_bins_emitted(statements: statements) }
 
-data part_produced_store: Outcome<String> = e(statements: produced_store())
-data part_fixture: Outcome<String> = e(statements: fixture())
-data part_fixture_env: Outcome<String> = e(statements: fixture_env())
-data part_key: Outcome<String> = e(statements: release_bins_key_statements(product: fleet_release_bins_product()))
-data part_restore_prep: Outcome<String> = e(statements: [
-  cmd(ws: [fx(t: "rm"), fx(t: "-rf"), fx(t: release_bins_staging_dir), fx(t: "target")]),
-  cmd(ws: [fx(t: "cp"), fx(t: "-r"), in_t(path: "/store"), fx(t: release_bins_staging_dir)]),
-  cmdl(ls: ["export", "LOOKUP_STANDING=present", "LOOKUP_ENTRY=fixture", "CACHE_HIT=true"]),
+data part_produced_store: v2.std.diagnostic.Outcome<String> = e(statements: produced_store())
+data part_fixture: v2.std.diagnostic.Outcome<String> = e(statements: fixture())
+data part_fixture_env: v2.std.diagnostic.Outcome<String> = e(statements: fixture_env())
+data part_key: v2.std.diagnostic.Outcome<String> = e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_key_statements(product: gunbc.fleet.fleet_release_bins_key.fleet_release_bins_product()))
+data part_restore_prep: v2.std.diagnostic.Outcome<String> = e(statements: [
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "rm"), fx(t: "-rf"), fx(t: gunbc.fleet.fleet_release_bins_key.release_bins_staging_dir), fx(t: "target")]),
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "cp"), fx(t: "-r"), in_t(path: "/store"), fx(t: gunbc.fleet.fleet_release_bins_key.release_bins_staging_dir)]),
+  gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["export", "LOOKUP_STANDING=present", "LOOKUP_ENTRY=fixture", "CACHE_HIT=true"]),
 ])
-data part_outcome: Outcome<String> = e(statements: release_bins_outcome_statements(product: fleet_release_bins_product()))
-data part_consume_prep: Outcome<String> = e(statements: [
-  cmd(ws: [fx(t: "rm"), fx(t: "-rf"), fx(t: "target")]),
-  cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), words(ws: [var(n: "RUNNER_TEMP"), fx(t: join(["/", release_bins_download_dir], ""))])]),
-  cmd(ws: [fx(t: "cp"), in_t(path: join(["/store/", release_bins_preimage_name], "")), in_t(path: join(["/store/", release_bins_manifest_name], "")), in_t(path: join(["/store/", ci_release_bins_archive_name], "")), words(ws: [var(n: "RUNNER_TEMP"), fx(t: join(["/", release_bins_download_dir, "/"], ""))])]),
+data part_outcome: v2.std.diagnostic.Outcome<String> = e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_outcome_statements(product: gunbc.fleet.fleet_release_bins_key.fleet_release_bins_product()))
+data part_consume_prep: v2.std.diagnostic.Outcome<String> = e(statements: [
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "rm"), fx(t: "-rf"), fx(t: "target")]),
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), gunbc.fleet.fleet_release_bins_key.words(ws: [gunbc.fleet.fleet_release_bins_key.var(n: "RUNNER_TEMP"), fx(t: join(["/", gunbc.fleet.fleet_release_bins_key.release_bins_download_dir], ""))])]),
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "cp"), in_t(path: join(["/store/", gunbc.fleet.fleet_release_bins_key.release_bins_preimage_name], "")), in_t(path: join(["/store/", gunbc.fleet.fleet_release_bins_key.release_bins_manifest_name], "")), in_t(path: join(["/store/", gunbc.ci.ci_release_bins.ci_release_bins_archive_name], "")), gunbc.fleet.fleet_release_bins_key.words(ws: [gunbc.fleet.fleet_release_bins_key.var(n: "RUNNER_TEMP"), fx(t: join(["/", gunbc.fleet.fleet_release_bins_key.release_bins_download_dir, "/"], ""))])]),
 ])
-data part_consumer: Outcome<String> = e(statements: release_bins_consumer_statements(product: fleet_release_bins_product()))
-data part_supplied_key: Outcome<String> = e(statements: supplied_key())
-data part_decode: Outcome<String> = e(statements: concat(
-  concat([cmdl(ls: ["export", "STANDING=absent", "ENTRY=none"])], lookup_decode_statements(r: release_bins_main_lookup_ref())),
-  [cmd(ws: [fx(t: "echo"), words(ws: [fx(t: "decoded standing="), var(n: "STANDING")])])],
+data part_consumer: v2.std.diagnostic.Outcome<String> = e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_consumer_statements(product: gunbc.fleet.fleet_release_bins_key.fleet_release_bins_product()))
+data part_supplied_key: v2.std.diagnostic.Outcome<String> = e(statements: supplied_key())
+data part_decode: v2.std.diagnostic.Outcome<String> = e(statements: concat(
+  concat([gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["export", "STANDING=absent", "ENTRY=none"])], gunbc.fleet.fleet_release_bins_key.lookup_decode_statements(r: gunbc.fleet.fleet_release_bins_key.release_bins_main_lookup_ref())),
+  [gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "echo"), gunbc.fleet.fleet_release_bins_key.words(ws: [fx(t: "decoded standing="), gunbc.fleet.fleet_release_bins_key.var(n: "STANDING")])])],
 ))
-data part_environment: Outcome<String> = e(statements: concat(
-  [assign_sub(name: "ROOT", body: cmdl(ls: ["git", "rev-parse", "--show-toplevel"]))],
-  release_bins_environment_statements(),
+data part_environment: v2.std.diagnostic.Outcome<String> = e(statements: concat(
+  [gunbc.fleet.fleet_release_bins_key.assign_sub(name: "ROOT", body: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["git", "rev-parse", "--show-toplevel"]))],
+  gunbc.fleet.fleet_release_bins_key.release_bins_environment_statements(),
 ))
-data part_first_key: Outcome<String> = e(statements: [
-  bash_build_with_redir_to_file(inner: cmd(ws: [fx(t: "echo"), var(n: "AXIS_ENVIRONMENT_DIGEST")]), path: in_t(path: "/key1")),
+data part_first_key: v2.std.diagnostic.Outcome<String> = e(statements: [
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "echo"), gunbc.fleet.fleet_release_bins_key.var(n: "AXIS_ENVIRONMENT_DIGEST")]), path: in_t(path: "/key1")),
 ])
-data part_second_key_compare: Outcome<String> = e(statements: [
-  bash_build_with_redir_to_file(inner: cmd(ws: [fx(t: "echo"), var(n: "AXIS_ENVIRONMENT_DIGEST")]), path: in_t(path: "/key2")),
-  bash_build_if_else(
-    cond: cmd(ws: [fx(t: "cmp"), fx(t: "-s"), in_t(path: "/key1"), in_t(path: "/key2")]),
-    then_body: bash_build_stmt_list_from_nodes(stmts: [cmdl(ls: ["echo", "keys equal"])]),
-    else_body: bash_build_stmt_list_from_nodes(stmts: [cmdl(ls: ["echo", "keys differ"])]),
+data part_second_key_compare: v2.std.diagnostic.Outcome<String> = e(statements: [
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "echo"), gunbc.fleet.fleet_release_bins_key.var(n: "AXIS_ENVIRONMENT_DIGEST")]), path: in_t(path: "/key2")),
+  v2.extdeps.languages.bash_build.bash_build_if_else(
+    cond: gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "cmp"), fx(t: "-s"), in_t(path: "/key1"), in_t(path: "/key2")]),
+    then_body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["echo", "keys equal"])]),
+    else_body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["echo", "keys differ"])]),
   ),
 ])
 
-fn restore_after(mutation: Outcome<String>) -> List<Outcome<String>> {
+fn restore_after(mutation: v2.std.diagnostic.Outcome<String>) -> std.types.List<v2.std.diagnostic.Outcome<String>> {
   [part_produced_store, mutation, part_restore_prep, part_outcome]
 }
 
-fn consume_after(mutation: Outcome<String>) -> List<Outcome<String>> {
+fn consume_after(mutation: v2.std.diagnostic.Outcome<String>) -> std.types.List<v2.std.diagnostic.Outcome<String>> {
   [part_produced_store, mutation, part_consume_prep, part_consumer]
 }
 
-fn key_twice(first: Outcome<String>, second: Outcome<String>) -> List<Outcome<String>> {
+fn key_twice(first: v2.std.diagnostic.Outcome<String>, second: v2.std.diagnostic.Outcome<String>) -> std.types.List<v2.std.diagnostic.Outcome<String>> {
   [part_fixture, first, part_environment, part_first_key, second, part_environment, part_second_key_compare]
 }
 
-fn decode_answer(body: Outcome<String>) -> List<Outcome<String>> {
+fn decode_answer(body: v2.std.diagnostic.Outcome<String>) -> std.types.List<v2.std.diagnostic.Outcome<String>> {
   [part_fixture_env, part_supplied_key, body, part_decode]
 }
 
-fn answer_body(body: String) -> Outcome<String> {
-  e(statements: [bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", body]), path: fx(t: release_bins_lookup_file(r: release_bins_main_lookup_ref())))])
+fn answer_body(body: String) -> v2.std.diagnostic.Outcome<String> {
+  e(statements: [v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["printf", "%s", body]), path: fx(t: gunbc.fleet.fleet_release_bins_key.release_bins_lookup_file(r: gunbc.fleet.fleet_release_bins_key.release_bins_main_lookup_ref())))])
 }
 
-fn exports(assignments: List<String>) -> Outcome<String> {
-  e(statements: [cmdl(ls: concat(["export"], assignments))])
+fn exports(assignments: std.types.List<String>) -> v2.std.diagnostic.Outcome<String> {
+  e(statements: [gunbc.fleet.fleet_release_bins_key.cmdl(ls: concat(["export"], assignments))])
 }
 
-data part_no_mutation: Outcome<String> = e(statements: [cmdl(ls: [":", "no-op"])])
+data part_no_mutation: v2.std.diagnostic.Outcome<String> = e(statements: [gunbc.fleet.fleet_release_bins_key.cmdl(ls: [":", "no-op"])])
 
-data script_registry_token: TransportScript? = release_bins_transport(parts: [part_fixture, env_registry_token, part_key])
-data script_named_registry_token: TransportScript? = release_bins_transport(parts: [part_fixture, env_named_registry_token, part_key])
-data script_partial_print_rustc: TransportScript? = release_bins_transport(parts: [part_fixture, env_partial_print_rustc, part_key])
-data script_restore_positive_promotes_verified_members: TransportScript? = release_bins_transport(parts: restore_after(mutation: part_no_mutation))
-data script_consumer_positive_promotes_verified_members: TransportScript? = release_bins_transport(parts: consume_after(mutation: part_no_mutation))
-data script_RED_restore_malformed_manifest_line_with_altered_member_refuses: TransportScript? = release_bins_transport(parts: restore_after(mutation: mutation_malformed_line_and_altered_gunbc))
-data script_RED_consumer_malformed_manifest_line_with_altered_member_refuses: TransportScript? = release_bins_transport(parts: consume_after(mutation: mutation_malformed_line_and_altered_gunbc))
-data script_RED_restore_altered_member_with_valid_manifest_refuses: TransportScript? = release_bins_transport(parts: restore_after(mutation: mutation_altered_gunbc))
-data script_RED_restore_symlink_member_refuses: TransportScript? = release_bins_transport(parts: restore_after(mutation: mutation_symlinked_gunbc_with_matching_digest))
-data script_RED_consumer_symlink_member_refuses: TransportScript? = release_bins_transport(parts: consume_after(mutation: mutation_symlinked_gunbc_with_matching_digest))
-data script_RED_restore_extra_member_refuses: TransportScript? = release_bins_transport(parts: restore_after(mutation: mutation_extra_member))
-data script_RED_consumer_extra_member_refuses: TransportScript? = release_bins_transport(parts: consume_after(mutation: mutation_extra_member))
-data script_RED_restore_duplicate_member_refuses: TransportScript? = release_bins_transport(parts: restore_after(mutation: mutation_duplicate_member))
-data script_RED_consumer_duplicate_member_refuses: TransportScript? = release_bins_transport(parts: consume_after(mutation: mutation_duplicate_member))
-data script_lookup_valid_empty_answer_is_absence: TransportScript? = release_bins_transport(parts: decode_answer(body: body_valid_empty))
-data script_RED_lookup_count_without_rows_refuses: TransportScript? = release_bins_transport(parts: decode_answer(body: body_count_without_rows))
-data script_RED_lookup_truncated_answer_refuses: TransportScript? = release_bins_transport(parts: decode_answer(body: body_truncated))
-data script_RED_lookup_count_disagreeing_with_rows_refuses: TransportScript? = release_bins_transport(parts: decode_answer(body: body_count_disagreeing))
-data script_RED_lookup_wrong_shape_row_refuses: TransportScript? = release_bins_transport(parts: decode_answer(body: body_wrong_shape_row))
-data script_RED_lookup_value_stream_refuses: TransportScript? = release_bins_transport(parts: decode_answer(body: body_value_stream))
-data script_RED_lookup_two_documents_refuses: TransportScript? = release_bins_transport(parts: decode_answer(body: body_two_documents))
-data script_unchanged_inputs_key_equally: TransportScript? = release_bins_transport(parts: key_twice(first: env_none, second: env_none))
-data script_release_opt_level_override_changes_the_key: TransportScript? = release_bins_transport(parts: key_twice(first: env_opt_level_0, second: env_opt_level_3))
-data script_multiline_rustflags_keys_apart_from_its_first_line: TransportScript? = release_bins_transport(parts: key_twice(first: env_rustflags_one_line, second: env_rustflags_two_lines))
-data script_RED_compiler_override_refuses: TransportScript? = release_bins_transport(parts: [part_fixture, env_rustc_override, part_key])
-data script_RED_ancestor_cargo_config_refuses: TransportScript? = release_bins_transport(parts: [part_fixture, env_ancestor_config, part_key])
+data script_registry_token: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: [part_fixture, env_registry_token, part_key])
+data script_named_registry_token: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: [part_fixture, env_named_registry_token, part_key])
+data script_partial_print_rustc: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: [part_fixture, env_partial_print_rustc, part_key])
+data script_restore_positive_promotes_verified_members: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: restore_after(mutation: part_no_mutation))
+data script_consumer_positive_promotes_verified_members: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: consume_after(mutation: part_no_mutation))
+data script_RED_restore_malformed_manifest_line_with_altered_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: restore_after(mutation: mutation_malformed_line_and_altered_gunbc))
+data script_RED_consumer_malformed_manifest_line_with_altered_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: consume_after(mutation: mutation_malformed_line_and_altered_gunbc))
+data script_RED_restore_altered_member_with_valid_manifest_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: restore_after(mutation: mutation_altered_gunbc))
+data script_RED_restore_symlink_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: restore_after(mutation: mutation_symlinked_gunbc_with_matching_digest))
+data script_RED_consumer_symlink_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: consume_after(mutation: mutation_symlinked_gunbc_with_matching_digest))
+data script_RED_restore_extra_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: restore_after(mutation: mutation_extra_member))
+data script_RED_consumer_extra_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: consume_after(mutation: mutation_extra_member))
+data script_RED_restore_duplicate_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: restore_after(mutation: mutation_duplicate_member))
+data script_RED_consumer_duplicate_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: consume_after(mutation: mutation_duplicate_member))
+data script_lookup_valid_empty_answer_is_absence: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: decode_answer(body: body_valid_empty))
+data script_RED_lookup_count_without_rows_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: decode_answer(body: body_count_without_rows))
+data script_RED_lookup_truncated_answer_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: decode_answer(body: body_truncated))
+data script_RED_lookup_count_disagreeing_with_rows_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: decode_answer(body: body_count_disagreeing))
+data script_RED_lookup_wrong_shape_row_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: decode_answer(body: body_wrong_shape_row))
+data script_RED_lookup_value_stream_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: decode_answer(body: body_value_stream))
+data script_RED_lookup_two_documents_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: decode_answer(body: body_two_documents))
+data script_unchanged_inputs_key_equally: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: key_twice(first: env_none, second: env_none))
+data script_release_opt_level_override_changes_the_key: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: key_twice(first: env_opt_level_0, second: env_opt_level_3))
+data script_multiline_rustflags_keys_apart_from_its_first_line: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: key_twice(first: env_rustflags_one_line, second: env_rustflags_two_lines))
+data script_RED_compiler_override_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: [part_fixture, env_rustc_override, part_key])
+data script_RED_ancestor_cargo_config_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: [part_fixture, env_ancestor_config, part_key])
 
 data malformed_gunbc_line_edit: String = "s/^[0-9a-f]{64}  gunbc$/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  gunbc/"
 
-data mutation_malformed_line_and_altered_gunbc: Outcome<String> = e(statements: concat(
-  [cmd(ws: [fx(t: "sed"), fx(t: "-i"), fx(t: "-E"), fx(t: malformed_gunbc_line_edit), in_t(path: join(["/store/", release_bins_manifest_name], ""))])],
+data mutation_malformed_line_and_altered_gunbc: v2.std.diagnostic.Outcome<String> = e(statements: concat(
+  [gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "sed"), fx(t: "-i"), fx(t: "-E"), fx(t: malformed_gunbc_line_edit), in_t(path: join(["/store/", gunbc.fleet.fleet_release_bins_key.release_bins_manifest_name], ""))])],
   repack(edit: [write_file(path: in_t(path: "/re/gunbc"), lines: ["#!/bin/sh", "echo altered"])], names: packed_members()),
 ))
 
-data mutation_altered_gunbc: Outcome<String> = e(statements: repack(
+data mutation_altered_gunbc: v2.std.diagnostic.Outcome<String> = e(statements: repack(
   edit: [write_file(path: in_t(path: "/re/gunbc"), lines: ["#!/bin/sh", "echo altered"])],
   names: packed_members(),
 ))
@@ -289,21 +257,21 @@ test fn release_bins_RED_restore_altered_member_with_valid_manifest_refuses() ->
   refused_as(script: script_RED_restore_altered_member_with_valid_manifest_refuses, refusal: "MemberDigestMismatch")
 }
 
-data mutation_symlinked_gunbc_with_matching_digest: Outcome<String> = e(statements: repack(
+data mutation_symlinked_gunbc_with_matching_digest: v2.std.diagnostic.Outcome<String> = e(statements: repack(
   edit: [
-    cmd(ws: [fx(t: "cp"), in_t(path: "/re/gunbc"), in_t(path: "/outside")]),
-    cmd(ws: [fx(t: "rm"), in_t(path: "/re/gunbc")]),
-    cmd(ws: [fx(t: "ln"), fx(t: "-s"), in_t(path: "/outside"), in_t(path: "/re/gunbc")]),
+    gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "cp"), in_t(path: "/re/gunbc"), in_t(path: "/outside")]),
+    gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "rm"), in_t(path: "/re/gunbc")]),
+    gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "ln"), fx(t: "-s"), in_t(path: "/outside"), in_t(path: "/re/gunbc")]),
   ],
   names: packed_members(),
 ))
 
-data mutation_extra_member: Outcome<String> = e(statements: repack(
-  edit: [write_file(path: in_t(path: "/re/extra"), lines: ["#!/bin/sh"]), cmd(ws: [fx(t: "chmod"), fx(t: "+x"), in_t(path: "/re/extra")])],
+data mutation_extra_member: v2.std.diagnostic.Outcome<String> = e(statements: repack(
+  edit: [write_file(path: in_t(path: "/re/extra"), lines: ["#!/bin/sh"]), gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "chmod"), fx(t: "+x"), in_t(path: "/re/extra")])],
   names: concat(packed_members(), ["extra"]),
 ))
 
-data mutation_duplicate_member: Outcome<String> = e(statements: repack(edit: [], names: concat(packed_members(), ["gunbc"])))
+data mutation_duplicate_member: v2.std.diagnostic.Outcome<String> = e(statements: repack(edit: [], names: concat(packed_members(), ["gunbc"])))
 
 test fn release_bins_RED_restore_symlink_member_refuses() -> Bool {
   refused_as(script: script_RED_restore_symlink_member_refuses, refusal: "MemberNotRegularFile")
@@ -329,45 +297,45 @@ test fn release_bins_RED_consumer_duplicate_member_refuses() -> Bool {
   refused_as(script: script_RED_consumer_duplicate_member_refuses, refusal: "PackListingNotRoster")
 }
 
-data part_lab_prep_files: Outcome<String> = e(statements: [
-  cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), in_t(path: "/pack")]),
-  cmd(ws: [fx(t: "cp"), in_t(path: join(["/store/", release_bins_preimage_name], "")), in_t(path: join(["/store/", release_bins_manifest_name], "")), in_t(path: join(["/store/", ci_release_bins_archive_name], "")), in_t(path: "/pack/")]),
+data part_lab_prep_files: v2.std.diagnostic.Outcome<String> = e(statements: [
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), in_t(path: "/pack")]),
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "cp"), in_t(path: join(["/store/", gunbc.fleet.fleet_release_bins_key.release_bins_preimage_name], "")), in_t(path: join(["/store/", gunbc.fleet.fleet_release_bins_key.release_bins_manifest_name], "")), in_t(path: join(["/store/", gunbc.ci.ci_release_bins.ci_release_bins_archive_name], "")), in_t(path: "/pack/")]),
 ])
-data part_lab_kind: Outcome<String> = e(statements: [
-  cmd(ws: [fx(t: "sed"), fx(t: "-i"), fx(t: join(["s/^kind=fixture$/kind=", release_bins_key_kind, "/"], "")), in_t(path: join(["/pack/", release_bins_preimage_name], ""))]),
+data part_lab_kind: v2.std.diagnostic.Outcome<String> = e(statements: [
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "sed"), fx(t: "-i"), fx(t: join(["s/^kind=fixture$/kind=", gunbc.fleet.fleet_release_bins_key.release_bins_key_kind, "/"], "")), in_t(path: join(["/pack/", gunbc.fleet.fleet_release_bins_key.release_bins_preimage_name], ""))]),
 ])
-data part_lab_consumer: Outcome<String> = e(statements: release_bins_lab_consumer_statements(product: fleet_release_bins_product(), pack_dir: in_t(path: "/pack"), source_dir: in_t(path: "/ws")))
-data part_lab_promoted_check: Outcome<String> = e(statements: [
-  cmd(ws: [fx(t: "cd"), in_t(path: "/pack/target/release")]),
-  cmd(ws: [fx(t: "sha256sum"), fx(t: "--strict"), fx(t: "--quiet"), fx(t: "-c"), in_t(path: join(["/pack/", release_bins_manifest_name], ""))]),
-  cmdl(ls: ["echo", "lab promoted members match their manifest"]),
+data part_lab_consumer: v2.std.diagnostic.Outcome<String> = e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_lab_consumer_statements(product: gunbc.fleet.fleet_release_bins_key.fleet_release_bins_product(), pack_dir: in_t(path: "/pack"), source_dir: in_t(path: "/ws")))
+data part_lab_promoted_check: v2.std.diagnostic.Outcome<String> = e(statements: [
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "cd"), in_t(path: "/pack/target/release")]),
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "sha256sum"), fx(t: "--strict"), fx(t: "--quiet"), fx(t: "-c"), in_t(path: join(["/pack/", gunbc.fleet.fleet_release_bins_key.release_bins_manifest_name], ""))]),
+  gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["echo", "lab promoted members match their manifest"]),
 ])
-data part_lab_source_moved_on: Outcome<String> = e(statements: [
+data part_lab_source_moved_on: v2.std.diagnostic.Outcome<String> = e(statements: [
   write_file(path: in_t(path: "/ws/src.txt"), lines: ["fixture source, moved on"]),
-  cmd(ws: [fx(t: "git"), fx(t: "-C"), in_t(path: "/ws"), fx(t: "add"), fx(t: "src.txt")]),
-  cmd(ws: [fx(t: "git"), fx(t: "-C"), in_t(path: "/ws"), fx(t: "-c"), fx(t: "user.email=fixture@example.invalid"), fx(t: "-c"), fx(t: "user.name=fixture"), fx(t: "commit"), fx(t: "-qm"), fx(t: "moved on")]),
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "git"), fx(t: "-C"), in_t(path: "/ws"), fx(t: "add"), fx(t: "src.txt")]),
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "git"), fx(t: "-C"), in_t(path: "/ws"), fx(t: "-c"), fx(t: "user.email=fixture@example.invalid"), fx(t: "-c"), fx(t: "user.name=fixture"), fx(t: "commit"), fx(t: "-qm"), fx(t: "moved on")]),
 ])
-data part_lab_manifest_removed: Outcome<String> = e(statements: [cmd(ws: [fx(t: "rm"), in_t(path: join(["/pack/", release_bins_manifest_name], ""))])])
+data part_lab_manifest_removed: v2.std.diagnostic.Outcome<String> = e(statements: [gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "rm"), in_t(path: join(["/pack/", gunbc.fleet.fleet_release_bins_key.release_bins_manifest_name], ""))])])
 fn missing_member_dropped_name() -> String? { packed_members().first() }
 
-data mutation_missing_member: Outcome<String> = e(statements: repack(
+data mutation_missing_member: v2.std.diagnostic.Outcome<String> = e(statements: repack(
   edit: [],
   names: match missing_member_dropped_name() {
-    Present { value: dropped } => filter(xs: packed_members(), predicate: m => m != dropped)
-    Absent => packed_members(),
+    std.optional.Present { value: dropped } => filter(xs: packed_members(), predicate: m => m != dropped)
+    std.optional.Absent => packed_members(),
   },
 ))
 
-fn lab_after(mutation: Outcome<String>, before_consumer: List<Outcome<String>>) -> List<Outcome<String>> {
+fn lab_after(mutation: v2.std.diagnostic.Outcome<String>, before_consumer: std.types.List<v2.std.diagnostic.Outcome<String>>) -> std.types.List<v2.std.diagnostic.Outcome<String>> {
   concat([part_produced_store, mutation, part_lab_prep_files], concat(before_consumer, [part_lab_consumer]))
 }
 
-data script_lab_positive_admits_and_promotes: TransportScript? = release_bins_transport(parts: concat(lab_after(mutation: part_no_mutation, before_consumer: [part_lab_kind]), [part_lab_promoted_check]))
-data script_RED_lab_tampered_member_refuses: TransportScript? = release_bins_transport(parts: lab_after(mutation: mutation_altered_gunbc, before_consumer: [part_lab_kind]))
-data script_RED_lab_other_source_tree_refuses: TransportScript? = release_bins_transport(parts: lab_after(mutation: part_no_mutation, before_consumer: [part_lab_kind, part_lab_source_moved_on]))
-data script_RED_lab_missing_member_refuses: TransportScript? = release_bins_transport(parts: lab_after(mutation: mutation_missing_member, before_consumer: [part_lab_kind]))
-data script_RED_lab_other_product_kind_refuses: TransportScript? = release_bins_transport(parts: lab_after(mutation: part_no_mutation, before_consumer: []))
-data script_RED_lab_missing_manifest_refuses: TransportScript? = release_bins_transport(parts: lab_after(mutation: part_no_mutation, before_consumer: [part_lab_kind, part_lab_manifest_removed]))
+data script_lab_positive_admits_and_promotes: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: concat(lab_after(mutation: part_no_mutation, before_consumer: [part_lab_kind]), [part_lab_promoted_check]))
+data script_RED_lab_tampered_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: lab_after(mutation: mutation_altered_gunbc, before_consumer: [part_lab_kind]))
+data script_RED_lab_other_source_tree_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: lab_after(mutation: part_no_mutation, before_consumer: [part_lab_kind, part_lab_source_moved_on]))
+data script_RED_lab_missing_member_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: lab_after(mutation: mutation_missing_member, before_consumer: [part_lab_kind]))
+data script_RED_lab_other_product_kind_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: lab_after(mutation: part_no_mutation, before_consumer: []))
+data script_RED_lab_missing_manifest_refuses: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: lab_after(mutation: part_no_mutation, before_consumer: [part_lab_kind, part_lab_manifest_removed]))
 
 test fn release_bins_lab_consumer_admits_a_producer_pack_and_promotes_verified_members() -> Bool {
   succeeded_with(script: script_lab_positive_admits_and_promotes, marker: "lab promoted members match their manifest")
@@ -387,8 +355,8 @@ test fn release_bins_RED_lab_missing_member_refuses() -> Bool {
 
 test fn release_bins_lab_missing_member_drops_a_real_roster_member() -> Bool {
   match missing_member_dropped_name() {
-    Present { value: dropped } => filter(xs: packed_members(), predicate: m => m != dropped).length() < packed_members().length()
-    Absent => false
+    std.optional.Present { value: dropped } => filter(xs: packed_members(), predicate: m => m != dropped).length() < packed_members().length()
+    std.optional.Absent => false
   }
 }
 
@@ -400,13 +368,13 @@ test fn release_bins_RED_lab_missing_manifest_refuses() -> Bool {
   refused_as(script: script_RED_lab_missing_manifest_refuses, refusal: "ConsumerFileMissing")
 }
 
-data body_valid_empty: Outcome<String> = answer_body(body: "{\"total_count\":0,\"actions_caches\":[]}")
-data body_count_without_rows: Outcome<String> = answer_body(body: "{\"total_count\": 1}")
-data body_truncated: Outcome<String> = answer_body(body: "{\"total_count\": 1,")
-data body_count_disagreeing: Outcome<String> = answer_body(body: "{\"total_count\": 1, \"actions_caches\": []}")
-data body_wrong_shape_row: Outcome<String> = answer_body(body: "{\"total_count\":1,\"actions_caches\":[{\"x\":{\"key\":\"k\"},\"key\":5,\"ref\":\"refs/heads/main\"}]}")
-data body_value_stream: Outcome<String> = answer_body(body: "\"absent\"\n\"present\"")
-data body_two_documents: Outcome<String> = answer_body(body: "{\"total_count\":0,\"actions_caches\":[]}\n{\"total_count\":0,\"actions_caches\":[]}")
+data body_valid_empty: v2.std.diagnostic.Outcome<String> = answer_body(body: "{\"total_count\":0,\"actions_caches\":[]}")
+data body_count_without_rows: v2.std.diagnostic.Outcome<String> = answer_body(body: "{\"total_count\": 1}")
+data body_truncated: v2.std.diagnostic.Outcome<String> = answer_body(body: "{\"total_count\": 1,")
+data body_count_disagreeing: v2.std.diagnostic.Outcome<String> = answer_body(body: "{\"total_count\": 1, \"actions_caches\": []}")
+data body_wrong_shape_row: v2.std.diagnostic.Outcome<String> = answer_body(body: "{\"total_count\":1,\"actions_caches\":[{\"x\":{\"key\":\"k\"},\"key\":5,\"ref\":\"refs/heads/main\"}]}")
+data body_value_stream: v2.std.diagnostic.Outcome<String> = answer_body(body: "\"absent\"\n\"present\"")
+data body_two_documents: v2.std.diagnostic.Outcome<String> = answer_body(body: "{\"total_count\":0,\"actions_caches\":[]}\n{\"total_count\":0,\"actions_caches\":[]}")
 
 test fn release_bins_lookup_valid_empty_answer_is_absence() -> Bool {
   succeeded_with(script: script_lookup_valid_empty_answer_is_absence, marker: "decoded standing=absent")
@@ -438,23 +406,23 @@ test fn release_bins_RED_lookup_two_documents_refuses() -> Bool {
 
 data dispatch_tag_scope_ref: String = "refs/heads/refs/tags/deploy/door-fixture"
 
-fn dispatch_answer(entry_ref: String) -> Outcome<String> {
-  e(statements: [bash_build_with_redir_to_file(
-    inner: cmd(ws: [fx(t: "printf"), fx(t: "%s"), words(ws: [
-      fx(t: "{\"total_count\":1,\"actions_caches\":[{\"id\":7,\"key\":\""), var(n: "RELEASE_BINS_KEY"),
+fn dispatch_answer(entry_ref: String) -> v2.std.diagnostic.Outcome<String> {
+  e(statements: [v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "printf"), fx(t: "%s"), gunbc.fleet.fleet_release_bins_key.words(ws: [
+      fx(t: "{\"total_count\":1,\"actions_caches\":[{\"id\":7,\"key\":\""), gunbc.fleet.fleet_release_bins_key.var(n: "RELEASE_BINS_KEY"),
       fx(t: join(["\",\"ref\":\"", entry_ref, "\",\"version\":\"v\",\"created_at\":\"t\"}]}"], "")),
     ])]),
-    path: fx(t: release_bins_lookup_file(r: release_bins_dispatch_lookup_ref())),
+    path: fx(t: gunbc.fleet.fleet_release_bins_key.release_bins_lookup_file(r: gunbc.fleet.fleet_release_bins_key.release_bins_dispatch_lookup_ref())),
   )])
 }
 
-data part_decode_dispatch: Outcome<String> = e(statements: concat(
-  concat([cmdl(ls: ["export", "STANDING=absent", "ENTRY=none", join([release_bins_dispatch_scope_ref_env, "=", dispatch_tag_scope_ref], "")])], lookup_decode_statements(r: release_bins_dispatch_lookup_ref())),
-  [cmd(ws: [fx(t: "echo"), words(ws: [fx(t: "decoded standing="), var(n: "STANDING")])])],
+data part_decode_dispatch: v2.std.diagnostic.Outcome<String> = e(statements: concat(
+  concat([gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["export", "STANDING=absent", "ENTRY=none", join([gunbc.fleet.fleet_release_bins_key.release_bins_dispatch_scope_ref_env, "=", dispatch_tag_scope_ref], "")])], gunbc.fleet.fleet_release_bins_key.lookup_decode_statements(r: gunbc.fleet.fleet_release_bins_key.release_bins_dispatch_lookup_ref())),
+  [gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "echo"), gunbc.fleet.fleet_release_bins_key.words(ws: [fx(t: "decoded standing="), gunbc.fleet.fleet_release_bins_key.var(n: "STANDING")])])],
 ))
 
-data script_tag_dispatch_entry_is_present: TransportScript? = release_bins_transport(parts: [part_fixture_env, part_supplied_key, dispatch_answer(entry_ref: dispatch_tag_scope_ref), part_decode_dispatch])
-data script_RED_other_tag_entry_is_absence: TransportScript? = release_bins_transport(parts: [part_fixture_env, part_supplied_key, dispatch_answer(entry_ref: "refs/heads/refs/tags/deploy/another"), part_decode_dispatch])
+data script_tag_dispatch_entry_is_present: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: [part_fixture_env, part_supplied_key, dispatch_answer(entry_ref: dispatch_tag_scope_ref), part_decode_dispatch])
+data script_RED_other_tag_entry_is_absence: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: [part_fixture_env, part_supplied_key, dispatch_answer(entry_ref: "refs/heads/refs/tags/deploy/another"), part_decode_dispatch])
 
 test fn release_bins_tag_dispatch_entry_is_present() -> Bool {
   succeeded_with(script: script_tag_dispatch_entry_is_present, marker: "decoded standing=present")
@@ -464,20 +432,20 @@ test fn release_bins_RED_other_tag_entry_is_absence() -> Bool {
   succeeded_with(script: script_RED_other_tag_entry_is_absence, marker: "decoded standing=absent")
 }
 
-data env_none: Outcome<String> = part_no_mutation
-data env_opt_level_0: Outcome<String> = exports(assignments: ["CARGO_PROFILE_RELEASE_OPT_LEVEL=0"])
-data env_opt_level_3: Outcome<String> = exports(assignments: ["CARGO_PROFILE_RELEASE_OPT_LEVEL=3"])
-data env_rustflags_one_line: Outcome<String> = exports(assignments: ["RUSTFLAGS=-Copt-level=3"])
-data env_rustflags_two_lines: Outcome<String> = exports(assignments: ["RUSTFLAGS=-Copt-level=3\n-Cdebug-assertions=yes"])
-data env_rustc_override: Outcome<String> = exports(assignments: ["RUSTC=/usr/bin/rustc"])
-data env_ancestor_config: Outcome<String> = e(statements: [
-  cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), in_t(path: "/.cargo")]),
-  cmd(ws: [fx(t: "touch"), in_t(path: "/.cargo/config.toml")]),
+data env_none: v2.std.diagnostic.Outcome<String> = part_no_mutation
+data env_opt_level_0: v2.std.diagnostic.Outcome<String> = exports(assignments: ["CARGO_PROFILE_RELEASE_OPT_LEVEL=0"])
+data env_opt_level_3: v2.std.diagnostic.Outcome<String> = exports(assignments: ["CARGO_PROFILE_RELEASE_OPT_LEVEL=3"])
+data env_rustflags_one_line: v2.std.diagnostic.Outcome<String> = exports(assignments: ["RUSTFLAGS=-Copt-level=3"])
+data env_rustflags_two_lines: v2.std.diagnostic.Outcome<String> = exports(assignments: ["RUSTFLAGS=-Copt-level=3\n-Cdebug-assertions=yes"])
+data env_rustc_override: v2.std.diagnostic.Outcome<String> = exports(assignments: ["RUSTC=/usr/bin/rustc"])
+data env_ancestor_config: v2.std.diagnostic.Outcome<String> = e(statements: [
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "mkdir"), fx(t: "-p"), in_t(path: "/.cargo")]),
+  gunbc.fleet.fleet_release_bins_key.cmd(ws: [fx(t: "touch"), in_t(path: "/.cargo/config.toml")]),
 ])
 data release_bins_credential_sentinel: String = "fixture-credential-sentinel-7f3a"
-data env_registry_token: Outcome<String> = exports(assignments: [join(["CARGO_REGISTRY_TOKEN=", release_bins_credential_sentinel], "")])
-data env_named_registry_token: Outcome<String> = exports(assignments: [join(["CARGO_REGISTRIES_PRIVATE_TOKEN=", release_bins_credential_sentinel], "")])
-data env_partial_print_rustc: Outcome<String> = e(statements: fake_tool(name: "rustc", lines: ["echo 'rustc 1.93.0 (partial'", "exit 1"]))
+data env_registry_token: v2.std.diagnostic.Outcome<String> = exports(assignments: [join(["CARGO_REGISTRY_TOKEN=", release_bins_credential_sentinel], "")])
+data env_named_registry_token: v2.std.diagnostic.Outcome<String> = exports(assignments: [join(["CARGO_REGISTRIES_PRIVATE_TOKEN=", release_bins_credential_sentinel], "")])
+data env_partial_print_rustc: v2.std.diagnostic.Outcome<String> = e(statements: fake_tool(name: "rustc", lines: ["echo 'rustc 1.93.0 (partial'", "exit 1"]))
 
 test fn release_bins_unchanged_inputs_key_equally() -> Bool {
   succeeded_with(script: script_unchanged_inputs_key_equally, marker: "keys equal")
@@ -499,7 +467,7 @@ test fn release_bins_RED_ancestor_cargo_config_refuses() -> Bool {
   refused_as(script: script_RED_ancestor_cargo_config_refuses, refusal: "AncestorCargoConfigPresent")
 }
 
-fn credential_refused_unprinted(script: TransportScript?) -> Bool {
+fn credential_refused_unprinted(script: extdeps.shell.exec.TransportScript?) -> Bool {
   let r = run_script(script: script)
   r.ran && !r.success
     && string_contains(s: r.stdout, pattern: "title=release-bins CredentialInBuildEnvironment::")
@@ -526,22 +494,22 @@ data retention_over_cap_body: String = "{\"total_count\":19,\"actions_caches\":[
 
 data retention_at_cap_body: String = "{\"total_count\":18,\"actions_caches\":[{\"id\":500,\"key\":\"cargo-ci-x86_64-mainsha\",\"created_at\":\"2019-01-01T00:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":999,\"key\":\"release-bins-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"created_at\":\"2020-01-01T00:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1011,\"key\":\"release-bins-11aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T11:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1012,\"key\":\"release-bins-12aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T12:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1013,\"key\":\"release-bins-13aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T13:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1014,\"key\":\"release-bins-14aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T14:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1015,\"key\":\"release-bins-15aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T15:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1016,\"key\":\"release-bins-16aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T16:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1017,\"key\":\"release-bins-17aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T17:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1018,\"key\":\"release-bins-18aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T18:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1019,\"key\":\"release-bins-19aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T19:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1020,\"key\":\"release-bins-20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T20:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1021,\"key\":\"release-bins-21aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T21:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1022,\"key\":\"release-bins-22aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T22:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1023,\"key\":\"release-bins-23aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T23:00:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1024,\"key\":\"release-bins-24aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T23:10:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1025,\"key\":\"release-bins-25aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T23:20:00Z\",\"ref\":\"refs/heads/main\"},{\"id\":1026,\"key\":\"release-bins-26aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"created_at\":\"2026-11-01T23:30:00Z\",\"ref\":\"refs/heads/main\"}]}"
 
-data part_retention_exports: Outcome<String> = exports(["GH_TOKEN=fixture-token","GITHUB_API_URL=http://127.0.0.1:1","GITHUB_REPOSITORY_OWNER=gunb-ai","GITHUB_REPOSITORY_NAME=gunbc",join(["RELEASE_BINS_KEY=", retention_current_key], "")])
+data part_retention_exports: v2.std.diagnostic.Outcome<String> = exports(["GH_TOKEN=fixture-token","GITHUB_API_URL=http://127.0.0.1:1","GITHUB_REPOSITORY_OWNER=gunb-ai","GITHUB_REPOSITORY_NAME=gunbc",join(["RELEASE_BINS_KEY=", retention_current_key], "")])
 
-fn retention_answer_part(body: String) -> Outcome<String> {
-  e(statements: [bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", body]), path: fx(t: release_bins_retention_answer_file()))])
+fn retention_answer_part(body: String) -> v2.std.diagnostic.Outcome<String> {
+  e(statements: [v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["printf", "%s", body]), path: fx(t: gunbc.fleet.fleet_release_bins_key.release_bins_retention_answer_file()))])
 }
 
-data part_retention_decide: Outcome<String> = e(statements: release_bins_retention_decide_statements())
+data part_retention_decide: v2.std.diagnostic.Outcome<String> = e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_decide_statements())
 
-fn retention_claim(answer: Outcome<String>) -> List<Outcome<String>> {
+fn retention_claim(answer: v2.std.diagnostic.Outcome<String>) -> std.types.List<v2.std.diagnostic.Outcome<String>> {
   [part_fixture_env, part_retention_exports, answer, part_retention_decide]
 }
 
-data script_retention_over_cap: TransportScript? = release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_over_cap_body)))
-data script_retention_at_cap: TransportScript? = release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_at_cap_body)))
-data script_retention_malformed_answer: TransportScript? = release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: "oops")))
-data script_retention_missing_answer: TransportScript? = release_bins_transport(parts: retention_claim(answer: part_no_mutation))
+data script_retention_over_cap: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_over_cap_body)))
+data script_retention_at_cap: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_at_cap_body)))
+data script_retention_malformed_answer: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: "oops")))
+data script_retention_missing_answer: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: retention_claim(answer: part_no_mutation))
 
 test fn release_bins_retention_over_cap_deletes_only_the_oldest_family_member() -> Bool {
   let r = run_script(script: script_retention_over_cap)
@@ -565,26 +533,26 @@ test fn release_bins_retention_missing_answer_is_no_answer() -> Bool {
 }
 
 test fn release_bins_retention_admission_is_unfiltered_and_the_plan_excludes_by_key() -> Bool {
-  !string_contains(s: release_bins_retention_page1_program(), pattern: "and .key != $ENV.RELEASE_BINS_KEY")
-    && !string_contains(s: release_bins_retention_page_program(n: 2), pattern: "and .key != $ENV.RELEASE_BINS_KEY")
-    && string_contains(s: release_bins_retention_union_program(), pattern: "map(select(.key != $ENV.RELEASE_BINS_KEY))")
-    && string_contains(s: release_bins_retention_union_program(), pattern: "map(select(.ref == \"refs/heads/main\"))")
-    && string_contains(s: release_bins_retention_union_program(), pattern: "sub(\"\\\\.[0-9]+Z$\"; \"Z\") | strptime(\"%Y-%m-%dT%H:%M:%SZ\") | mktime")
-    && string_contains(s: release_bins_retention_union_program(), pattern: "sort_by([._retention_epoch, ._retention_frac, .id])")
-    && string_contains(s: release_bins_retention_union_program(), pattern: ".ref | type) == \"string\"")
+  !string_contains(s: gunbc.fleet.fleet_release_bins_key.release_bins_retention_page1_program(), pattern: "and .key != $ENV.RELEASE_BINS_KEY")
+    && !string_contains(s: gunbc.fleet.fleet_release_bins_key.release_bins_retention_page_program(n: 2), pattern: "and .key != $ENV.RELEASE_BINS_KEY")
+    && string_contains(s: gunbc.fleet.fleet_release_bins_key.release_bins_retention_union_program(), pattern: "map(select(.key != $ENV.RELEASE_BINS_KEY))")
+    && string_contains(s: gunbc.fleet.fleet_release_bins_key.release_bins_retention_union_program(), pattern: "map(select(.ref == \"refs/heads/main\"))")
+    && string_contains(s: gunbc.fleet.fleet_release_bins_key.release_bins_retention_union_program(), pattern: "sub(\"\\\\.[0-9]+Z$\"; \"Z\") | strptime(\"%Y-%m-%dT%H:%M:%SZ\") | mktime")
+    && string_contains(s: gunbc.fleet.fleet_release_bins_key.release_bins_retention_union_program(), pattern: "sort_by([._retention_epoch, ._retention_frac, .id])")
+    && string_contains(s: gunbc.fleet.fleet_release_bins_key.release_bins_retention_union_program(), pattern: ".ref | type) == \"string\"")
 }
 
 test fn release_bins_retention_network_calls_are_bounded() -> Bool {
-  let text = release_bins_script_text(outcome: release_bins_emitted(statements: release_bins_retention_statements()))
+  let text = gunbc.fleet.fleet_release_bins_key.release_bins_script_text(outcome: gunbc.fleet.fleet_release_bins_key.release_bins_emitted(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()))
   string_contains(s: text, pattern: "--max-time")
     && string_contains(s: text, pattern: "::warning title=release-bins retention::")
     && string_contains(s: text, pattern: "'timeout'")
     && string_contains(s: text, pattern: "map(select(.key != $ENV.RELEASE_BINS_KEY)) | .[0: ")
 }
 
-data script_outcome_with_retention_text: String = release_bins_outcome_with_retention_script()
+data script_outcome_with_retention_text: String = gunbc.fleet.fleet_release_bins_key.release_bins_outcome_with_retention_script()
 
-data script_retention_head_text: String = release_bins_script_text(outcome: release_bins_emitted(statements: release_bins_retention_statements()))
+data script_retention_head_text: String = gunbc.fleet.fleet_release_bins_key.release_bins_script_text(outcome: gunbc.fleet.fleet_release_bins_key.release_bins_emitted(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()))
 
 test fn release_bins_retention_outcome_script_leads_with_the_chore_and_the_build_arm_exits_zero() -> Bool {
   string_contains(s: script_outcome_with_retention_text, pattern: "outcome=build")
@@ -593,19 +561,19 @@ test fn release_bins_retention_outcome_script_leads_with_the_chore_and_the_build
     && starts_with(s: script_outcome_with_retention_text, prefix: script_retention_head_text)
 }
 
-data part_retention_stale_answer: Outcome<String> = retention_answer_part(body: retention_over_cap_body)
+data part_retention_stale_answer: v2.std.diagnostic.Outcome<String> = retention_answer_part(body: retention_over_cap_body)
 
-fn fake_curl_failing() -> Outcome<String> {
+fn fake_curl_failing() -> v2.std.diagnostic.Outcome<String> {
   e(statements: fake_tool(name: "curl", lines: ["exit 22"]))
 }
 
-data script_retention_fetch_fails_over_stale: TransportScript? = release_bins_transport(
+data script_retention_fetch_fails_over_stale: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: [
     part_fixture_env,
     part_retention_exports,
     part_retention_stale_answer,
     fake_curl_failing(),
-    e(statements: release_bins_retention_statements()),
+    e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()),
   ]
 )
 
@@ -619,7 +587,7 @@ test fn release_bins_retention_fetch_failure_is_typed_and_cannot_delete_on_stale
     && !string_contains(s: r.stdout, pattern: "due=1010")
 }
 
-fn fake_curl_answering(body: String) -> Outcome<String> {
+fn fake_curl_answering(body: String) -> v2.std.diagnostic.Outcome<String> {
   e(statements: fake_tool(
     name: "curl",
     lines: [
@@ -630,12 +598,12 @@ fn fake_curl_answering(body: String) -> Outcome<String> {
   ))
 }
 
-data script_retention_full_chore: TransportScript? = release_bins_transport(
+data script_retention_full_chore: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: [
     part_fixture_env,
     part_retention_exports,
     fake_curl_answering(body: retention_over_cap_body),
-    e(statements: release_bins_retention_statements()),
+    e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()),
   ]
 )
 
@@ -648,7 +616,7 @@ test fn release_bins_retention_full_chore_deletes_from_its_own_answer() -> Bool 
 }
 
 
-fn retention_int_range(from: Int, to: Int) -> List<Int> {
+fn retention_int_range(from: Int, to: Int) -> std.types.List<Int> {
   if from > to {
     []
   } else {
@@ -658,16 +626,16 @@ fn retention_int_range(from: Int, to: Int) -> List<Int> {
 
 
 fn retention_div28(i: Int) -> Int {
-  match int_div_result(i, 28) {
-    Ok { value: q } => q
-    Err { value: _ } => 0
+  match std.integer.int_div_result(i, 28) {
+    std.error_primitives.Ok { value: q } => q
+    std.error_primitives.Err { value: _ } => 0
   }
 }
 
 fn retention_garbage_entry_text(i: Int) -> String {
   join([
-    "{\"id\": ", int_to_decimal_string(i),
-    ", \"key\": \"release-bins-r", int_to_decimal_string(i),
+    "{\"id\": ", std.integer.int_to_decimal_string(i),
+    ", \"key\": \"release-bins-r", std.integer.int_to_decimal_string(i),
     "\", \"ref\": \"refs/heads/main\", \"created_at\": \"not-a-timestamp\"}",
   ], "")
 }
@@ -681,7 +649,7 @@ fn retention_garbage_page_body() -> String {
 }
 
 data retention_garbage_body: String = retention_garbage_page_body()
-data script_retention_garbage_timestamp: TransportScript? = release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_garbage_body)))
+data script_retention_garbage_timestamp: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_garbage_body)))
 
 test fn release_bins_retention_refuses_an_unparseable_timestamp() -> Bool {
   let r = run_script(script: script_retention_garbage_timestamp)
@@ -693,22 +661,22 @@ test fn release_bins_retention_refuses_an_unparseable_timestamp() -> Bool {
 
 fn retention_family_entry_text_frac(i: Int) -> String {
   join([
-    "{\"id\": ", int_to_decimal_string(i),
-    ", \"key\": \"release-bins-r", int_to_decimal_string(i),
-    "\", \"ref\": \"refs/heads/main\", \"created_at\": \"2026-", int_to_decimal_string(int_add(retention_div28(i), 1)),
-    "-", int_to_decimal_string(int_add(int_sub(i, int_mul(retention_div28(i), 28)), 1)), "T00:00:00.000Z\"}",
+    "{\"id\": ", std.integer.int_to_decimal_string(i),
+    ", \"key\": \"release-bins-r", std.integer.int_to_decimal_string(i),
+    "\", \"ref\": \"refs/heads/main\", \"created_at\": \"2026-", std.integer.int_to_decimal_string(std.integer.int_add(retention_div28(i), 1)),
+    "-", std.integer.int_to_decimal_string(std.integer.int_add(std.integer.int_sub(i, std.integer.int_mul(retention_div28(i), 28)), 1)), "T00:00:00.000Z\"}",
   ], "")
 }
 
 fn retention_family_entry_text_shape(i: Int) -> String {
-  match int_div_result(i, 2) {
-    Ok { value: q } => if int_eq(int_mul(q, 2), i) { retention_family_entry_text_frac(i: i) } else { retention_family_entry_text(i: i) }
-    Err { value: _ } => retention_family_entry_text(i: i)
+  match std.integer.int_div_result(i, 2) {
+    std.error_primitives.Ok { value: q } => if std.integer.int_eq(std.integer.int_mul(q, 2), i) { retention_family_entry_text_frac(i: i) } else { retention_family_entry_text(i: i) }
+    std.error_primitives.Err { value: _ } => retention_family_entry_text(i: i)
   }
 }
 
 fn retention_shape_page_body(start: Int, end: Int, total: Int, frac: Bool) -> String {
-  join(["{\"total_count\": ", int_to_decimal_string(total), ", \"actions_caches\": ["], "")
+  join(["{\"total_count\": ", std.integer.int_to_decimal_string(total), ", \"actions_caches\": ["], "")
     + join(map(retention_int_range(start, end), i => if frac { retention_family_entry_text_frac(i: i) } else { retention_family_entry_text_shape(i: i) }), ", ")
     + "]}"
 }
@@ -716,8 +684,8 @@ fn retention_shape_page_body(start: Int, end: Int, total: Int, frac: Bool) -> St
 data retention_frac_body: String = retention_shape_page_body(start: 1, end: 17, total: 17, frac: true)
 data retention_mixedshape_body: String = retention_shape_page_body(start: 1, end: 17, total: 17, frac: false)
 
-data script_retention_frac_shapes: TransportScript? = release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_frac_body)))
-data script_retention_mixed_shapes: TransportScript? = release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_mixedshape_body)))
+data script_retention_frac_shapes: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_frac_body)))
+data script_retention_mixed_shapes: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_mixedshape_body)))
 
 test fn release_bins_retention_parses_fractional_seconds() -> Bool {
   let r = run_script(script: script_retention_frac_shapes)
@@ -772,10 +740,10 @@ test fn release_bins_retention_orders_mixed_timestamp_shapes() -> Bool {
 }
 
 fn retention_tie_entry_text(id: Int) -> String {
-  let frac = if int_eq(id, 1) { "100" } else { "900" }
+  let frac = if std.integer.int_eq(id, 1) { "100" } else { "900" }
   join([
-    "{\"id\": ", int_to_decimal_string(id),
-    ", \"key\": \"release-bins-t", int_to_decimal_string(id),
+    "{\"id\": ", std.integer.int_to_decimal_string(id),
+    ", \"key\": \"release-bins-t", std.integer.int_to_decimal_string(id),
     "\", \"ref\": \"refs/heads/main\", \"created_at\": \"2025-12-31T23:59:59.", frac, "Z\"}",
   ], "")
 }
@@ -791,7 +759,7 @@ fn retention_tie_page_body() -> String {
 }
 
 data retention_tie_body: String = retention_tie_page_body()
-data script_retention_within_second_tie: TransportScript? = release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_tie_body)))
+data script_retention_within_second_tie: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(parts: retention_claim(answer: retention_answer_part(body: retention_tie_body)))
 
 test fn release_bins_retention_orders_within_a_second_by_fraction() -> Bool {
   let r = run_script(script: script_retention_within_second_tie)
@@ -814,19 +782,19 @@ test fn release_bins_retention_orders_within_a_second_by_fraction() -> Bool {
 
 fn retention_family_entry_text(i: Int) -> String {
   join([
-    "{\"id\": ", int_to_decimal_string(i),
-    ", \"key\": \"release-bins-r", int_to_decimal_string(i),
-    "\", \"ref\": \"refs/heads/main\", \"created_at\": \"2026-", int_to_decimal_string(int_add(retention_div28(i), 1)), "-", int_to_decimal_string(int_add(int_sub(i, int_mul(retention_div28(i), 28)), 1)), "T00:00:00Z\"}",
+    "{\"id\": ", std.integer.int_to_decimal_string(i),
+    ", \"key\": \"release-bins-r", std.integer.int_to_decimal_string(i),
+    "\", \"ref\": \"refs/heads/main\", \"created_at\": \"2026-", std.integer.int_to_decimal_string(std.integer.int_add(retention_div28(i), 1)), "-", std.integer.int_to_decimal_string(std.integer.int_add(std.integer.int_sub(i, std.integer.int_mul(retention_div28(i), 28)), 1)), "T00:00:00Z\"}",
   ], "")
 }
 
 fn retention_page_body(start: Int, end: Int, total: Int) -> String {
-  join(["{\"total_count\": ", int_to_decimal_string(total), ", \"actions_caches\": ["], "")
+  join(["{\"total_count\": ", std.integer.int_to_decimal_string(total), ", \"actions_caches\": ["], "")
     + join(map(retention_int_range(start, end), i => retention_family_entry_text(i)), ", ")
     + "]}"
 }
 
-fn fake_curl_static(body: String) -> Outcome<String> {
+fn fake_curl_static(body: String) -> v2.std.diagnostic.Outcome<String> {
   e(statements: fake_tool(
     name: "curl",
     lines: [
@@ -837,7 +805,7 @@ fn fake_curl_static(body: String) -> Outcome<String> {
   ))
 }
 
-fn fake_curl_pages(body1: String, body2: String, body3: String) -> Outcome<String> {
+fn fake_curl_pages(body1: String, body2: String, body3: String) -> v2.std.diagnostic.Outcome<String> {
   e(statements: fake_tool(
     name: "curl",
     lines: [
@@ -856,13 +824,13 @@ data retention_pages_body3: String = retention_page_body(start: 1, end: 50, tota
 data retention_over_bound_body: String = retention_page_body(start: 3000, end: 3099, total: 501)
 data retention_at_cap_family_body: String = retention_page_body(start: 7000, end: 7015, total: 16)
 
-data script_retention_over_bound: TransportScript? = release_bins_transport(
+data script_retention_over_bound: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: [
     part_fixture_env,
     part_retention_exports,
     retention_answer_part(body: retention_over_bound_body),
     fake_curl_static(body: retention_over_bound_body),
-    e(statements: release_bins_retention_statements()),
+    e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()),
   ]
 )
 
@@ -877,13 +845,13 @@ test fn release_bins_retention_over_bound_types_total_and_deletes_nothing() -> B
     && !string_contains(s: r.stdout, pattern: "plan-failed")
 }
 
-data script_retention_paged_delete: TransportScript? = release_bins_transport(
+data script_retention_paged_delete: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: [
     part_fixture_env,
     part_retention_exports,
     retention_answer_part(body: retention_pages_body1),
     fake_curl_pages(body1: retention_pages_body1, body2: retention_pages_body2, body3: retention_pages_body3),
-    e(statements: release_bins_retention_statements()),
+    e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()),
   ]
 )
 
@@ -900,14 +868,14 @@ test fn release_bins_retention_paged_delete_reaches_past_one_page() -> Bool {
 
 fn retention_prref_entry_text(i: Int) -> String {
   join([
-    "{\"id\": ", int_to_decimal_string(i),
-    ", \"key\": \"release-bins-p", int_to_decimal_string(i),
-    "\", \"ref\": \"refs/pull/4321/head\", \"created_at\": \"2027-", int_to_decimal_string(int_add(retention_div28(int_sub(i, 90000)), 1)), "-", int_to_decimal_string(int_add(int_sub(int_sub(i, 90000), int_mul(retention_div28(int_sub(i, 90000)), 28)), 1)), "T00:00:00Z\"}",
+    "{\"id\": ", std.integer.int_to_decimal_string(i),
+    ", \"key\": \"release-bins-p", std.integer.int_to_decimal_string(i),
+    "\", \"ref\": \"refs/pull/4321/head\", \"created_at\": \"2027-", std.integer.int_to_decimal_string(std.integer.int_add(retention_div28(std.integer.int_sub(i, 90000)), 1)), "-", std.integer.int_to_decimal_string(std.integer.int_add(std.integer.int_sub(std.integer.int_sub(i, 90000), std.integer.int_mul(retention_div28(std.integer.int_sub(i, 90000)), 28)), 1)), "T00:00:00Z\"}",
   ], "")
 }
 
 fn retention_prref_page_body2(start: Int, end: Int, main_start: Int, main_end: Int, total: Int) -> String {
-  join(["{\"total_count\": ", int_to_decimal_string(total), ", \"actions_caches\": ["], "")
+  join(["{\"total_count\": ", std.integer.int_to_decimal_string(total), ", \"actions_caches\": ["], "")
     + join(map(retention_int_range(start, end), i => retention_prref_entry_text(i: i)), ", ")
     + ", "
     + join(map(retention_int_range(main_start, main_end), i => retention_family_entry_text(i: i)), ", ")
@@ -918,13 +886,13 @@ data retention_prref_body1: String = retention_prref_page_body2(start: 90001, en
 data retention_prref_body2: String = retention_prref_body1
 data retention_prref_body3: String = retention_prref_body1
 
-data script_retention_prref: TransportScript? = release_bins_transport(
+data script_retention_prref: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: [
     part_fixture_env,
     part_retention_exports,
     retention_answer_part(body: retention_prref_body1),
     fake_curl_pages(body1: retention_prref_body1, body2: retention_prref_body2, body3: retention_prref_body3),
-    e(statements: release_bins_retention_statements()),
+    e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()),
   ]
 )
 
@@ -939,27 +907,27 @@ test fn release_bins_retention_window_spares_pr_ref_entries() -> Bool {
 }
 
 test fn release_bins_retention_census_admits_the_computed_keep() -> Bool {
-  match fleet_converge_release_bins_retention_census_refusal() {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.fleet.fleet_release_bins_key.fleet_converge_release_bins_retention_census_refusal() {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn release_bins_retention_census_refuses_a_broken_census() -> Bool {
-  match release_bins_retention_census_refusal_of(result: Err { value: "test census: ceiling division by a zero divisor" }) {
-    Present { value: r } => string_contains(s: r, pattern: "REFUSED") && string_contains(s: r, pattern: "zero divisor")
-    Absent => false
+  match gunbc.fleet.fleet_release_bins_key.release_bins_retention_census_refusal_of(result: (std.error_primitives.Err { value: "test census: ceiling division by a zero divisor" })) {
+    std.optional.Present { value: r } => string_contains(s: r, pattern: "REFUSED") && string_contains(s: r, pattern: "zero divisor")
+    std.optional.Absent => false
   }
 }
 
 test fn release_bins_retention_census_refuses_a_zero_keep() -> Bool {
-  match release_bins_retention_census_refusal_of(result: Ok { value: 0 }) {
-    Present { value: r } => string_contains(s: r, pattern: "REFUSED") && string_contains(s: r, pattern: "keep 0")
-    Absent => false
+  match gunbc.fleet.fleet_release_bins_key.release_bins_retention_census_refusal_of(result: (std.error_primitives.Ok { value: 0 })) {
+    std.optional.Present { value: r } => string_contains(s: r, pattern: "REFUSED") && string_contains(s: r, pattern: "keep 0")
+    std.optional.Absent => false
   }
 }
 
-fn fake_curl_pages_fail_page2(body1: String, body3: String) -> Outcome<String> {
+fn fake_curl_pages_fail_page2(body1: String, body3: String) -> v2.std.diagnostic.Outcome<String> {
   e(statements: fake_tool(
     name: "curl",
     lines: [
@@ -972,17 +940,17 @@ fn fake_curl_pages_fail_page2(body1: String, body3: String) -> Outcome<String> {
   ))
 }
 
-data script_retention_page2_fail: TransportScript? = release_bins_transport(
+data script_retention_page2_fail: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: [
     part_fixture_env,
     part_retention_exports,
     retention_answer_part(body: retention_pages_body1),
     fake_curl_pages_fail_page2(body1: retention_pages_body1, body3: retention_pages_body3),
-    e(statements: release_bins_retention_statements()),
+    e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()),
   ]
 )
 
-fn fake_curl_pages_dup(body1: String, body2: String, body3: String) -> Outcome<String> {
+fn fake_curl_pages_dup(body1: String, body2: String, body3: String) -> v2.std.diagnostic.Outcome<String> {
   e(statements: fake_tool(
     name: "curl",
     lines: [
@@ -1003,13 +971,13 @@ data retention_dup_body1: String = retention_dup_page_body(items: join(map(reten
 data retention_dup_body2: String = retention_dup_page_body(items: retention_family_entry_text(i: 250) + ", " + join(map(retention_int_range(52, 150), i => retention_family_entry_text(i)), ", "))
 data retention_dup_body3: String = retention_dup_page_body(items: join(map(retention_int_range(2, 51), i => retention_family_entry_text(i)), ", "))
 
-data script_retention_dup_ids: TransportScript? = release_bins_transport(
+data script_retention_dup_ids: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: [
     part_fixture_env,
     part_retention_exports,
     retention_answer_part(body: retention_dup_body1),
     fake_curl_pages_dup(body1: retention_dup_body1, body2: retention_dup_body2, body3: retention_dup_body3),
-    e(statements: release_bins_retention_statements()),
+    e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()),
   ]
 )
 
@@ -1023,18 +991,18 @@ test fn release_bins_retention_duplicate_ids_refuse_all_deletions() -> Bool {
     && !string_contains(s: r.stdout, pattern: "done")
 }
 
-data script_retention_attempt_isolation: TransportScript? = release_bins_transport(
+data script_retention_attempt_isolation: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: [
     part_fixture_env,
     part_retention_exports,
     e(statements: concat(
-      [bash_build_with_redir_to_file(inner: cmdl(ls: ["seq", "1", "40"]), path: rooted(file: release_bins_retention_ids_basename))],
-      [bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", "{\"total_count\": 250, \"actions_caches\": []}"]), path: rooted(file: release_bins_retention_union_basename))],
-      [cmdl(ls: ["touch", rooted(file: release_bins_retention_incomplete_basename)])],
-      [bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", retention_pages_body1]), path: fx(t: release_bins_retention_answer_file()))],
+      [v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["seq", "1", "40"]), path: gunbc.fleet.fleet_release_bins_key.rooted(file: gunbc.fleet.fleet_release_bins_key.release_bins_retention_ids_basename))],
+      [v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["printf", "%s", "{\"total_count\": 250, \"actions_caches\": []}"]), path: gunbc.fleet.fleet_release_bins_key.rooted(file: gunbc.fleet.fleet_release_bins_key.release_bins_retention_union_basename))],
+      [gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["touch", gunbc.fleet.fleet_release_bins_key.rooted(file: gunbc.fleet.fleet_release_bins_key.release_bins_retention_incomplete_basename)])],
+      [v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["printf", "%s", retention_pages_body1]), path: fx(t: gunbc.fleet.fleet_release_bins_key.release_bins_retention_answer_file()))],
     )),
     fake_curl_pages_fail_page2(body1: retention_pages_body1, body3: retention_pages_body3),
-    e(statements: release_bins_retention_statements()),
+    e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_retention_statements()),
   ]
 )
 
@@ -1056,11 +1024,11 @@ test fn release_bins_retention_page2_failure_refuses_to_delete() -> Bool {
     && !string_contains(s: r.stdout, pattern: "plan-failed")
 }
 
-fn full_step_parts(prepare: List<Outcome<String>>, chore: Outcome<String>) -> List<Outcome<String>> {
-  concat(prepare, [part_retention_exports, chore, e(statements: release_bins_outcome_with_retention_statements(product: fleet_release_bins_product()))])
+fn full_step_parts(prepare: std.types.List<v2.std.diagnostic.Outcome<String>>, chore: v2.std.diagnostic.Outcome<String>) -> std.types.List<v2.std.diagnostic.Outcome<String>> {
+  concat(prepare, [part_retention_exports, chore, e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_outcome_with_retention_statements(product: gunbc.fleet.fleet_release_bins_key.fleet_release_bins_product()))])
 }
 
-data script_full_step_hit: TransportScript? = release_bins_transport(
+data script_full_step_hit: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: full_step_parts(
     prepare: [part_produced_store, part_no_mutation, part_restore_prep],
     chore: fake_curl_static(body: "{\"total_count\":0,\"actions_caches\":[]}"),
@@ -1076,7 +1044,7 @@ test fn release_bins_full_step_hit_reports_restore_and_nothing_due() -> Bool {
     && !string_contains(s: r.stdout, pattern: "ReleaseBinsBuildReceipt")
 }
 
-data script_full_step_zero_due: TransportScript? = release_bins_transport(
+data script_full_step_zero_due: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: full_step_parts(
     prepare: [part_produced_store, part_no_mutation, part_restore_prep],
     chore: fake_curl_static(body: retention_at_cap_family_body),
@@ -1092,11 +1060,11 @@ test fn release_bins_full_step_zero_due_keeps_the_keep_window() -> Bool {
     && !string_contains(s: r.stdout, pattern: "deleting=")
 }
 
-data script_full_step_get_fail: TransportScript? = release_bins_transport(
+data script_full_step_get_fail: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: full_step_parts(
     prepare: [part_produced_store, part_no_mutation, part_restore_prep],
     chore: e(statements: concat(
-      [bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", retention_at_cap_family_body]), path: fx(t: release_bins_retention_answer_file()))],
+      [v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["printf", "%s", retention_at_cap_family_body]), path: fx(t: gunbc.fleet.fleet_release_bins_key.release_bins_retention_answer_file()))],
       fake_tool(name: "curl", lines: ["for a in \"$\"@\"; do case \"$\"a\" in http*) exit 22;; esac; done", "exit 0"]),
     )),
   )
@@ -1112,7 +1080,7 @@ test fn release_bins_full_step_get_fail_types_and_ignores_the_stale_answer() -> 
     && !string_contains(s: r.stdout, pattern: "deleting=")
 }
 
-data script_full_step_over_page: TransportScript? = release_bins_transport(
+data script_full_step_over_page: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: full_step_parts(
     prepare: [part_produced_store, part_no_mutation, part_restore_prep],
     chore: fake_curl_static(body: retention_over_bound_body),
@@ -1129,14 +1097,14 @@ test fn release_bins_full_step_over_page_types_over_cap_and_promotes_anyway() ->
     && !string_contains(s: r.stdout, pattern: "no-answer")
 }
 
-data script_full_step_miss: TransportScript? = release_bins_transport(
+data script_full_step_miss: extdeps.shell.exec.TransportScript? = gunbc.fleet.fleet_release_bins_key.release_bins_transport(
   parts: [
     part_fixture,
     part_supplied_key,
     body_valid_empty,
-    e(statements: [cmdl(ls: ["export", "LOOKUP_STANDING=absent", "LOOKUP_ENTRY=none", "CACHE_HIT=false", "GH_TOKEN=fake-token", "GITHUB_API_URL=http://127.0.0.1:1"])]),
+    e(statements: [gunbc.fleet.fleet_release_bins_key.cmdl(ls: ["export", "LOOKUP_STANDING=absent", "LOOKUP_ENTRY=none", "CACHE_HIT=false", "GH_TOKEN=fake-token", "GITHUB_API_URL=http://127.0.0.1:1"])]),
     fake_curl_static(body: "{\"total_count\":0,\"actions_caches\":[]}"),
-    e(statements: release_bins_outcome_with_retention_statements(product: fleet_release_bins_product())),
+    e(statements: gunbc.fleet.fleet_release_bins_key.release_bins_outcome_with_retention_statements(product: gunbc.fleet.fleet_release_bins_key.fleet_release_bins_product())),
   ]
 )
 

@@ -1,32 +1,26 @@
 module extdeps.tools.grep
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.types { NonEmptyStr, Bool, Unit, List, String, Int }
-import std.algebra { list_flat_map }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceCoreutils }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/grep/manual/grep.html"
   }
 }
 
-fn grep_program() -> ProgramIdentity = cataloged_program(invocation: "grep")
+fn grep_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "grep")
 
-data grep_cli_tool: CliTool = CliTool {
+data grep_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: grep_program(),
   min_version: none,
-  installable_via: [SourceCoreutils],
+  installable_via: [extdeps.tools.SourceCoreutils],
 }
 
 service grep.Grep {
   operation MatchesFixedString {
     requires none
-    input { pattern: NonEmptyStr, path: NonEmptyStr }
+    input { pattern: std.types.NonEmptyStr, path: std.types.NonEmptyStr }
     output { matches: Bool from "exit_success" }
     readonly
     transport shell { argv: ["grep", "-qF", "{pattern}", "{path}"] }
@@ -37,29 +31,61 @@ service grep.Grep {
   }
 }
 
-fn grep_fixed_string_in_tree_argv(pattern: NonEmptyStr, file_name: NonEmptyStr, root: NonEmptyStr) -> List<String> {
+fn grep_fixed_string_in_tree_argv(pattern: std.types.NonEmptyStr, file_name: std.types.NonEmptyStr, root: std.types.NonEmptyStr) -> std.types.List<String> {
   ["grep", "-r", "-H", "-F", pattern as String, concat("--include=", file_name as String), root as String]
 }
 
-fn grep_nonempty_lines_in_tree_argv(file_names: List<NonEmptyStr>, root: NonEmptyStr) -> List<String> {
+fn grep_nonempty_lines_in_tree_argv(file_names: std.types.List<std.types.NonEmptyStr>, root: std.types.NonEmptyStr) -> std.types.List<String> {
   concat(["grep", "-r", "-H", "-E", "."], concat(map(file_names, n => concat("--include=", n as String)), [root as String]))
 }
 
-fn grep_files_with_fixed_strings_argv(patterns: List<NonEmptyStr>, paths: List<NonEmptyStr>) -> List<String> {
-  concat(concat(["grep", "-l", "-F"], list_flat_map(patterns, p => ["-e", p as String])), concat(["--"], map(paths, p => p as String)))
+fn grep_files_with_fixed_strings_argv(patterns: std.types.List<std.types.NonEmptyStr>, paths: std.types.List<std.types.NonEmptyStr>) -> std.types.List<String> {
+  concat(concat(["grep", "-l", "-F"], std.algebra.list_flat_map(patterns, p => ["-e", p as String])), concat(["--"], map(paths, p => p as String)))
 }
 
-fn grep_fixed_string_lines_in_files_argv(pattern: NonEmptyStr, paths: List<NonEmptyStr>) -> List<String> {
+fn grep_fixed_string_lines_in_files_argv(pattern: std.types.NonEmptyStr, paths: std.types.List<std.types.NonEmptyStr>) -> std.types.List<String> {
   concat(["grep", "-H", "-F", "-e", pattern as String, "--"], map(paths, p => p as String))
 }
 
-fn grep_fixed_word_quiet_argv(pattern: NonEmptyStr, path: NonEmptyStr) -> List<String> {
+fn grep_fixed_word_quiet_argv(pattern: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.types.List<String> {
   ["grep", "-q", "-F", "-w", "-e", pattern as String, "--", path as String]
 }
 
 data grep_exit_selected: Int = 0
 data grep_exit_not_selected: Int = 1
 
-fn grep_whole_line_quiet_arguments(pattern: NonEmptyStr, path: NonEmptyStr) -> List<String> {
+fn grep_whole_line_quiet_arguments(pattern: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.types.List<String> {
   ["-q", "-x", "-E", pattern as String, path as String]
+}
+
+fn grep_first_whole_line_byte_offset_arguments(pattern: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.types.List<String> {
+  ["--byte-offset", "--text", "--line-regexp", "--max-count=1", "--extended-regexp", "-e", pattern as String, "--", path as String]
+}
+
+type GrepByteOffsetLine
+  = GrepLineAtByte { offset: Int, line: String }
+  | GrepByteOffsetLineUnread { reason: String }
+
+fn grep_byte_offset_line_of(stdout: String) -> GrepByteOffsetLine {
+  let text = if ends_with(s: stdout, suffix: "\n") { substring(s: stdout, start: 0, end: string_length(s: stdout) - 1) } else { stdout }
+  if std.algebra.string_contains(s: text, pattern: "\n") {
+    GrepByteOffsetLineUnread { reason: "grep --max-count=1 printed more than one line" }
+  } else {
+    match split(s: text, delimiter: ":") |> first {
+      std.optional.Absent => GrepByteOffsetLineUnread { reason: "grep printed no byte offset" }
+      std.optional.Present { value: field } =>
+        match parse_int(s: field) {
+          std.optional.Absent => GrepByteOffsetLineUnread { reason: concat("grep's byte offset is not an integer: ", field) }
+          std.optional.Present { value: offset } =>
+            if offset < 0 || to_string(value: offset) != field { GrepByteOffsetLineUnread { reason: concat("grep's byte offset is not a canonical non-negative integer: ", field) } }
+            else { GrepLineAtByte { offset: offset, line: substring(s: text, start: string_length(s: field) + 1, end: string_length(s: text)) } }
+        }
+    }
+  }
+}
+
+data grep_extended_special_characters: std.types.List<String> = ["\\", ".", "[", "]", "(", ")", "{", "}", "*", "+", "?", "^", "$", "|"]
+
+fn grep_extended_literal(text: String) -> String {
+  fold(grep_extended_special_characters, init: text, f: (acc, c) => join(split(s: acc, delimiter: c), concat("\\", c)))
 }

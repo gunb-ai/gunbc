@@ -1,87 +1,56 @@
 module gunbc.cloudflare.r2_permission_group_observe
 
-import std.types { String, NonEmptyStr, Secret, List, Timestamp }
-import std.decl_ref { decl_ref }
-import std.dissolution { unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
-import extdeps.cloudflare.account_api_tokens
-import extdeps.cloudflare.account_api_tokens { PermissionGroupRef }
-import gunbc.cloudflare.r2_origin {
-  CloudflareAccountId,
-  CloudflareAccountAllocated,
-  CloudflareAccountUnallocated,
-  BootstrapCustodyPinned,
-  BootstrapCustodyUnrecorded,
-  fleet_cloudflare_account_standing,
-  fleet_cloudflare_bootstrap_custody,
-}
-import gunbc.auth.access_token_source {
-  resolve_access_token,
-  AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused,
-  access_token_upsert_required_reason,
-}
-import gunbc.auth.secret_ref_credential {
-  fetch_secret_ref_credential_with_token,
-  SecretCredentialReady,
-  SecretCredentialAccessUpsertRequired,
-  SecretCredentialWireDecodeRefused,
-  SecretCredentialFetchRefused,
-  SecretCredentialResolvedVersionMismatch,
-}
 
 type PermissionGroupListing
   = PermissionGroupsListed { rendered: String }
-  | PermissionGroupListingRefused { cause: NonEmptyStr }
+  | PermissionGroupListingRefused { cause: std.types.NonEmptyStr }
 
 fn observe_account_permission_groups_standing() -> PermissionGroupListing {
-  match fleet_cloudflare_account_standing() {
-    CloudflareAccountUnallocated { company: _, intervention: _ } =>
-      PermissionGroupListingRefused { cause: "NO CLOUDFLARE ACCOUNT ID: nothing to list permission groups for" as NonEmptyStr }
-    CloudflareAccountAllocated { company: _, account_id: account_id } =>
-      match fleet_cloudflare_bootstrap_custody() {
-        BootstrapCustodyUnrecorded { intervention: _ } =>
-          PermissionGroupListingRefused { cause: "NO BOOTSTRAP TOKEN IN CUSTODY: the listing needs the account credential" as NonEmptyStr }
-        BootstrapCustodyPinned { locus: locus } =>
-          match resolve_access_token() {
-            AccessTokenUpsertRequired { plan: plan } =>
+  match gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing() {
+    gunbc.cloudflare.r2_origin.CloudflareAccountUnallocated { company: _, intervention: _ } =>
+      PermissionGroupListingRefused { cause: "NO CLOUDFLARE ACCOUNT ID: nothing to list permission groups for" as std.types.NonEmptyStr }
+    gunbc.cloudflare.r2_origin.CloudflareAccountAllocated { company: _, account_id: account_id } =>
+      match gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody() {
+        gunbc.cloudflare.r2_origin.BootstrapCustodyUnrecorded { intervention: _ } =>
+          PermissionGroupListingRefused { cause: "NO BOOTSTRAP TOKEN IN CUSTODY: the listing needs the account credential" as std.types.NonEmptyStr }
+        gunbc.cloudflare.r2_origin.BootstrapCustodyPinned { locus: locus } =>
+          match gunbc.auth.access_token_source.resolve_access_token() {
+            gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: plan } =>
               PermissionGroupListingRefused {
-                cause: concat("NO GCP ACCESS TOKEN: ", access_token_upsert_required_reason(plan: plan)) as NonEmptyStr,
+                cause: concat("NO GCP ACCESS TOKEN: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)) as std.types.NonEmptyStr,
               }
-            AccessTokenEnsureRefused { reason: reason } =>
-              PermissionGroupListingRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as NonEmptyStr }
-            AccessTokenReady { token: gcp_token } =>
-              match fetch_secret_ref_credential_with_token(
+            gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: reason } =>
+              PermissionGroupListingRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as std.types.NonEmptyStr }
+            gunbc.auth.access_token_source.AccessTokenReady { token: gcp_token } =>
+              match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential_with_token(
                 secret_ref: locus,
                 access_token: gcp_token,
               ) {
-                SecretCredentialAccessUpsertRequired { plan: _ } =>
-                  PermissionGroupListingRefused { cause: "THE BOOTSTRAP TOKEN COULD NOT BE READ: the access ensure requires an interactive authentication" as NonEmptyStr }
-                SecretCredentialFetchRefused { reason: reason } =>
-                  PermissionGroupListingRefused { cause: concat("THE BOOTSTRAP TOKEN COULD NOT BE READ: ", reason as String) as NonEmptyStr }
-                SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
-                  PermissionGroupListingRefused { cause: "THE BOOTSTRAP TOKEN COULD NOT BE READ: the access response did not decode" as NonEmptyStr }
-                SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
+                gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } =>
+                  PermissionGroupListingRefused { cause: "THE BOOTSTRAP TOKEN COULD NOT BE READ: the access ensure requires an interactive authentication" as std.types.NonEmptyStr }
+                gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: reason } =>
+                  PermissionGroupListingRefused { cause: concat("THE BOOTSTRAP TOKEN COULD NOT BE READ: ", reason as String) as std.types.NonEmptyStr }
+                gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
+                  PermissionGroupListingRefused { cause: "THE BOOTSTRAP TOKEN COULD NOT BE READ: the access response did not decode" as std.types.NonEmptyStr }
+                gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
                   PermissionGroupListingRefused { cause: concat(concat("THE BOOTSTRAP READ ANSWERED ABOUT ANOTHER VERSION: asked for ", requested),
-                    concat(", answered about ", resolved)) as NonEmptyStr }
-                SecretCredentialReady { credential: bootstrap, resolved_version: _ } =>
-                  match cloudflare.AccountTokens.ListPermissionGroups(
+                    concat(", answered about ", resolved)) as std.types.NonEmptyStr }
+                gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: bootstrap, resolved_version: _ } =>
+                  match extdeps.cloudflare.account_api_tokens.cloudflare.AccountTokens.ListPermissionGroups(
                     auth_token: bootstrap,
                     account_id: account_id as String,
                   ) {
-                    RestRefused { refusal: RestStatusRefused { status: _, body: body } } =>
-                      PermissionGroupListingRefused { cause: concat("LISTING REFUSED: ", body) as NonEmptyStr }
-                    RestRefused { refusal: RestTransportRefused { cause: cause } } =>
-                      PermissionGroupListingRefused { cause: concat("LISTING GOT NO RESPONSE: ", cause as String) as NonEmptyStr }
-                    RestRefused { refusal: RestCredentialRefused { refusal: credential_refusal } } => {
-                      let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-                      PermissionGroupListingRefused { cause: concat("LISTING NOT SENT: ", cause as String) as NonEmptyStr }
+                    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: _, body: body } } =>
+                      PermissionGroupListingRefused { cause: concat("LISTING REFUSED: ", body) as std.types.NonEmptyStr }
+                    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestTransportRefused { cause: cause } } =>
+                      PermissionGroupListingRefused { cause: concat("LISTING GOT NO RESPONSE: ", cause as String) as std.types.NonEmptyStr }
+                    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } } => {
+                      let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+                      PermissionGroupListingRefused { cause: concat("LISTING NOT SENT: ", cause as String) as std.types.NonEmptyStr }
                     }
-                    RestRefused { refusal: RestBodyUndecodable { status: _, cause: cause } } =>
-                      PermissionGroupListingRefused { cause: concat("LISTING BODY DID NOT DECODE: ", cause as String) as NonEmptyStr }
-                    RestAnswered { answer: listed } =>
+                    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause: cause } } =>
+                      PermissionGroupListingRefused { cause: concat("LISTING BODY DID NOT DECODE: ", cause as String) as std.types.NonEmptyStr }
+                    extdeps.transports.rest.RestAnswered { answer: listed } =>
                       PermissionGroupsListed { rendered: join(map(listed.groups, g => join([g.id as String, g.name, join(g.scopes, "+")], " | ")), "\n") }
                   }
               }
@@ -90,15 +59,15 @@ fn observe_account_permission_groups_standing() -> PermissionGroupListing {
   }
 }
 
-data cloudflare_permission_group_observation_retrieved_at: Timestamp = "2026-09-10T03:15:00Z"
+data cloudflare_permission_group_observation_retrieved_at: std.types.Timestamp = "2026-09-10T03:15:00Z"
 
 type ObservedPermissionGroup {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   name: String
   scope: String
 }
 
-data observed_account_permission_groups: List<ObservedPermissionGroup> = [
+data observed_account_permission_groups: std.types.List<ObservedPermissionGroup> = [
   ObservedPermissionGroup {
     id: "5bc3f8b21c554832afc660159ab75fa4",
     name: "Account API Tokens Write",
@@ -137,49 +106,49 @@ fn observed_permission_group_by_id(id: String) -> ObservedPermissionGroup? {
   )
 }
 
-data cloudflare_fleet_bootstrap_observed_permission_group_id: NonEmptyStr = "5bc3f8b21c554832afc660159ab75fa4"
+data cloudflare_fleet_bootstrap_observed_permission_group_id: std.types.NonEmptyStr = "5bc3f8b21c554832afc660159ab75fa4"
 
-data cloudflare_r2_bucket_item_write_observed_permission_group_id: NonEmptyStr = "2efd5506f9c8494dacb1fa10a3e7d5b6"
+data cloudflare_r2_bucket_item_write_observed_permission_group_id: std.types.NonEmptyStr = "2efd5506f9c8494dacb1fa10a3e7d5b6"
 
-fn r2_bucket_item_write_permission_group() -> PermissionGroupRef {
-  PermissionGroupRef { id: cloudflare_r2_bucket_item_write_observed_permission_group_id }
+fn r2_bucket_item_write_permission_group() -> extdeps.cloudflare.account_api_tokens.PermissionGroupRef {
+  extdeps.cloudflare.account_api_tokens.PermissionGroupRef { id: cloudflare_r2_bucket_item_write_observed_permission_group_id }
 }
 
-data cloudflare_r2_storage_write_observed_permission_group_id: NonEmptyStr = "bf7481a1826f439697cb59a20b22293e"
+data cloudflare_r2_storage_write_observed_permission_group_id: std.types.NonEmptyStr = "bf7481a1826f439697cb59a20b22293e"
 
-fn r2_storage_write_permission_group() -> PermissionGroupRef {
-  PermissionGroupRef { id: cloudflare_r2_storage_write_observed_permission_group_id }
+fn r2_storage_write_permission_group() -> extdeps.cloudflare.account_api_tokens.PermissionGroupRef {
+  extdeps.cloudflare.account_api_tokens.PermissionGroupRef { id: cloudflare_r2_storage_write_observed_permission_group_id }
 }
 
-data cloudflare_permission_group_observation_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.cloudflare.r2_permission_group_observe", decl_name: "cloudflare_fleet_bootstrap_observed_permission_group_id"),
+data cloudflare_permission_group_observation_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.cloudflare.r2_permission_group_observe", decl_name: "cloudflare_fleet_bootstrap_observed_permission_group_id"),
     reason: "the bootstrap group id is recorded but nothing verifies the credential in custody holds it",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when an executing entry reads the token's own permission groups from Cloudflare -- a token-verify operation this repository does not model yet -- and refuses when they disagree with cloudflare_bootstrap_token_shape's declared grants; comparing this constant to another authored constant does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.cloudflare.r2_permission_group_observe", decl_name: "observe_account_permission_groups_wet"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.cloudflare.r2_permission_group_observe", decl_name: "observe_account_permission_groups_wet"),
     reason: "the listing now executes from a dispatch mode, and the permission group ids consumers read are still authored constants beside it rather than the listing's own output",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when the observed permission group rows below are DERIVED from this entry's listing rather than transcribed beside it -- an artifact-backed observation a consumer reads, not a receipt a human copies from"
     )
   ),
 ]
 
-fn observe_account_permission_groups_wet() -> ProcessExit {
+fn observe_account_permission_groups_wet() -> std.process.ProcessExit {
   match observe_account_permission_groups_standing() {
-    PermissionGroupListingRefused { cause: cause } => exit_failure(reason: cause as String)
+    PermissionGroupListingRefused { cause: cause } => std.process.exit_failure(reason: cause as String)
     PermissionGroupsListed { rendered: rendered } => {
-      let written = Filesystem.Write(
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: r2_mint_preflight_receipt_path,
         content: rendered,
       )
       if written.success {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: concat("THE PREFLIGHT LISTED AND ITS RECEIPT COULD NOT BE WRITTEN: ", written.error))
+        std.process.exit_failure(reason: concat("THE PREFLIGHT LISTED AND ITS RECEIPT COULD NOT BE WRITTEN: ", written.error))
       }
     }
   }

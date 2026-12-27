@@ -1,82 +1,70 @@
 module gunbc.design.gunb_ai_hues
 
-import std.types { String, Int, List }
-import std.optional { Optional, Absent, Present }
-import extdeps.color.srgb { Srgb8, hsl_to_srgb8 }
-import std.error_primitives { pure_dag_seam_unreachable_int }
-import std.measure { Degree, degree, degree_count, Percent, percent, percent_count }
-import extdeps.languages.css.values {
-  CssHsl, CssColorComponent, ComponentVar, ComponentPercent, CssVarRef,
-}
-import gunbc.design.palette {
-  Swatch, SwatchSet, SwatchSetProvenance, SwatchMember,
-  swatch_filed, swatches_of, swatch_set_admissible,
-}
 
-data gunb_ai_hues_provenance: SwatchSetProvenance = HouseAuthored {
+data gunb_ai_hues_provenance: gunbc.design.palette.SwatchSetProvenance = HouseAuthored {
   note: "The four live gunb.ai hue families (warm/umber-sand neutrals, moss, clay, brass) plus their in-family steps, first lifted from the formerly hand-maintained site's :root block, and now the source it is rendered from, so palette is the only colour authority. Operator pick A 2026-10-16; values track the live look and move when the redesign retunes them.",
 }
 
-data near_black: Swatch = live_swatch(name: "near-black", token: live_token_void)
-data soot: Swatch = live_swatch(name: "soot", token: live_token_void_up)
-data graphite: Swatch = live_swatch(name: "graphite", token: live_token_void_up2)
+data near_black: gunbc.design.palette.Swatch = live_swatch(name: "near-black", token: live_token_void)
+data soot: gunbc.design.palette.Swatch = live_swatch(name: "soot", token: live_token_void_up)
+data graphite: gunbc.design.palette.Swatch = live_swatch(name: "graphite", token: live_token_void_up2)
 
-data sand: Swatch = live_swatch(name: "sand", token: live_token_stone)
-data taupe: Swatch = live_swatch(name: "taupe", token: live_token_stone_dim)
-data umber: Swatch = live_swatch(name: "umber", token: live_token_stone_faint)
-data warm_white: Swatch = live_swatch(name: "warm-white", token: live_token_warm_white)
-data off_white: Swatch = live_swatch(name: "off-white", token: live_token_warm_white_dim)
+data sand: gunbc.design.palette.Swatch = live_swatch(name: "sand", token: live_token_stone)
+data taupe: gunbc.design.palette.Swatch = live_swatch(name: "taupe", token: live_token_stone_dim)
+data umber: gunbc.design.palette.Swatch = live_swatch(name: "umber", token: live_token_stone_faint)
+data warm_white: gunbc.design.palette.Swatch = live_swatch(name: "warm-white", token: live_token_warm_white)
+data off_white: gunbc.design.palette.Swatch = live_swatch(name: "off-white", token: live_token_warm_white_dim)
 
-data moss: Swatch = live_swatch(name: "moss", token: live_token_moss)
-data moss_deep: Swatch = live_swatch(name: "moss-deep", token: live_token_moss_dim)
-data clay: Swatch = live_swatch(name: "clay", token: live_token_clay)
-data clay_deep: Swatch = live_swatch(name: "clay-deep", token: live_token_clay_dim)
-data brass: Swatch = live_swatch(name: "brass", token: live_token_brass)
-data brass_deep: Swatch = live_swatch(name: "brass-deep", token: live_token_brass_dim)
+data moss: gunbc.design.palette.Swatch = live_swatch(name: "moss", token: live_token_moss)
+data moss_deep: gunbc.design.palette.Swatch = live_swatch(name: "moss-deep", token: live_token_moss_dim)
+data clay: gunbc.design.palette.Swatch = live_swatch(name: "clay", token: live_token_clay)
+data clay_deep: gunbc.design.palette.Swatch = live_swatch(name: "clay-deep", token: live_token_clay_dim)
+data brass: gunbc.design.palette.Swatch = live_swatch(name: "brass", token: live_token_brass)
+data brass_deep: gunbc.design.palette.Swatch = live_swatch(name: "brass-deep", token: live_token_brass_dim)
 
-data gunb_ai_hue_members: List<SwatchMember> = [
-  swatch_filed(sw: near_black),
-  swatch_filed(sw: soot),
-  swatch_filed(sw: graphite),
-  swatch_filed(sw: sand),
-  swatch_filed(sw: taupe),
-  swatch_filed(sw: umber),
-  swatch_filed(sw: warm_white),
-  swatch_filed(sw: off_white),
-  swatch_filed(sw: moss),
-  swatch_filed(sw: moss_deep),
-  swatch_filed(sw: clay),
-  swatch_filed(sw: clay_deep),
-  swatch_filed(sw: brass),
-  swatch_filed(sw: brass_deep),
+data gunb_ai_hue_members: std.types.List<gunbc.design.palette.SwatchMember> = [
+  gunbc.design.palette.swatch_filed(sw: near_black),
+  gunbc.design.palette.swatch_filed(sw: soot),
+  gunbc.design.palette.swatch_filed(sw: graphite),
+  gunbc.design.palette.swatch_filed(sw: sand),
+  gunbc.design.palette.swatch_filed(sw: taupe),
+  gunbc.design.palette.swatch_filed(sw: umber),
+  gunbc.design.palette.swatch_filed(sw: warm_white),
+  gunbc.design.palette.swatch_filed(sw: off_white),
+  gunbc.design.palette.swatch_filed(sw: moss),
+  gunbc.design.palette.swatch_filed(sw: moss_deep),
+  gunbc.design.palette.swatch_filed(sw: clay),
+  gunbc.design.palette.swatch_filed(sw: clay_deep),
+  gunbc.design.palette.swatch_filed(sw: brass),
+  gunbc.design.palette.swatch_filed(sw: brass_deep),
 ]
 
-data theme_chrome_black: Swatch = Swatch { name: "theme-chrome-black", color: Srgb8 { r: 12, g: 13, b: 12 } }
+data theme_chrome_black: gunbc.design.palette.Swatch = gunbc.design.palette.Swatch { name: "theme-chrome-black", color: extdeps.color.srgb.Srgb8 { r: 12, g: 13, b: 12 } }
 
-data gunb_ai_hues: SwatchSet = SwatchSet {
+data gunb_ai_hues: gunbc.design.palette.SwatchSet = gunbc.design.palette.SwatchSet {
   name: "gunb-ai-hues",
   provenance: gunb_ai_hues_provenance,
   members: gunb_ai_hue_members,
 }
 
 fn gunb_ai_hues_admissible() -> Bool {
-  swatch_set_admissible(s: gunb_ai_hues)
+  gunbc.design.palette.swatch_set_admissible(s: gunb_ai_hues)
 }
 
-data seal_white: Swatch = Swatch { name: "seal-white", color: Srgb8 { r: 244, g: 239, b: 230 } }
+data seal_white: gunbc.design.palette.Swatch = gunbc.design.palette.Swatch { name: "seal-white", color: extdeps.color.srgb.Srgb8 { r: 244, g: 239, b: 230 } }
 
 type HueDegrees {
   name: String
-  degrees: Degree
+  degrees: std.measure.Degree
 }
 
 type PercentParameter {
   name: String
-  percent: Percent
+  percent: std.measure.Percent
 }
 
 type LivePercent
-  = PercentLiteral { n: Percent }
+  = PercentLiteral { n: std.measure.Percent }
   | PercentParam { parameter: PercentParameter }
 
 type LiveColorToken {
@@ -84,69 +72,69 @@ type LiveColorToken {
   hue: HueDegrees
   saturation: LivePercent
   lightness: LivePercent
-  alpha_milli: Optional<Int>
+  alpha_milli: std.optional.Optional<Int>
 }
 
-data live_hue_warm: HueDegrees = HueDegrees { name: "hue-warm", degrees: degree(count: 37) }
-data live_hue_moss: HueDegrees = HueDegrees { name: "hue-moss", degrees: degree(count: 134) }
-data live_hue_clay: HueDegrees = HueDegrees { name: "hue-clay", degrees: degree(count: 3) }
-data live_hue_brass: HueDegrees = HueDegrees { name: "hue-brass", degrees: degree(count: 43) }
+data live_hue_warm: HueDegrees = HueDegrees { name: "hue-warm", degrees: std.measure.degree(count: 37) }
+data live_hue_moss: HueDegrees = HueDegrees { name: "hue-moss", degrees: std.measure.degree(count: 134) }
+data live_hue_clay: HueDegrees = HueDegrees { name: "hue-clay", degrees: std.measure.degree(count: 3) }
+data live_hue_brass: HueDegrees = HueDegrees { name: "hue-brass", degrees: std.measure.degree(count: 43) }
 
-data live_accent_saturation: PercentParameter = PercentParameter { name: "accent-sat", percent: percent(count: 36) }
-data live_accent_lightness: PercentParameter = PercentParameter { name: "accent-l", percent: percent(count: 48) }
+data live_accent_saturation: PercentParameter = PercentParameter { name: "accent-sat", percent: std.measure.percent(count: 36) }
+data live_accent_lightness: PercentParameter = PercentParameter { name: "accent-l", percent: std.measure.percent(count: 48) }
 
-data live_token_moss: LiveColorToken = LiveColorToken { name: "moss", hue: live_hue_moss, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentParam { parameter: live_accent_lightness }, alpha_milli: Absent }
-data live_token_moss_dim: LiveColorToken = LiveColorToken { name: "moss-dim", hue: live_hue_moss, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentLiteral { n: percent(count: 36) }, alpha_milli: Absent }
-data live_token_moss_subtle: LiveColorToken = LiveColorToken { name: "moss-subtle", hue: live_hue_moss, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentParam { parameter: live_accent_lightness }, alpha_milli: Present { value: 140 } }
-data live_token_clay: LiveColorToken = LiveColorToken { name: "clay", hue: live_hue_clay, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentParam { parameter: live_accent_lightness }, alpha_milli: Absent }
-data live_token_clay_dim: LiveColorToken = LiveColorToken { name: "clay-dim", hue: live_hue_clay, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentLiteral { n: percent(count: 36) }, alpha_milli: Absent }
-data live_token_clay_subtle: LiveColorToken = LiveColorToken { name: "clay-subtle", hue: live_hue_clay, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentParam { parameter: live_accent_lightness }, alpha_milli: Present { value: 140 } }
-data live_token_brass: LiveColorToken = LiveColorToken { name: "brass", hue: live_hue_brass, saturation: PercentLiteral { n: percent(count: 34) }, lightness: PercentLiteral { n: percent(count: 54) }, alpha_milli: Absent }
-data live_token_brass_dim: LiveColorToken = LiveColorToken { name: "brass-dim", hue: live_hue_brass, saturation: PercentLiteral { n: percent(count: 28) }, lightness: PercentLiteral { n: percent(count: 40) }, alpha_milli: Absent }
-data live_token_brass_subtle: LiveColorToken = LiveColorToken { name: "brass-subtle", hue: live_hue_brass, saturation: PercentLiteral { n: percent(count: 34) }, lightness: PercentLiteral { n: percent(count: 54) }, alpha_milli: Present { value: 130 } }
-data live_token_void: LiveColorToken = LiveColorToken { name: "void", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 0) }, lightness: PercentLiteral { n: percent(count: 5) }, alpha_milli: Absent }
-data live_token_void_up: LiveColorToken = LiveColorToken { name: "void-up", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 3) }, lightness: PercentLiteral { n: percent(count: 8) }, alpha_milli: Absent }
-data live_token_void_up2: LiveColorToken = LiveColorToken { name: "void-up2", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 4) }, lightness: PercentLiteral { n: percent(count: 11) }, alpha_milli: Absent }
-data live_token_stone: LiveColorToken = LiveColorToken { name: "stone", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 20) }, lightness: PercentLiteral { n: percent(count: 76) }, alpha_milli: Absent }
-data live_token_stone_dim: LiveColorToken = LiveColorToken { name: "stone-dim", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 12) }, lightness: PercentLiteral { n: percent(count: 55) }, alpha_milli: Absent }
-data live_token_stone_faint: LiveColorToken = LiveColorToken { name: "stone-faint", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 10) }, lightness: PercentLiteral { n: percent(count: 38) }, alpha_milli: Absent }
-data live_token_warm_white: LiveColorToken = LiveColorToken { name: "warm-white", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 27) }, lightness: PercentLiteral { n: percent(count: 94) }, alpha_milli: Absent }
-data live_token_warm_white_dim: LiveColorToken = LiveColorToken { name: "warm-white-dim", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 18) }, lightness: PercentLiteral { n: percent(count: 87) }, alpha_milli: Absent }
-data live_token_border_dark: LiveColorToken = LiveColorToken { name: "border-dark", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 20) }, lightness: PercentLiteral { n: percent(count: 76) }, alpha_milli: Present { value: 80 } }
-data live_token_border_dark_strong: LiveColorToken = LiveColorToken { name: "border-dark-strong", hue: live_hue_warm, saturation: PercentLiteral { n: percent(count: 20) }, lightness: PercentLiteral { n: percent(count: 76) }, alpha_milli: Present { value: 160 } }
+data live_token_moss: LiveColorToken = LiveColorToken { name: "moss", hue: live_hue_moss, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentParam { parameter: live_accent_lightness }, alpha_milli: std.optional.Absent }
+data live_token_moss_dim: LiveColorToken = LiveColorToken { name: "moss-dim", hue: live_hue_moss, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentLiteral { n: std.measure.percent(count: 36) }, alpha_milli: std.optional.Absent }
+data live_token_moss_subtle: LiveColorToken = LiveColorToken { name: "moss-subtle", hue: live_hue_moss, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentParam { parameter: live_accent_lightness }, alpha_milli: std.optional.Present { value: 140 } }
+data live_token_clay: LiveColorToken = LiveColorToken { name: "clay", hue: live_hue_clay, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentParam { parameter: live_accent_lightness }, alpha_milli: std.optional.Absent }
+data live_token_clay_dim: LiveColorToken = LiveColorToken { name: "clay-dim", hue: live_hue_clay, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentLiteral { n: std.measure.percent(count: 36) }, alpha_milli: std.optional.Absent }
+data live_token_clay_subtle: LiveColorToken = LiveColorToken { name: "clay-subtle", hue: live_hue_clay, saturation: PercentParam { parameter: live_accent_saturation }, lightness: PercentParam { parameter: live_accent_lightness }, alpha_milli: std.optional.Present { value: 140 } }
+data live_token_brass: LiveColorToken = LiveColorToken { name: "brass", hue: live_hue_brass, saturation: PercentLiteral { n: std.measure.percent(count: 34) }, lightness: PercentLiteral { n: std.measure.percent(count: 54) }, alpha_milli: std.optional.Absent }
+data live_token_brass_dim: LiveColorToken = LiveColorToken { name: "brass-dim", hue: live_hue_brass, saturation: PercentLiteral { n: std.measure.percent(count: 28) }, lightness: PercentLiteral { n: std.measure.percent(count: 40) }, alpha_milli: std.optional.Absent }
+data live_token_brass_subtle: LiveColorToken = LiveColorToken { name: "brass-subtle", hue: live_hue_brass, saturation: PercentLiteral { n: std.measure.percent(count: 34) }, lightness: PercentLiteral { n: std.measure.percent(count: 54) }, alpha_milli: std.optional.Present { value: 130 } }
+data live_token_void: LiveColorToken = LiveColorToken { name: "void", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 0) }, lightness: PercentLiteral { n: std.measure.percent(count: 5) }, alpha_milli: std.optional.Absent }
+data live_token_void_up: LiveColorToken = LiveColorToken { name: "void-up", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 3) }, lightness: PercentLiteral { n: std.measure.percent(count: 8) }, alpha_milli: std.optional.Absent }
+data live_token_void_up2: LiveColorToken = LiveColorToken { name: "void-up2", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 4) }, lightness: PercentLiteral { n: std.measure.percent(count: 11) }, alpha_milli: std.optional.Absent }
+data live_token_stone: LiveColorToken = LiveColorToken { name: "stone", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 20) }, lightness: PercentLiteral { n: std.measure.percent(count: 76) }, alpha_milli: std.optional.Absent }
+data live_token_stone_dim: LiveColorToken = LiveColorToken { name: "stone-dim", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 12) }, lightness: PercentLiteral { n: std.measure.percent(count: 55) }, alpha_milli: std.optional.Absent }
+data live_token_stone_faint: LiveColorToken = LiveColorToken { name: "stone-faint", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 10) }, lightness: PercentLiteral { n: std.measure.percent(count: 38) }, alpha_milli: std.optional.Absent }
+data live_token_warm_white: LiveColorToken = LiveColorToken { name: "warm-white", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 27) }, lightness: PercentLiteral { n: std.measure.percent(count: 94) }, alpha_milli: std.optional.Absent }
+data live_token_warm_white_dim: LiveColorToken = LiveColorToken { name: "warm-white-dim", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 18) }, lightness: PercentLiteral { n: std.measure.percent(count: 87) }, alpha_milli: std.optional.Absent }
+data live_token_border_dark: LiveColorToken = LiveColorToken { name: "border-dark", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 20) }, lightness: PercentLiteral { n: std.measure.percent(count: 76) }, alpha_milli: std.optional.Present { value: 80 } }
+data live_token_border_dark_strong: LiveColorToken = LiveColorToken { name: "border-dark-strong", hue: live_hue_warm, saturation: PercentLiteral { n: std.measure.percent(count: 20) }, lightness: PercentLiteral { n: std.measure.percent(count: 76) }, alpha_milli: std.optional.Present { value: 160 } }
 
-data live_color_tokens: List<LiveColorToken> = [live_token_moss, live_token_moss_dim, live_token_moss_subtle, live_token_clay, live_token_clay_dim, live_token_clay_subtle, live_token_brass, live_token_brass_dim, live_token_brass_subtle, live_token_void, live_token_void_up, live_token_void_up2, live_token_stone, live_token_stone_dim, live_token_stone_faint, live_token_warm_white, live_token_warm_white_dim, live_token_border_dark, live_token_border_dark_strong]
+data live_color_tokens: std.types.List<LiveColorToken> = [live_token_moss, live_token_moss_dim, live_token_moss_subtle, live_token_clay, live_token_clay_dim, live_token_clay_subtle, live_token_brass, live_token_brass_dim, live_token_brass_subtle, live_token_void, live_token_void_up, live_token_void_up2, live_token_stone, live_token_stone_dim, live_token_stone_faint, live_token_warm_white, live_token_warm_white_dim, live_token_border_dark, live_token_border_dark_strong]
 
 fn live_percent_value(p: LivePercent) -> Int {
   match p {
-    PercentLiteral { n: n } => 0 + percent_count(p: n)
-    PercentParam { parameter: q } => 0 + percent_count(p: q.percent)
+    PercentLiteral { n: n } => 0 + std.measure.percent_count(p: n)
+    PercentParam { parameter: q } => 0 + std.measure.percent_count(p: q.percent)
   }
 }
 
-fn live_percent_component(p: LivePercent) -> CssColorComponent {
+fn live_percent_component(p: LivePercent) -> extdeps.languages.css.values.CssColorComponent {
   match p {
-    PercentLiteral { n: n } => ComponentPercent { n: 0 + percent_count(p: n) }
-    PercentParam { parameter: q } => ComponentVar { reference: CssVarRef { name: q.name } }
+    PercentLiteral { n: n } => extdeps.languages.css.values.ComponentPercent { n: 0 + std.measure.percent_count(p: n) }
+    PercentParam { parameter: q } => extdeps.languages.css.values.ComponentVar { reference: extdeps.languages.css.values.CssVarRef { name: q.name } }
   }
 }
 
-fn live_token_css(t: LiveColorToken) -> CssHsl {
-  CssHsl {
-    hue: ComponentVar { reference: CssVarRef { name: t.hue.name } },
+fn live_token_css(t: LiveColorToken) -> extdeps.languages.css.values.CssHsl {
+  extdeps.languages.css.values.CssHsl {
+    hue: extdeps.languages.css.values.ComponentVar { reference: extdeps.languages.css.values.CssVarRef { name: t.hue.name } },
     saturation: live_percent_component(p: t.saturation),
     lightness: live_percent_component(p: t.lightness),
     alpha_milli: t.alpha_milli,
   }
 }
 
-fn live_token_srgb8(t: LiveColorToken) -> Srgb8 {
-  match hsl_to_srgb8(hue: 0 + degree_count(d: t.hue.degrees), sat_pct: live_percent_value(p: t.saturation), light_pct: live_percent_value(p: t.lightness)) {
-    Present { value: c } => c
-    Absent => Srgb8 { r: pure_dag_seam_unreachable_int(), g: pure_dag_seam_unreachable_int(), b: pure_dag_seam_unreachable_int() }
+fn live_token_srgb8(t: LiveColorToken) -> extdeps.color.srgb.Srgb8 {
+  match extdeps.color.srgb.hsl_to_srgb8(hue: 0 + std.measure.degree_count(d: t.hue.degrees), sat_pct: live_percent_value(p: t.saturation), light_pct: live_percent_value(p: t.lightness)) {
+    std.optional.Present { value: c } => c
+    std.optional.Absent => extdeps.color.srgb.Srgb8 { r: std.error_primitives.pure_dag_seam_unreachable_int(), g: std.error_primitives.pure_dag_seam_unreachable_int(), b: std.error_primitives.pure_dag_seam_unreachable_int() }
   }
 }
 
-fn live_swatch(name: String, token: LiveColorToken) -> Swatch {
-  Swatch { name: name, color: live_token_srgb8(t: token) }
+fn live_swatch(name: String, token: LiveColorToken) -> gunbc.design.palette.Swatch {
+  gunbc.design.palette.Swatch { name: name, color: live_token_srgb8(t: token) }
 }

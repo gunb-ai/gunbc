@@ -1,52 +1,37 @@
 module test.claim.canonical_map_rendering_witness
 
-import std.types { String, Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.primitive_identity {
-  TraversalOrder,
-  CanonicalOrder,
-  HostUnspecifiedOrder,
-  primitive_identity_for_canonical_name,
-  primitive_traversal_order_for_identity,
-}
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data interpolating_a_map_is_refused_at_the_emitted_site: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module cmr_interp\n\nfn show(m: Map<String, Int>) -> String {\n  \"m=\{m}\"\n}\n")), "src/cmr_interp.rs", ["EMIT REFUSED: string interpolation renders a Map"], [])
+test data interpolating_a_map_is_refused_at_the_emitted_site: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cmr_interp\n\nfn show(m: Map<String, Int>) -> String {\n  \"m=\{m}\"\n}\n")), "src/cmr_interp.rs", ["EMIT REFUSED: string interpolation renders a Map"], [])
 
-test data to_string_of_a_map_is_refused_at_the_emitted_site: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module cmr_tostr\n\nfn show(m: Map<String, Int>) -> String {\n  to_string(m)\n}\n")), "src/cmr_tostr.rs", ["EMIT REFUSED: to_string renders a Map"], [])
+test data to_string_of_a_map_is_refused_at_the_emitted_site: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cmr_tostr\n\nfn show(m: Map<String, Int>) -> String {\n  to_string(m)\n}\n")), "src/cmr_tostr.rs", ["EMIT REFUSED: to_string renders a Map"], [])
 
-test data interpolating_a_scalar_still_emits_format_and_no_refusal: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module cmr_scalar\n\nfn show(n: Int) -> String {\n  \"n=\{n}\"\n}\n")), "src/cmr_scalar.rs", ["format!("], ["EMIT REFUSED", "compile_error!"])
+test data interpolating_a_scalar_still_emits_format_and_no_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cmr_scalar\n\nfn show(n: Int) -> String {\n  \"n=\{n}\"\n}\n")), "src/cmr_scalar.rs", ["format!("], ["EMIT REFUSED", "compile_error!"])
 
-fn traversal_order_of(name: String) -> TraversalOrder? {
-  match primitive_identity_for_canonical_name(authored_symbol: name) {
-    Present { value: identity } => primitive_traversal_order_for_identity(identity: identity)
+fn traversal_order_of(name: String) -> std.primitive_identity.TraversalOrder? {
+  match std.primitive_identity.primitive_identity_for_canonical_name(authored_symbol: name) {
+    Present { value: identity } => std.primitive_identity.primitive_traversal_order_for_identity(identity: identity)
     Absent => none
   }
 }
 
 test fn to_string_is_classified_canonical_order_by_the_gate_route() -> Bool {
   match traversal_order_of(name: "to_string") {
-    Present { value: order } => order == CanonicalOrder
+    Present { value: order } => order == std.primitive_identity.CanonicalOrder
     Absent => false
   }
 }
 
 test fn map_keys_is_still_host_unspecified_by_the_same_route() -> Bool {
   match traversal_order_of(name: "map_keys") {
-    Present { value: order } => order == HostUnspecifiedOrder
+    Present { value: order } => order == std.primitive_identity.HostUnspecifiedOrder
     Absent => false
   }
 }
 
-test data emitted_sort_by_compares_through_the_canonical_key_admission: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module cmr_sortby\n\nfn order(xs: List<String>) -> List<String> {\n  xs |> sort_by(s => s)\n}\n")), "src/cmr_sortby.rs", ["v1_rt::canonical_key_cmp(&__ka, &__kb)"], ["partial_cmp(&__kb).unwrap_or"])
+test data emitted_sort_by_compares_through_the_canonical_key_admission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cmr_sortby\n\nfn order(xs: List<String>) -> List<String> {\n  xs |> sort_by(s => s)\n}\n")), "src/cmr_sortby.rs", ["v1_rt::canonical_key_cmp(&__ka, &__kb)"], ["partial_cmp(&__kb).unwrap_or"])

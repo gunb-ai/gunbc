@@ -1,37 +1,6 @@
 module v1.compiler.stage0_crates
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import v1.std.core { TextFile }
-import v1.compiler.emit_rust { emit_non_empty_wrappers, emit_cargo_dep, emit_cargo_dep_no_default_features, emit_cargo_features_section, generated_rust_lint_relaxations }
-import v1.compiler.runtime_rust { rust_runtime_cargo_features, rt_text_lookup_work_counter_forward }
-import extdeps.rust.cargo { CargoDependency, CargoFeature, RegistryDep, LocalPathDep }
-import gunbc.rust_emitted_crate { EmittedCrateDependencyDemand }
-import extdeps.rust.version { render_cargo_package_header_prefix }
-import gunbc.rust_crate_package_ident {
-  PackageIdentBinding,
-  PackageIdentRefusalCause,
-  PackageIdentSetOk,
-  package_ident_bound,
-  package_ident_refusal_message,
-  PackageIdentSetRefused,
-  rust_crate_package_idents
-}
-import gunbc.stage0.stage0_partition_package_graph {
-  partition_package_dependency_names_over,
-  stage0_host_shell_dependency_names
-}
-import gunbc.stage0.stage0_emitted_edge_admission { partition_module_owner_packages_over }
-import gunbc.stage0.stage0_cargo_manifest { stage0_package_root, stage0_source_dir_relative_to_package }
-import gunbc.stage0.stage0_crate_partition_generated {
-  GeneratedEmitCoreCrate,
-  GeneratedFacadeCrate,
-  GeneratedFoundationCrate,
-  GeneratedLayeredCoreCrate,
-  GeneratedPartitionCrateKind,
-  GeneratedPartitionCrateRow,
-  generated_partition_crate_rows
-}
 
 type Stage0CrateKind
   = FoundationCrate
@@ -46,11 +15,11 @@ type Stage0CrateSpec {
   header_doc: String
   modules: List<String>
   reexport_packages: List<String>
-  dependencies: List<CargoDependency>
-  features: List<CargoFeature>
+  dependencies: List<extdeps.rust.cargo.CargoDependency>
+  features: List<extdeps.rust.cargo.CargoFeature>
   carries_non_empty_wrappers: Bool
-  package_idents: List<PackageIdentBinding>
-  partition_rows: List<GeneratedPartitionCrateRow>
+  package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>
+  partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
 }
 
 type Stage0CratePlan {
@@ -58,7 +27,7 @@ type Stage0CratePlan {
 }
 
 fn stage0_crate_allow_block() -> String {
-  let lints = generated_rust_lint_relaxations
+  let lints = v1.compiler.emit_rust.generated_rust_lint_relaxations
     |> map(lint => concat("    ", lint))
     |> join(separator: ",\n")
   [
@@ -78,8 +47,8 @@ fn stage0_foundation_header_doc() -> String {
     "//!",
     concat(
       concat(
-        concat("//! Module bodies remain generated into `", stage0_package_root),
-        stage0_source_dir_relative_to_package
+        concat("//! Module bodies remain generated into `", gunbc.stage0.stage0_cargo_manifest.stage0_package_root),
+        gunbc.stage0.stage0_cargo_manifest.stage0_source_dir_relative_to_package
       ),
       "`. The root"
     ),
@@ -133,7 +102,7 @@ type Stage0PackageCrateDirLookup
   | Stage0PackageCrateDirRefused { cause: Stage0PackageCrateDirRefusalCause }
 
 type Stage0ReexportPathDepsOutcome
-  = Stage0ReexportPathDepsOk { deps: List<CargoDependency> }
+  = Stage0ReexportPathDepsOk { deps: List<extdeps.rust.cargo.CargoDependency> }
   | Stage0ReexportPathDepsRefused { cause: Stage0PackageCrateDirRefusalCause }
 
 type Stage0EmitShellReexportsOutcome
@@ -142,7 +111,7 @@ type Stage0EmitShellReexportsOutcome
   | Stage0EmitShellReexportsIdentUnbound { package_name: String }
 
 type Stage0PartitionRowDepsOutcome
-  = Stage0PartitionRowDepsOk { deps: List<CargoDependency> }
+  = Stage0PartitionRowDepsOk { deps: List<extdeps.rust.cargo.CargoDependency> }
   | Stage0PartitionRowDepsRefused { cause: Stage0PackageCrateDirRefusalCause }
 
 type Stage0PartitionRowSpecOutcome
@@ -152,10 +121,10 @@ type Stage0PartitionRowSpecOutcome
 type Stage0CratePlanOutcome
   = Stage0CratePlanOk { plan: Stage0CratePlan }
   | Stage0CratePlanRefused { cause: Stage0PackageCrateDirRefusalCause }
-  | Stage0CratePlanIdentRefused { cause: PackageIdentRefusalCause }
+  | Stage0CratePlanIdentRefused { cause: gunbc.rust_crate_package_ident.PackageIdentRefusalCause }
 
 type Stage0CrateLibEmitOutcome
-  = Stage0CrateLibEmitOk { file: TextFile }
+  = Stage0CrateLibEmitOk { file: v1.std.core.TextFile }
   | Stage0CrateLibEmitRefused { cause: Stage0ModuleOwnerRefusalCause }
   | Stage0CrateLibEmitIdentUnbound { package_name: String }
 
@@ -166,15 +135,15 @@ type Stage0ReexportLinesOutcome
 type Stage0CrateBoundaryEmitRefusalCause
   = Stage0CrateBoundaryEmitModuleOwnerMissing { module_basename: String }
   | Stage0CrateBoundaryEmitPackageCrateDirMissing { package_name: String }
-  | Stage0CrateBoundaryEmitPackageIdentRefused { cause: PackageIdentRefusalCause }
+  | Stage0CrateBoundaryEmitPackageIdentRefused { cause: gunbc.rust_crate_package_ident.PackageIdentRefusalCause }
   | Stage0CrateBoundaryEmitPackageIdentUnbound { package_name: String }
 
 type Stage0CrateBoundaryEmitOutcome
-  = Stage0CrateBoundaryEmitOk { files: List<TextFile> }
+  = Stage0CrateBoundaryEmitOk { files: List<v1.std.core.TextFile> }
   | Stage0CrateBoundaryEmitRefused { cause: Stage0CrateBoundaryEmitRefusalCause }
 
-fn stage0_lookup_module_owner_package_name(module_basename: String, rows: List<GeneratedPartitionCrateRow>) -> Stage0ModuleOwnerLookup {
-  let package_name = partition_module_owner_packages_over(module_basename: module_basename, rows: rows)
+fn stage0_lookup_module_owner_package_name(module_basename: String, rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> Stage0ModuleOwnerLookup {
+  let package_name = gunbc.stage0.stage0_emitted_edge_admission.partition_module_owner_packages_over(module_basename: module_basename, rows: rows)
     |> fold(init: "", f: fn(acc, pkg) { if acc == "" { pkg } else { acc } })
   if package_name == "" {
     Stage0ModuleOwnerRefused {
@@ -185,7 +154,7 @@ fn stage0_lookup_module_owner_package_name(module_basename: String, rows: List<G
   }
 }
 
-fn stage0_lookup_package_crate_dir(package_name: String, rows: List<GeneratedPartitionCrateRow>) -> Stage0PackageCrateDirLookup {
+fn stage0_lookup_package_crate_dir(package_name: String, rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> Stage0PackageCrateDirLookup {
   let matches = rows
     |> filter(row => row.package_name == package_name)
   let crate_dir = matches
@@ -232,7 +201,7 @@ fn stage0_crate_boundary_emit_refusal_message(
         package_name
       )
     Stage0CrateBoundaryEmitPackageIdentRefused { cause: cause } =>
-      concat("stage0 partition emit refused: ", package_ident_refusal_message(cause: cause))
+      concat("stage0 partition emit refused: ", gunbc.rust_crate_package_ident.package_ident_refusal_message(cause: cause))
     Stage0CrateBoundaryEmitPackageIdentUnbound { package_name: package_name } =>
       concat(
         "stage0 partition emit refused: package is referenced but not in the admitted ident set: ",
@@ -241,11 +210,11 @@ fn stage0_crate_boundary_emit_refusal_message(
   }
 }
 
-fn emitted_crate_registry_dep(name: String, version: String, features: List<String>) -> CargoDependency {
-  CargoDependency { name: name, source: RegistryDep { version: version, default_features: true, features: features } }
+fn emitted_crate_registry_dep(name: String, version: String, features: List<String>) -> extdeps.rust.cargo.CargoDependency {
+  extdeps.rust.cargo.CargoDependency { name: name, source: extdeps.rust.cargo.RegistryDep { version: version, default_features: true, features: features } }
 }
 
-fn emitted_crate_dependencies(demand: EmittedCrateDependencyDemand) -> List<CargoDependency> {
+fn emitted_crate_dependencies(demand: gunbc.rust_emitted_crate.EmittedCrateDependencyDemand) -> List<extdeps.rust.cargo.CargoDependency> {
   let base_deps = [
     emitted_crate_registry_dep(name: "im", version: "15.1", features: ["serde"]),
     emitted_crate_registry_dep(name: "unicode-ident", version: "1", features: []),
@@ -264,9 +233,9 @@ fn emitted_crate_dependencies(demand: EmittedCrateDependencyDemand) -> List<Carg
   let async_deps = if demand.renders_async_services {
     [
       emitted_crate_registry_dep(name: "tokio", version: "1", features: ["full"]),
-      CargoDependency {
+      extdeps.rust.cargo.CargoDependency {
         name: "reqwest",
-        source: RegistryDep { version: "0.12", default_features: false, features: ["json", "rustls-tls", "http2", "charset"] }
+        source: extdeps.rust.cargo.RegistryDep { version: "0.12", default_features: false, features: ["json", "rustls-tls", "http2", "charset"] }
       },
       emitted_crate_registry_dep(name: "async-trait", version: "0.1", features: [])
     ]
@@ -274,23 +243,23 @@ fn emitted_crate_dependencies(demand: EmittedCrateDependencyDemand) -> List<Carg
   concat(base_deps, concat(cli_deps, async_deps))
 }
 
-fn stage0_foundation_runtime_dependencies() -> List<CargoDependency> {
+fn stage0_foundation_runtime_dependencies() -> List<extdeps.rust.cargo.CargoDependency> {
   [
-    CargoDependency { name: "stacker", source: RegistryDep { version: "0.1", default_features: true, features: [] } },
-    CargoDependency { name: "im", source: RegistryDep { version: "15.1", default_features: true, features: ["serde"] } },
-    CargoDependency { name: "libc", source: RegistryDep { version: "0.2", default_features: true, features: [] } },
-    CargoDependency { name: "serde", source: RegistryDep { version: "1", default_features: true, features: ["derive", "rc"] } },
-    CargoDependency { name: "serde_json", source: RegistryDep { version: "1", default_features: true, features: ["arbitrary_precision"] } },
-    CargoDependency { name: "unicode-ident", source: RegistryDep { version: "1", default_features: true, features: [] } },
-    CargoDependency { name: "unicode-properties", source: RegistryDep { version: "0.1", default_features: true, features: ["emoji"] } },
-    CargoDependency { name: "sha2", source: RegistryDep { version: "0.10", default_features: true, features: [] } }
+    extdeps.rust.cargo.CargoDependency { name: "stacker", source: extdeps.rust.cargo.RegistryDep { version: "0.1", default_features: true, features: [] } },
+    extdeps.rust.cargo.CargoDependency { name: "im", source: extdeps.rust.cargo.RegistryDep { version: "15.1", default_features: true, features: ["serde"] } },
+    extdeps.rust.cargo.CargoDependency { name: "libc", source: extdeps.rust.cargo.RegistryDep { version: "0.2", default_features: true, features: [] } },
+    extdeps.rust.cargo.CargoDependency { name: "serde", source: extdeps.rust.cargo.RegistryDep { version: "1", default_features: true, features: ["derive", "rc"] } },
+    extdeps.rust.cargo.CargoDependency { name: "serde_json", source: extdeps.rust.cargo.RegistryDep { version: "1", default_features: true, features: ["arbitrary_precision"] } },
+    extdeps.rust.cargo.CargoDependency { name: "unicode-ident", source: extdeps.rust.cargo.RegistryDep { version: "1", default_features: true, features: [] } },
+    extdeps.rust.cargo.CargoDependency { name: "unicode-properties", source: extdeps.rust.cargo.RegistryDep { version: "0.1", default_features: true, features: ["emoji"] } },
+    extdeps.rust.cargo.CargoDependency { name: "sha2", source: extdeps.rust.cargo.RegistryDep { version: "0.10", default_features: true, features: [] } }
   ]
 }
 
 fn stage0_reexport_path_dependencies_outcome(
   from_crate_dir: String,
   reexport_packages: List<String>,
-  rows: List<GeneratedPartitionCrateRow>
+  rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
 ) -> Stage0ReexportPathDepsOutcome {
   reexport_packages
     |> fold(init: Stage0ReexportPathDepsOk { deps: [] }, f: fn(acc, pkg) {
@@ -302,9 +271,9 @@ fn stage0_reexport_path_dependencies_outcome(
             Stage0PackageCrateDirFound { crate_dir: crate_dir } =>
               Stage0ReexportPathDepsOk {
                 deps: deps |> concat([
-                  CargoDependency {
+                  extdeps.rust.cargo.CargoDependency {
                     name: pkg,
-                    source: LocalPathDep {
+                    source: extdeps.rust.cargo.LocalPathDep {
                       path: partition_crate_dep_path(from_crate_dir: from_crate_dir, to_crate_dir: crate_dir)
                     }
                   }
@@ -317,32 +286,32 @@ fn stage0_reexport_path_dependencies_outcome(
     })
 }
 
-fn stage0_partition_row_kind(row: GeneratedPartitionCrateRow) -> Stage0CrateKind {
+fn stage0_partition_row_kind(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> Stage0CrateKind {
   match row.kind {
-    GeneratedFoundationCrate => FoundationCrate
-    GeneratedLayeredCoreCrate => LayeredCoreCrate
-    GeneratedEmitCoreCrate => EmitCoreCrate
-    GeneratedFacadeCrate => FacadeCrate
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => FoundationCrate
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => LayeredCoreCrate
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => EmitCoreCrate
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => FacadeCrate
   }
 }
 
-fn stage0_partition_row_header_doc(row: GeneratedPartitionCrateRow) -> String {
+fn stage0_partition_row_header_doc(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> String {
   match row.kind {
-    GeneratedFoundationCrate => stage0_foundation_header_doc()
-    GeneratedLayeredCoreCrate => stage0_layered_core_header_doc()
-    GeneratedEmitCoreCrate => stage0_emit_core_header_doc()
-    GeneratedFacadeCrate => partition_facade_header_doc()
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => stage0_foundation_header_doc()
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => stage0_layered_core_header_doc()
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => stage0_emit_core_header_doc()
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => partition_facade_header_doc()
   }
 }
 
 fn stage0_partition_row_dependencies_outcome(
-  row: GeneratedPartitionCrateRow,
-  rows: List<GeneratedPartitionCrateRow>,
-  registry_dependencies: List<CargoDependency>
+  row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow,
+  rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>,
+  registry_dependencies: List<extdeps.rust.cargo.CargoDependency>
 ) -> Stage0PartitionRowDepsOutcome {
   match stage0_reexport_path_dependencies_outcome(
     from_crate_dir: row.crate_dir,
-    reexport_packages: partition_package_dependency_names_over(row: row, rows: rows),
+    reexport_packages: gunbc.stage0.stage0_partition_package_graph.partition_package_dependency_names_over(row: row, rows: rows),
     rows: rows
   ) {
     Stage0ReexportPathDepsOk { deps: path_deps } =>
@@ -354,41 +323,41 @@ fn stage0_partition_row_dependencies_outcome(
   }
 }
 
-fn stage0_features_for_crate_kind(kind: GeneratedPartitionCrateKind) -> List<CargoFeature> {
+fn stage0_features_for_crate_kind(kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateKind) -> List<extdeps.rust.cargo.CargoFeature> {
   match kind {
-    GeneratedFoundationCrate => rust_runtime_cargo_features()
-    GeneratedLayeredCoreCrate => []
-    GeneratedEmitCoreCrate => []
-    GeneratedFacadeCrate => []
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => v1.compiler.runtime_rust.rust_runtime_cargo_features()
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => []
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => []
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => []
   }
 }
 
 fn stage0_partition_row_features(
-  row: GeneratedPartitionCrateRow,
-  deps: List<CargoDependency>,
-  rows: List<GeneratedPartitionCrateRow>
-) -> List<CargoFeature> {
+  row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow,
+  deps: List<extdeps.rust.cargo.CargoDependency>,
+  rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
+) -> List<extdeps.rust.cargo.CargoFeature> {
   match row.kind {
-    GeneratedFoundationCrate => rust_runtime_cargo_features()
-    GeneratedLayeredCoreCrate =>
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => v1.compiler.runtime_rust.rust_runtime_cargo_features()
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate =>
       if stage0_partition_row_forwards_work_counter(row: row, deps: deps, rows: rows) {
-        [rt_text_lookup_work_counter_forward(dependency_package: stage0_foundation_package_name(rows: rows))]
+        [v1.compiler.runtime_rust.rt_text_lookup_work_counter_forward(dependency_package: stage0_foundation_package_name(rows: rows))]
       } else {
         []
       }
-    GeneratedEmitCoreCrate => []
-    GeneratedFacadeCrate => []
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => []
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => []
   }
 }
 
 fn stage0_partition_row_forwards_work_counter(
-  row: GeneratedPartitionCrateRow,
-  deps: List<CargoDependency>,
-  rows: List<GeneratedPartitionCrateRow>
+  row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow,
+  deps: List<extdeps.rust.cargo.CargoDependency>,
+  rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
 ) -> Bool {
   stage0_partition_row_is_layered_core(row: row)
     && stage0_list_contains_package(
-         names: stage0_host_shell_dependency_names(),
+         names: gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_dependency_names(),
          package_name: row.package_name
        )
     && stage0_deps_link_package(
@@ -397,31 +366,31 @@ fn stage0_partition_row_forwards_work_counter(
        )
 }
 
-fn stage0_partition_row_is_layered_core(row: GeneratedPartitionCrateRow) -> Bool {
+fn stage0_partition_row_is_layered_core(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> Bool {
   match row.kind {
-    GeneratedFoundationCrate => false
-    GeneratedLayeredCoreCrate => true
-    GeneratedEmitCoreCrate => false
-    GeneratedFacadeCrate => false
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => false
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => true
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => false
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => false
   }
 }
 
-fn stage0_foundation_package_name(rows: List<GeneratedPartitionCrateRow>) -> String {
+fn stage0_foundation_package_name(rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> String {
   fold(rows, init: "", f: fn(acc, row) {
     if acc != "" { acc } else { stage0_foundation_row_package_name(row: row) }
   })
 }
 
-fn stage0_foundation_row_package_name(row: GeneratedPartitionCrateRow) -> String {
+fn stage0_foundation_row_package_name(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> String {
   match row.kind {
-    GeneratedFoundationCrate => row.package_name
-    GeneratedLayeredCoreCrate => ""
-    GeneratedEmitCoreCrate => ""
-    GeneratedFacadeCrate => ""
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => row.package_name
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => ""
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => ""
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => ""
   }
 }
 
-fn stage0_deps_link_package(deps: List<CargoDependency>, package_name: String) -> Bool {
+fn stage0_deps_link_package(deps: List<extdeps.rust.cargo.CargoDependency>, package_name: String) -> Bool {
   package_name != "" && fold(deps, init: false, f: fn(acc, dep) {
     if acc { true } else { dep.name == package_name }
   })
@@ -434,10 +403,10 @@ fn stage0_list_contains_package(names: List<String>, package_name: String) -> Bo
 }
 
 fn stage0_partition_row_to_spec_outcome(
-  row: GeneratedPartitionCrateRow,
-  package_idents: List<PackageIdentBinding>,
-  rows: List<GeneratedPartitionCrateRow>,
-  registry_dependencies: List<CargoDependency>
+  row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow,
+  package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>,
+  rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>,
+  registry_dependencies: List<extdeps.rust.cargo.CargoDependency>
 ) -> Stage0PartitionRowSpecOutcome {
   match stage0_partition_row_dependencies_outcome(row: row, rows: rows, registry_dependencies: registry_dependencies) {
     Stage0PartitionRowDepsRefused { cause: cause } =>
@@ -461,29 +430,29 @@ fn stage0_partition_row_to_spec_outcome(
   }
 }
 
-fn render_stage0_crate_dep(dep: CargoDependency) -> String {
+fn render_stage0_crate_dep(dep: extdeps.rust.cargo.CargoDependency) -> String {
   match dep.source {
-    RegistryDep { version: version, default_features: default_features, features: features } =>
+    extdeps.rust.cargo.RegistryDep { version: version, default_features: default_features, features: features } =>
       if default_features {
-        emit_cargo_dep(name: dep.name, version: version, features: features)
+        v1.compiler.emit_rust.emit_cargo_dep(name: dep.name, version: version, features: features)
       } else {
-        emit_cargo_dep_no_default_features(name: dep.name, version: version, features: features)
+        v1.compiler.emit_rust.emit_cargo_dep_no_default_features(name: dep.name, version: version, features: features)
       }
-    LocalPathDep { path: path } =>
+    extdeps.rust.cargo.LocalPathDep { path: path } =>
       concat(dep.name, " = { path = \"", path, "\" }\n")
   }
 }
 
-fn emit_stage0_crate_manifest(spec: Stage0CrateSpec) -> TextFile {
+fn emit_stage0_crate_manifest(spec: Stage0CrateSpec) -> v1.std.core.TextFile {
   let deps = spec.dependencies |> map(render_stage0_crate_dep) |> join(separator: "")
   let content = concat(
-    render_cargo_package_header_prefix(name: spec.package_name),
+    extdeps.rust.version.render_cargo_package_header_prefix(name: spec.package_name),
     "\nedition = \"2021\"",
-    emit_cargo_features_section(features: spec.features),
+    v1.compiler.emit_rust.emit_cargo_features_section(features: spec.features),
     "\n\n[dependencies]\n",
     deps
   )
-  TextFile { path: concat(spec.crate_dir, "/Cargo.toml"), content: content }
+  v1.std.core.TextFile { path: concat(spec.crate_dir, "/Cargo.toml"), content: content }
 }
 
 fn stage0_crate_mod_include(module_basename: String) -> String {
@@ -504,7 +473,7 @@ fn render_stage0_foundation_lib(spec: Stage0CrateSpec) -> String {
     includes
   )
   if spec.carries_non_empty_wrappers {
-    concat(head, "\n\n", emit_non_empty_wrappers(), "\n")
+    concat(head, "\n\n", v1.compiler.emit_rust.emit_non_empty_wrappers(), "\n")
   } else {
     concat(head, "\n")
   }
@@ -517,7 +486,7 @@ fn stage0_layered_core_reexport_lines_outcome(spec: Stage0CrateSpec) -> Stage0Re
         Stage0ReexportLinesIdentUnbound { package_name: missing } =>
           Stage0ReexportLinesIdentUnbound { package_name: missing }
         Stage0ReexportLinesOk { lines: lines } =>
-          match package_ident_bound(bindings: spec.package_idents, package_name: pkg) {
+          match gunbc.rust_crate_package_ident.package_ident_bound(bindings: spec.package_idents, package_name: pkg) {
             Absent => Stage0ReexportLinesIdentUnbound { package_name: pkg }
             Present { value: ident } =>
               Stage0ReexportLinesOk { lines: lines |> concat([ident]) }
@@ -532,7 +501,7 @@ fn render_stage0_layered_core_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateL
       Stage0CrateLibEmitIdentUnbound { package_name: package_name }
     Stage0ReexportLinesOk { lines: idents } =>
       Stage0CrateLibEmitOk {
-        file: TextFile {
+        file: v1.std.core.TextFile {
           path: concat(spec.crate_dir, "/src/lib.rs"),
           content: render_stage0_layered_core_lib(spec: spec, reexport_idents: idents)
         }
@@ -558,8 +527,8 @@ fn render_stage0_layered_core_lib(spec: Stage0CrateSpec, reexport_idents: List<S
 
 fn stage0_emit_shell_module_reexports_outcome(
   modules: List<String>,
-  package_idents: List<PackageIdentBinding>,
-  rows: List<GeneratedPartitionCrateRow>
+  package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>,
+  rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
 ) -> Stage0EmitShellReexportsOutcome {
   modules
     |> fold(init: Stage0EmitShellReexportsOk { lines: [] }, f: fn(acc, module_basename) {
@@ -571,7 +540,7 @@ fn stage0_emit_shell_module_reexports_outcome(
         Stage0EmitShellReexportsOk { lines: lines } =>
           match stage0_lookup_module_owner_package_name(module_basename: module_basename, rows: rows) {
             Stage0ModuleOwnerFound { package_name: owner } =>
-              match package_ident_bound(bindings: package_idents, package_name: owner) {
+              match gunbc.rust_crate_package_ident.package_ident_bound(bindings: package_idents, package_name: owner) {
                 Absent => Stage0EmitShellReexportsIdentUnbound { package_name: owner }
                 Present { value: ident } =>
                   Stage0EmitShellReexportsOk {
@@ -599,7 +568,7 @@ fn render_stage0_emit_core_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibE
       Stage0CrateLibEmitIdentUnbound { package_name: package_name }
     Stage0EmitShellReexportsOk { lines: lines } =>
       Stage0CrateLibEmitOk {
-        file: TextFile {
+        file: v1.std.core.TextFile {
           path: concat(spec.crate_dir, "/src/lib.rs"),
           content: concat(
             spec.header_doc, "\n\n",
@@ -634,7 +603,7 @@ fn render_partition_facade_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibE
           Stage0CrateLibEmitIdentUnbound { package_name: package_name }
         Stage0ReexportLinesOk { lines: wrapper_lines } =>
           Stage0CrateLibEmitOk {
-            file: TextFile {
+            file: v1.std.core.TextFile {
               path: concat(spec.crate_dir, "/src/lib.rs"),
               content: concat(
                 spec.header_doc, "\n\n",
@@ -655,7 +624,7 @@ fn partition_facade_wrapper_reexports_outcome(spec: Stage0CrateSpec) -> Stage0Re
         Stage0ReexportLinesIdentUnbound { package_name: missing } =>
           Stage0ReexportLinesIdentUnbound { package_name: missing }
         Stage0ReexportLinesOk { lines: lines } =>
-          match package_ident_bound(bindings: spec.package_idents, package_name: row.package_name) {
+          match gunbc.rust_crate_package_ident.package_ident_bound(bindings: spec.package_idents, package_name: row.package_name) {
             Absent => Stage0ReexportLinesIdentUnbound { package_name: row.package_name }
             Present { value: ident } =>
               Stage0ReexportLinesOk { lines: lines |> concat([concat("pub use ", ident, "::\{NonEmptyBTreeSet, NonEmptyVec};")]) }
@@ -668,7 +637,7 @@ fn emit_stage0_crate_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibEmitOut
   match spec.kind {
     FoundationCrate =>
       Stage0CrateLibEmitOk {
-        file: TextFile {
+        file: v1.std.core.TextFile {
           path: concat(spec.crate_dir, "/src/lib.rs"),
           content: render_stage0_foundation_lib(spec)
         }
@@ -680,19 +649,19 @@ fn emit_stage0_crate_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibEmitOut
 }
 
 fn stage0_crate_plan_outcome() -> Stage0CratePlanOutcome {
-  partition_crate_plan_outcome_over(rows: generated_partition_crate_rows, registry_dependencies: stage0_foundation_runtime_dependencies())
+  partition_crate_plan_outcome_over(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows, registry_dependencies: stage0_foundation_runtime_dependencies())
 }
 
-fn partition_crate_plan_outcome_over(rows: List<GeneratedPartitionCrateRow>, registry_dependencies: List<CargoDependency>) -> Stage0CratePlanOutcome {
-  match rust_crate_package_idents(
+fn partition_crate_plan_outcome_over(rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, registry_dependencies: List<extdeps.rust.cargo.CargoDependency>) -> Stage0CratePlanOutcome {
+  match gunbc.rust_crate_package_ident.rust_crate_package_idents(
     package_names: rows |> map(row => row.package_name)
   ) {
-    PackageIdentSetRefused { cause: cause } => Stage0CratePlanIdentRefused { cause: cause }
-    PackageIdentSetOk { bindings: bindings } => stage0_crate_plan_from_admitted_rows(package_idents: bindings, rows: rows, registry_dependencies: registry_dependencies)
+    gunbc.rust_crate_package_ident.PackageIdentSetRefused { cause: cause } => Stage0CratePlanIdentRefused { cause: cause }
+    gunbc.rust_crate_package_ident.PackageIdentSetOk { bindings: bindings } => stage0_crate_plan_from_admitted_rows(package_idents: bindings, rows: rows, registry_dependencies: registry_dependencies)
   }
 }
 
-fn stage0_crate_plan_from_admitted_rows(package_idents: List<PackageIdentBinding>, rows: List<GeneratedPartitionCrateRow>, registry_dependencies: List<CargoDependency>) -> Stage0CratePlanOutcome {
+fn stage0_crate_plan_from_admitted_rows(package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>, rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, registry_dependencies: List<extdeps.rust.cargo.CargoDependency>) -> Stage0CratePlanOutcome {
   rows
     |> fold(init: Stage0CratePlanOk { plan: Stage0CratePlan { crates: [] } }, f: fn(acc, row) {
       match acc {
@@ -746,10 +715,10 @@ fn emit_stage0_crate_boundary_files_outcome(
 }
 
 fn stage0_crate_boundary_emit_outcome() -> Stage0CrateBoundaryEmitOutcome {
-  partition_crate_boundary_emit_outcome_over(rows: generated_partition_crate_rows, registry_dependencies: stage0_foundation_runtime_dependencies())
+  partition_crate_boundary_emit_outcome_over(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows, registry_dependencies: stage0_foundation_runtime_dependencies())
 }
 
-fn partition_crate_boundary_emit_outcome_over(rows: List<GeneratedPartitionCrateRow>, registry_dependencies: List<CargoDependency>) -> Stage0CrateBoundaryEmitOutcome {
+fn partition_crate_boundary_emit_outcome_over(rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, registry_dependencies: List<extdeps.rust.cargo.CargoDependency>) -> Stage0CrateBoundaryEmitOutcome {
   match partition_crate_plan_outcome_over(rows: rows, registry_dependencies: registry_dependencies) {
     Stage0CratePlanRefused { cause: cause } =>
       Stage0CrateBoundaryEmitRefused {
@@ -764,4 +733,4 @@ fn partition_crate_boundary_emit_outcome_over(rows: List<GeneratedPartitionCrate
   }
 }
 
-data stage0_crate_plan_list_wrapper_dissolve_on: DissolutionCondition = unbound_dissolution(description: "dissolve-on: stage0_crate_plan — deleted; receipt paths must call stage0_crate_plan_outcome (gunbc.design_argument::fail_closed empty-plan wrapper collapsed Stage0CratePlanRefused to crates:[]). workspace_members and regen_stage0 consume outcome surfaces only.")
+data stage0_crate_plan_list_wrapper_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: stage0_crate_plan — deleted; receipt paths must call stage0_crate_plan_outcome (gunbc.design_argument::fail_closed empty-plan wrapper collapsed Stage0CratePlanRefused to crates:[]). workspace_members and regen_stage0 consume outcome surfaces only.")

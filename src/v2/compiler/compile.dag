@@ -1,142 +1,28 @@
 module v2.compiler.compile
 
-import v2.compiler.emit {
-  emit,
-}
-import v2.compiler.eval {
-  eval_node,
-  inputs_root_only,
-}
-import v2.compiler.infer {
-  InferredTree,
-}
-import v2.compiler.name_resolve {
-  Admission,
-  ResolutionSubject,
-  resolve_with_admission,
-}
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-}
-import v2.compiler.program_assembly {
-  assemble_program_from_ingest,
-}
-import v2.compiler.source_authority {
-  SourceRootIngest,
-}
-import v2.compiler.normalize {
-  normalize,
-}
-import v2.compiler.normalized_tree {
-  NormalizedTree,
-}
-import v2.compiler.parse {
-  parse,
-}
-import v2.compiler.resolve {
-  resolve,
-  ResolvedTree,
-}
-import v2.compiler.tokenize {
-  tokenize,
-}
-import v2.std.staging {
-  then_outcome,
-}
-import v2.std.compilers.lexing {
-  TokenStream,
-}
-import v2.std.grammar {
-  ParseTree,
-}
-import v2.std.language_model {
-  LanguageModel,
-}
-import extdeps.communication.medium {
-  Lossless,
-  Medium,
-}
-import v2.std.compilers.target_model {
-  TargetModel,
-}
-import v2.extdeps.languages.dag {
-  dag_language_model,
-  dag_target_model,
-}
-import v2.lens.complexity_accumulator_copy.compile_gate { accumulator_copy_compile_gate }
-import v2.lens.determinism { determinism_compile_gate }
-import v2.lens.machine_shape { machine_shape_compile_gate }
-import v2.lens.mandatory_tag { mandatory_tag_compile_gate, mandatory_tag_compile_gate_with_provenance }
-import v2.std.member_declaration_kind { MemberKindChannel }
-import v2.lens.undecidable_verdict_collapse { undecidable_verdict_collapse_compile_gate }
-import v2.lens.fact_density { fact_density_hollow_alias_gate }
-import v2.lens.unit_modeling { unit_modeling_gate }
-import v2.lens.lifecycle_carrier { lifecycle_carrier_gate }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
-import std.content_hash { content_hash_of_value, serialize_content_hash }
-import std.types { NonEmptyStr, List, Map }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_list, list_reverse, empty_map, map_insert, map_lookup }
-import v2.std.integer { Int }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Locus,
-  Outcome,
-  None,
-  Some,
-  invariant_port_locus,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  bind_outcome_accepted,
-  outcome_accepted,
-  outcome_rejected,
-  outcome_with_diagnostics,
-  diagnostics_fatal,
-}
-import v2.std.node {
-  Node,
-  NodeFold,
-  Symbol,
-  fold_node,
-}
-import v2.std.text {
-  String,
-}
-import v2.std.witness {
-  Witness,
-  witness_violates,
-}
-import v2.compiler.refinement_discharge {
-  infer_and_discharge,
-}
 
-type CoreNode = Node
+type CoreNode = v2.std.node.Node
 
-type RuntimeTarget = Node
+type RuntimeTarget = v2.std.node.Node
 
 type CompileMode
-  = TranslateTo { target: TargetModel }
-  | Eval { runtime: RuntimeTarget }
+  = TranslateTo { target: v2.std.compilers.target_model.TargetModel }
+  | Eval { runtime: v2.std.node.Node }
 
 type CompileOutput
-  = TranslateResult { source: Medium<String> }
-  | EvalResult { value: Medium<Node> }
+  = TranslateResult { source: extdeps.communication.medium.Medium<String> }
+  | EvalResult { value: extdeps.communication.medium.Medium<v2.std.node.Node> }
 
-type CompileLensOutcome = Outcome<Witness<Node>>
+type CompileLensOutcome = v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>>
 
-type CompileLensGate = fn(InferredTree) -> CompileLensOutcome
+type CompileLensGate = fn(v2.compiler.inferred_tree.InferredTree) -> CompileLensOutcome
 
 type CompileLensGrain
   = CompileLensRoot
   | CompileLensSubtree
 
 type CompileLens {
-  identity: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
   grain: CompileLensGrain
   gate: CompileLensGate
 }
@@ -168,92 +54,92 @@ type CompileLensMode
   | CompileLensIntrospect
 
 type LensGateWitness {
-  lens: DeclarationRef
+  lens: std.decl_ref.DeclarationRef
   grain: CompileLensGrain
-  witness: Witness<Node>
+  witness: v2.std.witness.Witness<v2.std.node.Node>
 }
 
 type Validated<T> {
   value: T
-  lens_witnesses: List<LensGateWitness>
+  lens_witnesses: std.types.List<LensGateWitness>
   required_lens_coverage: RequiredLensCoverage
 }
 
-fn compile_pipeline_not_realized_diagnostic(at: Locus) -> Diagnostic {
-  Diagnostic {
+fn compile_pipeline_not_realized_diagnostic(at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^compile_pipeline_not_realized,
     at: at,
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn compile_lens_gate_rejected_diagnostic(at: Locus) -> Diagnostic {
-  Diagnostic {
+fn compile_lens_gate_rejected_diagnostic(at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^compile_lens_gate_rejected,
     at: at,
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn compile_eval_not_realized_diagnostic(at: Locus) -> Diagnostic {
-  Diagnostic {
+fn compile_eval_not_realized_diagnostic(at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^compile_eval_not_realized,
     at: at,
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 data fact_density_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.lens.fact_density", decl_name: "fact_density_hollow_alias_gate"),
+  identity: std.decl_ref.decl_ref(module_path: "v2.lens.fact_density", decl_name: "fact_density_hollow_alias_gate"),
   grain: CompileLensSubtree,
   gate: fact_density_hollow_alias_compile_gate
 }
 
 data unit_modeling_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.lens.unit_modeling", decl_name: "unit_modeling_gate"),
+  identity: std.decl_ref.decl_ref(module_path: "v2.lens.unit_modeling", decl_name: "unit_modeling_gate"),
   grain: CompileLensSubtree,
   gate: unit_modeling_compile_gate
 }
 
 data lifecycle_carrier_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.lens.lifecycle_carrier", decl_name: "lifecycle_carrier_gate"),
+  identity: std.decl_ref.decl_ref(module_path: "v2.lens.lifecycle_carrier", decl_name: "lifecycle_carrier_gate"),
   grain: CompileLensSubtree,
   gate: lifecycle_carrier_compile_gate
 }
 
 data accumulator_copy_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.lens.complexity_accumulator_copy.compile_gate", decl_name: "accumulator_copy_compile_gate"),
+  identity: std.decl_ref.decl_ref(module_path: "v2.lens.complexity_accumulator_copy.compile_gate", decl_name: "accumulator_copy_compile_gate"),
   grain: CompileLensRoot,
   gate: accumulator_copy_root_gate
 }
 
 data determinism_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.lens.determinism", decl_name: "determinism_compile_gate"),
+  identity: std.decl_ref.decl_ref(module_path: "v2.lens.determinism", decl_name: "determinism_compile_gate"),
   grain: CompileLensRoot,
   gate: determinism_root_gate
 }
 
 data machine_shape_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.lens.machine_shape", decl_name: "machine_shape_compile_gate"),
+  identity: std.decl_ref.decl_ref(module_path: "v2.lens.machine_shape", decl_name: "machine_shape_compile_gate"),
   grain: CompileLensRoot,
   gate: machine_shape_root_gate
 }
 
 data mandatory_tag_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.lens.mandatory_tag", decl_name: "mandatory_tag_compile_gate"),
+  identity: std.decl_ref.decl_ref(module_path: "v2.lens.mandatory_tag", decl_name: "mandatory_tag_compile_gate"),
   grain: CompileLensRoot,
   gate: mandatory_tag_root_gate
 }
 
 data undecidable_verdict_collapse_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.lens.undecidable_verdict_collapse", decl_name: "undecidable_verdict_collapse_compile_gate"),
+  identity: std.decl_ref.decl_ref(module_path: "v2.lens.undecidable_verdict_collapse", decl_name: "undecidable_verdict_collapse_compile_gate"),
   grain: CompileLensRoot,
   gate: undecidable_verdict_collapse_root_gate
 }
 
 data required_lens_grain_note: String = "Two registered grains, one roster, one door (validate_then_compile is the single gate authority; per sharp-bee-290 contract 2026-07-13 no second gate surface exists). A CompileLensSubtree registration runs PER SUBTREE NODE (node-local predicates: fact_density, unit_modeling, lifecycle_carrier -- each gate reads only the node's direct children; a nested subtree walk inside the gate would stack with run_required_lens_gates_on_subtree's fold_node and be O(n^2)). A CompileLensRoot registration runs ONCE at the tree root -- the grain for rooted whole-tree walks (accumulator-copy carrier threading), where per-node invocation would be O(n^2): the enforcement of the complexity lens must not itself violate the complexity lens (gunbc.design_argument::self_hosting self-application). The grain is a FIELD on the registration and required_lenses_at_grain derives each execution's list from the one roster, so this cost argument is carried by the row rather than by which of two lists a lens was written into. Witness accumulation on the subtree fold CONCATENATES the child's accumulated list into the accumulator at every step and reverses once at the end, which copies one operand per step and is the accumulator-copy shape this very door's own lens exists to refuse (gunbc.design_argument::self_hosting self-application, measured and named rather than asserted away). It is stated here because this string is a COMPARED VALUE and a false cost claim in it would be green by equality on both sides. The repair is not an argument order: list_append costs its LEFT operand and the carrier's rc_list_concat copies its RIGHT one, and neither the accumulator nor a child's subtree accumulation is reliably the shorter, so a fold over a tree stays superlinear whichever way it is written. The defect, its capability trigger and the experiment already falsified against it are carried by gunbc.recurring_failure_mode enforcement_exhibits_the_shape_it_refuses. Required registrations at both grains fire on every validate_then_compile call regardless of caller-supplied lenses, and a caller-supplied lens now runs at ITS OWN declared grain rather than at root whatever it declared."
 
-fn required_compile_lens_roster() -> List<CompileLens> {
+fn required_compile_lens_roster() -> std.types.List<CompileLens> {
   [
     fact_density_lens,
     unit_modeling_lens,
@@ -266,36 +152,36 @@ fn required_compile_lens_roster() -> List<CompileLens> {
   ]
 }
 
-fn lenses_at_grain(lenses: List<CompileLens>, grain: CompileLensGrain) -> List<CompileLens> {
-  list_reverse(xs: fold_list(
+fn lenses_at_grain(lenses: std.types.List<CompileLens>, grain: CompileLensGrain) -> std.types.List<CompileLens> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: lenses,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, lens) {
-      if compile_lens_grain_eq(a: lens.grain, b: grain) { Cons { head: lens, tail: acc } } else { acc }
+      if compile_lens_grain_eq(a: lens.grain, b: grain) { std.algebra.Cons { head: lens, tail: acc } } else { acc }
     }
   ))
 }
 
-fn required_lenses_at_grain(grain: CompileLensGrain) -> List<CompileLens> {
+fn required_lenses_at_grain(grain: CompileLensGrain) -> std.types.List<CompileLens> {
   lenses_at_grain(lenses: required_compile_lens_roster(), grain: grain)
 }
 
-fn required_lens_roster_digest_text(lenses: List<CompileLens>) -> String {
-  fold_list(
+fn required_lens_roster_digest_text(lenses: std.types.List<CompileLens>) -> String {
+  std.algebra.fold_list(
     xs: lenses,
     empty: "",
     cons: fn(acc, lens) {
       concat(
-        concat(concat(acc, declaration_ref_display_key(ref: lens.identity)), "@"),
+        concat(concat(acc, std.decl_ref.declaration_ref_display_key(ref: lens.identity)), "@"),
         concat(compile_lens_grain_name(grain: lens.grain), "\n")
       )
     }
   )
 }
 
-fn required_lens_roster_digest_of(lenses: List<CompileLens>) -> String {
-  serialize_content_hash(
-    hash: content_hash_of_value(value: required_lens_roster_digest_text(lenses: lenses) as NonEmptyStr)
+fn required_lens_roster_digest_of(lenses: std.types.List<CompileLens>) -> String {
+  std.content_hash.serialize_content_hash(
+    hash: std.content_hash.content_hash_of_value(value: required_lens_roster_digest_text(lenses: lenses) as std.types.NonEmptyStr)
   )
 }
 
@@ -304,27 +190,27 @@ fn required_lens_roster_digest() -> String {
 }
 
 type RequiredLensCoverageRow {
-  lens: DeclarationRef
+  lens: std.decl_ref.DeclarationRef
   grain: CompileLensGrain
   observations: Int
 }
 
 type RequiredLensJoinCause
   = RequiredLensRosterEmpty
-  | RegistrationDuplicated { lens: DeclarationRef }
-  | RegistrationUnobserved { lens: DeclarationRef }
-  | ObservationUnregistered { lens: DeclarationRef }
-  | ObservedAtWrongGrain { lens: DeclarationRef }
-  | RootLensObservedMoreThanOnce { lens: DeclarationRef }
+  | RegistrationDuplicated { lens: std.decl_ref.DeclarationRef }
+  | RegistrationUnobserved { lens: std.decl_ref.DeclarationRef }
+  | ObservationUnregistered { lens: std.decl_ref.DeclarationRef }
+  | ObservedAtWrongGrain { lens: std.decl_ref.DeclarationRef }
+  | RootLensObservedMoreThanOnce { lens: std.decl_ref.DeclarationRef }
 
 type RequiredLensCoverage
   = RequiredLensCoverageClosed {
       roster_digest: String
-      rows: List<RequiredLensCoverageRow>
+      rows: std.types.List<RequiredLensCoverageRow>
     }
   | RequiredLensCoverageRefused { cause: RequiredLensJoinCause }
 
-fn required_lens_join_cause_reason(cause: RequiredLensJoinCause) -> Symbol {
+fn required_lens_join_cause_reason(cause: RequiredLensJoinCause) -> v2.std.node.Symbol {
   match cause {
     RequiredLensRosterEmpty => ^required_lens_roster_empty
     RegistrationDuplicated { lens: _ } => ^required_lens_registration_duplicated
@@ -341,17 +227,17 @@ type RequiredLensTally {
   mixed_grain: Bool
 }
 
-fn required_lens_tally_observations(witnesses: List<LensGateWitness>) -> Map<String, RequiredLensTally> {
-  fold_list(
+fn required_lens_tally_observations(witnesses: std.types.List<LensGateWitness>) -> std.types.Map<String, RequiredLensTally> {
+  std.algebra.fold_list(
     xs: witnesses,
-    empty: empty_map(),
+    empty: std.algebra.empty_map(),
     cons: fn(acc, w) {
-      match map_lookup(acc, declaration_ref_display_key(ref: w.lens)) {
-        Absent =>
-          map_insert(acc, declaration_ref_display_key(ref: w.lens),
+      match std.algebra.map_lookup(acc, std.decl_ref.declaration_ref_display_key(ref: w.lens)) {
+        std.optional.Absent =>
+          std.algebra.map_insert(acc, std.decl_ref.declaration_ref_display_key(ref: w.lens),
             RequiredLensTally { grain: w.grain, observations: 1, mixed_grain: false })
-        Present { value: t } =>
-          map_insert(acc, declaration_ref_display_key(ref: w.lens),
+        std.optional.Present { value: t } =>
+          std.algebra.map_insert(acc, std.decl_ref.declaration_ref_display_key(ref: w.lens),
             RequiredLensTally {
               grain: t.grain,
               observations: t.observations + 1,
@@ -362,31 +248,31 @@ fn required_lens_tally_observations(witnesses: List<LensGateWitness>) -> Map<Str
   )
 }
 
-fn required_lens_registration_keys(lenses: List<CompileLens>) -> Map<String, CompileLensGrain> {
-  fold_list(
+fn required_lens_registration_keys(lenses: std.types.List<CompileLens>) -> std.types.Map<String, CompileLensGrain> {
+  std.algebra.fold_list(
     xs: lenses,
-    empty: empty_map(),
-    cons: fn(acc, lens) { map_insert(acc, declaration_ref_display_key(ref: lens.identity), lens.grain) }
+    empty: std.algebra.empty_map(),
+    cons: fn(acc, lens) { std.algebra.map_insert(acc, std.decl_ref.declaration_ref_display_key(ref: lens.identity), lens.grain) }
   )
 }
 
-fn required_lens_first_duplicate(lenses: List<CompileLens>) -> Optional<DeclarationRef> {
-  let scan = fold_list(
+fn required_lens_first_duplicate(lenses: std.types.List<CompileLens>) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
+  let scan = std.algebra.fold_list(
     xs: lenses,
-    empty: RequiredLensDuplicateScan { seen: empty_map(), duplicate: Absent },
+    empty: RequiredLensDuplicateScan { seen: std.algebra.empty_map(), duplicate: std.optional.Absent },
     cons: fn(acc, lens) {
-      match map_lookup(acc.seen, declaration_ref_display_key(ref: lens.identity)) {
-        Absent =>
+      match std.algebra.map_lookup(acc.seen, std.decl_ref.declaration_ref_display_key(ref: lens.identity)) {
+        std.optional.Absent =>
           RequiredLensDuplicateScan {
-            seen: map_insert(acc.seen, declaration_ref_display_key(ref: lens.identity), true),
+            seen: std.algebra.map_insert(acc.seen, std.decl_ref.declaration_ref_display_key(ref: lens.identity), true),
             duplicate: acc.duplicate
           }
-        Present { value: _ } =>
+        std.optional.Present { value: _ } =>
           RequiredLensDuplicateScan {
             seen: acc.seen,
             duplicate: match acc.duplicate {
-              Absent => Present { value: lens.identity }
-              Present { value: d } => Present { value: d }
+              std.optional.Absent => std.optional.Present { value: lens.identity }
+              std.optional.Present { value: d } => std.optional.Present { value: d }
             }
           }
       }
@@ -396,13 +282,13 @@ fn required_lens_first_duplicate(lenses: List<CompileLens>) -> Optional<Declarat
 }
 
 type RequiredLensDuplicateScan {
-  seen: Map<String, Bool>
-  duplicate: Optional<DeclarationRef>
+  seen: std.types.Map<String, Bool>
+  duplicate: std.optional.Optional<std.decl_ref.DeclarationRef>
 }
 
 type RequiredLensRowScan {
-  rows_reversed: List<RequiredLensCoverageRow>
-  cause: Optional<RequiredLensJoinCause>
+  rows_reversed: std.types.List<RequiredLensCoverageRow>
+  cause: std.optional.Optional<RequiredLensJoinCause>
 }
 
 fn required_lens_row_scan_refuse(
@@ -410,19 +296,19 @@ fn required_lens_row_scan_refuse(
   cause: RequiredLensJoinCause
 ) -> RequiredLensRowScan {
   match acc.cause {
-    Absent => RequiredLensRowScan { rows_reversed: acc.rows_reversed, cause: Present { value: cause } }
-    Present { value: _ } => acc
+    std.optional.Absent => RequiredLensRowScan { rows_reversed: acc.rows_reversed, cause: std.optional.Present { value: cause } }
+    std.optional.Present { value: _ } => acc
   }
 }
 
 fn required_lens_row_for_registration(
   acc: RequiredLensRowScan,
   lens: CompileLens,
-  tallies: Map<String, RequiredLensTally>
+  tallies: std.types.Map<String, RequiredLensTally>
 ) -> RequiredLensRowScan {
-  match map_lookup(tallies, declaration_ref_display_key(ref: lens.identity)) {
-    Absent => required_lens_row_scan_refuse(acc: acc, cause: RegistrationUnobserved { lens: lens.identity })
-    Present { value: t } =>
+  match std.algebra.map_lookup(tallies, std.decl_ref.declaration_ref_display_key(ref: lens.identity)) {
+    std.optional.Absent => required_lens_row_scan_refuse(acc: acc, cause: RegistrationUnobserved { lens: lens.identity })
+    std.optional.Present { value: t } =>
       if t.mixed_grain || !compile_lens_grain_eq(a: t.grain, b: lens.grain) {
         required_lens_row_scan_refuse(acc: acc, cause: ObservedAtWrongGrain { lens: lens.identity })
       } else {
@@ -430,7 +316,7 @@ fn required_lens_row_for_registration(
           CompileLensRoot =>
             if t.observations == 1 {
               RequiredLensRowScan {
-                rows_reversed: Cons {
+                rows_reversed: std.algebra.Cons {
                   head: RequiredLensCoverageRow { lens: lens.identity, grain: lens.grain, observations: t.observations },
                   tail: acc.rows_reversed
                 },
@@ -441,7 +327,7 @@ fn required_lens_row_for_registration(
             }
           CompileLensSubtree =>
             RequiredLensRowScan {
-              rows_reversed: Cons {
+              rows_reversed: std.algebra.Cons {
                 head: RequiredLensCoverageRow { lens: lens.identity, grain: lens.grain, observations: t.observations },
                 tail: acc.rows_reversed
               },
@@ -453,19 +339,19 @@ fn required_lens_row_for_registration(
 }
 
 fn required_lens_unregistered_observation(
-  witnesses: List<LensGateWitness>,
-  registrations: Map<String, CompileLensGrain>
-) -> Optional<DeclarationRef> {
-  fold_list(
+  witnesses: std.types.List<LensGateWitness>,
+  registrations: std.types.Map<String, CompileLensGrain>
+) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
+  std.algebra.fold_list(
     xs: witnesses,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, w) {
       match acc {
-        Present { value: d } => Present { value: d }
-        Absent =>
-          match map_lookup(registrations, declaration_ref_display_key(ref: w.lens)) {
-            Present { value: _ } => optional_absent()
-            Absent => Present { value: w.lens }
+        std.optional.Present { value: d } => std.optional.Present { value: d }
+        std.optional.Absent =>
+          match std.algebra.map_lookup(registrations, std.decl_ref.declaration_ref_display_key(ref: w.lens)) {
+            std.optional.Present { value: _ } => std.optional.optional_absent()
+            std.optional.Absent => std.optional.Present { value: w.lens }
           }
       }
     }
@@ -473,35 +359,35 @@ fn required_lens_unregistered_observation(
 }
 
 fn join_required_lens_coverage(
-  lenses: List<CompileLens>,
-  witnesses: List<LensGateWitness>
+  lenses: std.types.List<CompileLens>,
+  witnesses: std.types.List<LensGateWitness>
 ) -> RequiredLensCoverage {
   match lenses {
-    Empty => RequiredLensCoverageRefused { cause: RequiredLensRosterEmpty }
-    Cons { head: _, tail: _ } =>
+    std.algebra.Empty => RequiredLensCoverageRefused { cause: RequiredLensRosterEmpty }
+    std.algebra.Cons { head: _, tail: _ } =>
       match required_lens_first_duplicate(lenses: lenses) {
-        Present { value: d } => RequiredLensCoverageRefused { cause: RegistrationDuplicated { lens: d } }
-        Absent =>
+        std.optional.Present { value: d } => RequiredLensCoverageRefused { cause: RegistrationDuplicated { lens: d } }
+        std.optional.Absent =>
           match required_lens_unregistered_observation(
             witnesses: witnesses,
             registrations: required_lens_registration_keys(lenses: lenses)
           ) {
-            Present { value: u } => RequiredLensCoverageRefused { cause: ObservationUnregistered { lens: u } }
-            Absent =>
+            std.optional.Present { value: u } => RequiredLensCoverageRefused { cause: ObservationUnregistered { lens: u } }
+            std.optional.Absent =>
               let tallies = required_lens_tally_observations(witnesses: witnesses)
-              let scan = fold_list(
+              let scan = std.algebra.fold_list(
                 xs: lenses,
-                empty: RequiredLensRowScan { rows_reversed: Empty, cause: optional_absent() },
+                empty: RequiredLensRowScan { rows_reversed: std.algebra.Empty, cause: std.optional.optional_absent() },
                 cons: fn(acc, lens) {
                   required_lens_row_for_registration(acc: acc, lens: lens, tallies: tallies)
                 }
               )
               match scan.cause {
-                Present { value: cause } => RequiredLensCoverageRefused { cause: cause }
-                Absent =>
+                std.optional.Present { value: cause } => RequiredLensCoverageRefused { cause: cause }
+                std.optional.Absent =>
                   RequiredLensCoverageClosed {
                     roster_digest: required_lens_roster_digest_of(lenses: lenses),
-                    rows: list_reverse(xs: scan.rows_reversed)
+                    rows: std.algebra.list_reverse(xs: scan.rows_reversed)
                   }
               }
           }
@@ -509,82 +395,82 @@ fn join_required_lens_coverage(
   }
 }
 
-fn required_lens_coverage_not_closed_diagnostic(cause: RequiredLensJoinCause) -> Diagnostic {
-  Diagnostic {
+fn required_lens_coverage_not_closed_diagnostic(cause: RequiredLensJoinCause) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: required_lens_join_cause_reason(cause: cause),
-    at: invariant_port_locus(port: ^required_lens_coverage, invariant: ^required_lens_coverage_closed),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^required_lens_coverage, invariant: ^required_lens_coverage_closed),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn accumulator_copy_root_gate(tree: InferredTree) -> Outcome<Witness<Node>> {
-  accumulator_copy_compile_gate(node: tree.root)
+fn accumulator_copy_root_gate(tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.lens.complexity_accumulator_copy.compile_gate.accumulator_copy_compile_gate(node: tree.root)
 }
 
-fn determinism_root_gate(tree: InferredTree) -> Outcome<Witness<Node>> {
-  determinism_compile_gate(node: tree.root)
+fn determinism_root_gate(tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.lens.determinism.determinism_compile_gate(node: tree.root)
 }
 
-fn machine_shape_root_gate(tree: InferredTree) -> Outcome<Witness<Node>> {
-  machine_shape_compile_gate(node: tree.root)
+fn machine_shape_root_gate(tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.lens.machine_shape.machine_shape_compile_gate(node: tree.root)
 }
 
-fn mandatory_tag_root_lens_with_provenance(lens: CompileLens, channel: MemberKindChannel) -> CompileLens {
+fn mandatory_tag_root_lens_with_provenance(lens: CompileLens, channel: v2.std.member_declaration_kind.MemberKindChannel) -> CompileLens {
   if lens.identity == mandatory_tag_lens.identity {
     CompileLens {
       identity: lens.identity,
       grain: lens.grain,
-      gate: fn(tree) { mandatory_tag_compile_gate_with_provenance(node: tree.root, channel: channel) }
+      gate: fn(tree) { v2.lens.mandatory_tag.mandatory_tag_compile_gate_with_provenance(node: tree.root, channel: channel) }
     }
   } else {
     lens
   }
 }
 
-fn mandatory_tag_root_gate(tree: InferredTree) -> Outcome<Witness<Node>> {
-  mandatory_tag_compile_gate(node: tree.root)
+fn mandatory_tag_root_gate(tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.lens.mandatory_tag.mandatory_tag_compile_gate(node: tree.root)
 }
 
-fn undecidable_verdict_collapse_root_gate(tree: InferredTree) -> Outcome<Witness<Node>> {
-  undecidable_verdict_collapse_compile_gate(node: tree.root)
+fn undecidable_verdict_collapse_root_gate(tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.lens.undecidable_verdict_collapse.undecidable_verdict_collapse_compile_gate(node: tree.root)
 }
 
-fn fact_density_hollow_alias_compile_gate(tree: InferredTree) -> Outcome<Witness<Node>> {
-  fact_density_hollow_alias_gate(node: tree.root)
+fn fact_density_hollow_alias_compile_gate(tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.lens.fact_density.fact_density_hollow_alias_gate(node: tree.root)
 }
 
-fn unit_modeling_compile_gate(tree: InferredTree) -> Outcome<Witness<Node>> {
-  unit_modeling_gate(node: tree.root)
+fn unit_modeling_compile_gate(tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.lens.unit_modeling.unit_modeling_gate(node: tree.root)
 }
 
-fn lifecycle_carrier_compile_gate(tree: InferredTree) -> Outcome<Witness<Node>> {
-  lifecycle_carrier_gate(node: tree.root)
+fn lifecycle_carrier_compile_gate(tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.lens.lifecycle_carrier.lifecycle_carrier_gate(node: tree.root)
 }
 
-fn run_compile_lens_gate(lens: CompileLens, inferred: InferredTree) -> Outcome<Witness<Node>> {
+fn run_compile_lens_gate(lens: CompileLens, inferred: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
   lens.gate(inferred)
 }
 
 fn apply_compile_lens_introspect(
   lens: CompileLens,
-  inferred: InferredTree
-) -> Outcome<Witness<Node>> {
+  inferred: v2.compiler.inferred_tree.InferredTree
+) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
   match run_compile_lens_gate(lens: lens, inferred: inferred) {
-    Accepted { value: w, diagnostics: od } =>
-      outcome_with_diagnostics(value: w, diagnostics: od)
-    Rejected { diagnostics: d } =>
-      outcome_with_diagnostics(
-        value: witness_violates(diagnostic: diagnostics_fatal(d: d)),
-        diagnostics: Some { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: w, diagnostics: od } =>
+      v2.std.diagnostic.outcome_with_diagnostics(value: w, diagnostics: od)
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.outcome_with_diagnostics(
+        value: v2.std.witness.witness_violates(diagnostic: v2.std.diagnostic.diagnostics_fatal(d: d)),
+        diagnostics: v2.std.diagnostic.Some { diagnostics: d }
       )
   }
 }
 
 fn apply_compile_lens(
   lens: CompileLens,
-  inferred: InferredTree,
+  inferred: v2.compiler.inferred_tree.InferredTree,
   mode: CompileLensMode
-) -> Outcome<Witness<Node>> {
+) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
   match mode {
     CompileLensEnforce => run_compile_lens_gate(lens: lens, inferred: inferred)
     CompileLensIntrospect => apply_compile_lens_introspect(lens: lens, inferred: inferred)
@@ -592,38 +478,38 @@ fn apply_compile_lens(
 }
 
 fn prepend_lens_gate_witness(
-  witnesses: List<LensGateWitness>,
+  witnesses: std.types.List<LensGateWitness>,
   lens: CompileLens,
-  witness: Witness<Node>
-) -> List<LensGateWitness> {
-  Cons {
+  witness: v2.std.witness.Witness<v2.std.node.Node>
+) -> std.types.List<LensGateWitness> {
+  std.algebra.Cons {
     head: LensGateWitness { lens: lens.identity, grain: lens.grain, witness: witness },
     tail: witnesses
   }
 }
 
-fn empty_lens_gate_witnesses() -> List<LensGateWitness> {
+fn empty_lens_gate_witnesses() -> std.types.List<LensGateWitness> {
   []
 }
 
 fn run_required_lens_gates(
-  inferred: InferredTree,
-  lenses: List<CompileLens>
-) -> Outcome<List<LensGateWitness>> {
-  bind_outcome(
+  inferred: v2.compiler.inferred_tree.InferredTree,
+  lenses: std.types.List<CompileLens>
+) -> v2.std.diagnostic.Outcome<std.types.List<LensGateWitness>> {
+  v2.std.diagnostic.bind_outcome(
     o: fold(
       lenses,
-      init: outcome_accepted(value: empty_lens_gate_witnesses()),
+      init: v2.std.diagnostic.outcome_accepted(value: empty_lens_gate_witnesses()),
       f: fn(acc_outcome, lens) {
         match acc_outcome {
-          Rejected { diagnostics: r } => Rejected { diagnostics: r }
-          Accepted { value: witnesses, diagnostics: od } =>
-            bind_outcome_accepted(
+          v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+          v2.std.diagnostic.Accepted { value: witnesses, diagnostics: od } =>
+            v2.std.diagnostic.bind_outcome_accepted(
               od: od,
-              inner: bind_outcome(
+              inner: v2.std.diagnostic.bind_outcome(
                 o: apply_compile_lens(lens: lens, inferred: inferred, mode: CompileLensEnforce),
                 f: fn(w) {
-                  outcome_accepted(
+                  v2.std.diagnostic.outcome_accepted(
                     value: prepend_lens_gate_witness(
                       witnesses: witnesses,
                       lens: lens,
@@ -636,72 +522,72 @@ fn run_required_lens_gates(
         }
       }
     ),
-    f: fn(collected) { outcome_accepted(value: list_reverse(xs: collected)) }
+    f: fn(collected) { v2.std.diagnostic.outcome_accepted(value: std.algebra.list_reverse(xs: collected)) }
   )
 }
 
 fn run_required_lens_gates_on_subtree(
-  inferred: InferredTree,
-  lenses: List<CompileLens>
-) -> Outcome<List<LensGateWitness>> {
-  bind_outcome(
-    o: fold_node(
+  inferred: v2.compiler.inferred_tree.InferredTree,
+  lenses: std.types.List<CompileLens>
+) -> v2.std.diagnostic.Outcome<std.types.List<LensGateWitness>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.node.fold_node(
       n: inferred.root,
-      algebra: NodeFold {
+      algebra: v2.std.node.NodeFold {
         init: fn(n0) {
           run_required_lens_gates(
-            inferred: InferredTree { root: n0, facts: inferred.facts },
+            inferred: v2.compiler.inferred_tree.InferredTree { root: n0, facts: inferred.facts },
             lenses: lenses
           )
         },
         step: fn(acc, _, child) {
-          bind_outcome(o: acc, f: fn(ws) {
-            bind_outcome(
+          v2.std.diagnostic.bind_outcome(o: acc, f: fn(ws) {
+            v2.std.diagnostic.bind_outcome(
               o: child,
               f: fn(child_ws) {
-                outcome_accepted(value: list_append(left: child_ws, right: ws))
+                v2.std.diagnostic.outcome_accepted(value: std.algebra.list_append(left: child_ws, right: ws))
               }
             )
           })
         }
       }
     ),
-    f: fn(collected) { outcome_accepted(value: list_reverse(xs: collected)) }
+    f: fn(collected) { v2.std.diagnostic.outcome_accepted(value: std.algebra.list_reverse(xs: collected)) }
   )
 }
 
 fn compile_inferred_translate(
-  inferred: InferredTree,
-  target: TargetModel
-) -> Outcome<Medium<String>> {
-  emit(tree: inferred, target: target)
+  inferred: v2.compiler.inferred_tree.InferredTree,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.compiler.emit.emit(tree: inferred, target: target)
 }
 
 fn compile_inferred(
-  inferred: InferredTree,
+  inferred: v2.compiler.inferred_tree.InferredTree,
   mode: CompileMode
-) -> Outcome<CompileOutput> {
+) -> v2.std.diagnostic.Outcome<CompileOutput> {
   match mode {
     TranslateTo { target } =>
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: compile_inferred_translate(
           inferred: inferred,
           target: target
         ),
         f: fn(target_source) {
-          outcome_accepted(TranslateResult { source: target_source })
+          v2.std.diagnostic.outcome_accepted(TranslateResult { source: target_source })
         }
       )
     Eval { runtime: runtime } =>
-      bind_outcome(
-        o: eval_node(
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.eval.eval_node(
           tree: inferred,
-          inputs: inputs_root_only(root: runtime)
+          inputs: v2.compiler.eval.inputs_root_only(root: runtime)
         ),
         f: fn(value) {
-          outcome_accepted(
+          v2.std.diagnostic.outcome_accepted(
             EvalResult {
-              value: Medium { carried: value, fidelity: Lossless }
+              value: extdeps.communication.medium.Medium { carried: value, fidelity: extdeps.communication.medium.Lossless }
             }
           )
         }
@@ -710,11 +596,11 @@ fn compile_inferred(
 }
 
 fn compile(
-  source: ResolvedTree,
+  source: v2.compiler.resolve.ResolvedTree,
   mode: CompileMode
-) -> Outcome<CompileOutput> {
-  bind_outcome(
-    o: infer_and_discharge(tree: source),
+) -> v2.std.diagnostic.Outcome<CompileOutput> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.refinement_discharge.infer_and_discharge(tree: source),
     f: fn(inferred) {
       compile_inferred(inferred: inferred, mode: mode)
     }
@@ -723,7 +609,7 @@ fn compile(
 
 fn validated_from_compile_output(
   output: CompileOutput,
-  lens_witnesses: List<LensGateWitness>,
+  lens_witnesses: std.types.List<LensGateWitness>,
   coverage: RequiredLensCoverage
 ) -> Validated<CompileOutput> {
   Validated {
@@ -734,36 +620,36 @@ fn validated_from_compile_output(
 }
 
 fn validate_then_compile(
-  source: ResolvedTree,
-  lenses: List<CompileLens>,
+  source: v2.compiler.resolve.ResolvedTree,
+  lenses: std.types.List<CompileLens>,
   mode: CompileMode
-) -> Outcome<Validated<CompileOutput>> {
-  bind_outcome(
-    o: infer_and_discharge(tree: source),
+) -> v2.std.diagnostic.Outcome<Validated<CompileOutput>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.refinement_discharge.infer_and_discharge(tree: source),
     f: fn(inferred) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: run_required_lens_gates_on_subtree(
           inferred: inferred,
-          lenses: list_append(
+          lenses: std.algebra.list_append(
             left: required_lenses_at_grain(grain: CompileLensSubtree),
             right: lenses_at_grain(lenses: lenses, grain: CompileLensSubtree)
           )
         ),
         f: fn(subtree_witnesses) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: run_required_lens_gates(
               inferred: inferred,
               lenses: fold(
-                list_append(
+                std.algebra.list_append(
                   left: required_lenses_at_grain(grain: CompileLensRoot),
                   right: lenses_at_grain(lenses: lenses, grain: CompileLensRoot)
                 ),
                 init: [],
-                f: fn(acc, l) { list_snoc_item(xs: acc, item: mandatory_tag_root_lens_with_provenance(lens: l, channel: source.member_kinds)) }
+                f: fn(acc, l) { std.algebra.list_snoc_item(xs: acc, item: mandatory_tag_root_lens_with_provenance(lens: l, channel: source.member_kinds)) }
               )
             ),
             f: fn(root_witnesses) {
-              let all_witnesses = list_append(left: subtree_witnesses, right: root_witnesses)
+              let all_witnesses = std.algebra.list_append(left: subtree_witnesses, right: root_witnesses)
               match join_required_lens_coverage(
                 lenses: required_compile_lens_roster(),
                 witnesses: required_lens_observations(
@@ -772,12 +658,12 @@ fn validate_then_compile(
                 )
               ) {
                 RequiredLensCoverageRefused { cause: cause } =>
-                  outcome_rejected(d: required_lens_coverage_not_closed_diagnostic(cause: cause))
+                  v2.std.diagnostic.outcome_rejected(d: required_lens_coverage_not_closed_diagnostic(cause: cause))
                 RequiredLensCoverageClosed { roster_digest: digest, rows: rows } =>
-                  bind_outcome(
+                  v2.std.diagnostic.bind_outcome(
                     o: compile_inferred(inferred: inferred, mode: mode),
                     f: fn(compile_out) {
-                      outcome_accepted(
+                      v2.std.diagnostic.outcome_accepted(
                         value: validated_from_compile_output(
                           output: compile_out,
                           lens_witnesses: all_witnesses,
@@ -796,51 +682,51 @@ fn validate_then_compile(
 }
 
 fn required_lens_observations(
-  witnesses: List<LensGateWitness>,
-  lenses: List<CompileLens>
-) -> List<LensGateWitness> {
+  witnesses: std.types.List<LensGateWitness>,
+  lenses: std.types.List<CompileLens>
+) -> std.types.List<LensGateWitness> {
   let registrations = required_lens_registration_keys(lenses: lenses)
-  list_reverse(xs: fold_list(
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: witnesses,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, w) {
-      match map_lookup(registrations, declaration_ref_display_key(ref: w.lens)) {
-        Present { value: _ } => Cons { head: w, tail: acc }
-        Absent => acc
+      match std.algebra.map_lookup(registrations, std.decl_ref.declaration_ref_display_key(ref: w.lens)) {
+        std.optional.Present { value: _ } => std.algebra.Cons { head: w, tail: acc }
+        std.optional.Absent => acc
       }
     }
   ))
 }
 
 fn compile_ingest_with_admission(
-  source: Medium<String>,
-  target: TargetModel,
-  peer_roots: FreeMonoid<NormalizedTree>,
-  admission: Admission
-) -> Outcome<Medium<String>> {
-  let lm = dag_language_model()
-  bind_outcome(
-    o: tokenize(
+  source: extdeps.communication.medium.Medium<String>,
+  target: v2.std.compilers.target_model.TargetModel,
+  peer_roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
+  admission: v2.compiler.name_resolve.Admission
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize(
       text: source.carried,
       file: ^compile_ingest_staging_source_file,
       rules: lm.lex
     ),
     f: fn(token_stream) {
-      bind_outcome(
-        o: parse(tokens: token_stream, grammar: lm.grammar),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.parse.parse(tokens: token_stream, grammar: lm.grammar),
         f: fn(parse_tree) {
-          bind_outcome(
-            o: normalize(parse_tree: parse_tree),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.normalize.normalize(parse_tree: parse_tree),
             f: fn(normalized) {
-              let roots = Cons { head: normalized, tail: peer_roots }
-              bind_outcome(
-                o: resolve_with_admission(
+              let roots = std.algebra.Cons { head: normalized, tail: peer_roots }
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.name_resolve.resolve_with_admission(
                   lm: lm,
                   roots: roots,
                   admission: admission
                 ),
                 f: fn(resolved) {
-                  bind_outcome(
+                  v2.std.diagnostic.bind_outcome(
                     o: validate_then_compile(
                       source: resolved,
                       lenses: [],
@@ -849,11 +735,11 @@ fn compile_ingest_with_admission(
                     f: fn(validated) {
                       match validated.value {
                         TranslateResult { source: target_source } =>
-                          outcome_accepted(target_source)
+                          v2.std.diagnostic.outcome_accepted(target_source)
                         EvalResult { value: _ } =>
-                          outcome_rejected(
+                          v2.std.diagnostic.outcome_rejected(
                             compile_eval_not_realized_diagnostic(
-                              at: invariant_port_locus(port: ^compile_stage_locus_port, invariant: ^compile_eval_not_realized)
+                              at: v2.std.diagnostic.invariant_port_locus(port: ^compile_stage_locus_port, invariant: ^compile_eval_not_realized)
                             )
                           )
                       }
@@ -870,30 +756,30 @@ fn compile_ingest_with_admission(
 }
 
 
-fn compile_dag_source_to_target_text(source_text: String) -> Outcome<Medium<String>> {
+fn compile_dag_source_to_target_text(source_text: String) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   compile_ingest_with_admission(
-    source: Medium { carried: source_text, fidelity: Lossless },
-    target: dag_target_model(),
-    peer_roots: Empty,
-    admission: Admission {
-      subject: ResolutionSubject {
-        name: Cons { head: ^compile_driver_subject, tail: Empty }
+    source: extdeps.communication.medium.Medium { carried: source_text, fidelity: extdeps.communication.medium.Lossless },
+    target: v2.extdeps.languages.dag.dag_target_model(),
+    peer_roots: std.algebra.Empty,
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject {
+        name: std.algebra.Cons { head: ^compile_driver_subject, tail: std.algebra.Empty }
       },
-      imports: Empty
+      imports: std.algebra.Empty
     }
   )
 }
 
 fn compile_source_root_ingest_with_admission(
-  ingest: SourceRootIngest,
-  admission: Admission,
-  target: TargetModel
-) -> Outcome<Medium<String>> {
-  let lm = dag_language_model()
-  bind_outcome(
-    o: assemble_program_from_ingest(ingest: ingest, admission: admission, lm: lm),
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  admission: v2.compiler.name_resolve.Admission,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.program_assembly.assemble_program_from_ingest(ingest: ingest, admission: admission, lm: lm),
     f: fn(resolved) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: validate_then_compile(
           source: resolved,
           lenses: [],
@@ -902,11 +788,11 @@ fn compile_source_root_ingest_with_admission(
         f: fn(validated) {
           match validated.value {
             TranslateResult { source: target_source } =>
-              outcome_accepted(target_source)
+              v2.std.diagnostic.outcome_accepted(target_source)
             EvalResult { value: _ } =>
-              outcome_rejected(
+              v2.std.diagnostic.outcome_rejected(
                 compile_eval_not_realized_diagnostic(
-                  at: invariant_port_locus(port: ^compile_stage_locus_port, invariant: ^compile_eval_not_realized)
+                  at: v2.std.diagnostic.invariant_port_locus(port: ^compile_stage_locus_port, invariant: ^compile_eval_not_realized)
                 )
               )
           }
@@ -916,9 +802,9 @@ fn compile_source_root_ingest_with_admission(
   )
 }
 
-fn stage_tokenize(lm: LanguageModel) -> fn(Medium<String>) -> Outcome<TokenStream> {
+fn stage_tokenize(lm: v2.std.language_model.LanguageModel) -> fn(extdeps.communication.medium.Medium<String>) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream> {
   fn(source) {
-    tokenize(
+    v2.compiler.tokenize.tokenize(
       text: source.carried,
       file: ^compile_ingest_staging_source_file,
       rules: lm.lex
@@ -926,21 +812,21 @@ fn stage_tokenize(lm: LanguageModel) -> fn(Medium<String>) -> Outcome<TokenStrea
   }
 }
 
-fn stage_parse(lm: LanguageModel) -> fn(TokenStream) -> Outcome<ParseTree> {
-  fn(token_stream) { parse(tokens: token_stream, grammar: lm.grammar) }
+fn stage_parse(lm: v2.std.language_model.LanguageModel) -> fn(v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.std.grammar.ParseTree> {
+  fn(token_stream) { v2.compiler.parse.parse(tokens: token_stream, grammar: lm.grammar) }
 }
 
-fn stage_normalize() -> fn(ParseTree) -> Outcome<NormalizedTree> {
-  fn(parse_tree) { normalize(parse_tree: parse_tree) }
+fn stage_normalize() -> fn(v2.std.grammar.ParseTree) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  fn(parse_tree) { v2.compiler.normalize.normalize(parse_tree: parse_tree) }
 }
 
-fn stage_resolve(lm: LanguageModel) -> fn(NormalizedTree) -> Outcome<ResolvedTree> {
-  fn(normalized) { resolve(tree: normalized, lm: lm) }
+fn stage_resolve(lm: v2.std.language_model.LanguageModel) -> fn(v2.compiler.normalized_tree.NormalizedTree) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  fn(normalized) { v2.compiler.resolve.resolve(tree: normalized, lm: lm) }
 }
 
-fn stage_translate(target: TargetModel) -> fn(ResolvedTree) -> Outcome<Medium<String>> {
+fn stage_translate(target: v2.std.compilers.target_model.TargetModel) -> fn(v2.compiler.resolve.ResolvedTree) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   fn(resolved) {
-    bind_outcome(
+    v2.std.diagnostic.bind_outcome(
       o: validate_then_compile(
         source: resolved,
         lenses: [],
@@ -949,11 +835,11 @@ fn stage_translate(target: TargetModel) -> fn(ResolvedTree) -> Outcome<Medium<St
       f: fn(validated) {
         match validated.value {
           TranslateResult { source: target_source } =>
-            outcome_accepted(target_source)
+            v2.std.diagnostic.outcome_accepted(target_source)
           EvalResult { value: _ } =>
-            outcome_rejected(
+            v2.std.diagnostic.outcome_rejected(
               compile_eval_not_realized_diagnostic(
-                at: invariant_port_locus(port: ^compile_stage_locus_port, invariant: ^compile_eval_not_realized)
+                at: v2.std.diagnostic.invariant_port_locus(port: ^compile_stage_locus_port, invariant: ^compile_eval_not_realized)
               )
             )
         }
@@ -962,20 +848,20 @@ fn stage_translate(target: TargetModel) -> fn(ResolvedTree) -> Outcome<Medium<St
   }
 }
 
-fn compile_ingest_staging(source: Medium<String>, target: TargetModel) -> Outcome<Medium<String>> {
-  let lm = dag_language_model()
-  let pipeline = then_outcome(
-      f: stage_tokenize(lm: lm),
-      g: then_outcome(
-        f: stage_parse(lm: lm),
-        g: then_outcome(
-          f: stage_normalize(),
-          g: then_outcome(
-            f: stage_resolve(lm: lm),
-            g: stage_translate(target: target)
-          )
+fn compile_ingest_staging(source: extdeps.communication.medium.Medium<String>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  let tokenize_source = stage_tokenize(lm: lm)
+  v2.std.diagnostic.bind_outcome(
+    o: tokenize_source(source),
+    f: v2.std.staging.then_outcome(
+      f: stage_parse(lm: lm),
+      g: v2.std.staging.then_outcome(
+        f: stage_normalize(),
+        g: v2.std.staging.then_outcome(
+          f: stage_resolve(lm: lm),
+          g: stage_translate(target: target)
         )
       )
     )
-  pipeline(source)
+  )
 }

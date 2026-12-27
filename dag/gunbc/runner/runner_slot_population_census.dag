@@ -1,23 +1,5 @@
 module gunbc.runner.runner_slot_population_census
 
-import std.types { Bool, List, String, NonEmptyStr }
-import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_unit {
-  runner_slot_unit_name, runner_unit_prefix, runner_unit_suffix,
-  read_runner_unit_name, RunnerUnitInstance, runner_slot_name_in_host_grammar,
-}
-import std.algebra { trim }
-import gunbc.runner.runner_slot_allocation {
-  gunbc_runner_committed_width,
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-  runner_width_unresolved_cause_text,
-  host_committed_identities_at,
-}
-import gunbc.host.host_axis_caps { SurplusSlotObservation, SurplusSlotsObserved, SurplusSlotsUnobserved }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,FleetSshExecutionContext, SshTarget }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecOutcome, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import extdeps.systemd.systemctl { systemctl_list_all_service_units_argv }
 
 type ObservedRunnerUnit {
   unit: String
@@ -31,49 +13,49 @@ type SlotCensusRow
   | ForeignOccupant { unit: String }
 
 type SlotCensus
-  = CensusDerived { rows: List<SlotCensusRow> }
+  = CensusDerived { rows: std.types.List<SlotCensusRow> }
   | CensusRefused { cause: String }
 
 fn census_unit_name_is_slot(name: String) -> Bool {
-  starts_with(s: name, prefix: runner_unit_prefix)
-    && ends_with(s: name, suffix: runner_unit_suffix)
-    && string_length(s: name) > string_length(s: concat(runner_unit_prefix, runner_unit_suffix))
+  starts_with(s: name, prefix: gunbc.runner.runner_unit.runner_unit_prefix)
+    && ends_with(s: name, suffix: gunbc.runner.runner_unit.runner_unit_suffix)
+    && string_length(s: name) > string_length(s: concat(gunbc.runner.runner_unit.runner_unit_prefix, gunbc.runner.runner_unit.runner_unit_suffix))
 }
 
-fn unit_is_owned_by_host(host: HostIdentity, unit: String) -> Bool {
+fn unit_is_owned_by_host(host: product.host_identity.HostIdentity, unit: String) -> Bool {
   if unit == "" {
     false
   } else {
-    match read_runner_unit_name(observed: unit as NonEmptyStr) {
-      RunnerUnitInstance { registration_name: name } => runner_slot_name_in_host_grammar(host: host, instance_name: name)
+    match gunbc.runner.runner_unit.read_runner_unit_name(observed: unit as std.types.NonEmptyStr) {
+      gunbc.runner.runner_unit.RunnerUnitInstance { registration_name: name } => gunbc.runner.runner_unit.runner_slot_name_in_host_grammar(host: host, instance_name: name)
       _ => false
     }
   }
 }
 
-fn desired_unit_names_range(host: HostIdentity, slot: Int, limit: Int) -> List<String> {
+fn desired_unit_names_range(host: product.host_identity.HostIdentity, slot: Int, limit: Int) -> std.types.List<String> {
   if slot > limit {
     []
   } else {
     concat(
-      [runner_slot_unit_name(slot: RunnerSlotIdentity { host: host, slot_index: slot }) as String],
+      [gunbc.runner.runner_unit.runner_slot_unit_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: slot }) as String],
       desired_unit_names_range(host: host, slot: slot + 1, limit: limit)
     )
   }
 }
 
-fn committed_unit_names_at(host: HostIdentity, committed: Int) -> List<String> {
-  host_committed_identities_at(host: host, committed: committed)
-    |> map(id => runner_slot_unit_name(slot: id) as String)
+fn committed_unit_names_at(host: product.host_identity.HostIdentity, committed: Int) -> std.types.List<String> {
+  gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: host, committed: committed)
+    |> map(id => gunbc.runner.runner_unit.runner_slot_unit_name(slot: id) as String)
 }
 
-fn observed_unit_names(observed: List<ObservedRunnerUnit>) -> List<String> {
+fn observed_unit_names(observed: std.types.List<ObservedRunnerUnit>) -> std.types.List<String> {
   observed |> map(o => o.unit)
 }
 
 fn classify_observed_unit(
-  host: HostIdentity,
-  desired: List<String>,
+  host: product.host_identity.HostIdentity,
+  desired: std.types.List<String>,
   o: ObservedRunnerUnit,
 ) -> SlotCensusRow {
   if !unit_is_owned_by_host(host: host, unit: o.unit) {
@@ -85,13 +67,13 @@ fn classify_observed_unit(
   }
 }
 
-fn missing_rows(desired: List<String>, observed_names: List<String>) -> List<SlotCensusRow> {
+fn missing_rows(desired: std.types.List<String>, observed_names: std.types.List<String>) -> std.types.List<SlotCensusRow> {
   desired
     |> filter(d => !any(observed_names, o => o == d))
     |> map(d => MissingSlot { unit: d })
 }
 
-fn census_rows(host: HostIdentity, desired: List<String>, observed: List<ObservedRunnerUnit>) -> List<SlotCensusRow> {
+fn census_rows(host: product.host_identity.HostIdentity, desired: std.types.List<String>, observed: std.types.List<ObservedRunnerUnit>) -> std.types.List<SlotCensusRow> {
   concat(
     observed |> map(o => classify_observed_unit(host: host, desired: desired, o: o)),
     missing_rows(desired: desired, observed_names: observed_unit_names(observed: observed))
@@ -107,13 +89,13 @@ fn row_is_foreign(r: SlotCensusRow) -> Bool {
   }
 }
 
-fn slot_population_census(host: HostIdentity, observed: List<ObservedRunnerUnit>) -> SlotCensus {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: c } =>
+fn slot_population_census(host: product.host_identity.HostIdentity, observed: std.types.List<ObservedRunnerUnit>) -> SlotCensus {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } =>
       CensusRefused {
-        cause: join(["this host has no derivable desired slot population, so a census cannot say which running units are retained and which are retiring; refusing rather than reading an underivable population as an empty one and retiring everything: ", runner_width_unresolved_cause_text(cause: c)], ""),
+        cause: join(["this host has no derivable desired slot population, so a census cannot say which running units are retained and which are retiring; refusing rather than reading an underivable population as an empty one and retiring everything: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], ""),
       }
-    RunnerWidthDerived { slots: slots } =>
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: slots } =>
       slot_population_census_against_desired(
         host: host,
         desired: committed_unit_names_at(host: host, committed: slots),
@@ -123,9 +105,9 @@ fn slot_population_census(host: HostIdentity, observed: List<ObservedRunnerUnit>
 }
 
 fn slot_population_census_against_desired(
-  host: HostIdentity,
-  desired: List<String>,
-  observed: List<ObservedRunnerUnit>,
+  host: product.host_identity.HostIdentity,
+  desired: std.types.List<String>,
+  observed: std.types.List<ObservedRunnerUnit>,
 ) -> SlotCensus {
   let rows = census_rows(host: host, desired: desired, observed: observed)
   if rows |> filter(r => row_is_foreign(r: r)) |> length() > 0 {
@@ -137,7 +119,7 @@ fn slot_population_census_against_desired(
   }
 }
 
-fn retiring_still_present(rows: List<SlotCensusRow>) -> List<String> {
+fn retiring_still_present(rows: std.types.List<SlotCensusRow>) -> std.types.List<String> {
   rows
     |> flat_map(r => match r {
       RetiringSlot { unit: u, active: _ } => [u]
@@ -147,11 +129,11 @@ fn retiring_still_present(rows: List<SlotCensusRow>) -> List<String> {
     })
 }
 
-fn surplus_observation(census: SlotCensus) -> SurplusSlotObservation {
+fn surplus_observation(census: SlotCensus) -> gunbc.host.host_axis_caps.SurplusSlotObservation {
   match census {
-    CensusRefused { cause: c } => SurplusSlotsUnobserved { cause: c }
+    CensusRefused { cause: c } => gunbc.host.host_axis_caps.SurplusSlotsUnobserved { cause: c }
     CensusDerived { rows: rows } =>
-      SurplusSlotsObserved {
+      gunbc.host.host_axis_caps.SurplusSlotsObserved {
         retired: [],
         still_present: retiring_still_present(rows: rows),
       }
@@ -160,7 +142,7 @@ fn surplus_observation(census: SlotCensus) -> SurplusSlotObservation {
 
 
 fn list_units_field(line: String, index: Int) -> String {
-  let words = filter(split(s: trim(s: line), delimiter: " "), w => w != "")
+  let words = filter(split(s: std.algebra.trim(s: line), delimiter: " "), w => w != "")
   fold(
     enumerate(words),
     init: "",
@@ -168,9 +150,9 @@ fn list_units_field(line: String, index: Int) -> String {
   )
 }
 
-fn observed_units_from_list_units(stdout: String) -> List<ObservedRunnerUnit> {
+fn observed_units_from_list_units(stdout: String) -> std.types.List<ObservedRunnerUnit> {
   split(s: stdout, delimiter: "\n")
-    |> filter(l => trim(s: l) != "")
+    |> filter(l => std.algebra.trim(s: l) != "")
     |> map(l => ObservedRunnerUnit {
         unit: list_units_field(line: l, index: 0),
         active: list_units_field(line: l, index: 2) == "active",
@@ -179,7 +161,7 @@ fn observed_units_from_list_units(stdout: String) -> List<ObservedRunnerUnit> {
 }
 
 fn slot_census_from_command_outcome(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   success: Bool,
   exit_code: Int,
   stdout: String,
@@ -187,7 +169,7 @@ fn slot_census_from_command_outcome(
 ) -> SlotCensus {
   if !success {
     CensusRefused {
-      cause: join(["systemctl list-units exit=", to_string(exit_code), " ", trim(s: stderr)], ""),
+      cause: join(["systemctl list-units exit=", to_string(exit_code), " ", std.algebra.trim(s: stderr)], ""),
     }
   } else {
     slot_population_census(host: host, observed: observed_units_from_list_units(stdout: stdout))
@@ -195,16 +177,16 @@ fn slot_census_from_command_outcome(
 }
 
 fn slot_census_from_typed_argv_outcome(
-  host: HostIdentity,
-  outcome: TypedArgvExecOutcome,
+  host: product.host_identity.HostIdentity,
+  outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome,
   edge_noun: String,
 ) -> SlotCensus {
   match outcome {
-  TypedArgvExecOverran { deadline: d } =>
-    CensusRefused { cause: join(["runner slot population unreadable over ", edge_noun, ": ", typed_argv_exec_overran_reason(leg_hint: "runner slot population census", deadline: d)], "") }
-    TypedArgvExecRefused { reason: why } =>
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+    CensusRefused { cause: join(["runner slot population unreadable over ", edge_noun, ": ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "runner slot population census", deadline: d)], "") }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
       CensusRefused { cause: join(["runner slot population unreadable over ", edge_noun, ": ", why], "") }
-    TypedArgvExecConverged { result: listed } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: listed } =>
       slot_census_from_command_outcome(
         host: host,
         success: listed.success,
@@ -216,17 +198,17 @@ fn slot_census_from_typed_argv_outcome(
 }
 
 fn observe_slot_population_over_ssh(
-  host: HostIdentity,
-  target: SshTarget,
-  context: FleetSshExecutionContext,
+  host: product.host_identity.HostIdentity,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
 ) -> SlotCensus
 {
   slot_census_from_typed_argv_outcome(
     host: host,
-    outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,
+    outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
       target: target,
       context: context,
-      argv: systemctl_list_all_service_units_argv(),
+      argv: extdeps.systemd.systemctl.systemctl_list_all_service_units_argv(),
     ),
     edge_noun: "the fleet edge",
   )

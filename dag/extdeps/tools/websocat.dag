@@ -1,40 +1,32 @@
 module extdeps.tools.websocat
 
-import std.types { NonEmptyStr, Int, String }
-import extdeps.version { VersionConstraint }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceGitHubRelease }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/vi/websocat/releases/tag/v1.14.0"
   }
 }
 
-data websocat_pinned_version: VersionConstraint = ">= 1.12"
+data websocat_pinned_version: extdeps.version.VersionConstraint = ">= 1.12"
 
-data websocat_github_repo: NonEmptyStr = "vi/websocat"
+data websocat_github_repo: std.types.NonEmptyStr = "vi/websocat"
 
-data websocat_github_tag: NonEmptyStr = "v1.14.0"
+data websocat_github_tag: std.types.NonEmptyStr = "v1.14.0"
 
-data websocat_asset_aarch64: NonEmptyStr = "websocat_max.aarch64-unknown-linux-musl"
+data websocat_asset_aarch64: std.types.NonEmptyStr = "websocat_max.aarch64-unknown-linux-musl"
 
-data websocat_asset_x86_64: NonEmptyStr = "websocat_max.x86_64-unknown-linux-musl"
+data websocat_asset_x86_64: std.types.NonEmptyStr = "websocat_max.x86_64-unknown-linux-musl"
 
-data websocat_install_path: NonEmptyStr = "/var/lib/gunbc/bin/websocat"
+data websocat_install_path: std.types.NonEmptyStr = "/var/lib/gunbc/bin/websocat"
 
-fn websocat_program() -> ProgramIdentity = cataloged_program(invocation: "websocat")
+fn websocat_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "websocat")
 
-data websocat_cli_tool: CliTool = CliTool {
+data websocat_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: websocat_program(),
   min_version: Present { value: websocat_pinned_version },
   installable_via: [
-    SourceGitHubRelease {
+    extdeps.tools.SourceGitHubRelease {
       repo: websocat_github_repo,
       tag: websocat_github_tag,
       asset_aarch64: websocat_asset_aarch64,
@@ -44,7 +36,7 @@ data websocat_cli_tool: CliTool = CliTool {
   ],
 }
 
-fn websocat_github_release_download_url(tag: NonEmptyStr, asset: NonEmptyStr) -> String {
+fn websocat_github_release_download_url(tag: std.types.NonEmptyStr, asset: std.types.NonEmptyStr) -> String {
   concat(
     concat("https://github.com/", websocat_github_repo as String),
     concat("/releases/download/", concat(tag as String, concat("/", asset as String))),
@@ -52,17 +44,17 @@ fn websocat_github_release_download_url(tag: NonEmptyStr, asset: NonEmptyStr) ->
 }
 
 fn websocat_nbd_proxy_bridge_command(
-  bmc_host: NonEmptyStr,
-  ws_path: NonEmptyStr,
-  session_token: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  ws_path: std.types.NonEmptyStr,
+  session_token: std.types.NonEmptyStr,
   local_nbd_port: Int,
-) -> ArgvCommand {
+) -> extdeps.exec.command.ArgvCommand {
   let port = to_string(local_nbd_port)
   let wss_url = concat("wss://", concat(bmc_host, ws_path))
   let auth_header = concat("Authorization: Token ", session_token)
   let socat_bridge = concat("tcp:127.0.0.1:", port)
-  argv_command(
-    program: cataloged_program(invocation: websocat_install_path),
+  extdeps.exec.command.argv_command(
+    program: extdeps.exec.program.cataloged_program(invocation: websocat_install_path),
     arguments: [
       "--insecure",
       "--text",
@@ -73,6 +65,6 @@ fn websocat_nbd_proxy_bridge_command(
   )
 }
 
-data websocat_header_argv_word_dissolution_trigger: DissolutionCondition = unbound_dissolution(
+data websocat_header_argv_word_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "🟡 dissolve-on: the --header= argv word of websocat_nbd_proxy_bridge_command stops carrying the BMCWEB session token inside argv at all (gunbc.credential_argv_exposure instance 3: the token reaches the websocat cmdline for the served ISO's lifetime, systemd-run's own argv, and the recorded ExecStart/journal; measured latent, unexercised on all four fleet hosts 2026-08-25; repair is a systemd EnvironmentFile at 0600 or the operator-ruled alternative, with the two token-in-argv witnesses inverted deliberately), or the consuming carrier states WHICH parser re-splits these words so the embedded double quotes are a named fact instead of an accident of spelling. Until one lands, the word is the pinned obligation: refused over SSH by gunbc.typed_argv_exec, load-bearing only on the actuator host's own session, and asserted word-for-word by test.claim.srv3.srv3_os_install_actuate_witness nbd_proxy_serve_session_token_is_literal_in_websocat_argv.",
 )

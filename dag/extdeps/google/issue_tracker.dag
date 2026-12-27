@@ -1,34 +1,28 @@
 module extdeps.google.issue_tracker
 
-import std.types { Bool, Int, List, NonEmptyStr, String, Timestamp }
-import std.algebra { trim }
-import extdeps.color.srgb { Srgb8 }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, File, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "issuetracker.google.com"
   }
 }
 
-data issue_tracker_session_capture: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: File
+data issue_tracker_session_capture: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.File
     locator: "docs/plans/harness-work-lifecycle.md#the-frontend-as-an-issue-tracker"
   }
 }
 
-data google_issue_tracker: NonEmptyStr = "Google Issue Tracker (Buganizer)"
+data google_issue_tracker: std.types.NonEmptyStr = "Google Issue Tracker (Buganizer)"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.google.issue_tracker",
       decl_name: "google_issue_tracker",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -40,9 +34,9 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ]
 }
 
-data issue_tracker_interface_version: NonEmptyStr = "2026-10-04"
+data issue_tracker_interface_version: std.types.NonEmptyStr = "2026-10-04"
 
-data stock_sidebar_roster: List<NonEmptyStr> = [
+data stock_sidebar_roster: std.types.List<std.types.NonEmptyStr> = [
   "Assigned to me",
   "Starred by me",
   "Upvoted by me",
@@ -62,7 +56,7 @@ type User {
 
 type Component {
   id: Int
-  path: List<String>
+  path: std.types.List<String>
 }
 
 type ComponentRef {
@@ -120,7 +114,7 @@ fn issue_type_wire(kind: IssueType) -> String {
   }
 }
 
-data issue_type_vocabulary: List<IssueType> = [
+data issue_type_vocabulary: std.types.List<IssueType> = [
   IssueTypeBug, IssueTypeTask, IssueTypeFeature, IssueTypeEpic, IssueTypeChore,
 ]
 
@@ -161,11 +155,11 @@ fn issue_severity_wire(severity: IssueSeverity) -> String {
 type IssueComment {
   author: User
   body: String
-  created: Timestamp
+  created: std.types.Timestamp
 }
 
 type HistoryEvent {
-  at: Timestamp
+  at: std.types.Timestamp
   author: User
   summary: String
 }
@@ -179,16 +173,16 @@ type Issue {
   severity: IssueSeverity
   assignee: User?
   reporter: User
-  cc: List<User>
+  cc: std.types.List<User>
   stars: Int
   upvotes: Int
   component: ComponentRef
-  blocking: List<IssueRef>
-  blocked_by: List<IssueRef>
-  comments: List<IssueComment>
-  history: List<HistoryEvent>
-  created: Timestamp
-  modified: Timestamp
+  blocking: std.types.List<IssueRef>
+  blocked_by: std.types.List<IssueRef>
+  comments: std.types.List<IssueComment>
+  history: std.types.List<HistoryEvent>
+  created: std.types.Timestamp
+  modified: std.types.Timestamp
 }
 
 type IssueSubscriptionKind
@@ -203,7 +197,7 @@ type IssueSubscription {
 }
 
 fn user_is_subscribed(
-  subs: List<IssueSubscription>,
+  subs: std.types.List<IssueSubscription>,
   user: User,
   issue_id: Int,
   kind: IssueSubscriptionKind,
@@ -211,13 +205,13 @@ fn user_is_subscribed(
   any(subs, s => s.issue.id == issue_id && s.user.email == user.email && s.kind == kind)
 }
 
-fn cc_subscribers(subs: List<IssueSubscription>, issue_id: Int) -> List<User> {
+fn cc_subscribers(subs: std.types.List<IssueSubscription>, issue_id: Int) -> std.types.List<User> {
   subs
     |> filter(s => s.kind == IssueSubscriptionCc && s.issue.id == issue_id)
     |> map(s => s.user)
 }
 
-fn view_assigned_to_me(issues: List<Issue>, user: User) -> List<Issue> {
+fn view_assigned_to_me(issues: std.types.List<Issue>, user: User) -> std.types.List<Issue> {
   issues
     |> filter(i => match i.assignee {
       Present { value: a } => a.email == user.email
@@ -225,32 +219,32 @@ fn view_assigned_to_me(issues: List<Issue>, user: User) -> List<Issue> {
     })
 }
 
-fn view_starred_by_me(issues: List<Issue>, user: User, subs: List<IssueSubscription>) -> List<Issue> {
+fn view_starred_by_me(issues: std.types.List<Issue>, user: User, subs: std.types.List<IssueSubscription>) -> std.types.List<Issue> {
   issues
     |> filter(i => user_is_subscribed(subs: subs, user: user, issue_id: i.id, kind: IssueSubscriptionStar))
 }
 
-fn view_upvoted_by_me(issues: List<Issue>, user: User, subs: List<IssueSubscription>) -> List<Issue> {
+fn view_upvoted_by_me(issues: std.types.List<Issue>, user: User, subs: std.types.List<IssueSubscription>) -> std.types.List<Issue> {
   issues
     |> filter(i => user_is_subscribed(subs: subs, user: user, issue_id: i.id, kind: IssueSubscriptionUpvote))
 }
 
-fn view_ccd_to_me(issues: List<Issue>, user: User, subs: List<IssueSubscription>) -> List<Issue> {
+fn view_ccd_to_me(issues: std.types.List<Issue>, user: User, subs: std.types.List<IssueSubscription>) -> std.types.List<Issue> {
   issues
     |> filter(i => user_is_subscribed(subs: subs, user: user, issue_id: i.id, kind: IssueSubscriptionCc))
 }
 
-fn view_collaborating(issues: List<Issue>, user: User) -> List<Issue> {
+fn view_collaborating(issues: std.types.List<Issue>, user: User) -> std.types.List<Issue> {
   issues
     |> filter(i => any(i.comments, c => c.author.email == user.email))
 }
 
-fn view_reported_by_me(issues: List<Issue>, user: User) -> List<Issue> {
+fn view_reported_by_me(issues: std.types.List<Issue>, user: User) -> std.types.List<Issue> {
   issues
     |> filter(i => i.reporter.email == user.email)
 }
 
-fn view_to_be_verified(issues: List<Issue>) -> List<Issue> {
+fn view_to_be_verified(issues: std.types.List<Issue>) -> std.types.List<Issue> {
   issues
     |> filter(i => i.status == IssueStatusFixed)
 }
@@ -265,7 +259,7 @@ type QueryAtom
   | QueryText { text: String }
 
 type Query {
-  terms: List<QueryAtom>
+  terms: std.types.List<QueryAtom>
 }
 
 fn query_atom_matches(issue: Issue, atom: QueryAtom) -> Bool {
@@ -290,74 +284,74 @@ fn query_matches(issue: Issue, query: Query) -> Bool {
   fold(query.terms, init: true, f: fn(acc, term) { acc && query_atom_matches(issue: issue, atom: term) })
 }
 
-fn query_run(issues: List<Issue>, query: Query) -> List<Issue> {
+fn query_run(issues: std.types.List<Issue>, query: Query) -> std.types.List<Issue> {
   issues
     |> filter(i => query_matches(issue: i, query: query))
 }
 
-fn issue_ref_list_includes(refs: List<IssueRef>, id: Int) -> Bool {
+fn issue_ref_list_includes(refs: std.types.List<IssueRef>, id: Int) -> Bool {
   any(refs, r => r.id == id)
 }
 
 type IssueTrackerVisualTokens {
-  text_primary: Srgb8
-  text_secondary: Srgb8
-  text_tertiary: Srgb8
-  border_default: Srgb8
-  border_strong: Srgb8
-  background_subtle: Srgb8
-  background_hover: Srgb8
-  highlight: Srgb8
-  action: Srgb8
-  action_hover: Srgb8
-  error: Srgb8
+  text_primary: extdeps.color.srgb.Srgb8
+  text_secondary: extdeps.color.srgb.Srgb8
+  text_tertiary: extdeps.color.srgb.Srgb8
+  border_default: extdeps.color.srgb.Srgb8
+  border_strong: extdeps.color.srgb.Srgb8
+  background_subtle: extdeps.color.srgb.Srgb8
+  background_hover: extdeps.color.srgb.Srgb8
+  highlight: extdeps.color.srgb.Srgb8
+  action: extdeps.color.srgb.Srgb8
+  action_hover: extdeps.color.srgb.Srgb8
+  error: extdeps.color.srgb.Srgb8
   font_body: String
   font_heading: String
 }
 
 data issue_tracker_visual_tokens: IssueTrackerVisualTokens = IssueTrackerVisualTokens {
-  text_primary: Srgb8 { r: 32, g: 33, b: 36 },
-  text_secondary: Srgb8 { r: 95, g: 99, b: 104 },
-  text_tertiary: Srgb8 { r: 60, g: 64, b: 67 },
-  border_default: Srgb8 { r: 218, g: 220, b: 224 },
-  border_strong: Srgb8 { r: 189, g: 193, b: 198 },
-  background_subtle: Srgb8 { r: 248, g: 249, b: 250 },
-  background_hover: Srgb8 { r: 241, g: 243, b: 244 },
-  highlight: Srgb8 { r: 210, g: 227, b: 252 },
-  action: Srgb8 { r: 26, g: 115, b: 232 },
-  action_hover: Srgb8 { r: 25, g: 103, b: 210 },
-  error: Srgb8 { r: 197, g: 34, b: 31 },
+  text_primary: extdeps.color.srgb.Srgb8 { r: 32, g: 33, b: 36 },
+  text_secondary: extdeps.color.srgb.Srgb8 { r: 95, g: 99, b: 104 },
+  text_tertiary: extdeps.color.srgb.Srgb8 { r: 60, g: 64, b: 67 },
+  border_default: extdeps.color.srgb.Srgb8 { r: 218, g: 220, b: 224 },
+  border_strong: extdeps.color.srgb.Srgb8 { r: 189, g: 193, b: 198 },
+  background_subtle: extdeps.color.srgb.Srgb8 { r: 248, g: 249, b: 250 },
+  background_hover: extdeps.color.srgb.Srgb8 { r: 241, g: 243, b: 244 },
+  highlight: extdeps.color.srgb.Srgb8 { r: 210, g: 227, b: 252 },
+  action: extdeps.color.srgb.Srgb8 { r: 26, g: 115, b: 232 },
+  action_hover: extdeps.color.srgb.Srgb8 { r: 25, g: 103, b: 210 },
+  error: extdeps.color.srgb.Srgb8 { r: 197, g: 34, b: 31 },
   font_body: "Roboto, Arial, sans-serif",
   font_heading: "Google Sans, Roboto, Arial, sans-serif",
 }
 
-data issue_tracker_visual_capture_origin: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data issue_tracker_visual_capture_origin: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "issues.chromium.org"
   }
 }
 
-data issue_tracker_visual_capture_local: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: File
+data issue_tracker_visual_capture_local: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.File
     locator: "~/issue-tracker-shots"
   }
 }
 
-data issue_tracker_visual_capture_shared: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data issue_tracker_visual_capture_shared: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "drive.google.com/drive/folders/14rcDZQtJAHzrAYimoRNmm7rBS1HqV_9b?usp=sharing"
   }
 }
 
 type IssueTrackerVisualCapture {
-  captured_on: NonEmptyStr
-  origin: ExternalAuthority
-  local_copy: ExternalAuthority
-  shared_copy: ExternalAuthority
-  session: NonEmptyStr
+  captured_on: std.types.NonEmptyStr
+  origin: extdeps.external_authority.ExternalAuthority
+  local_copy: extdeps.external_authority.ExternalAuthority
+  shared_copy: extdeps.external_authority.ExternalAuthority
+  session: std.types.NonEmptyStr
   viewport_width_px: Int
   viewport_height_px: Int
 }
@@ -373,19 +367,19 @@ data issue_tracker_visual_capture: IssueTrackerVisualCapture = IssueTrackerVisua
 }
 
 type IssueTrackerMeasuredPalette {
-  ground: Srgb8
-  card: Srgb8
-  field: Srgb8
-  text: Srgb8
-  text_muted: Srgb8
-  hairline: Srgb8
-  action: Srgb8
-  leading_bar: Srgb8
+  ground: extdeps.color.srgb.Srgb8
+  card: extdeps.color.srgb.Srgb8
+  field: extdeps.color.srgb.Srgb8
+  text: extdeps.color.srgb.Srgb8
+  text_muted: extdeps.color.srgb.Srgb8
+  hairline: extdeps.color.srgb.Srgb8
+  action: extdeps.color.srgb.Srgb8
+  leading_bar: extdeps.color.srgb.Srgb8
 }
 
 data issue_tracker_measured_palette_light: IssueTrackerMeasuredPalette = IssueTrackerMeasuredPalette {
   ground: issue_tracker_visual_tokens.background_subtle,
-  card: Srgb8 { r: 255, g: 255, b: 255 },
+  card: extdeps.color.srgb.Srgb8 { r: 255, g: 255, b: 255 },
   field: issue_tracker_visual_tokens.background_subtle,
   text: issue_tracker_visual_tokens.text_primary,
   text_muted: issue_tracker_visual_tokens.text_secondary,
@@ -395,13 +389,13 @@ data issue_tracker_measured_palette_light: IssueTrackerMeasuredPalette = IssueTr
 }
 
 data issue_tracker_measured_palette_dark: IssueTrackerMeasuredPalette = IssueTrackerMeasuredPalette {
-  ground: Srgb8 { r: 24, g: 25, b: 27 },
-  card: Srgb8 { r: 24, g: 25, b: 27 },
-  field: Srgb8 { r: 36, g: 37, b: 40 },
-  text: Srgb8 { r: 255, g: 255, b: 255 },
-  text_muted: Srgb8 { r: 154, g: 160, b: 166 },
-  hairline: Srgb8 { r: 60, g: 64, b: 67 },
-  action: Srgb8 { r: 138, g: 180, b: 248 },
+  ground: extdeps.color.srgb.Srgb8 { r: 24, g: 25, b: 27 },
+  card: extdeps.color.srgb.Srgb8 { r: 24, g: 25, b: 27 },
+  field: extdeps.color.srgb.Srgb8 { r: 36, g: 37, b: 40 },
+  text: extdeps.color.srgb.Srgb8 { r: 255, g: 255, b: 255 },
+  text_muted: extdeps.color.srgb.Srgb8 { r: 154, g: 160, b: 166 },
+  hairline: extdeps.color.srgb.Srgb8 { r: 60, g: 64, b: 67 },
+  action: extdeps.color.srgb.Srgb8 { r: 138, g: 180, b: 248 },
   leading_bar: issue_tracker_visual_tokens.action,
 }
 
@@ -456,7 +450,7 @@ data issue_tracker_measured_type_scale: IssueTrackerMeasuredTypeScale = IssueTra
   inline_code: IssueTrackerMeasuredText { face: IssueTrackerFaceMonospace, size_tenths_px: 130, line_height_px: 18, weight: 400, ink: IssueTrackerInkCode, letter_case: IssueTrackerCaseAuthored, tracking_hundredths_px: 0 },
 }
 
-data issue_tracker_measured_code_ink_light: Srgb8 = Srgb8 { r: 24, g: 128, b: 56 }
+data issue_tracker_measured_code_ink_light: extdeps.color.srgb.Srgb8 = extdeps.color.srgb.Srgb8 { r: 24, g: 128, b: 56 }
 
 type IssueTrackerMeasuredMetrics {
   radius_px: Int
@@ -537,7 +531,7 @@ type IssueTrackerMeasuredRelationTable {
   cell_side_padding_px: Int
   row_line_px: Int
   level_indent_px: Int
-  closed_row_ground: Srgb8
+  closed_row_ground: extdeps.color.srgb.Srgb8
 }
 
 data issue_tracker_measured_relation_table: IssueTrackerMeasuredRelationTable = IssueTrackerMeasuredRelationTable {
@@ -630,7 +624,7 @@ fn issue_action_availability_wire(a: IssueActionAvailability) -> String {
 }
 
 type IssueActionBar {
-  actions: List<IssueActionKind>
+  actions: std.types.List<IssueActionKind>
 }
 
 type ComponentTreeEntry {
@@ -638,15 +632,15 @@ type ComponentTreeEntry {
   depth: Int
 }
 
-fn component_is_at_depth(path: List<String>, depth: Int) -> Bool {
+fn component_is_at_depth(path: std.types.List<String>, depth: Int) -> Bool {
   count(path) == depth
 }
 
-fn browse_component_tree(components: List<Component>) -> List<ComponentTreeEntry> {
+fn browse_component_tree(components: std.types.List<Component>) -> std.types.List<ComponentTreeEntry> {
   browse_component_tree_from(components: components, depth: 1)
 }
 
-fn browse_component_tree_from(components: List<Component>, depth: Int) -> List<ComponentTreeEntry> {
+fn browse_component_tree_from(components: std.types.List<Component>, depth: Int) -> std.types.List<ComponentTreeEntry> {
   let at = map(filter(components, c => component_is_at_depth(path: c.path, depth: depth)), c =>
     ComponentTreeEntry { component: c, depth: depth })
   let deeper = filter(components, c => count(c.path) > depth)
@@ -657,7 +651,7 @@ fn browse_component_tree_from(components: List<Component>, depth: Int) -> List<C
   }
 }
 
-data issue_assignee_unassigned_display: NonEmptyStr = "--"
+data issue_assignee_unassigned_display: std.types.NonEmptyStr = "--"
 
 fn issue_results_assignee_display(assignee: User?) -> String {
   match assignee {
@@ -666,7 +660,7 @@ fn issue_results_assignee_display(assignee: User?) -> String {
   }
 }
 
-data issue_assign_fabric_display: NonEmptyStr = "fabric@gunb.ai"
+data issue_assign_fabric_display: std.types.NonEmptyStr = "fabric@gunb.ai"
 
 type AvatarStanding
   = AvatarResolved
@@ -727,7 +721,7 @@ fn issue_avatar_standing_wire(a: AvatarStanding) -> String {
 }
 
 fn issue_assignee_input_is_email(s: String) -> Bool {
-  let t = trim(s)
+  let t = std.algebra.trim(s)
   if t == "" {
     false
   } else {
@@ -785,11 +779,11 @@ fn issue_results_sort_numeric(key: IssueResultsSortKey) -> Bool {
 type IssueResultsColumn {
   kind: IssueResultsColumnKind
   sort_key: IssueResultsSortKey
-  header: NonEmptyStr
-  track: NonEmptyStr
+  header: std.types.NonEmptyStr
+  track: std.types.NonEmptyStr
 }
 
-data issue_results_columns: List<IssueResultsColumn> = [
+data issue_results_columns: std.types.List<IssueResultsColumn> = [
   IssueResultsColumn { kind: IssueColumnPriority, sort_key: IssueSortPriority, header: "P", track: "4ch" },
   IssueResultsColumn { kind: IssueColumnTitle, sort_key: IssueSortTitle, header: "TITLE", track: "minmax(0, 2fr)" },
   IssueResultsColumn { kind: IssueColumnAssignee, sort_key: IssueSortAssignee, header: "ASSIGNEE", track: "9ch" },

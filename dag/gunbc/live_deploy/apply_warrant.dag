@@ -1,16 +1,11 @@
 module gunbc.live_deploy.apply_warrant
 
-import std.types { NonEmptyStr }
-import std.decl_ref { decl_ref }
-import gunbc.live_deploy.spec { DeploymentSpec }
-import gunbc.live_deploy.candidate_identity { CandidateRelease }
-import gunbc.live_deploy.member_identity { ReleaseEffectPlan }
 
 type RouteApproval
-  = RouteHoldsApproval { route: NonEmptyStr, approval: NonEmptyStr }
-  | RouteHoldsNoApproval { route: NonEmptyStr }
+  = RouteHoldsApproval { route: std.types.NonEmptyStr, approval: std.types.NonEmptyStr }
+  | RouteHoldsNoApproval { route: std.types.NonEmptyStr }
 
-fn route_approval_route(a: RouteApproval) -> NonEmptyStr {
+fn route_approval_route(a: RouteApproval) -> std.types.NonEmptyStr {
   match a {
     RouteHoldsApproval { route: r, approval: _ } => r
     RouteHoldsNoApproval { route: r } => r
@@ -18,14 +13,14 @@ fn route_approval_route(a: RouteApproval) -> NonEmptyStr {
 }
 
 type AdmittedLiveDeployApply sole_constructor {
-  spec: DeploymentSpec
-  candidate: CandidateRelease
-  plan: ReleaseEffectPlan
+  spec: gunbc.live_deploy.spec.DeploymentSpec
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease
+  plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan
   approval: RouteApproval
 }
 
-fn warrant_live_deploy_apply(spec: DeploymentSpec, candidate: CandidateRelease, plan: ReleaseEffectPlan, approval: RouteApproval) -> AdmittedLiveDeployApply admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_member_plan_via_transport"),
+fn warrant_live_deploy_apply(spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan, approval: RouteApproval) -> AdmittedLiveDeployApply admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_member_plan_via_transport"),
 ] {
   AdmittedLiveDeployApply { spec: spec, candidate: candidate, plan: plan, approval: approval }
 }

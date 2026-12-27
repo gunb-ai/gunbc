@@ -1,41 +1,38 @@
 module gunbc.integration_concern.run_route_reports_no_pure_value_so_each_reader_writes_a_wrapper
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
 
-data run_route_reports_no_pure_value_so_each_reader_writes_a_wrapper: IntegrationConcern = IntegrationConcern {
+data run_route_reports_no_pure_value_so_each_reader_writes_a_wrapper: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "run_route_reports_no_pure_value_so_each_reader_writes_a_wrapper",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "gunbc.cli_wire", decl_name: "CliWireResponse"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.cli_wire", decl_name: "CliWireResponse"),
     requirement: "a caller can read the value a pure .dag function returns, such as the acceptance line gunbc.roadmap.roadmap_operator_acceptance roadmap_operator_acceptance_receipt_line writes, through a sanctioned entry, without writing a local-only wrapper module for that one value. Today `gunbc run` maps a returned value to an exit only when it is a ProcessExit or a gunbc.cli_wire CliWireResponse, and refuses anything else with exit 2 (src/v1/stage0/src/cli_run.rs exit_status_for_class, arm NotProcessExit: 'returned `T`, not `ProcessExit`'). The refusal is deliberate and fail-closed: printing an arbitrary value and exiting 0 would report success for a run whose outcome is unknown. So every reader of one value writes a wrapper entry that chooses an exit for it",
-    standing: RequirementUnestablished {
+    standing: gunbc.integration_concern.RequirementUnestablished {
       decided_by: "the owner of the Invocation conformance domain (gunbc.design_argument conformance_domains, which says a command binding declares how a returned value is reported). Two candidate repairs, NOT chosen between here. (1) Narrow, the prompting case: one first-class ProcessExit or CliWireResponse entry beside the acceptance-line writer that mints the line, runs gunbc.roadmap.roadmap_operator_acceptance roadmap_operator_acceptance_line_parse on it, and refuses with either fact (still-dove-704's proposal). (2) Wide: the run route declares a report for a pure function's returned value (for example a typed envelope whose exit is derived from the value's own success or refusal reading, never defaulted to 0), so that the acceptance line is one instance and every other probe module written to read one value is a sibling. Choosing (1) alone repairs the leaf that prompted the row; whether (2) is wanted, and whether it can be written without weakening the fail-closed reason above, is the open question",
     },
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "gunbc.roadmap.roadmap_operator_acceptance", decl_name: "roadmap_operator_acceptance_receipt_line"),
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_operator_acceptance", decl_name: "roadmap_operator_acceptance_receipt_line"),
     tail: [
-      decl_ref(module_path: "gunbc.roadmap.roadmap_operator_acceptance", decl_name: "roadmap_operator_acceptance_line_parse"),
-      decl_ref(module_path: "gunbc.roadmap.roadmap_event_cli", decl_name: "roadmap_acceptance_record_cli"),
-      decl_ref(module_path: "gunbc.host.host_held_state_collector", decl_name: "host_held_state_dry_run_report"),
+      std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_operator_acceptance", decl_name: "roadmap_operator_acceptance_line_parse"),
+      std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_event_cli", decl_name: "roadmap_acceptance_record_cli"),
+      std.decl_ref.decl_ref(module_path: "gunbc.host.host_held_state_collector", decl_name: "host_held_state_dry_run_report"),
     ],
   },
   question: "Should `gunbc run` gain a declared report for a pure function's returned value, so a caller reads one value without writing a wrapper entry, or should each value that is read routinely get its own first-class ProcessExit or CliWireResponse entry beside its writer? And which comment is right about the run route today: gunbc.roadmap.roadmap_event_cli says '`gunbc run` prints a String return inside its typed envelope, which is the sanctioned way to read a value out of a run', while src/v1/stage0/src/cli_run.rs refuses a String return as NotProcessExit with exit 2?",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
       revision: "27c2e980aeec8174a3254134c597fde5e3bfa1b1",
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.roadmap.roadmap_operator_acceptance", decl_name: "roadmap_operator_acceptance_receipt_line") },
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_operator_acceptance", decl_name: "roadmap_operator_acceptance_receipt_line") },
         tail: [
-          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.cli_wire", decl_name: "CliWireResponse") },
-          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.roadmap.roadmap_event_cli", decl_name: "roadmap_acceptance_record_cli") },
-          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.host.host_held_state_collector", decl_name: "host_held_state_dry_run_report") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.cli_wire", decl_name: "CliWireResponse") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_event_cli", decl_name: "roadmap_acceptance_record_cli") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.host.host_held_state_collector", decl_name: "host_held_state_dry_run_report") },
         ],
       },
       account: "THE PROMPTING CASE. On 2026-12-13 acceptance lines were minted by sunny-boar-309 (heal-fixed-point-check, among others) and by still-dove-704 (v1-retained-test-routes-refuse-and-retire). Each needed a local-only probe module, never landed, to call roadmap_operator_acceptance_receipt_line (a pure function returning String) and read the line back with roadmap_operator_acceptance_line_parse. still-dove-704's module used three Bool verdicts plus three ExitFailure carriers, and printed each fact as the reason of a deliberate exit 1, because a run's success has no text channel. Each mint cost a throwaway file and a heavy-lock build. WHAT WAS INSPECTED, AT THIS REVISION, BY SOURCE READING ONLY. (a) src/v1/stage0/src/cli_run.rs exit_status_for_class: the NotProcessExit arm refuses with exit 2 and states its reason, that printing the value and exiting 0 would report success for a run whose outcome is unknown. (b) The same file's CliWire classification: a returned gunbc.cli_wire CliWireResponse is printed (CliWirePrintable carries bytes and its own ProcessExit), so a sanctioned value channel already exists but has to be constructed per entry. (c) gunbc.roadmap.roadmap_event_cli carries a comment above its standing report saying run prints a String return inside a typed envelope; this contradicts (a) as read, and which is current was not established by execution. (d) SIBLINGS, the same wrapper written for another value: dag/gunbc/host/host_held_state_collector.dag records 'function `host_held_state_dry_run_report` returned `HostHeldStateDryRunOutcome`, not `ProcessExit`' and returns ProcessExit for that reason, and dag/gunbc/devboot/build.dag and dag/gunbc/instruments/cas_store_live_probe.dag carry the same note. NOT INSPECTED: no census of probe modules or wrapper entries was taken, no run of a String-returning entry was made to settle (c), and the emitted native CLI's run route was not read",
     },
     tail: [],
   },
-  disposition: Open,
+  disposition: gunbc.integration_concern.Open,
 }

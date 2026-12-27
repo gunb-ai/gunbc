@@ -1,26 +1,8 @@
 module gunbc.instruments.dag_compile_clean_transport
 
-import extdeps.shell
-import extdeps.rust.cargo { cargo_default_target_dir }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import gunbc.ci.ci_layer_roots { compile_clean_source_roots }
-import gunbc.output_policy { ExpectFailure, ExpectSuccess }
-import v2.std.subject_evidence { EvidenceInstrumentRefused, EvidenceSubjectCompleted, SubjectEvidence, subject_evidence_establishes }
-import gunbc.instruments.host_prelude {
-  witness_bin,
-  witness_bin_ensure_built_typed,
-  witness_bin_release_path,
-  WitnessBinReadiness,
-  WitnessBinReady,
-  WitnessBinRefused,
-  WitnessBinRefusal
-}
 
 fn dcc_source_root_args() -> List<String> {
-  fold(compile_clean_source_roots(), init: [], f: (acc, r) => concat(acc, ["--source-root", r]))
+  fold(gunbc.ci.ci_layer_roots.compile_clean_source_roots(), init: [], f: (acc, r) => concat(acc, ["--source-root", r]))
 }
 
 fn dcc_compile_tail_args(out_dir: String) -> List<String> {
@@ -52,19 +34,19 @@ fn dcc_fixture_only_compile_args(tmp: String, entry_file: String) -> List<String
   ]
 }
 
-fn dcc_gunbc_readiness(root: String) -> WitnessBinReadiness {
-  witness_bin_ensure_built_typed(root: root, bin: witness_bin(var_name: "GUNBC", bin_name: "gunbc"))
+fn dcc_gunbc_readiness(root: String) -> gunbc.instruments.host_prelude.WitnessBinReadiness {
+  gunbc.instruments.host_prelude.witness_bin_ensure_built_typed(root: root, bin: gunbc.instruments.host_prelude.witness_bin(var_name: "GUNBC", bin_name: "gunbc"))
 }
 
 fn dcc_gunbc_path(root: String) -> String {
-  witness_bin_release_path(root: root, bin_name: "gunbc")
+  gunbc.instruments.host_prelude.witness_bin_release_path(root: root, bin_name: "gunbc")
 }
 
 data perturb_module_source: String = "module test.perturb_compile_clean_red\nfn probe() -> String? {\n  match Present { value: \"x\" } {\n    Some { value: s } => Some { value: s }\n    None => none\n  }\n}"
 
-data cross_tree_green_module_source: String = "module test.perturb_compile_clean_cross_tree_green\nimport std.types { Bool }\nfn probe() -> Bool { True }"
+data cross_tree_green_module_source: String = "module test.perturb_compile_clean_cross_tree_green\nfn probe() -> Bool { std.types.True }"
 
-data dag_shell_primary_module_source: String = "module test.perturb_compile_clean_dag_shell_primary\nimport extdeps.shell\nfn probe() -> String? {\n  shell.Env.Get(name: \"PATH\")\n}"
+data dag_shell_primary_module_source: String = "module test.perturb_compile_clean_dag_shell_primary\nfn probe() -> String? {\n  extdeps.shell.shell.Env.Get(name: \"PATH\")\n}"
 
 data perturb_fixture_green_module_source: String = "module test.perturb_compile_clean_fixture_green\nfn probe() -> Int { 42 }"
 
@@ -77,23 +59,23 @@ fn dcc_perturb_compile_with_args(
   source: String,
   expect_success: Bool
 ) -> Bool {
-  let wrote = Filesystem.Write(
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: concat(tmp_path, concat("/", module_file)),
     content: source
   )
-  let root = git.Inspect.Toplevel()
-  let compile = gunbc.WitnessBin.Run(
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  let compile = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root.path,
     bin_path: dcc_gunbc_path(root: root.path),
     args: compile_args,
-    expect: if expect_success { ExpectSuccess } else { ExpectFailure }
+    expect: if expect_success { gunbc.output_policy.ExpectSuccess } else { gunbc.output_policy.ExpectFailure }
   )
-  let cleaned = shell.Remove.RecursiveForce(path: tmp_path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: tmp_path)
   wrote.success && cleaned.success && (compile.success == expect_success)
 }
 
 fn dcc_perturb_compile_staged(module_file: String, source: String, expect_success: Bool) -> Bool {
-  let tmp = shell.Mktemp.Dir()
+  let tmp = extdeps.shell.shell.Mktemp.Dir()
   if tmp.success {
     dcc_perturb_compile_with_args(
       tmp_path: tmp.path,
@@ -107,20 +89,20 @@ fn dcc_perturb_compile_staged(module_file: String, source: String, expect_succes
   }
 }
 
-fn dcc_perturb_compile_expecting(module_file: String, source: String, expect_success: Bool) -> SubjectEvidence<WitnessBinRefusal, Bool> {
-  let root = git.Inspect.Toplevel()
+fn dcc_perturb_compile_expecting(module_file: String, source: String, expect_success: Bool) -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
   match dcc_gunbc_readiness(root: root.path) {
-    WitnessBinRefused { bin_name: b, path: p, reason: r } =>
-      EvidenceInstrumentRefused { cause: WitnessBinRefusal { bin_name: b, path: p, reason: r } }
-    WitnessBinReady { path: _ } => EvidenceSubjectCompleted {
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: b, path: p, reason: r } =>
+      v2.std.subject_evidence.EvidenceInstrumentRefused { cause: gunbc.instruments.host_prelude.WitnessBinRefusal { bin_name: b, path: p, reason: r } }
+    gunbc.instruments.host_prelude.WitnessBinReady { path: _ } => v2.std.subject_evidence.EvidenceSubjectCompleted {
       outcome: dcc_perturb_compile_staged(module_file: module_file, source: source, expect_success: expect_success)
     }
   }
 }
 
 fn dcc_fixture_perturb_compile_staged(root: String, module_file: String, source: String, expect_success: Bool) -> Bool {
-  let tmp = shell.Mktemp.DirWithTemplate(
-    template: concat(cargo_default_target_dir(build_root: root), "/dcc_perturb_fixture_XXXXXX")
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(
+    template: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/dcc_perturb_fixture_XXXXXX")
   )
   if tmp.success {
     dcc_perturb_compile_with_args(
@@ -135,18 +117,18 @@ fn dcc_fixture_perturb_compile_staged(root: String, module_file: String, source:
   }
 }
 
-fn dcc_fixture_perturb_compile_expecting(module_file: String, source: String, expect_success: Bool) -> SubjectEvidence<WitnessBinRefusal, Bool> {
-  let root = git.Inspect.Toplevel()
+fn dcc_fixture_perturb_compile_expecting(module_file: String, source: String, expect_success: Bool) -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
   match dcc_gunbc_readiness(root: root.path) {
-    WitnessBinRefused { bin_name: b, path: p, reason: r } =>
-      EvidenceInstrumentRefused { cause: WitnessBinRefusal { bin_name: b, path: p, reason: r } }
-    WitnessBinReady { path: _ } => EvidenceSubjectCompleted {
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: b, path: p, reason: r } =>
+      v2.std.subject_evidence.EvidenceInstrumentRefused { cause: gunbc.instruments.host_prelude.WitnessBinRefusal { bin_name: b, path: p, reason: r } }
+    gunbc.instruments.host_prelude.WitnessBinReady { path: _ } => v2.std.subject_evidence.EvidenceSubjectCompleted {
       outcome: dcc_fixture_perturb_compile_staged(root: root.path, module_file: module_file, source: source, expect_success: expect_success)
     }
   }
 }
 
-fn run_perturb_optional_skew_red_receipt() -> SubjectEvidence<WitnessBinRefusal, Bool> {
+fn run_perturb_optional_skew_red_receipt() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
   dcc_perturb_compile_expecting(
     module_file: "_perturb_compile_clean_red.dag",
     source: perturb_module_source,
@@ -154,7 +136,7 @@ fn run_perturb_optional_skew_red_receipt() -> SubjectEvidence<WitnessBinRefusal,
   )
 }
 
-fn run_perturb_unresolved_import_red_receipt() -> SubjectEvidence<WitnessBinRefusal, Bool> {
+fn run_perturb_unresolved_import_red_receipt() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
   dcc_perturb_compile_expecting(
     module_file: "_perturb_compile_clean_unresolved_import.dag",
     source: unresolved_import_perturb_source,
@@ -162,7 +144,7 @@ fn run_perturb_unresolved_import_red_receipt() -> SubjectEvidence<WitnessBinRefu
   )
 }
 
-fn run_perturb_optional_skew_fixture_red_receipt_evidence() -> SubjectEvidence<WitnessBinRefusal, Bool> {
+fn run_perturb_optional_skew_fixture_red_receipt_evidence() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
   dcc_fixture_perturb_compile_expecting(
     module_file: "_perturb_compile_clean_red.dag",
     source: perturb_module_source,
@@ -170,7 +152,7 @@ fn run_perturb_optional_skew_fixture_red_receipt_evidence() -> SubjectEvidence<W
   )
 }
 
-fn run_perturb_unresolved_import_fixture_red_receipt_evidence() -> SubjectEvidence<WitnessBinRefusal, Bool> {
+fn run_perturb_unresolved_import_fixture_red_receipt_evidence() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
   dcc_fixture_perturb_compile_expecting(
     module_file: "_perturb_compile_clean_unresolved_import.dag",
     source: unresolved_import_perturb_source,
@@ -178,7 +160,7 @@ fn run_perturb_unresolved_import_fixture_red_receipt_evidence() -> SubjectEviden
   )
 }
 
-fn run_perturb_fixture_green_receipt_evidence() -> SubjectEvidence<WitnessBinRefusal, Bool> {
+fn run_perturb_fixture_green_receipt_evidence() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
   dcc_fixture_perturb_compile_expecting(
     module_file: "_perturb_compile_clean_fixture_green.dag",
     source: perturb_fixture_green_module_source,
@@ -186,7 +168,7 @@ fn run_perturb_fixture_green_receipt_evidence() -> SubjectEvidence<WitnessBinRef
   )
 }
 
-fn run_cross_tree_import_green_receipt_evidence() -> SubjectEvidence<WitnessBinRefusal, Bool> {
+fn run_cross_tree_import_green_receipt_evidence() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
   dcc_perturb_compile_expecting(
     module_file: "_perturb_compile_clean_cross_tree_green.dag",
     source: cross_tree_green_module_source,
@@ -194,7 +176,7 @@ fn run_cross_tree_import_green_receipt_evidence() -> SubjectEvidence<WitnessBinR
   )
 }
 
-fn run_dag_shell_primary_precedence_receipt_evidence() -> SubjectEvidence<WitnessBinRefusal, Bool> {
+fn run_dag_shell_primary_precedence_receipt_evidence() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
   dcc_perturb_compile_expecting(
     module_file: "_perturb_compile_clean_dag_shell_primary.dag",
     source: dag_shell_primary_module_source,
@@ -203,21 +185,21 @@ fn run_dag_shell_primary_precedence_receipt_evidence() -> SubjectEvidence<Witnes
 }
 
 fn run_cross_tree_import_green_receipt() -> Bool {
-  subject_evidence_establishes(evidence: run_cross_tree_import_green_receipt_evidence(), licenses: fn(held) { held })
+  v2.std.subject_evidence.subject_evidence_establishes(evidence: run_cross_tree_import_green_receipt_evidence(), licenses: fn(held) { held })
 }
 
 fn run_dag_shell_primary_precedence_receipt() -> Bool {
-  subject_evidence_establishes(evidence: run_dag_shell_primary_precedence_receipt_evidence(), licenses: fn(held) { held })
+  v2.std.subject_evidence.subject_evidence_establishes(evidence: run_dag_shell_primary_precedence_receipt_evidence(), licenses: fn(held) { held })
 }
 
 fn run_perturb_optional_skew_fixture_red_receipt() -> Bool {
-  subject_evidence_establishes(evidence: run_perturb_optional_skew_fixture_red_receipt_evidence(), licenses: fn(held) { held })
+  v2.std.subject_evidence.subject_evidence_establishes(evidence: run_perturb_optional_skew_fixture_red_receipt_evidence(), licenses: fn(held) { held })
 }
 
 fn run_perturb_unresolved_import_fixture_red_receipt() -> Bool {
-  subject_evidence_establishes(evidence: run_perturb_unresolved_import_fixture_red_receipt_evidence(), licenses: fn(held) { held })
+  v2.std.subject_evidence.subject_evidence_establishes(evidence: run_perturb_unresolved_import_fixture_red_receipt_evidence(), licenses: fn(held) { held })
 }
 
 fn run_perturb_fixture_green_receipt() -> Bool {
-  subject_evidence_establishes(evidence: run_perturb_fixture_green_receipt_evidence(), licenses: fn(held) { held })
+  v2.std.subject_evidence.subject_evidence_establishes(evidence: run_perturb_fixture_green_receipt_evidence(), licenses: fn(held) { held })
 }

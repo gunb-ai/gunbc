@@ -1,32 +1,32 @@
 module test.claim.empty_list_element_fabrication_witness
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import gunbc.compile_diagnostic_census { census_blocking_rows, CensusObserved, CensusNotRunnable }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_exit}
-import std.process { ProcessExit }
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data red_both_branches_empty_source: String = "module probe_empty_list_join\ntype Row { label: String }\nfn both_empty(flag: Bool) -> List<String> {\n  let picked = if flag { [] } else { [] }\n  picked |> map(r => r.label)\n}\n"
 
 data green_one_branch_typed_source: String = "module probe_empty_list_typed_arm\ntype Row { label: String }\nfn one_typed(flag: Bool, given: List<Row>) -> List<String> {\n  let picked = if flag { [] } else { given }\n  picked |> map(r => r.label)\n}\n"
 
-fn compiles_with_no_blocking_diagnostic(source: String) -> Bool {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => (census_blocking_rows(rows: rows) |> count) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
+test data a_typed_branch_beside_an_empty_one_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: green_one_branch_typed_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 
-test fn an_empty_list_in_both_branches_does_not_fabricate_a_unit_element() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: red_both_branches_empty_source, wanted_class: "InternalError"), holds: fn(n) { n >= 1 }))
-}
-
-test fn a_typed_branch_beside_an_empty_one_still_resolves() -> Bool {
-  compiles_with_no_blocking_diagnostic(source: green_one_branch_typed_source)
-}
+test data an_empty_list_in_both_branches_does_not_fabricate_a_unit_element: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: red_both_branches_empty_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "InternalError"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 
 type EmptyListEvalFile { path: String }
 
@@ -36,7 +36,7 @@ fn empty_list_eval_concat_from_empty() -> List<EmptyListEvalFile> {
   fold(empty_list_eval_seed, init: [] as List<EmptyListEvalFile>, f: (acc, f) => concat(acc, [f]))
 }
 
-test fn empty_list_concat_element_is_not_unit_at_eval() -> Bool {
+test fn empty_list_concat_element_is_not_unit_at_eval() -> std.types.Bool {
   match empty_list_eval_concat_from_empty() |> first {
     Present { value: f } => f.path == "a"
     Absent => false

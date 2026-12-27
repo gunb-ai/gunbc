@@ -1,26 +1,18 @@
 module gunbc.host.host_identity_observation
 
-import std.types { Bool, NonEmptyStr, String }
-import std.optional { Present }
-import std.disposition { Disposition }
-import std.algebra { trim }
-import std.realization_reconcile { Converged, NotConverged, Reconciliation }
-import gunbc.host.host_effect { ConvergePlanApplied, HostEffectEvidence, HostEffectIntent, HostEffectTransport, HostIdentityShortHostnameRead, NodeControlPlane, ShellEffectApplied, ToolchainHomeInterferenceDiscriminated, host_effect_read_evidence }
-import gunbc.hostname_read { HostnameShortCaptured, HostnameShortCaptureRefused, hostname_short_value_from_stdout }
-import gunbc.host.host_effect_realize { host_effect_apply }
 
 
 type HostIdentityObservationRow {
   short_hostname_raw: String
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type HostIdentityObservation {
   short_hostname: String
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
-data gunbc_host_identity_observation_scope_disposition: Disposition = std.disposition.Terminal {
+data gunbc_host_identity_observation_scope_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Slice-1 typed fixture/read carrier: hostname -s over host_effect transport -> HostIdentityObservation. Does NOT subsume gunbc.ci.ci_deploy_target_host.deploy_target_host_observed_hostname (direct shell.Exec) — that path dissolves when live deploy routes target-host proof through this carrier."
 }
 
@@ -36,44 +28,44 @@ data gunbc_srv2_host_identity_observation_fixture_row: HostIdentityObservationRo
 
 fn host_identity_observation_typed(row: HostIdentityObservationRow) -> HostIdentityObservation {
   HostIdentityObservation {
-    short_hostname: trim(row.short_hostname_raw),
+    short_hostname: std.algebra.trim(row.short_hostname_raw),
     probed_at: row.probed_at,
   }
 }
 
-fn host_identity_observation_from_stdout(stdout: String, probed_at: NonEmptyStr) -> HostIdentityObservation? {
-  match hostname_short_value_from_stdout(success: true, stdout: stdout) {
-    HostnameShortCaptured { value: value } =>
-      Present { value: HostIdentityObservation { short_hostname: value, probed_at: probed_at } }
-    HostnameShortCaptureRefused { reason: _ } => none
+fn host_identity_observation_from_stdout(stdout: String, probed_at: std.types.NonEmptyStr) -> HostIdentityObservation? {
+  match gunbc.hostname_read.hostname_short_value_from_stdout(success: true, stdout: stdout) {
+    gunbc.hostname_read.HostnameShortCaptured { value: value } =>
+      std.optional.Present { value: HostIdentityObservation { short_hostname: value, probed_at: probed_at } }
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: _ } => none
   }
 }
 
 fn host_identity_observation_apply(
-  target: NodeControlPlane,
-  transport: HostEffectTransport,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  host_effect_apply(
+  target: gunbc.host.host_effect.NodeControlPlane,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  gunbc.host.host_effect_realize.host_effect_apply(
     target: target,
-    effect: HostIdentityShortHostnameRead,
-    evidence: host_effect_read_evidence,
+    effect: gunbc.host.host_effect.HostIdentityShortHostnameRead,
+    evidence: gunbc.host.host_effect.host_effect_read_evidence,
     transport: transport,
   )
 }
 
 fn host_identity_observation_from_apply(
-  r: Reconciliation<HostEffectIntent, HostEffectEvidence>,
-  probed_at: NonEmptyStr,
+  r: std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence>,
+  probed_at: std.types.NonEmptyStr,
 ) -> HostIdentityObservation? {
   match r {
-    Converged { evidence: e, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: e, applied: _ } =>
       match e {
-        ShellEffectApplied { stdout: out, exit_code: _ } =>
+        gunbc.host.host_effect.ShellEffectApplied { stdout: out, exit_code: _ } =>
           host_identity_observation_from_stdout(stdout: out, probed_at: probed_at)
-        ConvergePlanApplied { stdout: _, exit_code: _ } => none
-        ToolchainHomeInterferenceDiscriminated => none
+        gunbc.host.host_effect.ConvergePlanApplied { stdout: _, exit_code: _ } => none
+        gunbc.host.host_effect.ToolchainHomeInterferenceDiscriminated => none
       }
-    NotConverged { reason: _, applied: _ } => none
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => none
   }
 }
 

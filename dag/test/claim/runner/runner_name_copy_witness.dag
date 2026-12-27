@@ -1,51 +1,47 @@
 module test.claim.runner.runner_name_copy_witness
 
-import std.types { Bool, List, String }
-import gunbc.fleet.machine_name_debt { source_may_spell_machine, reserved_machine_forms, runner_resource_spells_machine, machine_name_copy, increased_machine_name_copies }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.hostname_allocation { allocation_reserved_forms, fleet_machine_registry }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn bare_and_derived_names_are_copies_even_when_the_machine_name_contains_a_dash() -> Bool {
   let names = ["fixture-west"]
   all(["fixture-west", "fixture-west-09", "actions-runner@fixture-west-09.service", "bmc-fixture-west-admin",
        "fixture-west-arrival", "principal:host-account/fixture-west/agent", "/etc/gunbc/fixture-west.conf"],
-    s => runner_resource_spells_machine(value: s, forms: names))
+    s => gunbc.fleet.machine_name_debt.runner_resource_spells_machine(value: s, forms: names))
 }
 
 test fn longer_tokens_and_explanatory_prose_are_not_resource_copies() -> Bool {
   let names = ["fixture1"]
   !any(["fixture15", "actions-runner@fixture15-01.service", "myfixture1", "a note about fixture1"],
-    s => runner_resource_spells_machine(value: s, forms: names))
+    s => gunbc.fleet.machine_name_debt.runner_resource_spells_machine(value: s, forms: names))
 }
 
 test fn current_and_pending_registry_names_are_in_scope() -> Bool {
-  count(fleet_machine_registry) > 0 && all(fleet_machine_registry, m =>
-    all(allocation_reserved_forms(allocation: m), form =>
-      runner_resource_spells_machine(value: join(["actions-runner@", form, "-01.service"], ""), forms: reserved_machine_forms)))
+  count(gunbc.hostname_allocation.fleet_machine_registry) > 0 && all(gunbc.hostname_allocation.fleet_machine_registry, m =>
+    all(gunbc.hostname_allocation.allocation_reserved_forms(allocation: m), form =>
+      gunbc.fleet.machine_name_debt.runner_resource_spells_machine(value: join(["actions-runner@", form, "-01.service"], ""), forms: gunbc.fleet.machine_name_debt.reserved_machine_forms)))
 }
 
 test fn name_debt_can_shrink_but_cannot_grow_move_or_change_value() -> Bool {
-  let site = machine_name_copy(home: "a", declaration: "slot", value: "fixture-west-01")
-  let moved = machine_name_copy(home: "b", declaration: "slot", value: "fixture-west-01")
-  let renamed = machine_name_copy(home: "a", declaration: "other", value: "fixture-west-01")
-  let changed = machine_name_copy(home: "a", declaration: "slot", value: "fixture-west-02")
-  count(increased_machine_name_copies(base: [site, site], candidate: [site])) == 0
-    && count(increased_machine_name_copies(base: [site], candidate: [])) == 0
-    && count(increased_machine_name_copies(base: [site], candidate: [site])) == 0
-    && count(increased_machine_name_copies(base: [site], candidate: [site, site])) > 0
+  let site = gunbc.fleet.machine_name_debt.machine_name_copy(home: "a", declaration: "slot", value: "fixture-west-01")
+  let moved = gunbc.fleet.machine_name_debt.machine_name_copy(home: "b", declaration: "slot", value: "fixture-west-01")
+  let renamed = gunbc.fleet.machine_name_debt.machine_name_copy(home: "a", declaration: "other", value: "fixture-west-01")
+  let changed = gunbc.fleet.machine_name_debt.machine_name_copy(home: "a", declaration: "slot", value: "fixture-west-02")
+  count(gunbc.fleet.machine_name_debt.increased_machine_name_copies(base: [site, site], candidate: [site])) == 0
+    && count(gunbc.fleet.machine_name_debt.increased_machine_name_copies(base: [site], candidate: [])) == 0
+    && count(gunbc.fleet.machine_name_debt.increased_machine_name_copies(base: [site], candidate: [site])) == 0
+    && count(gunbc.fleet.machine_name_debt.increased_machine_name_copies(base: [site], candidate: [site, site])) > 0
     && all([moved, renamed, changed], other =>
-      count(increased_machine_name_copies(base: [site], candidate: [other])) == 1)
+      count(gunbc.fleet.machine_name_debt.increased_machine_name_copies(base: [site], candidate: [other])) == 1)
 }
 
 test fn only_sources_without_possible_name_literals_skip_parsing() -> Bool {
   let forms = ["fixture-west"]
-  !source_may_spell_machine(source: "data x: String = \"other\"", forms: forms)
-    && !source_may_spell_machine(source: "module fixture-west", forms: forms)
-    && !source_may_spell_machine(source: "data x = \"prose about fixture-west\"", forms: forms)
-    && source_may_spell_machine(source: "data x = \"a note \{slot\}fixture-west\"", forms: forms)
-    && source_may_spell_machine(source: "data x = \"fixture-west-\{slot\} tag\"", forms: forms)
-    && source_may_spell_machine(source: "data x: String = \"bmc-fixture-west-admin\"", forms: forms)
-    && source_may_spell_machine(source: "data x: String = \"fixture\\u\{2d\}west\"", forms: forms)
+  !gunbc.fleet.machine_name_debt.source_may_spell_machine(source: "data x: String = \"other\"", forms: forms)
+    && !gunbc.fleet.machine_name_debt.source_may_spell_machine(source: "module fixture-west", forms: forms)
+    && !gunbc.fleet.machine_name_debt.source_may_spell_machine(source: "data x = \"prose about fixture-west\"", forms: forms)
+    && gunbc.fleet.machine_name_debt.source_may_spell_machine(source: "data x = \"a note \{slot\}fixture-west\"", forms: forms)
+    && gunbc.fleet.machine_name_debt.source_may_spell_machine(source: "data x = \"fixture-west-\{slot\} tag\"", forms: forms)
+    && gunbc.fleet.machine_name_debt.source_may_spell_machine(source: "data x: String = \"bmc-fixture-west-admin\"", forms: forms)
+    && gunbc.fleet.machine_name_debt.source_may_spell_machine(source: "data x: String = \"fixture\\u\{2d\}west\"", forms: forms)
 }

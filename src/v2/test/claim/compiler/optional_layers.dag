@@ -1,225 +1,191 @@
 module v2.test.claim.compiler.optional_layers
 
-import std.types { Bool }
-import std.algebra { Empty, list_at_optional }
-import std.optional { Absent, Present }
-import std.nat { Zero }
-import v2.std.optional_layers {
-  OccupancyWrapperMalformed,
-  TypeNodeOccupancy,
-  one_optional_layer,
-  two_optional_layers,
-  type_node_occupancy_read,
-  wrap_type_node_occupancy
-}
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.infer {
-  InferFormalMatched,
-  InferFormalShapeMismatch,
-  infer_match_generic_formal,
-  infer_type_head_and_args,
-  infer_type_instantiated
-}
-import v2.std.inhabitance {
-  DeclaredTypeObligation,
-  InhabitanceRefused,
-  InhabitanceUndecidable,
-  Inhabits,
-  PositionDirectCallArgument,
-  declared_type_inhabitance,
-  inhabitance_pair_undecidable_reason
-}
-import v2.std.symbol_index { empty_symbol_index }
 
-import v2.std.node { node_same_occurrence, Atom, ComputationNode, Edge, Instantiation, Node, Positional, Symbol, TypeNode, NotADeclaration }
-import v2.std.list_introduction { list_introduction_head_path }
-import v2.std.qualified_name { declaration_reference_node, optional_declaration_identity }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ol_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn ol_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn ol_list_of(element: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Instantiation },
+fn ol_list_of(element: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [
-      Edge { label: Positional, target: declaration_reference_node(qn: list_introduction_head_path(), occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration },
-      Edge { label: Positional, target: element, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: v2.std.list_introduction.list_introduction_head_path(), occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: element, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn ol_obligation(declared: Node, produced: Node) -> DeclaredTypeObligation {
-  DeclaredTypeObligation {
-    position: PositionDirectCallArgument,
+fn ol_obligation(declared: v2.std.node.Node, produced: v2.std.node.Node) -> v2.std.inhabitance.DeclaredTypeObligation {
+  v2.std.inhabitance.DeclaredTypeObligation {
+    position: v2.std.inhabitance.PositionDirectCallArgument,
     parameter_identity: ^ol_param,
     declared: declared,
     produced: produced,
-    produced_declared_carrier: Absent,
+    produced_declared_carrier: std.optional.Absent,
     application: ol_atom(id: ^ol_app),
     type_variables: []
   }
 }
 
 test fn a_nested_occupancy_tree_reads_as_two_layers() -> Bool {
-  match type_node_occupancy_read(n: wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: two_optional_layers())) {
-    TypeNodeOccupancy { depth: c, base: b } =>
-      c == two_optional_layers()
+  match v2.std.optional_layers.type_node_occupancy_read(n: v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: v2.std.optional_layers.two_optional_layers())) {
+    v2.std.optional_layers.TypeNodeOccupancy { depth: c, base: b } =>
+      c == v2.std.optional_layers.two_optional_layers()
         && (match b.kind {
-          TypeNode { connective: Atom { identity: id } } => id == ^ol_int
-          TypeNode { connective: _ } => false
-          ComputationNode { behavior: _ } => false
+          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == ^ol_int
+          v2.std.node.TypeNode { connective: _ } => false
+          v2.std.node.ComputationNode { behavior: _ } => false
         })
-    OccupancyWrapperMalformed { wrapper: _ } => false
+    v2.std.optional_layers.OccupancyWrapperMalformed { wrapper: _ } => false
   }
 }
 
 test fn wrapping_required_is_the_base() -> Bool {
-  node_same_occurrence(a: wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: Zero), b: ol_atom(id: ^ol_int))
+  v2.std.node.node_same_occurrence(a: v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: std.nat.Zero), b: ol_atom(id: ^ol_int))
 }
 
-fn ol_malformed_occupancy() -> Node {
-  Node {
-    kind: TypeNode { connective: Instantiation },
+fn ol_malformed_occupancy() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [
-      Edge { label: Positional, target: declaration_reference_node(qn: optional_declaration_identity(), occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.optional_declaration_identity(), occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn a_malformed_occupancy_wrapper_refuses() -> Bool {
-  match type_node_occupancy_read(n: ol_malformed_occupancy()) {
-    OccupancyWrapperMalformed { wrapper: _ } => true
-    TypeNodeOccupancy { depth: _, base: _ } => false
+  match v2.std.optional_layers.type_node_occupancy_read(n: ol_malformed_occupancy()) {
+    v2.std.optional_layers.OccupancyWrapperMalformed { wrapper: _ } => true
+    v2.std.optional_layers.TypeNodeOccupancy { depth: _, base: _ } => false
   }
 }
 
 test fn a_malformed_occupancy_wrapper_is_refused_at_inhabitance() -> Bool {
-  let one = wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: one_optional_layer())
-  match declared_type_inhabitance(obligation: ol_obligation(declared: ol_malformed_occupancy(), produced: one)) {
-    InhabitanceRefused { find_witness_reason: r } => r == ^inhabitance_optional_layer_wrapper_malformed
-    Inhabits { homomorphism: _ } => false
-    InhabitanceUndecidable { reason: _ } => false
+  let one = v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: v2.std.optional_layers.one_optional_layer())
+  match v2.std.inhabitance.declared_type_inhabitance(obligation: ol_obligation(declared: ol_malformed_occupancy(), produced: one)) {
+    v2.std.inhabitance.InhabitanceRefused { find_witness_reason: r } => r == ^inhabitance_optional_layer_wrapper_malformed
+    v2.std.inhabitance.Inhabits { homomorphism: _ } => false
+    v2.std.inhabitance.InhabitanceUndecidable { reason: _ } => false
   }
 }
 
 test fn container_instantiation_args_are_the_element_not_the_slot_spelling() -> Bool {
   let produced = ol_list_of(element: ol_atom(id: ^ol_int))
-  match list_at_optional(xs: infer_type_head_and_args(t: produced).args, index: 0) {
-    Absent => false
-    Present { value: arg } =>
+  match std.algebra.list_at_optional(xs: v2.compiler.infer.infer_type_head_and_args(t: produced).args, index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: arg } =>
       match arg.kind {
-        TypeNode { connective: Atom { identity: id } } => id == ^ol_int
-        TypeNode { connective: _ } => false
-        ComputationNode { behavior: _ } => false
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == ^ol_int
+        v2.std.node.TypeNode { connective: _ } => false
+        v2.std.node.ComputationNode { behavior: _ } => false
       }
   }
 }
 
 test fn list_of_t_binds_t_to_the_element_type() -> Bool {
-  match infer_match_generic_formal(
+  match v2.compiler.infer.infer_match_generic_formal(
     formal: ol_list_of(element: ol_atom(id: ^ol_t)),
     produced: ol_list_of(element: ol_atom(id: ^ol_int)),
     type_params: [^ol_t],
-    instances: Empty,
-    declarations: empty_symbol_index()
+    instances: std.algebra.Empty,
+    declarations: v2.std.symbol_index.empty_symbol_index()
   ) {
-    InferFormalShapeMismatch => false
-    InferFormalMatched { instances: bound } =>
-      node_same_occurrence(a: infer_type_instantiated(t: ol_list_of(element: ol_atom(id: ^ol_t)), instances: bound), b: ol_list_of(element: ol_atom(id: ^ol_int)))
+    v2.compiler.infer.InferFormalShapeMismatch => false
+    v2.compiler.infer.InferFormalMatched { instances: bound } =>
+      v2.std.node.node_same_occurrence(a: v2.compiler.infer.infer_type_instantiated(t: ol_list_of(element: ol_atom(id: ^ol_t)), instances: bound), b: ol_list_of(element: ol_atom(id: ^ol_int)))
   }
 }
 
 test fn an_int_at_a_list_formal_is_a_shape_mismatch() -> Bool {
-  match infer_match_generic_formal(
+  match v2.compiler.infer.infer_match_generic_formal(
     formal: ol_list_of(element: ol_atom(id: ^ol_t)),
     produced: ol_atom(id: ^ol_int),
     type_params: [^ol_t],
-    instances: Empty,
-    declarations: empty_symbol_index()
+    instances: std.algebra.Empty,
+    declarations: v2.std.symbol_index.empty_symbol_index()
   ) {
-    InferFormalShapeMismatch => true
-    InferFormalMatched { instances: _ } => false
+    v2.compiler.infer.InferFormalShapeMismatch => true
+    v2.compiler.infer.InferFormalMatched { instances: _ } => false
   }
 }
 
 test fn optional_t_matches_optional_int_and_binds_t() -> Bool {
-  let formal = wrap_type_node_occupancy(base: ol_atom(id: ^ol_t), depth: one_optional_layer())
-  let produced = wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: one_optional_layer())
-  match infer_match_generic_formal(
+  let formal = v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_t), depth: v2.std.optional_layers.one_optional_layer())
+  let produced = v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: v2.std.optional_layers.one_optional_layer())
+  match v2.compiler.infer.infer_match_generic_formal(
     formal: formal,
     produced: produced,
     type_params: [^ol_t],
-    instances: Empty,
-    declarations: empty_symbol_index()
+    instances: std.algebra.Empty,
+    declarations: v2.std.symbol_index.empty_symbol_index()
   ) {
-    InferFormalShapeMismatch => false
-    InferFormalMatched { instances: bound } =>
-      node_same_occurrence(a: infer_type_instantiated(t: formal, instances: bound), b: produced)
+    v2.compiler.infer.InferFormalShapeMismatch => false
+    v2.compiler.infer.InferFormalMatched { instances: bound } =>
+      v2.std.node.node_same_occurrence(a: v2.compiler.infer.infer_type_instantiated(t: formal, instances: bound), b: produced)
   }
 }
 
 test fn substituting_u_optional_into_t_optional_composes_two_layers() -> Bool {
-  let formal = wrap_type_node_occupancy(base: ol_atom(id: ^ol_t), depth: one_optional_layer())
-  let u_opt = wrap_type_node_occupancy(base: ol_atom(id: ^ol_u), depth: one_optional_layer())
-  match infer_match_generic_formal(
+  let formal = v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_t), depth: v2.std.optional_layers.one_optional_layer())
+  let u_opt = v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_u), depth: v2.std.optional_layers.one_optional_layer())
+  match v2.compiler.infer.infer_match_generic_formal(
     formal: formal,
-    produced: wrap_type_node_occupancy(base: u_opt, depth: one_optional_layer()),
+    produced: v2.std.optional_layers.wrap_type_node_occupancy(base: u_opt, depth: v2.std.optional_layers.one_optional_layer()),
     type_params: [^ol_t],
-    instances: Empty,
-    declarations: empty_symbol_index()
+    instances: std.algebra.Empty,
+    declarations: v2.std.symbol_index.empty_symbol_index()
   ) {
-    InferFormalShapeMismatch => false
-    InferFormalMatched { instances: bound } =>
-      node_same_occurrence(a: infer_type_instantiated(t: formal, instances: bound), b: wrap_type_node_occupancy(base: ol_atom(id: ^ol_u), depth: two_optional_layers()))
+    v2.compiler.infer.InferFormalShapeMismatch => false
+    v2.compiler.infer.InferFormalMatched { instances: bound } =>
+      v2.std.node.node_same_occurrence(a: v2.compiler.infer.infer_type_instantiated(t: formal, instances: bound), b: v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_u), depth: v2.std.optional_layers.two_optional_layers()))
   }
 }
 
 test fn one_optional_layer_does_not_match_a_required_int() -> Bool {
-  match infer_match_generic_formal(
-    formal: wrap_type_node_occupancy(base: ol_atom(id: ^ol_t), depth: one_optional_layer()),
+  match v2.compiler.infer.infer_match_generic_formal(
+    formal: v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_t), depth: v2.std.optional_layers.one_optional_layer()),
     produced: ol_atom(id: ^ol_int),
     type_params: [^ol_t],
-    instances: Empty,
-    declarations: empty_symbol_index()
+    instances: std.algebra.Empty,
+    declarations: v2.std.symbol_index.empty_symbol_index()
   ) {
-    InferFormalShapeMismatch => true
-    InferFormalMatched { instances: _ } => false
+    v2.compiler.infer.InferFormalShapeMismatch => true
+    v2.compiler.infer.InferFormalMatched { instances: _ } => false
   }
 }
 
 test fn two_optional_layers_are_not_one_at_inhabitance() -> Bool {
-  let one = wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: one_optional_layer())
-  let two = wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: two_optional_layers())
-  match inhabitance_pair_undecidable_reason(declared: one, produced: two, type_variables: []) {
-    Absent =>
-      match declared_type_inhabitance(obligation: ol_obligation(declared: one, produced: two)) {
-        InhabitanceRefused { find_witness_reason: r } => r == ^inhabitance_optional_layer_depth_mismatch
-        Inhabits { homomorphism: _ } => false
-        InhabitanceUndecidable { reason: _ } => false
+  let one = v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: v2.std.optional_layers.one_optional_layer())
+  let two = v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: v2.std.optional_layers.two_optional_layers())
+  match v2.std.inhabitance.inhabitance_pair_undecidable_reason(declared: one, produced: two, type_variables: []) {
+    std.optional.Absent =>
+      match v2.std.inhabitance.declared_type_inhabitance(obligation: ol_obligation(declared: one, produced: two)) {
+        v2.std.inhabitance.InhabitanceRefused { find_witness_reason: r } => r == ^inhabitance_optional_layer_depth_mismatch
+        v2.std.inhabitance.Inhabits { homomorphism: _ } => false
+        v2.std.inhabitance.InhabitanceUndecidable { reason: _ } => false
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn matching_optional_depths_are_decidable_not_a_collapsed_carrier() -> Bool {
-  let one = wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: one_optional_layer())
-  match inhabitance_pair_undecidable_reason(declared: one, produced: one, type_variables: []) {
-    Absent =>
-      match declared_type_inhabitance(obligation: ol_obligation(declared: one, produced: one)) {
-        Inhabits { homomorphism: _ } => true
-        InhabitanceRefused { find_witness_reason: _ } => false
-        InhabitanceUndecidable { reason: _ } => false
+  let one = v2.std.optional_layers.wrap_type_node_occupancy(base: ol_atom(id: ^ol_int), depth: v2.std.optional_layers.one_optional_layer())
+  match v2.std.inhabitance.inhabitance_pair_undecidable_reason(declared: one, produced: one, type_variables: []) {
+    std.optional.Absent =>
+      match v2.std.inhabitance.declared_type_inhabitance(obligation: ol_obligation(declared: one, produced: one)) {
+        v2.std.inhabitance.Inhabits { homomorphism: _ } => true
+        v2.std.inhabitance.InhabitanceRefused { find_witness_reason: _ } => false
+        v2.std.inhabitance.InhabitanceUndecidable { reason: _ } => false
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }

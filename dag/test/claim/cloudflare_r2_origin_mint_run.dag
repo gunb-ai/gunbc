@@ -1,257 +1,131 @@
 module test.claim.cloudflare_r2_origin_mint_run
 
-import std.types { String, NonEmptyStr, Bool, Secret }
-import std.algebra { map_lookup }
-import extdeps.cloudflare.account_api_tokens {
-  CreatedAccountToken, CreateAccountTokenRequest, TokenActive, AccountTokenListRow,
-}
-import std.human_intervention { FleetOnce, human_intervention_frequency_eq }
-import extdeps.vendor { Vendor }
-import extdeps.vendor.cloudflare { cloudflare }
-import extdeps.cloudflare.r2 {
-  R2JurisdictionDefault,
-  r2_bucket_resource_name,
-  r2_account_resource_name,
-  workers_r2_storage_bucket_item_read_permission_group_id,
-}
-import extdeps.cloud.gcp.secret_manager { SmResolvedVersionIdentity }
-import extdeps.cloud.gcp.secret_ref {
-  SecretRef, HashPending, secret_ref_version_resource,
-  SecretRefVersionResolvedExact,
-  SecretRefVersionResolvedAlias,
-  SecretRefVersionResolutionRefused,
-  resolve_returned_version,
-}
-import std.allocation_roster {
-  AllocationAdmission,
-  AllocationAdmitted,
-  AllocationPrimaryKeyRepeated,
-  AllocationSecondaryKeyRepeated,
-  allocated_value,
-  build_allocation_roster,
-}
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_number }
-import gunbc.cloudflare.r2_origin {
-  CloudflareAccountId,
-  CloudflareAccountAllocated,
-  CloudflareAccountUnallocated,
-  BootstrapCustodyPinned,
-  BootstrapCustodyUnrecorded,
-  fleet_cloudflare_account_standing,
-  cloudflare_account_allocation_intervention,
-  fleet_cloudflare_bootstrap_custody,
-  cloudflare_bootstrap_custody_intervention,
-  cloudflare_bootstrap_custody_version,
-  fabric_durable_origin_standing,
-  R2OriginAllocated,
-  R2OriginUnallocated,
-  R2OriginStanding,
-  R2OriginBucket,
-  FabricDurableOrigin,
-  FabricBootOrigin,
-  FabricCacheBlobs,
-  bucket_purpose_origin_standing,
-  fabric_boot_origin_read_secret_id,
-  fabric_cache_blobs_write_secret_id,
-  BucketPurpose,
-  R2BucketAllocation,
-  bucket_purpose_key,
-  gunbc_fleet_r2_bucket_allocations,
-  allocated_bucket_name,
-  fleet_cloudflare_account_id,
-  fabric_durable_origin_read_secret_id,
-  fabric_durable_origin_read_secret_version,
-  fabric_durable_origin_read_access_key_id,
-  fabric_durable_origin_write_secret_id,
-  fabric_durable_origin_write_secret_version,
-  fabric_durable_origin_write_access_key_id,
-  cloudflare_bootstrap_custody_secret_id,
-  FabricCommitManifestsAndContentAddressedOutputs,
-  DigestKeyedBootArtifacts,
-  KeyAddressedCacheBlobs,
-  ContentAddressedWorkspaceHistory,
-  FabricWorkspace,
-  fabric_workspace_standing,
-  fabric_workspace_read_access_key_id, fabric_workspace_write_access_key_id,
-  fabric_workspace_read_secret_version, fabric_workspace_write_secret_version,
-  fabric_workspace_read_secret_id,
-  fabric_workspace_write_secret_id,
-  origin_admission_is_create_only,
-  bucket_purpose_admits_public_read,
-  bucket_purpose_admission,
-  OriginCredentialStanding,
-  OriginCredentialPinned,
-  OriginCredentialUnminted,
-  OriginCredentialMintEntryUnbuilt,
-}
-import gunbc.cloudflare.r2_permission_group_observe {
-  cloudflare_r2_bucket_item_write_observed_permission_group_id,
-  cloudflare_r2_storage_write_observed_permission_group_id,
-}
-import gunbc.cloudflare.r2_permission_group_observe {
-  ObservedPermissionGroup,
-  observed_permission_group_by_id,
-}
-import gunbc.secret_provision { fleet_secret_ref, secret_ref_pin_version }
-import gunbc.cloudflare.r2_token_mint_run {
-  classify_r2_mint,
-  R2OriginObjectRead,
-  R2OriginObjectWrite,
-  R2AccountBucketAdmin,
-  origin_credential_pin_is_exact,
-  R2MintReady,
-  R2MintBootstrapCustodyUnrecorded,
-  R2MintAccountUnallocated,
-  R2MintOriginUnallocated,
-  R2MintAdmissionRefused,
-  R2MintCustodyContainerAbsent,
-  ContainerAdmitted, ContainerAbsent,
-  r2_mint_custody_container_intervention,
-  r2_orphan_receipt_content,
-  NothingWasWritten, WriteOutcomeUnknown, VersionLandedUnverified,
-  EnsureCustodyContainer, CustodyContainerNotNeeded,
-  r2_mint_container_not_required_reason,
-  r2_mint_receipt_path_in, r2_mint_receipt_glob_in, r2_mint_receipt_scope,
-  r2_mint_receipt_dir_root, r2_mint_receipt_dir,
-  R2MintReceiptAttemptScoped, R2MintReceiptUnscoped,
-  bootstrap_burden_text,
-  origin_read_pin_is_exact,
-  r2_origin_token_secret_id,
-  R2OriginTokenProfile,
-  reconcile_r2_token_mint,
-  R2TokenMintOutcome,
-  R2AccountTokenListing,
-  R2AccountTokensListed,
-  R2AccountTokenListRefused,
-}
-import std.delivery { Answered, Uncertain, ProvenNotSent, uncertain, proven_not_sent, may_resend_non_idempotent }
 
 test fn r2_origin_mint_refuses_for_absent_bootstrap_custody() -> Bool {
-  match classify_r2_mint(
-    profile: R2OriginObjectRead,
-    account: fleet_cloudflare_account_standing(),
-    custody: BootstrapCustodyUnrecorded { intervention: cloudflare_bootstrap_custody_intervention() },
-    origin: fabric_durable_origin_standing(),
-    container: ContainerAdmitted,
+  match gunbc.cloudflare.r2_token_mint_run.classify_r2_mint(
+    profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead,
+    account: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing(),
+    custody: (gunbc.cloudflare.r2_origin.BootstrapCustodyUnrecorded { intervention: gunbc.cloudflare.r2_origin.cloudflare_bootstrap_custody_intervention() }),
+    origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing(),
+    container: gunbc.cloudflare.r2_token_mint_run.ContainerAdmitted,
   ) {
-    R2MintBootstrapCustodyUnrecorded { intervention: intervention } =>
-      human_intervention_frequency_eq(a: intervention.frequency, b: FleetOnce)
+    gunbc.cloudflare.r2_token_mint_run.R2MintBootstrapCustodyUnrecorded { intervention: intervention } =>
+      std.human_intervention.human_intervention_frequency_eq(a: intervention.frequency, b: std.human_intervention.FleetOnce)
         && string_contains(
           s: intervention.instruction as String,
-          pattern: cloudflare_bootstrap_custody_secret_id as String)
-    R2MintReady { account_id: _, bootstrap_locus: _, request: _ } => false
-    R2MintAccountUnallocated { intervention: _ } => false
-    R2MintOriginUnallocated { purpose: _ } => false
-    R2MintAdmissionRefused { standing: _ } => false
-    R2MintCustodyContainerAbsent { intervention: _ } => false
+          pattern: gunbc.cloudflare.r2_origin.cloudflare_bootstrap_custody_secret_id as String)
+    gunbc.cloudflare.r2_token_mint_run.R2MintReady { account_id: _, bootstrap_locus: _, request: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAccountUnallocated { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintOriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAdmissionRefused { standing: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintCustodyContainerAbsent { intervention: _ } => false
   }
 }
 
 test fn r2_origin_mint_refuses_before_the_create_when_the_custody_container_is_absent() -> Bool {
-  match classify_r2_mint(
-    profile: R2OriginObjectWrite,
-    account: fleet_cloudflare_account_standing(),
-    custody: fleet_cloudflare_bootstrap_custody(),
-    origin: fabric_durable_origin_standing(),
-    container: ContainerAbsent {
-      intervention: r2_mint_custody_container_intervention(
-        secret_id: fabric_durable_origin_write_secret_id,
-        cause: "the custody container could not be read: NOT_FOUND" as NonEmptyStr,
+  match gunbc.cloudflare.r2_token_mint_run.classify_r2_mint(
+    profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite,
+    account: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing(),
+    custody: gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody(),
+    origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing(),
+    container: (gunbc.cloudflare.r2_token_mint_run.ContainerAbsent {
+      intervention: gunbc.cloudflare.r2_token_mint_run.r2_mint_custody_container_intervention(
+        secret_id: gunbc.cloudflare.r2_origin.fabric_durable_origin_write_secret_id,
+        cause: "the custody container could not be read: NOT_FOUND" as std.types.NonEmptyStr,
       ),
-    },
+    }),
   ) {
-    R2MintCustodyContainerAbsent { intervention: intervention } =>
-      human_intervention_frequency_eq(a: intervention.frequency, b: FleetOnce)
+    gunbc.cloudflare.r2_token_mint_run.R2MintCustodyContainerAbsent { intervention: intervention } =>
+      std.human_intervention.human_intervention_frequency_eq(a: intervention.frequency, b: std.human_intervention.FleetOnce)
         && string_contains(
              s: intervention.instruction as String,
-             pattern: fabric_durable_origin_write_secret_id as String)
+             pattern: gunbc.cloudflare.r2_origin.fabric_durable_origin_write_secret_id as String)
         && string_contains(
              s: intervention.instruction as String,
              pattern: "NOTHING WAS CREATED AT CLOUDFLARE")
-    R2MintReady { account_id: _, bootstrap_locus: _, request: _ } => false
-    R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
-    R2MintAccountUnallocated { intervention: _ } => false
-    R2MintOriginUnallocated { purpose: _ } => false
-    R2MintAdmissionRefused { standing: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintReady { account_id: _, bootstrap_locus: _, request: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAccountUnallocated { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintOriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAdmissionRefused { standing: _ } => false
   }
 }
 
 test fn r2_origin_declared_custody_is_pinned_to_an_exact_version() -> Bool {
-  match classify_r2_mint(
-    profile: R2OriginObjectRead,
-    account: fleet_cloudflare_account_standing(),
-    custody: fleet_cloudflare_bootstrap_custody(),
-    origin: fabric_durable_origin_standing(),
-    container: ContainerAdmitted,
+  match gunbc.cloudflare.r2_token_mint_run.classify_r2_mint(
+    profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead,
+    account: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing(),
+    custody: gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody(),
+    origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing(),
+    container: gunbc.cloudflare.r2_token_mint_run.ContainerAdmitted,
   ) {
-    R2MintReady { account_id: _, bootstrap_locus: locus, request: _ } =>
-      (locus.secret as String) == (cloudflare_bootstrap_custody_secret_id as String)
-        && (locus.version as String) == (cloudflare_bootstrap_custody_version as String)
+    gunbc.cloudflare.r2_token_mint_run.R2MintReady { account_id: _, bootstrap_locus: locus, request: _ } =>
+      (locus.secret as String) == (gunbc.cloudflare.r2_origin.cloudflare_bootstrap_custody_secret_id as String)
+        && (locus.version as String) == (gunbc.cloudflare.r2_origin.cloudflare_bootstrap_custody_version as String)
         && (locus.version as String) != "latest"
-    R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
-    R2MintAccountUnallocated { intervention: _ } => false
-    R2MintOriginUnallocated { purpose: _ } => false
-    R2MintAdmissionRefused { standing: _ } => false
-    R2MintCustodyContainerAbsent { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAccountUnallocated { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintOriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAdmissionRefused { standing: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintCustodyContainerAbsent { intervention: _ } => false
   }
 }
 
 fn declared_bucket_name() -> String {
-  match allocated_bucket_name(purpose: FabricDurableOrigin {}) {
+  match gunbc.cloudflare.r2_origin.allocated_bucket_name(purpose: (gunbc.cloudflare.r2_origin.FabricDurableOrigin {})) {
     Present { value: name } => name as String
     Absent => "<unallocated>"
   }
 }
 
 test fn r2_origin_mint_is_ready_and_names_the_declared_account_and_bucket() -> Bool {
-  match classify_r2_mint(
-    profile: R2OriginObjectRead,
-    account: fleet_cloudflare_account_standing(),
-    custody: fleet_cloudflare_bootstrap_custody(),
-    origin: fabric_durable_origin_standing(),
-    container: ContainerAdmitted,
+  match gunbc.cloudflare.r2_token_mint_run.classify_r2_mint(
+    profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead,
+    account: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing(),
+    custody: gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody(),
+    origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing(),
+    container: gunbc.cloudflare.r2_token_mint_run.ContainerAdmitted,
   ) {
-    R2MintReady { account_id: account_id, bootstrap_locus: locus, request: request } =>
-      (account_id as String) == (fleet_cloudflare_account_id as String)
-        && (locus.secret as String) == (cloudflare_bootstrap_custody_secret_id as String)
+    gunbc.cloudflare.r2_token_mint_run.R2MintReady { account_id: account_id, bootstrap_locus: locus, request: request } =>
+      (account_id as String) == (gunbc.cloudflare.r2_origin.fleet_cloudflare_account_id as String)
+        && (locus.secret as String) == (gunbc.cloudflare.r2_origin.cloudflare_bootstrap_custody_secret_id as String)
         && string_contains(s: request.name, pattern: declared_bucket_name())
         && all(request.policies, p =>
              any(p.permission_groups, g =>
-               (g.id as String) == (workers_r2_storage_bucket_item_read_permission_group_id as String))
-             && match map_lookup(m: p.resources, key: r2_bucket_resource_name(
-                  account_id: fleet_cloudflare_account_id as String,
-                  jurisdiction: R2JurisdictionDefault,
+               (g.id as String) == (extdeps.cloudflare.r2.workers_r2_storage_bucket_item_read_permission_group_id as String))
+             && match std.algebra.map_lookup(m: p.resources, key: extdeps.cloudflare.r2.r2_bucket_resource_name(
+                  account_id: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_id as String,
+                  jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
                   bucket_name: declared_bucket_name())) {
                   Present { value: scope } => scope == "*"
                   none => false
                 })
-    R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
-    R2MintAccountUnallocated { intervention: _ } => false
-    R2MintOriginUnallocated { purpose: _ } => false
-    R2MintAdmissionRefused { standing: _ } => false
-    R2MintCustodyContainerAbsent { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAccountUnallocated { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintOriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAdmissionRefused { standing: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintCustodyContainerAbsent { intervention: _ } => false
   }
 }
 
 test fn r2_origin_mint_refuses_an_unallocated_account_from_a_fixture() -> Bool {
-  match classify_r2_mint(
-    profile: R2OriginObjectRead,
-    account: CloudflareAccountUnallocated {
-      company: cloudflare,
-      intervention: cloudflare_account_allocation_intervention(),
-    },
-    custody: fleet_cloudflare_bootstrap_custody(),
-    origin: fabric_durable_origin_standing(),
-    container: ContainerAdmitted,
+  match gunbc.cloudflare.r2_token_mint_run.classify_r2_mint(
+    profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead,
+    account: (gunbc.cloudflare.r2_origin.CloudflareAccountUnallocated {
+      company: extdeps.vendor.cloudflare.cloudflare,
+      intervention: gunbc.cloudflare.r2_origin.cloudflare_account_allocation_intervention(),
+    }),
+    custody: gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody(),
+    origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing(),
+    container: gunbc.cloudflare.r2_token_mint_run.ContainerAdmitted,
   ) {
-    R2MintAccountUnallocated { intervention: intervention } =>
-      human_intervention_frequency_eq(a: intervention.frequency, b: FleetOnce)
-    R2MintReady { account_id: _, bootstrap_locus: _, request: _ } => false
-    R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
-    R2MintOriginUnallocated { purpose: _ } => false
-    R2MintAdmissionRefused { standing: _ } => false
-    R2MintCustodyContainerAbsent { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAccountUnallocated { intervention: intervention } =>
+      std.human_intervention.human_intervention_frequency_eq(a: intervention.frequency, b: std.human_intervention.FleetOnce)
+    gunbc.cloudflare.r2_token_mint_run.R2MintReady { account_id: _, bootstrap_locus: _, request: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintOriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAdmissionRefused { standing: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintCustodyContainerAbsent { intervention: _ } => false
   }
 }
 
@@ -264,8 +138,8 @@ fn bucket_roster_probe(left: String, right: String) -> BucketRosterProbeRow {
   BucketRosterProbeRow { left: left, right: right }
 }
 
-fn bucket_roster_probe_admission(rows: List<BucketRosterProbeRow>) -> AllocationAdmission<String> {
-  build_allocation_roster(
+fn bucket_roster_probe_admission(rows: List<BucketRosterProbeRow>) -> std.allocation_roster.AllocationAdmission<String> {
+  std.allocation_roster.build_allocation_roster(
     rows: rows,
     primary: row => row.left,
     secondary: row => row.right,
@@ -274,36 +148,36 @@ fn bucket_roster_probe_admission(rows: List<BucketRosterProbeRow>) -> Allocation
 }
 
 test fn r2_bucket_allocation_roster_refuses_a_duplicate_allocation() -> Bool {
-  match build_allocation_roster(
-    rows: gunbc_fleet_r2_bucket_allocations,
-    primary: row => bucket_purpose_key(purpose: row.purpose),
+  match std.allocation_roster.build_allocation_roster(
+    rows: gunbc.cloudflare.r2_origin.gunbc_fleet_r2_bucket_allocations,
+    primary: row => gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: row.purpose),
     secondary: row => row.bucket_name as String,
     value: row => row.bucket_name,
   ) {
-    AllocationAdmitted { roster: _ } => true
-    AllocationPrimaryKeyRepeated { key: _ } => false
-    AllocationSecondaryKeyRepeated { key: _ } => false
+    std.allocation_roster.AllocationAdmitted { roster: _ } => true
+    std.allocation_roster.AllocationPrimaryKeyRepeated { key: _ } => false
+    std.allocation_roster.AllocationSecondaryKeyRepeated { key: _ } => false
   }
     && match bucket_roster_probe_admission(rows: [
          bucket_roster_probe(left: "p1", right: "a"),
          bucket_roster_probe(left: "p1", right: "b"),
        ]) {
-         AllocationPrimaryKeyRepeated { key: dup } => dup == "p1"
-         AllocationAdmitted { roster: _ } => false
-         AllocationSecondaryKeyRepeated { key: _ } => false
+         std.allocation_roster.AllocationPrimaryKeyRepeated { key: dup } => dup == "p1"
+         std.allocation_roster.AllocationAdmitted { roster: _ } => false
+         std.allocation_roster.AllocationSecondaryKeyRepeated { key: _ } => false
        }
     && match bucket_roster_probe_admission(rows: [
          bucket_roster_probe(left: "p1", right: "shared"),
          bucket_roster_probe(left: "p2", right: "shared"),
        ]) {
-         AllocationSecondaryKeyRepeated { key: dup } => dup == "shared"
-         AllocationAdmitted { roster: _ } => false
-         AllocationPrimaryKeyRepeated { key: _ } => false
+         std.allocation_roster.AllocationSecondaryKeyRepeated { key: dup } => dup == "shared"
+         std.allocation_roster.AllocationAdmitted { roster: _ } => false
+         std.allocation_roster.AllocationPrimaryKeyRepeated { key: _ } => false
        }
 }
 
 test fn r2_bucket_colliding_roster_serves_no_value() -> Bool {
-  match allocated_value(
+  match std.allocation_roster.allocated_value(
     rows: [
       bucket_roster_probe(left: "p1", right: "shared"),
       bucket_roster_probe(left: "p2", right: "shared"),
@@ -319,138 +193,138 @@ test fn r2_bucket_colliding_roster_serves_no_value() -> Bool {
 }
 
 test fn r2_origin_bucket_read_credential_is_the_minted_container() -> Bool {
-  match fabric_durable_origin_standing() {
-    R2OriginUnallocated { purpose: _ } => false
-    R2OriginAllocated { bucket: bucket } =>
+  match gunbc.cloudflare.r2_origin.fabric_durable_origin_standing() {
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
       match bucket.read_credential {
-        OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
-        OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
-        OriginCredentialPinned { access_key_id: access_key_id, token_value: locus } =>
-          (locus.secret as String) == (fabric_durable_origin_read_secret_id as String)
-            && (locus.project as String) == (fleet_secrets_gcp_project as String)
-            && (locus.version as String) == (fabric_durable_origin_read_secret_version as String)
+        gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
+        gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
+        gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: access_key_id, token_value: locus } =>
+          (locus.secret as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_read_secret_id as String)
+            && (locus.project as String) == (gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project as String)
+            && (locus.version as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_read_secret_version as String)
             && (locus.version as String) != "latest"
-            && (access_key_id as String) == (fabric_durable_origin_read_access_key_id as String)
+            && (access_key_id as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_read_access_key_id as String)
       }
         && (bucket.bucket_name as String) == (declared_bucket_name())
-        && match bucket_purpose_admission(purpose: bucket.purpose) {
-             FabricCommitManifestsAndContentAddressedOutputs {} => true
-             DigestKeyedBootArtifacts {} => false
-             KeyAddressedCacheBlobs {} => false
-             ContentAddressedWorkspaceHistory {} => false
+        && match gunbc.cloudflare.r2_origin.bucket_purpose_admission(purpose: bucket.purpose) {
+             gunbc.cloudflare.r2_origin.FabricCommitManifestsAndContentAddressedOutputs {} => true
+             gunbc.cloudflare.r2_origin.DigestKeyedBootArtifacts {} => false
+             gunbc.cloudflare.r2_origin.KeyAddressedCacheBlobs {} => false
+             gunbc.cloudflare.r2_origin.ContentAddressedWorkspaceHistory {} => false
            }
   }
 }
 
 test fn r2_origin_bucket_write_credential_is_the_minted_container() -> Bool {
-  match fabric_durable_origin_standing() {
-    R2OriginUnallocated { purpose: _ } => false
-    R2OriginAllocated { bucket: bucket } =>
+  match gunbc.cloudflare.r2_origin.fabric_durable_origin_standing() {
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
       match bucket.write_credential {
-        OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
-        OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
-        OriginCredentialPinned { access_key_id: access_key_id, token_value: locus } =>
-          (locus.secret as String) == (fabric_durable_origin_write_secret_id as String)
-            && (locus.project as String) == (fleet_secrets_gcp_project as String)
-            && (locus.version as String) == (fabric_durable_origin_write_secret_version as String)
+        gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
+        gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
+        gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: access_key_id, token_value: locus } =>
+          (locus.secret as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_write_secret_id as String)
+            && (locus.project as String) == (gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project as String)
+            && (locus.version as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_write_secret_version as String)
             && (locus.version as String) != "latest"
-            && (access_key_id as String) == (fabric_durable_origin_write_access_key_id as String)
-            && (access_key_id as String) != (fabric_durable_origin_read_access_key_id as String)
+            && (access_key_id as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_write_access_key_id as String)
+            && (access_key_id as String) != (gunbc.cloudflare.r2_origin.fabric_durable_origin_read_access_key_id as String)
       }
-        && origin_credential_pin_is_exact(credential: bucket.write_credential)
+        && gunbc.cloudflare.r2_token_mint_run.origin_credential_pin_is_exact(credential: bucket.write_credential)
   }
 }
 
 test fn r2_origin_write_mint_is_ready_and_carries_the_observed_write_group() -> Bool {
-  match classify_r2_mint(
-    profile: R2OriginObjectWrite,
-    account: fleet_cloudflare_account_standing(),
-    custody: fleet_cloudflare_bootstrap_custody(),
-    origin: fabric_durable_origin_standing(),
-    container: ContainerAdmitted,
+  match gunbc.cloudflare.r2_token_mint_run.classify_r2_mint(
+    profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite,
+    account: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing(),
+    custody: gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody(),
+    origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing(),
+    container: gunbc.cloudflare.r2_token_mint_run.ContainerAdmitted,
   ) {
-    R2MintReady { account_id: _, bootstrap_locus: _, request: request } =>
+    gunbc.cloudflare.r2_token_mint_run.R2MintReady { account_id: _, bootstrap_locus: _, request: request } =>
       string_contains(s: request.name, pattern: "-object-write")
         && all(request.policies, p =>
              any(p.permission_groups, g =>
-               (g.id as String) == (cloudflare_r2_bucket_item_write_observed_permission_group_id as String))
+               (g.id as String) == (gunbc.cloudflare.r2_permission_group_observe.cloudflare_r2_bucket_item_write_observed_permission_group_id as String))
              && !any(p.permission_groups, g =>
-               (g.id as String) == (workers_r2_storage_bucket_item_read_permission_group_id as String))
-             && match map_lookup(m: p.resources, key: r2_bucket_resource_name(
-                  account_id: fleet_cloudflare_account_id as String,
-                  jurisdiction: R2JurisdictionDefault,
+               (g.id as String) == (extdeps.cloudflare.r2.workers_r2_storage_bucket_item_read_permission_group_id as String))
+             && match std.algebra.map_lookup(m: p.resources, key: extdeps.cloudflare.r2.r2_bucket_resource_name(
+                  account_id: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_id as String,
+                  jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
                   bucket_name: declared_bucket_name())) {
                   Present { value: scope } => scope == "*"
                   none => false
                 })
-    R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
-    R2MintAccountUnallocated { intervention: _ } => false
-    R2MintOriginUnallocated { purpose: _ } => false
-    R2MintAdmissionRefused { standing: _ } => false
-    R2MintCustodyContainerAbsent { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAccountUnallocated { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintOriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAdmissionRefused { standing: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintCustodyContainerAbsent { intervention: _ } => false
   }
 }
 
 test fn r2_origin_read_pin_names_this_project_version() -> Bool {
-  match fabric_durable_origin_standing() {
-    R2OriginUnallocated { purpose: _ } => false
-    R2OriginAllocated { bucket: bucket } =>
+  match gunbc.cloudflare.r2_origin.fabric_durable_origin_standing() {
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
       match bucket.read_credential {
-        OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
-        OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
-        OriginCredentialPinned { access_key_id: _, token_value: locus } =>
-          match resolve_returned_version(
-            returned: secret_ref_version_resource(ref: locus) as SmResolvedVersionIdentity,
+        gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
+        gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
+        gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: _, token_value: locus } =>
+          match extdeps.cloud.gcp.secret_ref.resolve_returned_version(
+            returned: extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: locus) as extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity,
             ref: locus,
-            project_number: fleet_secrets_project_number,
+            project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
           ) {
-            SecretRefVersionResolvedExact { version: _ } => true
-            SecretRefVersionResolvedAlias { alias: _, version: _ } => false
-            SecretRefVersionResolutionRefused { requested: _, returned: _ } => false
+            extdeps.cloud.gcp.secret_ref.SecretRefVersionResolvedExact { version: _ } => true
+            extdeps.cloud.gcp.secret_ref.SecretRefVersionResolvedAlias { alias: _, version: _ } => false
+            extdeps.cloud.gcp.secret_ref.SecretRefVersionResolutionRefused { requested: _, returned: _ } => false
           }
       }
   }
 }
 
 test fn r2_origin_read_pin_refuses_a_foreign_project_answer() -> Bool {
-  match fabric_durable_origin_standing() {
-    R2OriginUnallocated { purpose: _ } => false
-    R2OriginAllocated { bucket: bucket } =>
+  match gunbc.cloudflare.r2_origin.fabric_durable_origin_standing() {
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
       match bucket.read_credential {
-        OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
-        OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
-        OriginCredentialPinned { access_key_id: _, token_value: locus } =>
-          match resolve_returned_version(
-            returned: join(["projects/999999999999/secrets/", locus.secret as String, "/versions/", locus.version as String], "") as SmResolvedVersionIdentity,
+        gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
+        gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
+        gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: _, token_value: locus } =>
+          match extdeps.cloud.gcp.secret_ref.resolve_returned_version(
+            returned: join(["projects/999999999999/secrets/", locus.secret as String, "/versions/", locus.version as String], "") as extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity,
             ref: locus,
-            project_number: fleet_secrets_project_number,
+            project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
           ) {
-            SecretRefVersionResolvedExact { version: _ } => false
-            SecretRefVersionResolvedAlias { alias: _, version: _ } => false
-            SecretRefVersionResolutionRefused { requested: _, returned: _ } => true
+            extdeps.cloud.gcp.secret_ref.SecretRefVersionResolvedExact { version: _ } => false
+            extdeps.cloud.gcp.secret_ref.SecretRefVersionResolvedAlias { alias: _, version: _ } => false
+            extdeps.cloud.gcp.secret_ref.SecretRefVersionResolutionRefused { requested: _, returned: _ } => true
           }
       }
   }
 }
 
-fn origin_with_latest_read_pin() -> R2OriginStanding {
-  R2OriginAllocated {
-    bucket: R2OriginBucket {
+fn origin_with_latest_read_pin() -> gunbc.cloudflare.r2_origin.R2OriginStanding {
+  gunbc.cloudflare.r2_origin.R2OriginAllocated {
+    bucket: gunbc.cloudflare.r2_origin.R2OriginBucket {
       bucket_name: "gunbai-fabric-origin",
-      jurisdiction: R2JurisdictionDefault,
+      jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
       location_hint: none,
-      purpose: FabricDurableOrigin {},
-      read_credential: OriginCredentialPinned {
-        access_key_id: fabric_durable_origin_read_access_key_id,
-        token_value: secret_ref_pin_version(
-          ref: fleet_secret_ref(secret_id: fabric_durable_origin_read_secret_id),
+      purpose: gunbc.cloudflare.r2_origin.FabricDurableOrigin {},
+      read_credential: gunbc.cloudflare.r2_origin.OriginCredentialPinned {
+        access_key_id: gunbc.cloudflare.r2_origin.fabric_durable_origin_read_access_key_id,
+        token_value: gunbc.secret_provision.secret_ref_pin_version(
+          ref: gunbc.secret_provision.fleet_secret_ref(secret_id: gunbc.cloudflare.r2_origin.fabric_durable_origin_read_secret_id),
           version: "latest",
         ),
       },
-      write_credential: OriginCredentialPinned {
-        access_key_id: fabric_durable_origin_read_access_key_id,
-        token_value: secret_ref_pin_version(
-          ref: fleet_secret_ref(secret_id: fabric_durable_origin_write_secret_id),
+      write_credential: gunbc.cloudflare.r2_origin.OriginCredentialPinned {
+        access_key_id: gunbc.cloudflare.r2_origin.fabric_durable_origin_read_access_key_id,
+        token_value: gunbc.secret_provision.secret_ref_pin_version(
+          ref: gunbc.secret_provision.fleet_secret_ref(secret_id: gunbc.cloudflare.r2_origin.fabric_durable_origin_write_secret_id),
           version: "latest",
         ),
       },
@@ -459,26 +333,26 @@ fn origin_with_latest_read_pin() -> R2OriginStanding {
 }
 
 test fn origin_read_pin_is_exact_is_false_for_latest() -> Bool {
-  !origin_read_pin_is_exact(origin: origin_with_latest_read_pin())
-    && origin_read_pin_is_exact(origin: fabric_durable_origin_standing())
+  !gunbc.cloudflare.r2_token_mint_run.origin_read_pin_is_exact(origin: origin_with_latest_read_pin())
+    && gunbc.cloudflare.r2_token_mint_run.origin_read_pin_is_exact(origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing())
 }
 
 test fn r2_origin_mint_refusal_prices_the_dashboard_bootstrap() -> Bool {
-  string_contains(s: bootstrap_burden_text(), pattern: "Super Administrator")
-    && string_contains(s: bootstrap_burden_text(), pattern: "Account API Tokens Write")
+  string_contains(s: gunbc.cloudflare.r2_token_mint_run.bootstrap_burden_text(), pattern: "Super Administrator")
+    && string_contains(s: gunbc.cloudflare.r2_token_mint_run.bootstrap_burden_text(), pattern: "Account API Tokens Write")
 }
 
 test fn r2_origin_account_standing_cites_the_cloudflare_vendor_entity() -> Bool {
-  match fleet_cloudflare_account_standing() {
-    CloudflareAccountUnallocated { company: company, intervention: _ } =>
-      company.legal_name == cloudflare.legal_name
-    CloudflareAccountAllocated { company: company, account_id: _ } =>
-      company.legal_name == cloudflare.legal_name
+  match gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing() {
+    gunbc.cloudflare.r2_origin.CloudflareAccountUnallocated { company: company, intervention: _ } =>
+      company.legal_name == extdeps.vendor.cloudflare.cloudflare.legal_name
+    gunbc.cloudflare.r2_origin.CloudflareAccountAllocated { company: company, account_id: _ } =>
+      company.legal_name == extdeps.vendor.cloudflare.cloudflare.legal_name
   }
 }
 
 test fn r2_observed_permission_groups_agree_with_the_pinned_read_id() -> Bool {
-  match observed_permission_group_by_id(id: workers_r2_storage_bucket_item_read_permission_group_id as String) {
+  match gunbc.cloudflare.r2_permission_group_observe.observed_permission_group_by_id(id: extdeps.cloudflare.r2.workers_r2_storage_bucket_item_read_permission_group_id as String) {
     Present { value: observed } =>
       observed.name == "Workers R2 Storage Bucket Item Read"
         && observed.scope == "com.cloudflare.edge.r2.bucket"
@@ -487,17 +361,17 @@ test fn r2_observed_permission_groups_agree_with_the_pinned_read_id() -> Bool {
 }
 
 test fn the_orphan_receipt_names_the_live_token_id() -> Bool {
-  let content = r2_orphan_receipt_content(
-    token: CreatedAccountToken {
-      id: "3f43e1c7f8fbcfc97139cb5d9dc4e984" as NonEmptyStr,
+  let content = gunbc.cloudflare.r2_token_mint_run.r2_orphan_receipt_content(
+    token: extdeps.cloudflare.account_api_tokens.CreatedAccountToken {
+      id: "3f43e1c7f8fbcfc97139cb5d9dc4e984" as std.types.NonEmptyStr,
       name: "witness-object-write",
-      status: TokenActive,
+      status: extdeps.cloudflare.account_api_tokens.TokenActive,
       value: "unused" as Secret,
       expires_on: none,
       not_before: none,
     },
-    cause: "THE TOKEN WAS MINTED BUT ITS VERSION WAS REFUSED: 403" as NonEmptyStr,
-    custody: NothingWasWritten,
+    cause: "THE TOKEN WAS MINTED BUT ITS VERSION WAS REFUSED: 403" as std.types.NonEmptyStr,
+    custody: gunbc.cloudflare.r2_token_mint_run.NothingWasWritten,
   )
   string_contains(s: content, pattern: "token_id=3f43e1c7f8fbcfc97139cb5d9dc4e984")
     && string_contains(s: content, pattern: "stored=no")
@@ -505,25 +379,25 @@ test fn the_orphan_receipt_names_the_live_token_id() -> Bool {
 }
 
 test fn the_orphan_receipt_carries_no_secret_value() -> Bool {
-  let content = r2_orphan_receipt_content(
-    token: CreatedAccountToken {
-      id: "abc123" as NonEmptyStr,
+  let content = gunbc.cloudflare.r2_token_mint_run.r2_orphan_receipt_content(
+    token: extdeps.cloudflare.account_api_tokens.CreatedAccountToken {
+      id: "abc123" as std.types.NonEmptyStr,
       name: "witness-object-write",
-      status: TokenActive,
+      status: extdeps.cloudflare.account_api_tokens.TokenActive,
       value: "v1.0-SUPERSECRETTOKENVALUE" as Secret,
       expires_on: none,
       not_before: none,
     },
-    cause: "refused" as NonEmptyStr,
-    custody: NothingWasWritten,
+    cause: "refused" as std.types.NonEmptyStr,
+    custody: gunbc.cloudflare.r2_token_mint_run.NothingWasWritten,
   )
   !string_contains(s: content, pattern: "SUPERSECRETTOKENVALUE")
 }
 
 test fn the_orphan_receipt_lands_where_the_uploader_looks() -> Bool {
-  let path = r2_mint_receipt_path_in(
-    scope: R2MintReceiptUnscoped,
-    request: CreateAccountTokenRequest {
+  let path = gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_path_in(
+    scope: gunbc.cloudflare.r2_token_mint_run.R2MintReceiptUnscoped,
+    request: extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest {
       name: "fabric-durable-origin-object-write",
       policies: [],
       not_before: none,
@@ -535,11 +409,11 @@ test fn the_orphan_receipt_lands_where_the_uploader_looks() -> Bool {
     && string_contains(s: path, pattern: "-mint-receipt.txt")
 }
 
-fn witness_minted_token() -> CreatedAccountToken {
-  CreatedAccountToken {
-    id: "witnesstokenid" as NonEmptyStr,
+fn witness_minted_token() -> extdeps.cloudflare.account_api_tokens.CreatedAccountToken {
+  extdeps.cloudflare.account_api_tokens.CreatedAccountToken {
+    id: "witnesstokenid" as std.types.NonEmptyStr,
     name: "witness-object-write",
-    status: TokenActive,
+    status: extdeps.cloudflare.account_api_tokens.TokenActive,
     value: "unused" as Secret,
     expires_on: none,
     not_before: none,
@@ -547,10 +421,10 @@ fn witness_minted_token() -> CreatedAccountToken {
 }
 
 test fn an_unknown_write_outcome_is_not_reported_as_a_lost_value() -> Bool {
-  let content = r2_orphan_receipt_content(
+  let content = gunbc.cloudflare.r2_token_mint_run.r2_orphan_receipt_content(
     token: witness_minted_token(),
-    cause: "THE TOKEN WAS MINTED AND THE VERSION OUTCOME IS UNKNOWN: timeout" as NonEmptyStr,
-    custody: WriteOutcomeUnknown,
+    cause: "THE TOKEN WAS MINTED AND THE VERSION OUTCOME IS UNKNOWN: timeout" as std.types.NonEmptyStr,
+    custody: gunbc.cloudflare.r2_token_mint_run.WriteOutcomeUnknown,
   )
   string_contains(s: content, pattern: "stored=unknown")
     && !string_contains(s: content, pattern: "stored=no")
@@ -559,10 +433,10 @@ test fn an_unknown_write_outcome_is_not_reported_as_a_lost_value() -> Bool {
 }
 
 test fn a_landed_unverified_version_is_named_and_disabled_not_revoked() -> Bool {
-  let content = r2_orphan_receipt_content(
+  let content = gunbc.cloudflare.r2_token_mint_run.r2_orphan_receipt_content(
     token: witness_minted_token(),
-    cause: "A VERSION LANDED BUT DID NOT VERIFY" as NonEmptyStr,
-    custody: VersionLandedUnverified { version: "projects/p/secrets/s/versions/4" as NonEmptyStr },
+    cause: "A VERSION LANDED BUT DID NOT VERIFY" as std.types.NonEmptyStr,
+    custody: gunbc.cloudflare.r2_token_mint_run.VersionLandedUnverified { version: "projects/p/secrets/s/versions/4" as std.types.NonEmptyStr },
   )
   string_contains(s: content, pattern: "stored=unverified")
     && string_contains(s: content, pattern: "versions/4")
@@ -571,15 +445,15 @@ test fn a_landed_unverified_version_is_named_and_disabled_not_revoked() -> Bool 
 }
 
 test fn a_non_writing_entry_waives_the_container_with_a_stated_reason() -> Bool {
-  match CustodyContainerNotNeeded { reason: r2_mint_container_not_required_reason } {
-    CustodyContainerNotNeeded { reason: reason } =>
+  match (gunbc.cloudflare.r2_token_mint_run.CustodyContainerNotNeeded { reason: gunbc.cloudflare.r2_token_mint_run.r2_mint_container_not_required_reason }) {
+    gunbc.cloudflare.r2_token_mint_run.CustodyContainerNotNeeded { reason: reason } =>
       string_contains(s: reason as String, pattern: "writes no Secret Manager version")
-    EnsureCustodyContainer => false
+    gunbc.cloudflare.r2_token_mint_run.EnsureCustodyContainer => false
   }
 }
 
-fn witness_write_request() -> CreateAccountTokenRequest {
-  CreateAccountTokenRequest {
+fn witness_write_request() -> extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest {
+  extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest {
     name: "fabric-durable-origin-object-write",
     policies: [],
     not_before: none,
@@ -588,29 +462,29 @@ fn witness_write_request() -> CreateAccountTokenRequest {
 }
 
 test fn a_previous_attempts_receipt_is_not_matched_by_this_attempts_glob() -> Bool {
-  let stale = r2_mint_receipt_path_in(
-    scope: R2MintReceiptAttemptScoped { scope: r2_mint_receipt_scope(run_id: "34824976188", run_attempt: "1") },
+  let stale = gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_path_in(
+    scope: gunbc.cloudflare.r2_token_mint_run.R2MintReceiptAttemptScoped { scope: gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_scope(run_id: "34824976188", run_attempt: "1") },
     request: witness_write_request(),
   )
-  let this_attempt_dir = r2_mint_receipt_dir(
-    scope: R2MintReceiptAttemptScoped { scope: r2_mint_receipt_scope(run_id: "34824976188", run_attempt: "2") },
+  let this_attempt_dir = gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_dir(
+    scope: gunbc.cloudflare.r2_token_mint_run.R2MintReceiptAttemptScoped { scope: gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_scope(run_id: "34824976188", run_attempt: "2") },
   )
   string_contains(s: stale, pattern: "-mint-receipt.txt")
     && !string_contains(s: stale, pattern: this_attempt_dir)
 }
 
 test fn an_unscoped_receipt_lies_outside_every_attempt_glob() -> Bool {
-  let unscoped = r2_mint_receipt_path_in(scope: R2MintReceiptUnscoped, request: witness_write_request())
-  let attempt_dir = r2_mint_receipt_dir(
-    scope: R2MintReceiptAttemptScoped { scope: r2_mint_receipt_scope(run_id: "34824976188", run_attempt: "1") },
+  let unscoped = gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_path_in(scope: gunbc.cloudflare.r2_token_mint_run.R2MintReceiptUnscoped, request: witness_write_request())
+  let attempt_dir = gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_dir(
+    scope: gunbc.cloudflare.r2_token_mint_run.R2MintReceiptAttemptScoped { scope: gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_scope(run_id: "34824976188", run_attempt: "1") },
   )
   !string_contains(s: unscoped, pattern: attempt_dir)
 }
 
 test fn the_uploaded_glob_pins_the_attempt_and_wildcards_only_the_bucket() -> Bool {
-  let g = r2_mint_receipt_glob_in(
-    scope: R2MintReceiptAttemptScoped { scope: r2_mint_receipt_scope(run_id: "34824976188", run_attempt: "2") },
-    profile: R2OriginObjectWrite,
+  let g = gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_glob_in(
+    scope: gunbc.cloudflare.r2_token_mint_run.R2MintReceiptAttemptScoped { scope: gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_scope(run_id: "34824976188", run_attempt: "2") },
+    profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite,
   )
   string_contains(s: g, pattern: "34824976188-2/")
     && string_contains(s: g, pattern: "*")
@@ -618,191 +492,191 @@ test fn the_uploaded_glob_pins_the_attempt_and_wildcards_only_the_bucket() -> Bo
 }
 
 test fn a_scoped_receipt_needs_a_directory_deeper_than_the_root() -> Bool {
-  let scoped = r2_mint_receipt_dir(
-    scope: R2MintReceiptAttemptScoped { scope: r2_mint_receipt_scope(run_id: "34843927208", run_attempt: "1") },
+  let scoped = gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_dir(
+    scope: gunbc.cloudflare.r2_token_mint_run.R2MintReceiptAttemptScoped { scope: gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_scope(run_id: "34843927208", run_attempt: "1") },
   )
-  let root = r2_mint_receipt_dir(scope: R2MintReceiptUnscoped)
+  let root = gunbc.cloudflare.r2_token_mint_run.r2_mint_receipt_dir(scope: gunbc.cloudflare.r2_token_mint_run.R2MintReceiptUnscoped)
   string_contains(s: scoped, pattern: root)
     && scoped != root
     && string_contains(s: scoped, pattern: "34843927208-1/")
 }
 
 test fn r2_bucket_admin_mint_is_account_scoped_with_only_the_storage_write_group() -> Bool {
-  match classify_r2_mint(
-    profile: R2AccountBucketAdmin,
-    account: fleet_cloudflare_account_standing(),
-    custody: fleet_cloudflare_bootstrap_custody(),
-    origin: fabric_durable_origin_standing(),
-    container: ContainerAdmitted,
+  match gunbc.cloudflare.r2_token_mint_run.classify_r2_mint(
+    profile: gunbc.cloudflare.r2_token_mint_run.R2AccountBucketAdmin,
+    account: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing(),
+    custody: gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody(),
+    origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing(),
+    container: gunbc.cloudflare.r2_token_mint_run.ContainerAdmitted,
   ) {
-    R2MintReady { account_id: _, bootstrap_locus: _, request: request } =>
+    gunbc.cloudflare.r2_token_mint_run.R2MintReady { account_id: _, bootstrap_locus: _, request: request } =>
       string_contains(s: request.name, pattern: "-bucket-admin")
         && !string_contains(s: request.name, pattern: declared_bucket_name())
         && all(request.policies, p =>
              all(p.permission_groups, g =>
-               (g.id as String) == (cloudflare_r2_storage_write_observed_permission_group_id as String))
+               (g.id as String) == (gunbc.cloudflare.r2_permission_group_observe.cloudflare_r2_storage_write_observed_permission_group_id as String))
              && p.permission_groups.length() == 1
-             && match map_lookup(m: p.resources, key: r2_account_resource_name(account_id: fleet_cloudflare_account_id as String)) {
+             && match std.algebra.map_lookup(m: p.resources, key: extdeps.cloudflare.r2.r2_account_resource_name(account_id: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_id as String)) {
                   Present { value: scope } => scope == "*"
                   Absent => false
                 }
-             && match map_lookup(m: p.resources, key: r2_bucket_resource_name(
-                  account_id: fleet_cloudflare_account_id as String,
-                  jurisdiction: R2JurisdictionDefault,
+             && match std.algebra.map_lookup(m: p.resources, key: extdeps.cloudflare.r2.r2_bucket_resource_name(
+                  account_id: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_id as String,
+                  jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
                   bucket_name: declared_bucket_name())) {
                   Present { value: _ } => false
                   Absent => true
                 })
-    R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
-    R2MintAccountUnallocated { intervention: _ } => false
-    R2MintOriginUnallocated { purpose: _ } => false
-    R2MintAdmissionRefused { standing: _ } => false
-    R2MintCustodyContainerAbsent { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAccountUnallocated { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintOriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAdmissionRefused { standing: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintCustodyContainerAbsent { intervention: _ } => false
   }
 }
 
-fn purpose_bucket_name(purpose: BucketPurpose) -> String {
-  match allocated_bucket_name(purpose: purpose) {
+fn purpose_bucket_name(purpose: gunbc.cloudflare.r2_origin.BucketPurpose) -> String {
+  match gunbc.cloudflare.r2_origin.allocated_bucket_name(purpose: purpose) {
     Present { value: name } => name as String
     Absent => "<unallocated>"
   }
 }
 
-fn purpose_mint_is_scoped_to_its_bucket(profile: R2OriginTokenProfileArg, purpose: BucketPurpose) -> Bool {
-  match classify_r2_mint(
+fn purpose_mint_is_scoped_to_its_bucket(profile: R2OriginTokenProfileArg, purpose: gunbc.cloudflare.r2_origin.BucketPurpose) -> Bool {
+  match gunbc.cloudflare.r2_token_mint_run.classify_r2_mint(
     profile: profile.profile,
-    account: fleet_cloudflare_account_standing(),
-    custody: fleet_cloudflare_bootstrap_custody(),
-    origin: bucket_purpose_origin_standing(purpose: purpose),
-    container: ContainerAdmitted,
+    account: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing(),
+    custody: gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody(),
+    origin: gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: purpose),
+    container: gunbc.cloudflare.r2_token_mint_run.ContainerAdmitted,
   ) {
-    R2MintReady { account_id: _, bootstrap_locus: _, request: request } =>
+    gunbc.cloudflare.r2_token_mint_run.R2MintReady { account_id: _, bootstrap_locus: _, request: request } =>
       request.name == concat(purpose_bucket_name(purpose: purpose), profile.suffix)
         && purpose_bucket_name(purpose: purpose) != declared_bucket_name()
         && all(request.policies, p =>
-             match map_lookup(m: p.resources, key: r2_bucket_resource_name(
-                  account_id: fleet_cloudflare_account_id as String,
-                  jurisdiction: R2JurisdictionDefault,
+             match std.algebra.map_lookup(m: p.resources, key: extdeps.cloudflare.r2.r2_bucket_resource_name(
+                  account_id: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_id as String,
+                  jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
                   bucket_name: purpose_bucket_name(purpose: purpose))) {
                   Present { value: scope } => scope == "*"
                   Absent => false
                 }
-             && match map_lookup(m: p.resources, key: r2_bucket_resource_name(
-                  account_id: fleet_cloudflare_account_id as String,
-                  jurisdiction: R2JurisdictionDefault,
+             && match std.algebra.map_lookup(m: p.resources, key: extdeps.cloudflare.r2.r2_bucket_resource_name(
+                  account_id: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_id as String,
+                  jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault,
                   bucket_name: declared_bucket_name())) {
                   Present { value: _ } => false
                   Absent => true
                 })
-    R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
-    R2MintAccountUnallocated { intervention: _ } => false
-    R2MintOriginUnallocated { purpose: _ } => false
-    R2MintAdmissionRefused { standing: _ } => false
-    R2MintCustodyContainerAbsent { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAccountUnallocated { intervention: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintOriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintAdmissionRefused { standing: _ } => false
+    gunbc.cloudflare.r2_token_mint_run.R2MintCustodyContainerAbsent { intervention: _ } => false
   }
 }
 
 type R2OriginTokenProfileArg {
-  profile: R2OriginTokenProfile
+  profile: gunbc.cloudflare.r2_token_mint_run.R2OriginTokenProfile
   suffix: String
 }
 
 test fn r2_cache_blobs_write_mint_is_scoped_to_the_cache_bucket() -> Bool {
   purpose_mint_is_scoped_to_its_bucket(
-    profile: R2OriginTokenProfileArg { profile: R2OriginObjectWrite, suffix: "-object-write" },
-    purpose: FabricCacheBlobs {},
+    profile: R2OriginTokenProfileArg { profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite, suffix: "-object-write" },
+    purpose: gunbc.cloudflare.r2_origin.FabricCacheBlobs {},
   )
-    && match classify_r2_mint(
-      profile: R2OriginObjectWrite,
-      account: fleet_cloudflare_account_standing(),
-      custody: fleet_cloudflare_bootstrap_custody(),
-      origin: bucket_purpose_origin_standing(purpose: FabricCacheBlobs {}),
-      container: ContainerAdmitted,
+    && match gunbc.cloudflare.r2_token_mint_run.classify_r2_mint(
+      profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite,
+      account: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing(),
+      custody: gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody(),
+      origin: gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: (gunbc.cloudflare.r2_origin.FabricCacheBlobs {})),
+      container: gunbc.cloudflare.r2_token_mint_run.ContainerAdmitted,
     ) {
-      R2MintReady { account_id: _, bootstrap_locus: _, request: request } =>
+      gunbc.cloudflare.r2_token_mint_run.R2MintReady { account_id: _, bootstrap_locus: _, request: request } =>
         all(request.policies, p =>
           any(p.permission_groups, g =>
-            (g.id as String) == (cloudflare_r2_bucket_item_write_observed_permission_group_id as String)))
-      R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
-      R2MintAccountUnallocated { intervention: _ } => false
-      R2MintOriginUnallocated { purpose: _ } => false
-      R2MintAdmissionRefused { standing: _ } => false
-      R2MintCustodyContainerAbsent { intervention: _ } => false
+            (g.id as String) == (gunbc.cloudflare.r2_permission_group_observe.cloudflare_r2_bucket_item_write_observed_permission_group_id as String)))
+      gunbc.cloudflare.r2_token_mint_run.R2MintBootstrapCustodyUnrecorded { intervention: _ } => false
+      gunbc.cloudflare.r2_token_mint_run.R2MintAccountUnallocated { intervention: _ } => false
+      gunbc.cloudflare.r2_token_mint_run.R2MintOriginUnallocated { purpose: _ } => false
+      gunbc.cloudflare.r2_token_mint_run.R2MintAdmissionRefused { standing: _ } => false
+      gunbc.cloudflare.r2_token_mint_run.R2MintCustodyContainerAbsent { intervention: _ } => false
     }
 }
 
 test fn r2_boot_origin_read_mint_is_scoped_to_the_boot_bucket() -> Bool {
   purpose_mint_is_scoped_to_its_bucket(
-    profile: R2OriginTokenProfileArg { profile: R2OriginObjectRead, suffix: "-object-read" },
-    purpose: FabricBootOrigin {},
+    profile: R2OriginTokenProfileArg { profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead, suffix: "-object-read" },
+    purpose: gunbc.cloudflare.r2_origin.FabricBootOrigin {},
   )
 }
 
 test fn r2_workspace_mints_are_scoped_to_the_workspace_bucket() -> Bool {
   purpose_mint_is_scoped_to_its_bucket(
-    profile: R2OriginTokenProfileArg { profile: R2OriginObjectRead, suffix: "-object-read" },
-    purpose: FabricWorkspace {},
+    profile: R2OriginTokenProfileArg { profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead, suffix: "-object-read" },
+    purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {},
   )
     && purpose_mint_is_scoped_to_its_bucket(
-      profile: R2OriginTokenProfileArg { profile: R2OriginObjectWrite, suffix: "-object-write" },
-      purpose: FabricWorkspace {},
+      profile: R2OriginTokenProfileArg { profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite, suffix: "-object-write" },
+      purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {},
     )
-    && purpose_bucket_name(purpose: FabricWorkspace {}) == "gunbai-fabric-workspace"
-    && purpose_bucket_name(purpose: FabricWorkspace {}) != purpose_bucket_name(purpose: FabricCacheBlobs {})
+    && purpose_bucket_name(purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {}) == "gunbai-fabric-workspace"
+    && purpose_bucket_name(purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {}) != purpose_bucket_name(purpose: gunbc.cloudflare.r2_origin.FabricCacheBlobs {})
 }
 
 test fn r2_workspace_standing_pins_both_minted_credentials() -> Bool {
-  let read = r2_origin_token_secret_id(profile: R2OriginObjectRead, origin: fabric_workspace_standing())
-  let write = r2_origin_token_secret_id(profile: R2OriginObjectWrite, origin: fabric_workspace_standing())
-  let entries = match fabric_workspace_standing() {
-    R2OriginUnallocated { purpose: _ } => false
-    R2OriginAllocated { bucket: b } =>
+  let read = gunbc.cloudflare.r2_token_mint_run.r2_origin_token_secret_id(profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead, origin: gunbc.cloudflare.r2_origin.fabric_workspace_standing())
+  let write = gunbc.cloudflare.r2_token_mint_run.r2_origin_token_secret_id(profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite, origin: gunbc.cloudflare.r2_origin.fabric_workspace_standing())
+  let entries = match gunbc.cloudflare.r2_origin.fabric_workspace_standing() {
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: b } =>
       match b.read_credential {
-        OriginCredentialPinned { access_key_id: k, token_value: t } =>
-          (k as String) == (fabric_workspace_read_access_key_id as String) && (t.secret as String) == "cloudflare-r2-workspace-read-token" && (t.version as String) == (fabric_workspace_read_secret_version as String)
+        gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: k, token_value: t } =>
+          (k as String) == (gunbc.cloudflare.r2_origin.fabric_workspace_read_access_key_id as String) && (t.secret as String) == "cloudflare-r2-workspace-read-token" && (t.version as String) == (gunbc.cloudflare.r2_origin.fabric_workspace_read_secret_version as String)
         _ => false
       }
         && match b.write_credential {
-          OriginCredentialPinned { access_key_id: k, token_value: t } =>
-            (k as String) == (fabric_workspace_write_access_key_id as String) && (t.secret as String) == "cloudflare-r2-workspace-write-token" && (t.version as String) == (fabric_workspace_write_secret_version as String)
+          gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: k, token_value: t } =>
+            (k as String) == (gunbc.cloudflare.r2_origin.fabric_workspace_write_access_key_id as String) && (t.secret as String) == "cloudflare-r2-workspace-write-token" && (t.version as String) == (gunbc.cloudflare.r2_origin.fabric_workspace_write_secret_version as String)
           _ => false
         }
-        && (fabric_workspace_read_access_key_id as String) != (fabric_workspace_write_access_key_id as String)
+        && (gunbc.cloudflare.r2_origin.fabric_workspace_read_access_key_id as String) != (gunbc.cloudflare.r2_origin.fabric_workspace_write_access_key_id as String)
   }
   entries
     && match read {
-      Present { value: a } => (a as String) == (fabric_workspace_read_secret_id as String) && (a as String) == "cloudflare-r2-workspace-read-token"
+      Present { value: a } => (a as String) == (gunbc.cloudflare.r2_origin.fabric_workspace_read_secret_id as String) && (a as String) == "cloudflare-r2-workspace-read-token"
       Absent => false
     }
     && match write {
-      Present { value: a } => (a as String) == (fabric_workspace_write_secret_id as String) && (a as String) == "cloudflare-r2-workspace-write-token"
+      Present { value: a } => (a as String) == (gunbc.cloudflare.r2_origin.fabric_workspace_write_secret_id as String) && (a as String) == "cloudflare-r2-workspace-write-token"
       Absent => false
     }
-    && bucket_purpose_key(purpose: FabricWorkspace {}) == "fabric-workspace"
-    && origin_admission_is_create_only(admission: bucket_purpose_admission(purpose: FabricWorkspace {}))
-    && !bucket_purpose_admits_public_read(purpose: FabricWorkspace {})
+    && gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {}) == "fabric-workspace"
+    && gunbc.cloudflare.r2_origin.origin_admission_is_create_only(admission: gunbc.cloudflare.r2_origin.bucket_purpose_admission(purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {}))
+    && !gunbc.cloudflare.r2_origin.bucket_purpose_admits_public_read(purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {})
 }
 
 test fn r2_mint_custody_secret_is_derived_from_the_purpose_standing() -> Bool {
-  let durable_read = r2_origin_token_secret_id(profile: R2OriginObjectRead, origin: fabric_durable_origin_standing())
-  let durable_write = r2_origin_token_secret_id(profile: R2OriginObjectWrite, origin: fabric_durable_origin_standing())
-  let cache_write = r2_origin_token_secret_id(profile: R2OriginObjectWrite, origin: bucket_purpose_origin_standing(purpose: FabricCacheBlobs {}))
-  let boot_read = r2_origin_token_secret_id(profile: R2OriginObjectRead, origin: bucket_purpose_origin_standing(purpose: FabricBootOrigin {}))
-  let unallocated = r2_origin_token_secret_id(profile: R2OriginObjectRead, origin: R2OriginUnallocated { purpose: FabricCacheBlobs {} })
+  let durable_read = gunbc.cloudflare.r2_token_mint_run.r2_origin_token_secret_id(profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead, origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing())
+  let durable_write = gunbc.cloudflare.r2_token_mint_run.r2_origin_token_secret_id(profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite, origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing())
+  let cache_write = gunbc.cloudflare.r2_token_mint_run.r2_origin_token_secret_id(profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite, origin: gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: gunbc.cloudflare.r2_origin.FabricCacheBlobs {}))
+  let boot_read = gunbc.cloudflare.r2_token_mint_run.r2_origin_token_secret_id(profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead, origin: gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: gunbc.cloudflare.r2_origin.FabricBootOrigin {}))
+  let unallocated = gunbc.cloudflare.r2_token_mint_run.r2_origin_token_secret_id(profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectRead, origin: gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: gunbc.cloudflare.r2_origin.FabricCacheBlobs {} })
   match durable_read {
-    Present { value: a } => (a as String) == (fabric_durable_origin_read_secret_id as String)
+    Present { value: a } => (a as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_read_secret_id as String)
     Absent => false
   }
     && match durable_write {
-      Present { value: a } => (a as String) == (fabric_durable_origin_write_secret_id as String)
+      Present { value: a } => (a as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_write_secret_id as String)
       Absent => false
     }
     && match cache_write {
-      Present { value: a } => (a as String) == (fabric_cache_blobs_write_secret_id as String)
+      Present { value: a } => (a as String) == (gunbc.cloudflare.r2_origin.fabric_cache_blobs_write_secret_id as String)
       Absent => false
     }
     && match boot_read {
-      Present { value: a } => (a as String) == (fabric_boot_origin_read_secret_id as String)
+      Present { value: a } => (a as String) == (gunbc.cloudflare.r2_origin.fabric_boot_origin_read_secret_id as String)
       Absent => false
     }
     && match unallocated {
@@ -812,14 +686,14 @@ test fn r2_mint_custody_secret_is_derived_from_the_purpose_standing() -> Bool {
 }
 
 test fn a_pre_existing_same_name_token_does_not_settle_the_uncertain_mint() -> Bool {
-  let outcome: R2TokenMintOutcome = uncertain(cause: "the create may have committed; no response arrived" as NonEmptyStr)
-  let listing: R2AccountTokenListing = R2AccountTokensListed {
-    tokens: [ AccountTokenListRow { id: "tok-9" as NonEmptyStr, name: "r2-origin-read", status: "ACTIVE" } ],
+  let outcome: gunbc.cloudflare.r2_token_mint_run.R2TokenMintOutcome = std.delivery.uncertain(cause: "the create may have committed; no response arrived" as std.types.NonEmptyStr)
+  let listing: gunbc.cloudflare.r2_token_mint_run.R2AccountTokenListing = gunbc.cloudflare.r2_token_mint_run.R2AccountTokensListed {
+    tokens: [ extdeps.cloudflare.account_api_tokens.AccountTokenListRow { id: "tok-9" as std.types.NonEmptyStr, name: "r2-origin-read", status: "ACTIVE" } ],
   }
-  let settled = reconcile_r2_token_mint(outcome: outcome, listing: listing, intended_name: "r2-origin-read")
+  let settled = gunbc.cloudflare.r2_token_mint_run.reconcile_r2_token_mint(outcome: outcome, listing: listing, intended_name: "r2-origin-read")
   match settled {
-    Uncertain { cause: c } =>
-      may_resend_non_idempotent(d: settled) == false
+    std.delivery.Uncertain { cause: c } =>
+      std.delivery.may_resend_non_idempotent(d: settled) == false
         && string_contains(s: c as String, pattern: "tok-9")
         && string_contains(s: c as String, pattern: "RECONCILIATION CANDIDATES")
         && string_contains(s: c as String, pattern: "the create may have committed")
@@ -828,27 +702,27 @@ test fn a_pre_existing_same_name_token_does_not_settle_the_uncertain_mint() -> B
 }
 
 test fn an_uncertain_create_with_the_token_absent_from_the_listing_stays_uncertain_and_licenses_no_re_create() -> Bool {
-  let outcome: R2TokenMintOutcome = uncertain(cause: "the create may have committed" as NonEmptyStr)
-  let listing: R2AccountTokenListing = R2AccountTokensListed {
-    tokens: [ AccountTokenListRow { id: "tok-other" as NonEmptyStr, name: "an-unrelated-token", status: "ACTIVE" } ],
+  let outcome: gunbc.cloudflare.r2_token_mint_run.R2TokenMintOutcome = std.delivery.uncertain(cause: "the create may have committed" as std.types.NonEmptyStr)
+  let listing: gunbc.cloudflare.r2_token_mint_run.R2AccountTokenListing = gunbc.cloudflare.r2_token_mint_run.R2AccountTokensListed {
+    tokens: [ extdeps.cloudflare.account_api_tokens.AccountTokenListRow { id: "tok-other" as std.types.NonEmptyStr, name: "an-unrelated-token", status: "ACTIVE" } ],
   }
-  let settled = reconcile_r2_token_mint(outcome: outcome, listing: listing, intended_name: "r2-origin-read")
+  let settled = gunbc.cloudflare.r2_token_mint_run.reconcile_r2_token_mint(outcome: outcome, listing: listing, intended_name: "r2-origin-read")
   match settled {
-    Uncertain { cause: _ } => may_resend_non_idempotent(d: settled) == false
+    std.delivery.Uncertain { cause: _ } => std.delivery.may_resend_non_idempotent(d: settled) == false
     _ => false
   }
 }
 
 test fn a_refused_or_revoked_listing_never_licenses_a_re_create_after_uncertainty() -> Bool {
-  let outcome: R2TokenMintOutcome = uncertain(cause: "no response arrived" as NonEmptyStr)
-  let refused: R2AccountTokenListing = R2AccountTokenListRefused { cause: "the token list got no response" as NonEmptyStr }
-  let revoked: R2AccountTokenListing = R2AccountTokensListed {
-    tokens: [ AccountTokenListRow { id: "tok-r" as NonEmptyStr, name: "r2-origin-read", status: "REVOKED" } ],
+  let outcome: gunbc.cloudflare.r2_token_mint_run.R2TokenMintOutcome = std.delivery.uncertain(cause: "no response arrived" as std.types.NonEmptyStr)
+  let refused: gunbc.cloudflare.r2_token_mint_run.R2AccountTokenListing = gunbc.cloudflare.r2_token_mint_run.R2AccountTokenListRefused { cause: "the token list got no response" as std.types.NonEmptyStr }
+  let revoked: gunbc.cloudflare.r2_token_mint_run.R2AccountTokenListing = gunbc.cloudflare.r2_token_mint_run.R2AccountTokensListed {
+    tokens: [ extdeps.cloudflare.account_api_tokens.AccountTokenListRow { id: "tok-r" as std.types.NonEmptyStr, name: "r2-origin-read", status: "REVOKED" } ],
   }
-  let after_refused = reconcile_r2_token_mint(outcome: outcome, listing: refused, intended_name: "r2-origin-read")
-  let after_revoked = reconcile_r2_token_mint(outcome: outcome, listing: revoked, intended_name: "r2-origin-read")
-  let a_not_sent: R2TokenMintOutcome = proven_not_sent(cause: "the bootstrap credential was refused; no request left" as NonEmptyStr)
-  may_resend_non_idempotent(d: after_refused) == false
-    && may_resend_non_idempotent(d: after_revoked) == false
-    && may_resend_non_idempotent(d: a_not_sent) == true
+  let after_refused = gunbc.cloudflare.r2_token_mint_run.reconcile_r2_token_mint(outcome: outcome, listing: refused, intended_name: "r2-origin-read")
+  let after_revoked = gunbc.cloudflare.r2_token_mint_run.reconcile_r2_token_mint(outcome: outcome, listing: revoked, intended_name: "r2-origin-read")
+  let a_not_sent: gunbc.cloudflare.r2_token_mint_run.R2TokenMintOutcome = std.delivery.proven_not_sent(cause: "the bootstrap credential was refused; no request left" as std.types.NonEmptyStr)
+  std.delivery.may_resend_non_idempotent(d: after_refused) == false
+    && std.delivery.may_resend_non_idempotent(d: after_revoked) == false
+    && std.delivery.may_resend_non_idempotent(d: a_not_sent) == true
 }

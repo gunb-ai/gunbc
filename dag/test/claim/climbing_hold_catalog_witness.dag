@@ -1,199 +1,177 @@
 module test.claim.climbing_hold_catalog_witness
 
-import std.types { NonEmptyStr }
-import std.nat { Nat }
-import std.measure { millimeter }
-import std.coordinate_frame { CoordinateFrameIdentity }
-import std.affine_space { Point3, Vector3, point3, vector3 }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.climbing_holds.types {
-  ClimbingHoldCatalogRow, HoldFixationInterface, ConservativeClearanceEnvelope,
-  CatalogLengthReading, SourceNativeLength, Inch, RoundedUpFromSourceReading,
-  ImperialUncThread, SingleFlatMountingFace,
-  ProductSkuObserved, ProductSkuUnread,
-  VendorPageRead, SampleMeasured, SearchSummaryOnly, DimensionUnread, OperatorRelayedDocument,
-  ShapeArtifactHeld, ShapeArtifactAbsent,
-  dimension_evidence_is_spendable, hold_may_render_silhouette,
-  hold_local_frame_is_ready, hold_catalog_clearance_envelope_is_spendable, hold_lift_role_is_admissible,
-  HoldPlacementStanding, HoldPlacementResolved, HoldPlacementUnresolved,
-  HoldLocalFrameStanding, HoldLocalFrameReady,
-}
-import extdeps.climbing_holds.atomik {
-  atomik_xl_arrow_down_climb_jug, atomik_bolt_on_frame, extdeps_external_authority_anchor,
-}
 
-data witness_placement_resolved: HoldPlacementStanding = HoldPlacementResolved {
+data witness_placement_resolved: extdeps.climbing_holds.types.HoldPlacementStanding = extdeps.climbing_holds.types.HoldPlacementResolved {
   scene_id: "climbing-hold-catalog-witness",
   placement_id: "controlled-fixture-placement",
   checked_relations: ["clearance envelope checked against the fixture scene"],
   receipt: "Authored by this witness as a controlled fixture. It is not an observation of any real scene.",
 }
 
-data witness_placement_unresolved: HoldPlacementStanding = HoldPlacementUnresolved {
+data witness_placement_unresolved: extdeps.climbing_holds.types.HoldPlacementStanding = extdeps.climbing_holds.types.HoldPlacementUnresolved {
   obligations: ["No scene placement has been computed for this fixture, which is the state the refusal controls below exercise."],
 }
 
-data witness_hold_frame_identity: CoordinateFrameIdentity = CoordinateFrameIdentity { occurrence: 1 }
+data witness_hold_frame_identity: std.coordinate_frame.CoordinateFrameIdentity = std.coordinate_frame.CoordinateFrameIdentity { occurrence: 1 }
 
-data witness_ready_local_frame: HoldLocalFrameStanding = HoldLocalFrameReady {
-  bolt_axis_origin: point3(frame: witness_hold_frame_identity, x: 0, y: 0, z: 0),
-  outward_normal: vector3(frame: witness_hold_frame_identity, x: 0, y: 0, z: 1),
-  anti_rotation_direction: vector3(frame: witness_hold_frame_identity, x: 1, y: 0, z: 0),
+data witness_ready_local_frame: extdeps.climbing_holds.types.HoldLocalFrameStanding = extdeps.climbing_holds.types.HoldLocalFrameReady {
+  bolt_axis_origin: std.affine_space.point3(frame: witness_hold_frame_identity, x: 0, y: 0, z: 0),
+  outward_normal: std.affine_space.vector3(frame: witness_hold_frame_identity, x: 0, y: 0, z: 1),
+  anti_rotation_direction: std.affine_space.vector3(frame: witness_hold_frame_identity, x: 1, y: 0, z: 0),
   evidence: "Controlled fixture authored by this witness. No sample was measured and no vendor CAD was read; these coordinates exist to exercise the READY arm and must never be cited as a property of a real hold.",
 }
 
-data climbing_hold_witness_note: NonEmptyStr = "These guard REFUSALS, which is the hardest kind of claim to test honestly: a witness that only checks 'the incomplete row refuses' passes equally well against a gate hard-wired to false. Every refusal below is therefore paired with a control that must PASS, and the readiness levels are checked separately rather than through one broad predicate."
+data climbing_hold_witness_note: std.types.NonEmptyStr = "These guard REFUSALS, which is the hardest kind of claim to test honestly: a witness that only checks 'the incomplete row refuses' passes equally well against a gate hard-wired to false. Every refusal below is therefore paired with a control that must PASS, and the readiness levels are checked separately rather than through one broad predicate."
 
-data readiness_split_note: NonEmptyStr = "RECUT. An earlier witness was named witness_placeability_does_not_depend_on_shape_or_envelope and asserted that a thread plus a flat face made the hold PLACEABLE. That overclaimed: real placement also needs anti-rotation location, bolt length, T-nut and backing geometry, panel thickness, rear clearance, edge distance, interference with board, cable and cleat, and grasp clearance. What a thread and a flat face establish is only that the primary bolt AXIS can be located. The claim is now split into axis location, clearance admissibility, silhouette rendering, and lift-role admission, each witnessed on its own."
+data readiness_split_note: std.types.NonEmptyStr = "RECUT. An earlier witness was named witness_placeability_does_not_depend_on_shape_or_envelope and asserted that a thread plus a flat face made the hold PLACEABLE. That overclaimed: real placement also needs anti-rotation location, bolt length, T-nut and backing geometry, panel thickness, rear clearance, edge distance, interference with board, cable and cleat, and grasp clearance. What a thread and a flat face establish is only that the primary bolt AXIS can be located. The claim is now split into axis location, clearance admissibility, silhouette rendering, and lift-role admission, each witnessed on its own."
 
 test fn witness_mounting_axis_needs_no_shape_or_envelope() -> Bool {
-  let known_fixation: HoldFixationInterface = HoldFixationInterface {
-    primary_bolt_thread: ImperialUncThread { designation: "3/8-16 UNC" },
+  let known_fixation: extdeps.climbing_holds.types.HoldFixationInterface = extdeps.climbing_holds.types.HoldFixationInterface {
+    primary_bolt_thread: extdeps.climbing_holds.types.ImperialUncThread { designation: "3/8-16 UNC" },
     primary_bolt_count: 1,
     anti_rotation_fixing_count: 1,
     anti_rotation_fixing_note: "hypothetical, for discrimination only",
-    mounting_face: SingleFlatMountingFace,
+    mounting_face: extdeps.climbing_holds.types.SingleFlatMountingFace,
     local_frame: witness_ready_local_frame,
   }
-  let axis_known: ClimbingHoldCatalogRow = ClimbingHoldCatalogRow {
-    naming: atomik_xl_arrow_down_climb_jug.naming,
-    material: atomik_xl_arrow_down_climb_jug.material,
+  let axis_known: extdeps.climbing_holds.types.ClimbingHoldCatalogRow = extdeps.climbing_holds.types.ClimbingHoldCatalogRow {
+    naming: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.naming,
+    material: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.material,
     fixation: known_fixation,
-    source_width: atomik_xl_arrow_down_climb_jug.source_width,
-    source_height: atomik_xl_arrow_down_climb_jug.source_height,
-    source_projection: atomik_xl_arrow_down_climb_jug.source_projection,
-    clearance_envelope: atomik_xl_arrow_down_climb_jug.clearance_envelope,
-    grasp: atomik_xl_arrow_down_climb_jug.grasp,
-    shape: atomik_xl_arrow_down_climb_jug.shape,
+    source_width: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_width,
+    source_height: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_height,
+    source_projection: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_projection,
+    clearance_envelope: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.clearance_envelope,
+    grasp: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.grasp,
+    shape: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.shape,
   }
-  hold_local_frame_is_ready(row: axis_known)
-    && !hold_may_render_silhouette(row: axis_known)
+  extdeps.climbing_holds.types.hold_local_frame_is_ready(row: axis_known)
+    && !extdeps.climbing_holds.types.hold_may_render_silhouette(row: axis_known)
 }
 
 test fn witness_real_row_axis_is_not_yet_locatable() -> Bool {
-  !hold_local_frame_is_ready(row: atomik_xl_arrow_down_climb_jug)
+  !extdeps.climbing_holds.types.hold_local_frame_is_ready(row: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug)
 }
 
 test fn witness_relayed_reading_makes_envelope_spendable() -> Bool {
-  hold_catalog_clearance_envelope_is_spendable(row: atomik_xl_arrow_down_climb_jug)
+  extdeps.climbing_holds.types.hold_catalog_clearance_envelope_is_spendable(row: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug)
 }
 
 test fn witness_search_summary_envelope_is_not_spendable() -> Bool {
-  let downgraded: ClimbingHoldCatalogRow = ClimbingHoldCatalogRow {
-    naming: atomik_xl_arrow_down_climb_jug.naming,
-    material: atomik_xl_arrow_down_climb_jug.material,
-    fixation: atomik_xl_arrow_down_climb_jug.fixation,
-    source_width: atomik_xl_arrow_down_climb_jug.source_width,
-    source_height: atomik_xl_arrow_down_climb_jug.source_height,
-    source_projection: atomik_xl_arrow_down_climb_jug.source_projection,
-    clearance_envelope: ConservativeClearanceEnvelope {
-      width_mm: millimeter(count: 166),
-      height_mm: millimeter(count: 191),
-      projection_mm: millimeter(count: 77),
-      derivation: RoundedUpFromSourceReading { source_note: "same numbers, weaker provenance" },
-      evidence: SearchSummaryOnly { obligation: "read the page" },
+  let downgraded: extdeps.climbing_holds.types.ClimbingHoldCatalogRow = extdeps.climbing_holds.types.ClimbingHoldCatalogRow {
+    naming: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.naming,
+    material: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.material,
+    fixation: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.fixation,
+    source_width: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_width,
+    source_height: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_height,
+    source_projection: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_projection,
+    clearance_envelope: extdeps.climbing_holds.types.ConservativeClearanceEnvelope {
+      width_mm: std.measure.millimeter(count: 166),
+      height_mm: std.measure.millimeter(count: 191),
+      projection_mm: std.measure.millimeter(count: 77),
+      derivation: extdeps.climbing_holds.types.RoundedUpFromSourceReading { source_note: "same numbers, weaker provenance" },
+      evidence: extdeps.climbing_holds.types.SearchSummaryOnly { obligation: "read the page" },
     },
-    grasp: atomik_xl_arrow_down_climb_jug.grasp,
-    shape: atomik_xl_arrow_down_climb_jug.shape,
+    grasp: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.grasp,
+    shape: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.shape,
   }
-  !hold_catalog_clearance_envelope_is_spendable(row: downgraded)
+  !extdeps.climbing_holds.types.hold_catalog_clearance_envelope_is_spendable(row: downgraded)
 }
 
 test fn witness_evidence_spendability_discriminates() -> Bool {
-  dimension_evidence_is_spendable(evidence: SampleMeasured { receipt: "calipered, three positions" })
-    && dimension_evidence_is_spendable(
-         evidence: VendorPageRead { authority: extdeps_external_authority_anchor, read_on: "unused in this tree" },
+  extdeps.climbing_holds.types.dimension_evidence_is_spendable(evidence: extdeps.climbing_holds.types.SampleMeasured { receipt: "calipered, three positions" })
+    && extdeps.climbing_holds.types.dimension_evidence_is_spendable(
+         evidence: extdeps.climbing_holds.types.VendorPageRead { authority: extdeps.climbing_holds.atomik.extdeps_external_authority_anchor, read_on: "unused in this tree" },
        )
-    && dimension_evidence_is_spendable(
-         evidence: OperatorRelayedDocument { authority: extdeps_external_authority_anchor, relay_note: "relayed" },
+    && extdeps.climbing_holds.types.dimension_evidence_is_spendable(
+         evidence: extdeps.climbing_holds.types.OperatorRelayedDocument { authority: extdeps.climbing_holds.atomik.extdeps_external_authority_anchor, relay_note: "relayed" },
        )
-    && !dimension_evidence_is_spendable(evidence: SearchSummaryOnly { obligation: "read it" })
-    && !dimension_evidence_is_spendable(evidence: DimensionUnread { obligation: "read it" })
+    && !extdeps.climbing_holds.types.dimension_evidence_is_spendable(evidence: extdeps.climbing_holds.types.SearchSummaryOnly { obligation: "read it" })
+    && !extdeps.climbing_holds.types.dimension_evidence_is_spendable(evidence: extdeps.climbing_holds.types.DimensionUnread { obligation: "read it" })
 }
 
 test fn witness_absent_shape_refuses_silhouette() -> Bool {
-  !hold_may_render_silhouette(row: atomik_xl_arrow_down_climb_jug)
+  !extdeps.climbing_holds.types.hold_may_render_silhouette(row: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug)
 }
 
-data vacuous_proof_load_witness_retraction: NonEmptyStr = "RETRACTED AND REPLACED. The previous witness called hold_lift_role_is_admissible on the REAL row with proof_load_receipt_held true and then false, and asserted both refused. Both did refuse - and neither refusal had anything to do with the proof load. The predicate short-circuits on hold_mounting_axis_is_locatable, which is false for the real row because its thread and mounting face are unread, so the proof_load_receipt_held parameter was never evaluated in either call. The witness was green, it was named for the proof load, and it exercised the proof load zero times. It would have stayed green if the parameter were deleted entirely. This is the same silent-green class documented all day on this branch, committed while documenting it, and reported inside a 9/9 pass."
+data vacuous_proof_load_witness_retraction: std.types.NonEmptyStr = "RETRACTED AND REPLACED. The previous witness called hold_lift_role_is_admissible on the REAL row with proof_load_receipt_held true and then false, and asserted both refused. Both did refuse - and neither refusal had anything to do with the proof load. The predicate short-circuits on hold_mounting_axis_is_locatable, which is false for the real row because its thread and mounting face are unread, so the proof_load_receipt_held parameter was never evaluated in either call. The witness was green, it was named for the proof load, and it exercised the proof load zero times. It would have stayed green if the parameter were deleted entirely. This is the same silent-green class documented all day on this branch, committed while documenting it, and reported inside a 9/9 pass."
 
 test fn witness_proof_load_receipt_is_load_bearing() -> Bool {
-  let ready_fixation: HoldFixationInterface = HoldFixationInterface {
-    primary_bolt_thread: ImperialUncThread { designation: "3/8-16 UNC" },
+  let ready_fixation: extdeps.climbing_holds.types.HoldFixationInterface = extdeps.climbing_holds.types.HoldFixationInterface {
+    primary_bolt_thread: extdeps.climbing_holds.types.ImperialUncThread { designation: "3/8-16 UNC" },
     primary_bolt_count: 1,
     anti_rotation_fixing_count: 1,
     anti_rotation_fixing_note: "hypothetical, for discrimination only",
-    mounting_face: SingleFlatMountingFace,
+    mounting_face: extdeps.climbing_holds.types.SingleFlatMountingFace,
     local_frame: witness_ready_local_frame,
   }
-  let ready_except_receipt: ClimbingHoldCatalogRow = ClimbingHoldCatalogRow {
-    naming: atomik_xl_arrow_down_climb_jug.naming,
-    material: atomik_xl_arrow_down_climb_jug.material,
+  let ready_except_receipt: extdeps.climbing_holds.types.ClimbingHoldCatalogRow = extdeps.climbing_holds.types.ClimbingHoldCatalogRow {
+    naming: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.naming,
+    material: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.material,
     fixation: ready_fixation,
-    source_width: atomik_xl_arrow_down_climb_jug.source_width,
-    source_height: atomik_xl_arrow_down_climb_jug.source_height,
-    source_projection: atomik_xl_arrow_down_climb_jug.source_projection,
-    clearance_envelope: atomik_xl_arrow_down_climb_jug.clearance_envelope,
-    grasp: atomik_xl_arrow_down_climb_jug.grasp,
-    shape: atomik_xl_arrow_down_climb_jug.shape,
+    source_width: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_width,
+    source_height: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_height,
+    source_projection: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_projection,
+    clearance_envelope: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.clearance_envelope,
+    grasp: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.grasp,
+    shape: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.shape,
   }
-  hold_local_frame_is_ready(row: ready_except_receipt)
-    && hold_catalog_clearance_envelope_is_spendable(row: ready_except_receipt)
-    && hold_lift_role_is_admissible(row: ready_except_receipt, placement: witness_placement_resolved, proof_load_receipt_held: true)
-    && !hold_lift_role_is_admissible(row: ready_except_receipt, placement: witness_placement_resolved, proof_load_receipt_held: false)
+  extdeps.climbing_holds.types.hold_local_frame_is_ready(row: ready_except_receipt)
+    && extdeps.climbing_holds.types.hold_catalog_clearance_envelope_is_spendable(row: ready_except_receipt)
+    && extdeps.climbing_holds.types.hold_lift_role_is_admissible(row: ready_except_receipt, placement: witness_placement_resolved, proof_load_receipt_held: true)
+    && !extdeps.climbing_holds.types.hold_lift_role_is_admissible(row: ready_except_receipt, placement: witness_placement_resolved, proof_load_receipt_held: false)
 }
 
 test fn witness_real_row_refuses_lift_role_on_axis() -> Bool {
-  !hold_lift_role_is_admissible(row: atomik_xl_arrow_down_climb_jug, placement: witness_placement_unresolved, proof_load_receipt_held: true)
-    && !hold_local_frame_is_ready(row: atomik_xl_arrow_down_climb_jug)
+  !extdeps.climbing_holds.types.hold_lift_role_is_admissible(row: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug, placement: witness_placement_unresolved, proof_load_receipt_held: true)
+    && !extdeps.climbing_holds.types.hold_local_frame_is_ready(row: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug)
 }
 
 test fn witness_naming_is_alias_with_sku_unread() -> Bool {
-  count(atomik_xl_arrow_down_climb_jug.naming.marketing_aliases) == 1
-    && match atomik_xl_arrow_down_climb_jug.naming.manufacturer_sku {
-         ProductSkuObserved { value: _, authority: _ } => false
-         ProductSkuUnread { obligation: _ } => true
+  count(extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.naming.marketing_aliases) == 1
+    && match extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.naming.manufacturer_sku {
+         extdeps.climbing_holds.types.ProductSkuObserved { value: _, authority: _ } => false
+         extdeps.climbing_holds.types.ProductSkuUnread { obligation: _ } => true
        }
 }
 
 test fn witness_source_reading_survives_conversion() -> Bool {
-  atomik_xl_arrow_down_climb_jug.source_width.value.numerator == 13
-    && atomik_xl_arrow_down_climb_jug.source_width.value.denominator == 2
-    && atomik_xl_arrow_down_climb_jug.source_projection.value.numerator == 3
-    && atomik_xl_arrow_down_climb_jug.source_projection.value.denominator == 1
+  extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_width.value.numerator == 13
+    && extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_width.value.denominator == 2
+    && extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_projection.value.numerator == 3
+    && extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_projection.value.denominator == 1
 }
 
-data clearance_rename_note: NonEmptyStr = "CONTROL for the defect that put a climbing hold on top of a CPU cooler and called it the selected design. hold_clearance_is_admissible checked whether the catalog envelope's SOURCE READING was spendable and was consumed by the lift gate as though it proved physical clearance. It is now hold_catalog_clearance_envelope_is_spendable and is out of that gate entirely. This witness holds the catalog side maximally strong - spendable envelope, locatable axis, proof-load receipt in hand - and still refuses while the scene has not resolved placement. No amount of catalog evidence can buy clearance, because clearance is a property of a placed body and a catalog row has no position."
+data clearance_rename_note: std.types.NonEmptyStr = "CONTROL for the defect that put a climbing hold on top of a CPU cooler and called it the selected design. hold_clearance_is_admissible checked whether the catalog envelope's SOURCE READING was spendable and was consumed by the lift gate as though it proved physical clearance. It is now hold_catalog_clearance_envelope_is_spendable and is out of that gate entirely. This witness holds the catalog side maximally strong - spendable envelope, locatable axis, proof-load receipt in hand - and still refuses while the scene has not resolved placement. No amount of catalog evidence can buy clearance, because clearance is a property of a placed body and a catalog row has no position."
 
 test fn witness_catalog_evidence_cannot_buy_placement_clearance() -> Bool {
-  let ready_fixation: HoldFixationInterface = HoldFixationInterface {
-    primary_bolt_thread: ImperialUncThread { designation: "3/8-16 UNC" },
+  let ready_fixation: extdeps.climbing_holds.types.HoldFixationInterface = extdeps.climbing_holds.types.HoldFixationInterface {
+    primary_bolt_thread: extdeps.climbing_holds.types.ImperialUncThread { designation: "3/8-16 UNC" },
     primary_bolt_count: 1,
     anti_rotation_fixing_count: 1,
     anti_rotation_fixing_note: "hypothetical, for discrimination only",
-    mounting_face: SingleFlatMountingFace,
+    mounting_face: extdeps.climbing_holds.types.SingleFlatMountingFace,
     local_frame: witness_ready_local_frame,
   }
-  let catalog_perfect: ClimbingHoldCatalogRow = ClimbingHoldCatalogRow {
-    naming: atomik_xl_arrow_down_climb_jug.naming,
-    material: atomik_xl_arrow_down_climb_jug.material,
+  let catalog_perfect: extdeps.climbing_holds.types.ClimbingHoldCatalogRow = extdeps.climbing_holds.types.ClimbingHoldCatalogRow {
+    naming: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.naming,
+    material: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.material,
     fixation: ready_fixation,
-    source_width: atomik_xl_arrow_down_climb_jug.source_width,
-    source_height: atomik_xl_arrow_down_climb_jug.source_height,
-    source_projection: atomik_xl_arrow_down_climb_jug.source_projection,
-    clearance_envelope: atomik_xl_arrow_down_climb_jug.clearance_envelope,
-    grasp: atomik_xl_arrow_down_climb_jug.grasp,
-    shape: atomik_xl_arrow_down_climb_jug.shape,
+    source_width: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_width,
+    source_height: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_height,
+    source_projection: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.source_projection,
+    clearance_envelope: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.clearance_envelope,
+    grasp: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.grasp,
+    shape: extdeps.climbing_holds.atomik.atomik_xl_arrow_down_climb_jug.shape,
   }
-  hold_catalog_clearance_envelope_is_spendable(row: catalog_perfect)
-    && hold_local_frame_is_ready(row: catalog_perfect)
-    && !hold_lift_role_is_admissible(
+  extdeps.climbing_holds.types.hold_catalog_clearance_envelope_is_spendable(row: catalog_perfect)
+    && extdeps.climbing_holds.types.hold_local_frame_is_ready(row: catalog_perfect)
+    && !extdeps.climbing_holds.types.hold_lift_role_is_admissible(
          row: catalog_perfect,
          placement: witness_placement_unresolved,
          proof_load_receipt_held: true,
        )
-    && hold_lift_role_is_admissible(
+    && extdeps.climbing_holds.types.hold_lift_role_is_admissible(
          row: catalog_perfect,
          placement: witness_placement_resolved,
          proof_load_receipt_held: true,

@@ -1,38 +1,32 @@
 module extdeps.namecheap.client
 
-import std.types { String, NonEmptyStr, Secret, Bool }
-import extdeps.uri.percent_encoding { uri_percent_encode_component, UriPercentComponentEncoded, UriPercentComponentRefused }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.http.client
-import extdeps.namecheap.read_hosts { NamecheapHostsRead, NamecheapHostsObserved, NamecheapHostsRefused, namecheap_read_hosts }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority { uri: Uri { scheme: Https, locator: "www.namecheap.com/support/api/methods/domains-dns/get-hosts/" } }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.namecheap.com/support/api/methods/domains-dns/get-hosts/" } }
 
-fn namecheap_get_hosts(account: NonEmptyStr, credential: Secret, client_ipv4: NonEmptyStr, sld: NonEmptyStr, tld: NonEmptyStr) -> NamecheapHostsRead {
-  match uri_percent_encode_component(value: credential as NonEmptyStr) {
-    UriPercentComponentRefused { cause: _ } => NamecheapHostsRefused { reason: "Namecheap credential cannot be encoded" }
-    UriPercentComponentEncoded(key_wire) =>
-      match uri_percent_encode_component(value: account) {
-        UriPercentComponentRefused { cause: _ } => NamecheapHostsRefused { reason: "Namecheap account cannot be encoded" }
-        UriPercentComponentEncoded(account_wire) =>
-          match uri_percent_encode_component(value: client_ipv4) {
-            UriPercentComponentRefused { cause: _ } => NamecheapHostsRefused { reason: "Namecheap client address cannot be encoded" }
-            UriPercentComponentEncoded(ip_wire) =>
-              match uri_percent_encode_component(value: sld) {
-                UriPercentComponentRefused { cause: _ } => NamecheapHostsRefused { reason: "Namecheap domain cannot be encoded" }
-                UriPercentComponentEncoded(sld_wire) =>
-                  match uri_percent_encode_component(value: tld) {
-                    UriPercentComponentRefused { cause: _ } => NamecheapHostsRefused { reason: "Namecheap domain suffix cannot be encoded" }
-                    UriPercentComponentEncoded(tld_wire) => {
+fn namecheap_get_hosts(account: std.types.NonEmptyStr, credential: Secret, client_ipv4: std.types.NonEmptyStr, sld: std.types.NonEmptyStr, tld: std.types.NonEmptyStr) -> extdeps.namecheap.read_hosts.NamecheapHostsRead {
+  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: credential as std.types.NonEmptyStr) {
+    extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason: "Namecheap credential cannot be encoded" }
+    extdeps.uri.percent_encoding.UriPercentComponentEncoded(key_wire) =>
+      match extdeps.uri.percent_encoding.uri_percent_encode_component(value: account) {
+        extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason: "Namecheap account cannot be encoded" }
+        extdeps.uri.percent_encoding.UriPercentComponentEncoded(account_wire) =>
+          match extdeps.uri.percent_encoding.uri_percent_encode_component(value: client_ipv4) {
+            extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason: "Namecheap client address cannot be encoded" }
+            extdeps.uri.percent_encoding.UriPercentComponentEncoded(ip_wire) =>
+              match extdeps.uri.percent_encoding.uri_percent_encode_component(value: sld) {
+                extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason: "Namecheap domain cannot be encoded" }
+                extdeps.uri.percent_encoding.UriPercentComponentEncoded(sld_wire) =>
+                  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: tld) {
+                    extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason: "Namecheap domain suffix cannot be encoded" }
+                    extdeps.uri.percent_encoding.UriPercentComponentEncoded(tld_wire) => {
                       let query = join(["ApiUser=", account_wire as String, "&UserName=", account_wire as String, "&ApiKey=", key_wire as String,
                         "&ClientIp=", ip_wire as String, "&SLD=", sld_wire as String, "&TLD=", tld_wire as String,
                         "&Command=namecheap.domains.dns.getHosts"], "")
-                      let got = http.Client.GetQueryStdinWithin(url: "https://api.namecheap.com/xml.response" as NonEmptyStr, query: query,
-                        connect_seconds: "5" as NonEmptyStr, max_seconds: "30" as NonEmptyStr)
+                      let got = extdeps.http.client.http.Client.GetQueryStdinWithin(url: "https://api.namecheap.com/xml.response" as std.types.NonEmptyStr, query: query,
+                        connect_seconds: "5" as std.types.NonEmptyStr, max_seconds: "30" as std.types.NonEmptyStr)
                       let n = string_length(s: got.body)
                       if !got.success || n < 4 || substring(s: got.body, start: n - 4, end: n) != "\n200" {
-                        NamecheapHostsRefused { reason: "Namecheap getHosts transport did not return HTTP 200" }
+                        extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason: "Namecheap getHosts transport did not return HTTP 200" }
                       } else {
                         namecheap_read_hosts_for_publication(body: substring(s: got.body, start: 0, end: n - 4),
                           domain: join([sld as String, ".", tld as String], ""), credential: credential, key_wire: key_wire as String)
@@ -49,19 +43,19 @@ fn namecheap_contains_credential(value: String, credential: Secret, key_wire: St
   string_contains(s: value, pattern: credential as String) || string_contains(s: value, pattern: key_wire)
 }
 
-fn namecheap_read_hosts_for_publication(body: String, domain: String, credential: Secret, key_wire: String) -> NamecheapHostsRead {
+fn namecheap_read_hosts_for_publication(body: String, domain: String, credential: Secret, key_wire: String) -> extdeps.namecheap.read_hosts.NamecheapHostsRead {
   if (credential as String) == "" || key_wire == "" || namecheap_contains_credential(value: body, credential: credential, key_wire: key_wire) {
-    NamecheapHostsRefused { reason: "Namecheap response contains credential material; refusing to publish it" }
+    extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason: "Namecheap response contains credential material; refusing to publish it" }
   } else {
-    match namecheap_read_hosts(body: body, domain: domain) {
-      NamecheapHostsRefused { reason } => NamecheapHostsRefused { reason: reason }
-      NamecheapHostsObserved { domain: observed_domain, hosts, result_fields } =>
+    match extdeps.namecheap.read_hosts.namecheap_read_hosts(body: body, domain: domain) {
+      extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason } => extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason: reason }
+      extdeps.namecheap.read_hosts.NamecheapHostsObserved { domain: observed_domain, hosts, result_fields } =>
         if namecheap_contains_credential(value: observed_domain, credential: credential, key_wire: key_wire)
           || result_fields.any(f => namecheap_contains_credential(value: f.name, credential: credential, key_wire: key_wire) || namecheap_contains_credential(value: f.value, credential: credential, key_wire: key_wire))
           || hosts.any(h => h.fields.any(f => namecheap_contains_credential(value: f.name, credential: credential, key_wire: key_wire) || namecheap_contains_credential(value: f.value, credential: credential, key_wire: key_wire))) {
-          NamecheapHostsRefused { reason: "Namecheap decoded response contains credential material; refusing to publish it" }
+          extdeps.namecheap.read_hosts.NamecheapHostsRefused { reason: "Namecheap decoded response contains credential material; refusing to publish it" }
         } else {
-          NamecheapHostsObserved { domain: observed_domain, hosts: hosts, result_fields: result_fields }
+          extdeps.namecheap.read_hosts.NamecheapHostsObserved { domain: observed_domain, hosts: hosts, result_fields: result_fields }
         }
     }
   }

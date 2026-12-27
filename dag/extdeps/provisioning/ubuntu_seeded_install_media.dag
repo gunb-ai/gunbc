@@ -1,69 +1,53 @@
 module extdeps.provisioning.ubuntu_seeded_install_media
 
-import std.types { Bool, Int, List, NonEmptyStr, String, path_segment_is_safe }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged_structural,
-  content_hash_validate_lower_hex_length,
-  content_hash_validate_lower_hex_syntax,
-}
-import extdeps.provisioning.ubuntu_install_media { UbuntuInstallMediaArtifactRow }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.os.ubuntu_autoinstall { nocloud_seedfrom_kernel_arg }
-import extdeps.bootloader.grub { grub_cmdline_render }
-import extdeps.firmware.kernel_cmdline { KernelCmdlineArg, KernelFlag, KernelKeyValue }
-import extdeps.crypto.hash { Digest, Sha256, Sha512 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "canonical-subiquity.readthedocs-hosted.com/en/latest/tutorial/providing-autoinstall.html"
   }
 }
 
 type NoCloudSeedFile {
-  name: NonEmptyStr
-  content: NonEmptyStr
+  name: std.types.NonEmptyStr
+  content: std.types.NonEmptyStr
 }
 
 type SeedArtifactSource
-  = SeedArtifactFetchedFrom { url: NonEmptyStr }
-  | SeedArtifactCopiedFrom { path: NonEmptyStr }
+  = SeedArtifactFetchedFrom { url: std.types.NonEmptyStr }
+  | SeedArtifactCopiedFrom { path: std.types.NonEmptyStr }
 
 type NoCloudSeedArtifact {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   source: SeedArtifactSource
-  digest: Digest
+  digest: extdeps.crypto.hash.Digest
 }
 
 type SeedArtifactBasename sole_constructor {
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type AdmittedSeedArtifact sole_constructor {
   basename: SeedArtifactBasename
   source: SeedArtifactSource
-  digest: Digest
+  digest: extdeps.crypto.hash.Digest
 }
 
 type SeedArtifactAdmissionRefusal
-  = SeedArtifactNameNotABasename { name: NonEmptyStr }
-  | SeedArtifactNameReserved { name: NonEmptyStr }
-  | SeedArtifactNameCollidesWithSeedFile { name: NonEmptyStr }
-  | SeedArtifactNameDuplicated { name: NonEmptyStr }
+  = SeedArtifactNameNotABasename { name: std.types.NonEmptyStr }
+  | SeedArtifactNameReserved { name: std.types.NonEmptyStr }
+  | SeedArtifactNameCollidesWithSeedFile { name: std.types.NonEmptyStr }
+  | SeedArtifactNameDuplicated { name: std.types.NonEmptyStr }
 
 type SeedArtifactAdmission
-  = SeedArtifactsAdmitted { artifacts: List<AdmittedSeedArtifact> }
-  | SeedArtifactsRefused { refusals: List<SeedArtifactAdmissionRefusal> }
+  = SeedArtifactsAdmitted { artifacts: std.types.List<AdmittedSeedArtifact> }
+  | SeedArtifactsRefused { refusals: std.types.List<SeedArtifactAdmissionRefusal> }
 
-data nocloud_seed_reserved_names: List<String> = ["user-data", "meta-data", "vendor-data", "network-config"]
+data nocloud_seed_reserved_names: std.types.List<String> = ["user-data", "meta-data", "vendor-data", "network-config"]
 
-fn seed_artifact_name_refusals(input: UbuntuSeededInstallMediaBuildInput, artifact: NoCloudSeedArtifact) -> List<SeedArtifactAdmissionRefusal> {
+fn seed_artifact_name_refusals(input: UbuntuSeededInstallMediaBuildInput, artifact: NoCloudSeedArtifact) -> std.types.List<SeedArtifactAdmissionRefusal> {
   let name = artifact.name as String
-  let shape = if path_segment_is_safe(raw: name) { [] } else { [SeedArtifactNameNotABasename { name: artifact.name }] }
+  let shape = if std.types.path_segment_is_safe(raw: name) { [] } else { [SeedArtifactNameNotABasename { name: artifact.name }] }
   let reserved = if any(nocloud_seed_reserved_names, r => r == name) { [SeedArtifactNameReserved { name: artifact.name }] } else { [] }
   let collides = if any(input.seed_files, f => (f.name as String) == name) { [SeedArtifactNameCollidesWithSeedFile { name: artifact.name }] } else { [] }
   let duplicated = if count(filter(input.seed_artifacts, a => (a.name as String) == name)) > 1 { [SeedArtifactNameDuplicated { name: artifact.name }] } else { [] }
@@ -91,131 +75,131 @@ fn seed_artifact_admission_refusal_text(refusal: SeedArtifactAdmissionRefusal) -
 }
 
 type UbuntuSeededInstallMediaBuildInput {
-  stock_artifact: UbuntuInstallMediaArtifactRow
-  nocloud_dir_on_iso: NonEmptyStr
-  user_data_body: NonEmptyStr
-  seed_files: List<NoCloudSeedFile>
-  seed_artifacts: List<NoCloudSeedArtifact>
-  grub_kernel_cmdline: List<KernelCmdlineArg>
-  volume_id: NonEmptyStr
+  stock_artifact: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow
+  nocloud_dir_on_iso: std.types.NonEmptyStr
+  user_data_body: std.types.NonEmptyStr
+  seed_files: std.types.List<NoCloudSeedFile>
+  seed_artifacts: std.types.List<NoCloudSeedArtifact>
+  grub_kernel_cmdline: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>
+  volume_id: std.types.NonEmptyStr
   pinned_dates: SeededInstallMediaPinnedDates
-  image_stem: NonEmptyStr
-  builder_revision: NonEmptyStr
+  image_stem: std.types.NonEmptyStr
+  builder_revision: std.types.NonEmptyStr
 }
 
 type SeededInstallMediaPinnedDates {
-  volume_uuid: NonEmptyStr
-  file_date: NonEmptyStr
+  volume_uuid: std.types.NonEmptyStr
+  file_date: std.types.NonEmptyStr
 }
 
 type UbuntuSeededInstallMediaBuilt {
-  build_key: NonEmptyStr
-  output_digest: NonEmptyStr
-  image_name: NonEmptyStr
+  build_key: std.types.NonEmptyStr
+  output_digest: std.types.NonEmptyStr
+  image_name: std.types.NonEmptyStr
 }
 
-fn ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: NonEmptyStr) -> List<KernelCmdlineArg> {
-  [KernelFlag { name: "autoinstall" }, nocloud_seedfrom_kernel_arg(datasource: "nocloud", seedfrom: concat("/cdrom/", concat(nocloud_dir as String, "/")))]
+fn ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: std.types.NonEmptyStr) -> std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> {
+  [extdeps.firmware.kernel_cmdline.KernelFlag { name: "autoinstall" }, extdeps.os.ubuntu_autoinstall.nocloud_seedfrom_kernel_arg(datasource: "nocloud", seedfrom: concat("/cdrom/", concat(nocloud_dir as String, "/")))]
 }
 
-fn ubuntu_seeded_install_media_grub_kernel_cmdline_net(seed_url: NonEmptyStr) -> List<KernelCmdlineArg> {
-  [KernelFlag { name: "autoinstall" }, KernelKeyValue { key: "ip", value: "dhcp" }, nocloud_seedfrom_kernel_arg(datasource: "nocloud-net", seedfrom: seed_url as String)]
+fn ubuntu_seeded_install_media_grub_kernel_cmdline_net(seed_url: std.types.NonEmptyStr) -> std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> {
+  [extdeps.firmware.kernel_cmdline.KernelFlag { name: "autoinstall" }, extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "ip", value: "dhcp" }, extdeps.os.ubuntu_autoinstall.nocloud_seedfrom_kernel_arg(datasource: "nocloud-net", seedfrom: seed_url as String)]
 }
 
-fn ubuntu_seeded_install_media_default_nocloud_dir(hostname: NonEmptyStr) -> NonEmptyStr {
-  concat("nocloud/", hostname as String) as NonEmptyStr
+fn ubuntu_seeded_install_media_default_nocloud_dir(hostname: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat("nocloud/", hostname as String) as std.types.NonEmptyStr
 }
 
-fn seeded_install_media_seed_file_key(file: NoCloudSeedFile) -> Fnv1a64Structural {
-  content_hash_combine_structural(
-    content_hash_atom(value: file.name),
-    content_hash_atom(value: file.content),
+fn seeded_install_media_seed_file_key(file: NoCloudSeedFile) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
+    std.content_hash.content_hash_atom(value: file.name),
+    std.content_hash.content_hash_atom(value: file.content),
   )
 }
 
-fn seeded_install_media_seed_artifact_key(artifact: NoCloudSeedArtifact) -> Fnv1a64Structural {
-  content_hash_combine_structural(
-    content_hash_atom(value: artifact.name),
-    content_hash_combine_structural(
-      content_hash_atom(value: seed_artifact_digest_algorithm_token(digest: artifact.digest)),
-      content_hash_atom(value: artifact.digest.hex),
+fn seeded_install_media_seed_artifact_key(artifact: NoCloudSeedArtifact) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
+    std.content_hash.content_hash_atom(value: artifact.name),
+    std.content_hash.content_hash_combine_structural(
+      std.content_hash.content_hash_atom(value: seed_artifact_digest_algorithm_token(digest: artifact.digest)),
+      std.content_hash.content_hash_atom(value: artifact.digest.hex),
     ),
   )
 }
 
-fn seed_artifact_digest_algorithm_token(digest: Digest) -> NonEmptyStr {
+fn seed_artifact_digest_algorithm_token(digest: extdeps.crypto.hash.Digest) -> std.types.NonEmptyStr {
   match digest.algorithm {
-    Sha256 => "sha256"
-    Sha512 => "sha512"
+    extdeps.crypto.hash.Sha256 => "sha256"
+    extdeps.crypto.hash.Sha512 => "sha512"
   }
 }
 
-fn seeded_install_media_build_key(input: UbuntuSeededInstallMediaBuildInput) -> NonEmptyStr {
+fn seeded_install_media_build_key(input: UbuntuSeededInstallMediaBuildInput) -> std.types.NonEmptyStr {
   let text_seed = fold(
     input.seed_files,
-    init: content_hash_combine_structural(
-      content_hash_atom(value: input.nocloud_dir_on_iso),
-      content_hash_atom(value: input.user_data_body),
+    init: std.content_hash.content_hash_combine_structural(
+      std.content_hash.content_hash_atom(value: input.nocloud_dir_on_iso),
+      std.content_hash.content_hash_atom(value: input.user_data_body),
     ),
-    f: (acc, file) => content_hash_combine_structural(acc, seeded_install_media_seed_file_key(file: file)),
+    f: (acc, file) => std.content_hash.content_hash_combine_structural(acc, seeded_install_media_seed_file_key(file: file)),
   )
   let seed = fold(
     input.seed_artifacts,
     init: text_seed,
-    f: (acc, artifact) => content_hash_combine_structural(acc, seeded_install_media_seed_artifact_key(artifact: artifact)),
+    f: (acc, artifact) => std.content_hash.content_hash_combine_structural(acc, seeded_install_media_seed_artifact_key(artifact: artifact)),
   )
-  let boot = content_hash_combine_structural(
-    content_hash_combine_structural(
-      content_hash_atom(value: grub_cmdline_render(args: input.grub_kernel_cmdline)),
-      content_hash_atom(value: input.volume_id),
+  let boot = std.content_hash.content_hash_combine_structural(
+    std.content_hash.content_hash_combine_structural(
+      std.content_hash.content_hash_atom(value: extdeps.bootloader.grub.grub_cmdline_render(args: input.grub_kernel_cmdline)),
+      std.content_hash.content_hash_atom(value: input.volume_id),
     ),
-    content_hash_combine_structural(
-      content_hash_atom(value: input.pinned_dates.volume_uuid),
-      content_hash_atom(value: input.pinned_dates.file_date),
+    std.content_hash.content_hash_combine_structural(
+      std.content_hash.content_hash_atom(value: input.pinned_dates.volume_uuid),
+      std.content_hash.content_hash_atom(value: input.pinned_dates.file_date),
     ),
   )
-  content_hash_tagged_structural(
+  std.content_hash.content_hash_tagged_structural(
     tag: "ubuntu-seeded-install-media/v3",
-    payload: content_hash_combine_structural(
-      content_hash_combine_structural(
-        content_hash_atom(value: input.stock_artifact.content_sha256 as NonEmptyStr),
-        content_hash_combine_structural(seed, boot),
+    payload: std.content_hash.content_hash_combine_structural(
+      std.content_hash.content_hash_combine_structural(
+        std.content_hash.content_hash_atom(value: input.stock_artifact.content_sha256 as std.types.NonEmptyStr),
+        std.content_hash.content_hash_combine_structural(seed, boot),
       ),
-      content_hash_combine_structural(
-        content_hash_atom(value: input.image_stem),
-        content_hash_atom(value: input.builder_revision),
+      std.content_hash.content_hash_combine_structural(
+        std.content_hash.content_hash_atom(value: input.image_stem),
+        std.content_hash.content_hash_atom(value: input.builder_revision),
       ),
     ),
-  ).digest as NonEmptyStr
+  ).digest as std.types.NonEmptyStr
 }
 
 data seeded_install_media_name_digest_width: Int = 16
 
-fn ubuntu_seeded_install_media_image_name(image_stem: NonEmptyStr, output_digest: NonEmptyStr) -> NonEmptyStr {
+fn ubuntu_seeded_install_media_image_name(image_stem: std.types.NonEmptyStr, output_digest: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   concat(
     image_stem as String,
     "-",
     substring(s: output_digest as String, start: 0, end: seeded_install_media_name_digest_width),
     ".iso",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn ubuntu_seeded_install_media_image_stem(image_name: NonEmptyStr, output_digest: NonEmptyStr) -> NonEmptyStr? {
+fn ubuntu_seeded_install_media_image_stem(image_name: std.types.NonEmptyStr, output_digest: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
   let name = image_name as String
   let suffix_width = 1 + seeded_install_media_name_digest_width + ".iso".length()
   if name.length() <= suffix_width {
     none
   } else {
     let stem = substring(s: name, start: 0, end: name.length() - suffix_width)
-    if (ubuntu_seeded_install_media_image_name(image_stem: stem as NonEmptyStr, output_digest: output_digest) as String) == name {
-      Present { value: stem as NonEmptyStr }
+    if (ubuntu_seeded_install_media_image_name(image_stem: stem as std.types.NonEmptyStr, output_digest: output_digest) as String) == name {
+      Present { value: stem as std.types.NonEmptyStr }
     } else {
       none
     }
   }
 }
 
-fn ubuntu_seeded_install_media_name_digest_prefix(image_stem: NonEmptyStr, image_name: String) -> String? {
+fn ubuntu_seeded_install_media_name_digest_prefix(image_stem: std.types.NonEmptyStr, image_name: String) -> String? {
   let head = concat(image_stem as String, "-")
   let tail = ".iso"
   let expected = head.length() + seeded_install_media_name_digest_width + tail.length()
@@ -227,7 +211,7 @@ fn ubuntu_seeded_install_media_name_digest_prefix(image_stem: NonEmptyStr, image
     none
   } else {
     let digits = substring(s: image_name, start: head.length(), end: head.length() + seeded_install_media_name_digest_width)
-    if content_hash_validate_lower_hex_length(text: digits, expected_hex_digits: seeded_install_media_name_digest_width) && content_hash_validate_lower_hex_syntax(text: digits) {
+    if std.content_hash.content_hash_validate_lower_hex_length(text: digits, expected_hex_digits: seeded_install_media_name_digest_width) && std.content_hash.content_hash_validate_lower_hex_syntax(text: digits) {
       Present { value: digits }
     } else {
       none
@@ -235,7 +219,7 @@ fn ubuntu_seeded_install_media_name_digest_prefix(image_stem: NonEmptyStr, image
   }
 }
 
-fn ubuntu_seeded_install_media_built(input: UbuntuSeededInstallMediaBuildInput, output_digest: NonEmptyStr) -> UbuntuSeededInstallMediaBuilt {
+fn ubuntu_seeded_install_media_built(input: UbuntuSeededInstallMediaBuildInput, output_digest: std.types.NonEmptyStr) -> UbuntuSeededInstallMediaBuilt {
   UbuntuSeededInstallMediaBuilt {
     build_key: seeded_install_media_build_key(input: input),
     output_digest: output_digest,
@@ -243,14 +227,14 @@ fn ubuntu_seeded_install_media_built(input: UbuntuSeededInstallMediaBuildInput, 
   }
 }
 
-fn ubuntu_seeded_install_media_record_path(dir: NonEmptyStr, input: UbuntuSeededInstallMediaBuildInput) -> NonEmptyStr {
+fn ubuntu_seeded_install_media_record_path(dir: std.types.NonEmptyStr, input: UbuntuSeededInstallMediaBuildInput) -> std.types.NonEmptyStr {
   concat(
     dir as String, "/.", input.image_stem as String, ".", seeded_install_media_build_key(input: input) as String, ".built",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn ubuntu_seeded_install_media_staging_path(dir: NonEmptyStr, input: UbuntuSeededInstallMediaBuildInput) -> NonEmptyStr {
+fn ubuntu_seeded_install_media_staging_path(dir: std.types.NonEmptyStr, input: UbuntuSeededInstallMediaBuildInput) -> std.types.NonEmptyStr {
   concat(
     dir as String, "/.", input.image_stem as String, ".", seeded_install_media_build_key(input: input) as String, ".staging",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }

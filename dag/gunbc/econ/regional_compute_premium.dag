@@ -1,14 +1,5 @@
 module gunbc.econ.regional_compute_premium
 
-import extdeps.pricing.regional_compute {
-  ComputeProvider,
-  Geography,
-  RegionalComputeRow,
-  compute_provider_eq,
-  hourly_micros,
-}
-import std.measure { basis_point, BasisPoint, hardware_thread_count_value }
-import std.nat { Nat }
 
 type RegionalPremiumRefusalCause
   = BaselineRateUnavailable
@@ -18,27 +9,27 @@ type RegionalPremiumRefusalCause
   | VcpuCountMismatch
 
 type RegionalPremiumResult
-  = RegionalPremiumDerived { premium_bp: BasisPoint }
+  = RegionalPremiumDerived { premium_bp: std.measure.BasisPoint }
   | RegionalPremiumRefused { cause: RegionalPremiumRefusalCause }
 
 fn derive_regional_premium(
-  baseline: RegionalComputeRow,
-  region: RegionalComputeRow,
+  baseline: extdeps.pricing.regional_compute.RegionalComputeRow,
+  region: extdeps.pricing.regional_compute.RegionalComputeRow,
 ) -> RegionalPremiumResult {
-  if !compute_provider_eq(a: baseline.provider, b: region.provider) {
+  if !extdeps.pricing.regional_compute.compute_provider_eq(a: baseline.provider, b: region.provider) {
     RegionalPremiumRefused { cause: ProviderMismatch }
-  } else if !(hardware_thread_count_value(t: baseline.vcpus) == hardware_thread_count_value(t: region.vcpus)) {
+  } else if !(std.measure.hardware_thread_count_value(t: baseline.vcpus) == std.measure.hardware_thread_count_value(t: region.vcpus)) {
     RegionalPremiumRefused { cause: VcpuCountMismatch }
   } else {
-    match hourly_micros(row: baseline) {
+    match extdeps.pricing.regional_compute.hourly_micros(row: baseline) {
       Present { value: base } =>
-        match hourly_micros(row: region) {
+        match extdeps.pricing.regional_compute.hourly_micros(row: region) {
           Present { value: reg } =>
             if base <= 0 {
               RegionalPremiumRefused { cause: BaselineRateZero }
             } else {
               RegionalPremiumDerived {
-                premium_bp: basis_point(count: ((reg - base) * 10000) / base),
+                premium_bp: std.measure.basis_point(count: ((reg - base) * 10000) / base),
               }
             }
           Absent => RegionalPremiumRefused { cause: RegionRateUnavailable }
@@ -48,15 +39,15 @@ fn derive_regional_premium(
   }
 }
 
-fn monthly_micros(row: RegionalComputeRow) -> Nat? {
-  match hourly_micros(row: row) {
+fn monthly_micros(row: extdeps.pricing.regional_compute.RegionalComputeRow) -> std.nat.Nat? {
+  match extdeps.pricing.regional_compute.hourly_micros(row: row) {
     Present { value: h } => Present { value: h * 730 }
     Absent => none
   }
 }
 
-fn per_vcpu_month_micros(row: RegionalComputeRow) -> Nat? {
-  let cores = hardware_thread_count_value(t: row.vcpus)
+fn per_vcpu_month_micros(row: extdeps.pricing.regional_compute.RegionalComputeRow) -> std.nat.Nat? {
+  let cores = std.measure.hardware_thread_count_value(t: row.vcpus)
   if cores <= 0 {
     none
   } else {

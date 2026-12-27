@@ -1,27 +1,19 @@
 module extdeps.vllm.log_lines
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.algebra { trim }
-import std.measure { TokenCount, token_count, ConcurrentRequestHundredths, concurrent_request_hundredths }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision_read }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/vllm-project/vllm"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.log_lines",
       decl_name: "VllmStartupLine",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -34,16 +26,16 @@ type VllmStartupLine
   | ResolvedKvCacheFormat
   | MemoryProfileSummary
 
-fn vllm_startup_line_prefix(line: VllmStartupLine) -> NonEmptyStr {
+fn vllm_startup_line_prefix(line: VllmStartupLine) -> std.types.NonEmptyStr {
   match line {
-    GpuKvCacheSize => "GPU KV cache size:" as NonEmptyStr
-    MaximumConcurrency => "Maximum concurrency for" as NonEmptyStr
-    ResolvedKvCacheFormat => "Using DeepSeek's fp8_ds_mla KV cache format" as NonEmptyStr
-    MemoryProfileSummary => "Free memory on device" as NonEmptyStr
+    GpuKvCacheSize => "GPU KV cache size:" as std.types.NonEmptyStr
+    MaximumConcurrency => "Maximum concurrency for" as std.types.NonEmptyStr
+    ResolvedKvCacheFormat => "Using DeepSeek's fp8_ds_mla KV cache format" as std.types.NonEmptyStr
+    MemoryProfileSummary => "Free memory on device" as std.types.NonEmptyStr
   }
 }
 
-data vllm_startup_lines: List<VllmStartupLine> = [
+data vllm_startup_lines: std.types.List<VllmStartupLine> = [
   GpuKvCacheSize,
   MaximumConcurrency,
   ResolvedKvCacheFormat,
@@ -52,14 +44,14 @@ data vllm_startup_lines: List<VllmStartupLine> = [
 
 type VllmStartupReading sole_constructor {
   line: VllmStartupLine
-  captured_text: NonEmptyStr
-  observed_at_revision: VllmSourceRevision
+  captured_text: std.types.NonEmptyStr
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision
 }
 
 fn vllm_startup_reading(
   line: VllmStartupLine,
-  captured_text: NonEmptyStr,
-  observed_at_revision: VllmSourceRevision,
+  captured_text: std.types.NonEmptyStr,
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision,
 ) -> VllmStartupReading {
   VllmStartupReading {
     line: line,
@@ -74,9 +66,9 @@ fn vllm_line_carries(line: String, class: VllmStartupLine) -> Bool {
 
 fn vllm_readings_in_line(
   line: String,
-  observed_at_revision: VllmSourceRevision,
-) -> List<VllmStartupReading> {
-  let text = trim(s: line)
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision,
+) -> std.types.List<VllmStartupReading> {
+  let text = std.algebra.trim(s: line)
   if text == "" {
     []
   } else {
@@ -84,7 +76,7 @@ fn vllm_readings_in_line(
       if vllm_line_carries(line: text, class: class) {
         concat(acc, [vllm_startup_reading(
           line: class,
-          captured_text: text as NonEmptyStr,
+          captured_text: text as std.types.NonEmptyStr,
           observed_at_revision: observed_at_revision,
         )])
       } else {
@@ -95,16 +87,16 @@ fn vllm_readings_in_line(
 
 fn vllm_startup_readings(
   captured_stdout: String,
-  observed_at_revision: VllmSourceRevision,
-) -> List<VllmStartupReading> {
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision,
+) -> std.types.List<VllmStartupReading> {
   fold(split(s: captured_stdout, delimiter: "\n"), init: [], f: (acc, line) =>
     concat(acc, vllm_readings_in_line(line: line, observed_at_revision: observed_at_revision)))
 }
 
 fn vllm_readings_of_class(
-  readings: List<VllmStartupReading>,
+  readings: std.types.List<VllmStartupReading>,
   class: VllmStartupLine,
-) -> List<VllmStartupReading> {
+) -> std.types.List<VllmStartupReading> {
   filter(readings, r => vllm_startup_line_same(a: r.line, b: class))
 }
 
@@ -131,7 +123,7 @@ fn vllm_text_between(text: String, opening: String, closing: String) -> String? 
       } else {
         match before.first() {
           Absent => none
-          Present { value: middle } => Present { value: trim(s: middle) }
+          Present { value: middle } => Present { value: std.algebra.trim(s: middle) }
         }
       }
     }
@@ -141,9 +133,9 @@ fn vllm_text_between(text: String, opening: String, closing: String) -> String? 
 type VllmNumberReading<T>
   = VllmNumberRead { value: T }
   | VllmNumberNotThisLineClass { line: VllmStartupLine }
-  | VllmNumberUnreadable { captured_text: NonEmptyStr, cause: NonEmptyStr }
+  | VllmNumberUnreadable { captured_text: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-fn vllm_kv_pool_tokens_in(reading: VllmStartupReading) -> VllmNumberReading<TokenCount> {
+fn vllm_kv_pool_tokens_in(reading: VllmStartupReading) -> VllmNumberReading<std.measure.TokenCount> {
   match reading.line {
     GpuKvCacheSize => vllm_kv_pool_tokens_of(reading: reading)
     MaximumConcurrency => VllmNumberNotThisLineClass { line: MaximumConcurrency }
@@ -152,7 +144,7 @@ fn vllm_kv_pool_tokens_in(reading: VllmStartupReading) -> VllmNumberReading<Toke
   }
 }
 
-fn vllm_kv_pool_tokens_of(reading: VllmStartupReading) -> VllmNumberReading<TokenCount> {
+fn vllm_kv_pool_tokens_of(reading: VllmStartupReading) -> VllmNumberReading<std.measure.TokenCount> {
   let digits = vllm_text_between(
     text: reading.captured_text as String,
     opening: vllm_startup_line_prefix(line: GpuKvCacheSize) as String,
@@ -161,27 +153,27 @@ fn vllm_kv_pool_tokens_of(reading: VllmStartupReading) -> VllmNumberReading<Toke
   match digits {
     Absent => VllmNumberUnreadable {
       captured_text: reading.captured_text,
-      cause: "the KV-cache-size marker is present but no token count follows it before ` tokens`" as NonEmptyStr,
+      cause: "the KV-cache-size marker is present but no token count follows it before ` tokens`" as std.types.NonEmptyStr,
     }
     Present { value: text } => vllm_token_count_of(reading: reading, text: text)
   }
 }
 
-fn vllm_token_count_of(reading: VllmStartupReading, text: String) -> VllmNumberReading<TokenCount> {
+fn vllm_token_count_of(reading: VllmStartupReading, text: String) -> VllmNumberReading<std.measure.TokenCount> {
   let parsed = parse_int(s: vllm_ungrouped_digits(text: text))
   match parsed {
     Absent => VllmNumberUnreadable {
       captured_text: reading.captured_text,
-      cause: join(["the KV-cache-size line carries `", text, "` where a token count was expected"], "") as NonEmptyStr,
+      cause: join(["the KV-cache-size line carries `", text, "` where a token count was expected"], "") as std.types.NonEmptyStr,
     }
     Present { value: n } =>
       if n < 0 {
         VllmNumberUnreadable {
           captured_text: reading.captured_text,
-          cause: join(["the KV-cache-size line reports ", to_string(n), " tokens"], "") as NonEmptyStr,
+          cause: join(["the KV-cache-size line reports ", to_string(n), " tokens"], "") as std.types.NonEmptyStr,
         }
       } else {
-        VllmNumberRead { value: token_count(count: n) }
+        VllmNumberRead { value: std.measure.token_count(count: n) }
       }
   }
 }
@@ -189,7 +181,7 @@ fn vllm_token_count_of(reading: VllmStartupReading, text: String) -> VllmNumberR
 data vllm_max_concurrency_opening: String = "tokens per request: "
 data vllm_max_concurrency_suffix: String = "x"
 
-fn vllm_max_concurrency_in(reading: VllmStartupReading) -> VllmNumberReading<ConcurrentRequestHundredths> {
+fn vllm_max_concurrency_in(reading: VllmStartupReading) -> VllmNumberReading<std.measure.ConcurrentRequestHundredths> {
   match reading.line {
     MaximumConcurrency => vllm_max_concurrency_of(reading: reading)
     GpuKvCacheSize => VllmNumberNotThisLineClass { line: GpuKvCacheSize }
@@ -198,7 +190,7 @@ fn vllm_max_concurrency_in(reading: VllmStartupReading) -> VllmNumberReading<Con
   }
 }
 
-fn vllm_max_concurrency_of(reading: VllmStartupReading) -> VllmNumberReading<ConcurrentRequestHundredths> {
+fn vllm_max_concurrency_of(reading: VllmStartupReading) -> VllmNumberReading<std.measure.ConcurrentRequestHundredths> {
   let figure = vllm_text_between(
     text: reading.captured_text as String,
     opening: vllm_max_concurrency_opening,
@@ -207,13 +199,13 @@ fn vllm_max_concurrency_of(reading: VllmStartupReading) -> VllmNumberReading<Con
   match figure {
     Absent => VllmNumberUnreadable {
       captured_text: reading.captured_text,
-      cause: "the concurrency marker is present but no figure follows `tokens per request: ` before its `x`" as NonEmptyStr,
+      cause: "the concurrency marker is present but no figure follows `tokens per request: ` before its `x`" as std.types.NonEmptyStr,
     }
     Present { value: text } => vllm_hundredths_of(reading: reading, text: text)
   }
 }
 
-fn vllm_hundredths_of(reading: VllmStartupReading, text: String) -> VllmNumberReading<ConcurrentRequestHundredths> {
+fn vllm_hundredths_of(reading: VllmStartupReading, text: String) -> VllmNumberReading<std.measure.ConcurrentRequestHundredths> {
   let parsed = vllm_hundredths_of_decimal(text: text)
   match parsed {
     Absent => VllmNumberUnreadable {
@@ -221,13 +213,13 @@ fn vllm_hundredths_of(reading: VllmStartupReading, text: String) -> VllmNumberRe
       cause: join([
         "the concurrency line carries `", text,
         "`, which is not a figure printed to two decimal places; the scale of any other precision is not guessed",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
     Present { value: c } => VllmNumberRead { value: c }
   }
 }
 
-fn vllm_hundredths_of_decimal(text: String) -> ConcurrentRequestHundredths? {
+fn vllm_hundredths_of_decimal(text: String) -> std.measure.ConcurrentRequestHundredths? {
   let parts = split(s: vllm_ungrouped_digits(text: text), delimiter: ".")
   if count(parts) != 2 {
     none
@@ -250,7 +242,7 @@ fn vllm_hundredths_of_decimal(text: String) -> ConcurrentRequestHundredths? {
                       if w < 0 || f < 0 {
                         none
                       } else {
-                        Present { value: concurrent_request_hundredths(count: w * 100 + f) }
+                        Present { value: std.measure.concurrent_request_hundredths(count: w * 100 + f) }
                       }
                   }
               }

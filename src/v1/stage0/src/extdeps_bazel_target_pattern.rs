@@ -4,21 +4,12 @@
 use self::TargetPattern::*;
 use self::TargetPatternParse::*;
 use self::TargetPatternRefusal::*;
-pub use crate::extdeps_bazel_bazel::bazel_subject;
-use crate::extdeps_bazel_label::LabelParse::{LabelParsed, LabelRefused};
-use crate::extdeps_bazel_label::LabelRefusal::*;
-use crate::extdeps_bazel_label::PackageName::{PackagePath, RootPackage};
-use crate::extdeps_bazel_label::PackageSegmentsParse::{PackageSegmentsOk, PackageSegmentsRefused};
-pub use crate::extdeps_bazel_label::{
-    label_eq, label_refusal_text, package_eq, parse_label, parse_package_segments, render_package,
-    Label, LabelParse, LabelRefusal, PackageName, PackageSegmentsParse, TargetName,
-};
-pub use crate::extdeps_external_authority::{
-    ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_types::{Bool, List, NonEmptyStr};
+use crate::extdeps_bazel_label::PackageName::*;
+use crate::extdeps_bazel_label::PackageSegmentsParse::*;
+pub use crate::extdeps_bazel_label::{Label, PackageName, PackageSegmentsParse};
+pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -29,8 +20,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "bazel.build/run/build#specifying-build-targets".to_string(),
     }),
@@ -43,7 +34,7 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
         subject: crate::extdeps_bazel_bazel::bazel_subject(),
         first_citation: crate::extdeps_bazel_target_pattern::extdeps_external_authority_anchor(),
         further_citations: Rc::new(vec![]),
@@ -56,18 +47,32 @@ pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum TargetPattern {
-    SingleTarget { label: Rc<Label> },
-    PackageTargets { package: Rc<PackageName> },
-    SubtreeTargets { package: Rc<PackageName> },
+    SingleTarget {
+        label: Rc<crate::extdeps_bazel_label::Label>,
+    },
+    PackageTargets {
+        package: Rc<crate::extdeps_bazel_label::PackageName>,
+    },
+    SubtreeTargets {
+        package: Rc<crate::extdeps_bazel_label::PackageName>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum TargetPatternRefusal {
-    PatternNotAbsolute { text: String },
-    PatternPackageRefused { cause: Rc<LabelRefusal> },
-    PatternLabelRefused { cause: Rc<LabelRefusal> },
-    PatternAllTargetsUnsupported { text: String },
+    PatternNotAbsolute {
+        text: String,
+    },
+    PatternPackageRefused {
+        cause: Rc<crate::extdeps_bazel_label::LabelRefusal>,
+    },
+    PatternLabelRefused {
+        cause: Rc<crate::extdeps_bazel_label::LabelRefusal>,
+    },
+    PatternAllTargetsUnsupported {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

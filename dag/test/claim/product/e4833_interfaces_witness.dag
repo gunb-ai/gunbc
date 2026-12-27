@@ -1,201 +1,180 @@
 module test.claim.product.e4833_interfaces_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import extdeps.electronic_component.types { Designator, designator_eq, designator_of }
-import extdeps.total_phase.aardvark {
-  I2cClock, I2cData, SignalGround, SpiClock, SpiMasterInSlaveOut, SpiMasterOutSlaveIn, SpiSlaveSelect,
-  TargetPowerOrNoConnect, aardvark_target_connector, positions_carrying,
-}
-import extdeps.nvidia.e4833 {
-  AutoPowerOn, AutoPowerOnDisabled, AutoPowerOnEnabled, BmcModule, E4833Interface, HostTool, I2cSpiHostAdapter,
-  JtagProbe, LogicUartAdapter, MicroUsbDataCable, ModuleCardEdgeSocket, Rs232ConsoleCable,
-  e4833_aardvark, e4833_auto_power_on, e4833_dc_input_position, e4833_fan1, e4833_fan2, e4833_ft4222_usb,
-  e4833_bmc_socket, e4833_interfaces, e4833_j9, e4833_j10, e4833_j11, e4833_jtag, e4833_nvme,
-  e4833_pm342_usb, e4833_rs232, e4833_rtc, e4833_uart,
-}
-import product.electrical.photograph { BytesNotInStore }
-import product.e4833.unit_a {
-  BlockedOnThisCard, CardInterfaceRecord, JumperShorted, ModuleFitting, NotAHostPosition, NothingFitted,
-  PositionReading, RailsDependenceNotShown, RailsDoNotWait, RailsUp, RailsWaitOnAModule, Reachable,
-  UnitAccess, UnitAccessUnread, access_on_card, auto_power_on_setting, rails_dependence, unit_a_record,
-}
 
-fn tool_eq(a: HostTool, b: HostTool) -> Bool {
+fn tool_eq(a: extdeps.nvidia.e4833.HostTool, b: extdeps.nvidia.e4833.HostTool) -> Bool {
   match a {
-    MicroUsbDataCable => match b { MicroUsbDataCable => true, _ => false },
-    Rs232ConsoleCable => match b { Rs232ConsoleCable => true, _ => false },
-    LogicUartAdapter => match b { LogicUartAdapter => true, _ => false },
-    I2cSpiHostAdapter => match b { I2cSpiHostAdapter => true, _ => false },
-    JtagProbe => match b { JtagProbe => true, _ => false },
+    extdeps.nvidia.e4833.MicroUsbDataCable => match b { extdeps.nvidia.e4833.MicroUsbDataCable => true, _ => false },
+    extdeps.nvidia.e4833.Rs232ConsoleCable => match b { extdeps.nvidia.e4833.Rs232ConsoleCable => true, _ => false },
+    extdeps.nvidia.e4833.LogicUartAdapter => match b { extdeps.nvidia.e4833.LogicUartAdapter => true, _ => false },
+    extdeps.nvidia.e4833.I2cSpiHostAdapter => match b { extdeps.nvidia.e4833.I2cSpiHostAdapter => true, _ => false },
+    extdeps.nvidia.e4833.JtagProbe => match b { extdeps.nvidia.e4833.JtagProbe => true, _ => false },
     _ => false,
   }
 }
 
-fn reached_owing(access: UnitAccess, tool: HostTool, owed: Nat) -> Bool {
+fn reached_owing(access: product.e4833.unit_a.UnitAccess, tool: extdeps.nvidia.e4833.HostTool, owed: std.nat.Nat) -> Bool {
   match access {
-    Reachable { tool: t, owed: o } => tool_eq(a: t, b: tool) && count(o) == owed,
+    product.e4833.unit_a.Reachable { tool: t, owed: o } => tool_eq(a: t, b: tool) && count(o) == owed,
     _ => false,
   }
 }
 
-fn not_a_way_in(access: UnitAccess) -> Bool {
+fn not_a_way_in(access: product.e4833.unit_a.UnitAccess) -> Bool {
   match access {
-    NotAHostPosition => true,
+    product.e4833.unit_a.NotAHostPosition => true,
     _ => false,
   }
 }
 
-fn unread(access: UnitAccess) -> Bool {
+fn unread(access: product.e4833.unit_a.UnitAccess) -> Bool {
   match access {
-    UnitAccessUnread { read_obligation } => true,
+    product.e4833.unit_a.UnitAccessUnread { read_obligation } => true,
     _ => false,
   }
 }
 
-fn on_held_card(i: E4833Interface) -> UnitAccess {
-  access_on_card(i: i, record: unit_a_record)
+fn on_held_card(i: extdeps.nvidia.e4833.E4833Interface) -> product.e4833.unit_a.UnitAccess {
+  product.e4833.unit_a.access_on_card(i: i, record: product.e4833.unit_a.unit_a_record)
 }
 
-fn without_reading(record: CardInterfaceRecord, designator: Designator) -> CardInterfaceRecord {
-  CardInterfaceRecord {
+fn without_reading(record: product.e4833.unit_a.CardInterfaceRecord, designator: extdeps.electronic_component.types.Designator) -> product.e4833.unit_a.CardInterfaceRecord {
+  product.e4833.unit_a.CardInterfaceRecord {
     card: record.card,
-    positions: filter(record.positions, r => !designator_eq(a: r.designator, b: designator)),
+    positions: filter(record.positions, r => !extdeps.electronic_component.types.designator_eq(a: r.designator, b: designator)),
     markings: record.markings,
     fittings: record.fittings,
   }
 }
 
-fn with_fittings(record: CardInterfaceRecord, fittings: List<ModuleFitting>) -> CardInterfaceRecord {
-  CardInterfaceRecord { card: record.card, positions: record.positions, markings: record.markings, fittings: fittings }
+fn with_fittings(record: product.e4833.unit_a.CardInterfaceRecord, fittings: std.types.List<product.e4833.unit_a.ModuleFitting>) -> product.e4833.unit_a.CardInterfaceRecord {
+  product.e4833.unit_a.CardInterfaceRecord { card: record.card, positions: record.positions, markings: record.markings, fittings: fittings }
 }
 
-fn with_reading(record: CardInterfaceRecord, reading: PositionReading) -> CardInterfaceRecord {
-  CardInterfaceRecord { card: record.card, positions: concat([reading], without_reading(record: record, designator: reading.designator).positions), markings: record.markings, fittings: record.fittings }
+fn with_reading(record: product.e4833.unit_a.CardInterfaceRecord, reading: product.e4833.unit_a.PositionReading) -> product.e4833.unit_a.CardInterfaceRecord {
+  product.e4833.unit_a.CardInterfaceRecord { card: record.card, positions: concat([reading], without_reading(record: record, designator: reading.designator).positions), markings: record.markings, fittings: record.fittings }
 }
 
-fn is_only(xs: List<Nat>, n: Nat) -> Bool {
+fn is_only(xs: std.types.List<std.nat.Nat>, n: std.nat.Nat) -> Bool {
   count(xs) == 1 && any(xs, x => x == n)
 }
 
-fn is_pair(xs: List<Nat>, a: Nat, b: Nat) -> Bool {
+fn is_pair(xs: std.types.List<std.nat.Nat>, a: std.nat.Nat, b: std.nat.Nat) -> Bool {
   count(xs) == 2 && any(xs, x => x == a) && any(xs, x => x == b)
 }
 
-fn auto_power_on_is(setting: AutoPowerOn?, enabled: Bool) -> Bool {
+fn auto_power_on_is(setting: extdeps.nvidia.e4833.AutoPowerOn?, enabled: Bool) -> Bool {
   match setting {
-    Absent => false,
-    Present { value } => match value {
-      AutoPowerOnEnabled => enabled,
-      AutoPowerOnDisabled => !enabled,
+    std.optional.Absent => false,
+    std.optional.Present { value } => match value {
+      extdeps.nvidia.e4833.AutoPowerOnEnabled => enabled,
+      extdeps.nvidia.e4833.AutoPowerOnDisabled => !enabled,
     },
   }
 }
 
 test fn the_held_cards_j20_is_blocked_and_refits_like_j19() -> Bool {
-  match on_held_card(i: e4833_ft4222_usb) {
-    BlockedOnThisCard { reason, refit_like } => designator_eq(a: refit_like, b: designator_of(verbatim: "J19")),
+  match on_held_card(i: extdeps.nvidia.e4833.e4833_ft4222_usb) {
+    product.e4833.unit_a.BlockedOnThisCard { reason, refit_like } => extdeps.electronic_component.types.designator_eq(a: refit_like, b: extdeps.electronic_component.types.designator_of(verbatim: "J19")),
     _ => false,
   }
 }
 
 test fn the_same_card_with_j20_fitted_is_reached_by_a_micro_usb_data_cable() -> Bool {
-  reached_owing(access: access_on_card(i: e4833_ft4222_usb, record: without_reading(record: unit_a_record, designator: designator_of(verbatim: "J20"))), tool: MicroUsbDataCable, owed: 1)
+  reached_owing(access: product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_ft4222_usb, record: without_reading(record: product.e4833.unit_a.unit_a_record, designator: extdeps.electronic_component.types.designator_of(verbatim: "J20"))), tool: extdeps.nvidia.e4833.MicroUsbDataCable, owed: 1)
 }
 
 test fn j16_takes_an_i2c_spi_adapter_and_owes_wiring_level_and_target_power() -> Bool {
-  reached_owing(access: on_held_card(i: e4833_aardvark), tool: I2cSpiHostAdapter, owed: 3)
+  reached_owing(access: on_held_card(i: extdeps.nvidia.e4833.e4833_aardvark), tool: extdeps.nvidia.e4833.I2cSpiHostAdapter, owed: 3)
 }
 
 test fn no_way_in_is_cleared_by_its_print_alone() -> Bool {
-  all(e4833_interfaces, i => match on_held_card(i: i) {
-    Reachable { tool, owed } => count(owed) > 0,
+  all(extdeps.nvidia.e4833.e4833_interfaces, i => match on_held_card(i: i) {
+    product.e4833.unit_a.Reachable { tool, owed } => count(owed) > 0,
     _ => true,
   })
 }
 
 test fn the_aardvark_positions_are_the_manuals() -> Bool {
-  is_only(xs: positions_carrying(connector: aardvark_target_connector, signal: I2cClock), n: 1)
-    && is_only(xs: positions_carrying(connector: aardvark_target_connector, signal: I2cData), n: 3)
-    && is_only(xs: positions_carrying(connector: aardvark_target_connector, signal: SpiMasterInSlaveOut), n: 5)
-    && is_only(xs: positions_carrying(connector: aardvark_target_connector, signal: SpiClock), n: 7)
-    && is_only(xs: positions_carrying(connector: aardvark_target_connector, signal: SpiMasterOutSlaveIn), n: 8)
-    && is_only(xs: positions_carrying(connector: aardvark_target_connector, signal: SpiSlaveSelect), n: 9)
-    && is_pair(xs: positions_carrying(connector: aardvark_target_connector, signal: SignalGround), a: 2, b: 10)
-    && is_pair(xs: positions_carrying(connector: aardvark_target_connector, signal: TargetPowerOrNoConnect), a: 4, b: 6)
+  is_only(xs: extdeps.total_phase.aardvark.positions_carrying(connector: extdeps.total_phase.aardvark.aardvark_target_connector, signal: extdeps.total_phase.aardvark.I2cClock), n: 1)
+    && is_only(xs: extdeps.total_phase.aardvark.positions_carrying(connector: extdeps.total_phase.aardvark.aardvark_target_connector, signal: extdeps.total_phase.aardvark.I2cData), n: 3)
+    && is_only(xs: extdeps.total_phase.aardvark.positions_carrying(connector: extdeps.total_phase.aardvark.aardvark_target_connector, signal: extdeps.total_phase.aardvark.SpiMasterInSlaveOut), n: 5)
+    && is_only(xs: extdeps.total_phase.aardvark.positions_carrying(connector: extdeps.total_phase.aardvark.aardvark_target_connector, signal: extdeps.total_phase.aardvark.SpiClock), n: 7)
+    && is_only(xs: extdeps.total_phase.aardvark.positions_carrying(connector: extdeps.total_phase.aardvark.aardvark_target_connector, signal: extdeps.total_phase.aardvark.SpiMasterOutSlaveIn), n: 8)
+    && is_only(xs: extdeps.total_phase.aardvark.positions_carrying(connector: extdeps.total_phase.aardvark.aardvark_target_connector, signal: extdeps.total_phase.aardvark.SpiSlaveSelect), n: 9)
+    && is_pair(xs: extdeps.total_phase.aardvark.positions_carrying(connector: extdeps.total_phase.aardvark.aardvark_target_connector, signal: extdeps.total_phase.aardvark.SignalGround), a: 2, b: 10)
+    && is_pair(xs: extdeps.total_phase.aardvark.positions_carrying(connector: extdeps.total_phase.aardvark.aardvark_target_connector, signal: extdeps.total_phase.aardvark.TargetPowerOrNoConnect), a: 4, b: 6)
 }
 
 test fn j2_is_an_rs232_console_owing_its_rj45_assignment() -> Bool {
-  reached_owing(access: on_held_card(i: e4833_rs232), tool: Rs232ConsoleCable, owed: 1)
+  reached_owing(access: on_held_card(i: extdeps.nvidia.e4833.e4833_rs232), tool: extdeps.nvidia.e4833.Rs232ConsoleCable, owed: 1)
 }
 
 test fn j4_is_a_logic_uart_owing_level_assignment_and_pitch() -> Bool {
-  reached_owing(access: on_held_card(i: e4833_uart), tool: LogicUartAdapter, owed: 3)
+  reached_owing(access: on_held_card(i: extdeps.nvidia.e4833.e4833_uart), tool: extdeps.nvidia.e4833.LogicUartAdapter, owed: 3)
 }
 
 test fn j19_is_reached_by_a_micro_usb_data_cable_owing_what_it_enumerates_as() -> Bool {
-  reached_owing(access: on_held_card(i: e4833_pm342_usb), tool: MicroUsbDataCable, owed: 1)
+  reached_owing(access: on_held_card(i: extdeps.nvidia.e4833.e4833_pm342_usb), tool: extdeps.nvidia.e4833.MicroUsbDataCable, owed: 1)
 }
 
 test fn j7_on_the_held_card_owes_whether_its_missing_pin_is_the_key() -> Bool {
-  reached_owing(access: on_held_card(i: e4833_jtag), tool: JtagProbe, owed: 4)
-    && reached_owing(access: access_on_card(i: e4833_jtag, record: without_reading(record: unit_a_record, designator: designator_of(verbatim: "J7"))), tool: JtagProbe, owed: 3)
+  reached_owing(access: on_held_card(i: extdeps.nvidia.e4833.e4833_jtag), tool: extdeps.nvidia.e4833.JtagProbe, owed: 4)
+    && reached_owing(access: product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_jtag, record: without_reading(record: product.e4833.unit_a.unit_a_record, designator: extdeps.electronic_component.types.designator_of(verbatim: "J7"))), tool: extdeps.nvidia.e4833.JtagProbe, owed: 3)
 }
 
 test fn power_fans_rtc_jumper_and_sockets_are_not_ways_in() -> Bool {
-  not_a_way_in(access: on_held_card(i: e4833_dc_input_position))
-    && not_a_way_in(access: on_held_card(i: e4833_fan1))
-    && not_a_way_in(access: on_held_card(i: e4833_fan2))
-    && not_a_way_in(access: on_held_card(i: e4833_rtc))
-    && not_a_way_in(access: on_held_card(i: e4833_auto_power_on))
-    && not_a_way_in(access: on_held_card(i: e4833_bmc_socket))
-    && not_a_way_in(access: on_held_card(i: e4833_nvme))
+  not_a_way_in(access: on_held_card(i: extdeps.nvidia.e4833.e4833_dc_input_position))
+    && not_a_way_in(access: on_held_card(i: extdeps.nvidia.e4833.e4833_fan1))
+    && not_a_way_in(access: on_held_card(i: extdeps.nvidia.e4833.e4833_fan2))
+    && not_a_way_in(access: on_held_card(i: extdeps.nvidia.e4833.e4833_rtc))
+    && not_a_way_in(access: on_held_card(i: extdeps.nvidia.e4833.e4833_auto_power_on))
+    && not_a_way_in(access: on_held_card(i: extdeps.nvidia.e4833.e4833_bmc_socket))
+    && not_a_way_in(access: on_held_card(i: extdeps.nvidia.e4833.e4833_nvme))
 }
 
 test fn a_module_seen_in_j5_leaves_the_print_row_as_printed() -> Bool {
-  let no_fittings = with_fittings(record: unit_a_record, fittings: [])
-  count(e4833_bmc_socket.print) == 1 && any(e4833_bmc_socket.print, p => p == "BMC")
-    && match e4833_bmc_socket.form { ModuleCardEdgeSocket => true, _ => false }
-    && match e4833_bmc_socket.function { BmcModule => true, _ => false }
-    && count(filter(unit_a_record.fittings, f => match f.fitted { NothingFitted => false, _ => true })) == 2
-    && not_a_way_in(access: access_on_card(i: e4833_bmc_socket, record: unit_a_record))
-    && not_a_way_in(access: access_on_card(i: e4833_bmc_socket, record: no_fittings))
+  let no_fittings = with_fittings(record: product.e4833.unit_a.unit_a_record, fittings: [])
+  count(extdeps.nvidia.e4833.e4833_bmc_socket.print) == 1 && any(extdeps.nvidia.e4833.e4833_bmc_socket.print, p => p == "BMC")
+    && match extdeps.nvidia.e4833.e4833_bmc_socket.form { extdeps.nvidia.e4833.ModuleCardEdgeSocket => true, _ => false }
+    && match extdeps.nvidia.e4833.e4833_bmc_socket.function { extdeps.nvidia.e4833.BmcModule => true, _ => false }
+    && count(filter(product.e4833.unit_a.unit_a_record.fittings, f => match f.fitted { product.e4833.unit_a.NothingFitted => false, _ => true })) == 2
+    && not_a_way_in(access: product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_bmc_socket, record: product.e4833.unit_a.unit_a_record))
+    && not_a_way_in(access: product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_bmc_socket, record: no_fittings))
 }
 
 test fn the_held_cards_rails_wait_on_a_module_in_j5() -> Bool {
-  let j5 = designator_of(verbatim: "J5")
-  let with_a_module_only = with_fittings(record: unit_a_record, fittings: filter(unit_a_record.fittings, f => match f.fitted { NothingFitted => false, _ => true }))
-  let up_when_empty = with_fittings(record: unit_a_record, fittings: map(unit_a_record.fittings, f => match f.fitted {
-    NothingFitted => ModuleFitting { socket: f.socket, fitted: f.fitted, rails: RailsUp, draw_milliamp_at_12_volt: f.draw_milliamp_at_12_volt, reported: "supplied", seen_in: Absent },
+  let j5 = extdeps.electronic_component.types.designator_of(verbatim: "J5")
+  let with_a_module_only = with_fittings(record: product.e4833.unit_a.unit_a_record, fittings: filter(product.e4833.unit_a.unit_a_record.fittings, f => match f.fitted { product.e4833.unit_a.NothingFitted => false, _ => true }))
+  let up_when_empty = with_fittings(record: product.e4833.unit_a.unit_a_record, fittings: map(product.e4833.unit_a.unit_a_record.fittings, f => match f.fitted {
+    product.e4833.unit_a.NothingFitted => product.e4833.unit_a.ModuleFitting { socket: f.socket, fitted: f.fitted, rails: product.e4833.unit_a.RailsUp, draw_milliamp_at_12_volt: f.draw_milliamp_at_12_volt, reported: "supplied", seen_in: std.optional.Absent },
     _ => f,
   }))
-  match rails_dependence(record: unit_a_record, socket: j5) { RailsWaitOnAModule => true, _ => false }
-    && match rails_dependence(record: with_a_module_only, socket: j5) { RailsDependenceNotShown => true, _ => false }
-    && match rails_dependence(record: up_when_empty, socket: j5) { RailsDoNotWait => true, _ => false }
-    && match rails_dependence(record: unit_a_record, socket: designator_of(verbatim: "J16")) { RailsDependenceNotShown => true, _ => false }
+  match product.e4833.unit_a.rails_dependence(record: product.e4833.unit_a.unit_a_record, socket: j5) { product.e4833.unit_a.RailsWaitOnAModule => true, _ => false }
+    && match product.e4833.unit_a.rails_dependence(record: with_a_module_only, socket: j5) { product.e4833.unit_a.RailsDependenceNotShown => true, _ => false }
+    && match product.e4833.unit_a.rails_dependence(record: up_when_empty, socket: j5) { product.e4833.unit_a.RailsDoNotWait => true, _ => false }
+    && match product.e4833.unit_a.rails_dependence(record: product.e4833.unit_a.unit_a_record, socket: extdeps.electronic_component.types.designator_of(verbatim: "J16")) { product.e4833.unit_a.RailsDependenceNotShown => true, _ => false }
 }
 
 test fn the_unprinted_headers_say_their_function_is_unread() -> Bool {
-  unread(access: on_held_card(i: e4833_j9)) && unread(access: on_held_card(i: e4833_j10)) && unread(access: on_held_card(i: e4833_j11))
+  unread(access: on_held_card(i: extdeps.nvidia.e4833.e4833_j9)) && unread(access: on_held_card(i: extdeps.nvidia.e4833.e4833_j10)) && unread(access: on_held_card(i: extdeps.nvidia.e4833.e4833_j11))
 }
 
 test fn the_held_card_is_set_to_auto_power_on() -> Bool {
-  auto_power_on_is(setting: auto_power_on_setting(record: unit_a_record), enabled: true)
+  auto_power_on_is(setting: product.e4833.unit_a.auto_power_on_setting(record: product.e4833.unit_a.unit_a_record), enabled: true)
 }
 
 test fn shorting_j6_reads_disabled_and_no_reading_says_nothing() -> Bool {
-  auto_power_on_is(setting: auto_power_on_setting(record: with_reading(record: unit_a_record, reading: PositionReading { designator: designator_of(verbatim: "J6"), state: JumperShorted { note: "a shunt fitted" }, seen_in: BytesNotInStore { taken_on: "fixture", locator: "a shunt fitted on J6, for this claim only", obligation: "none: a fixture, not a reading" } })), enabled: false)
-    && match auto_power_on_setting(record: without_reading(record: unit_a_record, designator: designator_of(verbatim: "J6"))) {
-      Absent => true,
-      Present { value } => false,
+  auto_power_on_is(setting: product.e4833.unit_a.auto_power_on_setting(record: with_reading(record: product.e4833.unit_a.unit_a_record, reading: product.e4833.unit_a.PositionReading { designator: extdeps.electronic_component.types.designator_of(verbatim: "J6"), state: product.e4833.unit_a.JumperShorted { note: "a shunt fitted" }, seen_in: product.electrical.photograph.BytesNotInStore { taken_on: "fixture", locator: "a shunt fitted on J6, for this claim only", obligation: "none: a fixture, not a reading" } })), enabled: false)
+    && match product.e4833.unit_a.auto_power_on_setting(record: without_reading(record: product.e4833.unit_a.unit_a_record, designator: extdeps.electronic_component.types.designator_of(verbatim: "J6"))) {
+      std.optional.Absent => true,
+      std.optional.Present { value } => false,
     }
 }
 
 test fn every_position_is_listed_once() -> Bool {
-  all(e4833_interfaces, i => count(filter(e4833_interfaces, j => designator_eq(a: i.designator, b: j.designator))) == 1)
+  all(extdeps.nvidia.e4833.e4833_interfaces, i => count(filter(extdeps.nvidia.e4833.e4833_interfaces, j => extdeps.electronic_component.types.designator_eq(a: i.designator, b: j.designator))) == 1)
 }
 
 test fn every_held_card_reading_names_a_listed_position() -> Bool {
-  all(unit_a_record.positions, r => any(e4833_interfaces, i => designator_eq(a: i.designator, b: r.designator)))
+  all(product.e4833.unit_a.unit_a_record.positions, r => any(extdeps.nvidia.e4833.e4833_interfaces, i => extdeps.electronic_component.types.designator_eq(a: i.designator, b: r.designator)))
 }

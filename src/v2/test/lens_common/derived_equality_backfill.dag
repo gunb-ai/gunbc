@@ -1,106 +1,80 @@
 module v2.test.lens_common.derived_equality_backfill
 
-import std.types { List }
-import v2.lens.common.algebraic_composition {
-  IdempotencyVerdict,
-  OwnershipMode,
-  ParallelismRelation,
-  AlgebraicIdempotenceProven,
-  RequiresAlgebraWitness,
-  OwnedContainment,
-  SharedRead,
-  DataDependent,
-  EffectCoupled,
-  UnresolvedCoupling
-}
-import v2.lens.registry {
-  LensIdV0,
-  LensRegistryEntryV0,
-  ComplexityDerivedKernel,
-  ComplexityOptimality,
-  Bound,
-  lens_registry_entry_matches_id,
-  lens_registry_id_resolves_in
-}
-import v2.compiler.infer { InferredFacts }
-import v2.std.diagnostic { Diagnostic, Textual, WholeFile, Unavailable, AmbiguousIntent, ExternalContractUnknown }
-import v2.std.witness { Witness, Holds }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts }
 
-data backfill_idempotency_law_a: Witness<InferredFacts> = Holds { value: claim_inferred_facts(type_symbol: ^backfill_idem_a_type, algebra_symbol: ^backfill_idem_a_algebra, descent_symbol: ^backfill_idem_a_descent) }
-data backfill_idempotency_law_b: Witness<InferredFacts> = Holds { value: claim_inferred_facts(type_symbol: ^backfill_idem_b_type, algebra_symbol: ^backfill_idem_b_algebra, descent_symbol: ^backfill_idem_b_descent) }
+data backfill_idempotency_law_a: v2.std.witness.Witness<v2.compiler.inferred_tree.InferredFacts> = v2.std.witness.Holds { value: v2.test.lens_common.infer_fixture.claim_inferred_facts(type_symbol: ^backfill_idem_a_type, algebra_symbol: ^backfill_idem_a_algebra, descent_symbol: ^backfill_idem_a_descent) }
+data backfill_idempotency_law_b: v2.std.witness.Witness<v2.compiler.inferred_tree.InferredFacts> = v2.std.witness.Holds { value: v2.test.lens_common.infer_fixture.claim_inferred_facts(type_symbol: ^backfill_idem_b_type, algebra_symbol: ^backfill_idem_b_algebra, descent_symbol: ^backfill_idem_b_descent) }
 
-data backfill_parallelism_diagnostic_a: Diagnostic = Diagnostic {
+data backfill_parallelism_diagnostic_a: v2.std.diagnostic.Diagnostic = v2.std.diagnostic.Diagnostic {
   reason: ^backfill_parallelism_diag_a_reason,
-  at: Textual { file: ^backfill_parallelism_diag_a_file, extent: WholeFile },
-  correction: Unavailable { reason: AmbiguousIntent }
+  at: v2.std.diagnostic.Textual { file: ^backfill_parallelism_diag_a_file, extent: v2.std.diagnostic.WholeFile },
+  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
 }
 
-data backfill_parallelism_diagnostic_b: Diagnostic = Diagnostic {
+data backfill_parallelism_diagnostic_b: v2.std.diagnostic.Diagnostic = v2.std.diagnostic.Diagnostic {
   reason: ^backfill_parallelism_diag_b_reason,
-  at: Textual { file: ^backfill_parallelism_diag_b_file, extent: WholeFile },
-  correction: Unavailable { reason: ExternalContractUnknown }
+  at: v2.std.diagnostic.Textual { file: ^backfill_parallelism_diag_b_file, extent: v2.std.diagnostic.WholeFile },
+  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
 }
 
 test fn idempotency_verdict_field_red() -> Bool {
-  (AlgebraicIdempotenceProven { law: backfill_idempotency_law_a } == AlgebraicIdempotenceProven { law: backfill_idempotency_law_b }) == false
+  (v2.lens.common.algebraic_composition.AlgebraicIdempotenceProven { law: backfill_idempotency_law_a } == v2.lens.common.algebraic_composition.AlgebraicIdempotenceProven { law: backfill_idempotency_law_b }) == false
 }
 
 test fn idempotency_verdict_variant_red() -> Bool {
-  (AlgebraicIdempotenceProven { law: backfill_idempotency_law_a } == RequiresAlgebraWitness) == false
+  (v2.lens.common.algebraic_composition.AlgebraicIdempotenceProven { law: backfill_idempotency_law_a } == v2.lens.common.algebraic_composition.RequiresAlgebraWitness) == false
 }
 
 test fn idempotency_verdict_positive() -> Bool {
-  (AlgebraicIdempotenceProven { law: backfill_idempotency_law_a } == AlgebraicIdempotenceProven { law: backfill_idempotency_law_a })
-    && (RequiresAlgebraWitness == RequiresAlgebraWitness)
+  (v2.lens.common.algebraic_composition.AlgebraicIdempotenceProven { law: backfill_idempotency_law_a } == v2.lens.common.algebraic_composition.AlgebraicIdempotenceProven { law: backfill_idempotency_law_a })
+    && (v2.lens.common.algebraic_composition.RequiresAlgebraWitness == v2.lens.common.algebraic_composition.RequiresAlgebraWitness)
 }
 
 test fn ownership_mode_red() -> Bool {
-  (OwnedContainment == SharedRead) == false
+  (v2.lens.common.algebraic_composition.OwnedContainment == v2.lens.common.algebraic_composition.SharedRead) == false
 }
 
 test fn ownership_mode_positive() -> Bool {
-  OwnedContainment == OwnedContainment
+  v2.lens.common.algebraic_composition.OwnedContainment == v2.lens.common.algebraic_composition.OwnedContainment
 }
 
 test fn parallelism_relation_field_red() -> Bool {
-  (UnresolvedCoupling { diagnostic: backfill_parallelism_diagnostic_a } == UnresolvedCoupling { diagnostic: backfill_parallelism_diagnostic_b }) == false
+  (v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: backfill_parallelism_diagnostic_a } == v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: backfill_parallelism_diagnostic_b }) == false
 }
 
 test fn parallelism_relation_variant_red() -> Bool {
-  (DataDependent == EffectCoupled) == false
+  (v2.lens.common.algebraic_composition.DataDependent == v2.lens.common.algebraic_composition.EffectCoupled) == false
 }
 
 test fn parallelism_relation_positive() -> Bool {
-  (DataDependent == DataDependent)
-    && (UnresolvedCoupling { diagnostic: backfill_parallelism_diagnostic_a } == UnresolvedCoupling { diagnostic: backfill_parallelism_diagnostic_a })
+  (v2.lens.common.algebraic_composition.DataDependent == v2.lens.common.algebraic_composition.DataDependent)
+    && (v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: backfill_parallelism_diagnostic_a } == v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: backfill_parallelism_diagnostic_a })
 }
 
-data backfill_registry_entry_kernel: LensRegistryEntryV0 = {
-  lens_id: ComplexityDerivedKernel,
-  module_path: Bound { path: "backfill.kernel" }
+data backfill_registry_entry_kernel: v2.lens.registry.LensRegistryEntryV0 = {
+  lens_id: v2.lens.registry.ComplexityDerivedKernel,
+  module_path: v2.lens.registry.Bound { path: "backfill.kernel" }
 }
 
-data backfill_registry_entry_optimality: LensRegistryEntryV0 = {
-  lens_id: ComplexityOptimality,
-  module_path: Bound { path: "backfill.optimality" }
+data backfill_registry_entry_optimality: v2.lens.registry.LensRegistryEntryV0 = {
+  lens_id: v2.lens.registry.ComplexityOptimality,
+  module_path: v2.lens.registry.Bound { path: "backfill.optimality" }
 }
 
-data backfill_registry_entries: List<LensRegistryEntryV0> = [
+data backfill_registry_entries: std.types.List<v2.lens.registry.LensRegistryEntryV0> = [
   backfill_registry_entry_kernel,
   backfill_registry_entry_optimality
 ]
 
 test fn lens_id_matches_id_red() -> Bool {
-  lens_registry_entry_matches_id(entry: backfill_registry_entry_kernel, lens_id: ComplexityOptimality) == false
+  v2.lens.registry.lens_registry_entry_matches_id(entry: backfill_registry_entry_kernel, lens_id: v2.lens.registry.ComplexityOptimality) == false
 }
 
 test fn lens_id_variant_red() -> Bool {
-  (ComplexityDerivedKernel == ComplexityOptimality) == false
+  (v2.lens.registry.ComplexityDerivedKernel == v2.lens.registry.ComplexityOptimality) == false
 }
 
 test fn lens_id_positive() -> Bool {
-  (ComplexityDerivedKernel == ComplexityDerivedKernel)
-    && lens_registry_entry_matches_id(entry: backfill_registry_entry_kernel, lens_id: ComplexityDerivedKernel)
-    && lens_registry_id_resolves_in(entries: backfill_registry_entries, lens_id: ComplexityOptimality)
+  (v2.lens.registry.ComplexityDerivedKernel == v2.lens.registry.ComplexityDerivedKernel)
+    && v2.lens.registry.lens_registry_entry_matches_id(entry: backfill_registry_entry_kernel, lens_id: v2.lens.registry.ComplexityDerivedKernel)
+    && v2.lens.registry.lens_registry_id_resolves_in(entries: backfill_registry_entries, lens_id: v2.lens.registry.ComplexityOptimality)
 }

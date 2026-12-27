@@ -1,64 +1,56 @@
 module v2.test.lens_cost.summary_span
 
-import v2.lens.cost.expr { CostAdd, CostConst, CostExpr, CostMax, cost_const }
-import v2.lens.cost.summary {
-  ComplexitySummary,
-  summary_parallel,
-  summary_sequential
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.nat { Succ, Zero }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn unit_cost_expr() -> CostExpr {
-  cost_const(value: Succ { prev: Zero })
+fn unit_cost_expr() -> v2.lens.cost.expr.CostExpr {
+  v2.lens.cost.expr.cost_const(value: std.nat.Succ { prev: std.nat.Zero })
 }
 
-fn unit_complexity_summary() -> ComplexitySummary {
-  ComplexitySummary {
+fn unit_complexity_summary() -> v2.lens.cost.summary.ComplexitySummary {
+  v2.lens.cost.summary.ComplexitySummary {
     work: unit_cost_expr(),
     span: unit_cost_expr()
   }
 }
 
-fn triple_sequential_shape() -> ComplexitySummary {
-  summary_sequential(
+fn triple_sequential_shape() -> v2.lens.cost.summary.ComplexitySummary {
+  v2.lens.cost.summary.summary_sequential(
     left: unit_complexity_summary(),
-    right: summary_sequential(
+    right: v2.lens.cost.summary.summary_sequential(
       left: unit_complexity_summary(),
       right: unit_complexity_summary()
     )
   )
 }
 
-fn triple_parallel_shape() -> ComplexitySummary {
-  summary_parallel(
+fn triple_parallel_shape() -> v2.lens.cost.summary.ComplexitySummary {
+  v2.lens.cost.summary.summary_parallel(
     left: unit_complexity_summary(),
-    right: summary_parallel(
+    right: v2.lens.cost.summary.summary_parallel(
       left: unit_complexity_summary(),
       right: unit_complexity_summary()
     )
   )
 }
 
-fn is_pair_of_unit_costs(expr: CostExpr) -> Bool {
+fn is_pair_of_unit_costs(expr: v2.lens.cost.expr.CostExpr) -> Bool {
   match expr {
-    CostAdd {
-      left: CostConst { value: Succ { prev: Zero } },
-      right: CostConst { value: Succ { prev: Zero } }
+    v2.lens.cost.expr.CostAdd {
+      left: v2.lens.cost.expr.CostConst { value: std.nat.Succ { prev: std.nat.Zero } },
+      right: v2.lens.cost.expr.CostConst { value: std.nat.Succ { prev: std.nat.Zero } }
     } => true
     _ => false
   }
 }
 
-fn is_triple_of_unit_costs(expr: CostExpr) -> Bool {
+fn is_triple_of_unit_costs(expr: v2.lens.cost.expr.CostExpr) -> Bool {
   match expr {
-    CostAdd {
-      left: CostConst { value: Succ { prev: Zero } },
-      right: CostAdd {
-        left: CostConst { value: Succ { prev: Zero } },
-        right: CostConst { value: Succ { prev: Zero } }
+    v2.lens.cost.expr.CostAdd {
+      left: v2.lens.cost.expr.CostConst { value: std.nat.Succ { prev: std.nat.Zero } },
+      right: v2.lens.cost.expr.CostAdd {
+        left: v2.lens.cost.expr.CostConst { value: std.nat.Succ { prev: std.nat.Zero } },
+        right: v2.lens.cost.expr.CostConst { value: std.nat.Succ { prev: std.nat.Zero } }
       }
     } => true
     _ => false
@@ -68,7 +60,7 @@ fn is_triple_of_unit_costs(expr: CostExpr) -> Bool {
 test fn sequential_summary_adds_work_and_span() -> Bool {
   let left = unit_complexity_summary()
   let right = unit_complexity_summary()
-  let combined = summary_sequential(left: left, right: right)
+  let combined = v2.lens.cost.summary.summary_sequential(left: left, right: right)
   is_pair_of_unit_costs(expr: combined.work)
     && is_pair_of_unit_costs(expr: combined.span)
 }
@@ -76,9 +68,9 @@ test fn sequential_summary_adds_work_and_span() -> Bool {
 test fn parallel_summary_adds_work_but_maxes_span() -> Bool {
   let left = unit_complexity_summary()
   let right = unit_complexity_summary()
-  let combined = summary_parallel(left: left, right: right)
+  let combined = v2.lens.cost.summary.summary_parallel(left: left, right: right)
   match combined.span {
-    CostMax { left: _, right: _ } =>
+    v2.lens.cost.expr.CostMax { left: _, right: _ } =>
       is_pair_of_unit_costs(expr: combined.work)
     _ => false
   }
@@ -96,12 +88,12 @@ test fn equal_work_different_shape_derives_equal_work_different_span() -> Bool {
 test fn equal_work_span_operands_match_exactly() -> Bool {
   let left = unit_complexity_summary()
   let right = unit_complexity_summary()
-  let sequential = summary_sequential(left: left, right: right)
-  let parallel = summary_parallel(left: left, right: right)
+  let sequential = v2.lens.cost.summary.summary_sequential(left: left, right: right)
+  let parallel = v2.lens.cost.summary.summary_parallel(left: left, right: right)
   match sequential.span {
-    CostAdd { left: seq_l, right: seq_r } =>
+    v2.lens.cost.expr.CostAdd { left: seq_l, right: seq_r } =>
       match parallel.span {
-        CostMax { left: par_l, right: par_r } =>
+        v2.lens.cost.expr.CostMax { left: par_l, right: par_r } =>
           seq_l == par_l
             && seq_r == par_r
             && sequential.work == parallel.work

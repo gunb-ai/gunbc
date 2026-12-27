@@ -1,69 +1,64 @@
 module test.claim.host.host_budget_preflight_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { length, string_contains }
-import std.optional { Present, Absent }
-import std.measure { ByteSize, byte_size }
-import gunbc.host.host_budget_preflight { BudgetProbe, BudgetProbeValue, ProbeLimited, ProbeUnlimited, ProbeUnreadable, HostBudgetPreflightVerdict, PreflightAdmitted, PreflightCeilingOverrideRefused, PreflightMembershipAbsent, PreflightNoBoundingBudget, admit_host_budget_probes, cgroup_ancestors, cgroup_parent_dir }
 
-data slot_max_bytes: ByteSize = byte_size(count: 27917287424)
-data slot_high_bytes: ByteSize = byte_size(count: 26843545600)
+data slot_max_bytes: std.measure.ByteSize = std.measure.byte_size(count: 27917287424)
+data slot_high_bytes: std.measure.ByteSize = std.measure.byte_size(count: 26843545600)
 
-fn probe_max(dir: String, v: BudgetProbeValue) -> BudgetProbe {
-  BudgetProbe { source: BudgetSourceCgroupMemoryMax { cgroup_dir: dir as NonEmptyStr }, value: v }
+fn probe_max(dir: String, v: gunbc.host.host_budget_preflight.BudgetProbeValue) -> gunbc.host.host_budget_preflight.BudgetProbe {
+  gunbc.host.host_budget_preflight.BudgetProbe { source: BudgetSourceCgroupMemoryMax { cgroup_dir: dir as std.types.NonEmptyStr }, value: v }
 }
 
-fn probe_high(dir: String, v: BudgetProbeValue) -> BudgetProbe {
-  BudgetProbe { source: BudgetSourceCgroupMemoryHigh { cgroup_dir: dir as NonEmptyStr }, value: v }
+fn probe_high(dir: String, v: gunbc.host.host_budget_preflight.BudgetProbeValue) -> gunbc.host.host_budget_preflight.BudgetProbe {
+  gunbc.host.host_budget_preflight.BudgetProbe { source: BudgetSourceCgroupMemoryHigh { cgroup_dir: dir as std.types.NonEmptyStr }, value: v }
 }
 
-fn verdict_tag(v: HostBudgetPreflightVerdict) -> String {
+fn verdict_tag(v: gunbc.host.host_budget_preflight.HostBudgetPreflightVerdict) -> String {
   match v {
-    PreflightAdmitted { source_label: _, bytes: _ } => "admitted"
-    PreflightCeilingOverrideRefused { env_name: _ } => "ceiling-override"
-    PreflightMembershipAbsent { detail: _ } => "membership-absent"
-    PreflightNoBoundingBudget { probes: _ } => "no-bounding-budget"
+    gunbc.host.host_budget_preflight.PreflightAdmitted { source_label: _, bytes: _ } => "admitted"
+    gunbc.host.host_budget_preflight.PreflightCeilingOverrideRefused { env_name: _ } => "ceiling-override"
+    gunbc.host.host_budget_preflight.PreflightMembershipAbsent { detail: _ } => "membership-absent"
+    gunbc.host.host_budget_preflight.PreflightNoBoundingBudget { probes: _ } => "no-bounding-budget"
   }
 }
 
 test fn witness_preflight_admits_bound_max() -> Bool {
-  verdict_tag(admit_host_budget_probes(
+  verdict_tag(gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
-    probes: [probe_max("/sys/fs/cgroup/runner", ProbeLimited { bytes: slot_max_bytes }), probe_high("/sys/fs/cgroup/runner", ProbeLimited { bytes: slot_high_bytes })]
+    probes: [probe_max("/sys/fs/cgroup/runner", gunbc.host.host_budget_preflight.ProbeLimited { bytes: slot_max_bytes }), probe_high("/sys/fs/cgroup/runner", gunbc.host.host_budget_preflight.ProbeLimited { bytes: slot_high_bytes })]
   )) == "admitted"
 }
 
 test fn witness_preflight_refuses_high_only_number() -> Bool {
-  verdict_tag(admit_host_budget_probes(
+  verdict_tag(gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
-    probes: [probe_max("/sys/fs/cgroup/runner", ProbeUnlimited), probe_high("/sys/fs/cgroup/runner", ProbeLimited { bytes: slot_high_bytes })]
+    probes: [probe_max("/sys/fs/cgroup/runner", gunbc.host.host_budget_preflight.ProbeUnlimited), probe_high("/sys/fs/cgroup/runner", gunbc.host.host_budget_preflight.ProbeLimited { bytes: slot_high_bytes })]
   )) == "no-bounding-budget"
 }
 
 test fn witness_preflight_refuses_unlimited_everywhere() -> Bool {
-  verdict_tag(admit_host_budget_probes(
+  verdict_tag(gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
-    probes: [probe_max("/sys/fs/cgroup/runner", ProbeUnlimited), probe_high("/sys/fs/cgroup/runner", ProbeUnlimited)]
+    probes: [probe_max("/sys/fs/cgroup/runner", gunbc.host.host_budget_preflight.ProbeUnlimited), probe_high("/sys/fs/cgroup/runner", gunbc.host.host_budget_preflight.ProbeUnlimited)]
   )) == "no-bounding-budget"
 }
 
 test fn witness_preflight_refuses_unreadable_files_with_them_named() -> Bool {
-  match admit_host_budget_probes(
+  match gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
-    probes: [probe_max("/sys/fs/cgroup/user.slice/runner", ProbeUnreadable { detail: "No such file or directory" }), probe_high("/sys/fs/cgroup/user.slice/runner", ProbeUnreadable { detail: "No such file or directory" })]
+    probes: [probe_max("/sys/fs/cgroup/user.slice/runner", (gunbc.host.host_budget_preflight.ProbeUnreadable { detail: "No such file or directory" })), probe_high("/sys/fs/cgroup/user.slice/runner", (gunbc.host.host_budget_preflight.ProbeUnreadable { detail: "No such file or directory" }))]
   ) {
-    PreflightNoBoundingBudget { probes: lines } =>
-      length(lines) == 2
+    gunbc.host.host_budget_preflight.PreflightNoBoundingBudget { probes: lines } =>
+      std.algebra.length(lines) == 2
     _ => false
   }
 }
 
 test fn witness_preflight_unreadable_membership_is_named_apart() -> Bool {
-  verdict_tag(admit_host_budget_probes(
+  verdict_tag(gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: false,
     probes: []
@@ -71,23 +66,23 @@ test fn witness_preflight_unreadable_membership_is_named_apart() -> Bool {
 }
 
 test fn witness_preflight_ceiling_override_refuses_before_any_probe() -> Bool {
-  verdict_tag(admit_host_budget_probes(
+  verdict_tag(gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: true,
     membership_readable: true,
-    probes: [probe_max("/sys/fs/cgroup/runner", ProbeLimited { bytes: slot_max_bytes })]
+    probes: [probe_max("/sys/fs/cgroup/runner", gunbc.host.host_budget_preflight.ProbeLimited { bytes: slot_max_bytes })]
   )) == "ceiling-override"
 }
 
 test fn witness_preflight_admits_inner_bound_despite_outer_noise() -> Bool {
-  verdict_tag(admit_host_budget_probes(
+  verdict_tag(gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
-    probes: [probe_max("/sys/fs/cgroup/runner/slot", ProbeLimited { bytes: slot_max_bytes }), probe_max("/sys/fs/cgroup/runner", ProbeUnlimited)]
+    probes: [probe_max("/sys/fs/cgroup/runner/slot", gunbc.host.host_budget_preflight.ProbeLimited { bytes: slot_max_bytes }), probe_max("/sys/fs/cgroup/runner", gunbc.host.host_budget_preflight.ProbeUnlimited)]
   )) == "admitted"
 }
 
 test fn witness_preflight_empty_probes_refuse_not_admit() -> Bool {
-  verdict_tag(admit_host_budget_probes(
+  verdict_tag(gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
     probes: []
@@ -99,50 +94,50 @@ data unit_dir: String = "/sys/fs/cgroup/system.slice/actions-runner@srv1.service
 data leaf_dir: String = "/sys/fs/cgroup/system.slice/actions-runner@srv1.service/step"
 
 test fn witness_ancestors_walk_leaf_to_root() -> Bool {
-  cgroup_ancestors(dir: leaf_dir, mount: cgroup_mount) == [leaf_dir, unit_dir, cgroup_mount] as List<String>
+  gunbc.host.host_budget_preflight.cgroup_ancestors(dir: leaf_dir, mount: cgroup_mount) == [leaf_dir, unit_dir, cgroup_mount] as std.types.List<String>
 }
 
 test fn witness_ancestors_at_mount_stop_at_mount() -> Bool {
-  cgroup_ancestors(dir: cgroup_mount, mount: cgroup_mount) == [cgroup_mount] as List<String>
+  gunbc.host.host_budget_preflight.cgroup_ancestors(dir: cgroup_mount, mount: cgroup_mount) == [cgroup_mount] as std.types.List<String>
 }
 
 test fn witness_parent_dir_truncates_at_last_slash_above_mount() -> Bool {
-  cgroup_parent_dir(path: leaf_dir, mount: cgroup_mount) == unit_dir
+  gunbc.host.host_budget_preflight.cgroup_parent_dir(path: leaf_dir, mount: cgroup_mount) == unit_dir
 }
 
 test fn witness_bound_on_parent_only_admits() -> Bool {
-  verdict_tag(admit_host_budget_probes(
+  verdict_tag(gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
     probes: [
-      probe_max(leaf_dir, ProbeUnlimited),
-      probe_high(leaf_dir, ProbeUnlimited),
-      probe_max(unit_dir, ProbeUnlimited),
-      probe_high(unit_dir, ProbeUnlimited),
-      probe_max(cgroup_mount, ProbeLimited { bytes: slot_max_bytes }),
-      probe_high(cgroup_mount, ProbeUnlimited)
+      probe_max(leaf_dir, gunbc.host.host_budget_preflight.ProbeUnlimited),
+      probe_high(leaf_dir, gunbc.host.host_budget_preflight.ProbeUnlimited),
+      probe_max(unit_dir, gunbc.host.host_budget_preflight.ProbeUnlimited),
+      probe_high(unit_dir, gunbc.host.host_budget_preflight.ProbeUnlimited),
+      probe_max(cgroup_mount, gunbc.host.host_budget_preflight.ProbeLimited { bytes: slot_max_bytes }),
+      probe_high(cgroup_mount, gunbc.host.host_budget_preflight.ProbeUnlimited)
     ]
   )) == "admitted"
 }
 
 test fn witness_chain_without_bound_refuses_with_all_probes() -> Bool {
-  match admit_host_budget_probes(
+  match gunbc.host.host_budget_preflight.admit_host_budget_probes(
     ceiling_override_present: false,
     membership_readable: true,
     probes: [
-      probe_max(leaf_dir, ProbeUnlimited),
-      probe_high(leaf_dir, ProbeUnlimited),
-      probe_max(unit_dir, ProbeUnlimited),
-      probe_high(unit_dir, ProbeUnlimited),
-      probe_max(cgroup_mount, ProbeUnlimited),
-      probe_high(cgroup_mount, ProbeUnlimited)
+      probe_max(leaf_dir, gunbc.host.host_budget_preflight.ProbeUnlimited),
+      probe_high(leaf_dir, gunbc.host.host_budget_preflight.ProbeUnlimited),
+      probe_max(unit_dir, gunbc.host.host_budget_preflight.ProbeUnlimited),
+      probe_high(unit_dir, gunbc.host.host_budget_preflight.ProbeUnlimited),
+      probe_max(cgroup_mount, gunbc.host.host_budget_preflight.ProbeUnlimited),
+      probe_high(cgroup_mount, gunbc.host.host_budget_preflight.ProbeUnlimited)
     ]
   ) {
-    PreflightNoBoundingBudget { probes: lines } =>
-      length(lines) == 6
-        && string_contains(s: join(lines, " | "), pattern: "memory.max (/sys/fs/cgroup/system.slice/actions-runner@srv1.service/step)")
-        && string_contains(s: join(lines, " | "), pattern: "memory.high (/sys/fs/cgroup/system.slice/actions-runner@srv1.service)")
-        && string_contains(s: join(lines, " | "), pattern: "memory.max (/sys/fs/cgroup)")
+    gunbc.host.host_budget_preflight.PreflightNoBoundingBudget { probes: lines } =>
+      std.algebra.length(lines) == 6
+        && std.algebra.string_contains(s: join(lines, " | "), pattern: "memory.max (/sys/fs/cgroup/system.slice/actions-runner@srv1.service/step)")
+        && std.algebra.string_contains(s: join(lines, " | "), pattern: "memory.high (/sys/fs/cgroup/system.slice/actions-runner@srv1.service)")
+        && std.algebra.string_contains(s: join(lines, " | "), pattern: "memory.max (/sys/fs/cgroup)")
     _ => false
   }
 }

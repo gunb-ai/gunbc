@@ -1,19 +1,14 @@
 module gunbc.spark.serving_subject
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, declaration_ref_display_key }
-import product.host_identity { HostIdentity }
-import gunbc.spark.fabric_switch_observed { FabricGroup, fabric_group_wire }
-import gunbc.spark.serving_arm_placement { glm_group_b_serving_arm }
 
 type ServingSubject
-  = PairServingUnitOn { group: FabricGroup }
-  | PlacedServingArm { arm: DeclarationRef }
+  = PairServingUnitOn { group: gunbc.spark.fabric_switch_observed.FabricGroup }
+  | PlacedServingArm { arm: std.decl_ref.DeclarationRef }
 
-fn serving_subject_wire(s: ServingSubject) -> NonEmptyStr {
+fn serving_subject_wire(s: ServingSubject) -> std.types.NonEmptyStr {
   match s {
-    PairServingUnitOn { group: g } => join(["pair-unit@", fabric_group_wire(g: g) as String], "") as NonEmptyStr
-    PlacedServingArm { arm: a } => join(["arm@", declaration_ref_display_key(ref: a)], "") as NonEmptyStr
+    PairServingUnitOn { group: g } => join(["pair-unit@", gunbc.spark.fabric_switch_observed.fabric_group_wire(g: g) as String], "") as std.types.NonEmptyStr
+    PlacedServingArm { arm: a } => join(["arm@", std.decl_ref.declaration_ref_display_key(ref: a)], "") as std.types.NonEmptyStr
   }
 }
 
@@ -21,18 +16,18 @@ fn serving_subject_eq(a: ServingSubject, b: ServingSubject) -> Bool {
   (serving_subject_wire(s: a) as String) == (serving_subject_wire(s: b) as String)
 }
 
-data glm_group_b_serving_subject: ServingSubject = PlacedServingArm { arm: glm_group_b_serving_arm }
+data glm_group_b_serving_subject: ServingSubject = PlacedServingArm { arm: gunbc.spark.serving_arm_placement.glm_group_b_serving_arm }
 
 type ServingRulingCitation {
-  decider: NonEmptyStr
-  ruled_on: NonEmptyStr
-  ruled: NonEmptyStr
+  decider: std.types.NonEmptyStr
+  ruled_on: std.types.NonEmptyStr
+  ruled: std.types.NonEmptyStr
 }
 
 type SparkServingReservation {
   subject: ServingSubject
-  hosts: List<HostIdentity>
+  hosts: std.types.List<product.host_identity.HostIdentity>
   basis: ServingRulingCitation
 }
 
-data spark_serving_reservations: List<SparkServingReservation> = []
+data spark_serving_reservations: std.types.List<SparkServingReservation> = []

@@ -1,29 +1,5 @@
 module gunbc.membership_reconcile
 
-import std.types { String, List, Bool, Int }
-import std.keyed_row { KeyedRow }
-import std.keyed_roster {
-  KeyedRosterBuild,
-  KeyedRosterBuilt,
-  KeyedRosterBuildDuplicateKey,
-  keyed_roster_build,
-}
-import std.key_relation {
-  KeyRelation,
-  ScopedKey,
-  KeyedResourceRelation,
-  keyed_resource_subject_value_eq,
-  key_relation_scoped_key,
-  key_relation_scoped_key_eq,
-}
-import std.change {
-  KeyedPatch, KeyedDiffHunk,
-  KeyedDiffAddedHunk, KeyedDiffRemovedHunk, KeyedDiffModifiedHunk,
-  keyed_two_way_diff,
-}
-import gunbc.ownership { Ownership, Owned, Ensured }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 type TeardownRefusalCause = MemberNotOwned | OwnershipUnknown | RosterDuplicateKey { roster: MembershipRosterSide }
 
@@ -39,7 +15,7 @@ type MemberAction<M, At>
     }
 
 type MembershipPlan<M, At> {
-  actions: List<MemberAction<M, At>>
+  actions: std.types.List<MemberAction<M, At>>
 }
 
 type MemberEffect<M>
@@ -53,8 +29,8 @@ type MemberRefusal<M> {
 }
 
 type EffectsOrRefusal<M>
-  = EffectsReady { effects: List<MemberEffect<M>> }
-  | ApplyRefused { refusals: List<MemberRefusal<M>> }
+  = EffectsReady { effects: std.types.List<MemberEffect<M>> }
+  | ApplyRefused { refusals: std.types.List<MemberRefusal<M>> }
 
 type MembershipRosterSide = MembershipDesiredRoster | MembershipObservedRoster
 
@@ -63,32 +39,32 @@ type MembershipReconcileOutcome<M, K>
   | MembershipReconcileDuplicateKey {
       roster: MembershipRosterSide,
       key: K,
-      first: KeyedRow<K, M>,
-      duplicate: KeyedRow<K, M>,
+      first: std.keyed_row.KeyedRow<K, M>,
+      duplicate: std.keyed_row.KeyedRow<K, M>,
     }
 
 type MembershipReconcileScopedOutcome<M, Relation, Scope, K>
-  = MembershipReconcileScopedReady { plan: MembershipPlan<M, ScopedKey<Relation, Scope, K>> }
+  = MembershipReconcileScopedReady { plan: MembershipPlan<M, std.key_relation.ScopedKey<Relation, Scope, K>> }
   | MembershipReconcileDuplicateScopedKey {
       roster: MembershipRosterSide,
-      key: ScopedKey<Relation, Scope, K>,
-      first: KeyedRow<ScopedKey<Relation, Scope, K>, M>,
-      duplicate: KeyedRow<ScopedKey<Relation, Scope, K>, M>,
+      key: std.key_relation.ScopedKey<Relation, Scope, K>,
+      first: std.keyed_row.KeyedRow<std.key_relation.ScopedKey<Relation, Scope, K>, M>,
+      duplicate: std.keyed_row.KeyedRow<std.key_relation.ScopedKey<Relation, Scope, K>, M>,
     }
 
 fn plain_member_rows<M, K>(
-  members: List<M>,
+  members: std.types.List<M>,
   key_of: fn(M) -> K,
-) -> List<KeyedRow<K, M>> {
-  map(members, m => KeyedRow { row_key: key_of(m), value: m })
+) -> std.types.List<std.keyed_row.KeyedRow<K, M>> {
+  map(members, m => std.keyed_row.KeyedRow { row_key: key_of(m), value: m })
 }
 
 fn membership_plain_roster_build<M, K>(
-  members: List<M>,
+  members: std.types.List<M>,
   key_of: fn(M) -> K,
   key_eq: fn(K, K) -> Bool,
-) -> KeyedRosterBuild<K, M> {
-  keyed_roster_build(
+) -> std.keyed_roster.KeyedRosterBuild<K, M> {
+  std.keyed_roster.keyed_roster_build(
     incomings: plain_member_rows(members: members, key_of: key_of),
     key_eq: key_eq,
   )
@@ -98,25 +74,25 @@ type RemovalAdmission
   = RemovalAdmitted
   | RemovalRefused { cause: TeardownRefusalCause }
 
-fn removal_admission<M>(existing: M, ownership_of: fn(M) -> Ownership?) -> RemovalAdmission {
+fn removal_admission<M>(existing: M, ownership_of: fn(M) -> gunbc.ownership.Ownership?) -> RemovalAdmission {
   match ownership_of(existing) {
     Present { value: own } =>
       match own {
-        Owned => RemovalAdmitted
-        Ensured => RemovalRefused { cause: MemberNotOwned }
+        gunbc.ownership.Owned => RemovalAdmitted
+        gunbc.ownership.Ensured => RemovalRefused { cause: MemberNotOwned }
       }
     Absent => RemovalRefused { cause: OwnershipUnknown }
   }
 }
 
 fn plain_hunk_to_action<M, K>(
-  hunk: KeyedDiffHunk<K, M>,
-  ownership_of: fn(M) -> Ownership?,
+  hunk: std.change.KeyedDiffHunk<K, M>,
+  ownership_of: fn(M) -> gunbc.ownership.Ownership?,
 ) -> MemberAction<M, K> {
   match hunk {
-    KeyedDiffAddedHunk { hunk_key: at, to: m } => MemberAdded { at: at, to: m }
-    KeyedDiffModifiedHunk { hunk_key: at, from: f, to: t } => MemberChanged { at: at, from: f, to: t }
-    KeyedDiffRemovedHunk { hunk_key: at, from: m } =>
+    std.change.KeyedDiffAddedHunk { hunk_key: at, to: m } => MemberAdded { at: at, to: m }
+    std.change.KeyedDiffModifiedHunk { hunk_key: at, from: f, to: t } => MemberChanged { at: at, from: f, to: t }
+    std.change.KeyedDiffRemovedHunk { hunk_key: at, from: m } =>
       match removal_admission(existing: m, ownership_of: ownership_of) {
         RemovalAdmitted => MemberRemoved { at: at, from: m }
         RemovalRefused { cause: c } => MemberRemovalRefused { from: m, cause: c }
@@ -125,13 +101,13 @@ fn plain_hunk_to_action<M, K>(
 }
 
 fn membership_reconcile_built<M, K>(
-  desired_rows: List<KeyedRow<K, M>>,
-  observed_rows: List<KeyedRow<K, M>>,
+  desired_rows: std.types.List<std.keyed_row.KeyedRow<K, M>>,
+  observed_rows: std.types.List<std.keyed_row.KeyedRow<K, M>>,
   key_eq: fn(K, K) -> Bool,
   value_eq: fn(M, M) -> Bool,
-  ownership_of: fn(M) -> Ownership?,
+  ownership_of: fn(M) -> gunbc.ownership.Ownership?,
 ) -> MembershipPlan<M, K> {
-  let patch = keyed_two_way_diff(
+  let patch = std.change.keyed_two_way_diff(
     left: observed_rows,
     right: desired_rows,
     key_eq: key_eq,
@@ -143,31 +119,31 @@ fn membership_reconcile_built<M, K>(
 }
 
 fn membership_reconcile<M, K>(
-  desired: List<M>,
-  observed: List<M>,
+  desired: std.types.List<M>,
+  observed: std.types.List<M>,
   key_of: fn(M) -> K,
   key_eq: fn(K, K) -> Bool,
   value_eq: fn(M, M) -> Bool,
-  ownership_of: fn(M) -> Ownership?,
+  ownership_of: fn(M) -> gunbc.ownership.Ownership?,
 ) -> MembershipReconcileOutcome<M, K> {
   match membership_plain_roster_build(members: desired, key_of: key_of, key_eq: key_eq) {
-    KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
+    std.keyed_roster.KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
       MembershipReconcileDuplicateKey {
         roster: MembershipDesiredRoster,
         key: k,
         first: f,
         duplicate: d,
       }
-    KeyedRosterBuilt { rows: desired_rows } =>
+    std.keyed_roster.KeyedRosterBuilt { rows: desired_rows } =>
       match membership_plain_roster_build(members: observed, key_of: key_of, key_eq: key_eq) {
-        KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
+        std.keyed_roster.KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
           MembershipReconcileDuplicateKey {
             roster: MembershipObservedRoster,
             key: k,
             first: f,
             duplicate: d,
           }
-        KeyedRosterBuilt { rows: observed_rows } =>
+        std.keyed_roster.KeyedRosterBuilt { rows: observed_rows } =>
           MembershipReconcileReady {
             plan: membership_reconcile_built(
               desired_rows: desired_rows,
@@ -196,35 +172,35 @@ fn membership_plan_admitting_outcome<M, K>(
 }
 
 fn scoped_member_rows<M, Relation, Scope, K>(
-  members: List<M>,
-  relation: KeyRelation<Relation, M, Scope, K>,
-) -> List<KeyedRow<ScopedKey<Relation, Scope, K>, M>> {
+  members: std.types.List<M>,
+  relation: std.key_relation.KeyRelation<Relation, M, Scope, K>,
+) -> std.types.List<std.keyed_row.KeyedRow<std.key_relation.ScopedKey<Relation, Scope, K>, M>> {
   map(members, m =>
-    KeyedRow {
-      row_key: key_relation_scoped_key(relation: relation, subject: m),
+    std.keyed_row.KeyedRow {
+      row_key: std.key_relation.key_relation_scoped_key(relation: relation, subject: m),
       value: m,
     }
   )
 }
 
 fn membership_scoped_roster_build<M, Relation, Scope, K>(
-  members: List<M>,
-  relation: KeyRelation<Relation, M, Scope, K>,
-) -> KeyedRosterBuild<ScopedKey<Relation, Scope, K>, M> {
-  keyed_roster_build(
+  members: std.types.List<M>,
+  relation: std.key_relation.KeyRelation<Relation, M, Scope, K>,
+) -> std.keyed_roster.KeyedRosterBuild<std.key_relation.ScopedKey<Relation, Scope, K>, M> {
+  std.keyed_roster.keyed_roster_build(
     incomings: scoped_member_rows(members: members, relation: relation),
-    key_eq: fn(a, b) { key_relation_scoped_key_eq(relation: relation, a: a, b: b) },
+    key_eq: fn(a, b) { std.key_relation.key_relation_scoped_key_eq(relation: relation, a: a, b: b) },
   )
 }
 
 fn scoped_hunk_to_action<M, Relation, Scope, K>(
-  hunk: KeyedDiffHunk<ScopedKey<Relation, Scope, K>, M>,
-  ownership_of: fn(M) -> Ownership?,
-) -> MemberAction<M, ScopedKey<Relation, Scope, K>> {
+  hunk: std.change.KeyedDiffHunk<std.key_relation.ScopedKey<Relation, Scope, K>, M>,
+  ownership_of: fn(M) -> gunbc.ownership.Ownership?,
+) -> MemberAction<M, std.key_relation.ScopedKey<Relation, Scope, K>> {
   match hunk {
-    KeyedDiffAddedHunk { hunk_key: at, to: m } => MemberAdded { at: at, to: m }
-    KeyedDiffModifiedHunk { hunk_key: at, from: f, to: t } => MemberChanged { at: at, from: f, to: t }
-    KeyedDiffRemovedHunk { hunk_key: at, from: m } =>
+    std.change.KeyedDiffAddedHunk { hunk_key: at, to: m } => MemberAdded { at: at, to: m }
+    std.change.KeyedDiffModifiedHunk { hunk_key: at, from: f, to: t } => MemberChanged { at: at, from: f, to: t }
+    std.change.KeyedDiffRemovedHunk { hunk_key: at, from: m } =>
       match removal_admission(existing: m, ownership_of: ownership_of) {
         RemovalAdmitted => MemberRemoved { at: at, from: m }
         RemovalRefused { cause: c } => MemberRemovalRefused { from: m, cause: c }
@@ -233,17 +209,17 @@ fn scoped_hunk_to_action<M, Relation, Scope, K>(
 }
 
 fn membership_reconcile_scoped_built<M, Relation, Scope, K, State>(
-  desired_rows: List<KeyedRow<ScopedKey<Relation, Scope, K>, M>>,
-  observed_rows: List<KeyedRow<ScopedKey<Relation, Scope, K>, M>>,
-  resource: KeyedResourceRelation<Relation, M, Scope, K, State>,
-  ownership_of: fn(M) -> Ownership?,
-) -> MembershipPlan<M, ScopedKey<Relation, Scope, K>> {
+  desired_rows: std.types.List<std.keyed_row.KeyedRow<std.key_relation.ScopedKey<Relation, Scope, K>, M>>,
+  observed_rows: std.types.List<std.keyed_row.KeyedRow<std.key_relation.ScopedKey<Relation, Scope, K>, M>>,
+  resource: std.key_relation.KeyedResourceRelation<Relation, M, Scope, K, State>,
+  ownership_of: fn(M) -> gunbc.ownership.Ownership?,
+) -> MembershipPlan<M, std.key_relation.ScopedKey<Relation, Scope, K>> {
   let relation = resource.key
-  let value_eq = keyed_resource_subject_value_eq(resource: resource)
-  let patch = keyed_two_way_diff(
+  let value_eq = std.key_relation.keyed_resource_subject_value_eq(resource: resource)
+  let patch = std.change.keyed_two_way_diff(
     left: observed_rows,
     right: desired_rows,
-    key_eq: fn(a, b) { key_relation_scoped_key_eq(relation: relation, a: a, b: b) },
+    key_eq: fn(a, b) { std.key_relation.key_relation_scoped_key_eq(relation: relation, a: a, b: b) },
     value_eq: value_eq,
   )
   MembershipPlan {
@@ -252,30 +228,30 @@ fn membership_reconcile_scoped_built<M, Relation, Scope, K, State>(
 }
 
 fn membership_reconcile_scoped<M, Relation, Scope, K, State>(
-  desired: List<M>,
-  observed: List<M>,
-  resource: KeyedResourceRelation<Relation, M, Scope, K, State>,
-  ownership_of: fn(M) -> Ownership?,
+  desired: std.types.List<M>,
+  observed: std.types.List<M>,
+  resource: std.key_relation.KeyedResourceRelation<Relation, M, Scope, K, State>,
+  ownership_of: fn(M) -> gunbc.ownership.Ownership?,
 ) -> MembershipReconcileScopedOutcome<M, Relation, Scope, K> {
   let relation = resource.key
   match membership_scoped_roster_build(members: desired, relation: relation) {
-    KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
+    std.keyed_roster.KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
       MembershipReconcileDuplicateScopedKey {
         roster: MembershipDesiredRoster,
         key: k,
         first: f,
         duplicate: d,
       }
-    KeyedRosterBuilt { rows: desired_rows } =>
+    std.keyed_roster.KeyedRosterBuilt { rows: desired_rows } =>
       match membership_scoped_roster_build(members: observed, relation: relation) {
-        KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
+        std.keyed_roster.KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
           MembershipReconcileDuplicateScopedKey {
             roster: MembershipObservedRoster,
             key: k,
             first: f,
             duplicate: d,
           }
-        KeyedRosterBuilt { rows: observed_rows } =>
+        std.keyed_roster.KeyedRosterBuilt { rows: observed_rows } =>
           MembershipReconcileScopedReady {
             plan: membership_reconcile_scoped_built(
               desired_rows: desired_rows,
@@ -290,7 +266,7 @@ fn membership_reconcile_scoped<M, Relation, Scope, K, State>(
 
 fn membership_plan_admitting_scoped_outcome<M, Relation, Scope, K>(
   outcome: MembershipReconcileScopedOutcome<M, Relation, Scope, K>,
-) -> MembershipPlan<M, ScopedKey<Relation, Scope, K>> {
+) -> MembershipPlan<M, std.key_relation.ScopedKey<Relation, Scope, K>> {
   match outcome {
     MembershipReconcileScopedReady { plan: plan } => plan
     MembershipReconcileDuplicateScopedKey { first: f, duplicate: d, key: _, roster: r } =>
@@ -377,11 +353,11 @@ fn membership_refusal_count<M, At>(plan: MembershipPlan<M, At>) -> Int {
   membership_tally(plan: plan).refusals
 }
 
-data membership_effects_wholesale_refuse_policy_trigger: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data membership_effects_wholesale_refuse_policy_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.membership_reconcile",
     decl_name: "membership_effects",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }

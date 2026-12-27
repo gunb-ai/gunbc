@@ -1,88 +1,73 @@
 module test.claim.scm.scm_authoring_witness
 
-import std.types { Bool, String, List }
-import v2.std.node { Node, Symbol, TypeNode, ComputationNode, Atom, node_synthetic }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.proposal {
-  Requirement,
-  RequireBinding,
-  RequireBindingAbsent,
-  Proposal,
-  requirement_role,
-}
-import gunbc.scm.authoring {
-  author_requirement,
-  proposal_states_role,
-  empty_proposal,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn authoring_witness_role_a() -> v2.std.node.Symbol { ^a }
+fn authoring_witness_role_b() -> v2.std.node.Symbol { ^b }
+
+fn authoring_witness_atom(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [])
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn authoring_witness_role_a() -> Symbol { ^a }
-fn authoring_witness_role_b() -> Symbol { ^b }
-
-fn authoring_witness_atom(name: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: name } }, children: [])
+fn authoring_witness_role_names(proposal: gunbc.scm.proposal.Proposal) -> std.types.List<String> {
+  map(proposal.requirements, r => gunbc.scm.proposal.requirement_role(r: r) as String)
 }
 
-fn authoring_witness_role_names(proposal: Proposal) -> List<String> {
-  map(proposal.requirements, r => requirement_role(r: r) as String)
-}
-
-fn authoring_witness_value_name(r: Requirement) -> String {
+fn authoring_witness_value_name(r: gunbc.scm.proposal.Requirement) -> String {
   match r {
-    RequireBinding { role: _, value: v } =>
+    gunbc.scm.proposal.RequireBinding { role: _, value: v } =>
       match v.kind {
-        TypeNode { connective: Atom { identity: n } } => n as String
-        TypeNode { connective: _ } => "not-an-atom"
-        ComputationNode { behavior: _ } => "not-a-type-node"
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: n } } => n as String
+        v2.std.node.TypeNode { connective: _ } => "not-an-atom"
+        v2.std.node.ComputationNode { behavior: _ } => "not-a-type-node"
       }
-    RequireBindingAbsent { role: _ } => "absent"
+    gunbc.scm.proposal.RequireBindingAbsent { role: _ } => "absent"
   }
 }
 
-fn authoring_witness_value_for_role(proposal: Proposal, role: Symbol) -> String {
+fn authoring_witness_value_for_role(proposal: gunbc.scm.proposal.Proposal, role: v2.std.node.Symbol) -> String {
   fold(proposal.requirements, init: "none", f: fn(found, r) {
     if found == "none" {
-      if (requirement_role(r: r) as String) == (role as String) { authoring_witness_value_name(r: r) } else { found }
+      if (gunbc.scm.proposal.requirement_role(r: r) as String) == (role as String) { authoring_witness_value_name(r: r) } else { found }
     } else { found }
   })
 }
 
 test fn authoring_one_requirement_states_its_role() -> Bool {
-  let p = author_requirement(
-    proposal: empty_proposal(),
-    requirement: RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
+  let p = gunbc.scm.authoring.author_requirement(
+    proposal: gunbc.scm.authoring.empty_proposal(),
+    requirement: gunbc.scm.proposal.RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
   )
-  proposal_states_role(proposal: p, role: authoring_witness_role_a())
-    && !proposal_states_role(proposal: p, role: authoring_witness_role_b())
+  gunbc.scm.authoring.proposal_states_role(proposal: p, role: authoring_witness_role_a())
+    && !gunbc.scm.authoring.proposal_states_role(proposal: p, role: authoring_witness_role_b())
     && count(p.requirements) == 1
 }
 
 test fn re_authoring_a_role_replaces_rather_than_accumulating() -> Bool {
-  let p1 = author_requirement(
-    proposal: empty_proposal(),
-    requirement: RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
+  let p1 = gunbc.scm.authoring.author_requirement(
+    proposal: gunbc.scm.authoring.empty_proposal(),
+    requirement: gunbc.scm.proposal.RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
   )
-  let p2 = author_requirement(
+  let p2 = gunbc.scm.authoring.author_requirement(
     proposal: p1,
-    requirement: RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v2) },
+    requirement: gunbc.scm.proposal.RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v2) },
   )
   count(p2.requirements) == 1 && authoring_witness_value_for_role(proposal: p2, role: authoring_witness_role_a()) == "v2"
 }
 
 test fn re_authoring_a_role_leaves_other_roles_untouched() -> Bool {
-  let p1 = author_requirement(
-    proposal: empty_proposal(),
-    requirement: RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
+  let p1 = gunbc.scm.authoring.author_requirement(
+    proposal: gunbc.scm.authoring.empty_proposal(),
+    requirement: gunbc.scm.proposal.RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
   )
-  let p2 = author_requirement(
+  let p2 = gunbc.scm.authoring.author_requirement(
     proposal: p1,
-    requirement: RequireBinding { role: authoring_witness_role_b(), value: authoring_witness_atom(name: ^other) },
+    requirement: gunbc.scm.proposal.RequireBinding { role: authoring_witness_role_b(), value: authoring_witness_atom(name: ^other) },
   )
-  let p3 = author_requirement(
+  let p3 = gunbc.scm.authoring.author_requirement(
     proposal: p2,
-    requirement: RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v2) },
+    requirement: gunbc.scm.proposal.RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v2) },
   )
   count(p3.requirements) == 2
     && authoring_witness_value_for_role(proposal: p3, role: authoring_witness_role_a()) == "v2"
@@ -90,26 +75,26 @@ test fn re_authoring_a_role_leaves_other_roles_untouched() -> Bool {
 }
 
 test fn authoring_an_absence_supersedes_a_present_binding_for_that_role() -> Bool {
-  let p1 = author_requirement(
-    proposal: empty_proposal(),
-    requirement: RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
+  let p1 = gunbc.scm.authoring.author_requirement(
+    proposal: gunbc.scm.authoring.empty_proposal(),
+    requirement: gunbc.scm.proposal.RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
   )
-  let p2 = author_requirement(
+  let p2 = gunbc.scm.authoring.author_requirement(
     proposal: p1,
-    requirement: RequireBindingAbsent { role: authoring_witness_role_a() },
+    requirement: gunbc.scm.proposal.RequireBindingAbsent { role: authoring_witness_role_a() },
   )
   count(p2.requirements) == 1
     && authoring_witness_value_for_role(proposal: p2, role: authoring_witness_role_a()) == "absent"
-    && proposal_states_role(proposal: p2, role: authoring_witness_role_a())
+    && gunbc.scm.authoring.proposal_states_role(proposal: p2, role: authoring_witness_role_a())
 }
 
 test fn authoring_order_of_distinct_roles_is_preserved() -> Bool {
-  let p = author_requirement(
-    proposal: author_requirement(
-      proposal: empty_proposal(),
-      requirement: RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
+  let p = gunbc.scm.authoring.author_requirement(
+    proposal: gunbc.scm.authoring.author_requirement(
+      proposal: gunbc.scm.authoring.empty_proposal(),
+      requirement: gunbc.scm.proposal.RequireBinding { role: authoring_witness_role_a(), value: authoring_witness_atom(name: ^v1) },
     ),
-    requirement: RequireBinding { role: authoring_witness_role_b(), value: authoring_witness_atom(name: ^v2) },
+    requirement: gunbc.scm.proposal.RequireBinding { role: authoring_witness_role_b(), value: authoring_witness_atom(name: ^v2) },
   )
   authoring_witness_role_names(proposal: p) == ["a", "b"]
 }

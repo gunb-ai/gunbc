@@ -1,35 +1,19 @@
 module gunbc.fleet.machine_handle_migration
 
-import std.types { List, Bool, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.content_hash { content_hash_validate_lower_hex_length }
-import std.allocation_roster { AllocationAdmitted }
-import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation {
-  HostnameAllocation, allocated_canonical_hostname, hostname_allocation_admission, allocation_selector_forms, allocation_pending_forms,
-}
-import gunbc.fleet.machine_name_projection { projected_name_derivations }
-import gunbc.runner.runner_machine_name { runner_name_for_allocation, rekey_runner_bindings }
-import gunbc.runner.runner_registration_bindings { retained_runner_bindings }
-import gunbc.host.host_layout { fleet_converge_receipt_path, fleet_converge_receipt_staging_path }
-import gunbc.fleet.fleet_generation_execution { fleet_generation_path }
-import gunbc.runner.runner_host_withdraw_record { runner_host_withdraw_record_path }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.fabric.fabric_cell_converge { fabric_cell_root_path, fabric_cell_slice_name }
 
 type MachineStateKeys {
   receipt: String
   staging: String
   generation: String
-  withdrawal: NonEmptyStr
+  withdrawal: std.types.NonEmptyStr
 }
 
-fn machine_state_keys(machine: HostIdentity) -> MachineStateKeys {
+fn machine_state_keys(machine: product.host_identity.HostIdentity) -> MachineStateKeys {
   MachineStateKeys {
-    receipt: fleet_converge_receipt_path(host: machine as String),
-    staging: fleet_converge_receipt_staging_path(host: machine as String),
-    generation: fleet_generation_path(host: machine as NonEmptyStr),
-    withdrawal: runner_host_withdraw_record_path(host: machine as String),
+    receipt: gunbc.host.host_layout.fleet_converge_receipt_path(host: machine as String),
+    staging: gunbc.host.host_layout.fleet_converge_receipt_staging_path(host: machine as String),
+    generation: gunbc.fleet.fleet_generation_execution.fleet_generation_path(host: machine as std.types.NonEmptyStr),
+    withdrawal: gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: machine as String),
   }
 }
 
@@ -39,17 +23,17 @@ type SlotStateKeys {
   slice: String
 }
 
-fn slot_state_keys(slot: RunnerSlotIdentity) -> SlotStateKeys {
+fn slot_state_keys(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> SlotStateKeys {
   SlotStateKeys {
-    store_key: runner_slot_storage_key(slot: slot),
-    cell_root: fabric_cell_root_path(slot: slot),
-    slice: fabric_cell_slice_name(slot: slot) as String,
+    store_key: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot),
+    cell_root: gunbc.fabric.fabric_cell_converge.fabric_cell_root_path(slot: slot),
+    slice: gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: slot) as String,
   }
 }
 
 type MachineHandleChange {
-  original: HostIdentity
-  replacement: HostIdentity
+  original: product.host_identity.HostIdentity
+  replacement: product.host_identity.HostIdentity
 }
 
 type HandleInventory {
@@ -59,26 +43,26 @@ type HandleInventory {
 }
 
 type HandleMigrationReview
-  = HandleInventoryRequired { rows: List<HandleInventory> }
+  = HandleInventoryRequired { rows: std.types.List<HandleInventory> }
   | HandleMigrationRefused { cause: String }
 
-fn opaque_machine_handle(machine: HostIdentity) -> Bool {
+fn opaque_machine_handle(machine: product.host_identity.HostIdentity) -> Bool {
   let wire = machine as String
   starts_with(s: wire, prefix: "host-") && string_length(s: wire) == 11
-    && content_hash_validate_lower_hex_length(text: substring(s: wire, start: 5, end: 11), expected_hex_digits: 6)
+    && std.content_hash.content_hash_validate_lower_hex_length(text: substring(s: wire, start: 5, end: 11), expected_hex_digits: 6)
 }
 
-fn rekey_allocation(row: HostnameAllocation, changes: List<MachineHandleChange>) -> HostnameAllocation {
+fn rekey_allocation(row: gunbc.hostname_allocation.HostnameAllocation, changes: std.types.List<MachineHandleChange>) -> gunbc.hostname_allocation.HostnameAllocation {
   match filter(changes, change => change.original == row.fleet_slot).first() {
-    Absent => row
-    Present { value: change } =>
-      HostnameAllocation { fleet_slot: change.replacement, name: row.name, next_name: row.next_name }
+    std.optional.Absent => row
+    std.optional.Present { value: change } =>
+      gunbc.hostname_allocation.HostnameAllocation { fleet_slot: change.replacement, name: row.name, next_name: row.next_name }
   }
 }
 
-fn rekey_preserves_names(before: HostnameAllocation, after: HostnameAllocation) -> Bool {
-  let a = projected_name_derivations(machine: before)
-  let b = projected_name_derivations(machine: after)
+fn rekey_preserves_names(before: gunbc.hostname_allocation.HostnameAllocation, after: gunbc.hostname_allocation.HostnameAllocation) -> Bool {
+  let a = gunbc.fleet.machine_name_projection.projected_name_derivations(machine: before)
+  let b = gunbc.fleet.machine_name_projection.projected_name_derivations(machine: after)
   before.name == after.name && before.next_name == after.next_name
     && a.hostname == b.hostname && a.tailnet == b.tailnet && a.runner_prefix == b.runner_prefix
     && a.ssh_host_key_secret_id == b.ssh_host_key_secret_id && a.owner_secret_id == b.owner_secret_id
@@ -87,17 +71,17 @@ fn rekey_preserves_names(before: HostnameAllocation, after: HostnameAllocation) 
     && runner_binding_preserved(before: before, after: after)
 }
 
-fn runner_binding_preserved(before: HostnameAllocation, after: HostnameAllocation) -> Bool {
-  let moved = rekey_runner_bindings(bindings: retained_runner_bindings, before: before.fleet_slot, after: after.fleet_slot)
-  match runner_name_for_allocation(host: before.fleet_slot, name: allocated_canonical_hostname(allocation: before), retained: retained_runner_bindings) {
-    Absent => false
-    Present { value: label } =>
-      runner_name_for_allocation(host: after.fleet_slot, name: allocated_canonical_hostname(allocation: after), retained: moved)
-        == Present { value: label }
+fn runner_binding_preserved(before: gunbc.hostname_allocation.HostnameAllocation, after: gunbc.hostname_allocation.HostnameAllocation) -> Bool {
+  let moved = gunbc.runner.runner_machine_name.rekey_runner_bindings(bindings: gunbc.runner.runner_registration_bindings.retained_runner_bindings, before: before.fleet_slot, after: after.fleet_slot)
+  match gunbc.runner.runner_machine_name.runner_name_for_allocation(host: before.fleet_slot, name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: before), retained: gunbc.runner.runner_registration_bindings.retained_runner_bindings) {
+    std.optional.Absent => false
+    std.optional.Present { value: label } =>
+      gunbc.runner.runner_machine_name.runner_name_for_allocation(host: after.fleet_slot, name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: after), retained: moved)
+        == std.optional.Present { value: label }
   }
 }
 
-fn review_handle_changes_in(rows: List<HostnameAllocation>, retired: List<HostIdentity>, changes: List<MachineHandleChange>) -> HandleMigrationReview {
+fn review_handle_changes_in(rows: std.types.List<gunbc.hostname_allocation.HostnameAllocation>, retired: std.types.List<product.host_identity.HostIdentity>, changes: std.types.List<MachineHandleChange>) -> HandleMigrationReview {
   let legacy = filter(rows, row => !opaque_machine_handle(machine: row.fleet_slot))
   let proposed = map(rows, row => rekey_allocation(row: row, changes: changes))
   if count(rows) == 0 || !all(rows, row => count(filter(rows, other => other.fleet_slot == row.fleet_slot)) == 1) || count(changes) != count(legacy)
@@ -107,14 +91,14 @@ fn review_handle_changes_in(rows: List<HostnameAllocation>, retired: List<HostId
     && !any(retired, key => key == change.original || key == change.replacement)) {
     HandleMigrationRefused { cause: "the migration touches a retired handle or proposes a malformed opaque key" }
   } else if any(rows, row =>
-    any(concat(allocation_selector_forms(allocation: row), allocation_pending_forms(allocation: row)),
+    any(concat(gunbc.hostname_allocation.allocation_selector_forms(allocation: row), gunbc.hostname_allocation.allocation_pending_forms(allocation: row)),
       spelling => any(changes, change => spelling == (change.replacement as String)))) {
     HandleMigrationRefused { cause: "a proposed key is already a machine selector or pending name" }
   } else if !all(rows, row => rekey_preserves_names(before: row, after: rekey_allocation(row: row, changes: changes))) {
     HandleMigrationRefused { cause: "a projected resource still depends on the spelling of a legacy handle" }
   } else {
-    match hostname_allocation_admission(allocations: proposed) {
-      AllocationAdmitted { roster: _ } =>
+    match gunbc.hostname_allocation.hostname_allocation_admission(allocations: proposed) {
+      std.allocation_roster.AllocationAdmitted { roster: _ } =>
         HandleInventoryRequired { rows: map(changes, change => HandleInventory {
           change: change,
           before: machine_state_keys(machine: change.original),

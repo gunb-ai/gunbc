@@ -1,20 +1,16 @@
 module test.fixture.demanded_scope.service_op_grain
 
-import std.types { Bool, String }
-import extdeps.transports.rest { RestAnswered, RestRefused }
-import test.fixture.rest_exchange_replay_probe
-import test.fixture.demanded_scope.service_op_grain_aligned_probe
 
 fn service_op_spelled_in_entry_body() -> Bool {
-  match test.RestReplay.Observe() {
-    RestAnswered { answer } => answer.message == "accepted"
-    RestRefused { refusal: _ } => false
+  match test.fixture.rest_exchange_replay_probe.test.RestReplay.Observe() {
+    extdeps.transports.rest.RestAnswered { answer } => answer.message == "accepted"
+    extdeps.transports.rest.RestRefused { refusal: _ } => false
   }
 }
 
 fn service_op_spelled_in_aligned_namespace_body() -> Bool {
-  match service_op_grain_aligned_probe.SvcAligned.Observe() {
-    RestAnswered { answer } => answer.message == "accepted"
-    RestRefused { refusal: _ } => false
+  match test.fixture.demanded_scope.service_op_grain_aligned_probe.service_op_grain_aligned_probe.SvcAligned.Observe() {
+    extdeps.transports.rest.RestAnswered { answer } => answer.message == "accepted"
+    extdeps.transports.rest.RestRefused { refusal: _ } => false
   }
 }

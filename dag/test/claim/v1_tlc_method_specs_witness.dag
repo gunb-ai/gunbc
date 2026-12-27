@@ -1,11 +1,5 @@
 module test.claim.v1_tlc_method_specs_witness
 
-import std.types { Bool }
-import std.algebra { string_contains }
-import extdeps.languages.rust.emit {
-  rust_simple_method_specs,
-  rust_simple_method_spec,
-}
 
 data wrapping_method_names: List<String> = [
   "split", "enumerate", "chars", "skip", "take"
@@ -20,28 +14,28 @@ data specialized_method_names: List<String> = [
 ]
 
 fn spec_found(method: String) -> Bool {
-  match rust_simple_method_spec(method) {
+  match extdeps.languages.rust.emit.rust_simple_method_spec(method) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
 fn spec_wraps(method: String) -> Bool {
-  match rust_simple_method_spec(method) {
+  match extdeps.languages.rust.emit.rust_simple_method_spec(method) {
     Present { value: spec } => spec.wraps_result
     Absent => false
   }
 }
 
 fn spelling_matches(method: String, token: String) -> Bool {
-  match rust_simple_method_spec(method) {
-    Present { value: spec } => string_contains(s: spec.template, pattern: token)
+  match extdeps.languages.rust.emit.rust_simple_method_spec(method) {
+    Present { value: spec } => std.algebra.string_contains(s: spec.template, pattern: token)
     Absent => false
   }
 }
 
 fn wraps_iff(method: String, expected: Bool) -> Bool {
-  match rust_simple_method_spec(method) {
+  match extdeps.languages.rust.emit.rust_simple_method_spec(method) {
     Present { value: spec } => spec.wraps_result == expected
     Absent => false
   }
@@ -66,7 +60,7 @@ test fn exactly_the_named_simple_methods_wrap() -> Bool {
 }
 
 test fn a_missing_method_has_no_simple_spec() -> Bool {
-  match rust_simple_method_spec("no_such_method") {
+  match extdeps.languages.rust.emit.rust_simple_method_spec("no_such_method") {
     Absent => true
     Present { value: _ } => false
   }
@@ -77,8 +71,8 @@ test fn a_specialized_method_has_no_simple_spec() -> Bool {
 }
 
 test fn every_simple_row_is_accounted_for() -> Bool {
-  count(rust_simple_method_specs |> filter(s => s.wraps_result) |> filter(s => count(wrapping_method_names |> filter(w => w == s.method_name)) == 1))
-    == count(rust_simple_method_specs |> filter(s => s.wraps_result))
+  count(extdeps.languages.rust.emit.rust_simple_method_specs |> filter(s => s.wraps_result) |> filter(s => count(wrapping_method_names |> filter(w => w == s.method_name)) == 1))
+    == count(extdeps.languages.rust.emit.rust_simple_method_specs |> filter(s => s.wraps_result))
     && count(non_wrapping_method_names |> filter(n => !spec_wraps(n))) == count(non_wrapping_method_names)
     && count(wrapping_method_names |> filter(n => spec_found(n))) == count(wrapping_method_names)
     && count(non_wrapping_method_names |> filter(n => spec_found(n))) == count(non_wrapping_method_names)

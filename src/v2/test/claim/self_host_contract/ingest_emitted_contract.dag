@@ -1,22 +1,17 @@
 module v2.test.claim.self_host_contract.ingest_emitted_contract
 
-import v2.compiler.ingest { parse_atom_frontier_class }
-import std.types { Map }
-import std.algebra { empty_map, map_insert }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Node, Symbol, Atom, TypeNode, node_synthetic }
 
-type IgcReading = IgcClass { class: Symbol } | IgcRefused
+type IgcReading = IgcClass { class: v2.std.node.Symbol } | IgcRefused
 
-fn igc_class_of(identity: Symbol) -> IgcReading {
-  match parse_atom_frontier_class(
-    atom: node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: []),
+fn igc_class_of(identity: v2.std.node.Symbol) -> IgcReading {
+  match v2.compiler.ingest.parse_atom_frontier_class(
+    atom: v2.std.node.node_synthetic(kind: (v2.std.node.TypeNode { connective: (v2.std.node.Atom { identity: identity }) }), children: []),
     atom_identity: identity,
-    binding_to_class: map_insert(m: empty_map(), key: ^fn_name, value: ^Ident),
-    token_classes: map_insert(m: empty_map(), key: ^LParen, value: ^LParen)
+    binding_to_class: std.algebra.map_insert(m: std.algebra.empty_map(), key: ^fn_name, value: ^Ident),
+    token_classes: std.algebra.map_insert(m: std.algebra.empty_map(), key: ^LParen, value: ^LParen)
   ) {
-    Accepted { value: class, diagnostics: _ } => IgcClass { class: class }
-    Rejected { diagnostics: _ } => IgcRefused
+    v2.std.diagnostic.Accepted { value: class, diagnostics: _ } => IgcClass { class: class }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => IgcRefused
   }
 }
 

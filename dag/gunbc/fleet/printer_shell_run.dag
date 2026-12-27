@@ -1,27 +1,20 @@
 module gunbc.fleet.printer_shell_run
 
-import std.types { String, NonEmptyStr }
-import std.process { ProcessExit, exit_failure }
-import gunbc.actions_run_binding { actions_variable_trimmed }
-import gunbc.auth.approval_gate { approval_instant_now }
-import gunbc.fleet.printer_selection { select_printer, PrinterSelected, PrinterSelectionRefused }
-import gunbc.fleet.printer_credential_source { HostCustodyCredentialSource }
-import gunbc.fleet.printer_workflow_run { printer_operation }
 
-fn run() -> ProcessExit {
-  match approval_instant_now() {
-    Absent => exit_failure(reason: "ShellRunClockUnreadable: the shell route mints its run id from the clock and refuses rather than reuse a constant id")
+fn run() -> std.process.ProcessExit {
+  match gunbc.auth.approval_gate.approval_instant_now() {
+    Absent => std.process.exit_failure(reason: "ShellRunClockUnreadable: the shell route mints its run id from the clock and refuses rather than reuse a constant id")
     Present { value: at } =>
-      match select_printer(name: actions_variable_trimmed(name: "PRINTER_TARGET")) {
-        PrinterSelectionRefused => exit_failure(reason: "Printer identity is not in the fleet roster")
-        PrinterSelected { printer: printer } => {
+      match gunbc.fleet.printer_selection.select_printer(name: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_TARGET")) {
+        gunbc.fleet.printer_selection.PrinterSelectionRefused => std.process.exit_failure(reason: "Printer identity is not in the fleet roster")
+        gunbc.fleet.printer_selection.PrinterSelected { printer: printer } => {
           let run_id = concat("shell-", at as String)
-          printer_operation(
-          operation: actions_variable_trimmed(name: "PRINTER_OPERATION"), printer: printer,
-          credential_source: HostCustodyCredentialSource { run_id: run_id },
-          request_id: actions_variable_trimmed(name: "PRINTER_REQUEST_ID"), root: actions_variable_trimmed(name: "PRINTER_ROOT"),
-          plate: actions_variable_trimmed(name: "PRINTER_PLATE"),
-          recipe: actions_variable_trimmed(name: "PRINTER_RECIPE"), revision: actions_variable_trimmed(name: "PRINTER_SOURCE_REVISION"),
+          gunbc.fleet.printer_workflow_run.printer_operation(
+          operation: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_OPERATION"), printer: printer,
+          credential_source: gunbc.fleet.printer_credential_source.HostCustodyCredentialSource { run_id: run_id },
+          request_id: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_REQUEST_ID"), root: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_ROOT"),
+          plate: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_PLATE"),
+          recipe: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_RECIPE"), revision: gunbc.actions_run_binding.actions_variable_trimmed(name: "PRINTER_SOURCE_REVISION"),
           run_id: run_id)
         }
       }

@@ -1,104 +1,89 @@
 module extdeps.gpu.nvidia_t4
 
-import std.types { List, NonEmptyStr }
-import std.optional { Present }
-import std.measure { hardware_thread_count, bandwidth, watt, gibibyte, gibibyte_to_byte_size, micrometer }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_field_ref }
-import extdeps.gpu.types { GpuDeviceCatalogRow, GpuBoardCatalogFacts, GpuBoardAdmission, admit_gpu_board, Cuda, GpuComputeCapability, PassiveThermalSolution, PcieAddInBoard, RatedBoardPower, SingleGpu, cuda_gpus_page_authority }
-import extdeps.memory.types { MemoryFacts, Dram }
-import extdeps.storage.types { Gen3, PcieLink }
-import extdeps.pci.identity { PciDeviceId }
-import extdeps.vendor.nvidia { nvidia }
-import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_supported_chips_authority }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation, CitedFigureStanding, CitedToAuthority }
-import extdeps.gpu.passive_card_row { CardRow, CardLength, LengthFromBracketFace, AirflowBidirectional }
-import extdeps.cited_field { FromCitedFigure, NeedsReading }
-import extdeps.standards.pcie_cem { CemLowProfile, CemLowProfileBracket, CemFullHeightBracket }
-import extdeps.uri { Uri, Https }
 
-data t4_datasheet_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data t4_datasheet_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-t4/t4-tensor-core-datasheet-951643.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_catalogs", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_catalogs", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: t4_datasheet_authority,
   further_citations: [t4_product_brief_authority]
 }
 
-data nvidia_t4_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_t4_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "T4",
   microarchitecture: "Turing",
-  execution_lane_count: Present { value: hardware_thread_count(2560) },
-  memory: MemoryFacts { capacity: gibibyte_to_byte_size(g: gibibyte(count: 16)), memory_kind: Dram },
-  memory_bandwidth: Present { value: bandwidth(count: 300000000000) },
+  execution_lane_count: std.optional.Present { value: std.measure.hardware_thread_count(2560) },
+  memory: extdeps.memory.types.MemoryFacts { capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)), memory_kind: extdeps.memory.types.Dram },
+  memory_bandwidth: std.optional.Present { value: std.measure.bandwidth(count: 300000000000) },
   boost_clock: none,
-  compute_capability: Present { value: GpuComputeCapability { vendor: nvidia, major: 7, minor: 5 } },
-  supported_runtimes: [Cuda],
+  compute_capability: std.optional.Present { value: extdeps.gpu.types.GpuComputeCapability { vendor: extdeps.vendor.nvidia.nvidia, major: 7, minor: 5 } },
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "memory"), authority: t4_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "memory_bandwidth"), authority: t4_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "execution_lane_count"), authority: t4_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "microarchitecture"), authority: t4_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "compute_capability"), authority: cuda_gpus_page_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "memory"), authority: t4_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "memory_bandwidth"), authority: t4_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "execution_lane_count"), authority: t4_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "microarchitecture"), authority: t4_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_catalog", field_name: "compute_capability"), authority: extdeps.gpu.types.cuda_gpus_page_authority },
   ],
   dense_tensor_throughput: [],
 }
 
-data nvidia_t4_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_t4_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "T4",
   gpu: nvidia_t4_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: Present { value: PcieLink { generation: Gen3, lane_count: 16 } } },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 70) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: std.optional.Present { value: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen3, lane_count: 16 } } },
+  board_power: std.optional.Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 70) } },
   zero_power: none,
-  thermal: Present { value: PassiveThermalSolution },
-  pci_device_id: Present { value: "1eb8" as PciDeviceId },
-  driver_listed_name: Present { value: "Tesla T4" },
+  thermal: std.optional.Present { value: extdeps.gpu.types.PassiveThermalSolution },
+  pci_device_id: std.optional.Present { value: "1eb8" as extdeps.pci.identity.PciDeviceId },
+  driver_listed_name: std.optional.Present { value: "Tesla T4" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "attachment"), authority: t4_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "board_power"), authority: t4_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "thermal"), authority: t4_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "pci_device_id"), authority: nvidia_linux_driver_supported_chips_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "attachment"), authority: t4_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "board_power"), authority: t4_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "thermal"), authority: t4_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "pci_device_id"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t4", decl_name: "nvidia_t4_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_t4_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_t4_board_facts)
+data nvidia_t4_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_t4_board_facts)
 
-data nvidia_t4_board_catalogs: List<GpuBoardAdmission> = [nvidia_t4_board_catalog]
+data nvidia_t4_board_catalogs: std.types.List<extdeps.gpu.types.GpuBoardAdmission> = [nvidia_t4_board_catalog]
 
-data t4_product_brief_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-t4/t4-tensor-core-product-brief.pdf" }
+data t4_product_brief_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-t4/t4-tensor-core-product-brief.pdf" }
 }
 
-data t4_brief_standing: CitedFigureStanding = CitedToAuthority { authority: t4_product_brief_authority }
+data t4_brief_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: t4_product_brief_authority }
 
-data nvidia_t4_declared_figure_standings: List<CitedFigureStanding> = [
+data nvidia_t4_declared_figure_standings: std.types.List<extdeps.external_authority.CitedFigureStanding> = [
   t4_brief_standing,
 ]
 
-data t4_card_row: CardRow = CardRow {
+data t4_card_row: extdeps.gpu.passive_card_row.CardRow = extdeps.gpu.passive_card_row.CardRow {
   id: "t4",
   product: "NVIDIA T4 70W Low Profile (PG183 SKU 200)",
-  height_class: FromCitedFigure { value: CemLowProfile, standing: t4_brief_standing },
-  slot_count: FromCitedFigure { value: 1, standing: t4_brief_standing },
-  length: FromCitedFigure { value: CardLength { length: micrometer(count: 169530), reference: LengthFromBracketFace }, standing: t4_brief_standing },
-  height: FromCitedFigure { value: micrometer(count: 68900), standing: t4_brief_standing },
-  brackets: FromCitedFigure { value: [CemLowProfileBracket, CemFullHeightBracket], standing: t4_brief_standing },
-  auxiliary_power: FromCitedFigure { value: [], standing: t4_brief_standing },
-  board_power: FromCitedFigure { value: watt(count: 70), standing: t4_brief_standing },
-  required_airflow: NeedsReading { read_obligation: "NVIDIA document, not read by this repository: the T4's required airflow. PB-09256-001_v05 states only that CFM requirements are identical in both directions and refers system design to the System Design Guide for NVIDIA Enterprise GPU Products (DG-07562-001). Read the figure (CFM or m3/h, with the inlet temperature and static pressure it is stated at) from that guide and convert to ml/s." },
-  airflow_direction: FromCitedFigure { value: AirflowBidirectional, standing: t4_brief_standing },
+  height_class: extdeps.cited_field.FromCitedFigure { value: extdeps.standards.pcie_cem.CemLowProfile, standing: t4_brief_standing },
+  slot_count: extdeps.cited_field.FromCitedFigure { value: 1, standing: t4_brief_standing },
+  length: extdeps.cited_field.FromCitedFigure { value: extdeps.gpu.passive_card_row.CardLength { length: std.measure.micrometer(count: 169530), reference: extdeps.gpu.passive_card_row.LengthFromBracketFace }, standing: t4_brief_standing },
+  height: extdeps.cited_field.FromCitedFigure { value: std.measure.micrometer(count: 68900), standing: t4_brief_standing },
+  brackets: extdeps.cited_field.FromCitedFigure { value: [extdeps.standards.pcie_cem.CemLowProfileBracket, extdeps.standards.pcie_cem.CemFullHeightBracket], standing: t4_brief_standing },
+  auxiliary_power: extdeps.cited_field.FromCitedFigure { value: [], standing: t4_brief_standing },
+  board_power: extdeps.cited_field.FromCitedFigure { value: std.measure.watt(count: 70), standing: t4_brief_standing },
+  required_airflow: extdeps.cited_field.NeedsReading { read_obligation: "NVIDIA document, not read by this repository: the T4's required airflow. PB-09256-001_v05 states only that CFM requirements are identical in both directions and refers system design to the System Design Guide for NVIDIA Enterprise GPU Products (DG-07562-001). Read the figure (CFM or m3/h, with the inlet temperature and static pressure it is stated at) from that guide and convert to ml/s." },
+  airflow_direction: extdeps.cited_field.FromCitedFigure { value: extdeps.gpu.passive_card_row.AirflowBidirectional, standing: t4_brief_standing },
   sources: [
     "NVIDIA T4 70W Low Profile PCIe GPU Accelerator product brief PB-09256-001_v05 (April 2020), www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-t4/t4-tensor-core-product-brief.pdf, sha256 4b94dfc3eb3e94ae06f20d4aa1a4d2d7fbd9115bf5c12d3136f08eec761da698, read 2026-10-29: Overview, Table 1, Airflow Direction Support, Figure 2",
   ],

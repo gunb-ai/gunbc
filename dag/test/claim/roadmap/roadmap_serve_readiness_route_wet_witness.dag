@@ -1,39 +1,5 @@
 module test.claim.roadmap.roadmap_serve_readiness_route_wet_witness
 
-import extdeps.shell
-import std.types { String, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.host.host_layout { srv1_host_layout, instance_receipts_dir }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating,
-}
-import gunbc.roadmap.roadmap_belt_actuate { BeltPassOutcome, BeltPassRecorded }
-import gunbc.roadmap.roadmap_authority {
-  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-}
-import gunbc.roadmap.roadmap_document { RoadmapDocument }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, DailyBodyRenderedUnderThisPlan }
-import gunbc.running_release_identity { running_release_revision_key, running_release_surface_identity_key }
-import gunbc.auth.request_authentication { IngressUnattested }
-import extdeps.http.server { ServeWireHeader, ServeWireResponse }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
-import gunbc.roadmap.roadmap_served_observation {
-  ServedObservationSnapshot, ServedObservationSurface, ServedObservationSource,
-  StandingsJson,
-  served_observation_write_for_instance, served_provenance_surface_field,
-}
-import gunbc.roadmap.roadmap_serve_readiness {
-  roadmap_serve_readiness_path,
-  served_readiness_surface_name, served_readiness_schema,
-  served_readiness_ready_word, served_readiness_pending_word, served_readiness_refused_word,
-  RoadmapServeReadinessReply,
-  RoadmapServeReadinessRefusal, ServeProjectionRefused, ServeAgeLawRefused,
-  roadmap_serve_readiness_refusal_word,
-  ServeReadinessReplyReady, ServeReadinessReplyPending, ServeReadinessReplyRefused,
-  ServeReadinessReplyUnreadable, ServeReadinessReplyTransportRefused,
-  roadmap_serve_readiness_of_body,
-}
 
 data wet_instance_id: String = "served-readiness-route-control"
 data fixture_observed_at: String = "2026-12-01T12:00:00Z"
@@ -43,13 +9,13 @@ data fixture_acceptance_log_head: String = "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d
 data fixture_projection_refusal_detail: String = "the acceptance log is not readable: exit 128"
 
 type WetScratch
-  = WetScratchAcquired { root: FilePath }
+  = WetScratchAcquired { root: std.types.FilePath }
   | WetScratchFailed { reason: String }
 
 fn wet_scratch() -> WetScratch {
-  let mint = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_served_readiness.XXXXXX")
+  let mint = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_served_readiness.XXXXXX")
   if mint.success && (mint.path as String) != "" {
-    WetScratchAcquired { root: mint.path as FilePath }
+    WetScratchAcquired { root: mint.path as std.types.FilePath }
   } else {
     WetScratchFailed { reason: "mktemp -d returned no directory for this claim" }
   }
@@ -59,15 +25,15 @@ type WetRun
   = WetRunNotTaken { reason: String, effects: List<String> }
   | WetRunTaken {
       effects: List<String>,
-      stored: BeltPassOutcome,
+      stored: gunbc.roadmap.roadmap_belt_actuate.BeltPassOutcome,
       placed: Bool,
-      answered: ServeWireResponse,
-      refused: ServeWireResponse,
+      answered: extdeps.http.server.ServeWireResponse,
+      refused: extdeps.http.server.ServeWireResponse,
       cleared: Bool,
     }
 
 type WetPlan
-  = WetPlanTaken { root: FilePath, effects: List<String> }
+  = WetPlanTaken { root: std.types.FilePath, effects: List<String> }
   | WetPlanRefused { reason: String, effects: List<String> }
 
 fn wet_plan(scratch: WetScratch) -> WetPlan {
@@ -87,11 +53,11 @@ fn wet_run(scratch: WetScratch) -> WetRun {
     WetPlanTaken { root, effects } => {
       let root_text = root as String
       let instance = wet_instance(root: root_text)
-      let placed = shell.Mkdir.Parents(path: instance_receipts_dir(instance_root: root_text) as FilePath).success
-      let stored = served_observation_write_for_instance(instance: instance, snapshot: wet_snapshot())
+      let placed = extdeps.shell.shell.Mkdir.Parents(path: gunbc.host.host_layout.instance_receipts_dir(instance_root: root_text) as std.types.FilePath).success
+      let stored = gunbc.roadmap.roadmap_served_observation.served_observation_write_for_instance(instance: instance, snapshot: wet_snapshot())
       let answered = serve_readyz(instance: instance, plan: fn() { accepted_plan() })
       let refused = serve_readyz(instance: instance, plan: fn() { refused_plan() })
-      let cleared = shell.Remove.RecursiveForce(path: root).success
+      let cleared = extdeps.shell.shell.Remove.RecursiveForce(path: root).success
       WetRunTaken {
         effects: effects,
         stored: stored,
@@ -112,92 +78,92 @@ test fn a_failed_allocation_takes_no_effect_and_keeps_its_reason() -> Bool {
   }
 }
 
-fn wet_instance(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: wet_instance_id as NonEmptyStr),
-    instance_id: wet_instance_id as NonEmptyStr,
-    layout: srv1_host_layout(),
-    root: root as FilePath,
-    serve_function: "roadmap_serve_handle_over" as NonEmptyStr,
+fn wet_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: wet_instance_id as std.types.NonEmptyStr),
+    instance_id: wet_instance_id as std.types.NonEmptyStr,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_over" as std.types.NonEmptyStr,
     listen_port: 18138,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn wet_snapshot() -> ServedObservationSnapshot {
-  ServedObservationSnapshot {
+fn wet_snapshot() -> gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
     observed_at: fixture_observed_at,
-    source: ServedObservationSource {
+    source: gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
       source_head: fixture_source_head,
       release_identity: fixture_release_identity,
       acceptance_log_head: fixture_acceptance_log_head,
       acceptance_log_refusal: "",
     },
     surfaces: [
-      ServedObservationSurface { kind: StandingsJson, status: 200, body: "{\"schema\":\"roadmap-standings/v3\",\"rows\":[]}" },
+      gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.StandingsJson, status: 200, body: "{\"schema\":\"roadmap-standings/v3\",\"rows\":[]}" },
     ],
   }
 }
 
-fn written(outcome: BeltPassOutcome) -> Bool {
+fn written(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltPassOutcome) -> Bool {
   match outcome {
-    BeltPassRecorded => true
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => true
     _ => false
   }
 }
 
-fn accepted_plan() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjected {
-    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [] },
+fn accepted_plan() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected {
+    doc: gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [] },
     accepted: [], withheld: [], receipt_mismatched: [],
   }
 }
 
-fn refused_plan() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjectionRefused { detail: fixture_projection_refusal_detail }
+fn refused_plan() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: fixture_projection_refusal_detail }
 }
 
-fn header_value(headers: List<ServeWireHeader>, name: String) -> String {
+fn header_value(headers: List<extdeps.http.server.ServeWireHeader>, name: String) -> String {
   match filter(headers, h => h.name == name).first() {
-    Present { value } => value.value
-    Absent => ""
+    std.optional.Present { value } => value.value
+    std.optional.Absent => ""
   }
 }
 
-fn reply_word(reply: RoadmapServeReadinessReply) -> String {
+fn reply_word(reply: gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadinessReply) -> String {
   match reply {
-    ServeReadinessReplyReady { evidence: _ } => served_readiness_ready_word
-    ServeReadinessReplyPending { arm: _, detail: _ } => served_readiness_pending_word
-    ServeReadinessReplyRefused { arm: _, detail: _ } => served_readiness_refused_word
-    ServeReadinessReplyUnreadable { reason: _ } => ""
-    ServeReadinessReplyTransportRefused { detail: _ } => ""
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyReady { evidence: _ } => gunbc.roadmap.roadmap_serve_readiness.served_readiness_ready_word
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyPending { arm: _, detail: _ } => gunbc.roadmap.roadmap_serve_readiness.served_readiness_pending_word
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyRefused { arm: _, detail: _ } => gunbc.roadmap.roadmap_serve_readiness.served_readiness_refused_word
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyUnreadable { reason: _ } => ""
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyTransportRefused { detail: _ } => ""
   }
 }
 
-fn reply_arm(reply: RoadmapServeReadinessReply) -> String {
+fn reply_arm(reply: gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadinessReply) -> String {
   match reply {
-    ServeReadinessReplyPending { arm: a, detail: _ } => a
-    ServeReadinessReplyRefused { arm: a, detail: _ } => a
-    ServeReadinessReplyReady { evidence: _ } => "bytes_current"
-    ServeReadinessReplyUnreadable { reason: _ } => ""
-    ServeReadinessReplyTransportRefused { detail: _ } => ""
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyPending { arm: a, detail: _ } => a
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyRefused { arm: a, detail: _ } => a
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyReady { evidence: _ } => "bytes_current"
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyUnreadable { reason: _ } => ""
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyTransportRefused { detail: _ } => ""
   }
 }
 
-fn reply_detail(reply: RoadmapServeReadinessReply) -> String {
+fn reply_detail(reply: gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadinessReply) -> String {
   match reply {
-    ServeReadinessReplyPending { arm: _, detail: d } => d
-    ServeReadinessReplyRefused { arm: _, detail: d } => d
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyPending { arm: _, detail: d } => d
+    gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyRefused { arm: _, detail: d } => d
     _ => ""
   }
 }
 
 fn vocabulary_admits(word: String) -> Bool {
-  word == served_readiness_ready_word
-    || word == served_readiness_pending_word
-    || word == served_readiness_refused_word
+  word == gunbc.roadmap.roadmap_serve_readiness.served_readiness_ready_word
+    || word == gunbc.roadmap.roadmap_serve_readiness.served_readiness_pending_word
+    || word == gunbc.roadmap.roadmap_serve_readiness.served_readiness_refused_word
 }
 
 fn arm_vocabulary_admits(arm: String) -> Bool {
@@ -213,18 +179,18 @@ fn arm_vocabulary_admits(arm: String) -> Bool {
   ], w => w == arm)
 }
 
-fn serve_readyz(instance: HostDashboardInstance, plan: fn() -> RoadmapAuthorityProjection) -> ServeWireResponse {
-  roadmap_serve_handle_over(
+fn serve_readyz(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: fn() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> extdeps.http.server.ServeWireResponse {
+  gunbc.roadmap.roadmap_serve.roadmap_serve_handle_over(
     instance: instance,
     plan: plan,
-    daily_body: DailyBodyRenderedUnderThisPlan,
+    daily_body: gunbc.roadmap.roadmap_serve.DailyBodyRenderedUnderThisPlan,
     method: "GET",
-    path: roadmap_serve_readiness_path as String,
+    path: gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_path as String,
     body: "",
     tailscale_identity: "",
-    ingress: IngressUnattested,
+    ingress: gunbc.auth.request_authentication.IngressUnattested,
     request_headers: [],
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
 }
 
@@ -232,8 +198,8 @@ test fn the_served_readyz_route_answers_the_typed_probe_and_a_refused_plan_refus
   match wet_run(scratch: wet_scratch()) {
     WetRunNotTaken { reason: _, effects: _ } => false
     WetRunTaken { effects, stored, placed, answered, refused, cleared } => {
-      let reply = roadmap_serve_readiness_of_body(body: answered.body)
-      let refused_reply = roadmap_serve_readiness_of_body(body: refused.body)
+      let reply = gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_of_body(body: answered.body)
+      let refused_reply = gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_of_body(body: refused.body)
       effects == ["mkdir", "write", "drive-ready", "drive-refused", "cleanup"]
         && written(stored)
         && placed
@@ -241,21 +207,21 @@ test fn the_served_readyz_route_answers_the_typed_probe_and_a_refused_plan_refus
     && vocabulary_admits(word: reply_word(reply: reply))
     && arm_vocabulary_admits(arm: reply_arm(reply: reply))
     && arm_vocabulary_admits(arm: reply_arm(reply: refused_reply))
-    && (answered.status == 200) == (reply_word(reply: reply) == served_readiness_ready_word)
-    && (refused.status == 200) == (reply_word(reply: refused_reply) == served_readiness_ready_word)
-    && string_contains(s: answered.body, pattern: served_readiness_schema)
-    && header_value(headers: answered.headers, name: served_provenance_surface_field) == served_readiness_surface_name
-    && !string_contains(s: answered.body, pattern: running_release_revision_key)
-    && !string_contains(s: answered.body, pattern: running_release_surface_identity_key)
-    && !string_contains(s: refused.body, pattern: running_release_revision_key)
-    && !string_contains(s: refused.body, pattern: running_release_surface_identity_key)
+    && (answered.status == 200) == (reply_word(reply: reply) == gunbc.roadmap.roadmap_serve_readiness.served_readiness_ready_word)
+    && (refused.status == 200) == (reply_word(reply: refused_reply) == gunbc.roadmap.roadmap_serve_readiness.served_readiness_ready_word)
+    && string_contains(s: answered.body, pattern: gunbc.roadmap.roadmap_serve_readiness.served_readiness_schema)
+    && header_value(headers: answered.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_surface_field) == gunbc.roadmap.roadmap_serve_readiness.served_readiness_surface_name
+    && !string_contains(s: answered.body, pattern: gunbc.running_release_identity.running_release_revision_key)
+    && !string_contains(s: answered.body, pattern: gunbc.running_release_identity.running_release_surface_identity_key)
+    && !string_contains(s: refused.body, pattern: gunbc.running_release_identity.running_release_revision_key)
+    && !string_contains(s: refused.body, pattern: gunbc.running_release_identity.running_release_surface_identity_key)
     && refused.status == 503
-    && reply_word(reply: refused_reply) == served_readiness_refused_word
+    && reply_word(reply: refused_reply) == gunbc.roadmap.roadmap_serve_readiness.served_readiness_refused_word
     && reply_arm(reply: refused_reply)
-        == roadmap_serve_readiness_refusal_word(refusal: ServeProjectionRefused { detail: fixture_projection_refusal_detail })
+        == gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_refusal_word(refusal: gunbc.roadmap.roadmap_serve_readiness.ServeProjectionRefused { detail: fixture_projection_refusal_detail })
     && string_contains(s: reply_detail(reply: refused_reply), pattern: fixture_projection_refusal_detail)
         && reply_arm(reply: reply)
-            == roadmap_serve_readiness_refusal_word(refusal: ServeAgeLawRefused { reason: "which words the carrier refused is the carrier's; which law declined is the claim's" })
+            == gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_refusal_word(refusal: gunbc.roadmap.roadmap_serve_readiness.ServeAgeLawRefused { reason: "which words the carrier refused is the carrier's; which law declined is the claim's" })
     }
   }
 }

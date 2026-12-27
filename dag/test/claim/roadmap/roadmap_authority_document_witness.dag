@@ -1,40 +1,28 @@
 module test.claim.roadmap.roadmap_authority_document_witness
 
-import std.types { String, Map }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.roadmap.roadmap_authority { active_roadmap_nodes_for_accepted }
-import gunbc.roadmap.roadmap_document { RoadmapDocument }
-import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
-import gunbc.roadmap.roadmap_spawner { doc_all_nodes }
-import test.claim.roadmap.roadmap_authority_subtree_fixture { fx_subtree_fixture_ids }
-import std.algebra { empty_map, map_insert, map_lookup }
-import test.claim.roadmap.roadmap_authority {
-  scenario_authority,
-  scenario_envelopes,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn projected_document_id_set(doc: gunbc.roadmap.roadmap_document.RoadmapDocument) -> std.types.Map<String, Bool> {
+  let empty: std.types.Map<String, Bool> = std.algebra.empty_map()
+  fold(gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: doc), init: empty, f: (acc, n) => std.algebra.map_insert(m: acc, key: n.node as String, value: true))
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn projected_document_id_set(doc: RoadmapDocument) -> Map<String, Bool> {
-  let empty: Map<String, Bool> = empty_map()
-  fold(doc_all_nodes(doc: doc), init: empty, f: (acc, n) => map_insert(m: acc, key: n.node as String, value: true))
-}
-
-fn projected_document_carries(ids: Map<String, Bool>, id: String) -> Bool {
-  match map_lookup(m: ids, key: id) { Present { value: _ } => true  Absent => false }
+fn projected_document_carries(ids: std.types.Map<String, Bool>, id: String) -> Bool {
+  match std.algebra.map_lookup(m: ids, key: id) { Present { value: _ } => true  Absent => false }
 }
 
 test fn witness_authority_document_carries_every_active_declared_row() -> Bool {
-  match scenario_envelopes(label: "authority-document-census", events: []) {
+  match test.claim.roadmap.roadmap_authority.scenario_envelopes(label: "authority-document-census", events: []) {
     Absent => false
-    Present { value: envs } => match scenario_authority(envs: envs) {
-    RoadmapAuthorityProjectionRefused { detail: _ } => false
-    RoadmapAuthorityProjected { doc: d, accepted, withheld, receipt_mismatched: _ } => {
+    Present { value: envs } => match test.claim.roadmap.roadmap_authority.scenario_authority(envs: envs) {
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: d, accepted, withheld, receipt_mismatched: _ } => {
       let shown = projected_document_id_set(doc: d)
-      let active = active_roadmap_nodes_for_accepted(accepted: accepted, withheld: withheld)
+      let active = gunbc.roadmap.roadmap_authority.active_roadmap_nodes_for_accepted(accepted: accepted, withheld: withheld)
       count(active) > 0
         && all(active, n => projected_document_carries(ids: shown, id: n.node as String))
-        && all(fx_subtree_fixture_ids(), id => any(active, n => (n.node as String) == id))
+        && all(test.claim.roadmap.roadmap_authority_subtree_fixture.fx_subtree_fixture_ids(), id => any(active, n => (n.node as String) == id))
     }
     }
   }

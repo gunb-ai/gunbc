@@ -1,138 +1,118 @@
 module gunbc.runner.runner_revision_job_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.measure { measure_count }
-import std.content_hash { serialize_content_hash }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.crypto.hash { sha256sum_file_command, sha256sum_line_digest }
-import extdeps.bazel.label { render_label }
-import extdeps.git.object_store { git_object_id_wire_hex }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, json_object, json_array, json_kv, json_string, json_int, serialize_json }
-import product.fabric.execution { Receipt, ExecutionReceipt, lease_resource, lease_generation_count }
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.runner.runner_claim_set_results { ClaimSetResult }
-import gunbc.target_invocation { claim_route_verdict_exit }
-import gunbc.runner.runner_revision_job_stage { RevisionJobInputDigests }
-import gunbc.runner.runner_revision_job_spec { RevisionJobSpec, RevisionJobProvenance }
-import gunbc.runner.runner_claim_set_results { RevisionJobStanding, RevisionJobAllHeld, RevisionJobSomeNotHeld, RevisionJobSomeUnobserved, revision_job_standing }
 
 type RevisionJobReceiptDocument {
-  spec: RevisionJobSpec
-  inputs: RevisionJobInputDigests
-  receipt: Receipt<NonEmptyStr>
-  results: List<ClaimSetResult>
+  spec: gunbc.runner.runner_revision_job_spec.RevisionJobSpec
+  inputs: gunbc.runner.runner_revision_job_stage.RevisionJobInputDigests
+  receipt: product.fabric.execution.Receipt<std.types.NonEmptyStr>
+  results: std.types.List<gunbc.runner.runner_claim_set_results.ClaimSetResult>
 }
 
-fn standing_json(s: RevisionJobStanding) -> JsonValue {
+fn standing_json(s: gunbc.runner.runner_claim_set_results.RevisionJobStanding) -> extdeps.languages.json.emit.JsonValue {
   match s {
-    RevisionJobAllHeld => json_object(members: [json_kv(key: "verdict", value: json_string(s: "all-held")), json_kv(key: "qualifies", value: JsonBool { value: true })])
-    RevisionJobSomeNotHeld { not_held: n } => json_object(members: [
-      json_kv(key: "verdict", value: json_string(s: "some-not-held")), json_kv(key: "qualifies", value: JsonBool { value: false }),
-      json_kv(key: "not_held", value: json_array(elements: map(n, l => json_string(s: l)))),
+    gunbc.runner.runner_claim_set_results.RevisionJobAllHeld => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: "all-held")), extdeps.languages.json.emit.json_kv(key: "qualifies", value: extdeps.languages.json.emit.JsonBool { value: true })])
+    gunbc.runner.runner_claim_set_results.RevisionJobSomeNotHeld { not_held: n } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: "some-not-held")), extdeps.languages.json.emit.json_kv(key: "qualifies", value: extdeps.languages.json.emit.JsonBool { value: false }),
+      extdeps.languages.json.emit.json_kv(key: "not_held", value: extdeps.languages.json.emit.json_array(elements: map(n, l => extdeps.languages.json.emit.json_string(s: l)))),
     ])
-    RevisionJobSomeUnobserved { unobserved: u, not_held: n } => json_object(members: [
-      json_kv(key: "verdict", value: json_string(s: "some-unobserved")), json_kv(key: "qualifies", value: JsonBool { value: false }),
-      json_kv(key: "unobserved", value: json_array(elements: map(u, l => json_string(s: l)))),
-      json_kv(key: "not_held", value: json_array(elements: map(n, l => json_string(s: l)))),
+    gunbc.runner.runner_claim_set_results.RevisionJobSomeUnobserved { unobserved: u, not_held: n } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: "some-unobserved")), extdeps.languages.json.emit.json_kv(key: "qualifies", value: extdeps.languages.json.emit.JsonBool { value: false }),
+      extdeps.languages.json.emit.json_kv(key: "unobserved", value: extdeps.languages.json.emit.json_array(elements: map(u, l => extdeps.languages.json.emit.json_string(s: l)))),
+      extdeps.languages.json.emit.json_kv(key: "not_held", value: extdeps.languages.json.emit.json_array(elements: map(n, l => extdeps.languages.json.emit.json_string(s: l)))),
     ])
   }
 }
 
-fn provenance_json(p: RevisionJobProvenance?) -> JsonValue {
+fn provenance_json(p: gunbc.runner.runner_revision_job_spec.RevisionJobProvenance?) -> extdeps.languages.json.emit.JsonValue {
   match p {
-    Absent => JsonNull
-    Present { value: v } => json_object(members: [
-      json_kv(key: "ref", value: json_string(s: v.ref_name)),
-      json_kv(key: "resolved_commit", value: json_string(s: v.resolved_commit)),
-      json_kv(key: "observed_at", value: json_string(s: v.observed_at)),
-      json_kv(key: "observer", value: json_string(s: v.observer)),
+    std.optional.Absent => extdeps.languages.json.emit.JsonNull
+    std.optional.Present { value: v } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "ref", value: extdeps.languages.json.emit.json_string(s: v.ref_name)),
+      extdeps.languages.json.emit.json_kv(key: "resolved_commit", value: extdeps.languages.json.emit.json_string(s: v.resolved_commit)),
+      extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: v.observed_at)),
+      extdeps.languages.json.emit.json_kv(key: "observer", value: extdeps.languages.json.emit.json_string(s: v.observer)),
     ])
   }
 }
 
 fn revision_job_receipt_json(d: RevisionJobReceiptDocument) -> String? {
   match d.receipt.payload {
-    ExecutionReceipt { step_id: _, outputs: o, billable: b, completed_at: t } => Present { value: revision_job_execution_receipt_json(d: d, outputs: json_string(s: serialize_content_hash(hash: o) as String), billable: json_int(n: measure_count(b)), completed_at: json_string(s: t as String)) }
+    product.fabric.execution.ExecutionReceipt { step_id: _, outputs: o, billable: b, completed_at: t } => std.optional.Present { value: revision_job_execution_receipt_json(d: d, outputs: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: o) as String), billable: extdeps.languages.json.emit.json_int(n: std.measure.measure_count(b)), completed_at: extdeps.languages.json.emit.json_string(s: t as String)) }
     _ => none
   }
 }
 
-fn revision_job_execution_receipt_json(d: RevisionJobReceiptDocument, outputs: JsonValue, billable: JsonValue, completed_at: JsonValue) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "kind", value: json_string(s: "gunbc.revision-job-receipt.v1")),
-    json_kv(key: "subject", value: json_object(members: [
-      json_kv(key: "repository", value: json_string(s: d.spec.repository as String)),
-      json_kv(key: "commit", value: json_string(s: git_object_id_wire_hex(oid: d.spec.commit) as String)),
-      json_kv(key: "tree", value: json_string(s: git_object_id_wire_hex(oid: d.spec.tree) as String)),
-      json_kv(key: "claims", value: json_array(elements: [json_string(s: render_label(l: d.spec.claims.head))] + map(d.spec.claims.tail, l => json_string(s: render_label(l: l))))),
+fn revision_job_execution_receipt_json(d: RevisionJobReceiptDocument, outputs: extdeps.languages.json.emit.JsonValue, billable: extdeps.languages.json.emit.JsonValue, completed_at: extdeps.languages.json.emit.JsonValue) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "gunbc.revision-job-receipt.v1")),
+    extdeps.languages.json.emit.json_kv(key: "subject", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "repository", value: extdeps.languages.json.emit.json_string(s: d.spec.repository as String)),
+      extdeps.languages.json.emit.json_kv(key: "commit", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: d.spec.commit) as String)),
+      extdeps.languages.json.emit.json_kv(key: "tree", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: d.spec.tree) as String)),
+      extdeps.languages.json.emit.json_kv(key: "claims", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: extdeps.bazel.label.render_label(l: d.spec.claims.head))] + map(d.spec.claims.tail, l => extdeps.languages.json.emit.json_string(s: extdeps.bazel.label.render_label(l: l))))),
     ])),
-    json_kv(key: "provenance", value: provenance_json(p: d.spec.provenance)),
-    json_kv(key: "inputs", value: json_object(members: [
-      json_kv(key: "tree", value: json_string(s: d.inputs.tree as String)),
-      json_kv(key: "lockfile", value: json_string(s: serialize_content_hash(hash: d.inputs.lockfile) as String)),
-      json_kv(key: "cargo", value: json_string(s: d.inputs.cargo_identity as String)),
-      json_kv(key: "vendor_set_sha256", value: json_string(s: d.inputs.vendor_set as String)),
+    extdeps.languages.json.emit.json_kv(key: "provenance", value: provenance_json(p: d.spec.provenance)),
+    extdeps.languages.json.emit.json_kv(key: "inputs", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "tree", value: extdeps.languages.json.emit.json_string(s: d.inputs.tree as String)),
+      extdeps.languages.json.emit.json_kv(key: "lockfile", value: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: d.inputs.lockfile) as String)),
+      extdeps.languages.json.emit.json_kv(key: "cargo", value: extdeps.languages.json.emit.json_string(s: d.inputs.cargo_identity as String)),
+      extdeps.languages.json.emit.json_kv(key: "vendor_set_sha256", value: extdeps.languages.json.emit.json_string(s: d.inputs.vendor_set as String)),
     ])),
-    json_kv(key: "fabric_receipt", value: json_object(members: [
-      json_kv(key: "key", value: json_string(s: d.receipt.id.key as String)),
-      json_kv(key: "attempt", value: json_string(s: d.receipt.attempt.key as String)),
-      json_kv(key: "cell", value: json_string(s: (lease_resource(lease: d.receipt.lease) as String))),
-      json_kv(key: "generation", value: json_int(n: lease_generation_count(lease: d.receipt.lease))),
-      json_kv(key: "outputs", value: outputs),
-      json_kv(key: "billable_seconds", value: billable),
-      json_kv(key: "completed_at", value: completed_at),
+    extdeps.languages.json.emit.json_kv(key: "fabric_receipt", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: d.receipt.id.key as String)),
+      extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: d.receipt.attempt.key as String)),
+      extdeps.languages.json.emit.json_kv(key: "cell", value: extdeps.languages.json.emit.json_string(s: (product.fabric.execution.lease_resource(lease: d.receipt.lease) as String))),
+      extdeps.languages.json.emit.json_kv(key: "generation", value: extdeps.languages.json.emit.json_int(n: product.fabric.execution.lease_generation_count(lease: d.receipt.lease))),
+      extdeps.languages.json.emit.json_kv(key: "outputs", value: outputs),
+      extdeps.languages.json.emit.json_kv(key: "billable_seconds", value: billable),
+      extdeps.languages.json.emit.json_kv(key: "completed_at", value: completed_at),
     ])),
-    json_kv(key: "results", value: json_array(elements: map(d.results, r => json_object(members: [
-      json_kv(key: "claim", value: json_string(s: r.label as String)),
-      json_kv(key: "exit", value: json_int(n: claim_route_verdict_exit(v: r.verdict))),
+    extdeps.languages.json.emit.json_kv(key: "results", value: extdeps.languages.json.emit.json_array(elements: map(d.results, r => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "claim", value: extdeps.languages.json.emit.json_string(s: r.label as String)),
+      extdeps.languages.json.emit.json_kv(key: "exit", value: extdeps.languages.json.emit.json_int(n: gunbc.target_invocation.claim_route_verdict_exit(v: r.verdict))),
     ])))),
-    json_kv(key: "standing", value: standing_json(s: revision_job_standing(results: d.results))),
+    extdeps.languages.json.emit.json_kv(key: "standing", value: standing_json(s: gunbc.runner.runner_claim_set_results.revision_job_standing(results: d.results))),
   ]))
 }
 
 type RevisionJobPublication
-  = RevisionJobPublished { address: NonEmptyStr, index_entry: String }
-  | RevisionJobAlreadyPublished { address: NonEmptyStr }
-  | RevisionJobPublicationRefused { step: NonEmptyStr, detail: String }
+  = RevisionJobPublished { address: std.types.NonEmptyStr, index_entry: String }
+  | RevisionJobAlreadyPublished { address: std.types.NonEmptyStr }
+  | RevisionJobPublicationRefused { step: std.types.NonEmptyStr, detail: String }
 
 fn publish_revision_job_receipt(store_root: String, staging_path: String, d: RevisionJobReceiptDocument) -> RevisionJobPublication {
   match revision_job_receipt_json(d: d) {
-  Absent => RevisionJobPublicationRefused { step: "receipt-payload", detail: "the fabric receipt is not an ExecutionReceipt, so it describes no job run" }
-  Present { value: body } => {
-  let commit = git_object_id_wire_hex(oid: d.spec.commit) as String
-  let staged = Filesystem.WriteCreateNew(path: staging_path, content: body)
+  std.optional.Absent => RevisionJobPublicationRefused { step: "receipt-payload", detail: "the fabric receipt is not an ExecutionReceipt, so it describes no job run" }
+  std.optional.Present { value: body } => {
+  let commit = extdeps.git.object_store.git_object_id_wire_hex(oid: d.spec.commit) as String
+  let staged = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: staging_path, content: body)
   if !staged.success { RevisionJobPublicationRefused { step: "write-staging", detail: staged.error } }
-  else { match run_shell_command_capture(command: sha256sum_file_command(path: staging_path), transport: LocalExec) {
-    ProcessRefused { exit_code: _, stderr: e } => RevisionJobPublicationRefused { step: "sha256", detail: e }
-    ProcessOutputAbsent => RevisionJobPublicationRefused { step: "sha256", detail: "sha256sum printed nothing" }
-    ProcessOutputPresent { text: line } => match sha256sum_line_digest(line: line) {
-      Absent => RevisionJobPublicationRefused { step: "sha256", detail: line }
-      Present { value: digest } => {
+  else { match gunbc.command_runner.run_shell_command_capture(command: extdeps.crypto.hash.sha256sum_file_command(path: staging_path), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => RevisionJobPublicationRefused { step: "sha256", detail: e }
+    extdeps.shell.exec.ProcessOutputAbsent => RevisionJobPublicationRefused { step: "sha256", detail: "sha256sum printed nothing" }
+    extdeps.shell.exec.ProcessOutputPresent { text: line } => match extdeps.crypto.hash.sha256sum_line_digest(line: line) {
+      std.optional.Absent => RevisionJobPublicationRefused { step: "sha256", detail: line }
+      std.optional.Present { value: digest } => {
         let address = digest.hex as String
         let receipt_path = join([store_root, "/receipts/", address, ".json"], "")
         let index_dir = join([store_root, "/by-commit/", commit], "")
         let index_entry = join([index_dir, "/", address], "")
-        let dirs_ok = match run_shell_command_capture(command: mkdir_parents_command(path: concat(store_root, "/receipts")), transport: LocalExec) {
-          ProcessRefused { exit_code: _, stderr: _ } => false
-          _ => match run_shell_command_capture(command: mkdir_parents_command(path: index_dir), transport: LocalExec) {
-            ProcessRefused { exit_code: _, stderr: _ } => false
+        let dirs_ok = match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.mkdir.mkdir_parents_command(path: concat(store_root, "/receipts")), transport: extdeps.exec.command.LocalExec) {
+          extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
+          _ => match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.mkdir.mkdir_parents_command(path: index_dir), transport: extdeps.exec.command.LocalExec) {
+            extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
             _ => true
           }
         }
         if !dirs_ok { RevisionJobPublicationRefused { step: "mkdir", detail: store_root } }
         else {
-          let linked = Filesystem.LinkCreateNew(source: staging_path, path: receipt_path)
-          if !linked.success && Filesystem.Read(path: receipt_path).content != body {
+          let linked = extdeps.filesystem.filesystem_io.Filesystem.LinkCreateNew(source: staging_path, path: receipt_path)
+          if !linked.success && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path).content != body {
             RevisionJobPublicationRefused { step: "link-receipt", detail: linked.error }
           } else {
-            let indexed = Filesystem.WriteCreateNew(path: index_entry, content: concat(receipt_path, "\n"))
-            if indexed.success { RevisionJobPublished { address: address as NonEmptyStr, index_entry: index_entry } }
-            else if Filesystem.Read(path: index_entry).content == concat(receipt_path, "\n") { RevisionJobAlreadyPublished { address: address as NonEmptyStr } }
+            let indexed = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: index_entry, content: concat(receipt_path, "\n"))
+            if indexed.success { RevisionJobPublished { address: address as std.types.NonEmptyStr, index_entry: index_entry } }
+            else if extdeps.filesystem.filesystem_io.Filesystem.Read(path: index_entry).content == concat(receipt_path, "\n") { RevisionJobAlreadyPublished { address: address as std.types.NonEmptyStr } }
             else { RevisionJobPublicationRefused { step: "index-entry", detail: indexed.error } }
           }
         }

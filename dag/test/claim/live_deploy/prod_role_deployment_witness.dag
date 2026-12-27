@@ -1,188 +1,136 @@
 module test.claim.live_deploy.prod_role_deployment_witness
 
-import gunbc.runner.runner_host_deploy { runner_host_spec_of }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String, Int }
-import gunbc.deployment_risk {
-  NoProdRole,
-  ProdRoleSelection,
-  ProdRoleHeldBy,
-  srv1_daily_workspace_deployment,
-  srv2_deploy_deployment,
-  srv2_preview_codex_feedback_deployment,
-  macbook_local_deployment,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  ProdRoleUnheld,
-  ProdRoleHolderUnactuatable,
-  prod_role_realization,
-}
-import gunbc.live_deploy.desired {
-  ProdRoleDeployment,
-  ProdRoleDeploymentSelected,
-  ProdRoleDeploymentRefused,
-  ProdRoleDeploymentRosterRefused,
-  ProdRoleDeploymentHolderRowMismatch,
-  prod_role_holder_row_checked,
-  DesiredDeploymentFound,
-  DesiredRosterDuplicateInstanceId,
-  srv1_lab_desired_deployment,
-  srv2_deploy_desired_deployment,
-  prod_role_desired_deployment,
-  prod_role_desired_deployment_over,
-  prod_role_actuated_realization,
-  prod_role_actuated_realization_in,
-  desired_deployment_roster,
-  srv1_production_desired_deployment,
-  selected_deployment_spec,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.runner.runner_host_deploy { admitted_deploy_for }
-import gunbc.runner.runner_host_grants { dashboard_directory_observation_operations_for }
-import std.optional { Present, Absent }
-import std.algebra { list_append }
-import gunbc.live_deploy.apply {
-  live_deploy_prod_role_apply_selection_under,
-  DesiredApplySelected,
-  DesiredApplyRefused,
-}
-import gunbc.roadmap.roadmap_launch_deployment_cli {
-  rlm_receipt_holder_admission,
-  RlmReceiptHolderAdmitted,
-  RlmReceiptHolderRefused,
-}
-import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn projected(selection: ProdRoleSelection) -> ProdRoleDeployment {
-  prod_role_desired_deployment_over(realization: prod_role_actuated_realization_in(selection: selection), rows: desired_deployment_roster())
+fn projected(selection: gunbc.deployment_risk.ProdRoleSelection) -> gunbc.live_deploy.desired.ProdRoleDeployment {
+  gunbc.live_deploy.desired.prod_role_desired_deployment_over(realization: gunbc.live_deploy.desired.prod_role_actuated_realization_in(selection: selection), rows: gunbc.live_deploy.desired.desired_deployment_roster())
 }
 
-fn host_of(p: ProdRoleDeployment) -> String {
+fn host_of(p: gunbc.live_deploy.desired.ProdRoleDeployment) -> String {
   match p {
-    ProdRoleDeploymentSelected { deployment } => deployment.target.host.identity as String
-    ProdRoleDeploymentRefused { cause: _ } => ""
-    ProdRoleDeploymentRosterRefused { refusal: _ } => ""
-    ProdRoleDeploymentHolderRowMismatch { holder: _, rostered: _ } => ""
+    gunbc.live_deploy.desired.ProdRoleDeploymentSelected { deployment } => deployment.target.host.identity as String
+    gunbc.live_deploy.desired.ProdRoleDeploymentRefused { cause: _ } => ""
+    gunbc.live_deploy.desired.ProdRoleDeploymentRosterRefused { refusal: _ } => ""
+    gunbc.live_deploy.desired.ProdRoleDeploymentHolderRowMismatch { holder: _, rostered: _ } => ""
   }
 }
 
 test fn an_unheld_role_refuses_as_unheld_and_selects_no_row() -> Bool {
-  match projected(selection: NoProdRole) {
-    ProdRoleDeploymentRefused { cause: ProdRoleUnheld } => true
+  match projected(selection: gunbc.deployment_risk.NoProdRole) {
+    gunbc.live_deploy.desired.ProdRoleDeploymentRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleUnheld } => true
     _ => false
   }
 }
 
 test fn an_unactuatable_holder_refuses_the_projection() -> Bool {
-  match projected(selection: ProdRoleHeldBy { deployment: srv2_preview_codex_feedback_deployment }) {
-    ProdRoleDeploymentRefused { cause: ProdRoleHolderUnactuatable { deployment: d } } => d == srv2_preview_codex_feedback_deployment
+  match projected(selection: (gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_preview_codex_feedback_deployment })) {
+    gunbc.live_deploy.desired.ProdRoleDeploymentRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolderUnactuatable { deployment: d } } => d == gunbc.deployment_risk.srv2_preview_codex_feedback_deployment
     _ => false
   }
 }
 
 test fn an_unactuatable_holder_refuses_the_apply_selection_for_every_production_entry() -> Bool {
-  match live_deploy_prod_role_apply_selection_under(
-    selected: projected(selection: ProdRoleHeldBy { deployment: srv2_preview_codex_feedback_deployment }),
-    access: ci_deploy_srv1_access,
+  match gunbc.live_deploy.apply.live_deploy_prod_role_apply_selection_under(
+    selected: projected(selection: (gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_preview_codex_feedback_deployment })),
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
   ) {
-    DesiredApplyRefused { reason: _ } => true
-    DesiredApplySelected { deployment: _ } => false
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => true
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
   }
 }
 
 test fn an_unactuatable_holder_refuses_the_launch_receipt_entry() -> Bool {
-  match rlm_receipt_holder_admission(selected: projected(selection: ProdRoleHeldBy { deployment: srv2_preview_codex_feedback_deployment })) {
-    RlmReceiptHolderRefused { reason: _ } => true
-    RlmReceiptHolderAdmitted { deployment: _ } => false
+  match gunbc.roadmap.roadmap_launch_deployment_cli.rlm_receipt_holder_admission(selected: projected(selection: (gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_preview_codex_feedback_deployment }))) {
+    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderRefused { reason: _ } => true
+    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderAdmitted { deployment: _ } => false
   }
 }
 
 test fn a_holder_with_no_desired_row_at_all_refuses_the_apply_selection() -> Bool {
-  match live_deploy_prod_role_apply_selection_under(
-    selected: projected(selection: ProdRoleHeldBy { deployment: macbook_local_deployment }),
-    access: ci_deploy_srv1_access,
+  match gunbc.live_deploy.apply.live_deploy_prod_role_apply_selection_under(
+    selected: projected(selection: (gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.macbook_local_deployment })),
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
   ) {
-    DesiredApplyRefused { reason: _ } => true
-    DesiredApplySelected { deployment: _ } => false
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => true
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
   }
 }
 
 test fn the_projection_follows_the_selection_to_another_host() -> Bool {
-  host_of(projected(selection: ProdRoleHeldBy { deployment: srv2_deploy_deployment })) == "srv2"
-    && host_of(projected(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment })) == "srv1"
+  host_of(projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_deploy_deployment })) == "srv2"
+    && host_of(projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment })) == "srv1"
 }
 
 test fn a_holder_on_srv2_is_refused_by_the_srv1_access_and_the_launch_vantage() -> Bool {
-  let moved = projected(selection: ProdRoleHeldBy { deployment: srv2_deploy_deployment })
-  (match live_deploy_prod_role_apply_selection_under(selected: moved, access: ci_deploy_srv1_access) {
-    DesiredApplyRefused { reason: _ } => true
-    DesiredApplySelected { deployment: _ } => false
-  }) && (match rlm_receipt_holder_admission(selected: moved) {
-    RlmReceiptHolderRefused { reason: _ } => true
-    RlmReceiptHolderAdmitted { deployment: _ } => false
+  let moved = projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_deploy_deployment })
+  (match gunbc.live_deploy.apply.live_deploy_prod_role_apply_selection_under(selected: moved, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => true
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
+  }) && (match gunbc.roadmap.roadmap_launch_deployment_cli.rlm_receipt_holder_admission(selected: moved) {
+    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderRefused { reason: _ } => true
+    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderAdmitted { deployment: _ } => false
   })
 }
 
 test fn a_holder_on_srv1_is_admitted_by_the_srv1_access_and_the_launch_vantage() -> Bool {
-  let at_srv1 = projected(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment })
-  (match live_deploy_prod_role_apply_selection_under(selected: at_srv1, access: ci_deploy_srv1_access) {
-    DesiredApplySelected { deployment: _ } => true
-    DesiredApplyRefused { reason: _ } => false
-  }) && (match rlm_receipt_holder_admission(selected: at_srv1) {
-    RlmReceiptHolderAdmitted { deployment: _ } => true
-    RlmReceiptHolderRefused { reason: _ } => false
+  let at_srv1 = projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment })
+  (match gunbc.live_deploy.apply.live_deploy_prod_role_apply_selection_under(selected: at_srv1, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => true
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => false
+  }) && (match gunbc.roadmap.roadmap_launch_deployment_cli.rlm_receipt_holder_admission(selected: at_srv1) {
+    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderAdmitted { deployment: _ } => true
+    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderRefused { reason: _ } => false
   })
 }
 
 test fn a_duplicate_elsewhere_in_the_roster_refuses_the_projection_and_the_apply_selection() -> Bool {
-  let polluted = list_append(desired_deployment_roster(), [srv1_lab_desired_deployment()])
-  let projection = prod_role_desired_deployment_over(realization: prod_role_actuated_realization_in(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment }), rows: polluted)
+  let polluted = std.algebra.list_append(gunbc.live_deploy.desired.desired_deployment_roster(), [gunbc.live_deploy.desired.srv1_lab_desired_deployment()])
+  let projection = gunbc.live_deploy.desired.prod_role_desired_deployment_over(realization: gunbc.live_deploy.desired.prod_role_actuated_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment }), rows: polluted)
   match projection {
-    ProdRoleDeploymentRosterRefused { refusal: DesiredRosterDuplicateInstanceId { instance_id: _ } } =>
-      match live_deploy_prod_role_apply_selection_under(selected: projection, access: ci_deploy_srv1_access) {
-        DesiredApplyRefused { reason: _ } => true
-        DesiredApplySelected { deployment: _ } => false
+    gunbc.live_deploy.desired.ProdRoleDeploymentRosterRefused { refusal: gunbc.live_deploy.desired.DesiredRosterDuplicateInstanceId { instance_id: _ } } =>
+      match gunbc.live_deploy.apply.live_deploy_prod_role_apply_selection_under(selected: projection, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+        gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => true
+        gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
       }
     _ => false
   }
 }
 
 test fn a_row_naming_another_deployment_is_a_holder_mismatch_never_selected() -> Bool {
-  let projection = prod_role_holder_row_checked(holder: srv1_daily_workspace_deployment, lookup: DesiredDeploymentFound { row: srv2_deploy_desired_deployment() })
+  let projection = gunbc.live_deploy.desired.prod_role_holder_row_checked(holder: gunbc.deployment_risk.srv1_daily_workspace_deployment, lookup: gunbc.live_deploy.desired.DesiredDeploymentFound { row: gunbc.live_deploy.desired.srv2_deploy_desired_deployment() })
   match projection {
-    ProdRoleDeploymentHolderRowMismatch { holder: h, rostered: r } =>
-      h == srv1_daily_workspace_deployment && r == srv2_deploy_deployment
-        && (match live_deploy_prod_role_apply_selection_under(selected: projection, access: ci_deploy_srv1_access) {
-          DesiredApplyRefused { reason: _ } => true
-          DesiredApplySelected { deployment: _ } => false
+    gunbc.live_deploy.desired.ProdRoleDeploymentHolderRowMismatch { holder: h, rostered: r } =>
+      h == gunbc.deployment_risk.srv1_daily_workspace_deployment && r == gunbc.deployment_risk.srv2_deploy_deployment
+        && (match gunbc.live_deploy.apply.live_deploy_prod_role_apply_selection_under(selected: projection, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+          gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => true
+          gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
         })
     _ => false
   }
 }
 
-fn srv1_grant_count(selected: ProdRoleDeployment) -> Int {
-  match admitted_deploy_for(host: operator_host_srv1) {
-    Present { value: d } => count(dashboard_directory_observation_operations_for(host_spec: runner_host_spec_of(deploy: d), selected: selected))
-    Absent => -1
+fn srv1_grant_count(selected: gunbc.live_deploy.desired.ProdRoleDeployment) -> Int {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    std.optional.Present { value: d } => count(gunbc.runner.runner_host_grants.dashboard_directory_observation_operations_for(host_spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d), selected: selected))
+    std.optional.Absent => -1
   }
 }
 
 test fn the_runner_directory_grants_follow_the_holder_and_every_refusal_grants_nothing() -> Bool {
-  let polluted = list_append(desired_deployment_roster(), [srv1_lab_desired_deployment()])
-  srv1_grant_count(selected: projected(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment })) > 0
-    && srv1_grant_count(selected: projected(selection: ProdRoleHeldBy { deployment: srv2_deploy_deployment })) == 0
-    && srv1_grant_count(selected: projected(selection: NoProdRole)) == 0
-    && srv1_grant_count(selected: projected(selection: ProdRoleHeldBy { deployment: srv2_preview_codex_feedback_deployment })) == 0
-    && srv1_grant_count(selected: prod_role_desired_deployment_over(realization: prod_role_actuated_realization_in(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment }), rows: polluted)) == 0
+  let polluted = std.algebra.list_append(gunbc.live_deploy.desired.desired_deployment_roster(), [gunbc.live_deploy.desired.srv1_lab_desired_deployment()])
+  srv1_grant_count(selected: projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment })) > 0
+    && srv1_grant_count(selected: projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_deploy_deployment })) == 0
+    && srv1_grant_count(selected: projected(selection: gunbc.deployment_risk.NoProdRole)) == 0
+    && srv1_grant_count(selected: projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_preview_codex_feedback_deployment })) == 0
+    && srv1_grant_count(selected: gunbc.live_deploy.desired.prod_role_desired_deployment_over(realization: gunbc.live_deploy.desired.prod_role_actuated_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment }), rows: polluted)) == 0
 }
 
 test fn the_real_route_selects_the_row_of_the_actuated_holder() -> Bool {
-  match prod_role_desired_deployment() {
-    ProdRoleDeploymentSelected { deployment } =>
-      host_of(prod_role_desired_deployment()) != ""
-        && (selected_deployment_spec(row: deployment).instance_id as String) == (deployment.instance.instance_id as String)
+  match gunbc.live_deploy.desired.prod_role_desired_deployment() {
+    gunbc.live_deploy.desired.ProdRoleDeploymentSelected { deployment } =>
+      host_of(gunbc.live_deploy.desired.prod_role_desired_deployment()) != ""
+        && (gunbc.live_deploy.desired.selected_deployment_spec(row: deployment).instance_id as String) == (deployment.instance.instance_id as String)
     _ => false
   }
 }

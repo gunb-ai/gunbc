@@ -1,23 +1,18 @@
 module extdeps.debian.debconf
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { Cons, Empty, list_append }
-import std.optional { Present, Absent, Optional }
-import extdeps.external_authority { CitedToAuthority, CitedFigureStanding, ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data debconf_package_version: NonEmptyStr = "1.5.86ubuntu1"
+data debconf_package_version: std.types.NonEmptyStr = "1.5.86ubuntu1"
 
-fn debconf_source_locator(version: NonEmptyStr) -> NonEmptyStr {
+fn debconf_source_locator(version: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   concat(
     concat("sources.debian.org/api/src/debconf/", version),
     "/tools/debconf-set-selections",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: debconf_source_locator(version: debconf_package_version)
   }
 }
@@ -39,7 +34,7 @@ type DebconfSelectionKind
   = Answered { kind: DebconfAnswerKind }
   | Flagged { flag: DebconfFlag }
 
-fn debconf_answer_kind_spelling(kind: DebconfAnswerKind) -> NonEmptyStr {
+fn debconf_answer_kind_spelling(kind: DebconfAnswerKind) -> std.types.NonEmptyStr {
   match kind {
     AnswerSelect => "select"
     AnswerBoolean => "boolean"
@@ -52,49 +47,49 @@ fn debconf_answer_kind_spelling(kind: DebconfAnswerKind) -> NonEmptyStr {
   }
 }
 
-fn debconf_flag_spelling(flag: DebconfFlag) -> NonEmptyStr {
+fn debconf_flag_spelling(flag: DebconfFlag) -> std.types.NonEmptyStr {
   match flag {
     SeenFlag => "seen"
   }
 }
 
-fn debconf_selection_kind_spelling(kind: DebconfSelectionKind) -> NonEmptyStr {
+fn debconf_selection_kind_spelling(kind: DebconfSelectionKind) -> std.types.NonEmptyStr {
   match kind {
     Answered { kind: answer } => debconf_answer_kind_spelling(kind: answer)
     Flagged { flag: flag } => debconf_flag_spelling(flag: flag)
   }
 }
 
-fn debconf_selection_answer(record: DebconfSelectionRecord) -> Optional<DebconfAnswerKind> {
+fn debconf_selection_answer(record: DebconfSelectionRecord) -> std.optional.Optional<DebconfAnswerKind> {
   match debconf_selection_kind(record: record) {
-    Answered { kind: answer } => Present { value: answer }
-    Flagged { flag: _ } => Absent
+    Answered { kind: answer } => std.optional.Present { value: answer }
+    Flagged { flag: _ } => std.optional.Absent
   }
 }
 
 type DebconfSelectionRecord sole_constructor {
-  owner: NonEmptyStr
-  label: NonEmptyStr
+  owner: std.types.NonEmptyStr
+  label: std.types.NonEmptyStr
   kind: DebconfSelectionKind
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type DebconfSelectionRefusalCause
-  = OwnerCarriesAFieldBoundary { owner: NonEmptyStr }
-  | LabelCarriesAFieldBoundary { label: NonEmptyStr }
-  | ValueEndsTheLine { value: NonEmptyStr }
-  | ValueSelectsNothing { value: NonEmptyStr }
-  | ValueCarriesTheContinuationCharacter { value: NonEmptyStr }
+  = OwnerCarriesAFieldBoundary { owner: std.types.NonEmptyStr }
+  | LabelCarriesAFieldBoundary { label: std.types.NonEmptyStr }
+  | ValueEndsTheLine { value: std.types.NonEmptyStr }
+  | ValueSelectsNothing { value: std.types.NonEmptyStr }
+  | ValueCarriesTheContinuationCharacter { value: std.types.NonEmptyStr }
 
 type DebconfSelectionMint
   = MintedSelection { record: DebconfSelectionRecord }
   | RefusedAtTheMint { cause: DebconfSelectionRefusalCause }
 
 fn debconf_selection_record(
-  owner: NonEmptyStr,
-  label: NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  label: std.types.NonEmptyStr,
   kind: DebconfSelectionKind,
-  value: NonEmptyStr,
+  value: std.types.NonEmptyStr,
 ) -> DebconfSelectionMint {
   match key_field_is_well_formed(text: owner as String) {
     False => RefusedAtTheMint { cause: OwnerCarriesAFieldBoundary { owner: owner } }
@@ -124,10 +119,10 @@ fn debconf_selection_record(
 }
 
 fn debconf_answer_record(
-  owner: NonEmptyStr,
-  label: NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  label: std.types.NonEmptyStr,
   kind: DebconfAnswerKind,
-  value: NonEmptyStr,
+  value: std.types.NonEmptyStr,
 ) -> DebconfSelectionMint {
   debconf_selection_record(
     owner: owner,
@@ -138,10 +133,10 @@ fn debconf_answer_record(
 }
 
 fn debconf_flag_record(
-  owner: NonEmptyStr,
-  label: NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  label: std.types.NonEmptyStr,
   flag: DebconfFlag,
-  value: NonEmptyStr,
+  value: std.types.NonEmptyStr,
 ) -> DebconfSelectionMint {
   debconf_selection_record(
     owner: owner,
@@ -155,12 +150,12 @@ fn value_ends_the_line(text: String) -> Bool {
   text.contains(needle: "\n")
 }
 
-data debconf_perl_whitespace: List<String> = [" ", "\t", "\n", "\u{b}", "\u{c}", "\r"]
+data debconf_perl_whitespace: std.types.List<String> = [" ", "\t", "\n", "\u{b}", "\u{c}", "\r"]
 
-fn char_is_a_declared_separator(one: String, separators: List<String>) -> Bool {
+fn char_is_a_declared_separator(one: String, separators: std.types.List<String>) -> Bool {
   match separators {
-    Empty => false
-    Cons { head: sep, tail: rest } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: sep, tail: rest } =>
       match one == sep {
         True => true
         False => char_is_a_declared_separator(one: one, separators: rest)
@@ -184,10 +179,10 @@ fn value_has_a_character_outside_the_separator_authority(text: String) -> Bool {
   }
 }
 
-fn a_declared_separator_appears(text: String, separators: List<String>) -> Bool {
+fn a_declared_separator_appears(text: String, separators: std.types.List<String>) -> Bool {
   match separators {
-    Empty => false
-    Cons { head: sep, tail: rest } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: sep, tail: rest } =>
       match text.contains(needle: sep) {
         True => true
         False => a_declared_separator_appears(text: text, separators: rest)
@@ -199,13 +194,13 @@ fn key_field_is_well_formed(text: String) -> Bool {
   !a_declared_separator_appears(text: text, separators: debconf_perl_whitespace)
 }
 
-fn debconf_selection_owner(record: DebconfSelectionRecord) -> NonEmptyStr {
+fn debconf_selection_owner(record: DebconfSelectionRecord) -> std.types.NonEmptyStr {
   match record {
     DebconfSelectionRecord { owner: name, label: _, kind: _, value: _ } => name
   }
 }
 
-fn debconf_selection_label(record: DebconfSelectionRecord) -> NonEmptyStr {
+fn debconf_selection_label(record: DebconfSelectionRecord) -> std.types.NonEmptyStr {
   match record {
     DebconfSelectionRecord { owner: _, label: name, kind: _, value: _ } => name
   }
@@ -217,68 +212,68 @@ fn debconf_selection_kind(record: DebconfSelectionRecord) -> DebconfSelectionKin
   }
 }
 
-fn debconf_selection_value(record: DebconfSelectionRecord) -> NonEmptyStr {
+fn debconf_selection_value(record: DebconfSelectionRecord) -> std.types.NonEmptyStr {
   match record {
     DebconfSelectionRecord { owner: _, label: _, kind: _, value: content } => content
   }
 }
 
-fn debconf_selection_line(record: DebconfSelectionRecord) -> NonEmptyStr {
+fn debconf_selection_line(record: DebconfSelectionRecord) -> std.types.NonEmptyStr {
   concat(
     concat(concat(concat(debconf_selection_owner_part(record: record), " "), debconf_selection_label_part(record: record)), " "),
     concat(debconf_selection_type_part(record: record), concat(" ", debconf_selection_value_part(record: record))),
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn debconf_selection_owner_part(record: DebconfSelectionRecord) -> NonEmptyStr {
+fn debconf_selection_owner_part(record: DebconfSelectionRecord) -> std.types.NonEmptyStr {
   debconf_selection_owner(record: record)
 }
 
-fn debconf_selection_label_part(record: DebconfSelectionRecord) -> NonEmptyStr {
+fn debconf_selection_label_part(record: DebconfSelectionRecord) -> std.types.NonEmptyStr {
   debconf_selection_label(record: record)
 }
 
-fn debconf_selection_type_part(record: DebconfSelectionRecord) -> NonEmptyStr {
+fn debconf_selection_type_part(record: DebconfSelectionRecord) -> std.types.NonEmptyStr {
   debconf_selection_kind_spelling(kind: debconf_selection_kind(record: record))
 }
 
-fn debconf_selection_value_part(record: DebconfSelectionRecord) -> NonEmptyStr {
+fn debconf_selection_value_part(record: DebconfSelectionRecord) -> std.types.NonEmptyStr {
   debconf_selection_value(record: record)
 }
 
-fn debconf_selection_file(records: List<DebconfSelectionRecord>) -> String {
+fn debconf_selection_file(records: std.types.List<DebconfSelectionRecord>) -> String {
   file_from_lines(lines: lines_from_records(records: records))
 }
 
-fn lines_from_records(records: List<DebconfSelectionRecord>) -> List<String> {
+fn lines_from_records(records: std.types.List<DebconfSelectionRecord>) -> std.types.List<String> {
   match records {
-    Empty => []
-    Cons { head: record, tail: rest } =>
-      list_append(
+    std.algebra.Empty => []
+    std.algebra.Cons { head: record, tail: rest } =>
+      std.algebra.list_append(
         left: [debconf_selection_line(record: record) as String],
         right: lines_from_records(records: rest),
       )
   }
 }
 
-fn file_from_lines(lines: List<String>) -> String {
+fn file_from_lines(lines: std.types.List<String>) -> String {
   match lines {
-    Empty => ""
-    Cons { head: first, tail: rest } => joined_after(first: first, rest: rest)
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: first, tail: rest } => joined_after(first: first, rest: rest)
   }
 }
 
-fn joined_after(first: String, rest: List<String>) -> String {
+fn joined_after(first: String, rest: std.types.List<String>) -> String {
   match rest {
-    Empty => first
-    Cons { head: next, tail: tail } => concat(concat(first, "\n"), joined_after(first: next, rest: tail)) as String
+    std.algebra.Empty => first
+    std.algebra.Cons { head: next, tail: tail } => concat(concat(first, "\n"), joined_after(first: next, rest: tail)) as String
   }
 }
 
-data debconf_selection_standing: CitedFigureStanding = CitedToAuthority {
+data debconf_selection_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: extdeps_external_authority_anchor,
 }
 
-fn debconf_selection_authority() -> ExternalAuthority {
+fn debconf_selection_authority() -> extdeps.external_authority.ExternalAuthority {
   extdeps_external_authority_anchor
 }

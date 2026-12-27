@@ -1,37 +1,30 @@
 module test.claim.emitter_callable_field_capture_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn w_arrow_field_lambda_owns_its_captures() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module ecap_own\n\nimport std.types { Int }\n\ntype Algebra {\n  init: fn(Int) -> Int\n  step: fn(Int, Int) -> Int\n}\n\nfn add2(a: Int, b: Int) -> Int {\n  a + b\n}\n\nfn algebra_for(base: Int, scale: Int) -> Algebra {\n  Algebra {\n    init: n => add2(a: n, b: base),\n    step: (acc, e) => add2(a: add2(a: acc, b: base), b: scale)\n  }\n}\n"))
 }
 
-fn w_arrow_field_lambda_owns_its_captures() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module ecap_own\n\nimport std.types { Int }\n\ntype Algebra {\n  init: fn(Int) -> Int\n  step: fn(Int, Int) -> Int\n}\n\nfn add2(a: Int, b: Int) -> Int {\n  a + b\n}\n\nfn algebra_for(base: Int, scale: Int) -> Algebra {\n  Algebra {\n    init: n => add2(a: n, b: base),\n    step: (acc, e) => add2(a: add2(a: acc, b: base), b: scale)\n  }\n}\n"))
+fn w_sibling_field_captures_every_local_it_names() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module ecap_sib\n\nimport std.types { Int }\n\ntype Algebra {\n  init: fn(Int) -> Int\n  step: fn(Int, Int) -> Int\n}\n\nfn add2(a: Int, b: Int) -> Int {\n  a + b\n}\n\nfn algebra_for(base: Int, scale: Int) -> Algebra {\n  Algebra {\n    init: n => add2(a: n, b: base),\n    step: (acc, e) => add2(a: add2(a: acc, b: base), b: scale)\n  }\n}\n"))
 }
 
-fn w_sibling_field_captures_every_local_it_names() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module ecap_sib\n\nimport std.types { Int }\n\ntype Algebra {\n  init: fn(Int) -> Int\n  step: fn(Int, Int) -> Int\n}\n\nfn add2(a: Int, b: Int) -> Int {\n  a + b\n}\n\nfn algebra_for(base: Int, scale: Int) -> Algebra {\n  Algebra {\n    init: n => add2(a: n, b: base),\n    step: (acc, e) => add2(a: add2(a: acc, b: base), b: scale)\n  }\n}\n"))
+fn w_derived_capture_set_excludes_unnamed_local() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module ecap_derived\n\nimport std.types { Int }\n\ntype Algebra {\n  init: fn(Int) -> Int\n  step: fn(Int, Int) -> Int\n}\n\nfn add2(a: Int, b: Int) -> Int {\n  a + b\n}\n\nfn algebra_for(base: Int, scale: Int) -> Algebra {\n  Algebra {\n    init: n => add2(a: n, b: base),\n    step: (acc, e) => add2(a: add2(a: acc, b: base), b: scale)\n  }\n}\n"))
 }
 
-fn w_derived_capture_set_excludes_unnamed_local() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module ecap_derived\n\nimport std.types { Int }\n\ntype Algebra {\n  init: fn(Int) -> Int\n  step: fn(Int, Int) -> Int\n}\n\nfn add2(a: Int, b: Int) -> Int {\n  a + b\n}\n\nfn algebra_for(base: Int, scale: Int) -> Algebra {\n  Algebra {\n    init: n => add2(a: n, b: base),\n    step: (acc, e) => add2(a: add2(a: acc, b: base), b: scale)\n  }\n}\n"))
+fn w_non_callable_field_is_untouched() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module ecap_plain\n\nimport std.types { Int }\n\ntype Holder {\n  amount: Int\n}\n\nfn hold(base: Int) -> Holder {\n  Holder { amount: base }\n}\n"))
 }
 
-fn w_non_callable_field_is_untouched() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module ecap_plain\n\nimport std.types { Int }\n\ntype Holder {\n  amount: Int\n}\n\nfn hold(base: Int) -> Holder {\n  Holder { amount: base }\n}\n"))
-}
+test data arrow_typed_field_lambda_owns_its_captures: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_arrow_field_lambda_owns_its_captures(), "src/ecap_own.rs", ["init: { let base = base.clone(); Rc::new(move |"], ["init: Rc::new(|"])
 
-test data arrow_typed_field_lambda_owns_its_captures: CompileFixtureRow =
-  row_with_emitted_text(w_arrow_field_lambda_owns_its_captures(), "src/ecap_own.rs", ["init: { let base = base.clone(); Rc::new(move |"], ["init: Rc::new(|"])
+test data sibling_arrow_field_captures_every_local_it_names: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_sibling_field_captures_every_local_it_names(), "src/ecap_sib.rs", ["step: { let base = base.clone(); let scale = scale.clone(); Rc::new(move |"], ["step: Rc::new(|"])
 
-test data sibling_arrow_field_captures_every_local_it_names: CompileFixtureRow =
-  row_with_emitted_text(w_sibling_field_captures_every_local_it_names(), "src/ecap_sib.rs", ["step: { let base = base.clone(); let scale = scale.clone(); Rc::new(move |"], ["step: Rc::new(|"])
+test data derived_capture_set_excludes_a_local_the_lambda_does_not_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_derived_capture_set_excludes_unnamed_local(), "src/ecap_derived.rs", [], ["init: { let base = base.clone(); let scale = scale.clone();"])
 
-test data derived_capture_set_excludes_a_local_the_lambda_does_not_name: CompileFixtureRow =
-  row_with_emitted_text(w_derived_capture_set_excludes_unnamed_local(), "src/ecap_derived.rs", [], ["init: { let base = base.clone(); let scale = scale.clone();"])
-
-test data non_callable_field_takes_the_unchanged_path: CompileFixtureRow =
-  row_with_emitted_text(w_non_callable_field_is_untouched(), "src/ecap_plain.rs", ["amount: base"], ["amount: { let"])
+test data non_callable_field_takes_the_unchanged_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_non_callable_field_is_untouched(), "src/ecap_plain.rs", ["amount: base"], ["amount: { let"])

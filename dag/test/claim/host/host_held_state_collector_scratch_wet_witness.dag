@@ -1,209 +1,174 @@
 module test.claim.host.host_held_state_collector_scratch_wet_witness
 
-import std.types { Bool, String, FilePath }
-import std.algebra { string_contains }
-import std.optional { Present, Absent }
-import extdeps.shell
-import gunbc.persistent_instance_roots { ExitSpoolDoneStage, host_held_state_collection_max_entries_per_run }
-import gunbc.host.host_held_state_collector {
-  HostHeldStatePass, HostHeldStatePassRan, HostHeldStatePassRefused,
-  HostHeldStateAction, HostStateReleaseAction, HostStateCapAction, HostStateKeepAction, HostStateUnreadableAction,
-  HostStateDryRun, HostStateApply, host_held_state_drain,
-}
-import test.claim.host.host_held_state_collector_wet_witness {
-  wet_future_run_days,
-  wet_invocation_released,
-  wet_invocation_kept,
-  wet_invocation_sibling_a,
-  wet_invocation_sibling_b,
-  wet_invocation_dry_a,
-  wet_invocation_dry_b,
-  wet_record_name,
-  wet_scratch_allocation, WetScratchAcquired, WetScratchFailed,
-  wet_scratch_acquire, wet_scratch_stages, wet_scratch_stage_at, wet_scratch_is_acquired,
-  wet_scratch_may_operate, wet_scratch_path,
-  wet_done_dir,
-  wet_make_record,
-  wet_exists,
-  wet_action_at,
-  wet_remove_scratch,
-  wet_instant_ahead_of_the_clock,
-  wet_actions,
-  wet_pass_ran,
-  wet_release_effect_ran_on,
-  wet_release_effect_says_dry_run_on,
-  wet_kept,
-  wet_reported_unreadable,
-}
 
 fn scratch_released_run(scratch: String) -> Bool {
-  let name = wet_record_name(invocation: wet_invocation_released)
-  let made = wet_make_record(scratch: scratch, name: name)
-  let pass = host_held_state_drain(
-    class: ExitSpoolDoneStage,
+  let name = test.claim.host.host_held_state_collector_wet_witness.wet_record_name(invocation: test.claim.host.host_held_state_collector_wet_witness.wet_invocation_released)
+  let made = test.claim.host.host_held_state_collector_wet_witness.wet_make_record(scratch: scratch, name: name)
+  let pass = gunbc.host.host_held_state_collector.host_held_state_drain(
+    class: gunbc.persistent_instance_roots.ExitSpoolDoneStage,
     instance_root: scratch,
-    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
-    mode: HostStateApply,
-    allowance: host_held_state_collection_max_entries_per_run,
+    now: test.claim.host.host_held_state_collector_wet_witness.wet_instant_ahead_of_the_clock(days: test.claim.host.host_held_state_collector_wet_witness.wet_future_run_days),
+    mode: gunbc.host.host_held_state_collector.HostStateApply,
+    allowance: gunbc.persistent_instance_roots.host_held_state_collection_max_entries_per_run,
   )
-  let actions = wet_actions(pass: pass)
-  let ran = made && wet_pass_ran(pass: pass)
+  let actions = test.claim.host.host_held_state_collector_wet_witness.wet_actions(pass: pass)
+  let ran = made && test.claim.host.host_held_state_collector_wet_witness.wet_pass_ran(pass: pass)
     && count(actions) == 1
-    && wet_release_effect_ran_on(action: wet_action_at(actions: actions, index: 0), name: name)
-  let gone = !wet_exists(scratch: scratch, name: name)
-  let cleaned = wet_remove_scratch(scratch: scratch)
+    && test.claim.host.host_held_state_collector_wet_witness.wet_release_effect_ran_on(action: test.claim.host.host_held_state_collector_wet_witness.wet_action_at(actions: actions, index: 0), name: name)
+  let gone = !test.claim.host.host_held_state_collector_wet_witness.wet_exists(scratch: scratch, name: name)
+  let cleaned = test.claim.host.host_held_state_collector_wet_witness.wet_remove_scratch(scratch: scratch)
   ran && gone && cleaned
 }
 
 test fn a_record_past_its_retention_is_removed_and_reported() -> Bool {
-  let mint = wet_scratch_acquire(label: "released")
-  if wet_scratch_may_operate(allocation: mint) {
-    scratch_released_run(scratch: wet_scratch_path(allocation: mint))
+  let mint = test.claim.host.host_held_state_collector_wet_witness.wet_scratch_acquire(label: "released")
+  if test.claim.host.host_held_state_collector_wet_witness.wet_scratch_may_operate(allocation: mint) {
+    scratch_released_run(scratch: test.claim.host.host_held_state_collector_wet_witness.wet_scratch_path(allocation: mint))
   } else {
     false
   }
 }
 
 fn scratch_kept_run(scratch: String) -> Bool {
-  let name = wet_record_name(invocation: wet_invocation_kept)
-  let made = wet_make_record(scratch: scratch, name: name)
-  let pass = host_held_state_drain(
-    class: ExitSpoolDoneStage,
+  let name = test.claim.host.host_held_state_collector_wet_witness.wet_record_name(invocation: test.claim.host.host_held_state_collector_wet_witness.wet_invocation_kept)
+  let made = test.claim.host.host_held_state_collector_wet_witness.wet_make_record(scratch: scratch, name: name)
+  let pass = gunbc.host.host_held_state_collector.host_held_state_drain(
+    class: gunbc.persistent_instance_roots.ExitSpoolDoneStage,
     instance_root: scratch,
-    now: wet_instant_ahead_of_the_clock(days: 0),
-    mode: HostStateApply,
-    allowance: host_held_state_collection_max_entries_per_run,
+    now: test.claim.host.host_held_state_collector_wet_witness.wet_instant_ahead_of_the_clock(days: 0),
+    mode: gunbc.host.host_held_state_collector.HostStateApply,
+    allowance: gunbc.persistent_instance_roots.host_held_state_collection_max_entries_per_run,
   )
-  let actions = wet_actions(pass: pass)
-  let kept = made && wet_pass_ran(pass: pass)
+  let actions = test.claim.host.host_held_state_collector_wet_witness.wet_actions(pass: pass)
+  let kept = made && test.claim.host.host_held_state_collector_wet_witness.wet_pass_ran(pass: pass)
     && count(actions) == 1
     && (match actions.first() {
-         Present { value: only } => wet_kept(action: only, name: name)
-         Absent => false
+         std.optional.Present { value: only } => test.claim.host.host_held_state_collector_wet_witness.wet_kept(action: only, name: name)
+         std.optional.Absent => false
        })
-  let still_there = wet_exists(scratch: scratch, name: name)
-  let cleaned = wet_remove_scratch(scratch: scratch)
+  let still_there = test.claim.host.host_held_state_collector_wet_witness.wet_exists(scratch: scratch, name: name)
+  let cleaned = test.claim.host.host_held_state_collector_wet_witness.wet_remove_scratch(scratch: scratch)
   kept && still_there && cleaned
 }
 
 test fn a_record_inside_its_retention_is_kept_and_left_in_place() -> Bool {
-  let mint = wet_scratch_acquire(label: "kept")
-  if wet_scratch_may_operate(allocation: mint) {
-    scratch_kept_run(scratch: wet_scratch_path(allocation: mint))
+  let mint = test.claim.host.host_held_state_collector_wet_witness.wet_scratch_acquire(label: "kept")
+  if test.claim.host.host_held_state_collector_wet_witness.wet_scratch_may_operate(allocation: mint) {
+    scratch_kept_run(scratch: test.claim.host.host_held_state_collector_wet_witness.wet_scratch_path(allocation: mint))
   } else {
     false
   }
 }
 
 fn scratch_siblings_run(scratch: String) -> Bool {
-  let released_a = wet_record_name(invocation: wet_invocation_sibling_a)
-  let released_b = wet_record_name(invocation: wet_invocation_sibling_b)
+  let released_a = test.claim.host.host_held_state_collector_wet_witness.wet_record_name(invocation: test.claim.host.host_held_state_collector_wet_witness.wet_invocation_sibling_a)
+  let released_b = test.claim.host.host_held_state_collector_wet_witness.wet_record_name(invocation: test.claim.host.host_held_state_collector_wet_witness.wet_invocation_sibling_b)
   let foreign = "not-a-record"
-  let made = wet_make_record(scratch: scratch, name: released_a)
-    && wet_make_record(scratch: scratch, name: released_b)
-    && wet_make_record(scratch: scratch, name: foreign)
-  let pass = host_held_state_drain(
-    class: ExitSpoolDoneStage,
+  let made = test.claim.host.host_held_state_collector_wet_witness.wet_make_record(scratch: scratch, name: released_a)
+    && test.claim.host.host_held_state_collector_wet_witness.wet_make_record(scratch: scratch, name: released_b)
+    && test.claim.host.host_held_state_collector_wet_witness.wet_make_record(scratch: scratch, name: foreign)
+  let pass = gunbc.host.host_held_state_collector.host_held_state_drain(
+    class: gunbc.persistent_instance_roots.ExitSpoolDoneStage,
     instance_root: scratch,
-    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
-    mode: HostStateApply,
-    allowance: host_held_state_collection_max_entries_per_run,
+    now: test.claim.host.host_held_state_collector_wet_witness.wet_instant_ahead_of_the_clock(days: test.claim.host.host_held_state_collector_wet_witness.wet_future_run_days),
+    mode: gunbc.host.host_held_state_collector.HostStateApply,
+    allowance: gunbc.persistent_instance_roots.host_held_state_collection_max_entries_per_run,
   )
-  let actions = wet_actions(pass: pass)
-  let both_released = made && wet_pass_ran(pass: pass) && count(actions) == 3
-    && any(actions, a => wet_release_effect_ran_on(action: a, name: released_a))
-    && any(actions, a => wet_release_effect_ran_on(action: a, name: released_b))
-    && any(actions, a => wet_reported_unreadable(action: a, name: foreign, phrase: "not an admissible exit-spool entry name"))
-  let gone = !wet_exists(scratch: scratch, name: released_a) && !wet_exists(scratch: scratch, name: released_b)
-  let foreign_survives = wet_exists(scratch: scratch, name: foreign)
-  let done_dir_survives = shell.Test.IsDirectory(path: wet_done_dir(scratch: scratch) as FilePath).is_directory
-  let cleaned = wet_remove_scratch(scratch: scratch)
+  let actions = test.claim.host.host_held_state_collector_wet_witness.wet_actions(pass: pass)
+  let both_released = made && test.claim.host.host_held_state_collector_wet_witness.wet_pass_ran(pass: pass) && count(actions) == 3
+    && any(actions, a => test.claim.host.host_held_state_collector_wet_witness.wet_release_effect_ran_on(action: a, name: released_a))
+    && any(actions, a => test.claim.host.host_held_state_collector_wet_witness.wet_release_effect_ran_on(action: a, name: released_b))
+    && any(actions, a => test.claim.host.host_held_state_collector_wet_witness.wet_reported_unreadable(action: a, name: foreign, phrase: "not an admissible exit-spool entry name"))
+  let gone = !test.claim.host.host_held_state_collector_wet_witness.wet_exists(scratch: scratch, name: released_a) && !test.claim.host.host_held_state_collector_wet_witness.wet_exists(scratch: scratch, name: released_b)
+  let foreign_survives = test.claim.host.host_held_state_collector_wet_witness.wet_exists(scratch: scratch, name: foreign)
+  let done_dir_survives = extdeps.shell.shell.Test.IsDirectory(path: test.claim.host.host_held_state_collector_wet_witness.wet_done_dir(scratch: scratch) as std.types.FilePath).is_directory
+  let cleaned = test.claim.host.host_held_state_collector_wet_witness.wet_remove_scratch(scratch: scratch)
   both_released && gone && foreign_survives && done_dir_survives && cleaned
 }
 
 test fn the_run_removes_only_the_records_its_retention_released() -> Bool {
-  let mint = wet_scratch_acquire(label: "siblings")
-  if wet_scratch_may_operate(allocation: mint) {
-    scratch_siblings_run(scratch: wet_scratch_path(allocation: mint))
+  let mint = test.claim.host.host_held_state_collector_wet_witness.wet_scratch_acquire(label: "siblings")
+  if test.claim.host.host_held_state_collector_wet_witness.wet_scratch_may_operate(allocation: mint) {
+    scratch_siblings_run(scratch: test.claim.host.host_held_state_collector_wet_witness.wet_scratch_path(allocation: mint))
   } else {
     false
   }
 }
 
 fn scratch_nolist_run(scratch: String) -> Bool {
-  let pass = host_held_state_drain(
-    class: ExitSpoolDoneStage,
+  let pass = gunbc.host.host_held_state_collector.host_held_state_drain(
+    class: gunbc.persistent_instance_roots.ExitSpoolDoneStage,
     instance_root: scratch,
-    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
-    mode: HostStateApply,
-    allowance: host_held_state_collection_max_entries_per_run,
+    now: test.claim.host.host_held_state_collector_wet_witness.wet_instant_ahead_of_the_clock(days: test.claim.host.host_held_state_collector_wet_witness.wet_future_run_days),
+    mode: gunbc.host.host_held_state_collector.HostStateApply,
+    allowance: gunbc.persistent_instance_roots.host_held_state_collection_max_entries_per_run,
   )
   let refused = match pass {
-    HostHeldStatePassRefused { class: c, detail } => c == ExitSpoolDoneStage && string_contains(s: detail, pattern: "could not be listed")
-    HostHeldStatePassRan { class: _, mode: _, actions: _ } => false
+    gunbc.host.host_held_state_collector.HostHeldStatePassRefused { class: c, detail } => c == gunbc.persistent_instance_roots.ExitSpoolDoneStage && std.algebra.string_contains(s: detail, pattern: "could not be listed")
+    gunbc.host.host_held_state_collector.HostHeldStatePassRan { class: _, mode: _, actions: _ } => false
   }
-  let cleaned = wet_remove_scratch(scratch: scratch)
+  let cleaned = test.claim.host.host_held_state_collector_wet_witness.wet_remove_scratch(scratch: scratch)
   refused && cleaned
 }
 
 test fn a_root_that_cannot_be_listed_refuses_the_pass_and_acts_on_nothing() -> Bool {
-  let mint = wet_scratch_acquire(label: "nolist")
-  if wet_scratch_may_operate(allocation: mint) {
-    scratch_nolist_run(scratch: wet_scratch_path(allocation: mint))
+  let mint = test.claim.host.host_held_state_collector_wet_witness.wet_scratch_acquire(label: "nolist")
+  if test.claim.host.host_held_state_collector_wet_witness.wet_scratch_may_operate(allocation: mint) {
+    scratch_nolist_run(scratch: test.claim.host.host_held_state_collector_wet_witness.wet_scratch_path(allocation: mint))
   } else {
     false
   }
 }
 
 fn scratch_dryrun_run(scratch: String) -> Bool {
-  let name_a = wet_record_name(invocation: wet_invocation_dry_a)
-  let name_b = wet_record_name(invocation: wet_invocation_dry_b)
-  let made = wet_make_record(scratch: scratch, name: name_a) && wet_make_record(scratch: scratch, name: name_b)
-  let pass = host_held_state_drain(
-    class: ExitSpoolDoneStage,
+  let name_a = test.claim.host.host_held_state_collector_wet_witness.wet_record_name(invocation: test.claim.host.host_held_state_collector_wet_witness.wet_invocation_dry_a)
+  let name_b = test.claim.host.host_held_state_collector_wet_witness.wet_record_name(invocation: test.claim.host.host_held_state_collector_wet_witness.wet_invocation_dry_b)
+  let made = test.claim.host.host_held_state_collector_wet_witness.wet_make_record(scratch: scratch, name: name_a) && test.claim.host.host_held_state_collector_wet_witness.wet_make_record(scratch: scratch, name: name_b)
+  let pass = gunbc.host.host_held_state_collector.host_held_state_drain(
+    class: gunbc.persistent_instance_roots.ExitSpoolDoneStage,
     instance_root: scratch,
-    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
-    mode: HostStateDryRun,
-    allowance: host_held_state_collection_max_entries_per_run,
+    now: test.claim.host.host_held_state_collector_wet_witness.wet_instant_ahead_of_the_clock(days: test.claim.host.host_held_state_collector_wet_witness.wet_future_run_days),
+    mode: gunbc.host.host_held_state_collector.HostStateDryRun,
+    allowance: gunbc.persistent_instance_roots.host_held_state_collection_max_entries_per_run,
   )
-  let actions = wet_actions(pass: pass)
-  let would_remove = made && wet_pass_ran(pass: pass) && count(actions) == 2
+  let actions = test.claim.host.host_held_state_collector_wet_witness.wet_actions(pass: pass)
+  let would_remove = made && test.claim.host.host_held_state_collector_wet_witness.wet_pass_ran(pass: pass) && count(actions) == 2
     && all(actions, a => match a {
-         HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => true
-         HostStateKeepAction { entry: _, reason: _ } => false
-         HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
-         HostStateUnreadableAction { entry: _, reason: _ } => false
+         gunbc.host.host_held_state_collector.HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => true
+         gunbc.host.host_held_state_collector.HostStateKeepAction { entry: _, reason: _ } => false
+         gunbc.host.host_held_state_collector.HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+         gunbc.host.host_held_state_collector.HostStateUnreadableAction { entry: _, reason: _ } => false
        })
-    && all(actions, a => wet_release_effect_says_dry_run_on(action: a, name: name_a) || wet_release_effect_says_dry_run_on(action: a, name: name_b))
-  let both_still_there = wet_exists(scratch: scratch, name: name_a) && wet_exists(scratch: scratch, name: name_b)
-  let cleaned = wet_remove_scratch(scratch: scratch)
+    && all(actions, a => test.claim.host.host_held_state_collector_wet_witness.wet_release_effect_says_dry_run_on(action: a, name: name_a) || test.claim.host.host_held_state_collector_wet_witness.wet_release_effect_says_dry_run_on(action: a, name: name_b))
+  let both_still_there = test.claim.host.host_held_state_collector_wet_witness.wet_exists(scratch: scratch, name: name_a) && test.claim.host.host_held_state_collector_wet_witness.wet_exists(scratch: scratch, name: name_b)
+  let cleaned = test.claim.host.host_held_state_collector_wet_witness.wet_remove_scratch(scratch: scratch)
   would_remove && both_still_there && cleaned
 }
 
 test fn a_dry_run_over_a_real_root_removes_nothing() -> Bool {
-  let mint = wet_scratch_acquire(label: "dryrun")
-  if wet_scratch_may_operate(allocation: mint) {
-    scratch_dryrun_run(scratch: wet_scratch_path(allocation: mint))
+  let mint = test.claim.host.host_held_state_collector_wet_witness.wet_scratch_acquire(label: "dryrun")
+  if test.claim.host.host_held_state_collector_wet_witness.wet_scratch_may_operate(allocation: mint) {
+    scratch_dryrun_run(scratch: test.claim.host.host_held_state_collector_wet_witness.wet_scratch_path(allocation: mint))
   } else {
     false
   }
 }
 
 test fn a_failed_scratch_allocation_plans_no_operation_and_a_successful_one_plans_the_four() -> Bool {
-  let failed = WetScratchFailed { reason: "supplied: mktemp -d printed nothing and exited nonzero" }
-  let acquired = WetScratchAcquired { path: "/tmp/a-name-this-claim-only-carries-and-never-touches" }
-  let failed_plans_nothing = count(wet_scratch_stages(acquired: false)) == 0
-    && !wet_scratch_may_operate(allocation: failed)
-    && wet_scratch_is_acquired(allocation: failed) == false
-    && wet_scratch_path(allocation: failed) == ""
-  let success_plans_the_four = count(wet_scratch_stages(acquired: true)) == 4
-    && wet_scratch_may_operate(allocation: acquired)
-    && wet_scratch_is_acquired(allocation: acquired) == true
-    && wet_scratch_path(allocation: acquired) == "/tmp/a-name-this-claim-only-carries-and-never-touches"
-    && wet_scratch_stage_at(index: 0) == "setup"
-    && wet_scratch_stage_at(index: 1) == "drain"
-    && wet_scratch_stage_at(index: 2) == "readback"
-    && wet_scratch_stage_at(index: 3) == "cleanup"
-    && wet_scratch_stage_at(index: 4) == ""
+  let failed = test.claim.host.host_held_state_collector_wet_witness.WetScratchFailed { reason: "supplied: mktemp -d printed nothing and exited nonzero" }
+  let acquired = test.claim.host.host_held_state_collector_wet_witness.WetScratchAcquired { path: "/tmp/a-name-this-claim-only-carries-and-never-touches" }
+  let failed_plans_nothing = count(test.claim.host.host_held_state_collector_wet_witness.wet_scratch_stages(acquired: false)) == 0
+    && !test.claim.host.host_held_state_collector_wet_witness.wet_scratch_may_operate(allocation: failed)
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_is_acquired(allocation: failed) == false
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_path(allocation: failed) == ""
+  let success_plans_the_four = count(test.claim.host.host_held_state_collector_wet_witness.wet_scratch_stages(acquired: true)) == 4
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_may_operate(allocation: acquired)
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_is_acquired(allocation: acquired) == true
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_path(allocation: acquired) == "/tmp/a-name-this-claim-only-carries-and-never-touches"
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_stage_at(index: 0) == "setup"
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_stage_at(index: 1) == "drain"
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_stage_at(index: 2) == "readback"
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_stage_at(index: 3) == "cleanup"
+    && test.claim.host.host_held_state_collector_wet_witness.wet_scratch_stage_at(index: 4) == ""
   failed_plans_nothing && success_plans_the_four
 }

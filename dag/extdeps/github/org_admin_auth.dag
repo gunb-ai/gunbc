@@ -1,25 +1,20 @@
 module extdeps.github.org_admin_auth
 
-import std.types { NonEmptyStr, Timestamp, String, Int, EpochSecs }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.auth.jws { JwsRs256, jws_protected_header_json }
 
-data credential_types_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.github.com/en/organizations/managing-programmatic-access-to-your-organization/github-credential-types" }
+data credential_types_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.github.com/en/organizations/managing-programmatic-access-to-your-organization/github-credential-types" }
 }
 
-data runner_groups_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.github.com/en/rest/actions/self-hosted-runner-groups" }
+data runner_groups_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.github.com/en/rest/actions/self-hosted-runner-groups" }
 }
 
-data actions_permissions_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.github.com/en/rest/actions/permissions" }
+data actions_permissions_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.github.com/en/rest/actions/permissions" }
 }
 
-data installation_token_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app" }
+data installation_token_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app" }
 }
 
 data github_app_installation_access_token_url_prefix: String = "https://api.github.com/app/installations/"
@@ -37,7 +32,7 @@ fn github_app_jwt_claims_json_of(iat: String, exp: String, iss: String) -> Strin
   join(["\{\"iat\":", iat, ",\"exp\":", exp, ",\"iss\":\"", iss, "\"}"], "")
 }
 
-fn github_app_jwt_claims_json(app_id: Int, now_epoch_secs: EpochSecs) -> String {
+fn github_app_jwt_claims_json(app_id: Int, now_epoch_secs: std.types.EpochSecs) -> String {
   github_app_jwt_claims_json_of(
     iat: to_string(now_epoch_secs - github_app_jwt_backdate_seconds),
     exp: to_string(now_epoch_secs + github_app_jwt_lifetime_seconds),
@@ -45,12 +40,12 @@ fn github_app_jwt_claims_json(app_id: Int, now_epoch_secs: EpochSecs) -> String 
   )
 }
 
-data github_app_jwt_header_json: String = jws_protected_header_json(alg: JwsRs256, kid: Absent)
+data github_app_jwt_header_json: String = extdeps.auth.jws.jws_protected_header_json(alg: extdeps.auth.jws.JwsRs256, kid: Absent)
 data github_api_accept_header: String = "Accept: application/vnd.github+json"
 data github_api_version_header: String = "X-GitHub-Api-Version: 2022-11-28"
 
-data oauth_flow_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps" }
+data oauth_flow_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps" }
 }
 
 type OrgAdminCredentialKind
@@ -81,10 +76,10 @@ type CredentialAcquisition
   | ProgrammaticallyMintedFromGitHubAppKey
 
 type CredentialLifetime
-  = ConfigurablePersonalTokenLifetime { expires_at: Timestamp? }
-  | LongLivedOAuthToken { expires_at: Timestamp? }
-  | RenewableOAuthToken { expires_at: Timestamp }
-  | OneHourInstallationToken { expires_at: Timestamp }
+  = ConfigurablePersonalTokenLifetime { expires_at: std.types.Timestamp? }
+  | LongLivedOAuthToken { expires_at: std.types.Timestamp? }
+  | RenewableOAuthToken { expires_at: std.types.Timestamp }
+  | OneHourInstallationToken { expires_at: std.types.Timestamp }
 
 type CredentialRevocationSurface
   = PersonalTokenSettingsOrOrganizationPolicy
@@ -135,12 +130,12 @@ fn credential_supports_org_actions_converge(shape: OrgAdminCredentialShape) -> B
   all(org_actions_converge_capabilities, c => credential_supports(shape: shape, capability: c))
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.org_admin_auth",
       decl_name: "OrgAdminCredentialShape",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.org_admin_auth.credential_types_citation,

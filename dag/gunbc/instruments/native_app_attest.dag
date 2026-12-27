@@ -1,33 +1,10 @@
 module gunbc.instruments.native_app_attest
 
-import std.types { Int, List, String, Bool, NonEmptyStr }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld }
-import extdeps.standards.rfc_5280 { X509Certificate }
-import extdeps.standards.webauthn_authenticator_data { AuthenticatorData }
-import extdeps.apple.app_attest {
-  AttestKeyId, AppIdPrefix, AppAttestDevelopment, AppAttestProduction, app_attest_app_id,
-  AttestationExpectation, AttestationDecoded, AttestationDecode, AttestationDecodeOk, AttestationDecodeRefused,
-  AttestationRefusal, AttestationFormatUnexpected, AttestationChainUntrusted, AttestationNonceMismatch,
-  AttestationKeyIdMismatch, AttestationAppIdMismatch, AttestationCounterNonZero, AttestationEnvironmentUnexpected,
-  AttestationCredentialIdMismatch, AttestationValidationCategoryAbsent, AttestationUndecodable,
-  AttestationVerification, AttestationVerified, AttestationRefused,
-  decode_attestation, attestation_refusal, verify_attestation, chain_link_verifies, base64_of,
-  AttestationValidationCategoryRefused, AttestationBundleVersionAbsent, AttestationBundleVersionUnexpected,
-  AssertionValidationCategoryRefused, AssertionBundleVersionAbsent, AssertionBundleVersionUnexpected, AssertionUndecodable,
-  AssertionExpectation, AssertionVerification, AssertionAuthentic, AssertionRefused,
-  AssertionRefusal, AssertionAppIdMismatch, AssertionValidationCategoryAbsent, AssertionSignatureInvalid,
-  assertion_parts, AssertionPartsOk, AssertionPartsRefused, assertion_signature_verifies_for, verify_assertion,
-}
-import gunbc.instruments.app_attest_sample_rows {
-  AppAttestSample, operator_device_ios_26_6_2_sample, OwedAttestationVerdict, OwesAttestationVerified, OwesAttestationRefusedWith, OwedAssertionVerdict, OwesAssertionAuthentic, OwesAssertionRefusedWith,
-  ios_14_4_sample, sample_app_id, sample_expectation, assertion_expectation, assertion_expectation_of, no_assertion_expectation,
-  attestation_refusal_of, refused_with, owed_attestation_holds, assertion_refused_with, owed_assertion_holds,
-}
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
-fn app_attest_samples() -> List<AppAttestSample> {
-  [ios_14_4_sample(), operator_device_ios_26_6_2_sample()]
+fn app_attest_samples() -> std.types.List<gunbc.instruments.app_attest_sample_rows.AppAttestSample> {
+  [gunbc.instruments.app_attest_sample_rows.ios_14_4_sample(), gunbc.instruments.app_attest_sample_rows.operator_device_ios_26_6_2_sample()]
 }
 
 type AppAttestCase {
@@ -36,36 +13,36 @@ type AppAttestCase {
   observed: String
 }
 
-fn judged(sample: AppAttestSample, identity: String, held: Bool, observed: String) -> AppAttestCase {
+fn judged(sample: gunbc.instruments.app_attest_sample_rows.AppAttestSample, identity: String, held: Bool, observed: String) -> AppAttestCase {
   AppAttestCase { identity: concat(sample.name, concat("_", identity)), held: held, observed: observed }
 }
 
-fn attestation_refusal_name(c: AttestationRefusal) -> String {
+fn attestation_refusal_name(c: extdeps.apple.app_attest.AttestationRefusal) -> String {
   match c {
-    AttestationFormatUnexpected { declared: d } => concat("format:", d)
-    AttestationChainUntrusted { detail: d } => concat("chain:", d)
-    AttestationNonceMismatch => "nonce"
-    AttestationKeyIdMismatch { declared: _ } => "key-id"
-    AttestationAppIdMismatch { expected_app_id: _ } => "app-id"
-    AttestationCounterNonZero { counter: n } => concat("counter:", to_string(value: n))
-    AttestationEnvironmentUnexpected { expected: _ } => "environment"
-    AttestationCredentialIdMismatch { declared: _ } => "credential-id"
-    AttestationValidationCategoryRefused { category: n } => concat("category-refused:", to_string(value: n))
-    AttestationValidationCategoryAbsent => "category-absent"
-    AttestationBundleVersionAbsent => "bundle-version-absent"
-    AttestationBundleVersionUnexpected { declared: d } => concat("bundle-version:", d)
-    AttestationUndecodable { cause: d } => concat("undecodable:", d)
+    extdeps.apple.app_attest.AttestationFormatUnexpected { declared: d } => concat("format:", d)
+    extdeps.apple.app_attest.AttestationChainUntrusted { detail: d } => concat("chain:", d)
+    extdeps.apple.app_attest.AttestationNonceMismatch => "nonce"
+    extdeps.apple.app_attest.AttestationKeyIdMismatch { declared: _ } => "key-id"
+    extdeps.apple.app_attest.AttestationAppIdMismatch { expected_app_id: _ } => "app-id"
+    extdeps.apple.app_attest.AttestationCounterNonZero { counter: n } => concat("counter:", to_string(value: n))
+    extdeps.apple.app_attest.AttestationEnvironmentUnexpected { expected: _ } => "environment"
+    extdeps.apple.app_attest.AttestationCredentialIdMismatch { declared: _ } => "credential-id"
+    extdeps.apple.app_attest.AttestationValidationCategoryRefused { category: n } => concat("category-refused:", to_string(value: n))
+    extdeps.apple.app_attest.AttestationValidationCategoryAbsent => "category-absent"
+    extdeps.apple.app_attest.AttestationBundleVersionAbsent => "bundle-version-absent"
+    extdeps.apple.app_attest.AttestationBundleVersionUnexpected { declared: d } => concat("bundle-version:", d)
+    extdeps.apple.app_attest.AttestationUndecodable { cause: d } => concat("undecodable:", d)
   }
 }
 
-fn attestation_verdict(v: AttestationVerification) -> String {
+fn attestation_verdict(v: extdeps.apple.app_attest.AttestationVerification) -> String {
   match v {
-    AttestationVerified { verified: _ } => "verified"
-    AttestationRefused { cause: c } => attestation_refusal_name(c: c)
+    extdeps.apple.app_attest.AttestationVerified { verified: _ } => "verified"
+    extdeps.apple.app_attest.AttestationRefused { cause: c } => attestation_refusal_name(c: c)
   }
 }
 
-fn refusal_verdict(r: AttestationRefusal?) -> String {
+fn refusal_verdict(r: extdeps.apple.app_attest.AttestationRefusal?) -> String {
   match r {
     Absent => "none"
     Present { value: c } => attestation_refusal_name(c: c)
@@ -86,88 +63,88 @@ fn verifies_false(v: Bool?) -> Bool {
   }
 }
 
-fn chain_untrusted(got: AttestationRefusal?) -> Bool {
+fn chain_untrusted(got: extdeps.apple.app_attest.AttestationRefusal?) -> Bool {
   match got {
     Absent => false
-    Present { value: r } => match r { AttestationChainUntrusted { detail: _ } => true  AttestationFormatUnexpected { declared: _ } => false  AttestationNonceMismatch => false  AttestationKeyIdMismatch { declared: _ } => false  AttestationAppIdMismatch { expected_app_id: _ } => false  AttestationCounterNonZero { counter: _ } => false  AttestationEnvironmentUnexpected { expected: _ } => false  AttestationCredentialIdMismatch { declared: _ } => false  AttestationValidationCategoryRefused { category: _ } => false  AttestationValidationCategoryAbsent => false  AttestationBundleVersionAbsent => false  AttestationBundleVersionUnexpected { declared: _ } => false  AttestationUndecodable { cause: _ } => false }
+    Present { value: r } => match r { extdeps.apple.app_attest.AttestationChainUntrusted { detail: _ } => true  extdeps.apple.app_attest.AttestationFormatUnexpected { declared: _ } => false  extdeps.apple.app_attest.AttestationNonceMismatch => false  extdeps.apple.app_attest.AttestationKeyIdMismatch { declared: _ } => false  extdeps.apple.app_attest.AttestationAppIdMismatch { expected_app_id: _ } => false  extdeps.apple.app_attest.AttestationCounterNonZero { counter: _ } => false  extdeps.apple.app_attest.AttestationEnvironmentUnexpected { expected: _ } => false  extdeps.apple.app_attest.AttestationCredentialIdMismatch { declared: _ } => false  extdeps.apple.app_attest.AttestationValidationCategoryRefused { category: _ } => false  extdeps.apple.app_attest.AttestationValidationCategoryAbsent => false  extdeps.apple.app_attest.AttestationBundleVersionAbsent => false  extdeps.apple.app_attest.AttestationBundleVersionUnexpected { declared: _ } => false  extdeps.apple.app_attest.AttestationUndecodable { cause: _ } => false }
   }
 }
 
-fn counter_refusal_is(n: Int, got: AttestationRefusal?) -> Bool {
+fn counter_refusal_is(n: Int, got: extdeps.apple.app_attest.AttestationRefusal?) -> Bool {
   match got {
     Absent => false
-    Present { value: r } => match r { AttestationCounterNonZero { counter: c } => c == n  AttestationFormatUnexpected { declared: _ } => false  AttestationChainUntrusted { detail: _ } => false  AttestationNonceMismatch => false  AttestationKeyIdMismatch { declared: _ } => false  AttestationAppIdMismatch { expected_app_id: _ } => false  AttestationEnvironmentUnexpected { expected: _ } => false  AttestationCredentialIdMismatch { declared: _ } => false  AttestationValidationCategoryRefused { category: _ } => false  AttestationValidationCategoryAbsent => false  AttestationBundleVersionAbsent => false  AttestationBundleVersionUnexpected { declared: _ } => false  AttestationUndecodable { cause: _ } => false }
+    Present { value: r } => match r { extdeps.apple.app_attest.AttestationCounterNonZero { counter: c } => c == n  extdeps.apple.app_attest.AttestationFormatUnexpected { declared: _ } => false  extdeps.apple.app_attest.AttestationChainUntrusted { detail: _ } => false  extdeps.apple.app_attest.AttestationNonceMismatch => false  extdeps.apple.app_attest.AttestationKeyIdMismatch { declared: _ } => false  extdeps.apple.app_attest.AttestationAppIdMismatch { expected_app_id: _ } => false  extdeps.apple.app_attest.AttestationEnvironmentUnexpected { expected: _ } => false  extdeps.apple.app_attest.AttestationCredentialIdMismatch { declared: _ } => false  extdeps.apple.app_attest.AttestationValidationCategoryRefused { category: _ } => false  extdeps.apple.app_attest.AttestationValidationCategoryAbsent => false  extdeps.apple.app_attest.AttestationBundleVersionAbsent => false  extdeps.apple.app_attest.AttestationBundleVersionUnexpected { declared: _ } => false  extdeps.apple.app_attest.AttestationUndecodable { cause: _ } => false }
   }
 }
 
-fn with_client_data(e: AttestationExpectation, c: NonEmptyStr) -> AttestationExpectation {
-  AttestationExpectation { key_id: e.key_id, client_data: c, app_id: e.app_id, environment: e.environment, observed_at: e.observed_at, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
+fn with_client_data(e: extdeps.apple.app_attest.AttestationExpectation, c: std.types.NonEmptyStr) -> extdeps.apple.app_attest.AttestationExpectation {
+  extdeps.apple.app_attest.AttestationExpectation { key_id: e.key_id, client_data: c, app_id: e.app_id, environment: e.environment, observed_at: e.observed_at, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
 }
 
-fn with_app_id(e: AttestationExpectation, a: NonEmptyStr) -> AttestationExpectation {
-  AttestationExpectation { key_id: e.key_id, client_data: e.client_data, app_id: a, environment: e.environment, observed_at: e.observed_at, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
+fn with_app_id(e: extdeps.apple.app_attest.AttestationExpectation, a: std.types.NonEmptyStr) -> extdeps.apple.app_attest.AttestationExpectation {
+  extdeps.apple.app_attest.AttestationExpectation { key_id: e.key_id, client_data: e.client_data, app_id: a, environment: e.environment, observed_at: e.observed_at, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
 }
 
-fn in_production(e: AttestationExpectation) -> AttestationExpectation {
-  AttestationExpectation { key_id: e.key_id, client_data: e.client_data, app_id: e.app_id, environment: AppAttestProduction, observed_at: e.observed_at, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
+fn in_production(e: extdeps.apple.app_attest.AttestationExpectation) -> extdeps.apple.app_attest.AttestationExpectation {
+  extdeps.apple.app_attest.AttestationExpectation { key_id: e.key_id, client_data: e.client_data, app_id: e.app_id, environment: extdeps.apple.app_attest.AppAttestProduction, observed_at: e.observed_at, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
 }
 
-fn with_counter(d: AttestationDecoded, n: Int) -> AttestationDecoded {
-  AttestationDecoded { parts: d.parts, leaf: d.leaf, ca: d.ca, root: d.root, auth: AuthenticatorData { rp_id_hash: d.auth.rp_id_hash, flags: d.auth.flags, sign_count: n, attested_credential: d.auth.attested_credential, extensions: d.auth.extensions } }
+fn with_counter(d: extdeps.apple.app_attest.AttestationDecoded, n: Int) -> extdeps.apple.app_attest.AttestationDecoded {
+  extdeps.apple.app_attest.AttestationDecoded { parts: d.parts, leaf: d.leaf, ca: d.ca, root: d.root, auth: extdeps.standards.webauthn_authenticator_data.AuthenticatorData { rp_id_hash: d.auth.rp_id_hash, flags: d.auth.flags, sign_count: n, attested_credential: d.auth.attested_credential, extensions: d.auth.extensions } }
 }
 
-fn with_root(d: AttestationDecoded, root: X509Certificate) -> AttestationDecoded {
-  AttestationDecoded { parts: d.parts, leaf: d.leaf, ca: d.ca, root: root, auth: d.auth }
+fn with_root(d: extdeps.apple.app_attest.AttestationDecoded, root: extdeps.standards.rfc_5280.X509Certificate) -> extdeps.apple.app_attest.AttestationDecoded {
+  extdeps.apple.app_attest.AttestationDecoded { parts: d.parts, leaf: d.leaf, ca: d.ca, root: root, auth: d.auth }
 }
 
-fn other_client_data(s: AppAttestSample) -> NonEmptyStr {
-  concat(s.expectation.client_data as String, "x") as NonEmptyStr
+fn other_client_data(s: gunbc.instruments.app_attest_sample_rows.AppAttestSample) -> std.types.NonEmptyStr {
+  concat(s.expectation.client_data as String, "x") as std.types.NonEmptyStr
 }
 
-fn other_app_id(s: AppAttestSample) -> NonEmptyStr {
-  concat(s.expectation.app_id as String, ".other") as NonEmptyStr
+fn other_app_id(s: gunbc.instruments.app_attest_sample_rows.AppAttestSample) -> std.types.NonEmptyStr {
+  concat(s.expectation.app_id as String, ".other") as std.types.NonEmptyStr
 }
 
-fn attestation_cases(s: AppAttestSample, d: AttestationDecoded) -> List<AppAttestCase> {
+fn attestation_cases(s: gunbc.instruments.app_attest_sample_rows.AppAttestSample, d: extdeps.apple.app_attest.AttestationDecoded) -> std.types.List<AppAttestCase> {
   let e = s.expectation
-  let whole = verify_attestation(object: s.attestation, e: e)
-  let leaf_link = chain_link_verifies(subject: d.leaf, issuer: d.ca)
-  let root_link = chain_link_verifies(subject: d.ca, issuer: d.root)
-  let wrong_root_link = chain_link_verifies(subject: d.ca, issuer: d.ca)
-  let wrong_root_fold = attestation_refusal(d: with_root(d: d, root: d.ca), e: e)
-  let nonce = verify_attestation(object: s.attestation, e: with_client_data(e: e, c: other_client_data(s: s)))
-  let app_id = verify_attestation(object: s.attestation, e: with_app_id(e: e, a: other_app_id(s: s)))
-  let aaguid = verify_attestation(object: s.attestation, e: in_production(e: e))
-  let counter = attestation_refusal(d: with_counter(d: d, n: 1), e: e)
+  let whole = extdeps.apple.app_attest.verify_attestation(object: s.attestation, e: e)
+  let leaf_link = extdeps.apple.app_attest.chain_link_verifies(subject: d.leaf, issuer: d.ca)
+  let root_link = extdeps.apple.app_attest.chain_link_verifies(subject: d.ca, issuer: d.root)
+  let wrong_root_link = extdeps.apple.app_attest.chain_link_verifies(subject: d.ca, issuer: d.ca)
+  let wrong_root_fold = extdeps.apple.app_attest.attestation_refusal(d: with_root(d: d, root: d.ca), e: e)
+  let nonce = extdeps.apple.app_attest.verify_attestation(object: s.attestation, e: with_client_data(e: e, c: other_client_data(s: s)))
+  let app_id = extdeps.apple.app_attest.verify_attestation(object: s.attestation, e: with_app_id(e: e, a: other_app_id(s: s)))
+  let aaguid = extdeps.apple.app_attest.verify_attestation(object: s.attestation, e: in_production(e: e))
+  let counter = extdeps.apple.app_attest.attestation_refusal(d: with_counter(d: d, n: 1), e: e)
   [
-    judged(sample: s, identity: "attestation_verdict_is_the_owed_one", held: owed_attestation_holds(owed: s.owed_attestation, v: whole), observed: attestation_verdict(v: whole)),
+    judged(sample: s, identity: "attestation_verdict_is_the_owed_one", held: gunbc.instruments.app_attest_sample_rows.owed_attestation_holds(owed: s.owed_attestation, v: whole), observed: attestation_verdict(v: whole)),
     judged(sample: s, identity: "attestation_chain_leaf_to_intermediate_verifies_p384", held: verifies(v: leaf_link), observed: bool_verdict(v: leaf_link)),
     judged(sample: s, identity: "attestation_chain_intermediate_to_pinned_root_verifies_p384", held: verifies(v: root_link), observed: bool_verdict(v: root_link)),
     judged(sample: s, identity: "attestation_red_wrong_root_signature", held: verifies_false(v: wrong_root_link), observed: bool_verdict(v: wrong_root_link)),
     judged(sample: s, identity: "attestation_red_wrong_root_in_the_fold", held: chain_untrusted(got: wrong_root_fold), observed: refusal_verdict(r: wrong_root_fold)),
-    judged(sample: s, identity: "attestation_red_tampered_nonce", held: refused_with(owed: AttestationNonceMismatch, got: attestation_refusal_of(v: nonce)), observed: attestation_verdict(v: nonce)),
-    judged(sample: s, identity: "attestation_red_wrong_app_id", held: refused_with(owed: AttestationAppIdMismatch { expected_app_id: other_app_id(s: s) }, got: attestation_refusal_of(v: app_id)), observed: attestation_verdict(v: app_id)),
-    judged(sample: s, identity: "attestation_red_wrong_aaguid_environment", held: refused_with(owed: AttestationEnvironmentUnexpected { expected: AppAttestProduction }, got: attestation_refusal_of(v: aaguid)), observed: attestation_verdict(v: aaguid)),
+    judged(sample: s, identity: "attestation_red_tampered_nonce", held: gunbc.instruments.app_attest_sample_rows.refused_with(owed: extdeps.apple.app_attest.AttestationNonceMismatch, got: gunbc.instruments.app_attest_sample_rows.attestation_refusal_of(v: nonce)), observed: attestation_verdict(v: nonce)),
+    judged(sample: s, identity: "attestation_red_wrong_app_id", held: gunbc.instruments.app_attest_sample_rows.refused_with(owed: extdeps.apple.app_attest.AttestationAppIdMismatch { expected_app_id: other_app_id(s: s) }, got: gunbc.instruments.app_attest_sample_rows.attestation_refusal_of(v: app_id)), observed: attestation_verdict(v: app_id)),
+    judged(sample: s, identity: "attestation_red_wrong_aaguid_environment", held: gunbc.instruments.app_attest_sample_rows.refused_with(owed: extdeps.apple.app_attest.AttestationEnvironmentUnexpected { expected: extdeps.apple.app_attest.AppAttestProduction }, got: gunbc.instruments.app_attest_sample_rows.attestation_refusal_of(v: aaguid)), observed: attestation_verdict(v: aaguid)),
     judged(sample: s, identity: "attestation_red_counter_nonzero", held: counter_refusal_is(n: 1, got: counter), observed: refusal_verdict(r: counter)),
   ]
 }
 
-fn assertion_refusal_name(c: AssertionRefusal) -> String {
+fn assertion_refusal_name(c: extdeps.apple.app_attest.AssertionRefusal) -> String {
   match c {
-    AssertionSignatureInvalid => "signature"
-    AssertionAppIdMismatch { expected_app_id: _ } => "app-id"
-    AssertionValidationCategoryRefused { category: n } => concat("category-refused:", to_string(value: n))
-    AssertionValidationCategoryAbsent => "category-absent"
-    AssertionBundleVersionAbsent => "bundle-version-absent"
-    AssertionBundleVersionUnexpected { declared: d } => concat("bundle-version:", d)
-    AssertionUndecodable { cause: d } => concat("undecodable:", d)
+    extdeps.apple.app_attest.AssertionSignatureInvalid => "signature"
+    extdeps.apple.app_attest.AssertionAppIdMismatch { expected_app_id: _ } => "app-id"
+    extdeps.apple.app_attest.AssertionValidationCategoryRefused { category: n } => concat("category-refused:", to_string(value: n))
+    extdeps.apple.app_attest.AssertionValidationCategoryAbsent => "category-absent"
+    extdeps.apple.app_attest.AssertionBundleVersionAbsent => "bundle-version-absent"
+    extdeps.apple.app_attest.AssertionBundleVersionUnexpected { declared: d } => concat("bundle-version:", d)
+    extdeps.apple.app_attest.AssertionUndecodable { cause: d } => concat("undecodable:", d)
   }
 }
 
-fn assertion_verdict(v: AssertionVerification) -> String {
+fn assertion_verdict(v: extdeps.apple.app_attest.AssertionVerification) -> String {
   match v {
-    AssertionAuthentic { authentic: _ } => "authentic"
-    AssertionRefused { cause: c } => assertion_refusal_name(c: c)
+    extdeps.apple.app_attest.AssertionAuthentic { authentic: _ } => "authentic"
+    extdeps.apple.app_attest.AssertionRefused { cause: c } => assertion_refusal_name(c: c)
   }
 }
 
@@ -178,14 +155,14 @@ fn bool_verdict(v: Bool?) -> String {
   }
 }
 
-fn assertion_with(e: AssertionExpectation, client_data: NonEmptyStr, app_id: NonEmptyStr) -> AssertionExpectation {
-  AssertionExpectation { key_id: e.key_id, public_key_point_b64url: e.public_key_point_b64url, client_data: client_data, app_id: app_id, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
+fn assertion_with(e: extdeps.apple.app_attest.AssertionExpectation, client_data: std.types.NonEmptyStr, app_id: std.types.NonEmptyStr) -> extdeps.apple.app_attest.AssertionExpectation {
+  extdeps.apple.app_attest.AssertionExpectation { key_id: e.key_id, public_key_point_b64url: e.public_key_point_b64url, client_data: client_data, app_id: app_id, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
 }
 
-fn assertion_counter_of(object: List<Int>) -> Int? {
-  match assertion_parts(object: object) {
-    AssertionPartsOk { parts: p } => counter_present(n: p.auth.prefix.sign_count)
-    AssertionPartsRefused { cause: _ } => no_counter()
+fn assertion_counter_of(object: std.types.List<Int>) -> Int? {
+  match extdeps.apple.app_attest.assertion_parts(object: object) {
+    extdeps.apple.app_attest.AssertionPartsOk { parts: p } => counter_present(n: p.auth.prefix.sign_count)
+    extdeps.apple.app_attest.AssertionPartsRefused { cause: _ } => no_counter()
   }
 }
 
@@ -211,41 +188,41 @@ fn counter_is(n: Int?, published: Int) -> Bool {
   }
 }
 
-fn assertion_cases(s: AppAttestSample, d: AttestationDecoded) -> List<AppAttestCase> {
+fn assertion_cases(s: gunbc.instruments.app_attest_sample_rows.AppAttestSample, d: extdeps.apple.app_attest.AttestationDecoded) -> std.types.List<AppAttestCase> {
   match s.assertion {
     Absent => []
     Present { value: object } => assertion_cases_over(s: s, d: d, object: object)
   }
 }
 
-fn assertion_cases_over(s: AppAttestSample, d: AttestationDecoded, object: List<Int>) -> List<AppAttestCase> {
-  match assertion_expectation(s: s, d: d) {
+fn assertion_cases_over(s: gunbc.instruments.app_attest_sample_rows.AppAttestSample, d: extdeps.apple.app_attest.AttestationDecoded, object: std.types.List<Int>) -> std.types.List<AppAttestCase> {
+  match gunbc.instruments.app_attest_sample_rows.assertion_expectation(s: s, d: d) {
     Absent => [judged(sample: s, identity: "assertion_expectation_from_the_attested_leaf", held: false, observed: "leaf key not bytes")]
     Present { value: e } => {
-      let whole = verify_assertion(object: object, e: e)
-      let signature = assertion_signature_verifies_for(object: object, e: e)
-      let nonce = assertion_signature_verifies_for(object: object, e: assertion_with(e: e, client_data: other_client_data(s: s), app_id: e.app_id))
-      let app_id = verify_assertion(object: object, e: assertion_with(e: e, client_data: e.client_data, app_id: other_app_id(s: s)))
+      let whole = extdeps.apple.app_attest.verify_assertion(object: object, e: e)
+      let signature = extdeps.apple.app_attest.assertion_signature_verifies_for(object: object, e: e)
+      let nonce = extdeps.apple.app_attest.assertion_signature_verifies_for(object: object, e: assertion_with(e: e, client_data: other_client_data(s: s), app_id: e.app_id))
+      let app_id = extdeps.apple.app_attest.verify_assertion(object: object, e: assertion_with(e: e, client_data: e.client_data, app_id: other_app_id(s: s)))
       let counter = assertion_counter_of(object: object)
       [
-        judged(sample: s, identity: "assertion_verdict_is_the_owed_one", held: owed_assertion_holds(owed: s.owed_assertion, v: whole), observed: assertion_verdict(v: whole)),
+        judged(sample: s, identity: "assertion_verdict_is_the_owed_one", held: gunbc.instruments.app_attest_sample_rows.owed_assertion_holds(owed: s.owed_assertion, v: whole), observed: assertion_verdict(v: whole)),
         judged(sample: s, identity: "assertion_signature_verifies_p256_under_the_attested_key", held: verifies(v: signature), observed: bool_verdict(v: signature)),
         judged(sample: s, identity: "assertion_red_tampered_nonce", held: verifies_false(v: nonce), observed: bool_verdict(v: nonce)),
-        judged(sample: s, identity: "assertion_red_wrong_app_id", held: assertion_refused_with(owed: AssertionAppIdMismatch { expected_app_id: other_app_id(s: s) }, v: app_id), observed: assertion_verdict(v: app_id)),
+        judged(sample: s, identity: "assertion_red_wrong_app_id", held: gunbc.instruments.app_attest_sample_rows.assertion_refused_with(owed: extdeps.apple.app_attest.AssertionAppIdMismatch { expected_app_id: other_app_id(s: s) }, v: app_id), observed: assertion_verdict(v: app_id)),
         judged(sample: s, identity: "assertion_counter_is_carried_out_as_published", held: counter_is(n: counter, published: s.published_assertion_counter), observed: counter_text(n: counter)),
       ]
     }
   }
 }
 
-fn sample_cases(s: AppAttestSample) -> List<AppAttestCase> {
-  match decode_attestation(object: s.attestation) {
-    AttestationDecodeRefused { cause: c } => [judged(sample: s, identity: "attestation_decodes", held: false, observed: attestation_refusal_name(c: c))]
-    AttestationDecodeOk { decoded: d } => concat(attestation_cases(s: s, d: d), assertion_cases(s: s, d: d))
+fn sample_cases(s: gunbc.instruments.app_attest_sample_rows.AppAttestSample) -> std.types.List<AppAttestCase> {
+  match extdeps.apple.app_attest.decode_attestation(object: s.attestation) {
+    extdeps.apple.app_attest.AttestationDecodeRefused { cause: c } => [judged(sample: s, identity: "attestation_decodes", held: false, observed: attestation_refusal_name(c: c))]
+    extdeps.apple.app_attest.AttestationDecodeOk { decoded: d } => concat(attestation_cases(s: s, d: d), assertion_cases(s: s, d: d))
   }
 }
 
-fn native_app_attest_cases() -> List<AppAttestCase> {
+fn native_app_attest_cases() -> std.types.List<AppAttestCase> {
   app_attest_samples() |> flat_map(s => sample_cases(s: s))
 }
 
@@ -253,7 +230,7 @@ fn case_row(c: AppAttestCase) -> String {
   concat("case ", concat(c.identity, concat(if c.held { " held" } else { " not_held" }, concat(" observed=", concat(c.observed, "\n")))))
 }
 
-data native_app_attest_expected_attestation_identities: List<String> = [
+data native_app_attest_expected_attestation_identities: std.types.List<String> = [
   "attestation_verdict_is_the_owed_one",
   "attestation_chain_leaf_to_intermediate_verifies_p384",
   "attestation_chain_intermediate_to_pinned_root_verifies_p384",
@@ -265,7 +242,7 @@ data native_app_attest_expected_attestation_identities: List<String> = [
   "attestation_red_counter_nonzero"
 ]
 
-data native_app_attest_expected_assertion_identities: List<String> = [
+data native_app_attest_expected_assertion_identities: std.types.List<String> = [
   "assertion_verdict_is_the_owed_one",
   "assertion_signature_verifies_p256_under_the_attested_key",
   "assertion_red_tampered_nonce",
@@ -273,25 +250,25 @@ data native_app_attest_expected_assertion_identities: List<String> = [
   "assertion_counter_is_carried_out_as_published"
 ]
 
-fn native_app_attest_expected_identities() -> List<String> {
+fn native_app_attest_expected_identities() -> std.types.List<String> {
   app_attest_samples() |> flat_map(s => concat(
     native_app_attest_expected_attestation_identities,
     match s.assertion { Absent => [] Present { value: _ } => native_app_attest_expected_assertion_identities }
   ) |> map(i => concat(s.name, concat("_", i))))
 }
 
-fn held_terminal() -> NativeClaimTerminal {
-  NativeClaimHeld
+fn held_terminal() -> std.compiler_entry.NativeClaimTerminal {
+  std.compiler_entry.NativeClaimHeld
 }
 
-fn not_held_terminal(reason: String) -> NativeClaimTerminal {
-  NativeClaimNotHeld { reason: reason }
+fn not_held_terminal(reason: String) -> std.compiler_entry.NativeClaimTerminal {
+  std.compiler_entry.NativeClaimNotHeld { reason: reason }
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let cases = native_app_attest_cases()
   let roster = concat("roster ", concat(native_app_attest_expected_identities() |> join(separator: ","), "\n"))
   let failed = cases |> filter(c => !c.held) |> map(c => c.identity)
   let terminal = if (failed |> count) == 0 { held_terminal() } else { not_held_terminal(reason: concat("not held: ", failed |> join(separator: ","))) }
-  NativeClaimReport { stdout: concat(roster, cases |> map(c => case_row(c: c)) |> join(separator: "")), terminal: terminal }
+  std.compiler_entry.NativeClaimReport { stdout: concat(roster, cases |> map(c => case_row(c: c)) |> join(separator: "")), terminal: terminal }
 }

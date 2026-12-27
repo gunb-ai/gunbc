@@ -1,58 +1,47 @@
 module gunbc.roadmap.roadmap_schedule_calendar
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import extdeps.units.iso8601_calendar {
-  Iso8601CivilDate, iso8601_days_from_civil, iso8601_civil_from_days, iso8601_two_digits,
-}
-import gunbc.roadmap.roadmap_model { LeafPath }
-import gunbc.roadmap.roadmap_decomposition { OccurrenceCount }
-import gunbc.roadmap.roadmap_schedule {
-  Schedule, ScheduleAnswer, ScheduledLeaf, schedule_answer, scheduled_at, path_key,
-}
 
 fn working_days_in_week() -> Int { 5 }
 
-fn weekday_of(date: Iso8601CivilDate) -> Int {
-  let raw = (iso8601_days_from_civil(y: date.year, m: date.month, d: date.day) + 3) % 7
+fn weekday_of(date: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> Int {
+  let raw = (extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: date.year, m: date.month, d: date.day) + 3) % 7
   if raw < 0 { raw + 7 } else { raw }
 }
 
-fn is_working_day(date: Iso8601CivilDate) -> Bool {
+fn is_working_day(date: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> Bool {
   weekday_of(date: date) < working_days_in_week()
 }
 
-fn is_non_working_day(date: Iso8601CivilDate) -> Bool {
+fn is_non_working_day(date: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> Bool {
   !(is_working_day(date: date))
 }
 
 fn days_in_week() -> Int { 7 }
 
-fn next_working_day(date: Iso8601CivilDate) -> Iso8601CivilDate {
+fn next_working_day(date: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> extdeps.units.iso8601_calendar.Iso8601CivilDate {
   if is_working_day(date: date) {
     date
   } else {
     let ordinal = weekday_of(date: date)
-    iso8601_civil_from_days(
-      days: iso8601_days_from_civil(y: date.year, m: date.month, d: date.day) + (days_in_week() - ordinal))
+    extdeps.units.iso8601_calendar.iso8601_civil_from_days(
+      days: extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: date.year, m: date.month, d: date.day) + (days_in_week() - ordinal))
   }
 }
 
-fn bound_day_to_date(read_date: Iso8601CivilDate, day: Int) -> Iso8601CivilDate {
+fn bound_day_to_date(read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate, day: Int) -> extdeps.units.iso8601_calendar.Iso8601CivilDate {
   let base = next_working_day(date: read_date)
   let base_ordinal = weekday_of(date: base)
   let total = base_ordinal + day
   let whole_weeks = total / working_days_in_week()
   let in_week = total % working_days_in_week()
   let shifted = whole_weeks * days_in_week() + in_week - base_ordinal
-  iso8601_civil_from_days(
-    days: iso8601_days_from_civil(y: base.year, m: base.month, d: base.day) + shifted)
+  extdeps.units.iso8601_calendar.iso8601_civil_from_days(
+    days: extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: base.year, m: base.month, d: base.day) + shifted)
 }
 
-fn working_days_between(start: Iso8601CivilDate, finish: Iso8601CivilDate) -> Int {
-  let span = iso8601_days_from_civil(y: finish.year, m: finish.month, d: finish.day) -
-    iso8601_days_from_civil(y: start.year, m: start.month, d: start.day)
+fn working_days_between(start: extdeps.units.iso8601_calendar.Iso8601CivilDate, finish: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> Int {
+  let span = extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: finish.year, m: finish.month, d: finish.day) -
+    extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: start.year, m: start.month, d: start.day)
   let start_ordinal = weekday_of(date: start)
   let total = start_ordinal + span
   let whole_weeks = total / days_in_week()
@@ -60,30 +49,30 @@ fn working_days_between(start: Iso8601CivilDate, finish: Iso8601CivilDate) -> In
 }
 
 type DatedLeaf {
-  path: LeafPath
+  path: gunbc.roadmap.roadmap_model.LeafPath
   start_day: Int
   finish_day: Int
-  start_date: Iso8601CivilDate
-  finish_date: Iso8601CivilDate
-  count_source: OccurrenceCount
+  start_date: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  finish_date: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  count_source: gunbc.roadmap.roadmap_decomposition.OccurrenceCount
 }
 
 type DatedCriticalPath
-  = Bound { read_date: Iso8601CivilDate, workers: Int, critical_length: Int, dated: List<DatedLeaf> }
+  = Bound { read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate, workers: Int, critical_length: Int, dated: std.types.List<DatedLeaf> }
   | Unbindable { cause: String }
 
-fn count_source_text(count: OccurrenceCount) -> String {
+fn count_source_text(count: gunbc.roadmap.roadmap_decomposition.OccurrenceCount) -> String {
   match count {
     Declared => "declared"
     Assumed => "assumed"
   }
 }
 
-fn date_text(date: Iso8601CivilDate) -> String {
-  join([to_string(date.year), "-", iso8601_two_digits(n: date.month), "-", iso8601_two_digits(n: date.day)], "")
+fn date_text(date: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> String {
+  join([to_string(date.year), "-", extdeps.units.iso8601_calendar.iso8601_two_digits(n: date.month), "-", extdeps.units.iso8601_calendar.iso8601_two_digits(n: date.day)], "")
 }
 
-fn date_leaf(read_date: Iso8601CivilDate, leaf: ScheduledLeaf) -> DatedLeaf {
+fn date_leaf(read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate, leaf: gunbc.roadmap.roadmap_schedule.ScheduledLeaf) -> DatedLeaf {
   DatedLeaf {
     path: leaf.path,
     start_day: leaf.start_day,
@@ -94,18 +83,18 @@ fn date_leaf(read_date: Iso8601CivilDate, leaf: ScheduledLeaf) -> DatedLeaf {
   }
 }
 
-fn bind_critical_path(schedule: Schedule, read_date: Iso8601CivilDate) -> DatedCriticalPath {
-  match schedule_answer(s: schedule) {
-    Absent =>
+fn bind_critical_path(schedule: gunbc.roadmap.roadmap_schedule.Schedule, read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> DatedCriticalPath {
+  match gunbc.roadmap.roadmap_schedule.schedule_answer(s: schedule) {
+    std.optional.Absent =>
       Unbindable { cause: "roadmap-schedule-calendar-binding refuses: the schedule it was handed is not a scheduled answer, so it has no abstract days to bind to a read date" }
-    Present { value: answer } =>
+    std.optional.Present { value: answer } =>
       if count(answer.critical_path) == 0 {
         Unbindable { cause: "roadmap-schedule-calendar-binding refuses: the schedule answer carries an empty critical path; there is no dated critical path to print" }
       } else {
         match bind_each_leaf(read_date: read_date, answer: answer) {
-          Absent =>
+          std.optional.Absent =>
             Unbindable { cause: "roadmap-schedule-calendar-binding refuses: a critical-path occurrence is not placed by the schedule answer; the dated critical path would be incomplete" }
-          Present { value: dated } =>
+          std.optional.Present { value: dated } =>
             Bound {
               read_date: read_date,
               workers: answer.workers.max_concurrent,
@@ -117,25 +106,25 @@ fn bind_critical_path(schedule: Schedule, read_date: Iso8601CivilDate) -> DatedC
   }
 }
 
-fn bind_each_leaf(read_date: Iso8601CivilDate, answer: ScheduleAnswer) -> List<DatedLeaf>? {
-  let built: List<DatedLeaf>? = fold(answer.critical_path, init: Present { value: [] }, f: fn(acc, p) {
+fn bind_each_leaf(read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate, answer: gunbc.roadmap.roadmap_schedule.ScheduleAnswer) -> std.types.List<DatedLeaf>? {
+  let built: std.types.List<DatedLeaf>? = fold(answer.critical_path, init: std.optional.Present { value: [] }, f: fn(acc, p) {
     match acc {
-      Absent => Absent
-      Present { value: b } =>
-        match scheduled_at(a: answer, path: p) {
-          Absent => Absent
-          Present { value: leaf } => Present { value: concat(b, [date_leaf(read_date: read_date, leaf: leaf)]) }
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: b } =>
+        match gunbc.roadmap.roadmap_schedule.scheduled_at(a: answer, path: p) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: leaf } => std.optional.Present { value: concat(b, [date_leaf(read_date: read_date, leaf: leaf)]) }
         }
     }
   })
   built
 }
 
-fn bind_critical_path_read(schedule: Schedule, read_date: Iso8601CivilDate, cached: DatedCriticalPath?) -> DatedCriticalPath {
+fn bind_critical_path_read(schedule: gunbc.roadmap.roadmap_schedule.Schedule, read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate, cached: DatedCriticalPath?) -> DatedCriticalPath {
   let fresh = bind_critical_path(schedule: schedule, read_date: read_date)
   match cached {
-    Absent => fresh
-    Present { value: prior } => if dated_is_current(prior: prior, fresh: fresh) { prior } else { fresh }
+    std.optional.Absent => fresh
+    std.optional.Present { value: prior } => if dated_is_current(prior: prior, fresh: fresh) { prior } else { fresh }
   }
 }
 
@@ -148,7 +137,7 @@ fn dated_output(bound: DatedCriticalPath) -> String {
     Unbindable { cause: cause } => join(["UNBINDABLE: ", cause], "")
     Bound { read_date: read_date, workers: workers, critical_length: critical_length, dated: dated } => {
       let header = join(["read_date=", date_text(date: read_date), " workers=", to_string(workers), " critical_length=", to_string(critical_length)], "")
-      let lines = map(dated, d => join(["  ", path_key(p: d.path), " days[", to_string(d.start_day), "..", to_string(d.finish_day), "]", " dates[", date_text(date: d.start_date), " -> ", date_text(date: d.finish_date), "]", " count=", count_source_text(count: d.count_source)], ""))
+      let lines = map(dated, d => join(["  ", gunbc.roadmap.roadmap_schedule.path_key(p: d.path), " days[", to_string(d.start_day), "..", to_string(d.finish_day), "]", " dates[", date_text(date: d.start_date), " -> ", date_text(date: d.finish_date), "]", " count=", count_source_text(count: d.count_source)], ""))
       join(concat([header], lines), "\n")
     }
   }
@@ -172,21 +161,21 @@ fn refusal_cause(bound: DatedCriticalPath) -> String {
   }
 }
 
-fn dated_at(bound: DatedCriticalPath, path: LeafPath) -> DatedLeaf? {
+fn dated_at(bound: DatedCriticalPath, path: gunbc.roadmap.roadmap_model.LeafPath) -> DatedLeaf? {
   match bound {
-    Unbindable { cause: _ } => Absent
+    Unbindable { cause: _ } => std.optional.Absent
     Bound { read_date: _, workers: _, critical_length: _, dated: dated } =>
-      first_where(dated, d => path_key(p: d.path) == path_key(p: path))
+      std.list.first_where(dated, d => gunbc.roadmap.roadmap_schedule.path_key(p: d.path) == gunbc.roadmap.roadmap_schedule.path_key(p: path))
   }
 }
 
-fn dated_critical_path(bound: DatedCriticalPath) -> List<DatedLeaf> {
+fn dated_critical_path(bound: DatedCriticalPath) -> std.types.List<DatedLeaf> {
   match bound {
     Unbindable { cause: _ } => []
     Bound { read_date: _, workers: _, critical_length: _, dated: dated } => dated
   }
 }
 
-fn days_between(from: Iso8601CivilDate, to: Iso8601CivilDate) -> Int {
-  iso8601_days_from_civil(y: to.year, m: to.month, d: to.day) - iso8601_days_from_civil(y: from.year, m: from.month, d: from.day)
+fn days_between(from: extdeps.units.iso8601_calendar.Iso8601CivilDate, to: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> Int {
+  extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: to.year, m: to.month, d: to.day) - extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: from.year, m: from.month, d: from.day)
 }

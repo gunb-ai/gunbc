@@ -1,144 +1,106 @@
 module test.claim.runner.runner_guest_image_witness
 
-import gunbc.compute.vm { drive_newline_sector }
-import std.types { String, Bool, List, NonEmptyStr }
-import std.algebra { list_map }
-import extdeps.crypto.hash { sha256_digest }
-import extdeps.github.actions_runner { ActionsRunnerRelease, actions_runner_binary_artifact_for_arch }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.toolchain.types { Aarch64 }
-import gunbc.runner.runner_microvm_network { runner_microvm_guest_resolver }
-import extdeps.network.ipv4 { render_ipv4_address }
-import extdeps.tools.e2fsprogs { Ext4, mke2fs_populate_command }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file, serialize_systemd_drop_in }
-import gunbc.runner.runner_microvm {
-  RunnerGuestImage, gunbc_runner_guest_image, jit_drive_content, jit_drive_guest_device, JitDriveDevice, JitDriveNotAttached, runner_microvm_vm_config, attach_workspace_drive, jit_transport_drive_id, gunbc_runner_jit_transport, gunbc_runner_microvm_declared_size, GuestNetworkAbsent,
-}
-import extdeps.virtualization.firecracker {
-  firecracker_block_sector_size, firecracker_drive_guest_device, FirecrackerDrive,
-}
-import std.measure { byte_size_count }
-import gunbc.runner.runner_guest_image {
-  GuestBaseArtifact, GuestArtifactIntegrity, ArtifactDigestPinned, ArtifactDigestUnpinned,
-  ArtifactDigestNotPinnable, runner_guest_built_image_artifact,
-  GuestArtifactDigestProvenance, FirstObservedOnFetch,
-  GuestArtifactVerdict, ArtifactMatchesPin, ArtifactUnpinnedFirstContact, ArtifactContradictsPin,
-  ArtifactBuildReceipt,
-  ArtifactNotMeasured,
-  guest_artifact_verdict, guest_artifact_verdict_admits_build, guest_artifact_verdict_text,
-  runner_guest_image_name, runner_guest_image_path, runner_guest_tree_dir,
-  runner_guest_agent_unit, runner_guest_agent_unit_path,
-  runner_guest_agent_drop_in_path, runner_guest_agent_target_drop_in,
-  runner_guest_image_size, runner_guest_image_filesystem,
-  GuestObservationKind, GuestEmitted, RunnerListening,
-  GuestBooted, RunnerStarted, RunnerExited,
-  guest_observation_line, guest_observation_kind_label,
-  guest_console_observations, guest_console_carries,
-  runner_guest_tree_commands, runner_guest_resolver_link_command, runner_guest_tree_resolv_conf_path,
-}
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn the_credential_device() -> NonEmptyStr {
-  match jit_drive_guest_device() {
-    JitDriveDevice { device: d } => d
-    JitDriveNotAttached { cause: _ } => "/dev/credential-drive-not-attached" as NonEmptyStr
+fn the_credential_device() -> std.types.NonEmptyStr {
+  match gunbc.runner.runner_microvm.jit_drive_guest_device() {
+    gunbc.runner.runner_microvm.JitDriveDevice { device: d } => d
+    gunbc.runner.runner_microvm.JitDriveNotAttached { cause: _ } => "/dev/credential-drive-not-attached" as std.types.NonEmptyStr
   }
 }
 
-data a_digest: NonEmptyStr = "1111111111111111111111111111111111111111111111111111111111111111" as NonEmptyStr
-data b_digest: NonEmptyStr = "2222222222222222222222222222222222222222222222222222222222222222" as NonEmptyStr
+data a_digest: std.types.NonEmptyStr = "1111111111111111111111111111111111111111111111111111111111111111" as std.types.NonEmptyStr
+data b_digest: std.types.NonEmptyStr = "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr
 
-fn pinned_artifact() -> GuestBaseArtifact {
-  GuestBaseArtifact {
-    url: "https://example.invalid/a" as NonEmptyStr,
-    filename: "a" as NonEmptyStr,
-    integrity: ArtifactDigestPinned {
-      digest: sha256_digest(hex: a_digest),
-      provenance: FirstObservedOnFetch {
-        observed_from: "witness" as NonEmptyStr,
-        observed_on: "2026-09-05" as NonEmptyStr,
+fn pinned_artifact() -> gunbc.compute.vm_guest_artifacts.GuestBaseArtifact {
+  gunbc.compute.vm_guest_artifacts.GuestBaseArtifact {
+    url: "https://example.invalid/a" as std.types.NonEmptyStr,
+    filename: "a" as std.types.NonEmptyStr,
+    integrity: gunbc.compute.vm_guest_artifacts.ArtifactDigestPinned {
+      digest: extdeps.crypto.hash.sha256_digest(hex: a_digest),
+      provenance: gunbc.compute.vm_guest_artifacts.FirstObservedOnFetch {
+        observed_from: "witness" as std.types.NonEmptyStr,
+        observed_on: "2026-09-05" as std.types.NonEmptyStr,
       },
     },
   }
 }
 
-fn unpinned_artifact() -> GuestBaseArtifact {
-  GuestBaseArtifact {
-    url: "https://example.invalid/b" as NonEmptyStr,
-    filename: "b" as NonEmptyStr,
-    integrity: ArtifactDigestUnpinned { cause: "not fetched yet" },
+fn unpinned_artifact() -> gunbc.compute.vm_guest_artifacts.GuestBaseArtifact {
+  gunbc.compute.vm_guest_artifacts.GuestBaseArtifact {
+    url: "https://example.invalid/b" as std.types.NonEmptyStr,
+    filename: "b" as std.types.NonEmptyStr,
+    integrity: gunbc.compute.vm_guest_artifacts.ArtifactDigestUnpinned { cause: "not fetched yet" },
   }
 }
 
 test fn bytes_that_contradict_a_recorded_pin_refuse_the_build() -> Bool {
-  let contradicted = guest_artifact_verdict(
+  let contradicted = gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(
     artifact: pinned_artifact(),
-    observed: Sha256FileDigest { digest: sha256_digest(hex: b_digest) },
+    observed: extdeps.tools.sha256sum.Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: b_digest) },
   )
-  let agreeing = guest_artifact_verdict(
+  let agreeing = gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(
     artifact: pinned_artifact(),
-    observed: Sha256FileDigest { digest: sha256_digest(hex: a_digest) },
+    observed: extdeps.tools.sha256sum.Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: a_digest) },
   )
-  !guest_artifact_verdict_admits_build(verdict: contradicted)
-    && guest_artifact_verdict_admits_build(verdict: agreeing)
+  !gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_admits_build(verdict: contradicted)
+    && gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_admits_build(verdict: agreeing)
     && (match contradicted {
-      ArtifactContradictsPin { expected_hex: e, observed_hex: o } => e == a_digest as String && o == b_digest as String
+      gunbc.compute.vm_guest_artifacts.ArtifactContradictsPin { expected_hex: e, observed_hex: o } => e == a_digest as String && o == b_digest as String
       _ => false
     })
-    && (match agreeing { ArtifactMatchesPin => true  _ => false })
+    && (match agreeing { gunbc.compute.vm_guest_artifacts.ArtifactMatchesPin => true  _ => false })
 }
 
 test fn an_unpinned_artifact_reports_first_contact_and_an_unreadable_one_refuses() -> Bool {
-  let first = guest_artifact_verdict(
+  let first = gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(
     artifact: unpinned_artifact(),
-    observed: Sha256FileDigest { digest: sha256_digest(hex: b_digest) },
+    observed: extdeps.tools.sha256sum.Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: b_digest) },
   )
-  let unreadable = guest_artifact_verdict(
+  let unreadable = gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(
     artifact: unpinned_artifact(),
-    observed: Sha256FileDigestUnavailable { path: "b" as NonEmptyStr, reason: "sha256sum could not read the file" },
+    observed: extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: "b" as std.types.NonEmptyStr, reason: "sha256sum could not read the file" },
   )
-  guest_artifact_verdict_admits_build(verdict: first)
-    && !guest_artifact_verdict_admits_build(verdict: unreadable)
+  gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_admits_build(verdict: first)
+    && !gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_admits_build(verdict: unreadable)
     && (match first {
-      ArtifactUnpinnedFirstContact { digest_hex: h } => h == b_digest as String
+      gunbc.compute.vm_guest_artifacts.ArtifactUnpinnedFirstContact { digest_hex: h } => h == b_digest as String
       _ => false
     })
-    && (match unreadable { ArtifactNotMeasured { reason: _ } => true  _ => false })
+    && (match unreadable { gunbc.compute.vm_guest_artifacts.ArtifactNotMeasured { reason: _ } => true  _ => false })
 }
 
 test fn the_built_image_reports_a_receipt_and_never_advises_authoring_a_pin() -> Bool {
-  let v = guest_artifact_verdict(
-    artifact: runner_guest_built_image_artifact,
-    observed: Sha256FileDigest { digest: sha256_digest(hex: b_digest) },
+  let v = gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(
+    artifact: gunbc.runner.runner_guest_image.runner_guest_built_image_artifact,
+    observed: extdeps.tools.sha256sum.Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: b_digest) },
   )
-  let rendered = guest_artifact_verdict_text(artifact: runner_guest_built_image_artifact, verdict: v)
-  (match v { ArtifactBuildReceipt { digest_hex: h } => h == b_digest as String  _ => false })
+  let rendered = gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_text(artifact: gunbc.runner.runner_guest_image.runner_guest_built_image_artifact, verdict: v)
+  (match v { gunbc.compute.vm_guest_artifacts.ArtifactBuildReceipt { digest_hex: h } => h == b_digest as String  _ => false })
     && !string_contains(s: rendered, pattern: "ArtifactDigestPinned")
-    && guest_artifact_verdict_admits_build(verdict: v)
+    && gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_admits_build(verdict: v)
 }
 
 test fn two_images_differing_only_in_the_runner_release_do_not_share_a_path() -> Bool {
-  let a = gunbc_runner_guest_image
-  let b = RunnerGuestImage {
+  let a = gunbc.runner.runner_microvm.gunbc_runner_guest_image
+  let b = gunbc.runner.runner_microvm.RunnerGuestImage {
     distribution: a.distribution,
     release_series: a.release_series,
     arch: a.arch,
-    runner: ActionsRunnerRelease {
-      version: "0.0.0-witness" as NonEmptyStr,
-      digest_aarch64: sha256_digest(hex: a_digest),
-      digest_x86_64: sha256_digest(hex: b_digest),
+    runner: extdeps.github.actions_runner.ActionsRunnerRelease {
+      version: "0.0.0-witness" as std.types.NonEmptyStr,
+      digest_aarch64: extdeps.crypto.hash.sha256_digest(hex: a_digest),
+      digest_x86_64: extdeps.crypto.hash.sha256_digest(hex: b_digest),
     },
   }
-  runner_guest_image_name(image: a) != runner_guest_image_name(image: b)
-    && runner_guest_image_path(root: "/r", image: a) != runner_guest_image_path(root: "/r", image: b)
-    && runner_guest_tree_dir(root: "/r", image: a) != runner_guest_tree_dir(root: "/r", image: b)
+  gunbc.runner.runner_guest_image.runner_guest_image_name(image: a) != gunbc.runner.runner_guest_image.runner_guest_image_name(image: b)
+    && gunbc.runner.runner_guest_image.runner_guest_image_path(root: "/r", image: a) != gunbc.runner.runner_guest_image.runner_guest_image_path(root: "/r", image: b)
+    && gunbc.runner.runner_guest_image.runner_guest_tree_dir(root: "/r", image: a) != gunbc.runner.runner_guest_image.runner_guest_tree_dir(root: "/r", image: b)
 }
 
 test fn the_guest_agent_powers_the_machine_off_on_every_arm() -> Bool {
-  let text = serialize_systemd_unit_file(file: runner_guest_agent_unit(image: gunbc_runner_guest_image, credential_device: the_credential_device()))
+  let text = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.runner.runner_guest_image.runner_guest_agent_unit(image: gunbc.runner.runner_microvm.gunbc_runner_guest_image, credential_device: the_credential_device()))
   string_contains(s: text, pattern: "SuccessAction=poweroff-force")
     && string_contains(s: text, pattern: "FailureAction=poweroff-force")
     && !string_contains(s: text, pattern: "poweroff -f")
@@ -147,7 +109,7 @@ test fn the_guest_agent_powers_the_machine_off_on_every_arm() -> Bool {
 }
 
 test fn the_listener_runs_once_with_no_relaunch_loop() -> Bool {
-  let text = serialize_systemd_unit_file(file: runner_guest_agent_unit(image: gunbc_runner_guest_image, credential_device: the_credential_device()))
+  let text = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.runner.runner_guest_image.runner_guest_agent_unit(image: gunbc.runner.runner_microvm.gunbc_runner_guest_image, credential_device: the_credential_device()))
   string_contains(s: text, pattern: "ExecStart=/opt/actions-runner/bin/Runner.Listener run")
     && !string_contains(s: text, pattern: "run.sh")
     && !string_contains(s: text, pattern: "run-helper")
@@ -156,7 +118,7 @@ test fn the_listener_runs_once_with_no_relaunch_loop() -> Bool {
 }
 
 test fn the_credential_arrives_by_environment_file_and_every_program_is_absolute() -> Bool {
-  let text = serialize_systemd_unit_file(file: runner_guest_agent_unit(image: gunbc_runner_guest_image, credential_device: the_credential_device()))
+  let text = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.runner.runner_guest_image.runner_guest_agent_unit(image: gunbc.runner.runner_microvm.gunbc_runner_guest_image, credential_device: the_credential_device()))
   string_contains(s: text, pattern: "EnvironmentFile=-/dev/vdb")
     && !string_contains(s: text, pattern: "--jitconfig")
     && string_contains(s: text, pattern: "Environment=PATH=/usr/local/sbin:")
@@ -168,51 +130,51 @@ test fn the_credential_arrives_by_environment_file_and_every_program_is_absolute
 }
 
 test fn the_credential_drive_is_whole_sectors_of_one_assignment() -> Bool {
-  let c = jit_drive_content(encoded_jit_config: "eyJhIjoiYiJ9" as NonEmptyStr)
-  let sector = byte_size_count(b: firecracker_block_sector_size)
+  let c = gunbc.runner.runner_microvm.jit_drive_content(encoded_jit_config: "eyJhIjoiYiJ9" as std.types.NonEmptyStr)
+  let sector = std.measure.byte_size_count(b: extdeps.virtualization.firecracker.firecracker_block_sector_size)
   string_length(s: c) % sector == 0
     && string_length(s: c) == sector
-    && string_length(s: drive_newline_sector()) == sector
+    && string_length(s: gunbc.compute.vm.drive_newline_sector()) == sector
     && starts_with(s: c, prefix: "ACTIONS_RUNNER_INPUT_jitconfig=eyJhIjoiYiJ9\n\n")
     && !string_contains(s: c, pattern: " ")
 }
 
 test fn every_emitted_observation_is_read_back_as_its_own_kind() -> Bool {
-  let img = gunbc_runner_guest_image
+  let img = gunbc.runner.runner_microvm.gunbc_runner_guest_image
   let console = join([
-    "[   3.1] ", guest_observation_line(event: GuestBooted, image: img), "\n",
-    guest_observation_line(event: RunnerStarted, image: img), "\n",
+    "[   3.1] ", gunbc.runner.runner_guest_image.guest_observation_line(event: gunbc.runner.runner_guest_image.GuestBooted, image: img), "\n",
+    gunbc.runner.runner_guest_image.guest_observation_line(event: gunbc.runner.runner_guest_image.RunnerStarted, image: img), "\n",
     "2026-09-19 05:20:04Z: Listening for Jobs\n",
-    guest_observation_line(event: RunnerExited, image: img), " exit_code=exited exit_status=0\n",
+    gunbc.runner.runner_guest_image.guest_observation_line(event: gunbc.runner.runner_guest_image.RunnerExited, image: img), " exit_code=exited exit_status=0\n",
     "gunbc-guest-observation something-else image=x\n",
   ], "")
-  let labels = list_map(xs: guest_console_observations(console: console), f: fn(k) { guest_observation_kind_label(kind: k) })
+  let labels = std.algebra.list_map(xs: gunbc.runner.runner_guest_image.guest_console_observations(console: console), f: fn(k) { gunbc.runner.runner_guest_image.guest_observation_kind_label(kind: k) })
   labels == ["guest-booted", "runner-started", "runner-listening", "runner-exited"]
-    && guest_console_carries(console: console, kind: RunnerListening)
-    && !guest_console_carries(console: "Listening for nothing", kind: GuestEmitted { event: GuestBooted })
+    && gunbc.runner.runner_guest_image.guest_console_carries(console: console, kind: gunbc.runner.runner_guest_image.RunnerListening)
+    && !gunbc.runner.runner_guest_image.guest_console_carries(console: "Listening for nothing", kind: gunbc.runner.runner_guest_image.GuestEmitted { event: gunbc.runner.runner_guest_image.GuestBooted })
 }
 
 test fn the_agent_is_pulled_in_by_a_drop_in_systemd_will_actually_read() -> Bool {
-  let path = runner_guest_agent_drop_in_path(root: "/r", image: gunbc_runner_guest_image)
-  let body = serialize_systemd_drop_in(drop_in: runner_guest_agent_target_drop_in())
+  let path = gunbc.runner.runner_guest_image.runner_guest_agent_drop_in_path(root: "/r", image: gunbc.runner.runner_microvm.gunbc_runner_guest_image)
+  let body = extdeps.systemd.unit_file.serialize_systemd_drop_in(drop_in: gunbc.runner.runner_guest_image.runner_guest_agent_target_drop_in())
   string_contains(s: path, pattern: "/etc/systemd/system/multi-user.target.d/")
     && string_contains(s: path, pattern: ".conf")
     && string_contains(s: body, pattern: "[Unit]")
     && string_contains(s: body, pattern: "Wants=gunbc-runner-agent.service")
-    && path != runner_guest_agent_unit_path(root: "/r", image: gunbc_runner_guest_image)
+    && path != gunbc.runner.runner_guest_image.runner_guest_agent_unit_path(root: "/r", image: gunbc.runner.runner_microvm.gunbc_runner_guest_image)
 }
 
 test fn no_placement_relies_on_a_regular_file_in_a_wants_directory() -> Bool {
-  !string_contains(s: runner_guest_agent_drop_in_path(root: "/r", image: gunbc_runner_guest_image), pattern: ".wants/")
-    && !string_contains(s: runner_guest_agent_unit_path(root: "/r", image: gunbc_runner_guest_image), pattern: ".wants/")
+  !string_contains(s: gunbc.runner.runner_guest_image.runner_guest_agent_drop_in_path(root: "/r", image: gunbc.runner.runner_microvm.gunbc_runner_guest_image), pattern: ".wants/")
+    && !string_contains(s: gunbc.runner.runner_guest_image.runner_guest_agent_unit_path(root: "/r", image: gunbc.runner.runner_microvm.gunbc_runner_guest_image), pattern: ".wants/")
 }
 
 test fn the_filesystem_size_operand_is_denominated_rather_than_a_block_count() -> Bool {
-  let c = mke2fs_populate_command(
-    fs: runner_guest_image_filesystem,
+  let c = extdeps.tools.e2fsprogs.mke2fs_populate_command(
+    fs: gunbc.runner.runner_guest_image.runner_guest_image_filesystem,
     image_path: "/r/i.ext4",
     from_directory: "/r/t",
-    size: runner_guest_image_size,
+    size: gunbc.runner.runner_guest_image.runner_guest_image_size,
   )
   c.program.invocation as String == "mke2fs"
     && any(xs: c.arguments, predicate: fn(w) { w == "8192m" })
@@ -221,24 +183,24 @@ test fn the_filesystem_size_operand_is_denominated_rather_than_a_block_count() -
 }
 
 test fn the_credential_device_is_where_the_vm_config_puts_the_credential_drive() -> Bool {
-  let cfg = runner_microvm_vm_config(
+  let cfg = gunbc.runner.runner_microvm.runner_microvm_vm_config(
     rootfs_path: "/r/rootfs.ext4",
     jit_config_path: "/r/jit.img",
     kernel_path: "/r/vmlinux",
-    net: GuestNetworkAbsent { cause: "witness" },
-    size: gunbc_runner_microvm_declared_size,
-    transport: gunbc_runner_jit_transport,
+    net: gunbc.runner.runner_microvm_network_shape.GuestNetworkAbsent { cause: "witness" },
+    size: gunbc.runner.runner_microvm.gunbc_runner_microvm_declared_size,
+    transport: gunbc.runner.runner_microvm.gunbc_runner_jit_transport,
   )
-  let with_work = attach_workspace_drive(config: cfg, path: "/r/work.img")
-  let jit = jit_transport_drive_id(t: gunbc_runner_jit_transport)
+  let with_work = gunbc.runner.runner_microvm.attach_workspace_drive(config: cfg, path: "/r/work.img")
+  let jit = gunbc.runner.runner_microvm.jit_transport_drive_id(t: gunbc.runner.runner_microvm.gunbc_runner_jit_transport)
   let observed_on_hardware = "/dev/vdb"
-  let unit = serialize_systemd_unit_file(file: runner_guest_agent_unit(image: gunbc_runner_guest_image, credential_device: the_credential_device()))
-  (match jit_drive_guest_device() { JitDriveDevice { device: d } => d as String == observed_on_hardware  JitDriveNotAttached { cause: _ } => false })
+  let unit = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.runner.runner_guest_image.runner_guest_agent_unit(image: gunbc.runner.runner_microvm.gunbc_runner_guest_image, credential_device: the_credential_device()))
+  (match gunbc.runner.runner_microvm.jit_drive_guest_device() { gunbc.runner.runner_microvm.JitDriveDevice { device: d } => d as String == observed_on_hardware  gunbc.runner.runner_microvm.JitDriveNotAttached { cause: _ } => false })
     && string_contains(s: unit, pattern: concat("EnvironmentFile=-", observed_on_hardware))
-    && (match firecracker_drive_guest_device(drives: cfg.drives, drive_id: jit) { Present { value: d } => d == observed_on_hardware  Absent => false })
-    && (match firecracker_drive_guest_device(drives: with_work.drives, drive_id: jit) { Present { value: d } => d == observed_on_hardware  Absent => false })
-    && (match firecracker_drive_guest_device(drives: cfg.drives, drive_id: "rootfs" as NonEmptyStr) { Present { value: d } => d == "/dev/vda"  Absent => false })
-    && (match firecracker_drive_guest_device(drives: cfg.drives, drive_id: "absent" as NonEmptyStr) { Present { value: _ } => false  Absent => true })
+    && (match extdeps.virtualization.firecracker.firecracker_drive_guest_device(drives: cfg.drives, drive_id: jit) { Present { value: d } => d == observed_on_hardware  Absent => false })
+    && (match extdeps.virtualization.firecracker.firecracker_drive_guest_device(drives: with_work.drives, drive_id: jit) { Present { value: d } => d == observed_on_hardware  Absent => false })
+    && (match extdeps.virtualization.firecracker.firecracker_drive_guest_device(drives: cfg.drives, drive_id: "rootfs" as std.types.NonEmptyStr) { Present { value: d } => d == "/dev/vda"  Absent => false })
+    && (match extdeps.virtualization.firecracker.firecracker_drive_guest_device(drives: cfg.drives, drive_id: "absent" as std.types.NonEmptyStr) { Present { value: _ } => false  Absent => true })
 }
 
 type StagingOrder {
@@ -246,7 +208,7 @@ type StagingOrder {
   linked_after_extract: Bool
 }
 
-fn staging_order(commands: List<ArgvCommand>) -> StagingOrder {
+fn staging_order(commands: std.types.List<extdeps.exec.command.ArgvCommand>) -> StagingOrder {
   fold(commands, init: StagingOrder { extracted: false, linked_after_extract: false }, f: fn(acc, c) {
     if (c.program.invocation as String) == "unsquashfs" {
       StagingOrder { extracted: true, linked_after_extract: acc.linked_after_extract }
@@ -259,16 +221,16 @@ fn staging_order(commands: List<ArgvCommand>) -> StagingOrder {
 }
 
 test fn the_resolver_is_a_link_to_the_kernels_pnp_placed_after_extraction_with_no_baked_address() -> Bool {
-  match actions_runner_binary_artifact_for_arch(binary_release: gunbc_runner_guest_image.runner, arch: Aarch64) {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner, arch: extdeps.toolchain.types.Aarch64) {
     Absent => false
     Present { value: a } => {
-      let cmds = runner_guest_tree_commands(root: "/r", image: gunbc_runner_guest_image, artifact: a)
-      let link = runner_guest_resolver_link_command(root: "/r", image: gunbc_runner_guest_image)
-      let resolver = render_ipv4_address(addr: runner_microvm_guest_resolver()) as String
+      let cmds = gunbc.runner.runner_guest_image.runner_guest_tree_commands(root: "/r", image: gunbc.runner.runner_microvm.gunbc_runner_guest_image, artifact: a)
+      let link = gunbc.runner.runner_guest_image.runner_guest_resolver_link_command(root: "/r", image: gunbc.runner.runner_microvm.gunbc_runner_guest_image)
+      let resolver = extdeps.network.ipv4.render_ipv4_address(addr: gunbc.runner.runner_microvm_network.runner_microvm_guest_resolver()) as String
       let order = staging_order(commands: cmds)
-      argv_words(command: link) == ["ln", "-sfnT", "/proc/net/pnp", runner_guest_tree_resolv_conf_path(root: "/r", image: gunbc_runner_guest_image)]
-        && string_contains(s: runner_guest_tree_resolv_conf_path(root: "/r", image: gunbc_runner_guest_image), pattern: concat(runner_guest_tree_dir(root: "/r", image: gunbc_runner_guest_image), "/etc/resolv.conf"))
-        && any(xs: cmds, predicate: fn(c) { argv_words(command: c) == argv_words(command: link) })
+      extdeps.exec.command.argv_words(command: link) == ["ln", "-sfnT", "/proc/net/pnp", gunbc.runner.runner_guest_image.runner_guest_tree_resolv_conf_path(root: "/r", image: gunbc.runner.runner_microvm.gunbc_runner_guest_image)]
+        && string_contains(s: gunbc.runner.runner_guest_image.runner_guest_tree_resolv_conf_path(root: "/r", image: gunbc.runner.runner_microvm.gunbc_runner_guest_image), pattern: concat(gunbc.runner.runner_guest_image.runner_guest_tree_dir(root: "/r", image: gunbc.runner.runner_microvm.gunbc_runner_guest_image), "/etc/resolv.conf"))
+        && any(xs: cmds, predicate: fn(c) { extdeps.exec.command.argv_words(command: c) == extdeps.exec.command.argv_words(command: link) })
         && order.extracted
         && order.linked_after_extract
         && !any(xs: cmds, predicate: fn(c) { (c.program.invocation as String) == "cp" })

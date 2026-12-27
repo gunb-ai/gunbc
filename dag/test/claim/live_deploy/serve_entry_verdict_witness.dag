@@ -1,83 +1,5 @@
 module test.claim.live_deploy.serve_entry_verdict_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { string_contains, trim }
-import std.optional { Present, Absent }
-import gunbc.fleet.fleet_plan_artifact_location {
-  FleetConvergePlanArtifactDirResolution,
-  Resolved,
-  EnvAbsent,
-  EnvEmpty,
-  fleet_converge_plan_artifact_dir_env,
-  fleet_converge_plan_artifact_dir_decision,
-}
-import gunbc.live_deploy.pre_swap_admission {
-  ServeEntryVerdictRecord,
-  ServeEntryVerdictDocumentDecoded,
-  ServeEntryVerdictSchemaMismatch,
-  ServeEntryVerdictUndecoded,
-  ServeEntryVerdictConsumption,
-  Consumed,
-  ConsumedAbsent,
-  ConsumedSchemaMismatch,
-  ConsumedRowAbsent,
-  ConsumedRosterForeignRow,
-  ConsumedIdentityMismatch,
-  ServeEntryCompileVerdict,
-  ServeEntryCompileAdmitted,
-  ServeEntryCompileBlocked,
-  ServeEntryCompileUnobserved,
-  RowSelected,
-  RowMissing,
-  serve_entry_verdict_row_select,
-  RosterRowsAdmitted,
-  RosterRowForeign,
-  serve_entry_verdict_roster_admission,
-  serve_entry_verdict_row_address,
-  serve_entry_verdict_row_address_of,
-  serve_entry_verdict_row_json,
-  serve_entry_verdict_document_json,
-  serve_entry_verdict_document_decode,
-  serve_entry_verdict_path,
-  observe_plan_serve_entry_verdict,
-  serve_entry_argv_identity_text,
-  serve_entry_argv_digest_of_text,
-  serve_entry_argv_digest,
-  admit_plan_serve_entry_verdict,
-  serve_entry_verdict_as_compile_verdict,
-  ServeEntryVerdictDirWritable,
-  ServeEntryVerdictDirRefused,
-  serve_entry_verdict_dir_admission,
-  serve_entry_verdict_dir_refusal_text,
-}
-import gunbc.live_deploy.desired {
-  srv1_production_desired_deployment,
-  srv1_lab_desired_deployment,
-  selected_deployment_spec,
-  desired_deployment_roster,
-  instance_id_text,
-}
-import gunbc.live_deploy.apply {
-  live_deploy_desired_apply_selection,
-  DesiredApplySelected,
-  DesiredApplyRefused,
-}
-import gunbc.live_deploy.plan_serve_entry_verdict {
-  PlanCoveredRosterRows,
-  plan_covered_roster_rows,
-  ServeEntryCompileKey,
-  ServeEntryCompileDemand,
-  serve_entry_compile_key_of,
-  plan_serve_entry_compile_demands,
-  ServeEntryCompileResult,
-  plan_serve_entry_compile_for_key,
-  plan_serve_entry_compile_budget_refusal,
-  plan_serve_entry_verdict_records,
-  plan_serve_entry_compile_report,
-}
-import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.fleet.fleet_converge_plan { fleet_converge_plan_generation_path }
 
 data fixture_revision: String = "0123456789abcdef0123456789abcdef01234567"
 data fixture_entry: String = "dag/gunbc/roadmap/roadmap_serve.dag"
@@ -85,23 +7,23 @@ data fixture_argv_digest: String = "argv-digest-aaa"
 data fixture_bin_hex: String = "bin-digest-bbb"
 
 fn prod_subject() -> String {
-  srv1_production_desired_deployment().target.host.identity as String
+  gunbc.live_deploy.desired.srv1_production_desired_deployment().target.host.identity as String
 }
 
 fn prod_instance() -> String {
-  instance_id_text(id: srv1_production_desired_deployment().instance.instance_id)
+  gunbc.live_deploy.desired.instance_id_text(id: gunbc.live_deploy.desired.srv1_production_desired_deployment().instance.instance_id)
 }
 
 fn lab_subject() -> String {
-  srv1_lab_desired_deployment().target.host.identity as String
+  gunbc.live_deploy.desired.srv1_lab_desired_deployment().target.host.identity as String
 }
 
 fn lab_instance() -> String {
-  instance_id_text(id: srv1_lab_desired_deployment().instance.instance_id)
+  gunbc.live_deploy.desired.instance_id_text(id: gunbc.live_deploy.desired.srv1_lab_desired_deployment().instance.instance_id)
 }
 
-fn fixture_row(subject_host: String, instance_id: String, compile: ServeEntryCompileVerdict) -> ServeEntryVerdictRecord {
-  ServeEntryVerdictRecord {
+fn fixture_row(subject_host: String, instance_id: String, compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileVerdict) -> gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
+  gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
     subject_host: subject_host,
     instance_id: instance_id,
     source_revision: fixture_revision,
@@ -112,80 +34,80 @@ fn fixture_row(subject_host: String, instance_id: String, compile: ServeEntryCom
   }
 }
 
-fn fixture_admitted() -> ServeEntryVerdictRecord {
-  fixture_row(subject_host: prod_subject(), instance_id: prod_instance(), compile: ServeEntryCompileAdmitted)
+fn fixture_admitted() -> gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
+  fixture_row(subject_host: prod_subject(), instance_id: prod_instance(), compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted)
 }
 
-fn fixture_blocked() -> ServeEntryVerdictRecord {
+fn fixture_blocked() -> gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
   fixture_row(
     subject_host: prod_subject(),
     instance_id: prod_instance(),
-    compile: ServeEntryCompileBlocked {
+    compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked {
       blocking: 2,
-      diagnostics: ["type error at roadmap_serve.dag:1", "unresolved import x"] as List<String>,
+      diagnostics: ["type error at roadmap_serve.dag:1", "unresolved import x"] as std.types.List<String>,
     },
   )
 }
 
-fn fixture_unobserved() -> ServeEntryVerdictRecord {
+fn fixture_unobserved() -> gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
   fixture_row(
     subject_host: prod_subject(),
     instance_id: prod_instance(),
-    compile: ServeEntryCompileUnobserved { detail: "spawn refused" },
+    compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: "spawn refused" },
   )
 }
 
-fn fixture_lab_admitted() -> ServeEntryVerdictRecord {
-  fixture_row(subject_host: lab_subject(), instance_id: lab_instance(), compile: ServeEntryCompileAdmitted)
+fn fixture_lab_admitted() -> gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
+  fixture_row(subject_host: lab_subject(), instance_id: lab_instance(), compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted)
 }
 
-fn record_tag(record: ServeEntryVerdictRecord) -> String {
+fn record_tag(record: gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord) -> String {
   compile_verdict_tag(verdict: record.compile)
 }
 
-fn consumption_tag(consumption: ServeEntryVerdictConsumption) -> String {
+fn consumption_tag(consumption: gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictConsumption) -> String {
   match consumption {
-    Consumed { compile } => compile_verdict_tag(verdict: compile)
-    ConsumedAbsent { detail: _ } => "absent"
-    ConsumedSchemaMismatch { expected: _, seen: _ } => "schema-mismatch"
-    ConsumedRowAbsent { subject_host: _, instance_id: _ } => "row-absent"
-    ConsumedRosterForeignRow { subject_host: _, instance_id: _ } => "roster-foreign-row"
-    ConsumedIdentityMismatch { field: _, expected: _, seen: _ } => "mismatch"
+    gunbc.live_deploy.pre_swap_admission.Consumed { compile } => compile_verdict_tag(verdict: compile)
+    gunbc.live_deploy.pre_swap_admission.ConsumedAbsent { detail: _ } => "absent"
+    gunbc.live_deploy.pre_swap_admission.ConsumedSchemaMismatch { expected: _, seen: _ } => "schema-mismatch"
+    gunbc.live_deploy.pre_swap_admission.ConsumedRowAbsent { subject_host: _, instance_id: _ } => "row-absent"
+    gunbc.live_deploy.pre_swap_admission.ConsumedRosterForeignRow { subject_host: _, instance_id: _ } => "roster-foreign-row"
+    gunbc.live_deploy.pre_swap_admission.ConsumedIdentityMismatch { field: _, expected: _, seen: _ } => "mismatch"
   }
 }
 
-fn mismatch_field(consumption: ServeEntryVerdictConsumption) -> String {
+fn mismatch_field(consumption: gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictConsumption) -> String {
   match consumption {
-    ConsumedIdentityMismatch { field: field, expected: _, seen: _ } => field
+    gunbc.live_deploy.pre_swap_admission.ConsumedIdentityMismatch { field: field, expected: _, seen: _ } => field
     _ => "not-mismatch"
   }
 }
 
-fn row_absent_text(consumption: ServeEntryVerdictConsumption) -> String {
+fn row_absent_text(consumption: gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictConsumption) -> String {
   match consumption {
-    ConsumedRowAbsent { subject_host, instance_id } => join([subject_host, ":", instance_id], "")
+    gunbc.live_deploy.pre_swap_admission.ConsumedRowAbsent { subject_host, instance_id } => join([subject_host, ":", instance_id], "")
     _ => ""
   }
 }
 
-fn roster_foreign_row_text(consumption: ServeEntryVerdictConsumption) -> String {
+fn roster_foreign_row_text(consumption: gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictConsumption) -> String {
   match consumption {
-    ConsumedRosterForeignRow { subject_host, instance_id } => join([subject_host, ":", instance_id], "")
+    gunbc.live_deploy.pre_swap_admission.ConsumedRosterForeignRow { subject_host, instance_id } => join([subject_host, ":", instance_id], "")
     _ => ""
   }
 }
 
-fn compile_verdict_tag(verdict: ServeEntryCompileVerdict) -> String {
+fn compile_verdict_tag(verdict: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileVerdict) -> String {
   match verdict {
-    ServeEntryCompileAdmitted => "admitted"
-    ServeEntryCompileBlocked { blocking: _, diagnostics: _ } => "blocked"
-    ServeEntryCompileUnobserved { detail: _ } => "unobserved"
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted => "admitted"
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking: _, diagnostics: _ } => "blocked"
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: _ } => "unobserved"
   }
 }
 
-fn compile_verdict_detail(verdict: ServeEntryCompileVerdict) -> String {
+fn compile_verdict_detail(verdict: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileVerdict) -> String {
   match verdict {
-    ServeEntryCompileUnobserved { detail: detail } => detail
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: detail } => detail
     _ => ""
   }
 }
@@ -194,69 +116,69 @@ fn string_has_prefix(text: String, prefix: String) -> Bool {
   text.length() >= prefix.length() && text.substring(start: 0, end: prefix.length()) == prefix
 }
 
-fn admitted_with(field: String, value: String) -> ServeEntryVerdictRecord {
+fn admitted_with(field: String, value: String) -> gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
   if field == "source_revision" {
-    ServeEntryVerdictRecord {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
       subject_host: prod_subject(),
       instance_id: prod_instance(),
       source_revision: value,
       entry: fixture_entry,
       argv_digest: fixture_argv_digest,
       compiler_bin_sha256_hex: fixture_bin_hex,
-      compile: ServeEntryCompileAdmitted,
+      compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted,
     }
   } else if field == "entry" {
-    ServeEntryVerdictRecord {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
       subject_host: prod_subject(),
       instance_id: prod_instance(),
       source_revision: fixture_revision,
       entry: value,
       argv_digest: fixture_argv_digest,
       compiler_bin_sha256_hex: fixture_bin_hex,
-      compile: ServeEntryCompileAdmitted,
+      compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted,
     }
   } else if field == "argv_digest" {
-    ServeEntryVerdictRecord {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
       subject_host: prod_subject(),
       instance_id: prod_instance(),
       source_revision: fixture_revision,
       entry: fixture_entry,
       argv_digest: value,
       compiler_bin_sha256_hex: fixture_bin_hex,
-      compile: ServeEntryCompileAdmitted,
+      compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted,
     }
   } else {
-    ServeEntryVerdictRecord {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
       subject_host: prod_subject(),
       instance_id: prod_instance(),
       source_revision: fixture_revision,
       entry: fixture_entry,
       argv_digest: fixture_argv_digest,
       compiler_bin_sha256_hex: value,
-      compile: ServeEntryCompileAdmitted,
+      compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted,
     }
   }
 }
 
-fn blocked_with_bin(bin_hex: String) -> ServeEntryVerdictRecord {
-  ServeEntryVerdictRecord {
+fn blocked_with_bin(bin_hex: String) -> gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
+  gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
     subject_host: prod_subject(),
     instance_id: prod_instance(),
     source_revision: fixture_revision,
     entry: fixture_entry,
     argv_digest: fixture_argv_digest,
     compiler_bin_sha256_hex: bin_hex,
-    compile: ServeEntryCompileBlocked {
+    compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked {
       blocking: 2,
-      diagnostics: ["type error at roadmap_serve.dag:1", "unresolved import x"] as List<String>,
+      diagnostics: ["type error at roadmap_serve.dag:1", "unresolved import x"] as std.types.List<String>,
     },
   }
 }
 
-fn admit_rows(rows: List<ServeEntryVerdictRecord>) -> ServeEntryVerdictConsumption {
-  admit_plan_serve_entry_verdict(
+fn admit_rows(rows: std.types.List<gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord>) -> gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictConsumption {
+  gunbc.live_deploy.pre_swap_admission.admit_plan_serve_entry_verdict(
     rows: rows,
-    roster: desired_deployment_roster(),
+    roster: gunbc.live_deploy.desired.desired_deployment_roster(),
     subject_host: prod_subject(),
     instance_id: prod_instance(),
     expected_source_revision: fixture_revision,
@@ -266,28 +188,28 @@ fn admit_rows(rows: List<ServeEntryVerdictRecord>) -> ServeEntryVerdictConsumpti
   )
 }
 
-fn admit_with(record: ServeEntryVerdictRecord) -> ServeEntryVerdictConsumption {
+fn admit_with(record: gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord) -> gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictConsumption {
   admit_rows(rows: [record])
 }
 
-fn document_rows(raw: String) -> List<ServeEntryVerdictRecord> {
-  match serve_entry_verdict_document_decode(raw: raw) {
-    ServeEntryVerdictDocumentDecoded { rows } => rows
-    _ => [] as List<ServeEntryVerdictRecord>
+fn document_rows(raw: String) -> std.types.List<gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord> {
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_decode(raw: raw) {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDocumentDecoded { rows } => rows
+    _ => [] as std.types.List<gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord>
   }
 }
 
 test fn witness_round_trip_admitted() -> Bool {
-  let rows = document_rows(raw: serialize_json(v: serve_entry_verdict_document_json(rows: [fixture_admitted()])))
+  let rows = document_rows(raw: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_json(rows: [fixture_admitted()])))
   rows.length() == 1
     && any(rows, r => record_tag(record: r) == "admitted" && r.subject_host == prod_subject() && r.instance_id == prod_instance())
 }
 
 test fn witness_round_trip_blocked_keeps_the_diagnostics_list() -> Bool {
-  let rows = document_rows(raw: serialize_json(v: serve_entry_verdict_document_json(rows: [fixture_blocked(), fixture_lab_admitted()])))
+  let rows = document_rows(raw: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_json(rows: [fixture_blocked(), fixture_lab_admitted()])))
   rows.length() == 2
     && any(rows, r => match r.compile {
-      ServeEntryCompileBlocked { blocking, diagnostics } =>
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking, diagnostics } =>
         blocking == 2
           && diagnostics.length() == 2
           && join(diagnostics, " || ") == "type error at roadmap_serve.dag:1 || unresolved import x"
@@ -299,18 +221,18 @@ test fn witness_round_trip_blocked_keeps_the_diagnostics_list() -> Bool {
 }
 
 test fn witness_round_trip_unobserved_keeps_detail() -> Bool {
-  let rows = document_rows(raw: serialize_json(v: serve_entry_verdict_document_json(rows: [fixture_unobserved()])))
+  let rows = document_rows(raw: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_json(rows: [fixture_unobserved()])))
   rows.length() == 1
     && any(rows, r => match r.compile {
-      ServeEntryCompileUnobserved { detail } => detail == "spawn refused"
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail } => detail == "spawn refused"
       _ => false
     })
 }
 
 test fn witness_row_round_trip_keeps_address_and_identity() -> Bool {
-  let encoded = serialize_json(v: serve_entry_verdict_row_json(record: fixture_admitted()))
-  match serve_entry_verdict_document_decode(raw: join(["{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [", encoded, "]}"], "")) {
-    ServeEntryVerdictDocumentDecoded { rows } =>
+  let encoded = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_row_json(record: fixture_admitted()))
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_decode(raw: join(["{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [", encoded, "]}"], "")) {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDocumentDecoded { rows } =>
       rows.length() == 1
         && any(rows, r => r.subject_host == prod_subject()
           && r.instance_id == prod_instance()
@@ -335,83 +257,83 @@ fn raw_with_schema(schema: String) -> String {
 }
 
 test fn witness_v1_document_refuses_typed_schema_mismatch() -> Bool {
-  match serve_entry_verdict_document_decode(raw: raw_with_schema(schema: "live-deploy-serve-entry-verdict/v1")) {
-    ServeEntryVerdictSchemaMismatch { expected, seen } =>
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_decode(raw: raw_with_schema(schema: "live-deploy-serve-entry-verdict/v1")) {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictSchemaMismatch { expected, seen } =>
       seen == "live-deploy-serve-entry-verdict/v1"
-        && string_contains(s: expected, pattern: "live-deploy-serve-entry-verdict/v2")
-    ServeEntryVerdictDocumentDecoded { rows: _ } => false
-    ServeEntryVerdictUndecoded { detail: _ } => false
+        && std.algebra.string_contains(s: expected, pattern: "live-deploy-serve-entry-verdict/v2")
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDocumentDecoded { rows: _ } => false
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictUndecoded { detail: _ } => false
   }
 }
 
 test fn witness_foreign_schema_undecoded() -> Bool {
-  match serve_entry_verdict_document_decode(raw: raw_with_schema(schema: "live-deploy-apply-receipt/v4")) {
-    ServeEntryVerdictSchemaMismatch { expected, seen } =>
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_decode(raw: raw_with_schema(schema: "live-deploy-apply-receipt/v4")) {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictSchemaMismatch { expected, seen } =>
       seen == "live-deploy-apply-receipt/v4"
         && string_has_prefix(text: expected, prefix: "live-deploy-serve-entry-verdict/v2")
-    ServeEntryVerdictDocumentDecoded { rows: _ } => false
-    ServeEntryVerdictUndecoded { detail: _ } => false
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDocumentDecoded { rows: _ } => false
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictUndecoded { detail: _ } => false
   }
 }
 
 test fn witness_missing_entry_member_undecoded() -> Bool {
-  match serve_entry_verdict_document_decode(raw: join([
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_decode(raw: join([
     "{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [{\"subject_host\": \"", prod_subject(),
     "\", \"instance_id\": \"", prod_instance(), "\", \"source_revision\": \"r\", \"argv_digest\": \"a\", \"compiler_bin_sha256_hex\": \"b\", \"compile_arm\": \"admitted\"}]}",
   ], "")) {
-    ServeEntryVerdictUndecoded { detail } => string_contains(s: detail, pattern: "entry")
-    ServeEntryVerdictDocumentDecoded { rows: _ } => false
-    ServeEntryVerdictSchemaMismatch { expected: _, seen: _ } => false
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictUndecoded { detail } => std.algebra.string_contains(s: detail, pattern: "entry")
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDocumentDecoded { rows: _ } => false
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictSchemaMismatch { expected: _, seen: _ } => false
   }
 }
 
 test fn witness_plain_admitted_document_decodes() -> Bool {
-  match serve_entry_verdict_document_decode(raw: raw_with_schema(schema: "live-deploy-serve-entry-verdict/v2")) {
-    ServeEntryVerdictDocumentDecoded { rows } => rows.length() == 1 && any(rows, r => record_tag(record: r) == "admitted")
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_decode(raw: raw_with_schema(schema: "live-deploy-serve-entry-verdict/v2")) {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDocumentDecoded { rows } => rows.length() == 1 && any(rows, r => record_tag(record: r) == "admitted")
     _ => false
   }
 }
 
 test fn witness_row_missing_address_member_undecoded() -> Bool {
-  match serve_entry_verdict_document_decode(raw: join([
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_decode(raw: join([
     "{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [{\"instance_id\": \"", prod_instance(),
     "\", \"source_revision\": \"", fixture_revision, "\", \"entry\": \"", fixture_entry,
     "\", \"argv_digest\": \"", fixture_argv_digest, "\", \"compiler_bin_sha256_hex\": \"", fixture_bin_hex, "\", \"compile_arm\": \"admitted\"}]}",
   ], "")) {
-    ServeEntryVerdictUndecoded { detail } => string_contains(s: detail, pattern: "subject_host")
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictUndecoded { detail } => std.algebra.string_contains(s: detail, pattern: "subject_host")
     _ => false
   }
 }
 
 test fn witness_blocked_missing_diagnostics_undecoded() -> Bool {
-  match serve_entry_verdict_document_decode(raw: join([
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_decode(raw: join([
     "{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [{\"subject_host\": \"", prod_subject(),
     "\", \"instance_id\": \"", prod_instance(), "\", \"source_revision\": \"", fixture_revision,
     "\", \"entry\": \"", fixture_entry, "\", \"argv_digest\": \"", fixture_argv_digest,
     "\", \"compiler_bin_sha256_hex\": \"", fixture_bin_hex, "\", \"compile_arm\": \"blocked\", \"compile_blocking\": \"2\"}]}",
   ], "")) {
-    ServeEntryVerdictUndecoded { detail } => detail == "compile_diagnostics is not an array"
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictUndecoded { detail } => detail == "compile_diagnostics is not an array"
     _ => false
   }
 }
 
 test fn witness_blocked_non_string_diagnostics_undecoded() -> Bool {
-  match serve_entry_verdict_document_decode(raw: join([
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_document_decode(raw: join([
     "{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [{\"subject_host\": \"", prod_subject(),
     "\", \"instance_id\": \"", prod_instance(), "\", \"source_revision\": \"", fixture_revision,
     "\", \"entry\": \"", fixture_entry, "\", \"argv_digest\": \"", fixture_argv_digest,
     "\", \"compiler_bin_sha256_hex\": \"", fixture_bin_hex,
     "\", \"compile_arm\": \"blocked\", \"compile_blocking\": \"1\", \"compile_diagnostics\": [3]}]}",
   ], "")) {
-    ServeEntryVerdictUndecoded { detail } => detail == "a compile diagnostics entry is not a string"
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictUndecoded { detail } => detail == "a compile diagnostics entry is not a string"
     _ => false
   }
 }
 
 test fn witness_row_absent_names_subject_and_instance() -> Bool {
-  let consumption = admit_plan_serve_entry_verdict(
+  let consumption = gunbc.live_deploy.pre_swap_admission.admit_plan_serve_entry_verdict(
     rows: [fixture_admitted()],
-    roster: desired_deployment_roster(),
+    roster: gunbc.live_deploy.desired.desired_deployment_roster(),
     subject_host: lab_subject(),
     instance_id: lab_instance(),
     expected_source_revision: fixture_revision,
@@ -424,78 +346,78 @@ test fn witness_row_absent_names_subject_and_instance() -> Bool {
 }
 
 test fn witness_row_absent_maps_to_named_unobserved_no_cold_resolve() -> Bool {
-  let verdict = serve_entry_verdict_as_compile_verdict(
-    consumption: ConsumedRowAbsent { subject_host: lab_subject(), instance_id: lab_instance() },
+  let verdict = gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_as_compile_verdict(
+    consumption: gunbc.live_deploy.pre_swap_admission.ConsumedRowAbsent { subject_host: lab_subject(), instance_id: lab_instance() },
   )
   compile_verdict_tag(verdict: verdict) == "unobserved"
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: lab_subject())
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: lab_instance())
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "no cold resolve fallback")
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: lab_subject())
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: lab_instance())
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "no cold resolve fallback")
 }
 
 test fn witness_roster_foreign_row_refuses_even_with_the_swap_row_present() -> Bool {
-  let consumption = admit_rows(rows: [fixture_admitted(), fixture_row(subject_host: "some-other-machine", instance_id: "some-other-instance", compile: ServeEntryCompileAdmitted)])
+  let consumption = admit_rows(rows: [fixture_admitted(), fixture_row(subject_host: "some-other-machine", instance_id: "some-other-instance", compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted)])
   consumption_tag(consumption: consumption) == "roster-foreign-row"
     && roster_foreign_row_text(consumption: consumption) == "some-other-machine:some-other-instance"
 }
 
 test fn witness_roster_foreign_row_refuses_alone() -> Bool {
-  let consumption = admit_rows(rows: [fixture_row(subject_host: "not-in-the-roster", instance_id: "nor-this-instance", compile: ServeEntryCompileAdmitted)])
+  let consumption = admit_rows(rows: [fixture_row(subject_host: "not-in-the-roster", instance_id: "nor-this-instance", compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted)])
   consumption_tag(consumption: consumption) == "roster-foreign-row"
     && roster_foreign_row_text(consumption: consumption) == "not-in-the-roster:nor-this-instance"
 }
 
 test fn witness_roster_foreign_row_maps_to_named_unobserved_no_fallback() -> Bool {
-  let verdict = serve_entry_verdict_as_compile_verdict(
-    consumption: ConsumedRosterForeignRow { subject_host: "not-in-the-roster", instance_id: "nor-this-instance" },
+  let verdict = gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_as_compile_verdict(
+    consumption: gunbc.live_deploy.pre_swap_admission.ConsumedRosterForeignRow { subject_host: "not-in-the-roster", instance_id: "nor-this-instance" },
   )
   compile_verdict_tag(verdict: verdict) == "unobserved"
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "not-in-the-roster:nor-this-instance")
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "desired_deployment_roster")
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "not-in-the-roster:nor-this-instance")
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "desired_deployment_roster")
 }
 
 test fn witness_schema_mismatch_maps_to_named_unobserved() -> Bool {
-  let verdict = serve_entry_verdict_as_compile_verdict(
-    consumption: ConsumedSchemaMismatch { expected: "live-deploy-serve-entry-verdict/v2", seen: "live-deploy-serve-entry-verdict/v1" },
+  let verdict = gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_as_compile_verdict(
+    consumption: gunbc.live_deploy.pre_swap_admission.ConsumedSchemaMismatch { expected: "live-deploy-serve-entry-verdict/v2", seen: "live-deploy-serve-entry-verdict/v1" },
   )
   compile_verdict_tag(verdict: verdict) == "unobserved"
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "live-deploy-serve-entry-verdict/v1")
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "re-run the plan")
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "live-deploy-serve-entry-verdict/v1")
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "re-run the plan")
 }
 
 test fn witness_selector_picks_the_addressed_row_not_the_first_row() -> Bool {
-  match serve_entry_verdict_row_select(rows: [fixture_lab_admitted(), fixture_admitted()], subject_host: prod_subject(), instance_id: prod_instance()) {
-    RowSelected { record } => record.subject_host == prod_subject() && record.instance_id == prod_instance()
-    RowMissing { subject_host: _, instance_id: _ } => false
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_row_select(rows: [fixture_lab_admitted(), fixture_admitted()], subject_host: prod_subject(), instance_id: prod_instance()) {
+    gunbc.live_deploy.pre_swap_admission.RowSelected { record } => record.subject_host == prod_subject() && record.instance_id == prod_instance()
+    gunbc.live_deploy.pre_swap_admission.RowMissing { subject_host: _, instance_id: _ } => false
   }
 }
 
 test fn witness_selector_reports_the_missing_address() -> Bool {
-  match serve_entry_verdict_row_select(rows: [fixture_admitted()], subject_host: lab_subject(), instance_id: lab_instance()) {
-    RowMissing { subject_host, instance_id } => subject_host == lab_subject() && instance_id == lab_instance()
-    RowSelected { record: _ } => false
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_row_select(rows: [fixture_admitted()], subject_host: lab_subject(), instance_id: lab_instance()) {
+    gunbc.live_deploy.pre_swap_admission.RowMissing { subject_host, instance_id } => subject_host == lab_subject() && instance_id == lab_instance()
+    gunbc.live_deploy.pre_swap_admission.RowSelected { record: _ } => false
   }
 }
 
 test fn witness_roster_admission_accepts_the_real_roster_rows() -> Bool {
-  match serve_entry_verdict_roster_admission(rows: [fixture_admitted(), fixture_lab_admitted()], roster: desired_deployment_roster()) {
-    RosterRowsAdmitted => true
-    RosterRowForeign { subject_host: _, instance_id: _ } => false
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_roster_admission(rows: [fixture_admitted(), fixture_lab_admitted()], roster: gunbc.live_deploy.desired.desired_deployment_roster()) {
+    gunbc.live_deploy.pre_swap_admission.RosterRowsAdmitted => true
+    gunbc.live_deploy.pre_swap_admission.RosterRowForeign { subject_host: _, instance_id: _ } => false
   }
 }
 
 test fn witness_roster_admission_names_the_foreign_row() -> Bool {
-  match serve_entry_verdict_roster_admission(rows: [fixture_row(subject_host: "stranger", instance_id: "stranger-instance", compile: ServeEntryCompileAdmitted)], roster: desired_deployment_roster()) {
-    RosterRowForeign { subject_host, instance_id } => subject_host == "stranger" && instance_id == "stranger-instance"
-    RosterRowsAdmitted => false
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_roster_admission(rows: [fixture_row(subject_host: "stranger", instance_id: "stranger-instance", compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted)], roster: gunbc.live_deploy.desired.desired_deployment_roster()) {
+    gunbc.live_deploy.pre_swap_admission.RosterRowForeign { subject_host, instance_id } => subject_host == "stranger" && instance_id == "stranger-instance"
+    gunbc.live_deploy.pre_swap_admission.RosterRowsAdmitted => false
   }
 }
 
 test fn witness_the_row_address_is_one_spelling_on_both_sides() -> Bool {
-  serve_entry_verdict_row_address(subject_host: prod_subject(), instance_id: prod_instance())
-    == serve_entry_verdict_row_address_of(row: srv1_production_desired_deployment())
-    && serve_entry_verdict_row_address(subject_host: lab_subject(), instance_id: lab_instance())
-      == serve_entry_verdict_row_address_of(row: srv1_lab_desired_deployment())
+  gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_row_address(subject_host: prod_subject(), instance_id: prod_instance())
+    == gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_row_address_of(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
+    && gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_row_address(subject_host: lab_subject(), instance_id: lab_instance())
+      == gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_row_address_of(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
 }
 
 test fn witness_identity_full_match_admits() -> Bool {
@@ -524,13 +446,13 @@ test fn witness_blocked_foreign_binary_is_mismatch_not_blocked() -> Bool {
 
 test fn witness_blocked_matching_identity_carries_diagnostics() -> Bool {
   match admit_with(record: fixture_blocked()) {
-    Consumed { compile } =>
+    gunbc.live_deploy.pre_swap_admission.Consumed { compile } =>
       match compile {
-        ServeEntryCompileBlocked { blocking, diagnostics } =>
+        gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking, diagnostics } =>
           blocking == 2
             && diagnostics.length() == 2
-            && string_contains(s: join(diagnostics, " | "), pattern: "type error at roadmap_serve.dag:1")
-            && string_contains(s: join(diagnostics, " | "), pattern: "unresolved import x")
+            && std.algebra.string_contains(s: join(diagnostics, " | "), pattern: "type error at roadmap_serve.dag:1")
+            && std.algebra.string_contains(s: join(diagnostics, " | "), pattern: "unresolved import x")
         _ => false
       }
     _ => false
@@ -539,110 +461,110 @@ test fn witness_blocked_matching_identity_carries_diagnostics() -> Bool {
 
 test fn witness_unobserved_matching_identity_names_detail() -> Bool {
   match admit_with(record: fixture_unobserved()) {
-    Consumed { compile } => compile_verdict_tag(verdict: compile) == "unobserved" && compile_verdict_detail(verdict: compile) == "spawn refused"
+    gunbc.live_deploy.pre_swap_admission.Consumed { compile } => compile_verdict_tag(verdict: compile) == "unobserved" && compile_verdict_detail(verdict: compile) == "spawn refused"
     _ => false
   }
 }
 
 test fn witness_identity_is_read_on_the_selected_row_only() -> Bool {
-  let foreign_lab = ServeEntryVerdictRecord {
+  let foreign_lab = gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord {
     subject_host: lab_subject(),
     instance_id: lab_instance(),
     source_revision: "ffffffffffffffffffffffffffffffffffffffff",
     entry: "dag/gunbc/some/other_serve.dag",
     argv_digest: "argv-digest-other",
     compiler_bin_sha256_hex: "bin-digest-other",
-    compile: ServeEntryCompileAdmitted,
+    compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted,
   }
   consumption_tag(admit_rows(rows: [foreign_lab, fixture_admitted()])) == "admitted"
 }
 
 test fn witness_absent_maps_to_named_unobserved_no_cold_resolve() -> Bool {
-  let verdict = serve_entry_verdict_as_compile_verdict(consumption: ConsumedAbsent { detail: "could not read /tmp/x: no such file" })
+  let verdict = gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_as_compile_verdict(consumption: gunbc.live_deploy.pre_swap_admission.ConsumedAbsent { detail: "could not read /tmp/x: no such file" })
   compile_verdict_tag(verdict: verdict) == "unobserved"
     && string_has_prefix(text: compile_verdict_detail(verdict: verdict), prefix: "the plan run published no serve-entry verdict")
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "the swap never compiles the serve entry itself")
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "the swap never compiles the serve entry itself")
 }
 
 test fn witness_mismatch_maps_to_named_unobserved_no_fallback() -> Bool {
-  let verdict = serve_entry_verdict_as_compile_verdict(consumption: ConsumedIdentityMismatch { field: "entry", expected: "e", seen: "other" })
+  let verdict = gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_as_compile_verdict(consumption: gunbc.live_deploy.pre_swap_admission.ConsumedIdentityMismatch { field: "entry", expected: "e", seen: "other" })
   compile_verdict_tag(verdict: verdict) == "unobserved"
     && string_has_prefix(text: compile_verdict_detail(verdict: verdict), prefix: "plan serve-entry verdict identity mismatch on entry")
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "no cold resolve fallback")
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "no cold resolve fallback")
 }
 
 test fn witness_blocked_projection_stays_blocked() -> Bool {
   compile_verdict_tag(
-    verdict: serve_entry_verdict_as_compile_verdict(consumption: Consumed { compile: ServeEntryCompileBlocked { blocking: 1, diagnostics: ["one line"] as List<String> } }),
+    verdict: gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_as_compile_verdict(consumption: gunbc.live_deploy.pre_swap_admission.Consumed { compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking: 1, diagnostics: ["one line"] as std.types.List<String> } }),
   ) == "blocked"
 }
 
 test fn witness_admitted_projection_stays_admitted() -> Bool {
-  compile_verdict_tag(verdict: serve_entry_verdict_as_compile_verdict(consumption: Consumed { compile: ServeEntryCompileAdmitted })) == "admitted"
+  compile_verdict_tag(verdict: gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_as_compile_verdict(consumption: gunbc.live_deploy.pre_swap_admission.Consumed { compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted })) == "admitted"
 }
 
 test fn witness_argv_identity_binds_the_real_serve_entry() -> Bool {
-  let spec = selected_deployment_spec(row: srv1_production_desired_deployment())
-  string_contains(s: serve_entry_argv_identity_text(spec: spec), pattern: spec.service.serve_entry as String)
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
+  std.algebra.string_contains(s: gunbc.live_deploy.pre_swap_admission.serve_entry_argv_identity_text(spec: spec), pattern: spec.service.serve_entry as String)
 }
 
 test fn witness_argv_identity_binds_port_and_budgets() -> Bool {
-  let spec = selected_deployment_spec(row: srv1_production_desired_deployment())
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
   let svc = spec.service
-  let text = serve_entry_argv_identity_text(spec: spec)
-  string_contains(s: text, pattern: " --entry ")
-    && string_contains(s: text, pattern: " --function ")
-    && string_contains(s: text, pattern: " --arg handler=")
-    && string_contains(s: text, pattern: " --arg listener=tcp:")
-    && string_contains(s: text, pattern: to_string(value: svc.listen.port))
+  let text = gunbc.live_deploy.pre_swap_admission.serve_entry_argv_identity_text(spec: spec)
+  std.algebra.string_contains(s: text, pattern: " --entry ")
+    && std.algebra.string_contains(s: text, pattern: " --function ")
+    && std.algebra.string_contains(s: text, pattern: " --arg handler=")
+    && std.algebra.string_contains(s: text, pattern: " --arg listener=tcp:")
+    && std.algebra.string_contains(s: text, pattern: to_string(value: svc.listen.port))
 }
 
 test fn witness_argv_digest_is_deterministic_and_text_sensitive() -> Bool {
-  serve_entry_argv_digest_of_text(text: "serve --x 1") == serve_entry_argv_digest_of_text(text: "serve --x 1")
-    && serve_entry_argv_digest_of_text(text: "serve --x 1") != serve_entry_argv_digest_of_text(text: "serve --x 2")
+  gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest_of_text(text: "serve --x 1") == gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest_of_text(text: "serve --x 1")
+    && gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest_of_text(text: "serve --x 1") != gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest_of_text(text: "serve --x 2")
 }
 
 test fn witness_the_lab_row_digests_an_argv_identity_of_its_own() -> Bool {
-  let prod_spec = selected_deployment_spec(row: srv1_production_desired_deployment())
-  let lab_spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  serve_entry_argv_digest(spec: lab_spec) != serve_entry_argv_digest(spec: prod_spec)
+  let prod_spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
+  let lab_spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest(spec: lab_spec) != gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest(spec: prod_spec)
 }
 
 data absent_verdict_dir: String = "/nonexistent/gunbc-serve-entry-verdict-witness"
 
 test fn an_absent_verdict_document_in_the_supplied_directory_refuses_without_a_compile() -> Bool {
   let wanted = join([absent_verdict_dir, "/serve_entry_verdict.json"], "")
-  serve_entry_verdict_path(verdict_dir: absent_verdict_dir) == wanted
-    && match observe_plan_serve_entry_verdict(deployment: srv1_lab_desired_deployment(), verdict_dir: absent_verdict_dir) {
-      ServeEntryCompileUnobserved { detail } =>
-        string_contains(s: detail, pattern: wanted)
-          && string_contains(s: detail, pattern: "never compiles the serve entry")
-      ServeEntryCompileAdmitted => false
-      ServeEntryCompileBlocked { blocking: _, diagnostics: _ } => false
+  gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_path(verdict_dir: absent_verdict_dir) == wanted
+    && match gunbc.live_deploy.pre_swap_admission.observe_plan_serve_entry_verdict(deployment: gunbc.live_deploy.desired.srv1_lab_desired_deployment(), verdict_dir: absent_verdict_dir) {
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail } =>
+        std.algebra.string_contains(s: detail, pattern: wanted)
+          && std.algebra.string_contains(s: detail, pattern: "never compiles the serve entry")
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted => false
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking: _, diagnostics: _ } => false
     }
 }
 
 test fn the_covered_rows_are_exactly_the_rows_the_ci_selection_accepts() -> Bool {
-  let covered = plan_covered_roster_rows(access: ci_deploy_srv1_access)
-  let roster = desired_deployment_roster()
+  let covered = gunbc.live_deploy.plan_serve_entry_verdict.plan_covered_roster_rows(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
+  let roster = gunbc.live_deploy.desired.desired_deployment_roster()
   let every_covered_row_is_selected = !any(
     covered.rows,
-    row => match live_deploy_desired_apply_selection(instance_id: instance_id_text(id: row.instance.instance_id), access: ci_deploy_srv1_access) {
-      DesiredApplySelected { deployment } => deployment.target.host.identity != row.target.host.identity
-      DesiredApplyRefused { reason: _ } => true
+    row => match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(instance_id: gunbc.live_deploy.desired.instance_id_text(id: row.instance.instance_id), access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+      gunbc.live_deploy.apply.DesiredApplySelected { deployment } => deployment.target.host.identity != row.target.host.identity
+      gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => true
     },
   )
   let every_uncovered_row_is_refused_by_name = !any(
     roster,
     row => {
-      let instance_id = instance_id_text(id: row.instance.instance_id)
-      let covered_here = any(covered.rows, r => instance_id_text(id: r.instance.instance_id) == instance_id)
+      let instance_id = gunbc.live_deploy.desired.instance_id_text(id: row.instance.instance_id)
+      let covered_here = any(covered.rows, r => gunbc.live_deploy.desired.instance_id_text(id: r.instance.instance_id) == instance_id)
       if covered_here {
         false
       } else {
-        match live_deploy_desired_apply_selection(instance_id: instance_id, access: ci_deploy_srv1_access) {
-          DesiredApplySelected { deployment: _ } => true
-          DesiredApplyRefused { reason } => !any(covered.refusals, t => string_contains(s: t, pattern: reason))
+        match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(instance_id: instance_id, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+          gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => true
+          gunbc.live_deploy.apply.DesiredApplyRefused { reason } => !any(covered.refusals, t => std.algebra.string_contains(s: t, pattern: reason))
         }
       }
     },
@@ -651,65 +573,65 @@ test fn the_covered_rows_are_exactly_the_rows_the_ci_selection_accepts() -> Bool
 }
 
 test fn both_fleet_roster_rows_are_covered_by_the_producer() -> Bool {
-  let covered = plan_covered_roster_rows(access: ci_deploy_srv1_access)
-  any(covered.rows, r => r.target.host.identity == srv1_production_desired_deployment().target.host.identity)
-    && any(covered.rows, r => r.target.host.identity == srv1_lab_desired_deployment().target.host.identity)
+  let covered = gunbc.live_deploy.plan_serve_entry_verdict.plan_covered_roster_rows(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
+  any(covered.rows, r => r.target.host.identity == gunbc.live_deploy.desired.srv1_production_desired_deployment().target.host.identity)
+    && any(covered.rows, r => r.target.host.identity == gunbc.live_deploy.desired.srv1_lab_desired_deployment().target.host.identity)
 }
 
 test fn the_lab_row_records_the_lab_entry_and_argv_digest_not_the_prod_row() -> Bool {
-  let prod_row = srv1_production_desired_deployment()
-  let lab_row = srv1_lab_desired_deployment()
-  let shared_key = serve_entry_compile_key_of(row: lab_row, source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex)
-  let covered = PlanCoveredRosterRows { rows: [prod_row, lab_row], refusals: [] as List<String> }
+  let prod_row = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  let lab_row = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let shared_key = gunbc.live_deploy.plan_serve_entry_verdict.serve_entry_compile_key_of(row: lab_row, source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex)
+  let covered = gunbc.live_deploy.plan_serve_entry_verdict.PlanCoveredRosterRows { rows: [prod_row, lab_row], refusals: [] as std.types.List<String> }
   let results = [
-    ServeEntryCompileResult {
+    gunbc.live_deploy.plan_serve_entry_verdict.ServeEntryCompileResult {
       key: shared_key,
-      compile: ServeEntryCompileBlocked { blocking: 1, diagnostics: ["lab-only type error"] as List<String> },
+      compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking: 1, diagnostics: ["lab-only type error"] as std.types.List<String> },
     },
   ]
-  let records = plan_serve_entry_verdict_records(
+  let records = gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_verdict_records(
     covered: covered,
     results: results,
     source_revision: fixture_revision,
     compiler_bin_sha256_hex: fixture_bin_hex,
   )
-  let lab_spec = selected_deployment_spec(row: lab_row)
-  let prod_spec = selected_deployment_spec(row: prod_row)
+  let lab_spec = gunbc.live_deploy.desired.selected_deployment_spec(row: lab_row)
+  let prod_spec = gunbc.live_deploy.desired.selected_deployment_spec(row: prod_row)
   any(records, r =>
     r.subject_host == lab_subject()
       && r.instance_id == lab_instance()
       && r.entry == (lab_spec.service.serve_entry as String)
-      && r.argv_digest == serve_entry_argv_digest(spec: lab_spec)
-      && r.argv_digest != serve_entry_argv_digest(spec: prod_spec)
+      && r.argv_digest == gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest(spec: lab_spec)
+      && r.argv_digest != gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest(spec: prod_spec)
       && match r.compile {
-        ServeEntryCompileBlocked { blocking, diagnostics } =>
+        gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking, diagnostics } =>
           blocking == 1 && any(diagnostics, d => d == "lab-only type error")
         _ => false
       })
 }
 
 test fn the_compile_is_demanded_once_per_distinct_computation_identity() -> Bool {
-  let prod_row = srv1_production_desired_deployment()
-  let lab_row = srv1_lab_desired_deployment()
-  let demands = plan_serve_entry_compile_demands(
+  let prod_row = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  let lab_row = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let demands = gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_demands(
     rows: [prod_row, lab_row, prod_row, lab_row],
     source_revision: fixture_revision,
     compiler_bin_sha256_hex: fixture_bin_hex,
   )
   demands.length() == 1
-    && serve_entry_argv_digest(spec: selected_deployment_spec(row: prod_row))
-      != serve_entry_argv_digest(spec: selected_deployment_spec(row: lab_row))
+    && gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: prod_row))
+      != gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab_row))
 }
 
 test fn rows_whose_identity_truly_differ_do_add_a_compile() -> Bool {
-  let prod_row = srv1_production_desired_deployment()
-  let lab_row = srv1_lab_desired_deployment()
-  let same = plan_serve_entry_compile_demands(rows: [prod_row, prod_row], source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex)
-  let other_bin = plan_serve_entry_compile_demands(rows: [prod_row, prod_row], source_revision: fixture_revision, compiler_bin_sha256_hex: "a-different-compiler")
+  let prod_row = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  let lab_row = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let same = gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_demands(rows: [prod_row, prod_row], source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex)
+  let other_bin = gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_demands(rows: [prod_row, prod_row], source_revision: fixture_revision, compiler_bin_sha256_hex: "a-different-compiler")
   same.length() == 1 && other_bin.length() == 1
     && any(same, d => d.key.compiler_bin_sha256_hex == fixture_bin_hex)
     && any(other_bin, d => d.key.compiler_bin_sha256_hex == "a-different-compiler")
-    && plan_serve_entry_compile_demands(
+    && gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_demands(
       rows: [prod_row, lab_row],
       source_revision: fixture_revision,
       compiler_bin_sha256_hex: fixture_bin_hex,
@@ -717,84 +639,84 @@ test fn rows_whose_identity_truly_differ_do_add_a_compile() -> Bool {
 }
 
 test fn an_unanswered_identity_fails_closed_naming_its_own_identity() -> Bool {
-  let foreign_key = ServeEntryCompileKey {
+  let foreign_key = gunbc.live_deploy.plan_serve_entry_verdict.ServeEntryCompileKey {
     source_revision: fixture_revision,
     entry: "dag/foreign/generated_serve_entrys/other_http_binding.dag",
     compiler_bin_sha256_hex: fixture_bin_hex,
   }
-  let verdict = plan_serve_entry_compile_for_key(
-    results: [ServeEntryCompileResult { key: serve_entry_compile_key_of(row: srv1_production_desired_deployment(), source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex), compile: ServeEntryCompileAdmitted }],
+  let verdict = gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_for_key(
+    results: [gunbc.live_deploy.plan_serve_entry_verdict.ServeEntryCompileResult { key: gunbc.live_deploy.plan_serve_entry_verdict.serve_entry_compile_key_of(row: gunbc.live_deploy.desired.srv1_production_desired_deployment(), source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex), compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted }],
     key: foreign_key,
   )
   compile_verdict_tag(verdict: verdict) == "unobserved"
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: foreign_key.entry)
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: fixture_bin_hex)
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: foreign_key.entry)
+    && std.algebra.string_contains(s: compile_verdict_detail(verdict: verdict), pattern: fixture_bin_hex)
 }
 
 test fn more_than_one_compile_key_refuses_pre_spend_naming_every_key() -> Bool {
-  let prod_row = srv1_production_desired_deployment()
+  let prod_row = gunbc.live_deploy.desired.srv1_production_desired_deployment()
   let two_demands = [
-    ServeEntryCompileDemand {
-      key: ServeEntryCompileKey { source_revision: fixture_revision, entry: "dag/one_http_binding.dag", compiler_bin_sha256_hex: fixture_bin_hex },
+    gunbc.live_deploy.plan_serve_entry_verdict.ServeEntryCompileDemand {
+      key: gunbc.live_deploy.plan_serve_entry_verdict.ServeEntryCompileKey { source_revision: fixture_revision, entry: "dag/one_http_binding.dag", compiler_bin_sha256_hex: fixture_bin_hex },
       row: prod_row,
     },
-    ServeEntryCompileDemand {
-      key: ServeEntryCompileKey { source_revision: fixture_revision, entry: "dag/two_http_binding.dag", compiler_bin_sha256_hex: "other-compiler-hex" },
+    gunbc.live_deploy.plan_serve_entry_verdict.ServeEntryCompileDemand {
+      key: gunbc.live_deploy.plan_serve_entry_verdict.ServeEntryCompileKey { source_revision: fixture_revision, entry: "dag/two_http_binding.dag", compiler_bin_sha256_hex: "other-compiler-hex" },
       row: prod_row,
     },
   ]
-  let inside_budget = plan_serve_entry_compile_demands(
-    rows: [prod_row, srv1_lab_desired_deployment()],
+  let inside_budget = gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_demands(
+    rows: [prod_row, gunbc.live_deploy.desired.srv1_lab_desired_deployment()],
     source_revision: fixture_revision,
     compiler_bin_sha256_hex: fixture_bin_hex,
   )
-  match plan_serve_entry_compile_budget_refusal(demands: two_demands) {
-    Present { value: text } =>
-      string_contains(s: text, pattern: "2 distinct serve COMPILE identities")
-        && string_contains(s: text, pattern: "dag/one_http_binding.dag")
-        && string_contains(s: text, pattern: "dag/two_http_binding.dag")
-        && string_contains(s: text, pattern: "other-compiler-hex")
-        && string_contains(s: text, pattern: "45 min")
-    Absent => false
+  match gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_budget_refusal(demands: two_demands) {
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "2 distinct serve COMPILE identities")
+        && std.algebra.string_contains(s: text, pattern: "dag/one_http_binding.dag")
+        && std.algebra.string_contains(s: text, pattern: "dag/two_http_binding.dag")
+        && std.algebra.string_contains(s: text, pattern: "other-compiler-hex")
+        && std.algebra.string_contains(s: text, pattern: "45 min")
+    std.optional.Absent => false
   }
-    && match plan_serve_entry_compile_budget_refusal(demands: inside_budget) {
-      Absent => true
-      Present { value: _ } => false
+    && match gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_budget_refusal(demands: inside_budget) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }
 
 test fn the_report_prints_every_row_key_tuple_and_the_distinct_count() -> Bool {
-  let prod_row = srv1_production_desired_deployment()
-  let lab_row = srv1_lab_desired_deployment()
-  let covered = PlanCoveredRosterRows { rows: [prod_row, lab_row], refusals: ["srv1-dissolved: refused for a stated reason"] as List<String> }
-  let demands = plan_serve_entry_compile_demands(rows: covered.rows, source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex)
-  let text = plan_serve_entry_compile_report(covered: covered, demands: demands, source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex)
-  string_contains(s: text, pattern: "covered roster rows: 2")
-    && string_contains(s: text, pattern: "distinct serve COMPILE identities (source_revision, entry, compiler_bin_sha256_hex): 1")
-    && string_contains(s: text, pattern: join(["host=", prod_subject()], ""))
-    && string_contains(s: text, pattern: join(["host=", lab_subject()], ""))
-    && string_contains(s: text, pattern: join(["instance=", lab_instance()], ""))
-    && string_contains(s: text, pattern: "argv_digest=")
-    && string_contains(s: text, pattern: "compiler_bin_sha256_hex=")
-    && string_contains(s: text, pattern: "refused for a stated reason")
+  let prod_row = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  let lab_row = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let covered = gunbc.live_deploy.plan_serve_entry_verdict.PlanCoveredRosterRows { rows: [prod_row, lab_row], refusals: ["srv1-dissolved: refused for a stated reason"] as std.types.List<String> }
+  let demands = gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_demands(rows: covered.rows, source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex)
+  let text = gunbc.live_deploy.plan_serve_entry_verdict.plan_serve_entry_compile_report(covered: covered, demands: demands, source_revision: fixture_revision, compiler_bin_sha256_hex: fixture_bin_hex)
+  std.algebra.string_contains(s: text, pattern: "covered roster rows: 2")
+    && std.algebra.string_contains(s: text, pattern: "distinct serve COMPILE identities (source_revision, entry, compiler_bin_sha256_hex): 1")
+    && std.algebra.string_contains(s: text, pattern: join(["host=", prod_subject()], ""))
+    && std.algebra.string_contains(s: text, pattern: join(["host=", lab_subject()], ""))
+    && std.algebra.string_contains(s: text, pattern: join(["instance=", lab_instance()], ""))
+    && std.algebra.string_contains(s: text, pattern: "argv_digest=")
+    && std.algebra.string_contains(s: text, pattern: "compiler_bin_sha256_hex=")
+    && std.algebra.string_contains(s: text, pattern: "refused for a stated reason")
 }
 
 test fn an_unwritable_verdict_dir_refuses_naming_the_dir_and_the_reason() -> Bool {
-  match serve_entry_verdict_dir_admission(dir: "/run/gunbc-test-verdict-dir", probe_success: false, probe_error: "Permission denied (os error 13)") {
-    ServeEntryVerdictDirRefused { dir, reason } => {
-      let text = serve_entry_verdict_dir_refusal_text(dir: dir, reason: reason)
-      string_contains(s: text, pattern: "/run/gunbc-test-verdict-dir")
-        && string_contains(s: text, pattern: "Permission denied")
-        && string_contains(s: text, pattern: "refused before the served-command witness ran")
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_dir_admission(dir: "/run/gunbc-test-verdict-dir", probe_success: false, probe_error: "Permission denied (os error 13)") {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDirRefused { dir, reason } => {
+      let text = gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_dir_refusal_text(dir: dir, reason: reason)
+      std.algebra.string_contains(s: text, pattern: "/run/gunbc-test-verdict-dir")
+        && std.algebra.string_contains(s: text, pattern: "Permission denied")
+        && std.algebra.string_contains(s: text, pattern: "refused before the served-command witness ran")
     }
-    ServeEntryVerdictDirWritable => false
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDirWritable => false
   }
 }
 
 test fn a_writable_verdict_dir_is_admitted() -> Bool {
-  match serve_entry_verdict_dir_admission(dir: "/run/gunbc-test-verdict-dir", probe_success: true, probe_error: "") {
-    ServeEntryVerdictDirWritable => true
-    ServeEntryVerdictDirRefused { dir, reason } => false
+  match gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_dir_admission(dir: "/run/gunbc-test-verdict-dir", probe_success: true, probe_error: "") {
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDirWritable => true
+    gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictDirRefused { dir, reason } => false
   }
 }
 
@@ -802,37 +724,37 @@ data per_run_dir_alpha: String = "/run/gunbc-fleet-test-alpha-9999"
 data per_run_dir_beta: String = "/run/gunbc-fleet-test-beta-8888"
 
 test fn two_distinct_per_run_dirs_yield_distinct_verdict_paths() -> Bool {
-  let path_alpha = serve_entry_verdict_path(verdict_dir: per_run_dir_alpha)
-  let path_beta = serve_entry_verdict_path(verdict_dir: per_run_dir_beta)
+  let path_alpha = gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_path(verdict_dir: per_run_dir_alpha)
+  let path_beta = gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_path(verdict_dir: per_run_dir_beta)
   path_alpha != path_beta
-    && string_contains(s: path_alpha, pattern: per_run_dir_alpha)
-    && string_contains(s: path_beta, pattern: per_run_dir_beta)
-    && string_contains(s: path_alpha, pattern: "serve_entry_verdict.json")
-    && string_contains(s: path_beta, pattern: "serve_entry_verdict.json")
+    && std.algebra.string_contains(s: path_alpha, pattern: per_run_dir_alpha)
+    && std.algebra.string_contains(s: path_beta, pattern: per_run_dir_beta)
+    && std.algebra.string_contains(s: path_alpha, pattern: "serve_entry_verdict.json")
+    && std.algebra.string_contains(s: path_beta, pattern: "serve_entry_verdict.json")
 }
 
 test fn two_distinct_per_run_dirs_yield_distinct_plan_generation_paths() -> Bool {
-  let gen_alpha = fleet_converge_plan_generation_path(dir: per_run_dir_alpha)
-  let gen_beta = fleet_converge_plan_generation_path(dir: per_run_dir_beta)
+  let gen_alpha = gunbc.fleet.fleet_converge_plan.fleet_converge_plan_generation_path(dir: per_run_dir_alpha)
+  let gen_beta = gunbc.fleet.fleet_converge_plan.fleet_converge_plan_generation_path(dir: per_run_dir_beta)
   gen_alpha != gen_beta
-    && string_contains(s: gen_alpha, pattern: per_run_dir_alpha)
-    && string_contains(s: gen_beta, pattern: per_run_dir_beta)
-    && string_contains(s: gen_alpha, pattern: "plan_generation.txt")
-    && string_contains(s: gen_beta, pattern: "plan_generation.txt")
+    && std.algebra.string_contains(s: gen_alpha, pattern: per_run_dir_alpha)
+    && std.algebra.string_contains(s: gen_beta, pattern: per_run_dir_beta)
+    && std.algebra.string_contains(s: gen_alpha, pattern: "plan_generation.txt")
+    && std.algebra.string_contains(s: gen_beta, pattern: "plan_generation.txt")
 }
 
 test fn the_location_decision_refuses_when_the_env_row_is_absent() -> Bool {
-  match fleet_converge_plan_artifact_dir_decision(env_value: Absent) {
-    EnvAbsent { env_name } => env_name == (fleet_converge_plan_artifact_dir_env as String)
-    EnvEmpty { env_name: _ } => false
-    Resolved { dir: _ } => false
+  match gunbc.fleet.fleet_plan_artifact_location.fleet_converge_plan_artifact_dir_decision(env_value: std.optional.Absent) {
+    gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } => env_name == (gunbc.fleet.fleet_plan_artifact_location.fleet_converge_plan_artifact_dir_env as String)
+    gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name: _ } => false
+    gunbc.fleet.fleet_plan_artifact_location.Resolved { dir: _ } => false
   }
 }
 
 test fn the_location_decision_refuses_when_the_env_row_is_empty() -> Bool {
-  match fleet_converge_plan_artifact_dir_decision(env_value: Present { value: "" }) {
-    EnvEmpty { env_name } => env_name == (fleet_converge_plan_artifact_dir_env as String)
-    EnvAbsent { env_name: _ } => false
-    Resolved { dir: _ } => false
+  match gunbc.fleet.fleet_plan_artifact_location.fleet_converge_plan_artifact_dir_decision(env_value: (std.optional.Present { value: "" })) {
+    gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } => env_name == (gunbc.fleet.fleet_plan_artifact_location.fleet_converge_plan_artifact_dir_env as String)
+    gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name: _ } => false
+    gunbc.fleet.fleet_plan_artifact_location.Resolved { dir: _ } => false
   }
 }

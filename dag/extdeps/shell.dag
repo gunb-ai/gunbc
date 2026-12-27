@@ -1,25 +1,20 @@
 module extdeps.shell
 
-import std.types { FilePath, NonEmptyStr, Secret, List, Unit }
-import extdeps.external_authority { ExternalAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.uri { Uri, Https }
-import std.resources { Network }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html"
   }
 }
 
-data find_pipe_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: shell.Find.FilesAndSymlinksWithMode / shell.Find.FilesByNameSorted transport argv -- hand-authored shell program expanded as a string literal to capture the producing stage's exit status; this edits the failure arm of an EXISTING transport and adds no new emission site, per the gunbc.githooks.githooks_pre_push_emit precedent. DISSOLVES WHEN [C7 producer-status-pipeline] (an extdeps shell transport cannot declare a producer-then-consumer argv pair whose realization reports the PRODUCING stage's exit status; dash has no pipefail) lands and these operations declare that argv pair in place of an sh -c program.")
+data find_pipe_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: shell.Find.FilesAndSymlinksWithMode / shell.Find.FilesByNameSorted transport argv -- hand-authored shell program expanded as a string literal to capture the producing stage's exit status; this edits the failure arm of an EXISTING transport and adds no new emission site, per the gunbc.githooks.githooks_pre_push_emit precedent. DISSOLVES WHEN [C7 producer-status-pipeline] (an extdeps shell transport cannot declare a producer-then-consumer argv pair whose realization reports the PRODUCING stage's exit status; dash has no pipefail) lands and these operations declare that argv pair in place of an sh -c program.")
 
 service shell.Find {
   operation ListDirs {
     requires none
-    input { path: FilePath, max_depth: Int = 1, min_depth: Int = 1 }
-    output { dirs: List<FilePath> from "stdout_lines" }
+    input { path: std.types.FilePath, max_depth: Int = 1, min_depth: Int = 1 }
+    output { dirs: std.types.List<std.types.FilePath> from "stdout_lines" }
     readonly
     transport shell { argv: ["find", "{path}", "-maxdepth", "{max_depth}", "-mindepth", "{min_depth}", "-type", "d"] }
     exit {
@@ -30,7 +25,7 @@ service shell.Find {
 
   operation FilesAndSymlinksWithMode {
     requires none
-    input { root: FilePath }
+    input { root: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -52,7 +47,7 @@ service shell.Find {
 
   operation Files {
     requires none
-    input { workdir: FilePath, root: FilePath, name_glob: String }
+    input { workdir: std.types.FilePath, root: std.types.FilePath, name_glob: String }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -68,7 +63,7 @@ service shell.Find {
 
   operation SocketInodeHolders {
     requires none
-    input { inode: NonEmptyStr }
+    input { inode: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -86,7 +81,7 @@ service shell.Find {
 
   operation FilesByNameSorted {
     requires none
-    input { root: FilePath, name_glob: NonEmptyStr }
+    input { root: std.types.FilePath, name_glob: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -110,7 +105,7 @@ service shell.Find {
 service shell.Env {
   operation Get {
     requires none
-    input { name: NonEmptyStr }
+    input { name: std.types.NonEmptyStr }
     output { value: String? from "stdout" }
     readonly
     transport shell { argv: ["printenv", "{name}"] }
@@ -125,8 +120,8 @@ service shell.Env {
 service shell.PosixCommandV {
   operation Check {
     requires none
-    input { command: NonEmptyStr }
-    output { exists: Bool from "exit_success", path: FilePath? from "stdout" }
+    input { command: std.types.NonEmptyStr }
+    output { exists: Bool from "exit_success", path: std.types.FilePath? from "stdout" }
     readonly
     transport shell { argv: ["sh", "-c", "command -v \"$1\"", "sh", "{command}"] }
     exit {
@@ -136,14 +131,14 @@ service shell.PosixCommandV {
   }
 }
 
-fn posix_command_v_check_argv(command: NonEmptyStr) -> List<String> {
+fn posix_command_v_check_argv(command: std.types.NonEmptyStr) -> std.types.List<String> {
   ["sh", "-c", "command -v \"$1\"", "sh", command as String]
 }
 
 service shell.Test {
   operation IsExecutable {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { executable: Bool from "exit_success" }
     readonly
     transport shell { argv: ["test", "-x", "{path}"] }
@@ -155,7 +150,7 @@ service shell.Test {
 
   operation IsNonEmpty {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { nonempty: Bool from "exit_success" }
     readonly
     transport shell { argv: ["test", "-s", "{path}"] }
@@ -167,7 +162,7 @@ service shell.Test {
 
   operation IsFile {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { is_file: Bool from "exit_success" }
     readonly
     transport shell { argv: ["test", "-f", "{path}"] }
@@ -179,7 +174,7 @@ service shell.Test {
 
   operation IsDirectory {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { is_directory: Bool from "exit_success" }
     readonly
     transport shell { argv: ["test", "-d", "{path}"] }
@@ -191,7 +186,7 @@ service shell.Test {
 
   operation IsSticky {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { is_sticky: Bool from "exit_success" }
     readonly
     transport shell { argv: ["test", "-k", "{path}"] }
@@ -203,7 +198,7 @@ service shell.Test {
 
   operation IsWritable {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { writable: Bool from "exit_success" }
     readonly
     transport shell { argv: ["test", "-w", "{path}"] }
@@ -214,14 +209,14 @@ service shell.Test {
   }
 }
 
-fn shell_test_is_executable_argv(path: FilePath) -> List<String> {
+fn shell_test_is_executable_argv(path: std.types.FilePath) -> std.types.List<String> {
   ["test", "-x", path as String]
 }
 
 service shell.Path {
   operation Canonical {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -273,7 +268,7 @@ service shell.Id {
 service shell.Passwd {
   operation Entry {
     requires none
-    input { name: NonEmptyStr }
+    input { name: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -289,7 +284,7 @@ service shell.Passwd {
 
   operation FileShellField {
     requires none
-    input { name: NonEmptyStr }
+    input { name: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -307,7 +302,7 @@ service shell.Passwd {
 service shell.Sh {
   operation ReparseWith {
     requires none
-    input { shell: NonEmptyStr, command: NonEmptyStr }
+    input { shell: std.types.NonEmptyStr, command: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -348,8 +343,8 @@ service shell.Uname {
 service shell.Mktemp {
   operation FileInDirectory {
     requires none
-    input { dir: FilePath }
-    output { path: FilePath from "stdout", success: Bool from "exit_success" }
+    input { dir: std.types.FilePath }
+    output { path: std.types.FilePath from "stdout", success: Bool from "exit_success" }
     transport shell { argv: ["mktemp", "-p", "{dir}"] }
     exit {
       0 => Unit
@@ -360,7 +355,7 @@ service shell.Mktemp {
   operation Dir {
     requires none
     input {}
-    output { path: FilePath from "stdout", success: Bool from "exit_success" }
+    output { path: std.types.FilePath from "stdout", success: Bool from "exit_success" }
     transport shell { argv: ["mktemp", "-d"] }
     exit {
       0 => Unit
@@ -370,8 +365,8 @@ service shell.Mktemp {
 
   operation DirWithTemplate {
     requires none
-    input { template: FilePath }
-    output { path: FilePath from "stdout", success: Bool from "exit_success" }
+    input { template: std.types.FilePath }
+    output { path: std.types.FilePath from "stdout", success: Bool from "exit_success" }
     transport shell { argv: ["mktemp", "-d", "{template}"] }
     exit {
       0 => Unit
@@ -383,7 +378,7 @@ service shell.Mktemp {
 service shell.Mkdir {
   operation NewOwnerOnly {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["mkdir", "-m", "00700", "--", "{path}"] }
     exit {
@@ -394,7 +389,7 @@ service shell.Mkdir {
 
   operation Parents {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["mkdir", "-p", "{path}"] }
     exit {
@@ -407,7 +402,7 @@ service shell.Mkdir {
 service shell.Link {
   operation Hard {
     requires none
-    input { source: FilePath, destination: FilePath }
+    input { source: std.types.FilePath, destination: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["ln", "{source}", "{destination}"] }
     exit {
@@ -420,7 +415,7 @@ service shell.Link {
 service shell.Remove {
   operation FileForce {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["rm", "-f", "{path}"] }
     exit {
@@ -431,7 +426,7 @@ service shell.Remove {
 
   operation RecursiveForce {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["rm", "-rf", "--", "{path}"] }
     exit {
@@ -442,7 +437,7 @@ service shell.Remove {
 
   operation EmptyDirectory {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["rmdir", "{path}"] }
     exit {
@@ -455,7 +450,7 @@ service shell.Remove {
 service shell.Stat {
   operation ModeOf {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -471,7 +466,7 @@ service shell.Stat {
 
   operation OwnerOf {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -487,7 +482,7 @@ service shell.Stat {
 
   operation GroupOf {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -505,7 +500,7 @@ service shell.Stat {
 service shell.Move {
   operation File {
     requires none
-    input { source: FilePath, destination: FilePath }
+    input { source: std.types.FilePath, destination: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["mv", "{source}", "{destination}"] }
     exit {
@@ -516,7 +511,7 @@ service shell.Move {
 
   operation Replace {
     requires none
-    input { source: FilePath, destination: FilePath }
+    input { source: std.types.FilePath, destination: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["mv", "-f", "--", "{source}", "{destination}"] }
     exit {
@@ -527,7 +522,7 @@ service shell.Move {
 
   operation NoReplaceDirectory {
     requires none
-    input { source: FilePath, destination: FilePath }
+    input { source: std.types.FilePath, destination: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["mv", "-T", "{source}", "{destination}"] }
     exit {
@@ -540,7 +535,7 @@ service shell.Move {
 service shell.Chmod {
   operation OwnerOnlyDirectory {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["chmod", "00700", "{path}"] }
     exit {
@@ -551,7 +546,7 @@ service shell.Chmod {
 
   operation WorldWritableDirectory {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["chmod", "00777", "{path}"] }
     exit {
@@ -562,7 +557,7 @@ service shell.Chmod {
 
   operation SearchableNotListableByEveryPrincipal {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["chmod", "00311", "{path}"] }
     exit {
@@ -573,7 +568,7 @@ service shell.Chmod {
 
   operation NotSearchableDirectory {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["chmod", "00000", "{path}"] }
     exit {
@@ -584,7 +579,7 @@ service shell.Chmod {
 
   operation ListableNotSearchableDirectory {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["chmod", "00444", "{path}"] }
     exit {
@@ -595,7 +590,7 @@ service shell.Chmod {
 
   operation OwnerReadWriteFile {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["chmod", "0600", "{path}"] }
     exit {
@@ -606,7 +601,7 @@ service shell.Chmod {
 
   operation RecursiveWritable {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["chmod", "-R", "u+w", "{path}"] }
     exit {
@@ -617,7 +612,7 @@ service shell.Chmod {
 
   operation RecursiveReadOnly {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["chmod", "-R", "a-w", "{path}"] }
     exit {
@@ -630,7 +625,7 @@ service shell.Chmod {
 service shell.Copy {
   operation File {
     requires none
-    input { source: FilePath, destination: FilePath }
+    input { source: std.types.FilePath, destination: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["cp", "{source}", "{destination}"] }
     exit {
@@ -641,7 +636,7 @@ service shell.Copy {
 
   operation Recursive {
     requires none
-    input { source: FilePath, destination: FilePath }
+    input { source: std.types.FilePath, destination: std.types.FilePath }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["cp", "-r", "{source}", "{destination}"] }
     exit {
@@ -653,7 +648,7 @@ service shell.Copy {
 
 service shell.GCloud {
   operation AuthPrintAccessToken {
-    requires Network
+    requires std.resources.Network
     input {}
     output {
       access_token: Secret from "stdout"

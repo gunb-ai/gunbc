@@ -1,233 +1,214 @@
 module gunbc.host.host_primary_network_observed
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.nat { Nat }
-import std.measure { Bandwidth, bandwidth, bandwidth_count, ByteSize, byte_size }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_6ce85c }
-import extdeps.network.mac { Eui48Address, mac_address, mac_addresses_are_equal }
-import extdeps.boards.types { OnboardEthernetPortRow }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_1l2t_lan3 }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address, PrefixLength }
-import extdeps.netplan.netplan {
-  NetplanRenderer, SystemdNetworkd,
-  NetplanConfigWriter, WrittenByCloudInit, WrittenByOperator,
-  InterfaceAdminState, AdminUpConfigured, AdminDownUnconfigured,
-  InterfaceCarrier, CarrierPresent, CarrierAbsent, CarrierUnobserved,
-  NetplanMatch, MatchByName, MatchByMacAddress,
-}
-import extdeps.cloud_init.cloud_init {
-  CloudInitDisposition, CloudInitDisabledByMarkerFile, cloud_init_disabled_marker_path, ubuntu_live_installer_disable_marker_text,
-}
 
 type ObservedNicDriver = DriverIgb | DriverIxgbe | DriverCdcEther
 
 type ObservedNic {
-  mac: Eui48Address
-  kernel_name: NonEmptyStr
-  pci_address: NonEmptyStr
+  mac: extdeps.network.mac.Eui48Address
+  kernel_name: std.types.NonEmptyStr
+  pci_address: std.types.NonEmptyStr
   driver: ObservedNicDriver
-  admin: InterfaceAdminState
-  carrier: InterfaceCarrier
-  negotiated: Bandwidth?
+  admin: extdeps.netplan.netplan.InterfaceAdminState
+  carrier: extdeps.netplan.netplan.InterfaceCarrier
+  negotiated: std.measure.Bandwidth?
 }
 
 type ObservedNetplanFile {
-  path: NonEmptyStr
-  writer: NetplanConfigWriter
-  modified_at: NonEmptyStr
+  path: std.types.NonEmptyStr
+  writer: extdeps.netplan.netplan.NetplanConfigWriter
+  modified_at: std.types.NonEmptyStr
   text: String
 }
 
 type ObservedDhcpLease {
-  holder: Eui48Address
-  address: Ipv4Address
-  prefix: PrefixLength
-  gateway: Ipv4Address
-  route_metric: Nat
-  dns: List<Ipv4Address>
+  holder: extdeps.network.mac.Eui48Address
+  address: extdeps.network.ipv4.Ipv4Address
+  prefix: extdeps.network.ipv4.PrefixLength
+  gateway: extdeps.network.ipv4.Ipv4Address
+  route_metric: std.nat.Nat
+  dns: std.types.List<extdeps.network.ipv4.Ipv4Address>
 }
 
 type HostPrimaryNetworkReceipt {
-  host: HostIdentity
-  observed_at: NonEmptyStr
-  nics: List<ObservedNic>
-  netplan_files: List<ObservedNetplanFile>
-  renderer: NetplanRenderer
+  host: product.host_identity.HostIdentity
+  observed_at: std.types.NonEmptyStr
+  nics: std.types.List<ObservedNic>
+  netplan_files: std.types.List<ObservedNetplanFile>
+  renderer: extdeps.netplan.netplan.NetplanRenderer
   lease: ObservedDhcpLease
-  mtu: ByteSize
-  cloud_init: CloudInitDisposition
+  mtu: std.measure.ByteSize
+  cloud_init: extdeps.cloud_init.cloud_init.CloudInitDisposition
   wait_online_failed_this_boot: Bool
 }
 
-data srv1_i210_mac: Eui48Address = mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 198, octet6: 235)
-data srv1_x550_port0_mac: Eui48Address = mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 198, octet6: 233)
-data srv1_x550_port1_mac: Eui48Address = mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 198, octet6: 234)
-data srv1_bmc_usb_nic_mac: Eui48Address = mac_address(octet1: 170, octet2: 122, octet3: 19, octet4: 218, octet5: 115, octet6: 211)
+data srv1_i210_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 198, octet6: 235)
+data srv1_x550_port0_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 198, octet6: 233)
+data srv1_x550_port1_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 198, octet6: 234)
+data srv1_bmc_usb_nic_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 170, octet2: 122, octet3: 19, octet4: 218, octet5: 115, octet6: 211)
 
 type OnboardPortBinding {
-  host: HostIdentity
-  mac: Eui48Address
-  port: OnboardEthernetPortRow
-  grounds: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  mac: extdeps.network.mac.Eui48Address
+  port: extdeps.boards.types.OnboardEthernetPortRow
+  grounds: std.types.NonEmptyStr
 }
 
-data host_onboard_port_bindings: List<OnboardPortBinding> = [
+data host_onboard_port_bindings: std.types.List<OnboardPortBinding> = [
   OnboardPortBinding {
-    host: operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     mac: srv1_i210_mac,
-    port: asrock_altrad8ud_1l2t_lan3,
-    grounds: "the ALTRAD8UD-1L2T carries one Intel i210 and the manual puts it on LAN3 (section 1.6, item 5); srv1's kernel binds this MAC to igb at 0003:06:00.0 (srv1_nic_boot_readings, read 2026-10-25)" as NonEmptyStr,
+    port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3,
+    grounds: "the ALTRAD8UD-1L2T carries one Intel i210 and the manual puts it on LAN3 (section 1.6, item 5); srv1's kernel binds this MAC to igb at 0003:06:00.0 (srv1_nic_boot_readings, read 2026-10-25)" as std.types.NonEmptyStr,
   },
 ]
 
-data lan_router_ipv4: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 1)
+data lan_router_ipv4: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 1)
 
 data srv1_netplan_cloud_init_text: String = "network:\n  version: 2\n  ethernets:\n    enP3p3s0f1:\n      dhcp4: true\n"
 data srv1_netplan_hand_text: String = "network:\n  version: 2\n  ethernets:\n    enP3p6s0:\n      dhcp4: true\n      dhcp4-overrides:\n        route-metric: 200\n"
 
 data srv1_primary_network_receipt_2026_10_25: HostPrimaryNetworkReceipt = HostPrimaryNetworkReceipt {
-  host: operator_host_srv1,
-  observed_at: "2026-10-25T04:54:24Z" as NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+  observed_at: "2026-10-25T04:54:24Z" as std.types.NonEmptyStr,
   nics: [
-    ObservedNic { mac: srv1_i210_mac, kernel_name: "enP3p6s0" as NonEmptyStr, pci_address: "0003:06:00.0" as NonEmptyStr, driver: DriverIgb, admin: AdminUpConfigured, carrier: CarrierPresent, negotiated: Present { value: link_speed_mbps(megabits: 1000) } },
-    ObservedNic { mac: srv1_x550_port0_mac, kernel_name: "enP3p3s0f0" as NonEmptyStr, pci_address: "0003:03:00.0" as NonEmptyStr, driver: DriverIxgbe, admin: AdminDownUnconfigured, carrier: CarrierUnobserved, negotiated: none },
-    ObservedNic { mac: srv1_x550_port1_mac, kernel_name: "enP3p3s0f1" as NonEmptyStr, pci_address: "0003:03:00.1" as NonEmptyStr, driver: DriverIxgbe, admin: AdminUpConfigured, carrier: CarrierAbsent, negotiated: none },
-    ObservedNic { mac: srv1_bmc_usb_nic_mac, kernel_name: "enxaa7a13da73d3" as NonEmptyStr, pci_address: "0003:05:00.0" as NonEmptyStr, driver: DriverCdcEther, admin: AdminDownUnconfigured, carrier: CarrierUnobserved, negotiated: none },
+    ObservedNic { mac: srv1_i210_mac, kernel_name: "enP3p6s0" as std.types.NonEmptyStr, pci_address: "0003:06:00.0" as std.types.NonEmptyStr, driver: DriverIgb, admin: extdeps.netplan.netplan.AdminUpConfigured, carrier: extdeps.netplan.netplan.CarrierPresent, negotiated: Present { value: link_speed_mbps(megabits: 1000) } },
+    ObservedNic { mac: srv1_x550_port0_mac, kernel_name: "enP3p3s0f0" as std.types.NonEmptyStr, pci_address: "0003:03:00.0" as std.types.NonEmptyStr, driver: DriverIxgbe, admin: extdeps.netplan.netplan.AdminDownUnconfigured, carrier: extdeps.netplan.netplan.CarrierUnobserved, negotiated: none },
+    ObservedNic { mac: srv1_x550_port1_mac, kernel_name: "enP3p3s0f1" as std.types.NonEmptyStr, pci_address: "0003:03:00.1" as std.types.NonEmptyStr, driver: DriverIxgbe, admin: extdeps.netplan.netplan.AdminUpConfigured, carrier: extdeps.netplan.netplan.CarrierAbsent, negotiated: none },
+    ObservedNic { mac: srv1_bmc_usb_nic_mac, kernel_name: "enxaa7a13da73d3" as std.types.NonEmptyStr, pci_address: "0003:05:00.0" as std.types.NonEmptyStr, driver: DriverCdcEther, admin: extdeps.netplan.netplan.AdminDownUnconfigured, carrier: extdeps.netplan.netplan.CarrierUnobserved, negotiated: none },
   ],
   netplan_files: [
-    ObservedNetplanFile { path: "/etc/netplan/50-cloud-init.yaml" as NonEmptyStr, writer: WrittenByCloudInit, modified_at: "2026-05-20T03:36:40Z" as NonEmptyStr, text: srv1_netplan_cloud_init_text },
-    ObservedNetplanFile { path: "/etc/netplan/60-enP3p6s0.yaml" as NonEmptyStr, writer: WrittenByOperator, modified_at: "2026-10-24T23:12:41Z" as NonEmptyStr, text: srv1_netplan_hand_text },
+    ObservedNetplanFile { path: "/etc/netplan/50-cloud-init.yaml" as std.types.NonEmptyStr, writer: extdeps.netplan.netplan.WrittenByCloudInit, modified_at: "2026-05-20T03:36:40Z" as std.types.NonEmptyStr, text: srv1_netplan_cloud_init_text },
+    ObservedNetplanFile { path: "/etc/netplan/60-enP3p6s0.yaml" as std.types.NonEmptyStr, writer: extdeps.netplan.netplan.WrittenByOperator, modified_at: "2026-10-24T23:12:41Z" as std.types.NonEmptyStr, text: srv1_netplan_hand_text },
   ],
-  renderer: SystemdNetworkd,
+  renderer: extdeps.netplan.netplan.SystemdNetworkd,
   lease: ObservedDhcpLease {
     holder: srv1_i210_mac,
-    address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 203),
+    address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 203),
     prefix: 24,
     gateway: lan_router_ipv4,
     route_metric: 200,
     dns: [lan_router_ipv4],
   },
-  mtu: byte_size(count: 1500),
-  cloud_init: CloudInitDisabledByMarkerFile { path: cloud_init_disabled_marker_path, reason: ubuntu_live_installer_disable_marker_text },
+  mtu: std.measure.byte_size(count: 1500),
+  cloud_init: extdeps.cloud_init.cloud_init.CloudInitDisabledByMarkerFile { path: extdeps.cloud_init.cloud_init.cloud_init_disabled_marker_path, reason: extdeps.cloud_init.cloud_init.ubuntu_live_installer_disable_marker_text },
   wait_online_failed_this_boot: true,
 }
 
-data dan_eno1_mac: Eui48Address = mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 176)
-data dan_eno2_mac: Eui48Address = mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 177)
+data dan_eno1_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 176)
+data dan_eno2_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 177)
 
 data dan_netplan_text: String = "network:\n  version: 2\n  ethernets:\n    eno2:\n      critical: true\n      dhcp-identifier: \"mac\"\n      dhcp4: true\n"
 
 data dan_primary_network_receipt_2026_12_19: HostPrimaryNetworkReceipt = HostPrimaryNetworkReceipt {
-  host: operator_host_6ce85c,
-  observed_at: "2026-12-19T10:43:52Z" as NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  observed_at: "2026-12-19T10:43:52Z" as std.types.NonEmptyStr,
   nics: [
-    ObservedNic { mac: dan_eno1_mac, kernel_name: "eno1" as NonEmptyStr, pci_address: "0000:c7:00.0" as NonEmptyStr, driver: DriverIgb, admin: AdminDownUnconfigured, carrier: CarrierUnobserved, negotiated: none },
-    ObservedNic { mac: dan_eno2_mac, kernel_name: "eno2" as NonEmptyStr, pci_address: "0000:c8:00.0" as NonEmptyStr, driver: DriverIgb, admin: AdminUpConfigured, carrier: CarrierPresent, negotiated: Present { value: link_speed_mbps(megabits: 1000) } },
+    ObservedNic { mac: dan_eno1_mac, kernel_name: "eno1" as std.types.NonEmptyStr, pci_address: "0000:c7:00.0" as std.types.NonEmptyStr, driver: DriverIgb, admin: extdeps.netplan.netplan.AdminDownUnconfigured, carrier: extdeps.netplan.netplan.CarrierUnobserved, negotiated: none },
+    ObservedNic { mac: dan_eno2_mac, kernel_name: "eno2" as std.types.NonEmptyStr, pci_address: "0000:c8:00.0" as std.types.NonEmptyStr, driver: DriverIgb, admin: extdeps.netplan.netplan.AdminUpConfigured, carrier: extdeps.netplan.netplan.CarrierPresent, negotiated: Present { value: link_speed_mbps(megabits: 1000) } },
   ],
   netplan_files: [
-    ObservedNetplanFile { path: "/etc/netplan/50-cloud-init.yaml" as NonEmptyStr, writer: WrittenByOperator, modified_at: "2026-12-19T09:06:37Z" as NonEmptyStr, text: dan_netplan_text },
+    ObservedNetplanFile { path: "/etc/netplan/50-cloud-init.yaml" as std.types.NonEmptyStr, writer: extdeps.netplan.netplan.WrittenByOperator, modified_at: "2026-12-19T09:06:37Z" as std.types.NonEmptyStr, text: dan_netplan_text },
   ],
-  renderer: SystemdNetworkd,
+  renderer: extdeps.netplan.netplan.SystemdNetworkd,
   lease: ObservedDhcpLease {
     holder: dan_eno2_mac,
-    address: ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 252),
+    address: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 252),
     prefix: 24,
-    gateway: ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1),
+    gateway: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1),
     route_metric: 100,
-    dns: [ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1)],
+    dns: [extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1)],
   },
-  mtu: byte_size(count: 1500),
-  cloud_init: CloudInitDisabledByMarkerFile { path: cloud_init_disabled_marker_path, reason: ubuntu_live_installer_disable_marker_text },
+  mtu: std.measure.byte_size(count: 1500),
+  cloud_init: extdeps.cloud_init.cloud_init.CloudInitDisabledByMarkerFile { path: extdeps.cloud_init.cloud_init.cloud_init_disabled_marker_path, reason: extdeps.cloud_init.cloud_init.ubuntu_live_installer_disable_marker_text },
   wait_online_failed_this_boot: false,
 }
 
 type NetplanApplyRouteTaken = PlainNetplanApply | NetplanTryWithRollback
 
 type HandNetworkChangeStanding
-  = HandChangeReadFromJournal { commands: List<NonEmptyStr>, written_files: List<NonEmptyStr>, applied_by: NetplanApplyRouteTaken }
-  | HandChangeAttestedUnread { read_obligation: NonEmptyStr }
+  = HandChangeReadFromJournal { commands: std.types.List<std.types.NonEmptyStr>, written_files: std.types.List<std.types.NonEmptyStr>, applied_by: NetplanApplyRouteTaken }
+  | HandChangeAttestedUnread { read_obligation: std.types.NonEmptyStr }
 
 type OperatorHandNetworkChange {
-  host: HostIdentity
-  performed_on: NonEmptyStr
-  moved_from: NonEmptyStr
-  moved_to: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  performed_on: std.types.NonEmptyStr
+  moved_from: std.types.NonEmptyStr
+  moved_to: std.types.NonEmptyStr
   standing: HandNetworkChangeStanding
 }
 
 data srv1_hand_move_to_1g: OperatorHandNetworkChange = OperatorHandNetworkChange {
-  host: operator_host_srv1,
-  performed_on: "2026-10-24" as NonEmptyStr,
-  moved_from: "X550 port 1 (48:21:0b:81:c6:ea, enP3p3s0f1)" as NonEmptyStr,
-  moved_to: "I210 (48:21:0b:81:c6:eb, enP3p6s0)" as NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+  performed_on: "2026-10-24" as std.types.NonEmptyStr,
+  moved_from: "X550 port 1 (48:21:0b:81:c6:ea, enP3p3s0f1)" as std.types.NonEmptyStr,
+  moved_to: "I210 (48:21:0b:81:c6:eb, enP3p6s0)" as std.types.NonEmptyStr,
   standing: HandChangeReadFromJournal {
     commands: [
-      "ip link set enP3p3s0f1 down" as NonEmptyStr,
-      "ip link set enP3p3s0f1 up" as NonEmptyStr,
-      "ip link set enP3p3s0f0 up" as NonEmptyStr,
-      "ip link set enP3p3s0f1 up" as NonEmptyStr,
-      "ip link set enP3p6s0 up" as NonEmptyStr,
-      "tee /etc/netplan/60-enP3p6s0.yaml" as NonEmptyStr,
-      "chmod 600 /etc/netplan/60-enP3p6s0.yaml" as NonEmptyStr,
-      "netplan apply" as NonEmptyStr,
+      "ip link set enP3p3s0f1 down" as std.types.NonEmptyStr,
+      "ip link set enP3p3s0f1 up" as std.types.NonEmptyStr,
+      "ip link set enP3p3s0f0 up" as std.types.NonEmptyStr,
+      "ip link set enP3p3s0f1 up" as std.types.NonEmptyStr,
+      "ip link set enP3p6s0 up" as std.types.NonEmptyStr,
+      "tee /etc/netplan/60-enP3p6s0.yaml" as std.types.NonEmptyStr,
+      "chmod 600 /etc/netplan/60-enP3p6s0.yaml" as std.types.NonEmptyStr,
+      "netplan apply" as std.types.NonEmptyStr,
     ],
-    written_files: ["/etc/netplan/60-enP3p6s0.yaml" as NonEmptyStr],
+    written_files: ["/etc/netplan/60-enP3p6s0.yaml" as std.types.NonEmptyStr],
     applied_by: PlainNetplanApply,
   },
 }
 
 data srv2_hand_move_to_1g: OperatorHandNetworkChange = OperatorHandNetworkChange {
-  host: operator_host_srv2,
-  performed_on: "2026-10-24" as NonEmptyStr,
-  moved_from: "its 10G port" as NonEmptyStr,
-  moved_to: "its I210 1G port" as NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  performed_on: "2026-10-24" as std.types.NonEmptyStr,
+  moved_from: "its 10G port" as std.types.NonEmptyStr,
+  moved_to: "its I210 1G port" as std.types.NonEmptyStr,
   standing: HandChangeAttestedUnread {
-    read_obligation: "on srv2: ip -br link/addr, ip route, networkctl list, /etc/netplan and netplan get, resolvectl, each en* NIC's MAC/speed/PCI address, the kernel journal of every recorded boot for ixgbe/igb link and AER lines, and the sudo journal of 2026-10-24 for ip link, tee and netplan" as NonEmptyStr,
+    read_obligation: "on srv2: ip -br link/addr, ip route, networkctl list, /etc/netplan and netplan get, resolvectl, each en* NIC's MAC/speed/PCI address, the kernel journal of every recorded boot for ixgbe/igb link and AER lines, and the sudo journal of 2026-10-24 for ip link, tee and netplan" as std.types.NonEmptyStr,
   },
 }
 
-data operator_hand_network_changes: List<OperatorHandNetworkChange> = [srv1_hand_move_to_1g, srv2_hand_move_to_1g]
+data operator_hand_network_changes: std.types.List<OperatorHandNetworkChange> = [srv1_hand_move_to_1g, srv2_hand_move_to_1g]
 
-fn hand_network_change_for(host: HostIdentity) -> OperatorHandNetworkChange? {
-  first(filter(operator_hand_network_changes, c => host_identity_eq(a: c.host, b: host)))
+fn hand_network_change_for(host: product.host_identity.HostIdentity) -> OperatorHandNetworkChange? {
+  first(filter(operator_hand_network_changes, c => product.host_identity.host_identity_eq(a: c.host, b: host)))
 }
 
 type NicBootReading {
-  boot_first_entry: NonEmptyStr
-  i210_kernel_name: NonEmptyStr?
-  i210_pci_address: NonEmptyStr?
-  x550_port1_linked: List<Bandwidth>
-  x550_aer_correctable: Nat
+  boot_first_entry: std.types.NonEmptyStr
+  i210_kernel_name: std.types.NonEmptyStr?
+  i210_pci_address: std.types.NonEmptyStr?
+  x550_port1_linked: std.types.List<std.measure.Bandwidth>
+  x550_aer_correctable: std.nat.Nat
   aer_reported_to_os: Bool
-  x550_tx_hang_resets: Nat
+  x550_tx_hang_resets: std.nat.Nat
 }
 
-fn srv1_boot(first: NonEmptyStr, name: NonEmptyStr, pci: NonEmptyStr, mbps: List<Nat>, aer: Nat, reported: Bool, hangs: Nat) -> NicBootReading {
+fn srv1_boot(first: std.types.NonEmptyStr, name: std.types.NonEmptyStr, pci: std.types.NonEmptyStr, mbps: std.types.List<std.nat.Nat>, aer: std.nat.Nat, reported: Bool, hangs: std.nat.Nat) -> NicBootReading {
   NicBootReading { boot_first_entry: first, i210_kernel_name: Present { value: name }, i210_pci_address: Present { value: pci }, x550_port1_linked: map(mbps, m => link_speed_mbps(megabits: m)), x550_aer_correctable: aer, aer_reported_to_os: reported, x550_tx_hang_resets: hangs }
 }
 
-data srv1_nic_boot_readings: List<NicBootReading> = [
-  NicBootReading { boot_first_entry: "2026-10-22T21:27:47Z" as NonEmptyStr, i210_kernel_name: none, i210_pci_address: none, x550_port1_linked: [], x550_aer_correctable: 160, aer_reported_to_os: true, x550_tx_hang_resets: 0 },
-  srv1_boot(first: "2026-10-23T22:03:07Z" as NonEmptyStr, name: "enP3p5s0" as NonEmptyStr, pci: "0003:05:00.0" as NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
-  srv1_boot(first: "2026-10-23T22:14:31Z" as NonEmptyStr, name: "enP3p5s0" as NonEmptyStr, pci: "0003:05:00.0" as NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
-  srv1_boot(first: "2026-10-23T22:22:34Z" as NonEmptyStr, name: "enP3p5s0" as NonEmptyStr, pci: "0003:05:00.0" as NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
-  srv1_boot(first: "2026-10-23T22:38:42Z" as NonEmptyStr, name: "enP3p5s0" as NonEmptyStr, pci: "0003:05:00.0" as NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
-  srv1_boot(first: "2026-10-23T23:57:34Z" as NonEmptyStr, name: "enP3p5s0" as NonEmptyStr, pci: "0003:05:00.0" as NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
-  srv1_boot(first: "2026-10-24T00:13:30Z" as NonEmptyStr, name: "enP3p5s0" as NonEmptyStr, pci: "0003:05:00.0" as NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
-  srv1_boot(first: "2026-10-24T00:24:52Z" as NonEmptyStr, name: "enP3p5s0" as NonEmptyStr, pci: "0003:05:00.0" as NonEmptyStr, mbps: [100], aer: 1, reported: true, hangs: 0),
-  srv1_boot(first: "2026-10-24T03:36:58Z" as NonEmptyStr, name: "enP3p6s0" as NonEmptyStr, pci: "0003:06:00.0" as NonEmptyStr, mbps: [100], aer: 0, reported: false, hangs: 0),
-  srv1_boot(first: "2026-10-24T20:53:24Z" as NonEmptyStr, name: "enP3p6s0" as NonEmptyStr, pci: "0003:06:00.0" as NonEmptyStr, mbps: [100], aer: 0, reported: false, hangs: 0),
-  srv1_boot(first: "2026-10-24T21:04:40Z" as NonEmptyStr, name: "enP3p6s0" as NonEmptyStr, pci: "0003:06:00.0" as NonEmptyStr, mbps: [100, 100, 1000, 1000], aer: 0, reported: false, hangs: 1),
-  srv1_boot(first: "2026-10-25T02:22:02Z" as NonEmptyStr, name: "enP3p6s0" as NonEmptyStr, pci: "0003:06:00.0" as NonEmptyStr, mbps: [], aer: 0, reported: false, hangs: 0),
+data srv1_nic_boot_readings: std.types.List<NicBootReading> = [
+  NicBootReading { boot_first_entry: "2026-10-22T21:27:47Z" as std.types.NonEmptyStr, i210_kernel_name: none, i210_pci_address: none, x550_port1_linked: [], x550_aer_correctable: 160, aer_reported_to_os: true, x550_tx_hang_resets: 0 },
+  srv1_boot(first: "2026-10-23T22:03:07Z" as std.types.NonEmptyStr, name: "enP3p5s0" as std.types.NonEmptyStr, pci: "0003:05:00.0" as std.types.NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
+  srv1_boot(first: "2026-10-23T22:14:31Z" as std.types.NonEmptyStr, name: "enP3p5s0" as std.types.NonEmptyStr, pci: "0003:05:00.0" as std.types.NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
+  srv1_boot(first: "2026-10-23T22:22:34Z" as std.types.NonEmptyStr, name: "enP3p5s0" as std.types.NonEmptyStr, pci: "0003:05:00.0" as std.types.NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
+  srv1_boot(first: "2026-10-23T22:38:42Z" as std.types.NonEmptyStr, name: "enP3p5s0" as std.types.NonEmptyStr, pci: "0003:05:00.0" as std.types.NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
+  srv1_boot(first: "2026-10-23T23:57:34Z" as std.types.NonEmptyStr, name: "enP3p5s0" as std.types.NonEmptyStr, pci: "0003:05:00.0" as std.types.NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
+  srv1_boot(first: "2026-10-24T00:13:30Z" as std.types.NonEmptyStr, name: "enP3p5s0" as std.types.NonEmptyStr, pci: "0003:05:00.0" as std.types.NonEmptyStr, mbps: [100], aer: 0, reported: true, hangs: 0),
+  srv1_boot(first: "2026-10-24T00:24:52Z" as std.types.NonEmptyStr, name: "enP3p5s0" as std.types.NonEmptyStr, pci: "0003:05:00.0" as std.types.NonEmptyStr, mbps: [100], aer: 1, reported: true, hangs: 0),
+  srv1_boot(first: "2026-10-24T03:36:58Z" as std.types.NonEmptyStr, name: "enP3p6s0" as std.types.NonEmptyStr, pci: "0003:06:00.0" as std.types.NonEmptyStr, mbps: [100], aer: 0, reported: false, hangs: 0),
+  srv1_boot(first: "2026-10-24T20:53:24Z" as std.types.NonEmptyStr, name: "enP3p6s0" as std.types.NonEmptyStr, pci: "0003:06:00.0" as std.types.NonEmptyStr, mbps: [100], aer: 0, reported: false, hangs: 0),
+  srv1_boot(first: "2026-10-24T21:04:40Z" as std.types.NonEmptyStr, name: "enP3p6s0" as std.types.NonEmptyStr, pci: "0003:06:00.0" as std.types.NonEmptyStr, mbps: [100, 100, 1000, 1000], aer: 0, reported: false, hangs: 1),
+  srv1_boot(first: "2026-10-25T02:22:02Z" as std.types.NonEmptyStr, name: "enP3p6s0" as std.types.NonEmptyStr, pci: "0003:06:00.0" as std.types.NonEmptyStr, mbps: [], aer: 0, reported: false, hangs: 0),
 ]
 
 type SelectorOnBoot = SelectorHolds | SelectorMisses | SelectorUnread
 
-fn selector_on_boot(selector: NetplanMatch, nic_mac: Eui48Address, boot: NicBootReading) -> SelectorOnBoot {
+fn selector_on_boot(selector: extdeps.netplan.netplan.NetplanMatch, nic_mac: extdeps.network.mac.Eui48Address, boot: NicBootReading) -> SelectorOnBoot {
   match selector {
-    MatchByMacAddress { mac: m } => if mac_addresses_are_equal(left: m, right: nic_mac) { SelectorHolds } else { SelectorMisses }
-    MatchByName { name: n } =>
+    extdeps.netplan.netplan.MatchByMacAddress { mac: m } => if extdeps.network.mac.mac_addresses_are_equal(left: m, right: nic_mac) { SelectorHolds } else { SelectorMisses }
+    extdeps.netplan.netplan.MatchByName { name: n } =>
       match boot.i210_kernel_name {
         Absent => SelectorUnread
         Present { value: k } => if (k as String) == (n as String) { SelectorHolds } else { SelectorMisses }
@@ -235,38 +216,38 @@ fn selector_on_boot(selector: NetplanMatch, nic_mac: Eui48Address, boot: NicBoot
   }
 }
 
-fn selector_missed_boots(selector: NetplanMatch, nic_mac: Eui48Address, boots: List<NicBootReading>) -> Int {
+fn selector_missed_boots(selector: extdeps.netplan.netplan.NetplanMatch, nic_mac: extdeps.network.mac.Eui48Address, boots: std.types.List<NicBootReading>) -> Int {
   length(filter(boots, b => match selector_on_boot(selector: selector, nic_mac: nic_mac, boot: b) { SelectorMisses => true  SelectorHolds => false  SelectorUnread => false }))
 }
 
-fn link_speed_mbps(megabits: Nat) -> Bandwidth {
-  bandwidth(count: megabits * 1000000)
+fn link_speed_mbps(megabits: std.nat.Nat) -> std.measure.Bandwidth {
+  std.measure.bandwidth(count: megabits * 1000000)
 }
 
-data x550_nameplate: Bandwidth = link_speed_mbps(megabits: 10000)
+data x550_nameplate: std.measure.Bandwidth = link_speed_mbps(megabits: 10000)
 
-data no_link: Bandwidth = bandwidth(count: 0)
+data no_link: std.measure.Bandwidth = std.measure.bandwidth(count: 0)
 
 type LinkSpeedBearing
-  = BelowNameplateOnEveryReadBoot { read_boots: Int, fastest: Bandwidth }
+  = BelowNameplateOnEveryReadBoot { read_boots: Int, fastest: std.measure.Bandwidth }
   | NameplateReachedOnSomeBoot
   | NoLinkRead
 
-fn x550_link_speed_bearing(boots: List<NicBootReading>) -> LinkSpeedBearing {
+fn x550_link_speed_bearing(boots: std.types.List<NicBootReading>) -> LinkSpeedBearing {
   let read = filter(boots, b => length(b.x550_port1_linked) > 0)
   let speeds = flat_map(read, b => b.x550_port1_linked)
   if length(read) == 0 {
     NoLinkRead
-  } else if any(speeds, s => bandwidth_count(b: s) >= bandwidth_count(b: x550_nameplate)) {
+  } else if any(speeds, s => std.measure.bandwidth_count(b: s) >= std.measure.bandwidth_count(b: x550_nameplate)) {
     NameplateReachedOnSomeBoot
   } else {
-    BelowNameplateOnEveryReadBoot { read_boots: length(read), fastest: fold(speeds, init: no_link, f: (acc, s) => if bandwidth_count(b: s) > bandwidth_count(b: acc) { s } else { acc }) }
+    BelowNameplateOnEveryReadBoot { read_boots: length(read), fastest: fold(speeds, init: no_link, f: (acc, s) => if std.measure.bandwidth_count(b: s) > std.measure.bandwidth_count(b: acc) { s } else { acc }) }
   }
 }
 
-type AerVisibility = AerReportedOnEveryReadBoot | AerWithheldSince { boot_first_entry: NonEmptyStr }
+type AerVisibility = AerReportedOnEveryReadBoot | AerWithheldSince { boot_first_entry: std.types.NonEmptyStr }
 
-fn aer_visibility(boots: List<NicBootReading>) -> AerVisibility {
+fn aer_visibility(boots: std.types.List<NicBootReading>) -> AerVisibility {
   match first(filter(boots, b => !b.aer_reported_to_os)) {
     Absent => AerReportedOnEveryReadBoot
     Present { value: b } => AerWithheldSince { boot_first_entry: b.boot_first_entry }
@@ -276,44 +257,44 @@ fn aer_visibility(boots: List<NicBootReading>) -> AerVisibility {
 type UplinkFaultLayer = PcieLinkUnderLoad | PhysicalLayerCableOrFarEnd
 
 type UplinkFaultBet {
-  host: HostIdentity
-  nic: Eui48Address
+  host: product.host_identity.HostIdentity
+  nic: extdeps.network.mac.Eui48Address
   layer: UplinkFaultLayer
-  claim: NonEmptyStr
-  predicts: NonEmptyStr
-  read_obligation: NonEmptyStr
+  claim: std.types.NonEmptyStr
+  predicts: std.types.NonEmptyStr
+  read_obligation: std.types.NonEmptyStr
 }
 
-fn pcie_bet_read_obligation(boots: List<NicBootReading>) -> NonEmptyStr {
+fn pcie_bet_read_obligation(boots: std.types.List<NicBootReading>) -> std.types.NonEmptyStr {
   match aer_visibility(boots: boots) {
     AerReportedOnEveryReadBoot =>
-      "journalctl -k for pcieport/ixgbe AER lines on 0003:03:00.x and ethtool -S rx/tx error counters, correlated by timestamp with PCIe load (the NVMe and accelerator traffic on the same root complex)" as NonEmptyStr
+      "journalctl -k for pcieport/ixgbe AER lines on 0003:03:00.x and ethtool -S rx/tx error counters, correlated by timestamp with PCIe load (the NVMe and accelerator traffic on the same root complex)" as std.types.NonEmptyStr
     AerWithheldSince { boot_first_entry: since } =>
-      join(["the BMC's SEL for PCIe correctable/uncorrectable events on the X550 slot, because the firmware has withheld AER from the OS since the boot of ", since as String, "; then ethtool -S error counters correlated with PCIe load"], "") as NonEmptyStr
+      join(["the BMC's SEL for PCIe correctable/uncorrectable events on the X550 slot, because the firmware has withheld AER from the OS since the boot of ", since as String, "; then ethtool -S error counters correlated with PCIe load"], "") as std.types.NonEmptyStr
   }
 }
 
-fn srv1_x550_bets() -> List<UplinkFaultBet> {
+fn srv1_x550_bets() -> std.types.List<UplinkFaultBet> {
   [
     UplinkFaultBet {
-      host: operator_host_srv1,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       nic: srv1_x550_port1_mac,
       layer: PcieLinkUnderLoad,
-      claim: "the operator's inference: the X550 link drops while PCIe is busy" as NonEmptyStr,
-      predicts: "link-down and AER events clustered under PCIe load, with the link otherwise at its negotiated speed" as NonEmptyStr,
+      claim: "the operator's inference: the X550 link drops while PCIe is busy" as std.types.NonEmptyStr,
+      predicts: "link-down and AER events clustered under PCIe load, with the link otherwise at its negotiated speed" as std.types.NonEmptyStr,
       read_obligation: pcie_bet_read_obligation(boots: srv1_nic_boot_readings),
     },
     UplinkFaultBet {
-      host: operator_host_srv1,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       nic: srv1_x550_port1_mac,
       layer: PhysicalLayerCableOrFarEnd,
-      claim: "the X550 port 1 link is limited by its cable, connector or far-end port: it negotiated 100 Mb/s on every read boot and never its 10000 Mb/s nameplate" as NonEmptyStr,
-      predicts: "a below-nameplate negotiated speed on every boot regardless of load, unchanged by a load-free boot, and corrected by a cable or far-end change" as NonEmptyStr,
-      read_obligation: "the far-end port's speed capability and negotiated speed (the switch or router port the X550 cable lands on), the cable's category, and one boot with a known-good Cat6a cable to a 10GBASE-T far end" as NonEmptyStr,
+      claim: "the X550 port 1 link is limited by its cable, connector or far-end port: it negotiated 100 Mb/s on every read boot and never its 10000 Mb/s nameplate" as std.types.NonEmptyStr,
+      predicts: "a below-nameplate negotiated speed on every boot regardless of load, unchanged by a load-free boot, and corrected by a cable or far-end change" as std.types.NonEmptyStr,
+      read_obligation: "the far-end port's speed capability and negotiated speed (the switch or router port the X550 cable lands on), the cable's category, and one boot with a known-good Cat6a cable to a 10GBASE-T far end" as std.types.NonEmptyStr,
     },
   ]
 }
 
-fn uplink_fault_bets_on(nic: Eui48Address) -> List<UplinkFaultBet> {
-  filter(srv1_x550_bets(), b => mac_addresses_are_equal(left: b.nic, right: nic))
+fn uplink_fault_bets_on(nic: extdeps.network.mac.Eui48Address) -> std.types.List<UplinkFaultBet> {
+  filter(srv1_x550_bets(), b => extdeps.network.mac.mac_addresses_are_equal(left: b.nic, right: nic))
 }

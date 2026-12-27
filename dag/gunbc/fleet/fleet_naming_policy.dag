@@ -1,10 +1,7 @@
 module gunbc.fleet.fleet_naming_policy
 
-import std.types { Bool, Int, NonEmptyStr, String, brand }
-import std.optional { Absent, Optional, Present }
-import extdeps.dns.domain_name { DomainName }
 
-type FleetNamingPolicyId = NonEmptyStr where brand("FleetNamingPolicyId")
+type FleetNamingPolicyId = std.types.NonEmptyStr where brand("FleetNamingPolicyId")
 
 type MemberLabelSource
   = CanonicalAsDrawn
@@ -24,7 +21,7 @@ type FleetNamingPolicy sole_constructor {
   member_label_source: MemberLabelSource
   selector_forms: SelectorFormPermission
   member_label_qualification: MemberLabelQualification
-  qualification_zone: Optional<DomainName>
+  qualification_zone: std.optional.Optional<extdeps.dns.domain_name.DomainName>
   legacy_labels_stay: Bool
 }
 
@@ -33,7 +30,7 @@ data gunbc_fleet_naming_policy: FleetNamingPolicy = FleetNamingPolicy {
   member_label_source: CanonicalAsDrawn,
   selector_forms: ShortenedFormsPermitted,
   member_label_qualification: BareLabel,
-  qualification_zone: Absent,
+  qualification_zone: std.optional.Absent,
   legacy_labels_stay: true,
 }
 
@@ -49,6 +46,6 @@ fn legacy_labels_may_stay(policy: FleetNamingPolicy) -> Bool {
   policy.legacy_labels_stay
 }
 
-fn policy_qualification_zone(policy: FleetNamingPolicy) -> Optional<DomainName> {
+fn policy_qualification_zone(policy: FleetNamingPolicy) -> std.optional.Optional<extdeps.dns.domain_name.DomainName> {
   policy.qualification_zone
 }

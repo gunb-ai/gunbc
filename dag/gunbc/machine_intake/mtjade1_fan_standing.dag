@@ -1,32 +1,15 @@
 module gunbc.machine_intake.mtjade1_fan_standing
 
-import std.types { NonEmptyStr }
 
-import extdeps.bmc.endpoint { AmiMegaRac, OpenBmc, SupermicroAten }
-import gunbc.machine_intake.bmc_first_contact_standing {
-  BmcFirmwareFamilyStanding,
-  FamilyObserved,
-  FamilyUnobserved,
-}
-import gunbc.machine_intake.mtjade1_access_observation { mtjade1_firmware_family_standing }
-import product.acoustic_ceiling { AcousticTierScale }
-import product.fan_policy_standing {
-  FanDutyConvergeRoute,
-  FanPolicyStanding,
-  HostPostState,
-  HostPoweredOnPrePost,
-}
-import gunbc.fleet.fleet_acoustic_intent { operator_site_tier_scale }
-import gunbc.fleet.fleet_fan_converge_routes { fan_converge_route_for_family }
 
 type JadeAcousticReceipt {
-  cited_act: NonEmptyStr
-  ceiling: AcousticTierScale
+  cited_act: std.types.NonEmptyStr
+  ceiling: product.acoustic_ceiling.AcousticTierScale
 }
 
 data mtjade1_residence_acoustic_intent: JadeAcousticReceipt = JadeAcousticReceipt {
   cited_act: "2026-09-18: no DIMMs, fans at full, operator powered the host off. Unbounded failsafe full duty is not tolerated at this residence.",
-  ceiling: operator_site_tier_scale,
+  ceiling: gunbc.fleet.fleet_acoustic_intent.operator_site_tier_scale,
 }
 
 type FailsafeWindowClose
@@ -35,27 +18,27 @@ type FailsafeWindowClose
 
 data mtjade1_failsafe_window_close: FailsafeWindowClose = ChassisHostPowerOff
 
-data mtjade1_host_thermal_before_next_power_on: HostPostState = HostPoweredOnPrePost
+data mtjade1_host_thermal_before_next_power_on: product.fan_policy_standing.HostPostState = product.fan_policy_standing.HostPoweredOnPrePost
 
 type FirstPostFanCapture
   = AwaitingFirstPostWithDimms
-  | FirstPostFanCaptured { standing: FanPolicyStanding }
+  | FirstPostFanCaptured { standing: product.fan_policy_standing.FanPolicyStanding }
 
 data mtjade1_first_post_fan_capture: FirstPostFanCapture = AwaitingFirstPostWithDimms
 
 type JadeFanConvergeSelection
-  = JadeFanRouteSelected { route: FanDutyConvergeRoute }
+  = JadeFanRouteSelected { route: product.fan_policy_standing.FanDutyConvergeRoute }
   | FamilyUnobservedNoFanRealizer
 
-fn jade_fan_policy_convergence(family: BmcFirmwareFamilyStanding) -> JadeFanConvergeSelection {
+fn jade_fan_policy_convergence(family: gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding) -> JadeFanConvergeSelection {
   match family {
-    FamilyUnobserved { discriminator: _ } => FamilyUnobservedNoFanRealizer
-    FamilyObserved { family: OpenBmc } => JadeFanRouteSelected { route: fan_converge_route_for_family(family: OpenBmc) }
-    FamilyObserved { family: AmiMegaRac } => JadeFanRouteSelected { route: fan_converge_route_for_family(family: AmiMegaRac) }
-    FamilyObserved { family: SupermicroAten } => JadeFanRouteSelected { route: fan_converge_route_for_family(family: SupermicroAten) }
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => FamilyUnobservedNoFanRealizer
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.OpenBmc } => JadeFanRouteSelected { route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc) }
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.AmiMegaRac } => JadeFanRouteSelected { route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.AmiMegaRac) }
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.SupermicroAten } => JadeFanRouteSelected { route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.SupermicroAten) }
   }
 }
 
 fn jade_current_fan_policy_convergence() -> JadeFanConvergeSelection uses fs: std.resources.Filesystem {
-  jade_fan_policy_convergence(family: mtjade1_firmware_family_standing())
+  jade_fan_policy_convergence(family: gunbc.machine_intake.mtjade1_access_observation.mtjade1_firmware_family_standing())
 }

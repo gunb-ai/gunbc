@@ -1,24 +1,22 @@
 module product.compute_board.simulation_receipt
 
-import std.types { String, NonEmptyStr, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 type RunInput
   = InputBytesRetained { blob: String }
-  | InputProducedUpstream { producer: NonEmptyStr, artifact_name: NonEmptyStr }
+  | InputProducedUpstream { producer: std.types.NonEmptyStr, artifact_name: std.types.NonEmptyStr }
 
 type SimulationTool {
-  subject: DeclarationRef
-  reported_version: NonEmptyStr
+  subject: std.decl_ref.DeclarationRef
+  reported_version: std.types.NonEmptyStr
 }
 
 type SimulationRun {
   tool: SimulationTool
-  inputs: List<RunInput>
+  inputs: std.types.List<RunInput>
   observation: String
 }
 
-fn retained_input_blobs(r: SimulationRun) -> List<String> {
+fn retained_input_blobs(r: SimulationRun) -> std.types.List<String> {
   fold(r.inputs, init: [], f: fn(acc, i) {
     match i {
       InputBytesRetained { blob: b } => concat(acc, [b])
@@ -33,22 +31,22 @@ fn run_consumes_retained(r: SimulationRun, blob: String) -> Bool {
 
 type SimulationOutcome
   = SimulationAccepted { run: SimulationRun }
-  | SimulationRefusedByTool { run: SimulationRun, diagnostic: NonEmptyStr }
+  | SimulationRefusedByTool { run: SimulationRun, diagnostic: std.types.NonEmptyStr }
 
 data icarus_verilog_tool: SimulationTool = SimulationTool {
-  subject: DeclarationRef {
+  subject: std.decl_ref.DeclarationRef {
     module_path: "extdeps.simulators.icarus_verilog.subject",
     decl_name: "icarus_verilog_simulator",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   reported_version: "Icarus Verilog version 11.0 (stable)",
 }
 
 data ngspice_tool: SimulationTool = SimulationTool {
-  subject: DeclarationRef {
+  subject: std.decl_ref.DeclarationRef {
     module_path: "extdeps.simulators.ngspice.subject",
     decl_name: "ngspice_simulator",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   reported_version: "ngspice-39",
 }
@@ -91,22 +89,22 @@ fn outcome_is_accepted(outcome: SimulationOutcome) -> Bool {
   }
 }
 
-data executed_runs: List<SimulationOutcome> = [interlock_verilog_run, conditioning_network_run]
+data executed_runs: std.types.List<SimulationOutcome> = [interlock_verilog_run, conditioning_network_run]
 
 data yosys_tool: SimulationTool = SimulationTool {
-  subject: DeclarationRef {
+  subject: std.decl_ref.DeclarationRef {
     module_path: "extdeps.toolchain.icestorm.subject",
     decl_name: "icestorm_project",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   reported_version: "Yosys 0.23 (git sha1 7ce5011c24b)",
 }
 
 data nextpnr_tool: SimulationTool = SimulationTool {
-  subject: DeclarationRef {
+  subject: std.decl_ref.DeclarationRef {
     module_path: "extdeps.toolchain.icestorm.subject",
     decl_name: "icestorm_project",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   reported_version: "nextpnr-ice40 Version 0.4-1+b1",
 }
@@ -118,10 +116,10 @@ data interlock_synthesis_observation: String = "yosys synth_ice40: 2 SB_LUT4 cel
 data interlock_place_and_route_observation: String = "nextpnr-ice40 --hx1k --package tq144: constrained power_permit to bel X0/Y13/io1, reset_release to bel X0/Y13/io0"
 
 data icepack_tool: SimulationTool = SimulationTool {
-  subject: DeclarationRef {
+  subject: std.decl_ref.DeclarationRef {
     module_path: "extdeps.toolchain.icestorm.subject",
     decl_name: "icestorm_project",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   reported_version: "icepack (Project IceStorm)",
 }
@@ -162,4 +160,4 @@ fn run_input_is_upstream(i: RunInput) -> Bool {
   }
 }
 
-data executed_implementation_runs: List<SimulationOutcome> = [interlock_synthesis_run, interlock_place_and_route_run, interlock_bitstream_run]
+data executed_implementation_runs: std.types.List<SimulationOutcome> = [interlock_synthesis_run, interlock_place_and_route_run, interlock_bitstream_run]

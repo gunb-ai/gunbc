@@ -1,140 +1,102 @@
 module test.claim.whole_corpus_compile_admission_witness
 
-import std.types { Bool, String, NonEmptyStr, Int, List }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.host.host_budget_source {
-  HostBudgetResolution,
-  HostBudgetResolved,
-  HostBudgetUnreadable,
-  BudgetSourceCgroupMemoryHigh,
-  host_budget_resolved_observation,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.whole_corpus_compile_admission {
-  WholeCorpusCompileAdmission,
-  WholeCorpusCompileAdmitted,
-  WholeCorpusCompileRefusedBudgetBelowDeclaredDemand,
-  WholeCorpusCompileRefusedBudgetUnreadable,
-  WholeCorpusCompileRefusedNoBudgetForRoot,
-  WholeCorpusCompileRefusedDemandsForAnotherRepository,
-  WholeCorpusCompileDemand,
-  WholeCorpusCompileDemandsRead,
-  DemandsProjectionNotDeclared,
-  DemandsProjectionUnreadable,
-  DemandsProjectionRead,
-  NoDemandsProjectionDeclared,
-  DemandsProjectionNotRead,
-  NoRowForRoot,
-  WholeCorpusCompileRootIdentity,
-  BudgetDeclaredForRoot,
-  NoBudgetForRoot,
-  whole_corpus_compile_admission,
-  whole_corpus_compile_admits,
-  whole_corpus_compile_demand_for_root,
-  whole_corpus_compile_public_root,
-  whole_corpus_compile_public_root_demand,
-  whole_corpus_compile_measured_root_demands,
-  whole_corpus_compile_observed_runner_budget_lower_bound,
-}
-import gunbc.repository_census_observation { RepositoryIdentity, SourceRootIdentity }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data witness_subject_note: String = "BOTH ARMS STAND ON INDEPENDENTLY MEASURED MACHINES, which is what makes the pair fail for a reason worth knowing in either direction rather than restating its own input.\n\nThe REFUSING budget is the one the BuildBuddy remote-execution runner actually answered with on invocation 13cf8d2e-173a-42d2-9a56-101bb3332740, the run that was SIGKILLed at exit 137. It is not chosen to make the assertion true: it is recovered from the cap=1675 line that run printed, by inverting the integer division cli_run performs.\n\nTHE SOURCE ON THAT FIXTURE MOVED AND THE BUDGET DID NOT. It was BudgetSourceMemAvailable, the arm that produced the doomed number in the first place; that arm is deleted (gunbc.host.host_budget_source host_budget_source_seed_mirror_disposition) because a reading about the MACHINE is not a bound on the slot, and a runner in that state now resolves to HostBudgetUnreadable and refuses before this arm is reached. What this row judges is the QUANTITY, so the fixture is now carried on BudgetSourceEnvOverride — which is precisely the shape an operator on that runner produces today, and it makes the arm say something sharper than it did: even a 4.9 GiB budget DECLARED by an operator is refused against the measured demand.\n\nThe ADMITTING budget is gunbc.runner.runner_slot_allocation's declared per-slot memory.high, READ FROM THAT AUTHORITY rather than retyped here. Retyping it would have been the exact defect this PR's own threshold note argues against, and it has a live specimen one module over: host_budget_source_witness_test built its expectation from the seed mirror value retyped, so it greened whichever way the mirror went (found by stern-heron-695, corrected in gunbc#8638). A fixture input is still an input, and one that silently tracks nothing is worse than one that fails. So a refusal that stopped firing would mean the measured doomed run had become admissible, and an admission that stopped holding would mean CI's own runner had been refused — two different regressions, each with its own arm here."
 
 fn public_root_peak() -> Int {
-  match whole_corpus_compile_public_root_demand {
-    BudgetDeclaredForRoot { root: _, budget: p } => byte_size_count(b: p)
-    NoBudgetForRoot { root: _ } => 0
+  match gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root_demand {
+    gunbc.whole_corpus_compile_admission.BudgetDeclaredForRoot { root: _, budget: p } => std.measure.byte_size_count(b: p)
+    gunbc.whole_corpus_compile_admission.NoBudgetForRoot { root: _ } => 0
   }
 }
 
-fn read_of(demands: List<WholeCorpusCompileDemand>) -> WholeCorpusCompileDemandsRead {
-  DemandsProjectionRead { location: "fixture/measured_root_demands.json" as NonEmptyStr, demands: demands }
+fn read_of(demands: std.types.List<gunbc.whole_corpus_compile_admission.WholeCorpusCompileDemand>) -> gunbc.whole_corpus_compile_admission.WholeCorpusCompileDemandsRead {
+  gunbc.whole_corpus_compile_admission.DemandsProjectionRead { location: "fixture/measured_root_demands.json" as std.types.NonEmptyStr, demands: demands }
 }
 
-fn admit_public_root(budget: HostBudgetResolution) -> WholeCorpusCompileAdmission {
-  whole_corpus_compile_admission(
+fn admit_public_root(budget: gunbc.host.host_budget_source.HostBudgetResolution) -> gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmission {
+  gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(
     budget: budget,
-    root: whole_corpus_compile_public_root,
-    read: read_of(demands: whole_corpus_compile_measured_root_demands),
+    root: gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root,
+    read: read_of(demands: gunbc.whole_corpus_compile_admission.whole_corpus_compile_measured_root_demands),
   )
 }
 
-fn observed_doomed_budget() -> HostBudgetResolution {
-  host_budget_resolved_observation(
-    source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
-    bytes: whole_corpus_compile_observed_runner_budget_lower_bound
+fn observed_doomed_budget() -> gunbc.host.host_budget_source.HostBudgetResolution {
+  gunbc.host.host_budget_source.host_budget_resolved_observation(
+    source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
+    bytes: gunbc.whole_corpus_compile_admission.whole_corpus_compile_observed_runner_budget_lower_bound
   )
 }
 
-fn fleet_runner_slot_effective_budget() -> HostBudgetResolution {
-  host_budget_resolved_observation(
-    source: BudgetSourceCgroupMemoryHigh {
-      cgroup_dir: "/sys/fs/cgroup/system.slice/system-actions-runner.slice/actions-runner@srv1-01.service" as NonEmptyStr,
+fn fleet_runner_slot_effective_budget() -> gunbc.host.host_budget_source.HostBudgetResolution {
+  gunbc.host.host_budget_source.host_budget_resolved_observation(
+    source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryHigh {
+      cgroup_dir: "/sys/fs/cgroup/system.slice/system-actions-runner.slice/actions-runner@srv1-01.service" as std.types.NonEmptyStr,
     },
-    bytes: byte_size(16106127360)
+    bytes: std.measure.byte_size(16106127360)
   )
 }
 
-fn fleet_runner_slot_desired_budget() -> HostBudgetResolution {
-  host_budget_resolved_observation(
-    source: BudgetSourceCgroupMemoryHigh {
-      cgroup_dir: "<desired row: gunbc.runner.runner_slot_desired gunbc_runner_slot_desired, not observed on any host>" as NonEmptyStr,
+fn fleet_runner_slot_desired_budget() -> gunbc.host.host_budget_source.HostBudgetResolution {
+  gunbc.host.host_budget_source.host_budget_resolved_observation(
+    source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryHigh {
+      cgroup_dir: "<desired row: gunbc.runner.runner_slot_desired gunbc_runner_slot_desired, not observed on any host>" as std.types.NonEmptyStr,
     },
-    bytes: gunbc_runner_slot_desired().memory_high
+    bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_high
   )
 }
 
 test fn the_budget_that_was_sigkilled_refuses_and_names_its_source() -> Bool {
   match admit_public_root(budget: observed_doomed_budget()) {
-    WholeCorpusCompileRefusedBudgetBelowDeclaredDemand {
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetBelowDeclaredDemand {
       budget: b,
       required: r,
       source: s,
-    } => byte_size_count(b: b) == 5269094400
-      && byte_size_count(b: r) == public_root_peak()
+    } => std.measure.byte_size_count(b: b) == 5269094400
+      && std.measure.byte_size_count(b: r) == public_root_peak()
       && string_contains(s: s as String, pattern: "memory.high")
-    WholeCorpusCompileAdmitted { budget: _, required: _ } => false
-    WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
-    WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: _, recipe: _ } => false
-    WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmitted { budget: _, required: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: _, recipe: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: _ } => false
   }
 }
 
 test fn the_budget_the_superseded_figure_admitted_is_now_refused() -> Bool {
-  whole_corpus_compile_admits(
+  gunbc.whole_corpus_compile_admission.whole_corpus_compile_admits(
     a: admit_public_root(
-      budget: host_budget_resolved_observation(
-        source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
-        bytes: byte_size(7516192768)
+      budget: gunbc.host.host_budget_source.host_budget_resolved_observation(
+        source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
+        bytes: std.measure.byte_size(7516192768)
       ))) == false
 }
 
 test fn the_runner_ci_actually_uses_is_refused_at_the_completing_peak_demand() -> Bool {
-  whole_corpus_compile_admits(a: admit_public_root(budget: fleet_runner_slot_effective_budget())) == false
+  gunbc.whole_corpus_compile_admission.whole_corpus_compile_admits(a: admit_public_root(budget: fleet_runner_slot_effective_budget())) == false
 }
 
 test fn the_desired_row_admits_and_is_not_an_observation_of_any_host() -> Bool {
-  whole_corpus_compile_admits(a: admit_public_root(budget: fleet_runner_slot_desired_budget()))
+  gunbc.whole_corpus_compile_admission.whole_corpus_compile_admits(a: admit_public_root(budget: fleet_runner_slot_desired_budget()))
 }
 
 test fn admission_is_tight_at_the_measured_demand() -> Bool {
   let demand = public_root_peak()
-  whole_corpus_compile_admits(
+  gunbc.whole_corpus_compile_admission.whole_corpus_compile_admits(
     a: admit_public_root(
-      budget: host_budget_resolved_observation(
-        source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
-        bytes: byte_size(demand)
+      budget: gunbc.host.host_budget_source.host_budget_resolved_observation(
+        source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
+        bytes: std.measure.byte_size(demand)
       )
     )
   )
-    && !whole_corpus_compile_admits(
+    && !gunbc.whole_corpus_compile_admission.whole_corpus_compile_admits(
       a: admit_public_root(
-        budget: host_budget_resolved_observation(
-          source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
-          bytes: byte_size(demand - 1)
+        budget: gunbc.host.host_budget_source.host_budget_resolved_observation(
+          source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
+          bytes: std.measure.byte_size(demand - 1)
         )
       )
     )
@@ -142,233 +104,233 @@ test fn admission_is_tight_at_the_measured_demand() -> Bool {
 
 test fn an_unreadable_budget_refuses_rather_than_admitting_the_widest_cap() -> Bool {
   match admit_public_root(
-    budget: HostBudgetUnreadable {
-      reason: "no modeled host memory source answered on this platform" as NonEmptyStr,
-    }
+    budget: (gunbc.host.host_budget_source.HostBudgetUnreadable {
+      reason: "no modeled host memory source answered on this platform" as std.types.NonEmptyStr,
+    })
   ) {
-    WholeCorpusCompileRefusedBudgetUnreadable { reason: r } => !((r as String) == "")
-    WholeCorpusCompileAdmitted { budget: _, required: _ } => false
-    WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
-    WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: _, recipe: _ } => false
-    WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetUnreadable { reason: r } => !((r as String) == "")
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmitted { budget: _, required: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: _, recipe: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: _ } => false
   }
 }
 
-fn ample_budget() -> HostBudgetResolution {
-  host_budget_resolved_observation(
-    source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
-    bytes: byte_size(public_root_peak() * 4)
+fn ample_budget() -> gunbc.host.host_budget_source.HostBudgetResolution {
+  gunbc.host.host_budget_source.host_budget_resolved_observation(
+    source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/runner.slice" },
+    bytes: std.measure.byte_size(public_root_peak() * 4)
   )
 }
 
-fn refuses_as_unmeasured(a: WholeCorpusCompileAdmission, root: WholeCorpusCompileRootIdentity) -> Bool {
+fn refuses_as_unmeasured(a: gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmission, root: gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity) -> Bool {
   match a {
-    WholeCorpusCompileRefusedNoBudgetForRoot { root: r, cause: _, recipe: rc } =>
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedNoBudgetForRoot { root: r, cause: _, recipe: rc } =>
       (r.repository as String) == (root.repository as String)
         && (r.primary_root as String) == (root.primary_root as String)
         && string_contains(s: rc as String, pattern: root.primary_root as String)
         && string_contains(s: rc as String, pattern: "BudgetDeclaredForRoot")
         && string_contains(s: rc as String, pattern: "declared budget")
-    WholeCorpusCompileAdmitted { budget: _, required: _ } => false
-    WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
-    WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
-    WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmitted { budget: _, required: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: _ } => false
   }
 }
 
 test fn the_public_root_admits_at_an_ample_budget() -> Bool {
-  whole_corpus_compile_admits(a: admit_public_root(budget: ample_budget()))
+  gunbc.whole_corpus_compile_admission.whole_corpus_compile_admits(a: admit_public_root(budget: ample_budget()))
 }
 
 test fn an_unmeasured_root_refuses_naming_its_measurement_recipe() -> Bool {
-  let private_root = WholeCorpusCompileRootIdentity {
-    repository: "gunbc" as RepositoryIdentity,
-    primary_root: "strategy" as SourceRootIdentity,
-    dependency_pools: ["dag" as SourceRootIdentity],
+  let private_root = gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+    repository: "gunbc" as gunbc.repository_census_observation.RepositoryIdentity,
+    primary_root: "strategy" as gunbc.repository_census_observation.SourceRootIdentity,
+    dependency_pools: ["dag" as gunbc.repository_census_observation.SourceRootIdentity],
   }
   refuses_as_unmeasured(
-    a: whole_corpus_compile_admission(
+    a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(
       budget: ample_budget(),
       root: private_root,
-      read: read_of(demands: whole_corpus_compile_measured_root_demands),
+      read: read_of(demands: gunbc.whole_corpus_compile_admission.whole_corpus_compile_measured_root_demands),
     ),
     root: private_root,
   )
 }
 
-fn refuses_as_another_repository(a: WholeCorpusCompileAdmission, expect_projected: String) -> Bool {
+fn refuses_as_another_repository(a: gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmission, expect_projected: String) -> Bool {
   match a {
-    WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: rs } =>
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: rs } =>
       count(rs) > 0 && fold(rs, init: true, f: fn(acc, r) { acc && (r as String) == expect_projected })
-    WholeCorpusCompileAdmitted { budget: _, required: _ } => false
-    WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
-    WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
-    WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: _, recipe: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmitted { budget: _, required: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: _, recipe: _ } => false
   }
 }
 
 test fn the_same_root_spelling_in_another_repository_does_not_join_the_public_row() -> Bool {
-  let same_spelling = WholeCorpusCompileRootIdentity {
-    repository: "gunbc-private" as RepositoryIdentity,
-    primary_root: "dag" as SourceRootIdentity,
-    dependency_pools: ["src/v2" as SourceRootIdentity],
+  let same_spelling = gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+    repository: "gunbc-private" as gunbc.repository_census_observation.RepositoryIdentity,
+    primary_root: "dag" as gunbc.repository_census_observation.SourceRootIdentity,
+    dependency_pools: ["src/v2" as gunbc.repository_census_observation.SourceRootIdentity],
   }
   refuses_as_another_repository(
-    a: whole_corpus_compile_admission(
+    a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(
       budget: ample_budget(),
       root: same_spelling,
-      read: read_of(demands: whole_corpus_compile_measured_root_demands),
+      read: read_of(demands: gunbc.whole_corpus_compile_admission.whole_corpus_compile_measured_root_demands),
     ),
     expect_projected: "gunbc",
   )
 }
 
 test fn the_public_primary_root_with_different_pools_is_unmeasured() -> Bool {
-  let no_pools = WholeCorpusCompileRootIdentity {
-    repository: "gunbc" as RepositoryIdentity,
-    primary_root: "dag" as SourceRootIdentity,
+  let no_pools = gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+    repository: "gunbc" as gunbc.repository_census_observation.RepositoryIdentity,
+    primary_root: "dag" as gunbc.repository_census_observation.SourceRootIdentity,
     dependency_pools: [],
   }
-  let v2_primary = WholeCorpusCompileRootIdentity {
-    repository: "gunbc" as RepositoryIdentity,
-    primary_root: "src/v2" as SourceRootIdentity,
-    dependency_pools: ["dag" as SourceRootIdentity],
+  let v2_primary = gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+    repository: "gunbc" as gunbc.repository_census_observation.RepositoryIdentity,
+    primary_root: "src/v2" as gunbc.repository_census_observation.SourceRootIdentity,
+    dependency_pools: ["dag" as gunbc.repository_census_observation.SourceRootIdentity],
   }
   refuses_as_unmeasured(
-    a: whole_corpus_compile_admission(budget: ample_budget(), root: no_pools, read: read_of(demands: whole_corpus_compile_measured_root_demands)),
+    a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(budget: ample_budget(), root: no_pools, read: read_of(demands: gunbc.whole_corpus_compile_admission.whole_corpus_compile_measured_root_demands)),
     root: no_pools,
   )
     && refuses_as_unmeasured(
-      a: whole_corpus_compile_admission(budget: ample_budget(), root: v2_primary, read: read_of(demands: whole_corpus_compile_measured_root_demands)),
+      a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(budget: ample_budget(), root: v2_primary, read: read_of(demands: gunbc.whole_corpus_compile_admission.whole_corpus_compile_measured_root_demands)),
       root: v2_primary,
     )
 }
 
 test fn a_row_for_a_different_root_never_admits_this_one() -> Bool {
-  let other_root_row = BudgetDeclaredForRoot {
-    root: WholeCorpusCompileRootIdentity {
-      repository: "gunbc" as RepositoryIdentity,
-      primary_root: "src/v2" as SourceRootIdentity,
-      dependency_pools: ["dag" as SourceRootIdentity],
+  let other_root_row = gunbc.whole_corpus_compile_admission.BudgetDeclaredForRoot {
+    root: gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+      repository: "gunbc" as gunbc.repository_census_observation.RepositoryIdentity,
+      primary_root: "src/v2" as gunbc.repository_census_observation.SourceRootIdentity,
+      dependency_pools: ["dag" as gunbc.repository_census_observation.SourceRootIdentity],
     },
-    budget: byte_size(1),
+    budget: std.measure.byte_size(1),
   }
   refuses_as_unmeasured(
-    a: whole_corpus_compile_admission(
+    a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(
       budget: ample_budget(),
-      root: whole_corpus_compile_public_root,
+      root: gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root,
       read: read_of(demands: [other_root_row]),
     ),
-    root: whole_corpus_compile_public_root,
+    root: gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root,
   )
 }
 
 test fn the_public_root_resolves_to_its_own_row_past_another_roots_row() -> Bool {
-  let other = BudgetDeclaredForRoot {
-    root: WholeCorpusCompileRootIdentity {
-      repository: "gunbc" as RepositoryIdentity,
-      primary_root: "src/v2" as SourceRootIdentity,
-      dependency_pools: ["dag" as SourceRootIdentity],
+  let other = gunbc.whole_corpus_compile_admission.BudgetDeclaredForRoot {
+    root: gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+      repository: "gunbc" as gunbc.repository_census_observation.RepositoryIdentity,
+      primary_root: "src/v2" as gunbc.repository_census_observation.SourceRootIdentity,
+      dependency_pools: ["dag" as gunbc.repository_census_observation.SourceRootIdentity],
     },
-    budget: byte_size(1),
+    budget: std.measure.byte_size(1),
   }
-  match whole_corpus_compile_demand_for_root(
-    root: whole_corpus_compile_public_root,
-    demands: [other, whole_corpus_compile_public_root_demand],
+  match gunbc.whole_corpus_compile_admission.whole_corpus_compile_demand_for_root(
+    root: gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root,
+    demands: [other, gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root_demand],
   ) {
-    BudgetDeclaredForRoot { root: _, budget: p } => byte_size_count(b: p) == public_root_peak()
-    NoBudgetForRoot { root: _ } => false
+    gunbc.whole_corpus_compile_admission.BudgetDeclaredForRoot { root: _, budget: p } => std.measure.byte_size_count(b: p) == public_root_peak()
+    gunbc.whole_corpus_compile_admission.NoBudgetForRoot { root: _ } => false
   }
 }
 
 test fn pool_order_and_element_boundaries_are_part_of_the_key() -> Bool {
-  let reversed = WholeCorpusCompileRootIdentity {
-    repository: "gunbc" as RepositoryIdentity,
-    primary_root: "dag" as SourceRootIdentity,
-    dependency_pools: ["src/v2" as SourceRootIdentity, "extdeps" as SourceRootIdentity],
+  let reversed = gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+    repository: "gunbc" as gunbc.repository_census_observation.RepositoryIdentity,
+    primary_root: "dag" as gunbc.repository_census_observation.SourceRootIdentity,
+    dependency_pools: ["src/v2" as gunbc.repository_census_observation.SourceRootIdentity, "extdeps" as gunbc.repository_census_observation.SourceRootIdentity],
   }
-  let listed = WholeCorpusCompileRootIdentity {
-    repository: "gunbc" as RepositoryIdentity,
-    primary_root: "dag" as SourceRootIdentity,
-    dependency_pools: ["extdeps" as SourceRootIdentity, "src/v2" as SourceRootIdentity],
+  let listed = gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+    repository: "gunbc" as gunbc.repository_census_observation.RepositoryIdentity,
+    primary_root: "dag" as gunbc.repository_census_observation.SourceRootIdentity,
+    dependency_pools: ["extdeps" as gunbc.repository_census_observation.SourceRootIdentity, "src/v2" as gunbc.repository_census_observation.SourceRootIdentity],
   }
-  let joined = WholeCorpusCompileRootIdentity {
-    repository: "gunbc" as RepositoryIdentity,
-    primary_root: "dag" as SourceRootIdentity,
-    dependency_pools: ["extdeps, src/v2" as SourceRootIdentity],
+  let joined = gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+    repository: "gunbc" as gunbc.repository_census_observation.RepositoryIdentity,
+    primary_root: "dag" as gunbc.repository_census_observation.SourceRootIdentity,
+    dependency_pools: ["extdeps, src/v2" as gunbc.repository_census_observation.SourceRootIdentity],
   }
-  let row = BudgetDeclaredForRoot {
+  let row = gunbc.whole_corpus_compile_admission.BudgetDeclaredForRoot {
     root: listed,
-    budget: byte_size(1),
+    budget: std.measure.byte_size(1),
   }
-  whole_corpus_compile_admits(a: whole_corpus_compile_admission(budget: ample_budget(), root: listed, read: read_of(demands: [row])))
-    && refuses_as_unmeasured(a: whole_corpus_compile_admission(budget: ample_budget(), root: reversed, read: read_of(demands: [row])), root: reversed)
-    && refuses_as_unmeasured(a: whole_corpus_compile_admission(budget: ample_budget(), root: joined, read: read_of(demands: [row])), root: joined)
+  gunbc.whole_corpus_compile_admission.whole_corpus_compile_admits(a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(budget: ample_budget(), root: listed, read: read_of(demands: [row])))
+    && refuses_as_unmeasured(a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(budget: ample_budget(), root: reversed, read: read_of(demands: [row])), root: reversed)
+    && refuses_as_unmeasured(a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(budget: ample_budget(), root: joined, read: read_of(demands: [row])), root: joined)
 }
 
-fn unmeasured_cause_is(a: WholeCorpusCompileAdmission, expect: String) -> Bool {
+fn unmeasured_cause_is(a: gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmission, expect: String) -> Bool {
   match a {
-    WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: c, recipe: _ } => match c {
-      NoDemandsProjectionDeclared => expect == "not-declared"
-      DemandsProjectionNotRead { location: l, reason: _ } => expect == concat("not-read:", l as String)
-      NoRowForRoot { location: l } => expect == concat("no-row:", l as String)
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: c, recipe: _ } => match c {
+      gunbc.whole_corpus_compile_admission.NoDemandsProjectionDeclared => expect == "not-declared"
+      gunbc.whole_corpus_compile_admission.DemandsProjectionNotRead { location: l, reason: _ } => expect == concat("not-read:", l as String)
+      gunbc.whole_corpus_compile_admission.NoRowForRoot { location: l } => expect == concat("no-row:", l as String)
     }
-    WholeCorpusCompileAdmitted { budget: _, required: _ } => false
-    WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
-    WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
-    WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmitted { budget: _, required: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: _ } => false
   }
 }
 
 test fn no_declared_projection_refuses_rather_than_defaulting_to_the_public_row() -> Bool {
   unmeasured_cause_is(
-    a: whole_corpus_compile_admission(budget: ample_budget(), root: whole_corpus_compile_public_root, read: DemandsProjectionNotDeclared),
+    a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(budget: ample_budget(), root: gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root, read: gunbc.whole_corpus_compile_admission.DemandsProjectionNotDeclared),
     expect: "not-declared",
   )
 }
 
 test fn an_unreadable_projection_refuses_naming_its_location() -> Bool {
   unmeasured_cause_is(
-    a: whole_corpus_compile_admission(
+    a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(
       budget: ample_budget(),
-      root: whole_corpus_compile_public_root,
-      read: DemandsProjectionUnreadable { location: "tools/absent.json" as NonEmptyStr, reason: "No such file or directory" as NonEmptyStr },
+      root: gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root,
+      read: gunbc.whole_corpus_compile_admission.DemandsProjectionUnreadable { location: "tools/absent.json" as std.types.NonEmptyStr, reason: "No such file or directory" as std.types.NonEmptyStr },
     ),
     expect: "not-read:tools/absent.json",
   )
 }
 
 test fn a_read_projection_with_no_row_for_the_root_names_where_it_looked() -> Bool {
-  let v2_primary = WholeCorpusCompileRootIdentity {
-    repository: "gunbc" as RepositoryIdentity,
-    primary_root: "src/v2" as SourceRootIdentity,
-    dependency_pools: ["dag" as SourceRootIdentity],
+  let v2_primary = gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+    repository: "gunbc" as gunbc.repository_census_observation.RepositoryIdentity,
+    primary_root: "src/v2" as gunbc.repository_census_observation.SourceRootIdentity,
+    dependency_pools: ["dag" as gunbc.repository_census_observation.SourceRootIdentity],
   }
   unmeasured_cause_is(
-    a: whole_corpus_compile_admission(budget: ample_budget(), root: v2_primary, read: read_of(demands: whole_corpus_compile_measured_root_demands)),
+    a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(budget: ample_budget(), root: v2_primary, read: read_of(demands: gunbc.whole_corpus_compile_admission.whole_corpus_compile_measured_root_demands)),
     expect: "no-row:fixture/measured_root_demands.json",
   )
 }
 
 test fn another_repositorys_projection_refuses_with_a_typed_mismatch() -> Bool {
-  let private_row = BudgetDeclaredForRoot {
-    root: WholeCorpusCompileRootIdentity {
-      repository: "gunbc-private" as RepositoryIdentity,
-      primary_root: "dag" as SourceRootIdentity,
-      dependency_pools: ["src/v2" as SourceRootIdentity],
+  let private_row = gunbc.whole_corpus_compile_admission.BudgetDeclaredForRoot {
+    root: gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+      repository: "gunbc-private" as gunbc.repository_census_observation.RepositoryIdentity,
+      primary_root: "dag" as gunbc.repository_census_observation.SourceRootIdentity,
+      dependency_pools: ["src/v2" as gunbc.repository_census_observation.SourceRootIdentity],
     },
-    budget: byte_size(1),
+    budget: std.measure.byte_size(1),
   }
-  match whole_corpus_compile_admission(
+  match gunbc.whole_corpus_compile_admission.whole_corpus_compile_admission(
     budget: ample_budget(),
-    root: whole_corpus_compile_public_root,
+    root: gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root,
     read: read_of(demands: [private_row]),
   ) {
-    WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: rs } =>
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedDemandsForAnotherRepository { root: _, location: _, projected_repositories: rs } =>
       count(rs) == 1 && fold(rs, init: true, f: fn(acc, r) { acc && (r as String) == "gunbc-private" })
-    WholeCorpusCompileAdmitted { budget: _, required: _ } => false
-    WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
-    WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
-    WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: _, recipe: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileAdmitted { budget: _, required: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetBelowDeclaredDemand { budget: _, required: _, source: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedBudgetUnreadable { reason: _ } => false
+    gunbc.whole_corpus_compile_admission.WholeCorpusCompileRefusedNoBudgetForRoot { root: _, cause: _, recipe: _ } => false
   }
 }

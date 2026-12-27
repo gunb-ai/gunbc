@@ -1,28 +1,19 @@
 module extdeps.llm.openai_compat_sse
 
-import std.types { String, Bool }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.parse {
-  JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document,
-  JsonFieldRead, FieldAbsent, FieldRead, FieldMalformed, json_field,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "platform.openai.com/docs/api-reference/chat/streaming",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.llm.openai_compat_sse",
       decl_name: "OpenAiCompatSseRead",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -42,22 +33,22 @@ type SseAcc {
 }
 
 fn openai_compat_sse_line_payload(line: String) -> String? {
-  let t = trim(s: line)
+  let t = std.algebra.trim(s: line)
   if t.starts_with("data:") {
-    Present { value: trim(s: substring(s: t, start: 5, end: length(t))) }
+    Present { value: std.algebra.trim(s: substring(s: t, start: 5, end: length(t))) }
   } else {
     none
   }
 }
 
 fn openai_compat_sse_json_has_error(payload: String) -> Bool {
-  match parse_json_document(s: payload) {
-    JsonDocumentUnreadable { gap: _ } => false
-    JsonDocumentParsed { value: doc } =>
-      match json_field(obj: doc, key: "error") {
-        FieldRead { value: _ } => true
-        FieldAbsent => false
-        FieldMalformed { cause: _ } => false
+  match extdeps.languages.json.parse.parse_json_document(s: payload) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field(obj: doc, key: "error") {
+        extdeps.languages.json.parse.FieldRead { value: _ } => true
+        extdeps.languages.json.parse.FieldAbsent => false
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => false
       }
   }
 }
@@ -77,7 +68,7 @@ fn openai_compat_sse_step(acc: SseAcc, line: String) -> SseAcc {
 }
 
 fn openai_compat_sse_looks_like_stream(body: String) -> Bool {
-  trim(s: body).starts_with("data:")
+  std.algebra.trim(s: body).starts_with("data:")
 }
 
 fn openai_compat_sse_read(body: String) -> OpenAiCompatSseRead {

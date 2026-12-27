@@ -1,40 +1,30 @@
 module test.claim.int_argument_at_nat_parameter_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-}
 
 fn ian_source(parameter_type: String, argument: String) -> String {
   "module ian.probe\n\nimport std.types { Int, String }\n\nimport std.nat { Nat, nat_to_decimal_string }\n\nfn probe(v: " + parameter_type + ") -> String {\n  nat_to_decimal_string(value: " + argument + ")\n}\n"
 }
 
-test fn an_int_value_at_a_nat_parameter_must_refuse() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_source(parameter_type: "Int", argument: "v"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn an_int_value_at_a_nat_parameter_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ian_source(parameter_type: "Int", argument: "v"))), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_nat_value_at_a_nat_parameter_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_source(parameter_type: "Nat", argument: "v"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_nat_value_at_a_nat_parameter_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ian_source(parameter_type: "Nat", argument: "v"))), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_non_negative_literal_at_a_nat_parameter_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_source(parameter_type: "Int", argument: "5"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_non_negative_literal_at_a_nat_parameter_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ian_source(parameter_type: "Int", argument: "5"))), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_negative_literal_at_a_nat_parameter_must_refuse() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_source(parameter_type: "Int", argument: "-5"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_negative_literal_at_a_nat_parameter_must_refuse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ian_source(parameter_type: "Int", argument: "-5"))), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn ian_widening_source() -> String {
   "module ian.widening\n\nimport std.types { Int, String }\n\nimport std.nat { Nat }\n\nfn take_int(i: Int) -> String {\n  \"\"\n}\n\nfn probe(v: Nat) -> String {\n  take_int(i: v)\n}\n"
 }
 
-test fn a_nat_value_at_an_int_parameter_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_widening_source())), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_nat_value_at_an_int_parameter_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ian_widening_source())), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

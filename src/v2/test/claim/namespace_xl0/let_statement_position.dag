@@ -1,31 +1,7 @@
 module v2.test.claim.namespace_xl0.let_statement_position
 
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.native_test_vocabulary { native_test_file_refusal_fatal_reason }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected }
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.logic { Bool }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, fold_list }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data lst_ctl_body_let_source: String = "module v2.test.fixture.namespace_xl0.lst_ctl_body_let\n\nfn lst_probe(i: Int) -> Int {\n  let x = i\n  x\n}\n"
 
@@ -59,53 +35,53 @@ data lst_let_und_reachable_source: String = "module v2.test.fixture.namespace_xl
 data lst_tail_let_und_source: String = "module v2.test.fixture.namespace_xl0.lst_tail_let_und\n\nfn lst_probe(i: Int) -> Int {\n  let x = lst_undeclared_tail_value\n}\n"
 data lst_last_arm_block_source: String = "module v2.test.fixture.namespace_xl0.lst_last_arm_block\n\ntype LstS = LstA { v: Int } | LstB\n\nfn lst_uses(x: Int) -> Int { x }\n\nfn lst_equal(a: Int, b: Int) -> Bool { a == b }\n\nfn lst_probe(s: LstS, i: Int) -> Int { match s {\n  LstA { v: v } => v\n  LstB => {\n    let root = i\n    lst_uses(x: root)\n  }\n} }"
 
-fn lst_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn lst_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-fn lst_ingest() -> SourceRootIngest {
-  Cons {
+fn lst_ingest() -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
     head: lst_read(source: lst_ctl_body_let_source, id: ^lst_ctl_body_let_artifact, unit: ^lst_ctl_body_let_cu, path: "src/v2/test/fixture/namespace_xl0/lst_ctl_body_let.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_ctl_arm_expr_source, id: ^lst_ctl_arm_expr_artifact, unit: ^lst_ctl_arm_expr_cu, path: "src/v2/test/fixture/namespace_xl0/lst_ctl_arm_expr.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_ctl_arm_block_source, id: ^lst_ctl_arm_block_artifact, unit: ^lst_ctl_arm_block_cu, path: "src/v2/test/fixture/namespace_xl0/lst_ctl_arm_block.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_ctl_if_branch_source, id: ^lst_ctl_if_branch_artifact, unit: ^lst_ctl_if_branch_cu, path: "src/v2/test/fixture/namespace_xl0/lst_ctl_if_branch.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_ctl_fn_value_source, id: ^lst_ctl_fn_value_artifact, unit: ^lst_ctl_fn_value_cu, path: "src/v2/test/fixture/namespace_xl0/lst_ctl_fn_value.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_tail_let_source, id: ^lst_tail_let_artifact, unit: ^lst_tail_let_cu, path: "src/v2/test/fixture/namespace_xl0/lst_tail_let.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_tail_let_after_let_source, id: ^lst_tail_let_after_let_artifact, unit: ^lst_tail_let_after_let_cu, path: "src/v2/test/fixture/namespace_xl0/lst_tail_let_after_let.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_tail_let_match_source, id: ^lst_tail_let_match_artifact, unit: ^lst_tail_let_match_cu, path: "src/v2/test/fixture/namespace_xl0/lst_tail_let_match.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_arm_block_let_source, id: ^lst_arm_block_let_artifact, unit: ^lst_arm_block_let_cu, path: "src/v2/test/fixture/namespace_xl0/lst_arm_block_let.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_arm_block_two_let_source, id: ^lst_arm_block_two_let_artifact, unit: ^lst_arm_block_two_let_cu, path: "src/v2/test/fixture/namespace_xl0/lst_arm_block_two_let.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_arm_tail_let_source, id: ^lst_arm_tail_let_artifact, unit: ^lst_arm_tail_let_cu, path: "src/v2/test/fixture/namespace_xl0/lst_arm_tail_let.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_arm_block_if_match_source, id: ^lst_arm_block_if_match_artifact, unit: ^lst_arm_block_if_match_cu, path: "src/v2/test/fixture/namespace_xl0/lst_arm_block_if_match.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_if_match_branch_source, id: ^lst_if_match_branch_artifact, unit: ^lst_if_match_branch_cu, path: "src/v2/test/fixture/namespace_xl0/lst_if_match_branch.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_arm_rest_und_source, id: ^lst_arm_rest_und_artifact, unit: ^lst_arm_rest_und_cu, path: "src/v2/test/fixture/namespace_xl0/lst_arm_rest_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_tail_call_source, id: ^lst_tail_call_artifact, unit: ^lst_tail_call_cu, path: "src/v2/test/fixture/namespace_xl0/lst_tail_call.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_let_und_reachable_source, id: ^lst_let_und_reachable_artifact, unit: ^lst_let_und_reachable_cu, path: "src/v2/test/fixture/namespace_xl0/lst_let_und_reachable.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_tail_let_und_source, id: ^lst_tail_let_und_artifact, unit: ^lst_tail_let_und_cu, path: "src/v2/test/fixture/namespace_xl0/lst_tail_let_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: lst_read(source: lst_last_arm_block_source, id: ^lst_last_arm_block_artifact, unit: ^lst_last_arm_block_cu, path: "src/v2/test/fixture/namespace_xl0/lst_last_arm_block.dag"),
-    tail: Empty
+    tail: std.algebra.Empty
   }
   }
   }
@@ -128,8 +104,8 @@ fn lst_ingest() -> SourceRootIngest {
 
 type LstVerdict
   = LstResolved
-  | LstRefused { reason: Symbol, at_atom: Optional<Symbol> }
-  | LstFileRefused { fatal_reason: Optional<Symbol> }
+  | LstRefused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol> }
+  | LstFileRefused { fatal_reason: std.optional.Optional<v2.std.node.Symbol> }
   | LstAbsent
 
 type LstOutcomes
@@ -155,44 +131,44 @@ type LstOutcomes
       last_arm_block: LstVerdict
     }
 
-fn lst_file_refusal_reason(context: NativeTestContext, unit: Symbol) -> Optional<Symbol> {
-  fold_list(
+fn lst_file_refusal_reason(context: v2.compiler.source_root_eval.NativeTestContext, unit: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Symbol> {
+  std.algebra.fold_list(
     xs: context.file_refusals,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, refusal) {
-      if refusal.path == unit { optional_present(value: native_test_file_refusal_fatal_reason(fr: refusal)) } else { acc }
+      if refusal.path == unit { std.optional.optional_present(value: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: refusal)) } else { acc }
     }
   )
 }
 
-fn lst_verdict_of(context: NativeTestContext, unit: Symbol, outcome: NativeCensusModuleOutcome) -> LstVerdict {
+fn lst_verdict_of(context: v2.compiler.source_root_eval.NativeTestContext, unit: v2.std.node.Symbol, outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> LstVerdict {
   match outcome {
-    NativeCensusModuleResolved => LstResolved
-    NativeCensusModuleFileRefused =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => LstResolved
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused =>
       LstFileRefused { fatal_reason: lst_file_refusal_reason(context: context, unit: unit) }
-    NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
       LstRefused {
         reason: d.head.reason,
         at_atom: match d.head.at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         }
       }
   }
 }
 
-fn lst_verdict_in(context: NativeTestContext, module_name: String, unit: Symbol) -> LstVerdict {
-  fold_list(
-    xs: native_census_modules(ingest: lst_ingest()),
+fn lst_verdict_in(context: v2.compiler.source_root_eval.NativeTestContext, module_name: String, unit: v2.std.node.Symbol) -> LstVerdict {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_root_eval.native_census_modules(ingest: lst_ingest()),
     empty: LstAbsent,
     cons: fn(acc, entry) {
       if entry.module == module_name {
         lst_verdict_of(
           context: context,
           unit: unit,
-          outcome: native_census_module_resolution(
+          outcome: v2.compiler.source_root_eval.native_census_module_resolution(
             context: context,
-            refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+            refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
             entry: entry
           ).outcome
         )
@@ -204,9 +180,9 @@ fn lst_verdict_in(context: NativeTestContext, module_name: String, unit: Symbol)
 }
 
 fn lst_outcomes() -> LstOutcomes {
-  match native_test_context_from_ingest(ingest: lst_ingest()) {
-    Rejected { diagnostics: _ } => LstContextRefused
-    Accepted { value: context, diagnostics: _ } =>
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: lst_ingest()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => LstContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       LstOutcomesDecided {
         ctl_body_let: lst_verdict_in(context: context, module_name: "v2.test.fixture.namespace_xl0.lst_ctl_body_let", unit: ^lst_ctl_body_let_cu),
         ctl_arm_expr: lst_verdict_in(context: context, module_name: "v2.test.fixture.namespace_xl0.lst_ctl_arm_expr", unit: ^lst_ctl_arm_expr_cu),
@@ -237,23 +213,23 @@ fn lst_is_resolved(v: LstVerdict) -> Bool {
   }
 }
 
-fn lst_resolve_refused_as(v: LstVerdict, reason: Symbol) -> Bool {
+fn lst_resolve_refused_as(v: LstVerdict, reason: v2.std.node.Symbol) -> Bool {
   match v {
     LstRefused { reason: r, at_atom: _ } => r == reason
     _ => false
   }
 }
 
-fn lst_refuses_as(v: LstVerdict, reason: Symbol) -> Bool {
+fn lst_refuses_as(v: LstVerdict, reason: v2.std.node.Symbol) -> Bool {
   match v {
-    LstFileRefused { fatal_reason: Present { value: r } } => r == reason
+    LstFileRefused { fatal_reason: std.optional.Present { value: r } } => r == reason
     _ => false
   }
 }
 
-fn lst_unbound_at(v: LstVerdict, atom: Symbol) -> Bool {
+fn lst_unbound_at(v: LstVerdict, atom: v2.std.node.Symbol) -> Bool {
   match v {
-    LstRefused { reason: r, at_atom: Present { value: id } } => (r == ^resolve_reason_unbound_symbol) && (id == atom)
+    LstRefused { reason: r, at_atom: std.optional.Present { value: id } } => (r == ^resolve_reason_unbound_symbol) && (id == atom)
     _ => false
   }
 }

@@ -1,59 +1,48 @@
 module gunbc.serving.rented_host_access
 
-import std.types { String, NonEmptyStr }
-import product.host_identity { HostIdentity }
-import extdeps.ssh.keys { SshPublicKey }
-import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow, host_key_provenance_label, known_host_row_field }
-import extdeps.network.endpoint { SocketAddress }
-import extdeps.ssh.known_hosts { known_hosts_host_field }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetLegKind,SshTarget }
-import gunbc.fleet.fleet_ssh_locus {
-  prepare_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused,
-}
-import gunbc.host.host_effect { HostEffectTransport, FleetSsh }
 
 type RentedHostAccessDeclaration {
-  node: NonEmptyStr
-  address: SocketAddress
-  principal: NonEmptyStr
-  host_key: KnownHostKeyRow
-  operator_key: SshPublicKey
-  operator_key_fingerprint: NonEmptyStr
+  node: std.types.NonEmptyStr
+  address: extdeps.network.endpoint.SocketAddress
+  principal: std.types.NonEmptyStr
+  host_key: gunbc.fleet.fleet_host_keys.KnownHostKeyRow
+  operator_key: extdeps.ssh.keys.SshPublicKey
+  operator_key_fingerprint: std.types.NonEmptyStr
 }
 
 type RentedHostAccess
-  = RentedHostAccessReady { node: NonEmptyStr, transport: HostEffectTransport, receipt: String }
-  | RentedHostAccessRefused { node: NonEmptyStr, cause: String }
+  = RentedHostAccessReady { node: std.types.NonEmptyStr, transport: gunbc.host.host_effect.HostEffectTransport, receipt: String }
+  | RentedHostAccessRefused { node: std.types.NonEmptyStr, cause: String }
 
-fn rented_host_access(declaration: RentedHostAccessDeclaration, attempt_raw: String, kind: FleetLegKind) -> RentedHostAccess {
-  let declared = known_hosts_host_field(address: declaration.address) as String
-  if known_host_row_field(k: declaration.host_key) != declared {
+fn rented_host_access(declaration: RentedHostAccessDeclaration, attempt_raw: String, kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind) -> RentedHostAccess {
+  let declared = extdeps.ssh.known_hosts.known_hosts_host_field(address: declaration.address) as String
+  if gunbc.fleet.fleet_host_keys.known_host_row_field(k: declaration.host_key) != declared {
     RentedHostAccessRefused {
       node: declaration.node,
       cause: join([
-        "rented host access refused: the host key row is for endpoint `", known_host_row_field(k: declaration.host_key),
+        "rented host access refused: the host key row is for endpoint `", gunbc.fleet.fleet_host_keys.known_host_row_field(k: declaration.host_key),
         "` but the node is declared at `", declared, "`, so the key would anchor a different host",
       ], ""),
     }
   } else {
-    match prepare_ssh_agent_context(
+    match gunbc.fleet.fleet_ssh_locus.prepare_ssh_agent_context(
       attempt_raw: attempt_raw,
       key: declaration.operator_key,
       fingerprint: declaration.operator_key_fingerprint,
       rows: [declaration.host_key],
     ) {
-      FleetSshContextRefused { cause: why } =>
+      gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: why } =>
         RentedHostAccessRefused { node: declaration.node, cause: why }
-      FleetSshContextReady { context: context, receipt: receipt } =>
+      gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: receipt } =>
         RentedHostAccessReady {
           node: declaration.node,
-          transport: FleetSsh {kind: kind,
-            target: SshTarget { address: declaration.address, principal: declaration.principal },
+          transport: gunbc.host.host_effect.FleetSsh {kind: kind,
+            target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget { address: declaration.address, principal: declaration.principal },
             context: context,
           },
           receipt: join([
             "rented host ", declaration.node as String, " host_key_provenance=",
-            host_key_provenance_label(p: declaration.host_key.provenance), "\n", receipt,
+            gunbc.fleet.fleet_host_keys.host_key_provenance_label(p: declaration.host_key.provenance), "\n", receipt,
           ], ""),
         }
     }

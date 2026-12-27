@@ -1,29 +1,19 @@
 module gunbc.host.host_swap_backing
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.upsert_decision { ObservationVerdict, Converged, Drifted, Conflict, Inaccessible, UnknownRefused }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.tools.free { SwapStats }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.host.host_phase_status { observation_verdict_eq }
-import gunbc.readback_independence { readback_evidence_verdict, proc_swaps_read_probe }
-import product.host_identity { HostIdentity }
 
 type SwapBackingRequirement
-  = SwapBackingRequired { min_total: ByteSize, requiring_declaration: DeclarationRef }
+  = SwapBackingRequired { min_total: std.measure.ByteSize, requiring_declaration: std.decl_ref.DeclarationRef }
   | SwapBackingNotRequired
 
 fn host_swap_backing_requirement() -> SwapBackingRequirement {
-  let cap = gunbc_runner_slot_desired().memory_swap_max
-  if byte_size_count(b: cap) > 0 {
+  let cap = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max
+  if std.measure.byte_size_count(b: cap) > 0 {
     SwapBackingRequired {
       min_total: cap,
-      requiring_declaration: DeclarationRef {
+      requiring_declaration: std.decl_ref.DeclarationRef {
         module_path: "gunbc.runner.runner_slot_desired",
         decl_name: "gunbc_runner_slot_desired",
-        field: WholeDeclaration,
+        field: std.decl_ref.WholeDeclaration,
       },
     }
   } else {
@@ -31,68 +21,68 @@ fn host_swap_backing_requirement() -> SwapBackingRequirement {
   }
 }
 
-fn swap_stats_total_bytes(s: SwapStats) -> Int {
-  byte_size_count(b: s.total)
+fn swap_stats_total_bytes(s: extdeps.tools.free.SwapStats) -> Int {
+  std.measure.byte_size_count(b: s.total)
 }
 
-fn host_swap_backing_verdict_for_stats(min_total: ByteSize, s: SwapStats) -> ObservationVerdict {
+fn host_swap_backing_verdict_for_stats(min_total: std.measure.ByteSize, s: extdeps.tools.free.SwapStats) -> std.upsert_decision.ObservationVerdict {
   let total = swap_stats_total_bytes(s: s)
   if total == 0 {
     std.upsert_decision.Absent
   } else {
-    if total < byte_size_count(b: min_total) { std.upsert_decision.Drifted } else { Converged }
+    if total < std.measure.byte_size_count(b: min_total) { std.upsert_decision.Drifted } else { std.upsert_decision.Converged }
   }
 }
 
 fn host_swap_backing_verdict(
   req: SwapBackingRequirement,
-  observed: SwapStats?,
-) -> ObservationVerdict {
+  observed: extdeps.tools.free.SwapStats?,
+) -> std.upsert_decision.ObservationVerdict {
   match req {
-    SwapBackingNotRequired => Converged
+    SwapBackingNotRequired => std.upsert_decision.Converged
     SwapBackingRequired { min_total: m, requiring_declaration: d } =>
       match observed {
         Present { value: s } => host_swap_backing_verdict_for_stats(min_total: m, s: s)
-        Absent => UnknownRefused
+        Absent => std.upsert_decision.UnknownRefused
       }
   }
 }
 
 fn swap_cap_verdict_qualified_by_backing(
-  cap: ObservationVerdict,
-  backing: ObservationVerdict,
-) -> ObservationVerdict {
+  cap: std.upsert_decision.ObservationVerdict,
+  backing: std.upsert_decision.ObservationVerdict,
+) -> std.upsert_decision.ObservationVerdict {
   match backing {
-    Converged => cap
+    std.upsert_decision.Converged => cap
     std.upsert_decision.Absent => std.upsert_decision.Absent
     std.upsert_decision.Drifted => std.upsert_decision.Drifted
-    Conflict => Conflict
-    Inaccessible => Inaccessible
-    UnknownRefused => UnknownRefused
+    std.upsert_decision.Conflict => std.upsert_decision.Conflict
+    std.upsert_decision.Inaccessible => std.upsert_decision.Inaccessible
+    std.upsert_decision.UnknownRefused => std.upsert_decision.UnknownRefused
   }
 }
 
 fn swap_cap_verdict_backing_blind_widen_sketch(
-  cap: ObservationVerdict,
-  backing: ObservationVerdict,
-) -> ObservationVerdict {
+  cap: std.upsert_decision.ObservationVerdict,
+  backing: std.upsert_decision.ObservationVerdict,
+) -> std.upsert_decision.ObservationVerdict {
   cap
 }
 
-fn observation_verdict_is_converged(v: ObservationVerdict) -> Bool {
+fn observation_verdict_is_converged(v: std.upsert_decision.ObservationVerdict) -> Bool {
   match v {
-    Converged => true
+    std.upsert_decision.Converged => true
     std.upsert_decision.Absent => false
     std.upsert_decision.Drifted => false
-    Conflict => false
-    Inaccessible => false
-    UnknownRefused => false
+    std.upsert_decision.Conflict => false
+    std.upsert_decision.Inaccessible => false
+    std.upsert_decision.UnknownRefused => false
   }
 }
 
 fn swap_cap_verdict_gate_accepts(
-  verdict: ObservationVerdict,
-  backing: ObservationVerdict,
+  verdict: std.upsert_decision.ObservationVerdict,
+  backing: std.upsert_decision.ObservationVerdict,
 ) -> Bool {
   if observation_verdict_is_converged(v: backing) {
     true
@@ -101,26 +91,26 @@ fn swap_cap_verdict_gate_accepts(
   }
 }
 
-data host_swap_backing_observed_producer_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data host_swap_backing_observed_producer_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect",
     decl_name: "HostEffectTransport",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-fn host_swap_backing_observed_producer(host: HostIdentity) -> SwapStats? {
+fn host_swap_backing_observed_producer(host: product.host_identity.HostIdentity) -> extdeps.tools.free.SwapStats? {
   none
 }
 
-fn host_swap_backing_observation(host: HostIdentity) -> SwapStats? {
+fn host_swap_backing_observation(host: product.host_identity.HostIdentity) -> extdeps.tools.free.SwapStats? {
   host_swap_backing_observed_producer(host: host)
 }
 
-fn host_swap_backing_host_verdict(host: HostIdentity) -> ObservationVerdict {
-  readback_evidence_verdict(
-    p: proc_swaps_read_probe,
+fn host_swap_backing_host_verdict(host: product.host_identity.HostIdentity) -> std.upsert_decision.ObservationVerdict {
+  gunbc.readback_independence.readback_evidence_verdict(
+    p: gunbc.readback_independence.proc_swaps_read_probe,
     observed: host_swap_backing_verdict(
       req: host_swap_backing_requirement(),
       observed: host_swap_backing_observation(host: host),

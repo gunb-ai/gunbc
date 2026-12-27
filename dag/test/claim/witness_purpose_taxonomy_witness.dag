@@ -1,88 +1,61 @@
 module test.claim.witness_purpose_taxonomy_witness
 
-import std.decl_ref { decl_ref, DeclarationRef }
-import std.content_hash {
-  ContentHash,
-  Fnv1a64,
-  Fnv1a64StructuralDigestHex,
-  structural_content_hash,
-}
-import std.measure { millisecond, byte_size, millisecond_count, byte_size_count }
-import std.witness_purpose {
-  WitnessPurpose,
-  WitnessResourceBound,
-  BehavioralDiscriminator,
-  DiscriminatedOutcome,
-  RefusalRequired,
-  AcceptanceRequired,
-  BoundaryCrossing,
-  PopulationTotality,
-  ExternalFidelity,
-  ResourceContract,
-  WitnessPurposeBinding,
-  EvalWallTimeBound,
-  EvalThreadCpuBound,
-  PeakMemoryBound,
-  TerminatingOneShotFrontier,
-  TerminatingOneShotUnavailableDeadlineSubstrateAbsent,
-  TerminatingOneShotUnavailableCompletionSubstrateAbsent,
-}
 
 data witness_purpose_taxonomy_witness_note: String = "Slice C-a vocabulary, with BehavioralDiscriminator REFINED (operator ruling 2026-09-02) to carry a DiscriminatedOutcome — RefusalRequired or AcceptanceRequired — naming the watched decision, so a row that carries a wall is distinguishable from a positive control. Still five arms: BehavioralDiscriminator, BoundaryCrossing, PopulationTotality, ExternalFidelity, ResourceContract. TerminatingOneShot is NOT a WitnessPurpose arm; TerminatingOneShotFrontier records honest deferral (deadline and completion substrates absent) until typed carriers land. No placement, envelope, or cadence logic — those are C-b/C-c slices."
 
-fn fixture_subject_hash() -> ContentHash {
-  Fnv1a64(
-    structural_content_hash(digest: "deadbeefdeadbeef" as Fnv1a64StructuralDigestHex)
+fn fixture_subject_hash() -> std.content_hash.ContentHash {
+  std.content_hash.Fnv1a64(
+    std.content_hash.structural_content_hash(digest: "deadbeefdeadbeef" as std.content_hash.Fnv1a64StructuralDigestHex)
   )
 }
 
-fn fixture_population_ref() -> DeclarationRef {
-  decl_ref(
+fn fixture_population_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(
     module_path: "dag.test.claim.witness_purpose_taxonomy_witness",
     decl_name: "witness_purpose_taxonomy_witness_note",
   )
 }
 
-fn fixture_refuser_ref() -> DeclarationRef {
-  decl_ref(
+fn fixture_refuser_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(
     module_path: "test.claim.witness_purpose_taxonomy_witness",
     decl_name: "fixture_population_ref",
   )
 }
 
 test fn behavioral_discriminator_is_stable_purpose_arm() -> Bool {
-  let purpose = BehavioralDiscriminator {
-    discriminates: RefusalRequired { refuser: fixture_refuser_ref() },
+  let purpose = std.witness_purpose.BehavioralDiscriminator {
+    discriminates: std.witness_purpose.RefusalRequired { refuser: fixture_refuser_ref() },
   }
   match purpose {
-    BehavioralDiscriminator { discriminates: _ } => true
-    BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
-    PopulationTotality { population: _ } => false
-    ExternalFidelity { effect: _ } => false
-    ResourceContract { bound: _ } => false
+    std.witness_purpose.BehavioralDiscriminator { discriminates: _ } => true
+    std.witness_purpose.BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
+    std.witness_purpose.PopulationTotality { population: _ } => false
+    std.witness_purpose.ExternalFidelity { effect: _ } => false
+    std.witness_purpose.ResourceContract { bound: _ } => false
   }
 }
 
-fn purpose_requires_a_refusal(purpose: WitnessPurpose) -> Bool {
+fn purpose_requires_a_refusal(purpose: std.witness_purpose.WitnessPurpose) -> Bool {
   match purpose {
-    BehavioralDiscriminator { discriminates: d } =>
+    std.witness_purpose.BehavioralDiscriminator { discriminates: d } =>
       match d {
-        RefusalRequired { refuser: _ } => true
-        AcceptanceRequired { acceptor: _ } => false
+        std.witness_purpose.RefusalRequired { refuser: _ } => true
+        std.witness_purpose.AcceptanceRequired { acceptor: _ } => false
       }
-    BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
-    PopulationTotality { population: _ } => false
-    ExternalFidelity { effect: _ } => false
-    ResourceContract { bound: _ } => false
+    std.witness_purpose.BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
+    std.witness_purpose.PopulationTotality { population: _ } => false
+    std.witness_purpose.ExternalFidelity { effect: _ } => false
+    std.witness_purpose.ResourceContract { bound: _ } => false
   }
 }
 
 test fn refusal_and_acceptance_requirements_do_not_report_alike() -> Bool {
-  let wall = BehavioralDiscriminator {
-    discriminates: RefusalRequired { refuser: fixture_refuser_ref() },
+  let wall = std.witness_purpose.BehavioralDiscriminator {
+    discriminates: std.witness_purpose.RefusalRequired { refuser: fixture_refuser_ref() },
   }
-  let control = BehavioralDiscriminator {
-    discriminates: AcceptanceRequired { acceptor: fixture_refuser_ref() },
+  let control = std.witness_purpose.BehavioralDiscriminator {
+    discriminates: std.witness_purpose.AcceptanceRequired { acceptor: fixture_refuser_ref() },
   }
   purpose_requires_a_refusal(purpose: wall)
     && !purpose_requires_a_refusal(purpose: control)
@@ -90,104 +63,104 @@ test fn refusal_and_acceptance_requirements_do_not_report_alike() -> Bool {
 
 test fn a_non_discriminator_purpose_requires_no_refusal() -> Bool {
   !purpose_requires_a_refusal(
-    purpose: PopulationTotality { population: fixture_population_ref() },
+    purpose: std.witness_purpose.PopulationTotality { population: fixture_population_ref() },
   )
 }
 
 test fn boundary_crossing_carries_modeled_boundary_and_chosen_input() -> Bool {
-  let purpose = BoundaryCrossing {
+  let purpose = std.witness_purpose.BoundaryCrossing {
     modeled_boundary: fixture_population_ref(),
     chosen_input: fixture_subject_hash(),
   }
   match purpose {
-    BoundaryCrossing { modeled_boundary: boundary, chosen_input: hash } =>
+    std.witness_purpose.BoundaryCrossing { modeled_boundary: boundary, chosen_input: hash } =>
       boundary == fixture_population_ref()
         && hash == fixture_subject_hash()
-    BehavioralDiscriminator => false
-    PopulationTotality { population: _ } => false
-    ExternalFidelity { effect: _ } => false
-    ResourceContract { bound: _ } => false
+    std.witness_purpose.BehavioralDiscriminator => false
+    std.witness_purpose.PopulationTotality { population: _ } => false
+    std.witness_purpose.ExternalFidelity { effect: _ } => false
+    std.witness_purpose.ResourceContract { bound: _ } => false
   }
 }
 
 test fn population_totality_carries_population_ref() -> Bool {
-  let purpose = PopulationTotality { population: fixture_population_ref() }
+  let purpose = std.witness_purpose.PopulationTotality { population: fixture_population_ref() }
   match purpose {
-    PopulationTotality { population: population } =>
+    std.witness_purpose.PopulationTotality { population: population } =>
       population == fixture_population_ref()
-    BehavioralDiscriminator => false
-    BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
-    ExternalFidelity { effect: _ } => false
-    ResourceContract { bound: _ } => false
+    std.witness_purpose.BehavioralDiscriminator => false
+    std.witness_purpose.BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
+    std.witness_purpose.ExternalFidelity { effect: _ } => false
+    std.witness_purpose.ResourceContract { bound: _ } => false
   }
 }
 
 test fn external_fidelity_carries_effect_ref() -> Bool {
-  let purpose = ExternalFidelity { effect: fixture_population_ref() }
+  let purpose = std.witness_purpose.ExternalFidelity { effect: fixture_population_ref() }
   match purpose {
-    ExternalFidelity { effect: effect } => effect == fixture_population_ref()
-    BehavioralDiscriminator => false
-    BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
-    PopulationTotality { population: _ } => false
-    ResourceContract { bound: _ } => false
+    std.witness_purpose.ExternalFidelity { effect: effect } => effect == fixture_population_ref()
+    std.witness_purpose.BehavioralDiscriminator => false
+    std.witness_purpose.BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
+    std.witness_purpose.PopulationTotality { population: _ } => false
+    std.witness_purpose.ResourceContract { bound: _ } => false
   }
 }
 
 test fn resource_contract_wall_bound_is_millisecond() -> Bool {
-  let purpose = ResourceContract {
-    bound: EvalWallTimeBound { bound: millisecond(count: 500) },
+  let purpose = std.witness_purpose.ResourceContract {
+    bound: std.witness_purpose.EvalWallTimeBound { bound: std.measure.millisecond(count: 500) },
   }
   match purpose {
-    ResourceContract { bound: bound } =>
+    std.witness_purpose.ResourceContract { bound: bound } =>
       match bound {
-        EvalWallTimeBound { bound: ms } => millisecond_count(m: ms) == 500
-        EvalThreadCpuBound { bound: _ } => false
-        PeakMemoryBound { bound: _ } => false
+        std.witness_purpose.EvalWallTimeBound { bound: ms } => std.measure.millisecond_count(m: ms) == 500
+        std.witness_purpose.EvalThreadCpuBound { bound: _ } => false
+        std.witness_purpose.PeakMemoryBound { bound: _ } => false
       }
-    BehavioralDiscriminator => false
-    BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
-    PopulationTotality { population: _ } => false
-    ExternalFidelity { effect: _ } => false
+    std.witness_purpose.BehavioralDiscriminator => false
+    std.witness_purpose.BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
+    std.witness_purpose.PopulationTotality { population: _ } => false
+    std.witness_purpose.ExternalFidelity { effect: _ } => false
   }
 }
 
 test fn resource_contract_peak_memory_bound_is_byte_size() -> Bool {
-  let purpose = ResourceContract {
-    bound: PeakMemoryBound { bound: byte_size(count: 1073741824) },
+  let purpose = std.witness_purpose.ResourceContract {
+    bound: std.witness_purpose.PeakMemoryBound { bound: std.measure.byte_size(count: 1073741824) },
   }
   match purpose {
-    ResourceContract { bound: bound } =>
+    std.witness_purpose.ResourceContract { bound: bound } =>
       match bound {
-        PeakMemoryBound { bound: bytes } => byte_size_count(b: bytes) == 1073741824
-        EvalWallTimeBound { bound: _ } => false
-        EvalThreadCpuBound { bound: _ } => false
+        std.witness_purpose.PeakMemoryBound { bound: bytes } => std.measure.byte_size_count(b: bytes) == 1073741824
+        std.witness_purpose.EvalWallTimeBound { bound: _ } => false
+        std.witness_purpose.EvalThreadCpuBound { bound: _ } => false
       }
-    BehavioralDiscriminator => false
-    BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
-    PopulationTotality { population: _ } => false
-    ExternalFidelity { effect: _ } => false
+    std.witness_purpose.BehavioralDiscriminator => false
+    std.witness_purpose.BoundaryCrossing { modeled_boundary: _, chosen_input: _ } => false
+    std.witness_purpose.PopulationTotality { population: _ } => false
+    std.witness_purpose.ExternalFidelity { effect: _ } => false
   }
 }
 
 test fn terminating_one_shot_unavailable_records_deadline_substrate_absent() -> Bool {
-  let frontier = TerminatingOneShotUnavailableDeadlineSubstrateAbsent
+  let frontier = std.witness_purpose.TerminatingOneShotUnavailableDeadlineSubstrateAbsent
   match frontier {
-    TerminatingOneShotUnavailableDeadlineSubstrateAbsent => true
-    TerminatingOneShotUnavailableCompletionSubstrateAbsent => false
+    std.witness_purpose.TerminatingOneShotUnavailableDeadlineSubstrateAbsent => true
+    std.witness_purpose.TerminatingOneShotUnavailableCompletionSubstrateAbsent => false
   }
 }
 
 test fn two_bindings_on_one_witness_separate_on_purpose() -> Bool {
-  let wall = WitnessPurposeBinding {
+  let wall = std.witness_purpose.WitnessPurposeBinding {
     witness: fixture_population_ref(),
-    purpose: BehavioralDiscriminator {
-      discriminates: RefusalRequired { refuser: fixture_refuser_ref() },
+    purpose: std.witness_purpose.BehavioralDiscriminator {
+      discriminates: std.witness_purpose.RefusalRequired { refuser: fixture_refuser_ref() },
     },
   }
-  let control = WitnessPurposeBinding {
+  let control = std.witness_purpose.WitnessPurposeBinding {
     witness: fixture_population_ref(),
-    purpose: BehavioralDiscriminator {
-      discriminates: AcceptanceRequired { acceptor: fixture_refuser_ref() },
+    purpose: std.witness_purpose.BehavioralDiscriminator {
+      discriminates: std.witness_purpose.AcceptanceRequired { acceptor: fixture_refuser_ref() },
     },
   }
   wall.witness == control.witness
@@ -197,17 +170,17 @@ test fn two_bindings_on_one_witness_separate_on_purpose() -> Bool {
 
 test fn witness_purpose_has_five_stable_arms_only() -> Bool {
   let purposes = [
-    BehavioralDiscriminator {
-      discriminates: RefusalRequired { refuser: fixture_refuser_ref() },
+    std.witness_purpose.BehavioralDiscriminator {
+      discriminates: std.witness_purpose.RefusalRequired { refuser: fixture_refuser_ref() },
     },
-    BoundaryCrossing {
+    std.witness_purpose.BoundaryCrossing {
       modeled_boundary: fixture_population_ref(),
       chosen_input: fixture_subject_hash(),
     },
-    PopulationTotality { population: fixture_population_ref() },
-    ExternalFidelity { effect: fixture_population_ref() },
-    ResourceContract {
-      bound: EvalThreadCpuBound { bound: millisecond(count: 1) },
+    std.witness_purpose.PopulationTotality { population: fixture_population_ref() },
+    std.witness_purpose.ExternalFidelity { effect: fixture_population_ref() },
+    std.witness_purpose.ResourceContract {
+      bound: std.witness_purpose.EvalThreadCpuBound { bound: std.measure.millisecond(count: 1) },
     },
   ]
   length(xs: purposes) == 5

@@ -1,44 +1,21 @@
 module v2.test.claim.body_lowering.arrow_lambda_block_body
 
-import v2.compiler.fold_lowering {
-  FunctionLiteralBlockBody,
-  FunctionLiteralExprBody,
-  FunctionLiteralStatementBody,
-  arrow_lambda_parts_optional
-}
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { FirstKey, PreparedModeled, PreparedVoidGrammar, first_key_class, parse_module, production_first_row_lookup }
-import v2.compiler.program_assembly { dag_prepared_grammar }
-import std.types { List }
-import v2.std.logic { Bool }
-import std.optional { Absent, Optional, Present }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  dag_language_model,
-  parse_production_captured_child_optional
-}
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.language_model { LanguageModel }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol, symbol_lexeme }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data claim_cached_lm: LanguageModel = dag_language_model()
+data claim_cached_lm: v2.std.language_model.LanguageModel = v2.extdeps.languages.dag.dag_language_model()
 
 fn normalize_outcome(src: String) -> String {
   let lm = claim_cached_lm
-  match tokenize(text: src, file: ^arrow_lambda_block_body_subject, rules: lm.lex) {
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-        Accepted { value: a, diagnostics: _ } =>
-          match normalize(parse_tree: a.tree) {
-            Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-            Accepted { value: _, diagnostics: _ } => "ACCEPTED"
+  match v2.compiler.tokenize.tokenize(text: src, file: ^arrow_lambda_block_body_subject, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: a.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
           }
       }
   }
@@ -60,38 +37,38 @@ data src_value_arrow_statements_then_comma: String = "module m.t\nfn apply(g: fn
 
 data src_fold_step_arrow_expr: String = "module m.t\nfn t(xs: List<Int>) -> Int {\n  fold(xs, init: 0, f: (acc, x) => acc + x)\n}\n"
 
-fn alb_first_lambda(root: Node) -> Optional<Node> {
-  let here = match parse_production_emitted_identity_optional(node: root) {
-    Present { value: id } => id == ^dag_surface_arrow_lambda
-    Absent => false
+fn alb_first_lambda(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: id } => id == ^dag_surface_arrow_lambda
+    std.optional.Absent => false
   }
   if here {
     alb_some(node: root)
   } else {
     fold(root.children, init: alb_no_node(), f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => alb_first_lambda(root: e.target)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => alb_first_lambda(root: e.target)
       }
     })
   }
 }
 
-fn alb_no_node() -> Optional<Node> { Absent }
+fn alb_no_node() -> std.optional.Optional<v2.std.node.Node> { std.optional.Absent }
 
-fn alb_some(node: Node) -> Optional<Node> { Present { value: node } }
+fn alb_some(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> { std.optional.Present { value: node } }
 
-fn alb_body_is_statement_route(lambda: Node) -> Bool {
-  match parse_production_captured_child_optional(node: lambda) {
-    Absent => false
-    Present { value: captured } =>
-      match arrow_lambda_parts_optional(lambda: captured) {
-        Absent => false
-        Present { value: parts } =>
+fn alb_body_is_statement_route(lambda: v2.std.node.Node) -> Bool {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: lambda) {
+    std.optional.Absent => false
+    std.optional.Present { value: captured } =>
+      match v2.compiler.fold_lowering.arrow_lambda_parts_optional(lambda: captured) {
+        std.optional.Absent => false
+        std.optional.Present { value: parts } =>
           match parts.body {
-            FunctionLiteralStatementBody { body: _ } => true
-            FunctionLiteralBlockBody { fn_body: _ } => false
-            FunctionLiteralExprBody { expr: _ } => false
+            v2.compiler.fold_lowering.FunctionLiteralStatementBody { body: _ } => true
+            v2.compiler.fold_lowering.FunctionLiteralBlockBody { fn_body: _ } => false
+            v2.compiler.fold_lowering.FunctionLiteralExprBody { expr: _ } => false
           }
       }
   }
@@ -99,15 +76,15 @@ fn alb_body_is_statement_route(lambda: Node) -> Bool {
 
 fn statement_route_of(src: String) -> Bool {
   let lm = claim_cached_lm
-  match tokenize(text: src, file: ^arrow_lambda_block_body_subject, rules: lm.lex) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: a, diagnostics: _ } =>
+  match v2.compiler.tokenize.tokenize(text: src, file: ^arrow_lambda_block_body_subject, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
           match alb_first_lambda(root: a.tree) {
-            Absent => false
-            Present { value: lambda } => alb_body_is_statement_route(lambda: lambda)
+            std.optional.Absent => false
+            std.optional.Present { value: lambda } => alb_body_is_statement_route(lambda: lambda)
           }
       }
   }
@@ -181,18 +158,18 @@ test fn value_arrow_statement_body_ends_at_the_next_argument_holds() -> Bool {
   alb_verdicts().value_arrow_statements_then_comma
 }
 
-fn alb_first_has(keys: List<FirstKey>, token_class: Symbol) -> Bool {
-  any(xs: keys, predicate: fn(k) { first_key_class(key: k) == token_class })
+fn alb_first_has(keys: std.types.List<v2.compiler.parse.FirstKey>, token_class: v2.std.node.Symbol) -> Bool {
+  any(xs: keys, predicate: fn(k) { v2.compiler.parse.first_key_class(key: k) == token_class })
 }
 
 test fn no_statement_begins_with_a_comma_or_a_close_paren_holds() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match prepared {
-        PreparedVoidGrammar => false
-        PreparedModeled { modeled: modeled } =>
-          let first = production_first_row_lookup(rows: modeled.analysis.first_rows, name: ^dag_production_stmt)
+        v2.compiler.parse.PreparedVoidGrammar => false
+        v2.compiler.parse.PreparedModeled { modeled: modeled } =>
+          let first = v2.compiler.parse.production_first_row_lookup(rows: modeled.analysis.first_rows, name: ^dag_production_stmt)
           !alb_first_has(keys: first, token_class: ^dag_token_comma)
             && !alb_first_has(keys: first, token_class: ^dag_token_rparen)
             && alb_first_has(keys: first, token_class: ^dag_token_kw_let)

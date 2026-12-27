@@ -1,54 +1,12 @@
 module gunbc.spark.model_snapshot_materialize
 
-import extdeps.huggingface.hub { HubCacheEnvironment, hub_cache_root_for, hub_cache_environment_words, hub_cache_environment_unset }
-import std.types { String, Bool, List, NonEmptyStr, Secret, Int }
-import std.nat { Nat }
-import std.retry_law { RetryLaw }
-import std.measure { Second, second, second_count }
-import std.integer { int_to_decimal_string }
-import std.content_hash { content_hash_atom, content_hash_of_value, serialize_content_hash }
-import product.host_identity { HostIdentity }
-import std.algebra { trim }
-import gunbc.spark.host_effect_quiescence { ArgvRun, ArgvRan, ArgvLegDidNotRun, ArgvLegMayHaveRun }
-import gunbc.fleet.fleet_bootstrap_principal_session {
-  exec_as_fleet_principal_trusting_with_stdin,
-  BootstrapCredentialFileHeld,
-  FleetPrincipalLegRan,
-  FleetPrincipalLegRefused,
-  FleetPrincipalLegOverran,
-}
-import extdeps.exec.command { shell_quote }
-import extdeps.ssh.session { ssh_client_error_exit_status }
-import gunbc.spark.remote_leg_began { remote_leg_began_payload_line, remote_leg_reported_began, remote_leg_stdout_without_began, remote_stdout_as_one_word }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  FleetOpenSshTrustPolicy, SshTarget, portable_remote_words, ProvisioningLeg,
-  SshTargetResolved, SshTargetRefused, fleet_ssh_target_at_standard_port, ssh_target_refusal_text,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
-import gunbc.spark.fabric_reach { SparkReachPath, spark_reach_endpoint, spark_reach_path_wire }
-import gunbc.spark.retired_serving_container_names { spark_pair_container_name }
-import gunbc.artifact_acquisition {
-  AcquisitionSubject, AcquisitionSource, AcquisitionHandler,
-  AcquisitionObservation, AcquisitionAbsent, AcquisitionVerified,
-  AcquisitionProbeFailed,
-  AcquisitionAttempt, AttemptTerminal, AttemptFailedKey, AttemptRejected, AttemptUnreachable,
-  AcquisitionOutcome, AcquisitionFetched, AcquisitionRefused, VerifyMechanismFailed,
-  acquire_artifact, acquisition_key_wire,
-  SourceLocator, SourceArgv, SourceUrl,
-}
-import gunbc.spark.model_snapshot_acquisition {
-  ModelSnapshotDesired, ModelSnapshotRole, SnapshotSeed, SnapshotReplicaOf,
-  model_snapshot_subject_for, model_snapshot_completion_check_argv, spark_hub_cache_root,
-  SnapshotPlacement, HubCachePlacement, LocalDirectoryPlacement,
-}
-import extdeps.network.ipv4 { render_ipv4_address }
 
 type SparkMaterializeContext {
-  host: HostIdentity
-  trust: FleetOpenSshTrustPolicy
-  path: SparkReachPath
+  host: product.host_identity.HostIdentity
+  trust: gunbc.fleet.fleet_known_hosts_anchor.FleetOpenSshTrustPolicy
+  path: gunbc.spark.fabric_reach.SparkReachPath
   admin_credential: Secret
-  admin_credential_file: NonEmptyStr
+  admin_credential_file: std.types.NonEmptyStr
   executor: SnapshotAcquisitionExecutor
 }
 
@@ -59,14 +17,14 @@ type SparkRemoteRun
 type SparkLegUnreachability
   = LegNotAttempted { cause: String }
   | LegBeginUnobserved { endpoint: String, stderr: String }
-  | LegOverran { endpoint: String, deadline: Second }
+  | LegOverran { endpoint: String, deadline: std.measure.Second }
 
 fn spark_leg_unreachability_text(u: SparkLegUnreachability) -> String {
   match u {
     LegNotAttempted { cause: c } => c
     LegOverran { endpoint: e, deadline: d } =>
       join([
-        "the ssh leg to ", e, " was killed at its own wall-clock ceiling of ", int_to_decimal_string(value: second_count(s: d)),
+        "the ssh leg to ", e, " was killed at its own wall-clock ceiling of ", std.integer.int_to_decimal_string(value: std.measure.second_count(s: d)),
         "s: the session was alive and the remote MAY HAVE BEGUN OR PARTLY COMPLETED; the ceiling is the",
         " fix for a leg that hangs forever, NOT evidence about the host. Settle the effect by reading",
         " the host back -- never by retrying a non-idempotent leg blind.",
@@ -86,35 +44,35 @@ fn spark_remote_unreachable(u: SparkLegUnreachability) -> SparkRemoteRun {
 }
 
 fn spark_remote_run_of_session(endpoint: String, exit_code: Int, stdout: String, stderr: String) -> SparkRemoteRun {
-  if exit_code == ssh_client_error_exit_status && !remote_leg_reported_began(stdout: stdout) {
-    spark_remote_unreachable(u: LegBeginUnobserved { endpoint: endpoint, stderr: trim(s: stderr) })
+  if exit_code == extdeps.ssh.session.ssh_client_error_exit_status && !gunbc.spark.remote_leg_began.remote_leg_reported_began(stdout: stdout) {
+    spark_remote_unreachable(u: LegBeginUnobserved { endpoint: endpoint, stderr: std.algebra.trim(s: stderr) })
   } else {
-    RemoteRan { exit_code: exit_code, stdout: remote_leg_stdout_without_began(stdout: stdout), stderr: trim(s: stderr) }
+    RemoteRan { exit_code: exit_code, stdout: gunbc.spark.remote_leg_began.remote_leg_stdout_without_began(stdout: stdout), stderr: std.algebra.trim(s: stderr) }
   }
 }
 
-fn spark_remote_run(ctx: SparkMaterializeContext, argv: List<String>) -> SparkRemoteRun {
-  match portable_remote_words(raws: ["sudo", "-S", "sh", "-s"]) {
+fn spark_remote_run(ctx: SparkMaterializeContext, argv: std.types.List<String>) -> SparkRemoteRun {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["sudo", "-S", "sh", "-s"]) {
     Absent => spark_remote_unreachable(u: LegNotAttempted { cause: "the remote invocation is not expressible as portable remote words" })
     Present { value: words } =>
-      match spark_reach_endpoint(host: ctx.host, path: ctx.path) {
-        Absent => spark_remote_unreachable(u: LegNotAttempted { cause: join(["no ", spark_reach_path_wire(p: ctx.path), " endpoint for ", ctx.host as String], "") })
+      match gunbc.spark.fabric_reach.spark_reach_endpoint(host: ctx.host, path: ctx.path) {
+        Absent => spark_remote_unreachable(u: LegNotAttempted { cause: join(["no ", gunbc.spark.fabric_reach.spark_reach_path_wire(p: ctx.path), " endpoint for ", ctx.host as String], "") })
         Present { value: endpoint } =>
-          match fleet_ssh_target_at_standard_port(endpoint: endpoint, principal: fleet_bootstrap_principal_login()) {
-          SshTargetRefused { endpoint: e, refusal: why } => spark_remote_unreachable(u: LegNotAttempted { cause: ssh_target_refusal_text(endpoint: e, refusal: why) })
-          SshTargetResolved { target: target } =>
-          match exec_as_fleet_principal_trusting_with_stdin(
-            kind: ProvisioningLeg,
+          match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: endpoint, principal: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login()) {
+          gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => spark_remote_unreachable(u: LegNotAttempted { cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) })
+          gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+          match gunbc.fleet.fleet_bootstrap_principal_session.exec_as_fleet_principal_trusting_with_stdin(
+            kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg,
             trust: ctx.trust,
             target: target,
             words: words,
-            stdin_payload: join([ctx.admin_credential as String, "\n", remote_leg_began_payload_line(), shell_command_line(argv: argv), "\n"], ""),
-            credential: BootstrapCredentialFileHeld { path: ctx.admin_credential_file },
+            stdin_payload: join([ctx.admin_credential as String, "\n", gunbc.spark.remote_leg_began.remote_leg_began_payload_line(), shell_command_line(argv: argv), "\n"], ""),
+            credential: (gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialFileHeld { path: ctx.admin_credential_file }),
           ) {
-            FleetPrincipalLegRefused { cause: why } => spark_remote_unreachable(u: LegNotAttempted { cause: why as String })
-            FleetPrincipalLegOverran { session: _, deadline: d } =>
+            gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: why } => spark_remote_unreachable(u: LegNotAttempted { cause: why as String })
+            gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { session: _, deadline: d } =>
               spark_remote_unreachable(u: LegOverran { endpoint: endpoint as String, deadline: d })
-            FleetPrincipalLegRan { session: _, result: r } =>
+            gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: r } =>
               spark_remote_run_of_session(endpoint: endpoint as String, exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr)
           }
           }
@@ -122,8 +80,8 @@ fn spark_remote_run(ctx: SparkMaterializeContext, argv: List<String>) -> SparkRe
   }
 }
 
-fn shell_command_line(argv: List<String>) -> String {
-  join(map(argv, w => shell_quote(arg: w)), " ")
+fn shell_command_line(argv: std.types.List<String>) -> String {
+  join(map(argv, w => extdeps.exec.command.shell_quote(arg: w)), " ")
 }
 
 type SnapshotAcquisitionExecutor
@@ -131,55 +89,55 @@ type SnapshotAcquisitionExecutor
   | ContainerizedCli { cli: ContainerizedHubCli }
 
 type ContainerizedHubCli sole_constructor {
-  image: NonEmptyStr
-  cli_path: NonEmptyStr
-  host_path: NonEmptyStr
-  container_path: NonEmptyStr
-  container_home: NonEmptyStr
-  cache_env: HubCacheEnvironment
+  image: std.types.NonEmptyStr
+  cli_path: std.types.NonEmptyStr
+  host_path: std.types.NonEmptyStr
+  container_path: std.types.NonEmptyStr
+  container_home: std.types.NonEmptyStr
+  cache_env: extdeps.huggingface.hub.HubCacheEnvironment
 }
 
-data containerized_cli_home: NonEmptyStr = "/root" as NonEmptyStr
+data containerized_cli_home: std.types.NonEmptyStr = "/root" as std.types.NonEmptyStr
 
 type ContainerizedHubCliStanding
   = ContainerizedHubCliBuilt { executor: SnapshotAcquisitionExecutor }
-  | ContainerizedHubCliRefused { cause: NonEmptyStr }
+  | ContainerizedHubCliRefused { cause: std.types.NonEmptyStr }
 
-fn containerized_cache_root(cache_env: HubCacheEnvironment) -> NonEmptyStr {
-  hub_cache_root_for(env: cache_env, executing_home: containerized_cli_home)
+fn containerized_cache_root(cache_env: extdeps.huggingface.hub.HubCacheEnvironment) -> std.types.NonEmptyStr {
+  extdeps.huggingface.hub.hub_cache_root_for(env: cache_env, executing_home: containerized_cli_home)
 }
 
-fn containerized_hub_cli(image: NonEmptyStr, cli_path: NonEmptyStr, placement: SnapshotPlacement, container_path: NonEmptyStr, cache_env: HubCacheEnvironment) -> ContainerizedHubCliStanding {
+fn containerized_hub_cli(image: std.types.NonEmptyStr, cli_path: std.types.NonEmptyStr, placement: gunbc.spark.model_snapshot_acquisition.SnapshotPlacement, container_path: std.types.NonEmptyStr, cache_env: extdeps.huggingface.hub.HubCacheEnvironment) -> ContainerizedHubCliStanding {
   match placement {
-    HubCachePlacement { cache_root: root } =>
+    gunbc.spark.model_snapshot_acquisition.HubCachePlacement { cache_root: root } =>
       if (containerized_cache_root(cache_env: cache_env) as String) != (container_path as String) {
-        ContainerizedHubCliRefused { cause: join(["the containerised Hub CLI would write to ", containerized_cache_root(cache_env: cache_env) as String, " inside the container, not the mount ", container_path as String, " of the placement's cache ", root as String, "; its fetch would be deleted with the container"], "") as NonEmptyStr }
+        ContainerizedHubCliRefused { cause: join(["the containerised Hub CLI would write to ", containerized_cache_root(cache_env: cache_env) as String, " inside the container, not the mount ", container_path as String, " of the placement's cache ", root as String, "; its fetch would be deleted with the container"], "") as std.types.NonEmptyStr }
       } else {
         ContainerizedHubCliBuilt { executor: ContainerizedCli { cli: ContainerizedHubCli { image: image, cli_path: cli_path, host_path: root, container_path: container_path, container_home: containerized_cli_home, cache_env: cache_env } } }
       }
-    LocalDirectoryPlacement { host_path: p } =>
+    gunbc.spark.model_snapshot_acquisition.LocalDirectoryPlacement { host_path: p } =>
       ContainerizedHubCliBuilt { executor: ContainerizedCli { cli: ContainerizedHubCli { image: image, cli_path: cli_path, host_path: p, container_path: container_path, container_home: containerized_cli_home, cache_env: cache_env } } }
   }
 }
 
-fn placement_cache_env(placement: SnapshotPlacement, container_path: NonEmptyStr) -> HubCacheEnvironment {
+fn placement_cache_env(placement: gunbc.spark.model_snapshot_acquisition.SnapshotPlacement, container_path: std.types.NonEmptyStr) -> extdeps.huggingface.hub.HubCacheEnvironment {
   match placement {
-    HubCachePlacement { cache_root: _ } => HubCacheEnvironment { hf_hub_cache: Present { value: container_path }, hf_home: none, xdg_cache_home: none }
-    LocalDirectoryPlacement { host_path: _ } => hub_cache_environment_unset
+    gunbc.spark.model_snapshot_acquisition.HubCachePlacement { cache_root: _ } => extdeps.huggingface.hub.HubCacheEnvironment { hf_hub_cache: Present { value: container_path }, hf_home: none, xdg_cache_home: none }
+    gunbc.spark.model_snapshot_acquisition.LocalDirectoryPlacement { host_path: _ } => extdeps.huggingface.hub.hub_cache_environment_unset
   }
 }
 
-fn containerized_hub_cli_for(image: NonEmptyStr, cli_path: NonEmptyStr, placement: SnapshotPlacement, container_path: NonEmptyStr) -> ContainerizedHubCliStanding {
+fn containerized_hub_cli_for(image: std.types.NonEmptyStr, cli_path: std.types.NonEmptyStr, placement: gunbc.spark.model_snapshot_acquisition.SnapshotPlacement, container_path: std.types.NonEmptyStr) -> ContainerizedHubCliStanding {
   containerized_hub_cli(image: image, cli_path: cli_path, placement: placement, container_path: container_path, cache_env: placement_cache_env(placement: placement, container_path: container_path))
 }
 
-fn executor_wrap(executor: SnapshotAcquisitionExecutor, argv: List<String>) -> List<String> {
+fn executor_wrap(executor: SnapshotAcquisitionExecutor, argv: std.types.List<String>) -> std.types.List<String> {
   match executor {
     HostCli => with_execution_sentinel(argv: argv)
     ContainerizedCli { cli: c } =>
       concat(concat(
         ["docker", "run", "--rm", "-v", join([c.host_path as String, ":", c.container_path as String], "")],
-        flat_map(hub_cache_environment_words(env: c.cache_env), w => ["-e", w])),
+        flat_map(extdeps.huggingface.hub.hub_cache_environment_words(env: c.cache_env), w => ["-e", w])),
         ["--entrypoint", "sh", c.image as String,
          "-c", sentinel_command_line(argv: translate_mounted_paths(
            host_path: c.host_path, container_path: c.container_path,
@@ -189,20 +147,20 @@ fn executor_wrap(executor: SnapshotAcquisitionExecutor, argv: List<String>) -> L
   }
 }
 
-data verify_ok_sentinel: NonEmptyStr = "GUNBC-VERIFY-OK" as NonEmptyStr
-data verify_failed_sentinel: NonEmptyStr = "GUNBC-VERIFY-FAILED" as NonEmptyStr
+data verify_ok_sentinel: std.types.NonEmptyStr = "GUNBC-VERIFY-OK" as std.types.NonEmptyStr
+data verify_failed_sentinel: std.types.NonEmptyStr = "GUNBC-VERIFY-FAILED" as std.types.NonEmptyStr
 
-fn translate_mounted_paths(host_path: NonEmptyStr, container_path: NonEmptyStr, argv: List<String>) -> List<String> {
+fn translate_mounted_paths(host_path: std.types.NonEmptyStr, container_path: std.types.NonEmptyStr, argv: std.types.List<String>) -> std.types.List<String> {
   map(argv, w => translate_one_mounted_path(word: w, host_path: host_path, container_path: container_path))
 }
 
-fn translate_one_mounted_path(word: String, host_path: NonEmptyStr, container_path: NonEmptyStr) -> String {
+fn translate_one_mounted_path(word: String, host_path: std.types.NonEmptyStr, container_path: std.types.NonEmptyStr) -> String {
   let from = host_path as String
   let to = container_path as String
   if word == from { to } else { word }
 }
 
-fn sentinel_command_line(argv: List<String>) -> String {
+fn sentinel_command_line(argv: std.types.List<String>) -> String {
   join([
     shell_command_line(argv: argv),
     "; rc=$?; if [ $rc -eq 0 ]; then echo ", verify_ok_sentinel as String,
@@ -211,7 +169,7 @@ fn sentinel_command_line(argv: List<String>) -> String {
   ], "")
 }
 
-fn with_execution_sentinel(argv: List<String>) -> List<String> {
+fn with_execution_sentinel(argv: std.types.List<String>) -> std.types.List<String> {
   ["sh", "-c", sentinel_command_line(argv: argv)]
 }
 
@@ -256,63 +214,63 @@ fn read_instrument_failed_claim(exit_code: Int) -> InstrumentReading {
   }
 }
 
-fn spark_snapshot_observe(ctx: SparkMaterializeContext, verify: List<String>, subject: AcquisitionSubject) -> AcquisitionObservation {
+fn spark_snapshot_observe(ctx: SparkMaterializeContext, verify: std.types.List<String>, subject: gunbc.artifact_acquisition.AcquisitionSubject) -> gunbc.artifact_acquisition.AcquisitionObservation {
   match spark_remote_run(ctx: ctx, argv: ["test", "-d", subject.install_path as String]) {
-    RemoteUnreachable { cause: c, reach: _ } => AcquisitionProbeFailed { reason: c as NonEmptyStr }
+    RemoteUnreachable { cause: c, reach: _ } => gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: c as std.types.NonEmptyStr }
     RemoteRan { exit_code: present, stdout: _, stderr: _ } =>
       if present != 0 {
-        AcquisitionAbsent
+        gunbc.artifact_acquisition.AcquisitionAbsent
       } else {
         spark_snapshot_verify_observation(ctx: ctx, verify: verify)
       }
   }
 }
 
-fn spark_snapshot_verify_observation(ctx: SparkMaterializeContext, verify: List<String>) -> AcquisitionObservation {
+fn spark_snapshot_verify_observation(ctx: SparkMaterializeContext, verify: std.types.List<String>) -> gunbc.artifact_acquisition.AcquisitionObservation {
   match spark_remote_run(ctx: ctx, argv: executor_wrap(executor: ctx.executor, argv: verify)) {
-    RemoteUnreachable { cause: c, reach: _ } => AcquisitionProbeFailed { reason: c as NonEmptyStr }
+    RemoteUnreachable { cause: c, reach: _ } => gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: c as std.types.NonEmptyStr }
     RemoteRan { exit_code: code, stdout: out, stderr: err } =>
       match read_instrument(exit_code: code, stdout: out) {
         InstrumentDidNotRun =>
-          AcquisitionProbeFailed { reason: join(["the verification instrument never executed, so nothing was learned about the snapshot: ", err], "") as NonEmptyStr }
-        InstrumentVerified => AcquisitionVerified
+          gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: join(["the verification instrument never executed, so nothing was learned about the snapshot: ", err], "") as std.types.NonEmptyStr }
+        InstrumentVerified => gunbc.artifact_acquisition.AcquisitionVerified
         InstrumentContradictedItself { detail: d } =>
-          AcquisitionProbeFailed { reason: join(["the verification instrument contradicted itself, so its verdict is unestablished: ", d, ": ", err], "") as NonEmptyStr }
+          gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: join(["the verification instrument contradicted itself, so its verdict is unestablished: ", d, ": ", err], "") as std.types.NonEmptyStr }
         InstrumentRejectedTheSubject =>
-          AcquisitionProbeFailed { reason: join(["verification refused the snapshot and the reason is undetermined -- this is NOT established as a digest mismatch: ", err], "") as NonEmptyStr }
+          gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: join(["verification refused the snapshot and the reason is undetermined -- this is NOT established as a digest mismatch: ", err], "") as std.types.NonEmptyStr }
       }
   }
 }
 
-fn spark_snapshot_ensure_parent(ctx: SparkMaterializeContext, subject: AcquisitionSubject) -> Bool {
+fn spark_snapshot_ensure_parent(ctx: SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject) -> Bool {
   match spark_remote_run(ctx: ctx, argv: ["mkdir", "-p", subject.parent_directory as String]) {
     RemoteUnreachable { cause: _, reach: _ } => false
     RemoteRan { exit_code: e, stdout: _, stderr: _ } => e == 0
   }
 }
 
-fn spark_transfer_unit_for(subject: AcquisitionSubject) -> NonEmptyStr {
-  join(["gunbc-materialize-", spark_transfer_unit_digest(subject: subject)], "") as NonEmptyStr
+fn spark_transfer_unit_for(subject: gunbc.artifact_acquisition.AcquisitionSubject) -> std.types.NonEmptyStr {
+  join(["gunbc-materialize-", spark_transfer_unit_digest(subject: subject)], "") as std.types.NonEmptyStr
 }
 
-fn spark_transfer_unit_digest(subject: AcquisitionSubject) -> String {
-  content_hash_atom(value: join([
+fn spark_transfer_unit_digest(subject: gunbc.artifact_acquisition.AcquisitionSubject) -> String {
+  std.content_hash.content_hash_atom(value: join([
     unit_preimage_component(s: subject.identity as String),
-    unit_preimage_component(s: acquisition_key_wire(key: subject.key) as String),
+    unit_preimage_component(s: gunbc.artifact_acquisition.acquisition_key_wire(key: subject.key) as String),
     unit_preimage_component(s: subject.install_path as String),
-  ], "") as NonEmptyStr).digest as String
+  ], "") as std.types.NonEmptyStr).digest as String
 }
 
 fn unit_preimage_component(s: String) -> String {
   join([to_string(length(s)), ":", s], "")
 }
 
-fn spark_transfer_unit_description(subject: AcquisitionSubject) -> String {
+fn spark_transfer_unit_description(subject: gunbc.artifact_acquisition.AcquisitionSubject) -> String {
   join(["gunbc model snapshot materialize ", subject.identity as String, " -> ", subject.install_path as String], "")
 }
 
-data spark_transfer_poll_budget: Nat = 900
-data spark_transfer_poll_interval_seconds: Nat = 20
+data spark_transfer_poll_budget: std.nat.Nat = 900
+data spark_transfer_poll_interval_seconds: std.nat.Nat = 20
 
 type SparkTransferState
   = TransferAbsent
@@ -321,11 +279,11 @@ type SparkTransferState
   | TransferExitedFailed { status: String }
   | TransferStateUnreadable { cause: String }
 
-fn spark_transfer_state(ctx: SparkMaterializeContext, subject: AcquisitionSubject) -> SparkTransferState {
+fn spark_transfer_state(ctx: SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject) -> SparkTransferState {
   match spark_remote_run(ctx: ctx, argv: ["systemctl", "show", spark_transfer_unit_for(subject: subject) as String, "--property=ActiveState", "--value"]) {
     RemoteUnreachable { cause: c, reach: _ } => TransferStateUnreadable { cause: c }
     RemoteRan { exit_code: _, stdout: raw_state, stderr: _ } => {
-      let state = remote_stdout_as_one_word(stdout: raw_state)
+      let state = gunbc.spark.remote_leg_began.remote_stdout_as_one_word(stdout: raw_state)
       if state == "active" || state == "activating" || state == "deactivating" {
         TransferRunning
       } else if state == "" || state == "inactive" {
@@ -334,14 +292,14 @@ fn spark_transfer_state(ctx: SparkMaterializeContext, subject: AcquisitionSubjec
         match spark_remote_run(ctx: ctx, argv: ["systemctl", "show", spark_transfer_unit_for(subject: subject) as String, "--property=ExecMainStatus", "--value"]) {
           RemoteUnreachable { cause: c, reach: _ } => TransferStateUnreadable { cause: c }
           RemoteRan { exit_code: _, stdout: code, stderr: _ } =>
-            if remote_stdout_as_one_word(stdout: code) == "0" { TransferExitedClean } else { TransferExitedFailed { status: remote_stdout_as_one_word(stdout: code) } }
+            if gunbc.spark.remote_leg_began.remote_stdout_as_one_word(stdout: code) == "0" { TransferExitedClean } else { TransferExitedFailed { status: gunbc.spark.remote_leg_began.remote_stdout_as_one_word(stdout: code) } }
         }
       }
     }
   }
 }
 
-fn spark_transfer_clear(ctx: SparkMaterializeContext, subject: AcquisitionSubject) -> Bool {
+fn spark_transfer_clear(ctx: SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject) -> Bool {
   match spark_remote_run(ctx: ctx, argv: ["systemctl", "reset-failed", spark_transfer_unit_for(subject: subject) as String]) {
     RemoteUnreachable { cause: _, reach: _ } => false
     RemoteRan { exit_code: _, stdout: _, stderr: _ } => true
@@ -353,7 +311,7 @@ type SparkTransferCancel
   | TransferCancelled
   | TransferCancelRefused { cause: String }
 
-fn spark_transfer_cancel(ctx: SparkMaterializeContext, subject: AcquisitionSubject) -> SparkTransferCancel {
+fn spark_transfer_cancel(ctx: SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject) -> SparkTransferCancel {
   match spark_transfer_state(ctx: ctx, subject: subject) {
     TransferStateUnreadable { cause: c } => TransferCancelRefused { cause: join(["the transfer's state could not be read: ", c], "") }
     TransferAbsent => TransferCancelledNothingRunning
@@ -376,37 +334,37 @@ fn spark_transfer_cancel(ctx: SparkMaterializeContext, subject: AcquisitionSubje
 
 type TransferStartOutcome
   = TransferStarted
-  | TransferStartRejected { detail: NonEmptyStr }
-  | TransferStartUnreachable { cause: NonEmptyStr }
+  | TransferStartRejected { detail: std.types.NonEmptyStr }
+  | TransferStartUnreachable { cause: std.types.NonEmptyStr }
 
-fn spark_transfer_start(ctx: SparkMaterializeContext, subject: AcquisitionSubject, origin: AcquisitionSource) -> TransferStartOutcome {
+fn spark_transfer_start(ctx: SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> TransferStartOutcome {
   match origin.locator {
-    SourceUrl { url: u } =>
+    gunbc.artifact_acquisition.SourceUrl { url: u } =>
       TransferStartRejected { detail: join([
         "this source carries a URL locator (", u as String,
         ") and the snapshot transport executes a command on the target; it has no downloader, so there is no argv to run",
-      ], "") as NonEmptyStr }
-    SourceArgv { argv: a } => spark_transfer_start_argv(ctx: ctx, subject: subject, argv: a)
+      ], "") as std.types.NonEmptyStr }
+    gunbc.artifact_acquisition.SourceArgv { argv: a } => spark_transfer_start_argv(ctx: ctx, subject: subject, argv: a)
   }
 }
 
-data spark_transfer_retry_law: RetryLaw = RetryLaw {
-  initial_delay: second(count: 120),
-  delay_cap: second(count: 120),
+data spark_transfer_retry_law: std.retry_law.RetryLaw = std.retry_law.RetryLaw {
+  initial_delay: std.measure.second(count: 120),
+  delay_cap: std.measure.second(count: 120),
   real_work_failure_bound: 1,
 }
 
-data spark_transfer_restart_burst: Nat = 30
-data spark_transfer_restart_interval_seconds: Nat = 21600
+data spark_transfer_restart_burst: std.nat.Nat = 30
+data spark_transfer_restart_interval_seconds: std.nat.Nat = 21600
 
-data spark_transfer_restart_properties: List<String> = [
+data spark_transfer_restart_properties: std.types.List<String> = [
   "--property=Restart=on-failure",
-  join(["--property=RestartSec=", to_string(second_count(s: spark_transfer_retry_law.initial_delay))], ""),
+  join(["--property=RestartSec=", to_string(std.measure.second_count(s: spark_transfer_retry_law.initial_delay))], ""),
   join(["--property=StartLimitIntervalSec=", to_string(spark_transfer_restart_interval_seconds)], ""),
   join(["--property=StartLimitBurst=", to_string(spark_transfer_restart_burst)], ""),
 ]
 
-fn spark_transfer_start_argv(ctx: SparkMaterializeContext, subject: AcquisitionSubject, argv: List<String>) -> TransferStartOutcome {
+fn spark_transfer_start_argv(ctx: SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject, argv: std.types.List<String>) -> TransferStartOutcome {
   match spark_remote_run(ctx: ctx, argv: concat(
     concat([
       "systemd-run",
@@ -415,12 +373,12 @@ fn spark_transfer_start_argv(ctx: SparkMaterializeContext, subject: AcquisitionS
     ], concat(spark_transfer_restart_properties, ["--"])),
     executor_wrap(executor: ctx.executor, argv: argv),
   )) {
-    RemoteUnreachable { cause: c, reach: _ } => TransferStartUnreachable { cause: c as NonEmptyStr }
+    RemoteUnreachable { cause: c, reach: _ } => TransferStartUnreachable { cause: c as std.types.NonEmptyStr }
     RemoteRan { exit_code: e, stdout: _, stderr: err } =>
       if e == 0 {
         TransferStarted
       } else {
-        TransferStartRejected { detail: join(["systemd-run exited ", to_string(e), ": ", err], "") as NonEmptyStr }
+        TransferStartRejected { detail: join(["systemd-run exited ", to_string(e), ": ", err], "") as std.types.NonEmptyStr }
       }
   }
 }
@@ -428,11 +386,11 @@ fn spark_transfer_start_argv(ctx: SparkMaterializeContext, subject: AcquisitionS
 type SparkTransferSupervision
   = SupervisedExitClean
   | SupervisedExitFailed { status: String }
-  | SupervisedStillRunning { polls: Nat }
+  | SupervisedStillRunning { polls: std.nat.Nat }
   | SupervisedTransferUnitAbsent
   | SupervisionLost { cause: String }
 
-fn spark_transfer_supervise(ctx: SparkMaterializeContext, subject: AcquisitionSubject, remaining: Nat) -> SparkTransferSupervision {
+fn spark_transfer_supervise(ctx: SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject, remaining: std.nat.Nat) -> SparkTransferSupervision {
   match spark_transfer_state(ctx: ctx, subject: subject) {
     TransferExitedClean => SupervisedExitClean
     TransferExitedFailed { status: st } => SupervisedExitFailed { status: st }
@@ -452,7 +410,7 @@ fn spark_transfer_supervise(ctx: SparkMaterializeContext, subject: AcquisitionSu
   }
 }
 
-fn spark_transfer_wait_then_poll(ctx: SparkMaterializeContext, subject: AcquisitionSubject, remaining: Nat) -> SparkTransferSupervision {
+fn spark_transfer_wait_then_poll(ctx: SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject, remaining: std.nat.Nat) -> SparkTransferSupervision {
   let slept = spark_remote_run(ctx: ctx, argv: ["sleep", to_string(spark_transfer_poll_interval_seconds)])
   spark_transfer_supervise(ctx: ctx, subject: subject, remaining: remaining - 1)
 }
@@ -462,14 +420,14 @@ type SparkTransferCommand
   | TransferCommandDiffers
   | TransferCommandUnread
 
-fn spark_transfer_command_tag(executor: SnapshotAcquisitionExecutor, argv: List<String>) -> String {
-  join(["cmd=", serialize_content_hash(hash: content_hash_of_value(value: join(executor_wrap(executor: executor, argv: argv), "\n") as NonEmptyStr)) as String], "")
+fn spark_transfer_command_tag(executor: SnapshotAcquisitionExecutor, argv: std.types.List<String>) -> String {
+  join(["cmd=", std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: join(executor_wrap(executor: executor, argv: argv), "\n") as std.types.NonEmptyStr)) as String], "")
 }
 
-fn spark_transfer_runs_command(ctx: SparkMaterializeContext, subject: AcquisitionSubject, origin: AcquisitionSource) -> SparkTransferCommand {
+fn spark_transfer_runs_command(ctx: SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> SparkTransferCommand {
   match origin.locator {
-    SourceUrl { url: _ } => TransferCommandDiffers
-    SourceArgv { argv: a } =>
+    gunbc.artifact_acquisition.SourceUrl { url: _ } => TransferCommandDiffers
+    gunbc.artifact_acquisition.SourceArgv { argv: a } =>
       match spark_remote_run(ctx: ctx, argv: ["systemctl", "show", spark_transfer_unit_for(subject: subject) as String, "--property=Description", "--value"]) {
         RemoteUnreachable { cause: _, reach: _ } => TransferCommandUnread
         RemoteRan { exit_code: code, stdout: out, stderr: _ } =>
@@ -480,29 +438,29 @@ fn spark_transfer_runs_command(ctx: SparkMaterializeContext, subject: Acquisitio
   }
 }
 
-fn spark_snapshot_attempt(ctx: SparkMaterializeContext, verify: List<String>, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
+fn spark_snapshot_attempt(ctx: SparkMaterializeContext, verify: std.types.List<String>, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
   match spark_transfer_state(ctx: ctx, subject: subject) {
-    TransferStateUnreadable { cause: _ } => AttemptUnreachable
+    TransferStateUnreadable { cause: _ } => gunbc.artifact_acquisition.AttemptUnreachable
     TransferRunning =>
       match spark_transfer_runs_command(ctx: ctx, subject: subject, origin: origin) {
         TransferCommandMatches => spark_snapshot_after_transfer(ctx: ctx, verify: verify, subject: subject, origin: origin)
-        TransferCommandUnread => AttemptUnreachable
+        TransferCommandUnread => gunbc.artifact_acquisition.AttemptUnreachable
         TransferCommandDiffers =>
           match spark_transfer_cancel(ctx: ctx, subject: subject) {
-            TransferCancelRefused { cause: _ } => AttemptUnreachable
-            TransferCancelled => if !spark_transfer_clear(ctx: ctx, subject: subject) { AttemptUnreachable } else { spark_snapshot_start_and_supervise(ctx: ctx, verify: verify, subject: subject, origin: origin) }
+            TransferCancelRefused { cause: _ } => gunbc.artifact_acquisition.AttemptUnreachable
+            TransferCancelled => if !spark_transfer_clear(ctx: ctx, subject: subject) { gunbc.artifact_acquisition.AttemptUnreachable } else { spark_snapshot_start_and_supervise(ctx: ctx, verify: verify, subject: subject, origin: origin) }
             TransferCancelledNothingRunning => spark_snapshot_start_and_supervise(ctx: ctx, verify: verify, subject: subject, origin: origin)
           }
       }
     TransferExitedClean =>
       if !spark_transfer_clear(ctx: ctx, subject: subject) {
-        AttemptUnreachable
+        gunbc.artifact_acquisition.AttemptUnreachable
       } else {
         spark_snapshot_start_and_supervise(ctx: ctx, verify: verify, subject: subject, origin: origin)
       }
     TransferExitedFailed { status: _ } =>
       if !spark_transfer_clear(ctx: ctx, subject: subject) {
-        AttemptUnreachable
+        gunbc.artifact_acquisition.AttemptUnreachable
       } else {
         spark_snapshot_start_and_supervise(ctx: ctx, verify: verify, subject: subject, origin: origin)
       }
@@ -510,66 +468,66 @@ fn spark_snapshot_attempt(ctx: SparkMaterializeContext, verify: List<String>, su
   }
 }
 
-fn spark_snapshot_start_and_supervise(ctx: SparkMaterializeContext, verify: List<String>, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
+fn spark_snapshot_start_and_supervise(ctx: SparkMaterializeContext, verify: std.types.List<String>, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
   match spark_transfer_start(ctx: ctx, subject: subject, origin: origin) {
-    TransferStartUnreachable { cause: _ } => AttemptUnreachable
-    TransferStartRejected { detail: d } => AttemptRejected { detail: d }
+    TransferStartUnreachable { cause: _ } => gunbc.artifact_acquisition.AttemptUnreachable
+    TransferStartRejected { detail: d } => gunbc.artifact_acquisition.AttemptRejected { detail: d }
     TransferStarted => spark_snapshot_after_transfer(ctx: ctx, verify: verify, subject: subject, origin: origin)
   }
 }
 
-fn spark_snapshot_after_transfer(ctx: SparkMaterializeContext, verify: List<String>, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
+fn spark_snapshot_after_transfer(ctx: SparkMaterializeContext, verify: std.types.List<String>, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
   match spark_transfer_supervise(ctx: ctx, subject: subject, remaining: spark_transfer_poll_budget) {
-    SupervisionLost { cause: _ } => AttemptUnreachable
+    SupervisionLost { cause: _ } => gunbc.artifact_acquisition.AttemptUnreachable
     SupervisedStillRunning { polls: n } =>
-      AttemptTerminal { outcome: AcquisitionRefused { cause: VerifyMechanismFailed {
+      gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.VerifyMechanismFailed {
         identity: subject.identity,
         source: origin.identity,
         reason: join([
           "the transfer is STILL RUNNING after ", to_string(n),
           " polls and has not been killed; re-run to reattach to it. This is not a failed transfer",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       } } }
     SupervisedExitFailed { status: st } =>
-      AttemptRejected { detail: join(["the transfer unit exited with status ", st, "; the host and command were reached, so this is not a reachability failure"], "") as NonEmptyStr }
+      gunbc.artifact_acquisition.AttemptRejected { detail: join(["the transfer unit exited with status ", st, "; the host and command were reached, so this is not a reachability failure"], "") as std.types.NonEmptyStr }
     SupervisedTransferUnitAbsent => spark_verify_after_transfer(ctx: ctx, verify: verify, subject: subject, origin: origin)
     SupervisedExitClean => spark_verify_after_transfer(ctx: ctx, verify: verify, subject: subject, origin: origin)
   }
 }
 
-fn spark_verify_after_transfer(ctx: SparkMaterializeContext, verify: List<String>, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
+fn spark_verify_after_transfer(ctx: SparkMaterializeContext, verify: std.types.List<String>, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
   match spark_remote_run(ctx: ctx, argv: executor_wrap(executor: ctx.executor, argv: verify)) {
     RemoteUnreachable { cause: c, reach: _ } =>
-      AttemptTerminal { outcome: AcquisitionRefused { cause: VerifyMechanismFailed {
-        identity: subject.identity, source: origin.identity, reason: c as NonEmptyStr,
+      gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.VerifyMechanismFailed {
+        identity: subject.identity, source: origin.identity, reason: c as std.types.NonEmptyStr,
       } } }
     RemoteRan { exit_code: code, stdout: out, stderr: err } =>
       match read_instrument(exit_code: code, stdout: out) {
         InstrumentContradictedItself { detail: d } =>
-          AttemptTerminal { outcome: AcquisitionRefused { cause: VerifyMechanismFailed {
+          gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.VerifyMechanismFailed {
             identity: subject.identity, source: origin.identity,
-            reason: join(["after the transfer the verification instrument contradicted itself, so nothing is established about the bytes: ", d, ": ", err], "") as NonEmptyStr,
+            reason: join(["after the transfer the verification instrument contradicted itself, so nothing is established about the bytes: ", d, ": ", err], "") as std.types.NonEmptyStr,
           } } }
         InstrumentDidNotRun =>
-          AttemptTerminal { outcome: AcquisitionRefused { cause: VerifyMechanismFailed {
+          gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.VerifyMechanismFailed {
             identity: subject.identity, source: origin.identity,
-            reason: join(["the verification instrument never executed after the transfer, so the transferred bytes were never checked: ", err], "") as NonEmptyStr,
+            reason: join(["the verification instrument never executed after the transfer, so the transferred bytes were never checked: ", err], "") as std.types.NonEmptyStr,
           } } }
         InstrumentVerified =>
-          AttemptTerminal { outcome: AcquisitionFetched {
+          gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionFetched {
             identity: subject.identity, install_path: subject.install_path, source: origin,
           } }
         InstrumentRejectedTheSubject =>
-          AttemptTerminal { outcome: AcquisitionRefused { cause: VerifyMechanismFailed {
+          gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.VerifyMechanismFailed {
             identity: subject.identity, source: origin.identity,
-            reason: join(["the transfer completed and verification then refused it; this repository cannot yet distinguish a digest mismatch from an upstream, auth or argument failure in the verifier, so it does NOT claim the bytes are wrong: ", err], "") as NonEmptyStr,
+            reason: join(["the transfer completed and verification then refused it; this repository cannot yet distinguish a digest mismatch from an upstream, auth or argument failure in the verifier, so it does NOT claim the bytes are wrong: ", err], "") as std.types.NonEmptyStr,
           } } }
       }
   }
 }
 
-fn spark_snapshot_handler(ctx: SparkMaterializeContext, verify: List<String>) -> AcquisitionHandler {
-  AcquisitionHandler {
+fn spark_snapshot_handler(ctx: SparkMaterializeContext, verify: std.types.List<String>) -> gunbc.artifact_acquisition.AcquisitionHandler {
+  gunbc.artifact_acquisition.AcquisitionHandler {
     observe: fn(subject) { spark_snapshot_observe(ctx: ctx, verify: verify, subject: subject) },
     ensure_parent: fn(subject) { spark_snapshot_ensure_parent(ctx: ctx, subject: subject) },
     attempt: fn(subject, origin) { spark_snapshot_attempt(ctx: ctx, verify: verify, subject: subject, origin: origin) },
@@ -577,57 +535,57 @@ fn spark_snapshot_handler(ctx: SparkMaterializeContext, verify: List<String>) ->
 }
 
 type SparkMaterializeOutcome
-  = SparkMaterialized { host: HostIdentity, outcome: AcquisitionOutcome }
-  | SparkMaterializeUnpinned { host: HostIdentity }
-  | SparkMaterializeRefused { host: HostIdentity, cause: NonEmptyStr }
+  = SparkMaterialized { host: product.host_identity.HostIdentity, outcome: gunbc.artifact_acquisition.AcquisitionOutcome }
+  | SparkMaterializeUnpinned { host: product.host_identity.HostIdentity }
+  | SparkMaterializeRefused { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
 fn spark_materialize_member(
   ctx: SparkMaterializeContext,
-  role: ModelSnapshotRole,
-  snapshot: ModelSnapshotDesired,
+  role: gunbc.spark.model_snapshot_acquisition.ModelSnapshotRole,
+  snapshot: gunbc.spark.model_snapshot_acquisition.ModelSnapshotDesired,
 ) -> SparkMaterializeOutcome {
   match role {
-    SnapshotReplicaOf { peer_rail_address: peer } =>
+    gunbc.spark.model_snapshot_acquisition.SnapshotReplicaOf { peer_rail_address: peer } =>
       SparkMaterializeRefused {
         host: ctx.host,
         cause: join([
-          "rail replication from ", render_ipv4_address(addr: peer) as String,
+          "rail replication from ", extdeps.network.ipv4.render_ipv4_address(addr: peer) as String,
           " is not realised: its rsync must run host-native while this context applies the containerised Hub executor to every source, so the transfer would be rewritten through the runtime image and its paths translated across a mount that does not apply. The seed path is executed; this one is unbuilt",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
-    SnapshotSeed => spark_materialize_seed(ctx: ctx, role: role, snapshot: snapshot)
+    gunbc.spark.model_snapshot_acquisition.SnapshotSeed => spark_materialize_seed(ctx: ctx, role: role, snapshot: snapshot)
   }
 }
 
 fn spark_materialize_seed(
   ctx: SparkMaterializeContext,
-  role: ModelSnapshotRole,
-  snapshot: ModelSnapshotDesired,
+  role: gunbc.spark.model_snapshot_acquisition.ModelSnapshotRole,
+  snapshot: gunbc.spark.model_snapshot_acquisition.ModelSnapshotDesired,
 ) -> SparkMaterializeOutcome {
-  match model_snapshot_subject_for(role: role, snapshot: snapshot, cache_root: spark_hub_cache_root) {
+  match gunbc.spark.model_snapshot_acquisition.model_snapshot_subject_for(role: role, snapshot: snapshot, cache_root: gunbc.spark.model_snapshot_acquisition.spark_hub_cache_root) {
     Absent => SparkMaterializeUnpinned { host: ctx.host }
     Present { value: subject } =>
       SparkMaterialized {
         host: ctx.host,
-        outcome: acquire_artifact(
+        outcome: gunbc.artifact_acquisition.acquire_artifact(
           subject: subject,
-          handler: spark_snapshot_handler(ctx: ctx, verify: model_snapshot_completion_check_argv(snapshot: snapshot)),
+          handler: spark_snapshot_handler(ctx: ctx, verify: gunbc.spark.model_snapshot_acquisition.model_snapshot_completion_check_argv(snapshot: snapshot)),
         ),
       }
   }
 }
 
-fn spark_argv_run_of_unreachable(cause: String, reach: SparkLegUnreachability) -> ArgvRun {
+fn spark_argv_run_of_unreachable(cause: String, reach: SparkLegUnreachability) -> gunbc.spark.host_effect_quiescence.ArgvRun {
   match reach {
-    LegNotAttempted { cause: _ } => ArgvLegDidNotRun { cause: cause }
-    LegBeginUnobserved { endpoint: _, stderr: _ } => ArgvLegMayHaveRun { cause: cause }
-    LegOverran { endpoint: _, deadline: _ } => ArgvLegMayHaveRun { cause: cause }
+    LegNotAttempted { cause: _ } => gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: cause }
+    LegBeginUnobserved { endpoint: _, stderr: _ } => gunbc.spark.host_effect_quiescence.ArgvLegMayHaveRun { cause: cause }
+    LegOverran { endpoint: _, deadline: _ } => gunbc.spark.host_effect_quiescence.ArgvLegMayHaveRun { cause: cause }
   }
 }
 
-fn spark_remote_argv_run(ctx: SparkMaterializeContext, argv: List<String>) -> ArgvRun {
+fn spark_remote_argv_run(ctx: SparkMaterializeContext, argv: std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun {
   match spark_remote_run(ctx: ctx, argv: argv) {
     RemoteUnreachable { cause: why, reach: r } => spark_argv_run_of_unreachable(cause: why, reach: r)
-    RemoteRan { exit_code: c, stdout: o, stderr: e } => ArgvRan { exit_code: c, stdout: o, stderr: e }
+    RemoteRan { exit_code: c, stdout: o, stderr: e } => gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: c, stdout: o, stderr: e }
   }
 }

@@ -1,180 +1,137 @@
 module test.claim.fleet.site_router_witness
 
-import std.types { Bool, List, String }
-import std.integer { Int }
-import product.placement_supply { PhysicalAssetIdentity }
-import std.optional { Optional, Present, Absent }
-import std.algebra { Empty, Cons, length, non_empty_to_list }
-import std.upsert_decision { Noop, Apply, Refuse }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.goal_assessment {
-  GoalInspected, GoalObservationRefused,
-  GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
-}
-import extdeps.transports.rest { RestTransportRefused }
-import extdeps.mikrotik.routeros {
-  RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire,
-  RouterOsBridgeWire, RouterOsAddressWire, RouterOsInterfaceListMemberWire, RouterOsVethWire, RouterOsBridgePortWire,
-  RouterOsContainerConfigWire, RouterOsContainerEnvWire, RouterOsContainerMountWire, RouterOsContainerWire,
-  RouterOsAddressListEntryWire, RouterOsFilterRuleWire, RouterOsDnsWire, RouterOsDhcpClientWire, RouterOsUpnpWire,
-  RouterOsPoolWire, RouterOsDhcpNetworkWire, RouterOsDhcpServerWire, RouterOsDhcpLeaseWire,
-}
-import gunbc.fleet.site_router_lan {
-  SiteRouterLanWire, RetiredLanStillLeased,
-  AddLanAddress, AddLanPool, AddLanDhcpNetwork, SetLanDhcpServerPool, RemoveRetiredAddress, RemoveRetiredDhcpNetwork, RemoveRetiredPool,
-}
-import gunbc.fleet.site_router_citizenship {
-  SiteRouterCitizenshipWire, NonInternetRefusalMissing, UpnpEnabled,
-  AddNonInternetEntry, AddNonInternetRefusal, SetResolvers, StopPeerResolvers, DisableUpnp,
-}
-import gunbc.fleet.site_router_tailnet {
-  SiteRouterTailnetWire, ReplaceTailscaleEnv, TailscaleContainerStopped, TailscaleContainerDiffers, TailscaleContainerMissing,
-  AddContainerBridge, AddContainerBridgeAddress, AddContainerBridgeToLan, AddContainerVeth, AddContainerVethToBridge,
-  SetContainerConfig, AddTailscaleEnv, AddTailscaleAuthKeyEnv, AddTailscaleStateMount, AddTailscaleContainer, StartTailscaleContainer,
-}
-import gunbc.tailscale_operator_acl { expected_tailscale_acl_json }
-import gunbc.fleet.site_router_site { SiteRouterSite, site_router_01, site_routers, site_router_lan_overlaps }
-import extdeps.network.ipv4 { Ipv4InterfaceAddress, ipv4_address }
-import gunbc.fleet.site_router {
-  SiteRouterRead, SiteRouterReadTaken, SiteRouterReadRefused,
-  SiteRouterObserveRefusal, SiteRouterUnread, EthernetFieldUnmodelled, PlatformFieldUnmodelled,
-  SiteRouterPlatformWire,
-  SiteRouterDeviation, LanOverlapsUpstream, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, LanPartDiffers, EthernetCountDiffers, TailnetPartDiffers, CitizenshipPartDiffers,
-  site_router_intent, inspect_site_router,
-  SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, ConvergeTailnetPart, ConvergeCitizenshipPart, ConvergeLanPart, decide_site_router,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn port(name: String) -> extdeps.mikrotik.routeros.RouterOsEthernetWire {
+  extdeps.mikrotik.routeros.RouterOsEthernetWire { name: name, disabled: "false", running: "false" }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn port(name: String) -> RouterOsEthernetWire {
-  RouterOsEthernetWire { name: name, disabled: "false", running: "false" }
-}
-
-fn ports(n: String) -> List<RouterOsEthernetWire> {
+fn ports(n: String) -> std.types.List<extdeps.mikrotik.routeros.RouterOsEthernetWire> {
   let nine = [port(name: "ether1"), port(name: "ether2"), port(name: "ether3"), port(name: "ether4"),
     port(name: "ether5"), port(name: "ether6"), port(name: "ether7"), port(name: "ether8"), port(name: "sfp-sfpplus1")]
   if n == "eight" { filter(nine, p => p.name != "sfp-sfpplus1") } else { nine }
 }
 
-fn factory_platform() -> SiteRouterPlatformWire {
+fn factory_platform() -> gunbc.fleet.site_router.SiteRouterPlatformWire {
   platform_with_firmware(current: "7.24.8", available: "7.24.8")
 }
 
-fn platform_with_firmware(current: String, available: String) -> SiteRouterPlatformWire {
+fn platform_with_firmware(current: String, available: String) -> gunbc.fleet.site_router.SiteRouterPlatformWire {
   platform_with(current: current, available: available, container: "true")
 }
 
-fn tailscale_container(status: String, image: String) -> RouterOsContainerWire {
-  RouterOsContainerWire {
-    id: "*1", name: Present { value: "tailscale" }, remote_image: Present { value: image },
-    interface: Present { value: "veth-tailscale" }, root_dir: Present { value: "/containers/tailscale" },
-    envlists: Present { value: "tailscale" }, mountlists: Present { value: "tailscale" }, start_on_boot: Present { value: "true" },
-    status: Present { value: status }, running: Absent, stopped: Absent,
+fn tailscale_container(status: String, image: String) -> extdeps.mikrotik.routeros.RouterOsContainerWire {
+  extdeps.mikrotik.routeros.RouterOsContainerWire {
+    id: "*1", name: std.optional.Present { value: "tailscale" }, remote_image: std.optional.Present { value: image },
+    interface: std.optional.Present { value: "veth-tailscale" }, root_dir: std.optional.Present { value: "/containers/tailscale" },
+    envlists: std.optional.Present { value: "tailscale" }, mountlists: std.optional.Present { value: "tailscale" }, start_on_boot: std.optional.Present { value: "true" },
+    status: std.optional.Present { value: status }, running: std.optional.Absent, stopped: std.optional.Absent,
   }
 }
 
-fn env(key: String, value: String) -> RouterOsContainerEnvWire {
-  RouterOsContainerEnvWire { id: concat("*", key), list: "tailscale", key: key, value: Present { value: value } }
+fn env(key: String, value: String) -> extdeps.mikrotik.routeros.RouterOsContainerEnvWire {
+  extdeps.mikrotik.routeros.RouterOsContainerEnvWire { id: concat("*", key), list: "tailscale", key: key, value: std.optional.Present { value: value } }
 }
 
-fn tailnet_with(containers: List<RouterOsContainerWire>) -> SiteRouterTailnetWire {
-  SiteRouterTailnetWire {
-    bridges: [RouterOsBridgeWire { name: "bridge" }, RouterOsBridgeWire { name: "containers" }],
-    addresses: [RouterOsAddressWire { id: "*A1", address: "10.57.165.1/24", interface: "bridge" }, RouterOsAddressWire { id: "*A2", address: "172.30.88.1/30", interface: "containers" }],
-    list_members: [RouterOsInterfaceListMemberWire { list: "LAN", interface: "bridge" }, RouterOsInterfaceListMemberWire { list: "LAN", interface: "containers" }],
-    veths: [RouterOsVethWire { name: "veth-tailscale", address: Present { value: "172.30.88.2/30" }, gateway: Present { value: "172.30.88.1" } }],
-    bridge_ports: [RouterOsBridgePortWire { bridge: "containers", interface: "veth-tailscale" }],
-    config: RouterOsContainerConfigWire { registry_url: Present { value: "https://registry-1.docker.io" }, tmpdir: Present { value: "/containers/tmp" } },
+fn tailnet_with(containers: std.types.List<extdeps.mikrotik.routeros.RouterOsContainerWire>) -> gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
+  gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
+    bridges: [extdeps.mikrotik.routeros.RouterOsBridgeWire { name: "bridge" }, extdeps.mikrotik.routeros.RouterOsBridgeWire { name: "containers" }],
+    addresses: [extdeps.mikrotik.routeros.RouterOsAddressWire { id: "*A1", address: "10.57.165.1/24", interface: "bridge" }, extdeps.mikrotik.routeros.RouterOsAddressWire { id: "*A2", address: "172.30.88.1/30", interface: "containers" }],
+    list_members: [extdeps.mikrotik.routeros.RouterOsInterfaceListMemberWire { list: "LAN", interface: "bridge" }, extdeps.mikrotik.routeros.RouterOsInterfaceListMemberWire { list: "LAN", interface: "containers" }],
+    veths: [extdeps.mikrotik.routeros.RouterOsVethWire { name: "veth-tailscale", address: std.optional.Present { value: "172.30.88.2/30" }, gateway: std.optional.Present { value: "172.30.88.1" } }],
+    bridge_ports: [extdeps.mikrotik.routeros.RouterOsBridgePortWire { bridge: "containers", interface: "veth-tailscale" }],
+    config: extdeps.mikrotik.routeros.RouterOsContainerConfigWire { registry_url: std.optional.Present { value: "https://registry-1.docker.io" }, tmpdir: std.optional.Present { value: "/containers/tmp" } },
     envs: [
       env(key: "TS_HOSTNAME", value: "router-01"), env(key: "TS_ROUTES", value: "10.57.165.0/24"),
       env(key: "TS_USERSPACE", value: "true"), env(key: "TS_STATE_DIR", value: "/var/lib/tailscale"),
       env(key: "TS_AUTH_ONCE", value: "true"), env(key: "TS_AUTHKEY", value: "tskey-auth-probe-secret"),
     ],
-    mounts: [RouterOsContainerMountWire { list: "tailscale", src: "/containers/tailscale-state", dst: "/var/lib/tailscale" }],
+    mounts: [extdeps.mikrotik.routeros.RouterOsContainerMountWire { list: "tailscale", src: "/containers/tailscale-state", dst: "/var/lib/tailscale" }],
     containers: containers,
   }
 }
 
-fn tailnet_converged() -> SiteRouterTailnetWire {
+fn tailnet_converged() -> gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
   tailnet_with(containers: [tailscale_container(status: "running", image: "tailscale/tailscale:v1.104.7")])
 }
 
-fn tailnet_bare() -> SiteRouterTailnetWire {
-  SiteRouterTailnetWire {
-    bridges: [RouterOsBridgeWire { name: "bridge" }],
-    addresses: [RouterOsAddressWire { id: "*A1", address: "10.57.165.1/24", interface: "bridge" }],
-    list_members: [RouterOsInterfaceListMemberWire { list: "LAN", interface: "bridge" }],
+fn tailnet_bare() -> gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
+  gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
+    bridges: [extdeps.mikrotik.routeros.RouterOsBridgeWire { name: "bridge" }],
+    addresses: [extdeps.mikrotik.routeros.RouterOsAddressWire { id: "*A1", address: "10.57.165.1/24", interface: "bridge" }],
+    list_members: [extdeps.mikrotik.routeros.RouterOsInterfaceListMemberWire { list: "LAN", interface: "bridge" }],
     veths: [], bridge_ports: [],
-    config: RouterOsContainerConfigWire { registry_url: Absent, tmpdir: Present { value: "" } },
+    config: extdeps.mikrotik.routeros.RouterOsContainerConfigWire { registry_url: std.optional.Absent, tmpdir: std.optional.Present { value: "" } },
     envs: [], mounts: [], containers: [],
   }
 }
 
-fn non_internet(address: String) -> RouterOsAddressListEntryWire {
-  RouterOsAddressListEntryWire { list: "non-internet", address: address }
+fn non_internet(address: String) -> extdeps.mikrotik.routeros.RouterOsAddressListEntryWire {
+  extdeps.mikrotik.routeros.RouterOsAddressListEntryWire { list: "non-internet", address: address }
 }
 
-fn citizenship_with(rule_disabled: String, upnp: String) -> SiteRouterCitizenshipWire {
-  SiteRouterCitizenshipWire {
+fn citizenship_with(rule_disabled: String, upnp: String) -> gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipWire {
+  gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipWire {
     address_list: [
       non_internet(address: "10.0.0.0/8"), non_internet(address: "172.16.0.0/12"), non_internet(address: "192.168.0.0/16"),
       non_internet(address: "100.64.0.0/10"), non_internet(address: "169.254.0.0/16"), non_internet(address: "127.0.0.0/8"),
       non_internet(address: "224.0.0.0/4"),
     ],
     filter: [
-      RouterOsFilterRuleWire { chain: "forward", action: "fasttrack-connection", out_interface_list: Absent, dst_address_list: Absent, disabled: Present { value: "false" } },
-      RouterOsFilterRuleWire { chain: "forward", action: "reject", out_interface_list: Present { value: "WAN" }, dst_address_list: Present { value: "non-internet" }, disabled: Present { value: rule_disabled } },
+      extdeps.mikrotik.routeros.RouterOsFilterRuleWire { chain: "forward", action: "fasttrack-connection", out_interface_list: std.optional.Absent, dst_address_list: std.optional.Absent, disabled: std.optional.Present { value: "false" } },
+      extdeps.mikrotik.routeros.RouterOsFilterRuleWire { chain: "forward", action: "reject", out_interface_list: std.optional.Present { value: "WAN" }, dst_address_list: std.optional.Present { value: "non-internet" }, disabled: std.optional.Present { value: rule_disabled } },
     ],
-    dns: RouterOsDnsWire { servers: Present { value: "1.1.1.1" } },
-    dhcp_clients: [RouterOsDhcpClientWire { id: "*1", interface: "ether1", use_peer_dns: Present { value: "false" } }],
-    upnp: RouterOsUpnpWire { enabled: Present { value: upnp } },
+    dns: extdeps.mikrotik.routeros.RouterOsDnsWire { servers: std.optional.Present { value: "1.1.1.1" } },
+    dhcp_clients: [extdeps.mikrotik.routeros.RouterOsDhcpClientWire { id: "*1", interface: "ether1", use_peer_dns: std.optional.Present { value: "false" } }],
+    upnp: extdeps.mikrotik.routeros.RouterOsUpnpWire { enabled: std.optional.Present { value: upnp } },
   }
 }
 
-fn citizenship_converged() -> SiteRouterCitizenshipWire {
+fn citizenship_converged() -> gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipWire {
   citizenship_with(rule_disabled: "false", upnp: "false")
 }
 
-fn citizenship_factory() -> SiteRouterCitizenshipWire {
-  SiteRouterCitizenshipWire {
+fn citizenship_factory() -> gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipWire {
+  gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipWire {
     address_list: [],
-    filter: [RouterOsFilterRuleWire { chain: "forward", action: "fasttrack-connection", out_interface_list: Absent, dst_address_list: Absent, disabled: Present { value: "false" } }],
-    dns: RouterOsDnsWire { servers: Present { value: "" } },
-    dhcp_clients: [RouterOsDhcpClientWire { id: "*1", interface: "ether1", use_peer_dns: Present { value: "true" } }],
-    upnp: RouterOsUpnpWire { enabled: Present { value: "false" } },
+    filter: [extdeps.mikrotik.routeros.RouterOsFilterRuleWire { chain: "forward", action: "fasttrack-connection", out_interface_list: std.optional.Absent, dst_address_list: std.optional.Absent, disabled: std.optional.Present { value: "false" } }],
+    dns: extdeps.mikrotik.routeros.RouterOsDnsWire { servers: std.optional.Present { value: "" } },
+    dhcp_clients: [extdeps.mikrotik.routeros.RouterOsDhcpClientWire { id: "*1", interface: "ether1", use_peer_dns: std.optional.Present { value: "true" } }],
+    upnp: extdeps.mikrotik.routeros.RouterOsUpnpWire { enabled: std.optional.Present { value: "false" } },
   }
 }
 
-fn platform_with(current: String, available: String, container: String) -> SiteRouterPlatformWire {
+fn platform_with(current: String, available: String, container: String) -> gunbc.fleet.site_router.SiteRouterPlatformWire {
   platform_with_tailnet(current: current, available: available, container: container, tailnet: tailnet_converged())
 }
 
-fn platform_with_tailnet(current: String, available: String, container: String, tailnet: SiteRouterTailnetWire) -> SiteRouterPlatformWire {
+fn platform_with_tailnet(current: String, available: String, container: String, tailnet: gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire) -> gunbc.fleet.site_router.SiteRouterPlatformWire {
   platform_with_parts(current: current, available: available, container: container, tailnet: tailnet, citizenship: citizenship_converged())
 }
 
-fn platform_with_parts(current: String, available: String, container: String, tailnet: SiteRouterTailnetWire, citizenship: SiteRouterCitizenshipWire) -> SiteRouterPlatformWire {
+fn platform_with_parts(current: String, available: String, container: String, tailnet: gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire, citizenship: gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipWire) -> gunbc.fleet.site_router.SiteRouterPlatformWire {
   platform_with_lan(current: current, available: available, container: container, tailnet: tailnet, citizenship: citizenship, lan: lan_converged())
 }
 
-fn pool(id: String, name: String, ranges: String) -> RouterOsPoolWire {
-  RouterOsPoolWire { id: id, name: name, ranges: ranges }
+fn pool(id: String, name: String, ranges: String) -> extdeps.mikrotik.routeros.RouterOsPoolWire {
+  extdeps.mikrotik.routeros.RouterOsPoolWire { id: id, name: name, ranges: ranges }
 }
 
-fn dhcp_network(id: String, address: String, gateway: String) -> RouterOsDhcpNetworkWire {
-  RouterOsDhcpNetworkWire { id: id, address: address, gateway: Present { value: gateway }, dns_server: Present { value: gateway } }
+fn dhcp_network(id: String, address: String, gateway: String) -> extdeps.mikrotik.routeros.RouterOsDhcpNetworkWire {
+  extdeps.mikrotik.routeros.RouterOsDhcpNetworkWire { id: id, address: address, gateway: std.optional.Present { value: gateway }, dns_server: std.optional.Present { value: gateway } }
 }
 
-fn dhcp_server(pool: String) -> RouterOsDhcpServerWire {
-  RouterOsDhcpServerWire { id: "*S1", name: "defconf", interface: "bridge", address_pool: Present { value: pool } }
+fn dhcp_server(pool: String) -> extdeps.mikrotik.routeros.RouterOsDhcpServerWire {
+  extdeps.mikrotik.routeros.RouterOsDhcpServerWire { id: "*S1", name: "defconf", interface: "bridge", address_pool: std.optional.Present { value: pool } }
 }
 
-fn lease(address: String) -> RouterOsDhcpLeaseWire {
-  RouterOsDhcpLeaseWire { id: "*L1", address: address, mac_address: Present { value: "02:00:00:00:00:01" }, status: Present { value: "bound" } }
+fn lease(address: String) -> extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire {
+  extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire { id: "*L1", address: address, mac_address: std.optional.Present { value: "02:00:00:00:00:01" }, status: std.optional.Present { value: "bound" } }
 }
 
-fn lan_converged() -> SiteRouterLanWire {
-  SiteRouterLanWire {
+fn lan_converged() -> gunbc.fleet.site_router_lan.SiteRouterLanWire {
+  gunbc.fleet.site_router_lan.SiteRouterLanWire {
     pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
     networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
     servers: [dhcp_server(pool: "lan")],
@@ -182,49 +139,49 @@ fn lan_converged() -> SiteRouterLanWire {
   }
 }
 
-fn platform_with_lan(current: String, available: String, container: String, tailnet: SiteRouterTailnetWire, citizenship: SiteRouterCitizenshipWire, lan: SiteRouterLanWire) -> SiteRouterPlatformWire {
-  SiteRouterPlatformWire {
+fn platform_with_lan(current: String, available: String, container: String, tailnet: gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire, citizenship: gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipWire, lan: gunbc.fleet.site_router_lan.SiteRouterLanWire) -> gunbc.fleet.site_router.SiteRouterPlatformWire {
+  gunbc.fleet.site_router.SiteRouterPlatformWire {
     free_hdd_space: "800000000",
     total_hdd_space: "1073741824",
-    packages: [RouterOsPackageWire { name: "routeros", version: "7.20.8", disabled: "false" }],
-    device_mode: RouterOsDeviceModeWire { mode: "advanced", container: container },
-    routerboard: RouterOsRouterboardWire { current_firmware: current, upgrade_firmware: available },
+    packages: [extdeps.mikrotik.routeros.RouterOsPackageWire { name: "routeros", version: "7.20.8", disabled: "false" }],
+    device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: container },
+    routerboard: extdeps.mikrotik.routeros.RouterOsRouterboardWire { current_firmware: current, upgrade_firmware: available },
     tailnet: tailnet,
     citizenship: citizenship,
     lan: lan,
   }
 }
 
-fn read_with_tailnet(container: String, tailnet: SiteRouterTailnetWire) -> SiteRouterRead {
-  SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
+fn read_with_tailnet(container: String, tailnet: gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire) -> gunbc.fleet.site_router.SiteRouterRead {
+  gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
     platform: platform_with_tailnet(current: "7.24.8", available: "7.24.8", container: container, tailnet: tailnet) }
 }
 
-fn read(identity: String, version: String, ethernet: List<RouterOsEthernetWire>) -> SiteRouterRead {
-  SiteRouterReadTaken { identity: identity, board_name: "probe-board", version: version, ethernet: ethernet, platform: factory_platform() }
+fn read(identity: String, version: String, ethernet: std.types.List<extdeps.mikrotik.routeros.RouterOsEthernetWire>) -> gunbc.fleet.site_router.SiteRouterRead {
+  gunbc.fleet.site_router.SiteRouterReadTaken { identity: identity, board_name: "probe-board", version: version, ethernet: ethernet, platform: factory_platform() }
 }
 
-fn satisfied(r: SiteRouterRead) -> Bool {
-  match inspect_site_router(site: site_router_01, read: r) {
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: e } } =>
+fn satisfied(r: gunbc.fleet.site_router.SiteRouterRead) -> Bool {
+  match gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r) {
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: e } } =>
       e.board_name == "probe-board"
     _ => false
   }
 }
 
-fn only_deviation(r: SiteRouterRead) -> Optional<SiteRouterDeviation> {
-  match inspect_site_router(site: site_router_01, read: r) {
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
+fn only_deviation(r: gunbc.fleet.site_router.SiteRouterRead) -> std.optional.Optional<gunbc.fleet.site_router.SiteRouterDeviation> {
+  match gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r) {
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations: ds } } =>
       match ds.tail {
-        Empty => Present { value: ds.head }
-        _ => Absent
+        std.algebra.Empty => std.optional.Present { value: ds.head }
+        _ => std.optional.Absent
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
 test fn witness_the_goal_derives_from_the_asset_and_the_board() -> Bool {
-  let g = site_router_intent(site: site_router_01)
+  let g = gunbc.fleet.site_router.site_router_intent(site: gunbc.fleet.site_router_site.site_router_01)
   (g.identity as String) == "router-01" && g.routeros_major_version == 7 && g.ethernet_interfaces == 9
     && (g.routeros_release as String) == "7.24.8" && (g.update_channel as String) == "long-term"
 }
@@ -235,18 +192,18 @@ test fn witness_a_matching_router_converges() -> Bool {
 
 test fn witness_a_factory_identity_diverges_on_identity_alone() -> Bool {
   match only_deviation(r: read(identity: "MikroTik", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"))) {
-    Present { value: IdentityDiffers { desired: d, reported: rep } } => (d as String) == "router-01" && rep == "MikroTik"
+    std.optional.Present { value: gunbc.fleet.site_router.IdentityDiffers { desired: d, reported: rep } } => (d as String) == "router-01" && rep == "MikroTik"
     _ => false
   }
 }
 
 test fn witness_another_routeros_major_diverges() -> Bool {
   let six = match only_deviation(r: read(identity: "router-01", version: "6.49.10 (long-term)", ethernet: ports(n: "nine"))) {
-    Present { value: RouterOsMajorDiffers { desired: d, reported_version: v } } => d == 7 && v == "6.49.10 (long-term)"
+    std.optional.Present { value: gunbc.fleet.site_router.RouterOsMajorDiffers { desired: d, reported_version: v } } => d == 7 && v == "6.49.10 (long-term)"
     _ => false
   }
   let seventeen = match only_deviation(r: read(identity: "router-01", version: "17.1", ethernet: ports(n: "nine"))) {
-    Present { value: RouterOsMajorDiffers { desired: _, reported_version: _ } } => true
+    std.optional.Present { value: gunbc.fleet.site_router.RouterOsMajorDiffers { desired: _, reported_version: _ } } => true
     _ => false
   }
   six && seventeen
@@ -254,87 +211,87 @@ test fn witness_another_routeros_major_diverges() -> Bool {
 
 test fn witness_a_missing_interface_diverges() -> Bool {
   match only_deviation(r: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "eight"))) {
-    Present { value: EthernetCountDiffers { desired: d, reported: n } } => d == 9 && n == 8
+    std.optional.Present { value: gunbc.fleet.site_router.EthernetCountDiffers { desired: d, reported: n } } => d == 9 && n == 8
     _ => false
   }
 }
 
 test fn witness_an_unmodelled_wire_boolean_refuses_the_observation() -> Bool {
-  let odd = [RouterOsEthernetWire { name: "ether3", disabled: "false", running: "maybe" }]
-  match inspect_site_router(site: site_router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: odd)) {
-    GoalObservationRefused { subject: _, goal: _, request: _, cause: EthernetFieldUnmodelled { interface: i, field: f, wire: w } } =>
+  let odd = [extdeps.mikrotik.routeros.RouterOsEthernetWire { name: "ether3", disabled: "false", running: "maybe" }]
+  match gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: odd)) {
+    std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: gunbc.fleet.site_router.EthernetFieldUnmodelled { interface: i, field: f, wire: w } } =>
       i == "ether3" && (f as String) == "running" && w == "maybe"
     _ => false
   }
 }
 
 test fn witness_a_refused_read_is_not_assessed() -> Bool {
-  let refused = SiteRouterReadRefused {
+  let refused = gunbc.fleet.site_router.SiteRouterReadRefused {
     operation: "routeros.Rest.GetIdentity",
-    refusal: RestTransportRefused { cause: "connection refused" },
+    refusal: extdeps.transports.rest.RestTransportRefused { cause: "connection refused" },
   }
-  match inspect_site_router(site: site_router_01, read: refused) {
-    GoalObservationRefused { subject: _, goal: _, request: _, cause: SiteRouterUnread { operation: o, refusal: _ } } =>
+  match gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: refused) {
+    std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: gunbc.fleet.site_router.SiteRouterUnread { operation: o, refusal: _ } } =>
       (o as String) == "routeros.Rest.GetIdentity"
     _ => false
   }
 }
 
 test fn witness_a_factory_router_is_renamed_then_upgraded() -> Bool {
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read(identity: "MikroTik", version: "7.20.8 (long-term)", ethernet: ports(n: "nine")))) {
-    Apply { plan: Cons { head: SetRouterIdentity { name: n }, tail: Cons { head: UpgradeRouterOs { channel: c, target_release: r }, tail: Empty } } } =>
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read(identity: "MikroTik", version: "7.20.8 (long-term)", ethernet: ports(n: "nine")))) {
+    std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.SetRouterIdentity { name: n }, tail: std.algebra.Cons { head: gunbc.fleet.site_router.UpgradeRouterOs { channel: c, target_release: r }, tail: std.algebra.Empty } } } =>
       (n as String) == "router-01" && (c as String) == "long-term" && (r as String) == "7.24.8"
     _ => false
   }
 }
 
 test fn witness_a_converged_router_is_a_noop() -> Bool {
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "nine")))) {
-    Noop => true
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "nine")))) {
+    std.upsert_decision.Noop => true
     _ => false
   }
 }
 
 test fn witness_an_unremedied_deviation_refuses_the_whole_plan() -> Bool {
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read(identity: "MikroTik", version: "6.49.10 (long-term)", ethernet: ports(n: "nine")))) {
-    Refuse { reason: r } => contains(r as String, "RouterOsMajorDiffers")
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read(identity: "MikroTik", version: "6.49.10 (long-term)", ethernet: ports(n: "nine")))) {
+    std.upsert_decision.Refuse { reason: r } => contains(r as String, "RouterOsMajorDiffers")
     _ => false
   }
 }
 
 test fn witness_an_unobserved_router_is_not_changed() -> Bool {
-  let refused = SiteRouterReadRefused {
+  let refused = gunbc.fleet.site_router.SiteRouterReadRefused {
     operation: "routeros.Rest.GetIdentity",
-    refusal: RestTransportRefused { cause: "connection refused" },
+    refusal: extdeps.transports.rest.RestTransportRefused { cause: "connection refused" },
   }
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: refused)) {
-    Refuse { reason: r } => contains(r as String, "could not be observed")
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: refused)) {
+    std.upsert_decision.Refuse { reason: r } => contains(r as String, "could not be observed")
     _ => false
   }
 }
 
 test fn witness_the_platform_is_observed() -> Bool {
-  match inspect_site_router(site: site_router_01, read: read(identity: "router-01", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"))) {
-    GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: _ } =>
-      o.platform.container_mode && o.platform.free_hdd_space == "800000000" && length(xs: o.platform.packages) == 1
+  match gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read(identity: "router-01", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"))) {
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: _ } =>
+      o.platform.container_mode && o.platform.free_hdd_space == "800000000" && std.algebra.length(xs: o.platform.packages) == 1
     _ => false
   }
 }
 
 test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
-  let odd = SiteRouterReadTaken {
+  let odd = gunbc.fleet.site_router.SiteRouterReadTaken {
     identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"),
-    platform: SiteRouterPlatformWire {
+    platform: gunbc.fleet.site_router.SiteRouterPlatformWire {
       free_hdd_space: "1", total_hdd_space: "1", packages: [],
-      device_mode: RouterOsDeviceModeWire { mode: "advanced", container: "yes" },
-      routerboard: RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
+      device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: "yes" },
+      routerboard: extdeps.mikrotik.routeros.RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
       tailnet: tailnet_converged(),
       citizenship: citizenship_converged(),
       lan: lan_converged(),
     },
   }
-  match inspect_site_router(site: site_router_01, read: odd) {
-    GoalObservationRefused { subject: _, goal: _, request: _, cause: PlatformFieldUnmodelled { subject: n, field: f, wire: w } } =>
+  match gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: odd) {
+    std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: gunbc.fleet.site_router.PlatformFieldUnmodelled { subject: n, field: f, wire: w } } =>
       n == "device-mode" && (f as String) == "container" && w == "yes"
     _ => false
   }
@@ -343,11 +300,11 @@ test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
 test fn witness_an_older_release_is_upgraded_to_the_pin() -> Bool {
   let r = read(identity: "router-01", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"))
   let deviation = match only_deviation(r: r) {
-    Present { value: RouterOsReleaseDiffers { desired: d, reported_version: v } } => (d as String) == "7.24.8" && v == "7.20.8 (long-term)"
+    std.optional.Present { value: gunbc.fleet.site_router.RouterOsReleaseDiffers { desired: d, reported_version: v } } => (d as String) == "7.24.8" && v == "7.20.8 (long-term)"
     _ => false
   }
-  let plan = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Apply { plan: Cons { head: UpgradeRouterOs { channel: c, target_release: v }, tail: Empty } } => (c as String) == "long-term" && (v as String) == "7.24.8"
+  let plan = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.UpgradeRouterOs { channel: c, target_release: v }, tail: std.algebra.Empty } } => (c as String) == "long-term" && (v as String) == "7.24.8"
     _ => false
   }
   deviation && plan
@@ -355,65 +312,65 @@ test fn witness_an_older_release_is_upgraded_to_the_pin() -> Bool {
 
 test fn witness_a_release_prefix_is_not_the_pin() -> Bool {
   match only_deviation(r: read(identity: "router-01", version: "7.24.80 (testing)", ethernet: ports(n: "nine"))) {
-    Present { value: RouterOsReleaseDiffers { desired: _, reported_version: v } } => v == "7.24.80 (testing)"
+    std.optional.Present { value: gunbc.fleet.site_router.RouterOsReleaseDiffers { desired: _, reported_version: v } } => v == "7.24.80 (testing)"
     _ => false
   }
 }
 
 test fn witness_firmware_behind_on_the_pin_is_upgraded() -> Bool {
-  let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.24.8") }
+  let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.24.8") }
   let deviation = match only_deviation(r: r) {
-    Present { value: RouterBootFirmwareBehind { current: c, available: a } } => c == "7.20.8" && a == "7.24.8"
+    std.optional.Present { value: gunbc.fleet.site_router.RouterBootFirmwareBehind { current: c, available: a } } => c == "7.20.8" && a == "7.24.8"
     _ => false
   }
-  let plan = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Apply { plan: Cons { head: UpgradeRouterBootFirmware, tail: Empty } } => true
+  let plan = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.UpgradeRouterBootFirmware, tail: std.algebra.Empty } } => true
     _ => false
   }
   deviation && plan
 }
 
 test fn witness_firmware_waits_for_the_pinned_release() -> Bool {
-  let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.20.9") }
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Apply { plan: Cons { head: UpgradeRouterOs { channel: _, target_release: _ }, tail: Empty } } => true
+  let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.20.9") }
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.UpgradeRouterOs { channel: _, target_release: _ }, tail: std.algebra.Empty } } => true
     _ => false
   }
 }
 
 test fn witness_container_mode_off_is_refused_by_the_automatic_plan() -> Bool {
-  let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
+  let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
   let deviation = match only_deviation(r: r) {
-    Present { value: ContainerModeOff } => true
+    std.optional.Present { value: gunbc.fleet.site_router.ContainerModeOff } => true
     _ => false
   }
-  let refused = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Refuse { reason: x } => contains(x as String, "ContainerModeOff")
+  let refused = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Refuse { reason: x } => contains(x as String, "ContainerModeOff")
     _ => false
   }
   deviation && refused
 }
 
 test fn witness_container_mode_waits_for_the_pinned_release() -> Bool {
-  let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.20.8", available: "7.20.8", container: "false") }
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Apply { plan: Cons { head: UpgradeRouterOs { channel: _, target_release: _ }, tail: Empty } } => true
+  let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.20.8", available: "7.20.8", container: "false") }
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.UpgradeRouterOs { channel: _, target_release: _ }, tail: std.algebra.Empty } } => true
     _ => false
   }
 }
 
 test fn witness_a_bare_router_plans_the_whole_tailscale_part_in_dependency_order() -> Bool {
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_with_tailnet(container: "true", tailnet: tailnet_bare()))) {
-    Apply { plan: cs } =>
-      length(xs: cs) == 14
-        && (match first(cs) { Present { value: ConvergeTailnetPart { change: AddContainerBridge { name: n } } } => (n as String) == "containers"  _ => false })
-        && any(cs, c => match c { ConvergeTailnetPart { change: AddTailscaleContainer { name: _, remote_image: i, interface: v, envlists: _, mountlists: _, root_dir: _, hostname: h } } =>
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_with_tailnet(container: "true", tailnet: tailnet_bare()))) {
+    std.upsert_decision.Apply { plan: cs } =>
+      std.algebra.length(xs: cs) == 14
+        && (match first(cs) { std.optional.Present { value: gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.AddContainerBridge { name: n } } } => (n as String) == "containers"  _ => false })
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.AddTailscaleContainer { name: _, remote_image: i, interface: v, envlists: _, mountlists: _, root_dir: _, hostname: h } } =>
               (i as String) == "tailscale/tailscale:v1.104.7" && (v as String) == "veth-tailscale" && (h as String) == "router-01"
             _ => false })
-        && (match cs.skip(n: 13).first() { Present { value: ConvergeTailnetPart { change: AddTailscaleContainer { name: _, remote_image: _, interface: _, envlists: _, mountlists: _, root_dir: _, hostname: _ } } } => true  _ => false })
-        && any(cs, c => match c { ConvergeTailnetPart { change: AddTailscaleEnv { list: _, key: k, value: v } } => (k as String) == "TS_ROUTES" && (v as String) == "10.57.165.0/24"  _ => false })
-        && any(cs, c => match c { ConvergeTailnetPart { change: AddTailscaleAuthKeyEnv { list: _, key: _ } } => true  _ => false })
-        && any(cs, c => match c { ConvergeTailnetPart { change: AddContainerBridgeToLan { list: l, interface: i } } => (l as String) == "LAN" && (i as String) == "containers"  _ => false })
+        && (match cs.skip(n: 13).first() { std.optional.Present { value: gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.AddTailscaleContainer { name: _, remote_image: _, interface: _, envlists: _, mountlists: _, root_dir: _, hostname: _ } } } => true  _ => false })
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.AddTailscaleEnv { list: _, key: k, value: v } } => (k as String) == "TS_ROUTES" && (v as String) == "10.57.165.0/24"  _ => false })
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.AddTailscaleAuthKeyEnv { list: _, key: _ } } => true  _ => false })
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.AddContainerBridgeToLan { list: l, interface: i } } => (l as String) == "LAN" && (i as String) == "containers"  _ => false })
     _ => false
   }
 }
@@ -421,11 +378,11 @@ test fn witness_a_bare_router_plans_the_whole_tailscale_part_in_dependency_order
 test fn witness_a_stopped_container_is_started() -> Bool {
   let r = read_with_tailnet(container: "true", tailnet: tailnet_with(containers: [tailscale_container(status: "stopped", image: "tailscale/tailscale:v1.104.7")]))
   let deviation = match only_deviation(r: r) {
-    Present { value: TailnetPartDiffers { deviation: TailscaleContainerStopped { id: i } } } => i == "*1"
+    std.optional.Present { value: gunbc.fleet.site_router.TailnetPartDiffers { deviation: gunbc.fleet.site_router_tailnet.TailscaleContainerStopped { id: i } } } => i == "*1"
     _ => false
   }
-  let plan = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Apply { plan: Cons { head: ConvergeTailnetPart { change: StartTailscaleContainer { id: i } }, tail: Empty } } => i == "*1"
+  let plan = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.StartTailscaleContainer { id: i } }, tail: std.algebra.Empty } } => i == "*1"
     _ => false
   }
   deviation && plan
@@ -433,37 +390,37 @@ test fn witness_a_stopped_container_is_started() -> Bool {
 
 test fn witness_another_image_is_refused_rather_than_replaced() -> Bool {
   let r = read_with_tailnet(container: "true", tailnet: tailnet_with(containers: [tailscale_container(status: "running", image: "tailscale/tailscale:latest")]))
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Refuse { reason: x } => contains(x as String, "remote-image") && contains(x as String, "tailscale/tailscale:latest")
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Refuse { reason: x } => contains(x as String, "remote-image") && contains(x as String, "tailscale/tailscale:latest")
     _ => false
   }
 }
 
 test fn witness_the_tailscale_part_waits_for_container_mode() -> Bool {
   match only_deviation(r: read_with_tailnet(container: "false", tailnet: tailnet_bare())) {
-    Present { value: ContainerModeOff } => true
+    std.optional.Present { value: gunbc.fleet.site_router.ContainerModeOff } => true
     _ => false
   }
 }
 
 test fn witness_the_auth_key_value_is_never_observed() -> Bool {
-  match inspect_site_router(site: site_router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"))) {
-    GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: _ } =>
+  match gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"))) {
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: _ } =>
       !contains(to_string(o), "tskey-auth-probe-secret") && contains(to_string(o), "TS_AUTHKEY") && contains(to_string(o), "TS_ROUTES")
     _ => false
   }
 }
 
 test fn witness_the_tailnet_policy_auto_approves_the_router_subnet_for_its_tag() -> Bool {
-  let policy = expected_tailscale_acl_json()
+  let policy = gunbc.tailscale_operator_acl.expected_tailscale_acl_json()
   contains(policy, "\"autoApprovers\": {\"routes\": {\"10.57.165.0/24\": [\"tag:site-router\"]}}")
     && contains(policy, "\"tag:site-router\": [\"autogroup:admin\"]")
 }
 
-fn site_at(router: String, octet2: Int, octet3: Int, prefix: Int) -> SiteRouterSite {
-  SiteRouterSite {
-    router: router as PhysicalAssetIdentity,
-    lan: Ipv4InterfaceAddress { address: ipv4_address(octet1: 192, octet2: octet2, octet3: octet3, octet4: 1), prefix: prefix },
+fn site_at(router: String, octet2: Int, octet3: Int, prefix: Int) -> gunbc.fleet.site_router_site.SiteRouterSite {
+  gunbc.fleet.site_router_site.SiteRouterSite {
+    router: router as product.placement_supply.PhysicalAssetIdentity,
+    lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: octet2, octet3: octet3, octet4: 1), prefix: prefix },
   }
 }
 
@@ -472,35 +429,35 @@ test fn witness_two_sites_on_one_lan_are_refused_and_distinct_lans_are_admitted(
   let same = site_at(router: "router-b", octet2: 168, octet3: 88, prefix: 24)
   let wider = site_at(router: "router-c", octet2: 168, octet3: 0, prefix: 16)
   let apart = site_at(router: "router-d", octet2: 168, octet3: 89, prefix: 24)
-  length(xs: site_router_lan_overlaps(site: a, sites: [a, same, apart])) == 1
-    && length(xs: site_router_lan_overlaps(site: a, sites: [a, wider])) == 1
-    && length(xs: site_router_lan_overlaps(site: a, sites: [a, apart])) == 0
-    && length(xs: site_router_lan_overlaps(site: site_router_01, sites: site_routers)) == 0
+  std.algebra.length(xs: gunbc.fleet.site_router_site.site_router_lan_overlaps(site: a, sites: [a, same, apart])) == 1
+    && std.algebra.length(xs: gunbc.fleet.site_router_site.site_router_lan_overlaps(site: a, sites: [a, wider])) == 1
+    && std.algebra.length(xs: gunbc.fleet.site_router_site.site_router_lan_overlaps(site: a, sites: [a, apart])) == 0
+    && std.algebra.length(xs: gunbc.fleet.site_router_site.site_router_lan_overlaps(site: gunbc.fleet.site_router_site.site_router_01, sites: gunbc.fleet.site_router_site.site_routers)) == 0
 }
 
 test fn witness_the_advertised_route_is_the_sites_own_lan() -> Bool {
-  let g = site_router_intent(site: site_at(router: "router-d", octet2: 168, octet3: 89, prefix: 24))
+  let g = gunbc.fleet.site_router.site_router_intent(site: site_at(router: "router-d", octet2: 168, octet3: 89, prefix: 24))
   (g.lan.address as String) == "192.168.89.1/24"
     && any(g.tailnet.env, e => (e.key as String) == "TS_ROUTES" && (e.value as String) == "192.168.89.0/24")
 }
 
-fn tailnet_bridged(addresses: List<String>) -> SiteRouterTailnetWire {
+fn tailnet_bridged(addresses: std.types.List<String>) -> gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
   let t = tailnet_converged()
-  SiteRouterTailnetWire {
+  gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
     bridges: t.bridges,
-    addresses: map(addresses, a => RouterOsAddressWire { id: concat("*", a), address: a, interface: "bridge" })
-      + [RouterOsAddressWire { id: "*A2", address: "172.30.88.1/30", interface: "containers" }],
+    addresses: map(addresses, a => extdeps.mikrotik.routeros.RouterOsAddressWire { id: concat("*", a), address: a, interface: "bridge" })
+      + [extdeps.mikrotik.routeros.RouterOsAddressWire { id: "*A2", address: "172.30.88.1/30", interface: "containers" }],
     list_members: t.list_members, veths: t.veths, bridge_ports: t.bridge_ports, config: t.config, envs: t.envs, mounts: t.mounts, containers: t.containers,
   }
 }
 
-fn read_lan(addresses: List<String>, lan: SiteRouterLanWire) -> SiteRouterRead {
-  SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
+fn read_lan(addresses: std.types.List<String>, lan: gunbc.fleet.site_router_lan.SiteRouterLanWire) -> gunbc.fleet.site_router.SiteRouterRead {
+  gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
     platform: platform_with_lan(current: "7.24.8", available: "7.24.8", container: "true", tailnet: tailnet_bridged(addresses: addresses), citizenship: citizenship_converged(), lan: lan) }
 }
 
-fn factory_lan() -> SiteRouterLanWire {
-  SiteRouterLanWire {
+fn factory_lan() -> gunbc.fleet.site_router_lan.SiteRouterLanWire {
+  gunbc.fleet.site_router_lan.SiteRouterLanWire {
     pools: [pool(id: "*P1", name: "default-dhcp", ranges: "192.168.88.10-192.168.88.254")],
     networks: [dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
     servers: [dhcp_server(pool: "default-dhcp")],
@@ -508,8 +465,8 @@ fn factory_lan() -> SiteRouterLanWire {
   }
 }
 
-fn moving_lan(leased: String) -> SiteRouterLanWire {
-  SiteRouterLanWire {
+fn moving_lan(leased: String) -> gunbc.fleet.site_router_lan.SiteRouterLanWire {
+  gunbc.fleet.site_router_lan.SiteRouterLanWire {
     pools: [pool(id: "*P1", name: "default-dhcp", ranges: "192.168.88.10-192.168.88.254"), pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
     networks: [dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1"), dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
     servers: [dhcp_server(pool: "lan")],
@@ -518,11 +475,11 @@ fn moving_lan(leased: String) -> SiteRouterLanWire {
 }
 
 test fn witness_a_router_on_its_factory_lan_gains_the_site_lan_beside_it() -> Bool {
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_lan(addresses: ["192.168.88.1/24"], lan: factory_lan()))) {
-    Apply { plan: Cons { head: ConvergeLanPart { change: AddLanAddress { address: a, interface: i } }, tail: Cons {
-        head: ConvergeLanPart { change: AddLanPool { name: n, ranges: r } }, tail: Cons {
-        head: ConvergeLanPart { change: AddLanDhcpNetwork { network: w, gateway: g } }, tail: Cons {
-        head: ConvergeLanPart { change: SetLanDhcpServerPool { id: si, pool: sp } }, tail: Empty } } } } } =>
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24"], lan: factory_lan()))) {
+    std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.AddLanAddress { address: a, interface: i } }, tail: std.algebra.Cons {
+        head: gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.AddLanPool { name: n, ranges: r } }, tail: std.algebra.Cons {
+        head: gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.AddLanDhcpNetwork { network: w, gateway: g } }, tail: std.algebra.Cons {
+        head: gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.SetLanDhcpServerPool { id: si, pool: sp } }, tail: std.algebra.Empty } } } } } =>
       (a as String) == "10.57.165.1/24" && (i as String) == "bridge" && (n as String) == "lan" && (r as String) == "10.57.165.10-10.57.165.254"
         && (w as String) == "10.57.165.0/24" && (g as String) == "10.57.165.1" && si == "*S1" && (sp as String) == "lan"
     _ => false
@@ -531,79 +488,79 @@ test fn witness_a_router_on_its_factory_lan_gains_the_site_lan_beside_it() -> Bo
 
 test fn witness_the_old_range_stays_while_a_lease_is_in_it() -> Bool {
   let r = read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "192.168.88.253"))
-  let waits = match inspect_site_router(site: site_router_01, read: r) {
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
-      any(non_empty_to_list(xs: ds), d => match d { LanPartDiffers { deviation: RetiredLanStillLeased { retired: x, lease: l } } => x == "192.168.88.1/24" && l == "192.168.88.253"  _ => false })
+  let waits = match gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r) {
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations: ds } } =>
+      any(std.algebra.non_empty_to_list(xs: ds), d => match d { gunbc.fleet.site_router.LanPartDiffers { deviation: gunbc.fleet.site_router_lan.RetiredLanStillLeased { retired: x, lease: l } } => x == "192.168.88.1/24" && l == "192.168.88.253"  _ => false })
     _ => false
   }
-  let plan = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Apply { plan: cs } =>
-      !any(cs, c => match c { ConvergeLanPart { change: RemoveRetiredAddress { id: _ } } => true  _ => false })
-        && any(cs, c => match c { ConvergeLanPart { change: RemoveRetiredDhcpNetwork { id: i } } => i == "*N1"  _ => false })
-        && any(cs, c => match c { ConvergeLanPart { change: RemoveRetiredPool { id: i } } => i == "*P1"  _ => false })
+  let plan = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: cs } =>
+      !any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredAddress { id: _ } } => true  _ => false })
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredDhcpNetwork { id: i } } => i == "*N1"  _ => false })
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredPool { id: i } } => i == "*P1"  _ => false })
     _ => false
   }
   waits && plan
 }
 
 test fn witness_a_lease_in_the_old_range_alone_is_awaited_not_refused_by_a_change() -> Bool {
-  let lan = SiteRouterLanWire {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
     pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
     networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
     servers: [dhcp_server(pool: "lan")],
     leases: [lease(address: "192.168.88.253")],
   }
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: lan))) {
-    Refuse { reason: x } => contains(x as String, "RetiredLanStillLeased")
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: lan))) {
+    std.upsert_decision.Refuse { reason: x } => contains(x as String, "RetiredLanStillLeased")
     _ => false
   }
 }
 
 test fn witness_the_old_address_goes_once_its_leases_have_moved() -> Bool {
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "10.57.165.253")))) {
-    Apply { plan: cs } =>
-      any(cs, c => match c { ConvergeLanPart { change: RemoveRetiredAddress { id: i } } => i == "*192.168.88.1/24"  _ => false })
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "10.57.165.253")))) {
+    std.upsert_decision.Apply { plan: cs } =>
+      any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredAddress { id: i } } => i == "*192.168.88.1/24"  _ => false })
     _ => false
   }
 }
 
 test fn witness_a_changed_route_is_replaced_and_the_container_restarted() -> Bool {
   let t = tailnet_converged()
-  let old = SiteRouterTailnetWire {
+  let old = gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
     bridges: t.bridges, addresses: t.addresses, list_members: t.list_members, veths: t.veths, bridge_ports: t.bridge_ports, config: t.config,
     envs: map(t.envs, e => if e.key == "TS_ROUTES" { env(key: "TS_ROUTES", value: "192.168.88.0/24") } else { e }),
     mounts: t.mounts, containers: t.containers,
   }
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_with_tailnet(container: "true", tailnet: old))) {
-    Apply { plan: Cons { head: ConvergeTailnetPart { change: ReplaceTailscaleEnv { id: i, key: k, value: v, restart: Present { value: c } } }, tail: Empty } } =>
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_with_tailnet(container: "true", tailnet: old))) {
+    std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.ReplaceTailscaleEnv { id: i, key: k, value: v, restart: std.optional.Present { value: c } } }, tail: std.algebra.Empty } } =>
       i == "*TS_ROUTES" && (k as String) == "TS_ROUTES" && (v as String) == "10.57.165.0/24" && c == "*1"
     _ => false
   }
 }
 
-fn read_with_citizenship(citizenship: SiteRouterCitizenshipWire) -> SiteRouterRead {
-  SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
+fn read_with_citizenship(citizenship: gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipWire) -> gunbc.fleet.site_router.SiteRouterRead {
+  gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
     platform: platform_with_parts(current: "7.24.8", available: "7.24.8", container: "true", tailnet: tailnet_converged(), citizenship: citizenship) }
 }
 
 test fn witness_a_factory_router_is_kept_off_the_neighbours_lan() -> Bool {
-  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_with_citizenship(citizenship: citizenship_factory()))) {
-    Apply { plan: cs } =>
-      length(xs: cs) == 10
-        && any(cs, c => match c { ConvergeCitizenshipPart { change: AddNonInternetEntry { list: l, address: a } } => (l as String) == "non-internet" && (a as String) == "192.168.0.0/16"  _ => false })
-        && any(cs, c => match c { ConvergeCitizenshipPart { change: AddNonInternetEntry { list: _, address: a } } => (a as String) == "10.0.0.0/8"  _ => false })
-        && any(cs, c => match c { ConvergeCitizenshipPart { change: AddNonInternetRefusal { chain: ch, action: act, wan_list: w, list: l } } =>
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_with_citizenship(citizenship: citizenship_factory()))) {
+    std.upsert_decision.Apply { plan: cs } =>
+      std.algebra.length(xs: cs) == 10
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeCitizenshipPart { change: gunbc.fleet.site_router_citizenship.AddNonInternetEntry { list: l, address: a } } => (l as String) == "non-internet" && (a as String) == "192.168.0.0/16"  _ => false })
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeCitizenshipPart { change: gunbc.fleet.site_router_citizenship.AddNonInternetEntry { list: _, address: a } } => (a as String) == "10.0.0.0/8"  _ => false })
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeCitizenshipPart { change: gunbc.fleet.site_router_citizenship.AddNonInternetRefusal { chain: ch, action: act, wan_list: w, list: l } } =>
               (ch as String) == "forward" && (act as String) == "reject" && (w as String) == "WAN" && (l as String) == "non-internet"
             _ => false })
-        && any(cs, c => match c { ConvergeCitizenshipPart { change: StopPeerResolvers { id: i } } => i == "*1"  _ => false })
-        && (match cs.skip(n: 8).first() { Present { value: ConvergeCitizenshipPart { change: SetResolvers { servers: s } } } => (s as String) == "1.1.1.1"  _ => false })
+        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeCitizenshipPart { change: gunbc.fleet.site_router_citizenship.StopPeerResolvers { id: i } } => i == "*1"  _ => false })
+        && (match cs.skip(n: 8).first() { std.optional.Present { value: gunbc.fleet.site_router.ConvergeCitizenshipPart { change: gunbc.fleet.site_router_citizenship.SetResolvers { servers: s } } } => (s as String) == "1.1.1.1"  _ => false })
     _ => false
   }
 }
 
 test fn witness_a_disabled_refusal_rule_does_not_count() -> Bool {
   match only_deviation(r: read_with_citizenship(citizenship: citizenship_with(rule_disabled: "true", upnp: "false"))) {
-    Present { value: CitizenshipPartDiffers { deviation: NonInternetRefusalMissing } } => true
+    std.optional.Present { value: gunbc.fleet.site_router.CitizenshipPartDiffers { deviation: gunbc.fleet.site_router_citizenship.NonInternetRefusalMissing } } => true
     _ => false
   }
 }
@@ -611,22 +568,22 @@ test fn witness_a_disabled_refusal_rule_does_not_count() -> Bool {
 test fn witness_upnp_on_the_router_is_switched_off() -> Bool {
   let r = read_with_citizenship(citizenship: citizenship_with(rule_disabled: "false", upnp: "true"))
   let deviation = match only_deviation(r: r) {
-    Present { value: CitizenshipPartDiffers { deviation: UpnpEnabled { reported: x } } } => x == "true"
+    std.optional.Present { value: gunbc.fleet.site_router.CitizenshipPartDiffers { deviation: gunbc.fleet.site_router_citizenship.UpnpEnabled { reported: x } } } => x == "true"
     _ => false
   }
-  let plan = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Apply { plan: Cons { head: ConvergeCitizenshipPart { change: DisableUpnp }, tail: Empty } } => true
+  let plan = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.ConvergeCitizenshipPart { change: gunbc.fleet.site_router_citizenship.DisableUpnp }, tail: std.algebra.Empty } } => true
     _ => false
   }
   deviation && plan
 }
 
-fn tailnet_upstream(address: String) -> SiteRouterTailnetWire {
+fn tailnet_upstream(address: String) -> gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
   let t = tailnet_converged()
-  SiteRouterTailnetWire {
+  gunbc.fleet.site_router_tailnet.SiteRouterTailnetWire {
     bridges: t.bridges,
-    addresses: t.addresses + [RouterOsAddressWire { id: "*U1", address: address, interface: "ether1" }],
-    list_members: t.list_members + [RouterOsInterfaceListMemberWire { list: "WAN", interface: "ether1" }],
+    addresses: t.addresses + [extdeps.mikrotik.routeros.RouterOsAddressWire { id: "*U1", address: address, interface: "ether1" }],
+    list_members: t.list_members + [extdeps.mikrotik.routeros.RouterOsInterfaceListMemberWire { list: "WAN", interface: "ether1" }],
     veths: t.veths, bridge_ports: t.bridge_ports, config: t.config, envs: t.envs, mounts: t.mounts, containers: t.containers,
   }
 }
@@ -640,15 +597,15 @@ test fn witness_an_upstream_network_over_the_lan_is_refused() -> Bool {
   let r = read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "10.57.165.50/24"))
   let wider = read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "10.57.1.9/16"))
   let deviation = match only_deviation(r: r) {
-    Present { value: LanOverlapsUpstream { lan: l, upstream: u, interface: i } } => (l as String) == "10.57.165.1/24" && u == "10.57.165.50/24" && i == "ether1"
+    std.optional.Present { value: gunbc.fleet.site_router.LanOverlapsUpstream { lan: l, upstream: u, interface: i } } => (l as String) == "10.57.165.1/24" && u == "10.57.165.50/24" && i == "ether1"
     _ => false
   }
-  let refused = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
-    Refuse { reason: x } => contains(x as String, "LanOverlapsUpstream")
+  let refused = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Refuse { reason: x } => contains(x as String, "LanOverlapsUpstream")
     _ => false
   }
   let wider_refused = match only_deviation(r: wider) {
-    Present { value: LanOverlapsUpstream { lan: _, upstream: u, interface: _ } } => u == "10.57.1.9/16"
+    std.optional.Present { value: gunbc.fleet.site_router.LanOverlapsUpstream { lan: _, upstream: u, interface: _ } } => u == "10.57.1.9/16"
     _ => false
   }
   deviation && refused && wider_refused

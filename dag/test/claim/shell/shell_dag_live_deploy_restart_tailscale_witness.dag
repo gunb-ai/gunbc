@@ -1,47 +1,41 @@
 module test.claim.shell.shell_dag_live_deploy_restart_tailscale_witness
 
-import std.types { Bool, String, List }
-import gunbc.live_deploy.emit { tree_sync_restart_step_with_diagnosis, tailscale_serve_apply_step }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import v2.std.orchestration { Pipeline, PipelineStep, FailFast }
-import v2.workflow.orchestration_bash_emit_support { orch_bash_emit_pipeline }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data shell_control_words: List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
+data shell_control_words: std.types.List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
 
 data witness_emit_refused_poison: String = "__WITNESS_ORCH_EMIT_REFUSED__ the witness's single-step render was rejected; this marker carries no shell control word so a refusal reads as the red it is, never as a pass"
 
-fn render_step(step: PipelineStep) -> String {
-  orch_bash_emit_pipeline(
-    p: Pipeline { steps: [step], on_failure: FailFast },
+fn render_step(step: v2.std.orchestration.PipelineStep) -> String {
+  v2.workflow.orchestration_bash_emit_support.orch_bash_emit_pipeline(
+    p: v2.std.orchestration.Pipeline { steps: [step], on_failure: v2.std.orchestration.FailFast },
     refused_poison: witness_emit_refused_poison
   )
 }
 
 test fn tree_sync_restart_step_renders_no_shell_control_word() -> Bool {
   !any(shell_control_words, w => string_contains(
-    s: render_step(step: tree_sync_restart_step_with_diagnosis(spec: deployment_spec_srv1())),
+    s: render_step(step: gunbc.live_deploy.emit.tree_sync_restart_step_with_diagnosis(spec: gunbc.live_deploy.desired.deployment_spec_srv1())),
     pattern: w
   ))
 }
 
 test fn tailscale_serve_apply_step_renders_no_shell_control_word() -> Bool {
   !any(shell_control_words, w => string_contains(
-    s: render_step(step: tailscale_serve_apply_step(spec: deployment_spec_srv1())),
+    s: render_step(step: gunbc.live_deploy.emit.tailscale_serve_apply_step(spec: gunbc.live_deploy.desired.deployment_spec_srv1())),
     pattern: w
   ))
 }
 
 test fn restart_step_names_the_declared_unit() -> Bool {
   string_contains(
-    s: render_step(step: tree_sync_restart_step_with_diagnosis(spec: deployment_spec_srv1())),
-    pattern: deployment_spec_srv1().names.tree_sync_unit_name as String
+    s: render_step(step: gunbc.live_deploy.emit.tree_sync_restart_step_with_diagnosis(spec: gunbc.live_deploy.desired.deployment_spec_srv1())),
+    pattern: gunbc.live_deploy.desired.deployment_spec_srv1().names.tree_sync_unit_name as String
   )
 }
 
 test fn both_steps_elevate_through_sudo() -> Bool {
-  string_contains(s: render_step(step: tree_sync_restart_step_with_diagnosis(spec: deployment_spec_srv1())), pattern: "sudo")
-    && string_contains(s: render_step(step: tailscale_serve_apply_step(spec: deployment_spec_srv1())), pattern: "sudo")
+  string_contains(s: render_step(step: gunbc.live_deploy.emit.tree_sync_restart_step_with_diagnosis(spec: gunbc.live_deploy.desired.deployment_spec_srv1())), pattern: "sudo")
+    && string_contains(s: render_step(step: gunbc.live_deploy.emit.tailscale_serve_apply_step(spec: gunbc.live_deploy.desired.deployment_spec_srv1())), pattern: "sudo")
 }

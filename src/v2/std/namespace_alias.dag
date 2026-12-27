@@ -1,53 +1,50 @@
 module v2.std.namespace_alias
 
-import std.algebra { Empty, FreeMonoid, list_snoc_item, fold_list }
-import v2.std.diagnostic { Locus }
-import v2.std.node { Node, Symbol }
-import v2.std.qualified_name { QualifiedName }
 
 type AliasBindingRow {
-  binding: Symbol
-  target: QualifiedName
+  binding: v2.std.node.Symbol
+  target: v2.std.qualified_name.QualifiedName
 }
 
 type CapturedImportTarget {
-  target: QualifiedName
-  at: Locus
+  target: v2.std.qualified_name.QualifiedName
+  at: v2.std.diagnostic.Locus
 }
 
 type CapturedImports {
-  bindings: FreeMonoid<AliasBindingRow>
-  modules: FreeMonoid<CapturedImportTarget>
+  bindings: std.algebra.FreeMonoid<AliasBindingRow>
+  modules: std.algebra.FreeMonoid<CapturedImportTarget>
 }
 
 type ModuleBindingSource {
-  root: Node
-  import_bindings: FreeMonoid<AliasBindingRow>
-  record_declarations: FreeMonoid<Symbol>
-  resource_declarations: FreeMonoid<Symbol>
+  root: v2.std.node.Node
+  import_bindings: std.algebra.FreeMonoid<AliasBindingRow>
+  record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>
+  resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>
+  fn_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>
 }
 
 type PendingBinding {
-  module_qn: QualifiedName
+  module_qn: v2.std.qualified_name.QualifiedName
   row: AliasBindingRow
 }
 
-fn module_binding_source_roots(sources: FreeMonoid<ModuleBindingSource>) -> FreeMonoid<Node> {
-  fold_list(
+fn module_binding_source_roots(sources: std.algebra.FreeMonoid<ModuleBindingSource>) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: sources,
-    empty: Empty,
-    cons: fn(acc, src) { list_snoc_item(xs: acc, item: src.root) }
+    empty: std.algebra.Empty,
+    cons: fn(acc, src) { std.algebra.list_snoc_item(xs: acc, item: src.root) }
   )
 }
 
-fn module_binding_source_without_imports_or_records(root: Node) -> ModuleBindingSource {
-  ModuleBindingSource { root: root, import_bindings: Empty, record_declarations: Empty, resource_declarations: Empty }
+fn module_binding_source_without_imports_or_records(root: v2.std.node.Node) -> ModuleBindingSource {
+  ModuleBindingSource { root: root, import_bindings: std.algebra.Empty, record_declarations: std.algebra.Empty, resource_declarations: std.algebra.Empty, fn_declarations: std.algebra.Empty }
 }
 
-fn module_binding_sources_without_imports_or_records(roots: FreeMonoid<Node>) -> FreeMonoid<ModuleBindingSource> {
-  fold_list(
+fn module_binding_sources_without_imports_or_records(roots: std.algebra.FreeMonoid<v2.std.node.Node>) -> std.algebra.FreeMonoid<ModuleBindingSource> {
+  std.algebra.fold_list(
     xs: roots,
-    empty: Empty,
-    cons: fn(acc, root) { list_snoc_item(xs: acc, item: module_binding_source_without_imports_or_records(root: root)) }
+    empty: std.algebra.Empty,
+    cons: fn(acc, root) { std.algebra.list_snoc_item(xs: acc, item: module_binding_source_without_imports_or_records(root: root)) }
   )
 }

@@ -1,27 +1,21 @@
 module gunbc.host.host_boot_id
 
-import std.types { String }
-import std.optional { Present, Absent }
-import extdeps.uuid { Uuid }
-import extdeps.linux.kernel_random { kernel_boot_id_of }
-import gunbc.machine_intake.host_capture_envelope { HostCaptureRunIdentity, KernelBootId, HistoricalAttemptOrdinal }
-import gunbc.host.host_operation_exec { HostOperationOutcome, HostOperationObserved, HostOperationRefused }
 
 type HostBootId sole_constructor {
-  boot_id: Uuid
+  boot_id: extdeps.uuid.Uuid
 }
 
-fn host_boot_id_of_capture_run(run: HostCaptureRunIdentity) -> HostBootId? {
+fn host_boot_id_of_capture_run(run: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity) -> HostBootId? {
   match run {
-    KernelBootId { boot_id: b } => Present { value: HostBootId { boot_id: b } }
-    HistoricalAttemptOrdinal { ordinal: _ } => none
+    gunbc.machine_intake.host_capture_envelope.KernelBootId { boot_id: b } => std.optional.Present { value: HostBootId { boot_id: b } }
+    gunbc.machine_intake.host_capture_envelope.HistoricalAttemptOrdinal { ordinal: _ } => none
   }
 }
 
 fn host_boot_id_of_kernel_text(text: String) -> HostBootId? {
-  match kernel_boot_id_of(text: text) {
-    Present { value: u } => Present { value: HostBootId { boot_id: u } }
-    Absent => none
+  match extdeps.linux.kernel_random.kernel_boot_id_of(text: text) {
+    std.optional.Present { value: u } => std.optional.Present { value: HostBootId { boot_id: u } }
+    std.optional.Absent => none
   }
 }
 
@@ -29,16 +23,16 @@ type BootIdReadVerdict
   = BootIdReadEstablished { boot: HostBootId }
   | BootIdReadUnreadable { cause: String }
 
-fn boot_id_read_verdict(host: String, read: HostOperationOutcome) -> BootIdReadVerdict {
+fn boot_id_read_verdict(host: String, read: gunbc.host.host_operation_exec.HostOperationOutcome) -> BootIdReadVerdict {
   match read {
-    HostOperationRefused { operation: _, reason: why } => BootIdReadUnreadable { cause: concat("the boot id read was refused: ", why) }
-    HostOperationObserved { stdout: out, success: ok, stderr: _ } =>
+    gunbc.host.host_operation_exec.HostOperationRefused { operation: _, reason: why } => BootIdReadUnreadable { cause: concat("the boot id read was refused: ", why) }
+    gunbc.host.host_operation_exec.HostOperationObserved { stdout: out, success: ok, stderr: _ } =>
       if ok == false {
         BootIdReadUnreadable { cause: join(["the boot id read on ", host, " exited unsuccessfully"], "") }
       } else {
         match host_boot_id_of_kernel_text(text: out) {
-          Absent => BootIdReadUnreadable { cause: join(["the boot id read on ", host, " is not a uuid"], "") }
-          Present { value: b } => BootIdReadEstablished { boot: b }
+          std.optional.Absent => BootIdReadUnreadable { cause: join(["the boot id read on ", host, " is not a uuid"], "") }
+          std.optional.Present { value: b } => BootIdReadEstablished { boot: b }
         }
       }
   }

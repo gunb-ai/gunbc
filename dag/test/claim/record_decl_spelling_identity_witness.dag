@@ -1,69 +1,61 @@
 module test.claim.record_decl_spelling_identity_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_all_blocking, severity_blocking, cmp_at_least }
-import std.types { Bool, List, String }
-import v2.std.node { Node, symbol_lexeme }
-import v2.std.node_query { declared_field_list }
-import v2.compiler.lexical_scope { module_root_declaration_bindings }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
 data qn_sealed_brace_probe_source: String = "module record_decl_sealed_brace_probe\n\nimport test.fixture.record_decl_spelling.sealed \{ SealedBraceSpelling \}\n\nfn forge() -> SealedBraceSpelling \{\n  SealedBraceSpelling \{ n: 1 \}\n\}\n"
 
 data qn_sealed_equals_probe_source: String = "module record_decl_sealed_equals_probe\n\nimport test.fixture.record_decl_spelling.sealed \{ SealedEqualsSpelling \}\n\nfn forge() -> SealedEqualsSpelling \{\n  SealedEqualsSpelling \{ n: 1 \}\n\}\n"
 
-test fn brace_spelling_seals_construction() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: qn_sealed_brace_probe_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn brace_spelling_seals_construction() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: qn_sealed_brace_probe_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn equals_spelling_seals_construction_the_same_way() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: qn_sealed_equals_probe_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn equals_spelling_seals_construction_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: qn_sealed_equals_probe_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data qn_sealed_empty_brace_probe_source: String = "module record_decl_sealed_empty_brace_probe\n\nimport test.fixture.record_decl_spelling.sealed \{ SealedEmptyBraceSpelling \}\n\nfn forge() -> SealedEmptyBraceSpelling \{\n  SealedEmptyBraceSpelling \{ \}\n\}\n"
 
 data qn_sealed_empty_equals_probe_source: String = "module record_decl_sealed_empty_equals_probe\n\nimport test.fixture.record_decl_spelling.sealed \{ SealedEmptyEqualsSpelling \}\n\nfn forge() -> SealedEmptyEqualsSpelling \{\n  SealedEmptyEqualsSpelling \{ \}\n\}\n"
 
-test fn empty_brace_spelling_seals_construction() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: qn_sealed_empty_brace_probe_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn empty_brace_spelling_seals_construction() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: qn_sealed_empty_brace_probe_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn empty_equals_spelling_seals_construction_the_same_way() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: qn_sealed_empty_equals_probe_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn empty_equals_spelling_seals_construction_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: qn_sealed_empty_equals_probe_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 
 type SpecimenObservation {
   qualified: String
-  fields: List<String>
+  fields: std.types.List<String>
 }
 
-fn node_field_names(n: Node) -> List<String> {
-  let own = map(declared_field_list(payload: n), fld => symbol_lexeme(sym: fld.name))
+fn node_field_names(n: v2.std.node.Node) -> std.types.List<String> {
+  let own = map(v2.std.node_query.declared_field_list(payload: n), fld => v2.std.node.symbol_lexeme(sym: fld.name))
   fold(n.children, init: own, f: fn(acc, e) { concat(acc, node_field_names(n: e.target)) })
 }
 
-fn exactly_one(observations: List<SpecimenObservation>, qualified: String, expected: List<String>) -> Bool {
+fn exactly_one(observations: std.types.List<SpecimenObservation>, qualified: String, expected: std.types.List<String>) -> Bool {
   let hits = filter(observations, o => o.qualified == qualified)
   count(hits) == 1 && all(hits, o => o.fields == expected)
 }
 
-fn specimen_facts_hold(observations: List<SpecimenObservation>) -> Bool {
+fn specimen_facts_hold(observations: std.types.List<SpecimenObservation>) -> Bool {
   exactly_one(observations: observations, qualified: "test.fixture.record_decl_spelling.specimens.RecordDeclBraceSpelling", expected: ["first", "second"])
     && exactly_one(observations: observations, qualified: "test.fixture.record_decl_spelling.specimens.RecordDeclEqualsSpelling", expected: ["first", "second"])
     && exactly_one(observations: observations, qualified: "test.fixture.record_decl_spelling.specimens.RecordDeclLeafAlias", expected: [])
 }
 
-fn specimen_observations() -> List<SpecimenObservation> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: "test.fixture.record_decl_spelling.specimens", prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleUnread { home: _, file: _, cause: _ } => []
-        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
-          fold(module_root_declaration_bindings(root: root), init: [], f: fn(acc, b) {
-            concat(acc, [SpecimenObservation { qualified: concat(h, ".", symbol_lexeme(sym: b.name)), fields: node_field_names(n: b.declaration) }])
+fn specimen_observations() -> std.types.List<SpecimenObservation> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: "test.fixture.record_decl_spelling.specimens", prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: _ } => []
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+          fold(v2.compiler.lexical_scope.module_root_declaration_bindings(root: root), init: [], f: fn(acc, b) {
+            concat(acc, [SpecimenObservation { qualified: concat(h, ".", v2.std.node.symbol_lexeme(sym: b.name)), fields: node_field_names(n: b.declaration) }])
           })
       }
   }
@@ -73,7 +65,7 @@ test fn the_specimen_home_read_carries_named_fields_under_both_spellings() -> Bo
   specimen_facts_hold(observations: specimen_observations())
 }
 
-fn supplied_specimen_observations() -> List<SpecimenObservation> {
+fn supplied_specimen_observations() -> std.types.List<SpecimenObservation> {
   [
     SpecimenObservation { qualified: "test.fixture.record_decl_spelling.specimens.RecordDeclBraceSpelling", fields: ["first", "second"] },
     SpecimenObservation { qualified: "test.fixture.record_decl_spelling.specimens.RecordDeclEqualsSpelling", fields: ["first", "second"] },

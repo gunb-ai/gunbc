@@ -1,163 +1,91 @@
 module test.claim.fabric.spill_candidate_field_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { NonEmptyStr, String, List, EpochSecs }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom }
-import std.measure {
-  MoneyRate, MoneyPerSecond, MoneyAmountMicro, money_amount_micro,
-  Second, second,
-  HardwareThreadCount, hardware_thread_count,
-  nanosecond, bandwidth, byte_size,
-}
-import extdeps.currency.currency { Usd }
-import product.fabric.identity { FabricIdentity, OfferKey, DemandKey, WorkKey }
-import product.fabric.work {
-  Shape, HardRequirements, ExecutionRequirements, CapabilityManifestRef, TrustDomainRef,
-  ControlPlaneCapacity,
- WarmResidencyRequired,
-}
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.provider_route {
-  ProviderRoute, ProviderRouteFacts, CompliancePostureRevision,
-  ProviderDataPathClosure, ProviderPathStanding, ProviderPathLocated, ProviderPathAbsent,
-  ProviderPathUnread,
-  PermittedJurisdictionPopulation, PermittedJurisdictionsEnumerated,
-  DownstreamProviderPopulation, NoDownstreamProviders,
-}
-import product.fabric.provider_admission {
-  RouteScopeSanction, ProviderUseScope, ProviderUsePermit,
-  DispositionStanding, DispositionCleared,
-}
-import product.fabric.offer_route { OfferRouteRow }
-import product.fabric.route_readiness {
-  RouteExercise, RouteReadinessRequirement, RequireExercisedRoute, ExerciseOfRoute,
-}
-import product.fabric.supply {
-  SupplierOffer, OfferQuote, QuotedPerHour, ObservedSupply,
-  GrantDuration, ExactGrantDuration, StableRosterOrder, PlacementAffinityKey,
-}
-import product.fabric.selection {
-  CandidateOffer, DispatchInputs,
-  AvailabilityObservation, AvailableIndefinitely,
-  CommitmentState, PayAsYouGo,
-  StartCostMeasured, NoTransitionRequired, OperatingCostBorneBySupplier,
-  OperatingCostObservation, OpportunityCostObservation, NoFeasibleAlternativeUse,
-  SupplySelection, OfferSelected, NoAdmissibleOffer, EqualCostTieUnresolved,
-  select_supply,
-}
-import product.fabric.candidate_field {
-  FieldRequest, CandidateField, FieldExclusion, FieldExclusionCause,
-  FieldCapacityRefused, FieldDispatchInputsNameAnotherOffer,
-  assemble_candidate_field,
-}
-import product.fabric.capacity_admission {
-  CapacityRefusal,
-  CapacityRouteNotModeled, CapacityRouteAmbiguous, CapacityRouteFactsNameAnotherRoute,
-  CapacitySupplyUnobserved, CapacityRouteNeverExercised, CapacityRouteExerciseExpired,
-  CapacityNodeNotQualified, CapacityDeliveryClaimNamesAnotherOffer, CapacityDeliveryClaimReceiptMismatch,
-  CapacityNotFungibleForWork, CapacityUseRefused, CapacityPermitNamesAnotherOffer,
-  CapacityPermitNamesAnotherRoute, CapacityPermitNamesAnotherWork, CapacityPermitNamesAnotherDemand,
-}
-import product.host_identity { HostIdentity }
-import product.fabric.node_qualification {
-  OfferDoesNotClaimNodeDelivery, OfferDeliveryClaim, OfferClaimsNodeDelivery,
-  GroupQualified, CollectiveGroupReceipt, CollectiveGroupAdvertised,
-  GroupHostRosterComplete, CollectiveLatencyUnread, CollectiveBandwidthUnread,
-  RankSymmetryUnread, rank_symmetry_unread_awaits_rank_local_receipt,
-  WindowIsolated, CollectivePrimitiveSameRuntime, NcclLibraryVersion,
-  HostRegisteredIbFallbackCitedOnServingRuntime,
-  CollectiveProtocol, NcclTestsAllReducePerf, EachRankContributesTheSizeColumn,
-  NcclTestsHalf, supplied_historical_curve_unread,
-}
-import gunbc.spark.group_b_node_qualification { group_b_delivery_claim, group_b_claimed_offer }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data spill_hetzner_helsinki_region: NonEmptyStr = "spill-hetzner-region-helsinki"
-data spill_hetzner_nuremberg_region: NonEmptyStr = "spill-hetzner-region-nuremberg"
-data spill_route_exercise: NonEmptyStr = "spill-route-exercise-witness-input"
+data spill_hetzner_helsinki_region: std.types.NonEmptyStr = "spill-hetzner-region-helsinki"
+data spill_hetzner_nuremberg_region: std.types.NonEmptyStr = "spill-hetzner-region-nuremberg"
+data spill_route_exercise: std.types.NonEmptyStr = "spill-route-exercise-witness-input"
 
-data spill_scaleway_provider: NonEmptyStr = "spill-provider-scaleway"
-data spill_scaleway_service: NonEmptyStr = "spill-service-scaleway-amp2"
-data spill_scaleway_region: NonEmptyStr = "spill-region-scaleway-unread"
-data spill_oracle_provider: NonEmptyStr = "spill-provider-oracle"
-data spill_oracle_service: NonEmptyStr = "spill-service-oci-ampere-a1"
-data spill_oracle_region: NonEmptyStr = "spill-region-oci-unread"
-data spill_google_provider: NonEmptyStr = "spill-provider-google"
-data spill_google_service: NonEmptyStr = "spill-service-gce-n2-on-demand"
-data spill_google_region: NonEmptyStr = "spill-region-gcp-unread"
+data spill_scaleway_provider: std.types.NonEmptyStr = "spill-provider-scaleway"
+data spill_scaleway_service: std.types.NonEmptyStr = "spill-service-scaleway-amp2"
+data spill_scaleway_region: std.types.NonEmptyStr = "spill-region-scaleway-unread"
+data spill_oracle_provider: std.types.NonEmptyStr = "spill-provider-oracle"
+data spill_oracle_service: std.types.NonEmptyStr = "spill-service-oci-ampere-a1"
+data spill_oracle_region: std.types.NonEmptyStr = "spill-region-oci-unread"
+data spill_google_provider: std.types.NonEmptyStr = "spill-provider-google"
+data spill_google_service: std.types.NonEmptyStr = "spill-service-gce-n2-on-demand"
+data spill_google_region: std.types.NonEmptyStr = "spill-region-gcp-unread"
 
-data spill_witness_read_obligation: NonEmptyStr = "spill-witness-read-obligation"
-data spill_witness_operator: NonEmptyStr = "spill-witness-operator"
-data spill_witness_jurisdiction: NonEmptyStr = "spill-witness-jurisdiction"
-data spill_witness_no_spill_path: NonEmptyStr = "spill-witness-no-spill-path"
-data spill_witness_no_downstream: NonEmptyStr = "spill-witness-no-downstream"
-data spill_witness_contract_terms: NonEmptyStr = "spill-witness-contract-terms"
-data spill_witness_posture_authority: NonEmptyStr = "spill-witness-posture-authority"
-data spill_witness_customer_profile: NonEmptyStr = "spill-witness-customer-profile"
-data spill_witness_data_handling_profile: NonEmptyStr = "spill-witness-data-handling-profile"
-data spill_witness_agreement: NonEmptyStr = "spill-witness-agreement"
-data spill_witness_prohibited_use_cleared: NonEmptyStr = "spill-witness-prohibited-use-cleared"
-data spill_witness_sanctions_cleared: NonEmptyStr = "spill-witness-sanctions-cleared"
-data spill_witness_export_cleared: NonEmptyStr = "spill-witness-export-cleared"
-data spill_witness_decision_receipt: NonEmptyStr = "spill-witness-decision-receipt"
+data spill_witness_read_obligation: std.types.NonEmptyStr = "spill-witness-read-obligation"
+data spill_witness_operator: std.types.NonEmptyStr = "spill-witness-operator"
+data spill_witness_jurisdiction: std.types.NonEmptyStr = "spill-witness-jurisdiction"
+data spill_witness_no_spill_path: std.types.NonEmptyStr = "spill-witness-no-spill-path"
+data spill_witness_no_downstream: std.types.NonEmptyStr = "spill-witness-no-downstream"
+data spill_witness_contract_terms: std.types.NonEmptyStr = "spill-witness-contract-terms"
+data spill_witness_posture_authority: std.types.NonEmptyStr = "spill-witness-posture-authority"
+data spill_witness_customer_profile: std.types.NonEmptyStr = "spill-witness-customer-profile"
+data spill_witness_data_handling_profile: std.types.NonEmptyStr = "spill-witness-data-handling-profile"
+data spill_witness_agreement: std.types.NonEmptyStr = "spill-witness-agreement"
+data spill_witness_prohibited_use_cleared: std.types.NonEmptyStr = "spill-witness-prohibited-use-cleared"
+data spill_witness_sanctions_cleared: std.types.NonEmptyStr = "spill-witness-sanctions-cleared"
+data spill_witness_export_cleared: std.types.NonEmptyStr = "spill-witness-export-cleared"
+data spill_witness_decision_receipt: std.types.NonEmptyStr = "spill-witness-decision-receipt"
 
-fn s_hash(seed: String) -> ContentHash {
-  as_content_hash_structural(structural: content_hash_atom(value: seed))
+fn s_hash(seed: String) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: seed))
 }
 
-fn s_hetzner_route() -> ProviderRoute {
-  ProviderRoute {
-    provider: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "extdeps_external_authority_anchor"),
-    service: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_cloud_listed_catalog"),
-    region: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_hetzner_helsinki_region"),
+fn s_hetzner_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute {
+    provider: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "extdeps_external_authority_anchor"),
+    service: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_cloud_listed_catalog"),
+    region: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_hetzner_helsinki_region"),
   }
 }
 
-fn s_hetzner_sibling_route() -> ProviderRoute {
-  ProviderRoute {
-    provider: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "extdeps_external_authority_anchor"),
-    service: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_cloud_listed_catalog"),
-    region: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_hetzner_nuremberg_region"),
+fn s_hetzner_sibling_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute {
+    provider: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "extdeps_external_authority_anchor"),
+    service: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_cloud_listed_catalog"),
+    region: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_hetzner_nuremberg_region"),
   }
 }
 
-fn s_scaleway_route() -> ProviderRoute {
-  ProviderRoute {
-    provider: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_scaleway_provider"),
-    service: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_scaleway_service"),
-    region: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_scaleway_region"),
+fn s_scaleway_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute {
+    provider: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_scaleway_provider"),
+    service: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_scaleway_service"),
+    region: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_scaleway_region"),
   }
 }
 
-fn s_oracle_route() -> ProviderRoute {
-  ProviderRoute {
-    provider: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_oracle_provider"),
-    service: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_oracle_service"),
-    region: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_oracle_region"),
+fn s_oracle_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute {
+    provider: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_oracle_provider"),
+    service: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_oracle_service"),
+    region: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_oracle_region"),
   }
 }
 
-fn s_google_route() -> ProviderRoute {
-  ProviderRoute {
-    provider: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_google_provider"),
-    service: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_google_service"),
-    region: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_google_region"),
+fn s_google_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute {
+    provider: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_google_provider"),
+    service: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_google_service"),
+    region: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_google_region"),
   }
 }
 
-fn s_located() -> ProviderPathStanding {
-  ProviderPathLocated {
-    operator: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_operator"),
-    jurisdiction: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_jurisdiction"),
-    evidence: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_read_obligation"),
+fn s_located() -> product.fabric.provider_route.ProviderPathStanding {
+  product.fabric.provider_route.ProviderPathLocated {
+    operator: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_operator"),
+    jurisdiction: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_jurisdiction"),
+    evidence: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_read_obligation"),
   }
 }
 
-fn s_closure() -> ProviderDataPathClosure {
-  ProviderDataPathClosure {
+fn s_closure() -> product.fabric.provider_route.ProviderDataPathClosure {
+  product.fabric.provider_route.ProviderDataPathClosure {
     execution: s_located(),
     durable_storage: s_located(),
     backups: s_located(),
@@ -166,39 +94,39 @@ fn s_closure() -> ProviderDataPathClosure {
     control_plane: s_located(),
     support_access: s_located(),
     administrative_access: s_located(),
-    spill: ProviderPathAbsent { evidence: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_no_spill_path") },
+    spill: product.fabric.provider_route.ProviderPathAbsent { evidence: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_no_spill_path") },
   }
 }
 
-fn s_facts(route: ProviderRoute) -> ProviderRouteFacts {
-  ProviderRouteFacts {
+fn s_facts(route: product.fabric.provider_route.ProviderRoute) -> product.fabric.provider_route.ProviderRouteFacts {
+  product.fabric.provider_route.ProviderRouteFacts {
     route: route,
-    contract_terms: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_contract_terms"),
+    contract_terms: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_contract_terms"),
     data_paths: s_closure(),
-    downstream: NoDownstreamProviders { evidence: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_no_downstream") },
+    downstream: product.fabric.provider_route.NoDownstreamProviders { evidence: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_no_downstream") },
     observed_at: "2026-09-13T00:00:00Z",
     facts_revision: s_hash(seed: "spill-witness-facts-r1"),
   }
 }
 
-fn s_posture() -> CompliancePostureRevision {
-  CompliancePostureRevision {
-    authority: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_posture_authority"),
+fn s_posture() -> product.fabric.provider_route.CompliancePostureRevision {
+  product.fabric.provider_route.CompliancePostureRevision {
+    authority: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_posture_authority"),
     revision: s_hash(seed: "spill-witness-posture-r1"),
-    permitted_jurisdictions: PermittedJurisdictionsEnumerated {
-      first: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_jurisdiction"),
+    permitted_jurisdictions: product.fabric.provider_route.PermittedJurisdictionsEnumerated {
+      first: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_jurisdiction"),
       further: [],
     },
     jurisdiction_drop_enrollments: [],
   }
 }
 
-fn s_customer_profile() -> DeclarationRef { decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_customer_profile") }
-fn s_data_handling_profile() -> DeclarationRef { decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_data_handling_profile") }
-fn s_agreement() -> DeclarationRef { decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_agreement") }
+fn s_customer_profile() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_customer_profile") }
+fn s_data_handling_profile() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_data_handling_profile") }
+fn s_agreement() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_agreement") }
 
-fn s_sanction(route: ProviderRoute) -> RouteScopeSanction {
-  RouteScopeSanction {
+fn s_sanction(route: product.fabric.provider_route.ProviderRoute) -> product.fabric.provider_admission.RouteScopeSanction {
+  product.fabric.provider_admission.RouteScopeSanction {
     route: route,
     posture: s_posture(),
     customer_profile: s_customer_profile(),
@@ -207,215 +135,215 @@ fn s_sanction(route: ProviderRoute) -> RouteScopeSanction {
   }
 }
 
-fn s_cleared(ev: DeclarationRef) -> DispositionStanding {
-  DispositionCleared { evidence: ev }
+fn s_cleared(ev: std.decl_ref.DeclarationRef) -> product.fabric.provider_admission.DispositionStanding {
+  product.fabric.provider_admission.DispositionCleared { evidence: ev }
 }
 
-fn s_demand() -> FabricIdentity<NonEmptyStr, DemandKey> {
-  FabricIdentity { principal: "gunbc", key: "spill-demand-1" }
+fn s_demand() -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey> {
+  product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-demand-1" }
 }
 
-fn s_work() -> FabricIdentity<NonEmptyStr, WorkKey> {
-  FabricIdentity { principal: "gunbc", key: "spill-work-1" }
+fn s_work() -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey> {
+  product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-work-1" }
 }
 
-fn s_scope() -> ProviderUseScope<NonEmptyStr> {
-  ProviderUseScope {
+fn s_scope() -> product.fabric.provider_admission.ProviderUseScope<std.types.NonEmptyStr> {
+  product.fabric.provider_admission.ProviderUseScope {
     demand: s_demand(),
     work: s_work(),
     customer_profile: s_customer_profile(),
     data_handling_profile: s_data_handling_profile(),
     agreement: s_agreement(),
-    prohibited_use_disposition: s_cleared(ev: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_prohibited_use_cleared")),
-    sanctions_disposition: s_cleared(ev: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_sanctions_cleared")),
-    export_disposition: s_cleared(ev: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_export_cleared")),
+    prohibited_use_disposition: s_cleared(ev: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_prohibited_use_cleared")),
+    sanctions_disposition: s_cleared(ev: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_sanctions_cleared")),
+    export_disposition: s_cleared(ev: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_export_cleared")),
   }
 }
 
-fn s_receipt() -> DeclarationRef {
-  decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_decision_receipt")
+fn s_receipt() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_decision_receipt")
 }
 
-fn s_caps() -> CapabilityManifestRef { "gunbc.capabilities.linux-rust-toolchain" }
-fn s_trust() -> TrustDomainRef { "gunbc.trust.internal-fleet" }
-fn s_isolation() -> IsolationProfile { IsolationProfile { guarantees: [] } }
+fn s_caps() -> product.fabric.work.CapabilityManifestRef { "gunbc.capabilities.linux-rust-toolchain" }
+fn s_trust() -> product.fabric.work.TrustDomainRef { "gunbc.trust.internal-fleet" }
+fn s_isolation() -> product.fabric.isolation.IsolationProfile { product.fabric.isolation.IsolationProfile { guarantees: [] } }
 
-fn s_shape(threads: HardwareThreadCount) -> Shape {
-  Shape { hard: HardRequirements { threads: threads }, envelope: unstated_envelope() }
+fn s_shape(threads: std.measure.HardwareThreadCount) -> product.fabric.work.Shape {
+  product.fabric.work.Shape { hard: product.fabric.work.HardRequirements { threads: threads }, envelope: product.fabric.envelope.unstated_envelope() }
 }
 
-fn s_requirements() -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: s_shape(threads: hardware_thread_count(count: 8)),
+fn s_requirements() -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: s_shape(threads: std.measure.hardware_thread_count(count: 8)),
     capabilities: s_caps(),
     trust_domain: s_trust(),
     isolation: s_isolation(),
-    revocation: WarmResidencyRequired,
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }
 
-fn s_hourly(amount: MoneyAmountMicro) -> OfferQuote {
-  QuotedPerHour(MoneyRate { amount: amount, currency: Usd })
+fn s_hourly(amount: std.measure.MoneyAmountMicro) -> product.fabric.supply.OfferQuote {
+  product.fabric.supply.QuotedPerHour(std.measure.MoneyRate { amount: amount, currency: extdeps.currency.currency.Usd })
 }
 
-fn s_offer(key: OfferKey, route: ProviderRoute, amount: MoneyAmountMicro) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
-    id: FabricIdentity { principal: "gunbc", key: key },
+fn s_offer(key: product.fabric.identity.OfferKey, route: product.fabric.provider_route.ProviderRoute, amount: std.measure.MoneyAmountMicro) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key },
     executor: "gunbc",
     route: route,
-    shape: s_shape(threads: hardware_thread_count(count: 16)),
+    shape: s_shape(threads: std.measure.hardware_thread_count(count: 16)),
     capabilities: s_caps(),
     trust_domain: s_trust(),
     isolation: s_isolation(),
     quantity_bound: 1,
     ready_at: "2026-09-13T00:00:00Z",
     quote: s_hourly(amount: amount),
-    billing_quantum: second(count: 3600),
-    evidence: ObservedSupply {
+    billing_quantum: std.measure.second(count: 3600),
+    evidence: product.fabric.supply.ObservedSupply {
       observed_at: "2026-09-13T00:00:00Z",
       receipt: "gunbc.observation.spill-roster-1",
     },
   }
 }
 
-fn s_inputs(key: OfferKey) -> DispatchInputs<NonEmptyStr> {
-  DispatchInputs {
-    offer: FabricIdentity { principal: "gunbc", key: key },
-    availability: AvailableIndefinitely {
-      delay: second(count: 0),
+fn s_inputs(key: product.fabric.identity.OfferKey) -> product.fabric.selection.DispatchInputs<std.types.NonEmptyStr> {
+  product.fabric.selection.DispatchInputs {
+    offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key },
+    availability: product.fabric.selection.AvailableIndefinitely {
+      delay: std.measure.second(count: 0),
       receipt: "gunbc.observation.spill-availability-1",
     },
-    commitment: PayAsYouGo,
-    start: StartCostMeasured {
-      amount: MoneyRate { amount: money_amount_micro(count: 0), currency: Usd },
+    commitment: product.fabric.selection.PayAsYouGo,
+    start: product.fabric.selection.StartCostMeasured {
+      amount: std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd },
       receipt: "gunbc.observation.spill-start-cost-1",
     },
-    transition: NoTransitionRequired,
-    operating: OperatingCostBorneBySupplier,
-    opportunity: NoFeasibleAlternativeUse { receipt: "gunbc.observation.spill-alternative-uses-1" },
+    transition: product.fabric.selection.NoTransitionRequired,
+    operating: product.fabric.selection.OperatingCostBorneBySupplier,
+    opportunity: product.fabric.selection.NoFeasibleAlternativeUse { receipt: "gunbc.observation.spill-alternative-uses-1" },
   }
 }
 
 fn s_request_with_delivery(
-  key: OfferKey,
-  route: ProviderRoute,
-  amount: MoneyAmountMicro,
-  delivery: OfferDeliveryClaim<NonEmptyStr>,
-) -> FieldRequest<NonEmptyStr> {
-  FieldRequest {
+  key: product.fabric.identity.OfferKey,
+  route: product.fabric.provider_route.ProviderRoute,
+  amount: std.measure.MoneyAmountMicro,
+  delivery: product.fabric.node_qualification.OfferDeliveryClaim<std.types.NonEmptyStr>,
+) -> product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr> {
+  product.fabric.candidate_field.FieldRequest {
     offer: s_offer(key: key, route: route, amount: amount),
     dispatch: s_inputs(key: key),
     delivery: delivery,
   }
 }
 
-fn s_request(key: OfferKey, route: ProviderRoute, amount: MoneyAmountMicro) -> FieldRequest<NonEmptyStr> {
+fn s_request(key: product.fabric.identity.OfferKey, route: product.fabric.provider_route.ProviderRoute, amount: std.measure.MoneyAmountMicro) -> product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr> {
   s_request_with_delivery(
-    key: key, route: route, amount: amount, delivery: OfferDoesNotClaimNodeDelivery,
+    key: key, route: route, amount: amount, delivery: product.fabric.node_qualification.OfferDoesNotClaimNodeDelivery,
   )
 }
 
-fn s_qualified_delivery(offer: FabricIdentity<NonEmptyStr, OfferKey>) -> OfferDeliveryClaim<NonEmptyStr> {
-  OfferClaimsNodeDelivery {
+fn s_qualified_delivery(offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>) -> product.fabric.node_qualification.OfferDeliveryClaim<std.types.NonEmptyStr> {
+  product.fabric.node_qualification.OfferClaimsNodeDelivery {
     offer: offer,
-    admission: GroupQualified {
-      receipt: CollectiveGroupReceipt {
+    admission: product.fabric.node_qualification.GroupQualified {
+      receipt: product.fabric.node_qualification.CollectiveGroupReceipt {
         offer: offer,
-        advertised: CollectiveGroupAdvertised {
-          expected_ranks: ["spill-rank-0" as HostIdentity],
-          latency_ceiling: nanosecond(count: 1000),
-          latency_message_bytes: byte_size(count: 8),
-          all_reduce_protocol: CollectiveProtocol {
-            instrument: NcclTestsAllReducePerf,
-            size_semantics: EachRankContributesTheSizeColumn,
-            dtype: NcclTestsHalf,
+        advertised: product.fabric.node_qualification.CollectiveGroupAdvertised {
+          expected_ranks: ["spill-rank-0" as product.host_identity.HostIdentity],
+          latency_ceiling: std.measure.nanosecond(count: 1000),
+          latency_message_bytes: std.measure.byte_size(count: 8),
+          all_reduce_protocol: product.fabric.node_qualification.CollectiveProtocol {
+            instrument: product.fabric.node_qualification.NcclTestsAllReducePerf,
+            size_semantics: product.fabric.node_qualification.EachRankContributesTheSizeColumn,
+            dtype: product.fabric.node_qualification.NcclTestsHalf,
             rank_count: 1,
           },
-          bandwidth_floor: bandwidth(count: 100),
-          bandwidth_message_bytes: byte_size(count: 8),
-          all_to_all_latency_ceiling: nanosecond(count: 1000),
-          all_to_all_message_bytes: byte_size(count: 8),
-          all_to_all_protocol: CollectiveProtocol {
-            instrument: NcclTestsAllReducePerf,
-            size_semantics: EachRankContributesTheSizeColumn,
-            dtype: NcclTestsHalf,
+          bandwidth_floor: std.measure.bandwidth(count: 100),
+          bandwidth_message_bytes: std.measure.byte_size(count: 8),
+          all_to_all_latency_ceiling: std.measure.nanosecond(count: 1000),
+          all_to_all_message_bytes: std.measure.byte_size(count: 8),
+          all_to_all_protocol: product.fabric.node_qualification.CollectiveProtocol {
+            instrument: product.fabric.node_qualification.NcclTestsAllReducePerf,
+            size_semantics: product.fabric.node_qualification.EachRankContributesTheSizeColumn,
+            dtype: product.fabric.node_qualification.NcclTestsHalf,
             rank_count: 1,
           },
         },
-        host_roster: GroupHostRosterComplete { rank_count: 1 },
-        collective_latency: CollectiveLatencyUnread {
-          ceiling: nanosecond(count: 1000),
-          because: supplied_historical_curve_unread,
+        host_roster: product.fabric.node_qualification.GroupHostRosterComplete { rank_count: 1 },
+        collective_latency: product.fabric.node_qualification.CollectiveLatencyUnread {
+          ceiling: std.measure.nanosecond(count: 1000),
+          because: product.fabric.node_qualification.supplied_historical_curve_unread,
         },
-        collective_bandwidth: CollectiveBandwidthUnread {
-          floor: bandwidth(count: 100),
-          because: supplied_historical_curve_unread,
+        collective_bandwidth: product.fabric.node_qualification.CollectiveBandwidthUnread {
+          floor: std.measure.bandwidth(count: 100),
+          because: product.fabric.node_qualification.supplied_historical_curve_unread,
         },
-        all_to_all_latency: CollectiveLatencyUnread {
-          ceiling: nanosecond(count: 1000),
-          because: supplied_historical_curve_unread,
+        all_to_all_latency: product.fabric.node_qualification.CollectiveLatencyUnread {
+          ceiling: std.measure.nanosecond(count: 1000),
+          because: product.fabric.node_qualification.supplied_historical_curve_unread,
         },
-        rank_symmetry: RankSymmetryUnread {
-          because: rank_symmetry_unread_awaits_rank_local_receipt,
+        rank_symmetry: product.fabric.node_qualification.RankSymmetryUnread {
+          because: product.fabric.node_qualification.rank_symmetry_unread_awaits_rank_local_receipt,
         },
-        host_registered_ib_fallback: HostRegisteredIbFallbackCitedOnServingRuntime {
-          nccl: NcclLibraryVersion { major: 2, minor: 31, patch: 2 },
+        host_registered_ib_fallback: product.fabric.node_qualification.HostRegisteredIbFallbackCitedOnServingRuntime {
+          nccl: product.fabric.node_qualification.NcclLibraryVersion { major: 2, minor: 31, patch: 2 },
         },
-        window: WindowIsolated,
-        primitive_attribution: CollectivePrimitiveSameRuntime {
-          nccl: NcclLibraryVersion { major: 2, minor: 31, patch: 2 },
+        window: product.fabric.node_qualification.WindowIsolated,
+        primitive_attribution: product.fabric.node_qualification.CollectivePrimitiveSameRuntime {
+          nccl: product.fabric.node_qualification.NcclLibraryVersion { major: 2, minor: 31, patch: 2 },
         },
       },
     },
   }
 }
 
-fn s_requests() -> List<FieldRequest<NonEmptyStr>> {
+fn s_requests() -> std.types.List<product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr>> {
   [
-    s_request(key: "spill-scaleway-amp2", route: s_scaleway_route(), amount: money_amount_micro(count: 1000)),
-    s_request(key: "spill-oci-ampere-a1", route: s_oracle_route(), amount: money_amount_micro(count: 2000)),
-    s_request(key: "spill-gcp-n2-on-demand", route: s_google_route(), amount: money_amount_micro(count: 3000)),
-    s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: money_amount_micro(count: 4000)),
+    s_request(key: "spill-scaleway-amp2", route: s_scaleway_route(), amount: std.measure.money_amount_micro(count: 1000)),
+    s_request(key: "spill-oci-ampere-a1", route: s_oracle_route(), amount: std.measure.money_amount_micro(count: 2000)),
+    s_request(key: "spill-gcp-n2-on-demand", route: s_google_route(), amount: std.measure.money_amount_micro(count: 3000)),
+    s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: std.measure.money_amount_micro(count: 4000)),
   ]
 }
 
-fn s_modeled_routes() -> List<OfferRouteRow<NonEmptyStr>> {
+fn s_modeled_routes() -> std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>> {
   [
-    OfferRouteRow {
-      offer: FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" },
+    product.fabric.offer_route.OfferRouteRow {
+      offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" },
       facts: s_facts(route: s_hetzner_route()),
     },
   ]
 }
 
-data s_at: EpochSecs = 1000
+data s_at: std.types.EpochSecs = 1000
 
-fn s_exercise(route: ProviderRoute, valid_through: EpochSecs) -> RouteExercise {
-  RouteExercise {
+fn s_exercise(route: product.fabric.provider_route.ProviderRoute, valid_through: std.types.EpochSecs) -> product.fabric.route_readiness.RouteExercise {
+  product.fabric.route_readiness.RouteExercise {
     route: route,
     exercised_at: 100,
     valid_through: valid_through,
-    receipt: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_route_exercise"),
+    receipt: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_route_exercise"),
   }
 }
 
-fn s_hetzner_exercise(valid_through: EpochSecs) -> RouteExercise {
+fn s_hetzner_exercise(valid_through: std.types.EpochSecs) -> product.fabric.route_readiness.RouteExercise {
   s_exercise(route: s_hetzner_route(), valid_through: valid_through)
 }
 
-fn s_every_route_exercised() -> List<RouteExercise> {
+fn s_every_route_exercised() -> std.types.List<product.fabric.route_readiness.RouteExercise> {
   map([s_scaleway_route(), s_oracle_route(), s_google_route(), s_hetzner_route()], r => s_exercise(route: r, valid_through: 2000))
 }
 
 fn s_field_with_readiness(
-  routes: List<OfferRouteRow<NonEmptyStr>>,
-  sanctions: List<RouteScopeSanction>,
-  requests: List<FieldRequest<NonEmptyStr>>,
-  exercises: List<RouteExercise>,
-  readiness: RouteReadinessRequirement<NonEmptyStr>,
-) -> CandidateField<NonEmptyStr> {
-  assemble_candidate_field(
+  routes: std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>>,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>,
+  requests: std.types.List<product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr>>,
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>,
+  readiness: product.fabric.route_readiness.RouteReadinessRequirement<std.types.NonEmptyStr>,
+) -> product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr> {
+  product.fabric.candidate_field.assemble_candidate_field(
     routes: routes,
     sanctions: sanctions,
     active: s_posture(),
@@ -430,20 +358,20 @@ fn s_field_with_readiness(
 }
 
 fn s_field(
-  routes: List<OfferRouteRow<NonEmptyStr>>,
-  sanctions: List<RouteScopeSanction>,
-  requests: List<FieldRequest<NonEmptyStr>>,
-) -> CandidateField<NonEmptyStr> {
+  routes: std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>>,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>,
+  requests: std.types.List<product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr>>,
+) -> product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr> {
   s_field_with_readiness(
     routes: routes,
     sanctions: sanctions,
     requests: requests,
     exercises: s_every_route_exercised(),
-    readiness: RequireExercisedRoute,
+    readiness: product.fabric.route_readiness.RequireExercisedRoute,
   )
 }
 
-fn s_default_field() -> CandidateField<NonEmptyStr> {
+fn s_default_field() -> product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr> {
   s_field(
     routes: s_modeled_routes(),
     sanctions: [s_sanction(route: s_hetzner_route())],
@@ -451,74 +379,74 @@ fn s_default_field() -> CandidateField<NonEmptyStr> {
   )
 }
 
-fn s_no_delay_valuation() -> MoneyPerSecond {
-  MoneyRate { amount: money_amount_micro(count: 0), currency: Usd }
+fn s_no_delay_valuation() -> std.measure.MoneyPerSecond {
+  std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }
 }
 
-fn s_select(candidates: List<CandidateOffer<NonEmptyStr>>) -> SupplySelection<NonEmptyStr> {
-  select_supply(
+fn s_select(candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>) -> product.fabric.selection.SupplySelection<std.types.NonEmptyStr> {
+  product.fabric.selection.select_supply(
     requirements: s_requirements(),
     candidates: candidates,
-    duration: ExactGrantDuration { seconds: second(count: 90) },
-    maximum_buy_order: money_amount_micro(count: 1000000),
-    budget_currency: Usd,
+    duration: product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 90) },
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000000),
+    budget_currency: extdeps.currency.currency.Usd,
     delay_valuation: s_no_delay_valuation(),
-    tie: StableRosterOrder,
-    affinity: "spill.demand" as PlacementAffinityKey,
+    tie: product.fabric.supply.StableRosterOrder,
+    affinity: "spill.demand" as product.fabric.supply.PlacementAffinityKey,
   )
 }
 
-fn s_selected_key(s: SupplySelection<NonEmptyStr>) -> NonEmptyStr {
+fn s_selected_key(s: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match s {
-    OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => (sel.candidate.offer.id.key as NonEmptyStr)
-    NoAdmissibleOffer { considered: _ } => "none"
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => "tie-unresolved"
+    product.fabric.selection.OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => (sel.candidate.offer.id.key as std.types.NonEmptyStr)
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => "none"
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => "tie-unresolved"
   }
 }
 
-fn s_selected_permit(s: SupplySelection<NonEmptyStr>) -> List<ProviderUsePermit<NonEmptyStr>> {
+fn s_selected_permit(s: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> std.types.List<product.fabric.provider_admission.ProviderUsePermit<std.types.NonEmptyStr>> {
   match s {
-    OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => [sel.candidate.permit]
-    NoAdmissibleOffer { considered: _ } => []
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => []
+    product.fabric.selection.OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => [sel.candidate.permit]
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => []
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => []
   }
 }
 
-fn s_capacity_tag(r: CapacityRefusal<NonEmptyStr>) -> String {
+fn s_capacity_tag(r: product.fabric.capacity_admission.CapacityRefusal<std.types.NonEmptyStr>) -> String {
   match r {
-    CapacityRouteNotModeled { offer: _ } => "route-not-modeled"
-    CapacityRouteAmbiguous { offer: _, claimed: _ } => "route-ambiguous"
-    CapacityRouteFactsNameAnotherRoute { facts_route: _, offer_route: _ } => "facts-name-another-route"
-    CapacitySupplyUnobserved { offer: _, obligation: _ } => "supply-unobserved"
-    CapacityRouteNeverExercised { offer: _, route: _ } => "route-never-exercised"
-    CapacityRouteExerciseExpired { offer: _, route: _, latest_valid_through: _, at: _ } => "route-exercise-expired"
-    CapacityNodeNotQualified { offer: _, refusals: _ } => "node-not-qualified"
-    CapacityDeliveryClaimNamesAnotherOffer { offer: _, claim_names: _ } => "delivery-claim-names-another-offer"
-    CapacityDeliveryClaimReceiptMismatch { offer: _, claim_names: _, receipt_names: _ } => "delivery-claim-receipt-mismatch"
-    CapacityNotFungibleForWork { offer: _, fungibility: _ } => "not-fungible"
-    CapacityUseRefused { offer: _, cause: _ } => "use-refused"
-    CapacityPermitNamesAnotherOffer { offer: _, permit_names: _ } => "permit-names-another-offer"
-    CapacityPermitNamesAnotherRoute { offer: _ } => "permit-names-another-route"
-    CapacityPermitNamesAnotherWork { permit_work: _, subject_work: _ } => "permit-names-another-work"
-    CapacityPermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => "permit-names-another-demand"
+    product.fabric.capacity_admission.CapacityRouteNotModeled { offer: _ } => "route-not-modeled"
+    product.fabric.capacity_admission.CapacityRouteAmbiguous { offer: _, claimed: _ } => "route-ambiguous"
+    product.fabric.capacity_admission.CapacityRouteFactsNameAnotherRoute { facts_route: _, offer_route: _ } => "facts-name-another-route"
+    product.fabric.capacity_admission.CapacitySupplyUnobserved { offer: _, obligation: _ } => "supply-unobserved"
+    product.fabric.capacity_admission.CapacityRouteNeverExercised { offer: _, route: _ } => "route-never-exercised"
+    product.fabric.capacity_admission.CapacityRouteExerciseExpired { offer: _, route: _, latest_valid_through: _, at: _ } => "route-exercise-expired"
+    product.fabric.capacity_admission.CapacityNodeNotQualified { offer: _, refusals: _ } => "node-not-qualified"
+    product.fabric.capacity_admission.CapacityDeliveryClaimNamesAnotherOffer { offer: _, claim_names: _ } => "delivery-claim-names-another-offer"
+    product.fabric.capacity_admission.CapacityDeliveryClaimReceiptMismatch { offer: _, claim_names: _, receipt_names: _ } => "delivery-claim-receipt-mismatch"
+    product.fabric.capacity_admission.CapacityNotFungibleForWork { offer: _, fungibility: _ } => "not-fungible"
+    product.fabric.capacity_admission.CapacityUseRefused { offer: _, cause: _ } => "use-refused"
+    product.fabric.capacity_admission.CapacityPermitNamesAnotherOffer { offer: _, permit_names: _ } => "permit-names-another-offer"
+    product.fabric.capacity_admission.CapacityPermitNamesAnotherRoute { offer: _ } => "permit-names-another-route"
+    product.fabric.capacity_admission.CapacityPermitNamesAnotherWork { permit_work: _, subject_work: _ } => "permit-names-another-work"
+    product.fabric.capacity_admission.CapacityPermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => "permit-names-another-demand"
   }
 }
 
-fn s_exclusion_tag(c: FieldExclusionCause<NonEmptyStr>) -> String {
+fn s_exclusion_tag(c: product.fabric.candidate_field.FieldExclusionCause<std.types.NonEmptyStr>) -> String {
   match c {
-    FieldCapacityRefused { refusal: r } => s_capacity_tag(r: r)
-    FieldDispatchInputsNameAnotherOffer { inputs_name: _ } => "inputs-name-another-offer"
+    product.fabric.candidate_field.FieldCapacityRefused { refusal: r } => s_capacity_tag(r: r)
+    product.fabric.candidate_field.FieldDispatchInputsNameAnotherOffer { inputs_name: _ } => "inputs-name-another-offer"
   }
 }
 
-fn s_excluded_keys(field: CandidateField<NonEmptyStr>, tag: String) -> List<NonEmptyStr> {
+fn s_excluded_keys(field: product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr>, tag: String) -> std.types.List<std.types.NonEmptyStr> {
   map(
     filter(field.excluded, x => s_exclusion_tag(c: x.cause) == tag),
-    x => (x.offer.key as NonEmptyStr))
+    x => (x.offer.key as std.types.NonEmptyStr))
 }
 
-fn s_admitted_keys(field: CandidateField<NonEmptyStr>) -> List<NonEmptyStr> {
-  map(field.admitted, c => (c.offer.id.key as NonEmptyStr))
+fn s_admitted_keys(field: product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  map(field.admitted, c => (c.offer.id.key as std.types.NonEmptyStr))
 }
 
 test fn w_the_one_modeled_route_survives_the_field() -> Bool {
@@ -526,7 +454,7 @@ test fn w_the_one_modeled_route_survives_the_field() -> Bool {
 }
 
 test fn w_an_offer_claiming_its_own_failing_group_qualified_arm_is_excluded() -> Bool {
-  let offer = FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" }
+  let offer = product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" }
   let field = s_field(
     routes: s_modeled_routes(),
     sanctions: [s_sanction(route: s_hetzner_route())],
@@ -534,7 +462,7 @@ test fn w_an_offer_claiming_its_own_failing_group_qualified_arm_is_excluded() ->
       s_request_with_delivery(
         key: "spill-hetzner-cax41",
         route: s_hetzner_route(),
-        amount: money_amount_micro(count: 4000),
+        amount: std.measure.money_amount_micro(count: 4000),
         delivery: s_qualified_delivery(offer: offer),
       ),
     ],
@@ -551,8 +479,8 @@ test fn w_an_offer_claiming_another_offers_delivery_is_excluded() -> Bool {
       s_request_with_delivery(
         key: "spill-hetzner-cax41",
         route: s_hetzner_route(),
-        amount: money_amount_micro(count: 4000),
-        delivery: group_b_delivery_claim,
+        amount: std.measure.money_amount_micro(count: 4000),
+        delivery: gunbc.spark.group_b_node_qualification.group_b_delivery_claim,
       ),
     ],
   )
@@ -563,8 +491,8 @@ test fn w_an_offer_claiming_another_offers_delivery_is_excluded() -> Bool {
 test fn w_an_offer_claiming_its_own_unqualified_node_delivery_is_excluded() -> Bool {
   let field = s_field(
     routes: [
-      OfferRouteRow {
-        offer: group_b_claimed_offer,
+      product.fabric.offer_route.OfferRouteRow {
+        offer: gunbc.spark.group_b_node_qualification.group_b_claimed_offer,
         facts: s_facts(route: s_hetzner_route()),
       },
     ],
@@ -573,8 +501,8 @@ test fn w_an_offer_claiming_its_own_unqualified_node_delivery_is_excluded() -> B
       s_request_with_delivery(
         key: "group-b-historical",
         route: s_hetzner_route(),
-        amount: money_amount_micro(count: 4000),
-        delivery: group_b_delivery_claim,
+        amount: std.measure.money_amount_micro(count: 4000),
+        delivery: gunbc.spark.group_b_node_qualification.group_b_delivery_claim,
       ),
     ],
   )
@@ -607,8 +535,8 @@ test fn w_the_cheapest_unadmitted_route_never_wins() -> Bool {
 test fn w_the_cheapest_route_does_win_once_it_is_modeled_and_sanctioned() -> Bool {
   s_selected_key(s: s_select(candidates: s_field(
     routes: concat(s_modeled_routes(), [
-      OfferRouteRow {
-        offer: FabricIdentity { principal: "gunbc", key: "spill-scaleway-amp2" },
+      product.fabric.offer_route.OfferRouteRow {
+        offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-scaleway-amp2" },
         facts: s_facts(route: s_scaleway_route()),
       },
     ]),
@@ -622,7 +550,7 @@ test fn w_the_unmodeled_offers_change_nothing_at_all() -> Bool {
     == s_selected_key(s: s_select(candidates: s_field(
          routes: s_modeled_routes(),
          sanctions: [s_sanction(route: s_hetzner_route())],
-         requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: money_amount_micro(count: 4000))],
+         requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: std.measure.money_amount_micro(count: 4000))],
        ).admitted))
 }
 
@@ -631,9 +559,9 @@ test fn w_a_field_of_unread_routes_selects_nothing() -> Bool {
     routes: s_modeled_routes(),
     sanctions: [s_sanction(route: s_hetzner_route())],
     requests: [
-      s_request(key: "spill-scaleway-amp2", route: s_scaleway_route(), amount: money_amount_micro(count: 1000)),
-      s_request(key: "spill-oci-ampere-a1", route: s_oracle_route(), amount: money_amount_micro(count: 2000)),
-      s_request(key: "spill-gcp-n2-on-demand", route: s_google_route(), amount: money_amount_micro(count: 3000)),
+      s_request(key: "spill-scaleway-amp2", route: s_scaleway_route(), amount: std.measure.money_amount_micro(count: 1000)),
+      s_request(key: "spill-oci-ampere-a1", route: s_oracle_route(), amount: std.measure.money_amount_micro(count: 2000)),
+      s_request(key: "spill-gcp-n2-on-demand", route: s_google_route(), amount: std.measure.money_amount_micro(count: 3000)),
     ],
   ).admitted)) == "none"
 }
@@ -642,25 +570,25 @@ test fn w_facts_for_a_sibling_region_do_not_admit_the_offer() -> Bool {
   s_excluded_keys(
     field: s_field(
       routes: [
-        OfferRouteRow {
-          offer: FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" },
+        product.fabric.offer_route.OfferRouteRow {
+          offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" },
           facts: s_facts(route: s_hetzner_sibling_route()),
         },
       ],
       sanctions: [s_sanction(route: s_hetzner_sibling_route())],
-      requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: money_amount_micro(count: 4000))],
+      requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: std.measure.money_amount_micro(count: 4000))],
     ),
     tag: "facts-name-another-route",
   ) == ["spill-hetzner-cax41"]
 }
 
-fn s_facts_execution_unread(route: ProviderRoute) -> ProviderRouteFacts {
-  ProviderRouteFacts {
+fn s_facts_execution_unread(route: product.fabric.provider_route.ProviderRoute) -> product.fabric.provider_route.ProviderRouteFacts {
+  product.fabric.provider_route.ProviderRouteFacts {
     route: route,
-    contract_terms: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_contract_terms"),
-    data_paths: ProviderDataPathClosure {
-      execution: ProviderPathUnread {
-        obligation: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_read_obligation"),
+    contract_terms: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_contract_terms"),
+    data_paths: product.fabric.provider_route.ProviderDataPathClosure {
+      execution: product.fabric.provider_route.ProviderPathUnread {
+        obligation: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_read_obligation"),
         consulted: [],
       },
       durable_storage: s_located(),
@@ -670,22 +598,22 @@ fn s_facts_execution_unread(route: ProviderRoute) -> ProviderRouteFacts {
       control_plane: s_located(),
       support_access: s_located(),
       administrative_access: s_located(),
-      spill: ProviderPathAbsent { evidence: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_no_spill_path") },
+      spill: product.fabric.provider_route.ProviderPathAbsent { evidence: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_no_spill_path") },
     },
-    downstream: NoDownstreamProviders { evidence: decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_no_downstream") },
+    downstream: product.fabric.provider_route.NoDownstreamProviders { evidence: std.decl_ref.decl_ref(module_path: "test.claim.fabric.spill_candidate_field_witness", decl_name: "spill_witness_no_downstream") },
     observed_at: "2026-09-13T00:00:00Z",
     facts_revision: s_hash(seed: "spill-witness-facts-execution-unread-r1"),
   }
 }
 
-fn s_two_reading_field(first: ProviderRouteFacts, second: ProviderRouteFacts) -> CandidateField<NonEmptyStr> {
+fn s_two_reading_field(first: product.fabric.provider_route.ProviderRouteFacts, second: product.fabric.provider_route.ProviderRouteFacts) -> product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr> {
   s_field(
     routes: [
-      OfferRouteRow { offer: FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" }, facts: first },
-      OfferRouteRow { offer: FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" }, facts: second },
+      product.fabric.offer_route.OfferRouteRow { offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" }, facts: first },
+      product.fabric.offer_route.OfferRouteRow { offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" }, facts: second },
     ],
     sanctions: [s_sanction(route: s_hetzner_route())],
-    requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: money_amount_micro(count: 4000))],
+    requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: std.measure.money_amount_micro(count: 4000))],
   )
 }
 
@@ -707,17 +635,17 @@ test fn w_two_rows_for_one_offer_refuse_rather_than_taking_the_first() -> Bool {
   s_excluded_keys(
     field: s_field(
       routes: [
-        OfferRouteRow {
-          offer: FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" },
+        product.fabric.offer_route.OfferRouteRow {
+          offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" },
           facts: s_facts(route: s_hetzner_route()),
         },
-        OfferRouteRow {
-          offer: FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" },
+        product.fabric.offer_route.OfferRouteRow {
+          offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "spill-hetzner-cax41" },
           facts: s_facts(route: s_hetzner_sibling_route()),
         },
       ],
       sanctions: [s_sanction(route: s_hetzner_route()), s_sanction(route: s_hetzner_sibling_route())],
-      requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: money_amount_micro(count: 4000))],
+      requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: std.measure.money_amount_micro(count: 4000))],
     ),
     tag: "route-ambiguous",
   ) == ["spill-hetzner-cax41"]
@@ -728,14 +656,14 @@ test fn w_a_read_but_unsanctioned_route_refuses_as_a_use_refusal() -> Bool {
     field: s_field(
       routes: s_modeled_routes(),
       sanctions: [],
-      requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: money_amount_micro(count: 4000))],
+      requests: [s_request(key: "spill-hetzner-cax41", route: s_hetzner_route(), amount: std.measure.money_amount_micro(count: 4000))],
     ),
     tag: "use-refused",
   ) == ["spill-hetzner-cax41"]
 }
 
 test fn w_the_winning_candidate_still_carries_its_admission_proof() -> Bool {
-  map(s_selected_permit(s: s_select(candidates: s_default_field().admitted)), p => (p.offer.key as NonEmptyStr))
+  map(s_selected_permit(s: s_select(candidates: s_default_field().admitted)), p => (p.offer.key as std.types.NonEmptyStr))
     == ["spill-hetzner-cax41"]
 }
 
@@ -743,11 +671,11 @@ test fn w_the_surviving_permit_names_the_work_and_demand_it_was_admitted_for() -
   fold(
     s_selected_permit(s: s_select(candidates: s_default_field().admitted)),
     init: false,
-    f: (acc, p) => (p.work.key as NonEmptyStr) == "spill-work-1" && (p.demand.key as NonEmptyStr) == "spill-demand-1",
+    f: (acc, p) => (p.work.key as std.types.NonEmptyStr) == "spill-work-1" && (p.demand.key as std.types.NonEmptyStr) == "spill-demand-1",
   )
 }
 
-fn s_readiness_field(exercises: List<RouteExercise>, readiness: RouteReadinessRequirement<NonEmptyStr>) -> CandidateField<NonEmptyStr> {
+fn s_readiness_field(exercises: std.types.List<product.fabric.route_readiness.RouteExercise>, readiness: product.fabric.route_readiness.RouteReadinessRequirement<std.types.NonEmptyStr>) -> product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr> {
   s_field_with_readiness(
     routes: s_modeled_routes(),
     sanctions: [s_sanction(route: s_hetzner_route())],
@@ -758,14 +686,14 @@ fn s_readiness_field(exercises: List<RouteExercise>, readiness: RouteReadinessRe
 }
 
 test fn w_a_sanctioned_route_never_exercised_is_not_capacity() -> Bool {
-  let field = s_readiness_field(exercises: [], readiness: RequireExercisedRoute)
+  let field = s_readiness_field(exercises: [], readiness: product.fabric.route_readiness.RequireExercisedRoute)
   s_excluded_keys(field: field, tag: "route-never-exercised") == ["spill-hetzner-cax41"]
     && s_admitted_keys(field: field) == []
     && s_selected_key(s: s_select(candidates: field.admitted)) == "none"
 }
 
 test fn w_an_expired_exercise_refuses_by_name() -> Bool {
-  let field = s_readiness_field(exercises: [s_hetzner_exercise(valid_through: 999)], readiness: RequireExercisedRoute)
+  let field = s_readiness_field(exercises: [s_hetzner_exercise(valid_through: 999)], readiness: product.fabric.route_readiness.RequireExercisedRoute)
   s_excluded_keys(field: field, tag: "route-exercise-expired") == ["spill-hetzner-cax41"]
     && s_admitted_keys(field: field) == []
 }
@@ -773,15 +701,15 @@ test fn w_an_expired_exercise_refuses_by_name() -> Bool {
 test fn w_any_unexpired_exercise_admits_in_either_order() -> Bool {
   let live = s_hetzner_exercise(valid_through: 2000)
   let stale = s_hetzner_exercise(valid_through: 10)
-  s_admitted_keys(field: s_readiness_field(exercises: [stale, live], readiness: RequireExercisedRoute)) == ["spill-hetzner-cax41"]
-    && s_admitted_keys(field: s_readiness_field(exercises: [live, stale], readiness: RequireExercisedRoute)) == ["spill-hetzner-cax41"]
+  s_admitted_keys(field: s_readiness_field(exercises: [stale, live], readiness: product.fabric.route_readiness.RequireExercisedRoute)) == ["spill-hetzner-cax41"]
+    && s_admitted_keys(field: s_readiness_field(exercises: [live, stale], readiness: product.fabric.route_readiness.RequireExercisedRoute)) == ["spill-hetzner-cax41"]
 }
 
 test fn w_an_exercise_admits_only_its_own_work_on_its_own_route() -> Bool {
-  let own = s_readiness_field(exercises: [], readiness: ExerciseOfRoute { route: s_hetzner_route(), work: s_work() })
+  let own = s_readiness_field(exercises: [], readiness: product.fabric.route_readiness.ExerciseOfRoute { route: s_hetzner_route(), work: s_work() })
   let other_work = s_readiness_field(
     exercises: [],
-    readiness: ExerciseOfRoute { route: s_hetzner_route(), work: FabricIdentity { principal: "gunbc", key: "some-other-work" } },
+    readiness: product.fabric.route_readiness.ExerciseOfRoute { route: s_hetzner_route(), work: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "some-other-work" } },
   )
   s_admitted_keys(field: own) == ["spill-hetzner-cax41"]
     && s_excluded_keys(field: other_work, tag: "route-never-exercised") == ["spill-hetzner-cax41"]

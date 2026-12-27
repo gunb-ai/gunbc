@@ -1,29 +1,24 @@
 module gunbc.machine_intake.mtcollins1_netboot_client_observation
 
-import std.types { EpochMs, Int, NonEmptyStr }
-import extdeps.numeric.base16 { base16_digit_rows }
-import extdeps.network.mac { Eui48Address, mac_address, render_mac_address }
-import std.content_hash { ContentHash, Sha256Digest, Sha256Hash }
-import extdeps.provisioning.network_boot { ClientNetworkBootMode, UefiPxe }
 
-data mtcollins1_host_nic_mac: Eui48Address = mac_address(octet1: 40, octet2: 193, octet3: 60, octet4: 138, octet5: 214, octet6: 74)
+data mtcollins1_host_nic_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 40, octet2: 193, octet3: 60, octet4: 138, octet5: 214, octet6: 74)
 
-fn firmware_pxe_mac_rendering(host_mac: Eui48Address) -> NonEmptyStr {
-  fold(base16_digit_rows, init: replace(s: render_mac_address(addr: host_mac), from: ":", to: "-"),
-    f: (rendered, digit) => replace(s: rendered, from: digit.lower, to: digit.upper)) as NonEmptyStr
+fn firmware_pxe_mac_rendering(host_mac: extdeps.network.mac.Eui48Address) -> std.types.NonEmptyStr {
+  fold(extdeps.numeric.base16.base16_digit_rows, init: replace(s: extdeps.network.mac.render_mac_address(addr: host_mac), from: ":", to: "-"),
+    f: (rendered, digit) => replace(s: rendered, from: digit.lower, to: digit.upper)) as std.types.NonEmptyStr
 }
 
 
-data mtcollins1_netboot_capture_digest: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_netboot_capture_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
   hex: "a29f460b5323f1564a75b2102198e56448b6147440629bdc1154d9822b61d69a",
 })
 
-data mtcollins1_netboot_capture_artifact_path: NonEmptyStr = "artifacts/bmc/mtcollins1-host-pxe-client.json"
+data mtcollins1_netboot_capture_artifact_path: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-host-pxe-client.json"
 
 data mtcollins1_netboot_capture_byte_count: Int = 5075
 
-data mtcollins1_netboot_observed_at: EpochMs = 1788620040000
+data mtcollins1_netboot_observed_at: std.types.EpochMs = 1788620040000
 
-data mtcollins1_pxe_vendor_class: NonEmptyStr = "PXEClient:Arch:00011:UNDI:003016"
+data mtcollins1_pxe_vendor_class: std.types.NonEmptyStr = "PXEClient:Arch:00011:UNDI:003016"
 
 data mtcollins1_pxe_arch_code: Int = 11

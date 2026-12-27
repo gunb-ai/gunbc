@@ -1,121 +1,104 @@
 module gunbc.serving.serving_benchmark_telemetry
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat, nat_max, nat_min }
-import std.optional { Present, Absent }
-import std.decimal { ExactDecimal }
-import std.measure {
-  Microsecond, microsecond, microsecond_count, Milliwatt, milliwatt, milliwatt_count, Hertz, hertz, hertz_count,
-  Celsius, celsius, celsius_count, Bandwidth, bandwidth, bandwidth_count,
-}
-import extdeps.storage.types { PcieLink, PcieGeneration, Gen3, Gen4, Gen5 }
-import extdeps.nvidia.management_library { nvml_clocks_event_mask }
-import extdeps.nvidia.system_management_interface { NvidiaSmiGpuIdentity, NvidiaSmiGpuSample, NvidiaSmiPcieSample }
-import extdeps.gpu_bench.request_v4 { GpuBenchRequestV4 }
-import gunbc.serving.serving_benchmark { ServingBenchmarkVersion }
-import gunbc.serving.serving_benchmark_run_receipt {
-  ObservedGpu, GpuLevelTelemetry, LevelTelemetry, WallPowerReading, TimedRequest,
-  timed_requests, earliest_start, micros_of_seconds, measured_round_numbers, round_requests, round_submission, round_last_completion,
-}
 
 type Window {
-  start: Nat
-  end: Nat
+  start: std.nat.Nat
+  end: std.nat.Nat
 }
 
-fn in_windows(at: Nat, windows: List<Window>) -> Bool {
+fn in_windows(at: std.nat.Nat, windows: std.types.List<Window>) -> Bool {
   any(windows, w => at >= w.start && at <= w.end)
 }
 
-fn level_windows(timed: List<TimedRequest>, origin: Nat, active: Nat, warmup: Nat) -> List<Window> {
-  map(measured_round_numbers(requests: timed, active: active, warmup: warmup), k => {
-    let rs = round_requests(requests: timed, round: k)
-    Window { start: origin + microsecond_count(m: round_submission(rs: rs)), end: origin + microsecond_count(m: round_last_completion(rs: rs)) }
+fn level_windows(timed: std.types.List<gunbc.serving.serving_benchmark_run_receipt.TimedRequest>, origin: std.nat.Nat, active: std.nat.Nat, warmup: std.nat.Nat) -> std.types.List<Window> {
+  map(gunbc.serving.serving_benchmark_run_receipt.measured_round_numbers(requests: timed, active: active, warmup: warmup), k => {
+    let rs = gunbc.serving.serving_benchmark_run_receipt.round_requests(requests: timed, round: k)
+    Window { start: origin + std.measure.microsecond_count(m: gunbc.serving.serving_benchmark_run_receipt.round_submission(rs: rs)), end: origin + std.measure.microsecond_count(m: gunbc.serving.serving_benchmark_run_receipt.round_last_completion(rs: rs)) }
   })
 }
 
-fn pcie_generation_of(n: Nat) -> PcieGeneration? {
-  if n == 3 { Present { value: Gen3 } } else if n == 4 { Present { value: Gen4 } } else if n == 5 { Present { value: Gen5 } } else { none }
+fn pcie_generation_of(n: std.nat.Nat) -> extdeps.storage.types.PcieGeneration? {
+  if n == 3 { std.optional.Present { value: extdeps.storage.types.Gen3 } } else if n == 4 { std.optional.Present { value: extdeps.storage.types.Gen4 } } else if n == 5 { std.optional.Present { value: extdeps.storage.types.Gen5 } } else { none }
 }
 
-fn observed_gpu(row: NvidiaSmiGpuIdentity) -> ObservedGpu? {
+fn observed_gpu(row: extdeps.nvidia.system_management_interface.NvidiaSmiGpuIdentity) -> gunbc.serving.serving_benchmark_run_receipt.ObservedGpu? {
   match pcie_generation_of(n: row.link_generation_max) {
-    Absent => none
-    Present { value: g } => Present {
-      value: ObservedGpu {
+    std.optional.Absent => none
+    std.optional.Present { value: g } => std.optional.Present {
+      value: gunbc.serving.serving_benchmark_run_receipt.ObservedGpu {
         name: row.name, uuid: row.uuid, vbios: row.vbios, driver: row.driver, memory: row.memory_total,
-        power_limit: row.power_limit, link_max: PcieLink { generation: g, lane_count: row.link_width_max },
+        power_limit: row.power_limit, link_max: extdeps.storage.types.PcieLink { generation: g, lane_count: row.link_width_max },
       }
     }
   }
 }
 
-fn mean_of(xs: List<Nat>) -> Nat {
+fn mean_of(xs: std.types.List<std.nat.Nat>) -> std.nat.Nat {
   if count(xs) == 0 { 0 } else { fold(xs, init: 0, f: (a, x) => a + x) / count(xs) }
 }
 
-fn max_of(xs: List<Nat>) -> Nat {
-  fold(xs, init: 0, f: (a, x) => nat_max(a: a, b: x))
+fn max_of(xs: std.types.List<std.nat.Nat>) -> std.nat.Nat {
+  fold(xs, init: 0, f: (a, x) => std.nat.nat_max(a: a, b: x))
 }
 
-fn mask_or(xs: List<Nat>) -> Nat {
+fn mask_or(xs: std.types.List<std.nat.Nat>) -> std.nat.Nat {
   mask_or_from(xs: xs, bit: 1, acc: 0)
 }
 
-fn mask_or_from(xs: List<Nat>, bit: Nat, acc: Nat) -> Nat {
+fn mask_or_from(xs: std.types.List<std.nat.Nat>, bit: std.nat.Nat, acc: std.nat.Nat) -> std.nat.Nat {
   if bit > 576460752303423488 { acc } else {
     mask_or_from(xs: xs, bit: bit * 2, acc: if any(xs, x => (x / bit) - ((x / bit) / 2) * 2 == 1) { acc + bit } else { acc })
   }
 }
 
-fn gpu_level_telemetry(gpu: NvidiaSmiGpuIdentity, samples: List<NvidiaSmiGpuSample>, pcie: List<NvidiaSmiPcieSample>, windows: List<Window>) -> GpuLevelTelemetry? {
-  let own = samples |> filter(s => (s.uuid as String) == (gpu.uuid as String) && in_windows(at: microsecond_count(m: s.at_unix), windows: windows))
-  let own_pcie = pcie |> filter(p => p.index == gpu.index && in_windows(at: microsecond_count(m: p.at_unix), windows: windows))
+fn gpu_level_telemetry(gpu: extdeps.nvidia.system_management_interface.NvidiaSmiGpuIdentity, samples: std.types.List<extdeps.nvidia.system_management_interface.NvidiaSmiGpuSample>, pcie: std.types.List<extdeps.nvidia.system_management_interface.NvidiaSmiPcieSample>, windows: std.types.List<Window>) -> gunbc.serving.serving_benchmark_run_receipt.GpuLevelTelemetry? {
+  let own = samples |> filter(s => (s.uuid as String) == (gpu.uuid as String) && in_windows(at: std.measure.microsecond_count(m: s.at_unix), windows: windows))
+  let own_pcie = pcie |> filter(p => p.index == gpu.index && in_windows(at: std.measure.microsecond_count(m: p.at_unix), windows: windows))
   if count(own) == 0 || count(own_pcie) == 0 { none } else {
     match pcie_generation_of(n: max_of(xs: map(own, s => s.link_generation))) {
-      Absent => none
-      Present { value: g } => Present {
-        value: GpuLevelTelemetry {
+      std.optional.Absent => none
+      std.optional.Present { value: g } => std.optional.Present {
+        value: gunbc.serving.serving_benchmark_run_receipt.GpuLevelTelemetry {
           uuid: gpu.uuid,
-          power_mean: milliwatt(count: mean_of(xs: map(own, s => milliwatt_count(w: s.power_draw)))),
-          power_peak: milliwatt(count: max_of(xs: map(own, s => milliwatt_count(w: s.power_draw)))),
-          sm_clock_mean: hertz(count: mean_of(xs: map(own, s => hertz_count(h: s.sm_clock)))),
-          memory_clock_mean: hertz(count: mean_of(xs: map(own, s => hertz_count(h: s.memory_clock)))),
-          temperature_peak: celsius(count: fold(own, init: celsius_count(c: first_temperature(own: own)), f: (a, s) => if celsius_count(c: s.temperature) > a { celsius_count(c: s.temperature) } else { a })),
-          clocks_events: nvml_clocks_event_mask(mask: mask_or(xs: map(own, s => s.clocks_event_mask))),
-          link_observed: PcieLink { generation: g, lane_count: max_of(xs: map(own, s => s.link_width)) },
-          pcie_rx_mean: bandwidth(count: mean_of(xs: map(own_pcie, p => bandwidth_count(b: p.rx)))),
-          pcie_tx_mean: bandwidth(count: mean_of(xs: map(own_pcie, p => bandwidth_count(b: p.tx)))),
+          power_mean: std.measure.milliwatt(count: mean_of(xs: map(own, s => std.measure.milliwatt_count(w: s.power_draw)))),
+          power_peak: std.measure.milliwatt(count: max_of(xs: map(own, s => std.measure.milliwatt_count(w: s.power_draw)))),
+          sm_clock_mean: std.measure.hertz(count: mean_of(xs: map(own, s => std.measure.hertz_count(h: s.sm_clock)))),
+          memory_clock_mean: std.measure.hertz(count: mean_of(xs: map(own, s => std.measure.hertz_count(h: s.memory_clock)))),
+          temperature_peak: std.measure.celsius(count: fold(own, init: std.measure.celsius_count(c: first_temperature(own: own)), f: (a, s) => if std.measure.celsius_count(c: s.temperature) > a { std.measure.celsius_count(c: s.temperature) } else { a })),
+          clocks_events: extdeps.nvidia.management_library.nvml_clocks_event_mask(mask: mask_or(xs: map(own, s => s.clocks_event_mask))),
+          link_observed: extdeps.storage.types.PcieLink { generation: g, lane_count: max_of(xs: map(own, s => s.link_width)) },
+          pcie_rx_mean: std.measure.bandwidth(count: mean_of(xs: map(own_pcie, p => std.measure.bandwidth_count(b: p.rx)))),
+          pcie_tx_mean: std.measure.bandwidth(count: mean_of(xs: map(own_pcie, p => std.measure.bandwidth_count(b: p.tx)))),
         }
       }
     }
   }
 }
 
-fn first_temperature(own: List<NvidiaSmiGpuSample>) -> Celsius {
-  match first(own) { Present { value: s } => s.temperature, Absent => celsius(count: 0) }
+fn first_temperature(own: std.types.List<extdeps.nvidia.system_management_interface.NvidiaSmiGpuSample>) -> std.measure.Celsius {
+  match first(own) { std.optional.Present { value: s } => s.temperature, std.optional.Absent => std.measure.celsius(count: 0) }
 }
 
 fn serving_benchmark_level_telemetry(
-  version: ServingBenchmarkVersion,
-  requests: List<GpuBenchRequestV4>,
-  gpus: List<NvidiaSmiGpuIdentity>,
-  samples: List<NvidiaSmiGpuSample>,
-  pcie: List<NvidiaSmiPcieSample>,
-  wall_power: WallPowerReading,
-) -> List<LevelTelemetry> {
-  match earliest_start(requests: requests) {
-    Absent => [] as List<LevelTelemetry>
-    Present { value: t0 } => match micros_of_seconds(d: t0) {
-      Absent => [] as List<LevelTelemetry>
-      Present { value: origin } => {
-        let timed = timed_requests(requests: requests).requests
+  version: gunbc.serving.serving_benchmark.ServingBenchmarkVersion,
+  requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>,
+  gpus: std.types.List<extdeps.nvidia.system_management_interface.NvidiaSmiGpuIdentity>,
+  samples: std.types.List<extdeps.nvidia.system_management_interface.NvidiaSmiGpuSample>,
+  pcie: std.types.List<extdeps.nvidia.system_management_interface.NvidiaSmiPcieSample>,
+  wall_power: gunbc.serving.serving_benchmark_run_receipt.WallPowerReading,
+) -> std.types.List<gunbc.serving.serving_benchmark_run_receipt.LevelTelemetry> {
+  match gunbc.serving.serving_benchmark_run_receipt.earliest_start(requests: requests) {
+    std.optional.Absent => [] as std.types.List<gunbc.serving.serving_benchmark_run_receipt.LevelTelemetry>
+    std.optional.Present { value: t0 } => match gunbc.serving.serving_benchmark_run_receipt.micros_of_seconds(d: t0) {
+      std.optional.Absent => [] as std.types.List<gunbc.serving.serving_benchmark_run_receipt.LevelTelemetry>
+      std.optional.Present { value: origin } => {
+        let timed = gunbc.serving.serving_benchmark_run_receipt.timed_requests(requests: requests).requests
         flat_map(version.workload.active_levels, n => {
-          let windows = level_windows(timed: timed, origin: microsecond_count(m: origin), active: n, warmup: version.workload.warmup_rounds_per_level)
-          if count(windows) == 0 { [] as List<LevelTelemetry> } else {
-            [LevelTelemetry {
+          let windows = level_windows(timed: timed, origin: std.measure.microsecond_count(m: origin), active: n, warmup: version.workload.warmup_rounds_per_level)
+          if count(windows) == 0 { [] as std.types.List<gunbc.serving.serving_benchmark_run_receipt.LevelTelemetry> } else {
+            [gunbc.serving.serving_benchmark_run_receipt.LevelTelemetry {
               active: n,
-              gpus: flat_map(gpus, g => match gpu_level_telemetry(gpu: g, samples: samples, pcie: pcie, windows: windows) { Absent => [] as List<GpuLevelTelemetry>, Present { value: t } => [t] }),
+              gpus: flat_map(gpus, g => match gpu_level_telemetry(gpu: g, samples: samples, pcie: pcie, windows: windows) { std.optional.Absent => [] as std.types.List<gunbc.serving.serving_benchmark_run_receipt.GpuLevelTelemetry>, std.optional.Present { value: t } => [t] }),
               wall_power: wall_power,
             }]
           }

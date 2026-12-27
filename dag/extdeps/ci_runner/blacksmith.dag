@@ -1,112 +1,87 @@
 module extdeps.ci_runner.blacksmith
 
-import std.types { List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { MoneyPerMinute, hardware_thread_count, money_amount_micro }
-import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
-import extdeps.toolchain.types { Aarch64, Architecture, X86_64 }
-import extdeps.github.actions { github_actions_runs_on_surface }
-import extdeps.currency.currency { Usd }
-import extdeps.ci_runner.types {
-  ArmListPriceStanding,
-  ArmUsdPerMinute,
-  ArmCapacityChannel,
-  CatalogSnapshot,
-  label_catalog_of_shapes,
-  RunnerLabelCatalog,
-  EntitlementUnstated,
-  RunnerCatalogAvailability,
-  QuotedWithoutBasis,
-  RunnerShapeRow,
-  RunnerShapesCited,
-  SellerOwnMetalStated,
-  SellerOfferStanding,
-  CurrentlyAcceptingCustomers,
-}
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.blacksmith.sh/blacksmith-runners/overview"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ci_runner.blacksmith",
       decl_name: "blacksmith_runner_catalog",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data blacksmith_instance_types_authority: ExternalAuthority = extdeps_external_authority_anchor
+data blacksmith_instance_types_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-data blacksmith_provider_identity: DeclarationRef = decl_ref(
+data blacksmith_provider_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.blacksmith",
   decl_name: "blacksmith_instance_types_authority",
 )
 
 fn blacksmith_shape(
-  label: NonEmptyStr,
-  architecture: Architecture,
-  vcpus: Nat,
-  quoted_numeral: Nat,
-) -> RunnerShapeRow {
-  RunnerShapeRow {
+  label: std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.Architecture,
+  vcpus: std.nat.Nat,
+  quoted_numeral: std.nat.Nat,
+) -> extdeps.ci_runner.types.RunnerShapeRow {
+  extdeps.ci_runner.types.RunnerShapeRow {
     provider: blacksmith_provider_identity,
     label: label,
     architecture: architecture,
-    entitlement: EntitlementUnstated,
-    vcpus: hardware_thread_count(vcpus),
-    memory: QuotedWithoutBasis { numeral: quoted_numeral, unit_label: "GB" },
+    entitlement: extdeps.ci_runner.types.EntitlementUnstated,
+    vcpus: std.measure.hardware_thread_count(vcpus),
+    memory: extdeps.ci_runner.types.QuotedWithoutBasis { numeral: quoted_numeral, unit_label: "GB" },
   }
 }
 
-data blacksmith_runner_catalog: RunnerCatalogAvailability = RunnerShapesCited {
+data blacksmith_runner_catalog: extdeps.ci_runner.types.RunnerCatalogAvailability = extdeps.ci_runner.types.RunnerShapesCited {
   rows: [
-    blacksmith_shape(label: "blacksmith-2vcpu-ubuntu-2404-arm", architecture: Aarch64, vcpus: 2, quoted_numeral: 6),
-    blacksmith_shape(label: "blacksmith-4vcpu-ubuntu-2404-arm", architecture: Aarch64, vcpus: 4, quoted_numeral: 12),
-    blacksmith_shape(label: "blacksmith-8vcpu-ubuntu-2404-arm", architecture: Aarch64, vcpus: 8, quoted_numeral: 24),
-    blacksmith_shape(label: "blacksmith-16vcpu-ubuntu-2404-arm", architecture: Aarch64, vcpus: 16, quoted_numeral: 48),
-    blacksmith_shape(label: "blacksmith-32vcpu-ubuntu-2404-arm", architecture: Aarch64, vcpus: 32, quoted_numeral: 96),
-    blacksmith_shape(label: "blacksmith-2vcpu-ubuntu-2404", architecture: X86_64, vcpus: 2, quoted_numeral: 8),
-    blacksmith_shape(label: "blacksmith-4vcpu-ubuntu-2404", architecture: X86_64, vcpus: 4, quoted_numeral: 16),
-    blacksmith_shape(label: "blacksmith-8vcpu-ubuntu-2404", architecture: X86_64, vcpus: 8, quoted_numeral: 32),
-    blacksmith_shape(label: "blacksmith-16vcpu-ubuntu-2404", architecture: X86_64, vcpus: 16, quoted_numeral: 64),
-    blacksmith_shape(label: "blacksmith-32vcpu-ubuntu-2404", architecture: X86_64, vcpus: 32, quoted_numeral: 128),
+    blacksmith_shape(label: "blacksmith-2vcpu-ubuntu-2404-arm", architecture: extdeps.toolchain.types.Aarch64, vcpus: 2, quoted_numeral: 6),
+    blacksmith_shape(label: "blacksmith-4vcpu-ubuntu-2404-arm", architecture: extdeps.toolchain.types.Aarch64, vcpus: 4, quoted_numeral: 12),
+    blacksmith_shape(label: "blacksmith-8vcpu-ubuntu-2404-arm", architecture: extdeps.toolchain.types.Aarch64, vcpus: 8, quoted_numeral: 24),
+    blacksmith_shape(label: "blacksmith-16vcpu-ubuntu-2404-arm", architecture: extdeps.toolchain.types.Aarch64, vcpus: 16, quoted_numeral: 48),
+    blacksmith_shape(label: "blacksmith-32vcpu-ubuntu-2404-arm", architecture: extdeps.toolchain.types.Aarch64, vcpus: 32, quoted_numeral: 96),
+    blacksmith_shape(label: "blacksmith-2vcpu-ubuntu-2404", architecture: extdeps.toolchain.types.X86_64, vcpus: 2, quoted_numeral: 8),
+    blacksmith_shape(label: "blacksmith-4vcpu-ubuntu-2404", architecture: extdeps.toolchain.types.X86_64, vcpus: 4, quoted_numeral: 16),
+    blacksmith_shape(label: "blacksmith-8vcpu-ubuntu-2404", architecture: extdeps.toolchain.types.X86_64, vcpus: 8, quoted_numeral: 32),
+    blacksmith_shape(label: "blacksmith-16vcpu-ubuntu-2404", architecture: extdeps.toolchain.types.X86_64, vcpus: 16, quoted_numeral: 64),
+    blacksmith_shape(label: "blacksmith-32vcpu-ubuntu-2404", architecture: extdeps.toolchain.types.X86_64, vcpus: 32, quoted_numeral: 128),
   ],
 }
 
-data blacksmith_catalog_snapshot: CatalogSnapshot = CatalogSnapshot {
+data blacksmith_catalog_snapshot: extdeps.ci_runner.types.CatalogSnapshot = extdeps.ci_runner.types.CatalogSnapshot {
   fetched_at: "2026-08-18T00:00:00Z",
   declared_scope: "Linux Ubuntu 22.04/24.04 instance types only, both architectures, from the instance-types page cited above. Any other family that page publishes is absent from this catalog because this repository has not read it.",
 }
 
-data blacksmith_label_catalog: RunnerLabelCatalog = label_catalog_of_shapes(
-  catalog: decl_ref(module_path: "extdeps.ci_runner.blacksmith", decl_name: "blacksmith_label_catalog"),
+data blacksmith_label_catalog: extdeps.ci_runner.types.RunnerLabelCatalog = extdeps.ci_runner.types.label_catalog_of_shapes(
+  catalog: std.decl_ref.decl_ref(module_path: "extdeps.ci_runner.blacksmith", decl_name: "blacksmith_label_catalog"),
   provider: blacksmith_provider_identity,
-  selection_surface: github_actions_runs_on_surface,
+  selection_surface: extdeps.github.actions.github_actions_runs_on_surface,
   snapshot: blacksmith_catalog_snapshot,
   availability: blacksmith_runner_catalog,
 )
 
-data blacksmith_arm_capacity: ArmCapacityChannel = SellerOwnMetalStated
+data blacksmith_arm_capacity: extdeps.ci_runner.types.ArmCapacityChannel = extdeps.ci_runner.types.SellerOwnMetalStated
 
-data blacksmith_arm_list_price: ArmListPriceStanding = ArmUsdPerMinute {
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 2500),
-    currency: Usd,
+data blacksmith_arm_list_price: extdeps.ci_runner.types.ArmListPriceStanding = extdeps.ci_runner.types.ArmUsdPerMinute {
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 2500),
+    currency: extdeps.currency.currency.Usd,
   },
   priced_label: "blacksmith-2vcpu-ubuntu-2404-arm",
 }
 
-data blacksmith_offer_standing: SellerOfferStanding = CurrentlyAcceptingCustomers {
+data blacksmith_offer_standing: extdeps.ci_runner.types.SellerOfferStanding = extdeps.ci_runner.types.CurrentlyAcceptingCustomers {
   status_surface: "docs.blacksmith.sh/blacksmith-runners/overview FAQ: 3000 free x64 2vCPU minutes per organization per month, ARM may use them (read 2026-09-13).",
 }

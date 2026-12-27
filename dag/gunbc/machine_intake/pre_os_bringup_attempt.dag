@@ -1,25 +1,5 @@
 module gunbc.machine_intake.pre_os_bringup_attempt
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr }
-import std.measure { ByteSize }
-import std.scoped_authorization { AttemptIdentity }
-import std.decl_ref { DeclarationRef }
-import std.temporal_effect { HeldLease, held_lease_observed_verdict }
-import std.upsert_decision { Converged, ObservationVerdict }
-import std.human_intervention {
-  BreakGlassOnly,
-  HumanIntervention,
-  NoDischargeSiteModeled,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.machine_intake.pre_os_observation_capabilities {
-  ManagedAcActuatorDeclared,
-  NoManagedAcActuator,
-  PreOsObservationCapabilities,
-  SolAbsent,
-  SolPresentEmitting,
-  SolPresentSilent,
-}
 
 type PowerActuationKind
   = HostWarmReset
@@ -33,9 +13,9 @@ type CollectorKind
   | ControllerLivenessWatch
 
 type CollectorRunningProof
-  = ConsoleSessionHeldPastActivation { capture_path: NonEmptyStr, activation_bytes: ByteSize, client_alive_at: EpochMs, terminate_deadline: EpochMs }
-  | SelCursorRecorded { last_record_id: Int, recorded_at: EpochMs }
-  | ControllerObservedReachable { at: EpochMs }
+  = ConsoleSessionHeldPastActivation { capture_path: std.types.NonEmptyStr, activation_bytes: std.measure.ByteSize, client_alive_at: std.types.EpochMs, terminate_deadline: std.types.EpochMs }
+  | SelCursorRecorded { last_record_id: Int, recorded_at: std.types.EpochMs }
+  | ControllerObservedReachable { at: std.types.EpochMs }
 
 type CollectorStanding
   = CollectorProvenRunning { proof: CollectorRunningProof }
@@ -58,29 +38,29 @@ fn collector_kind_eq(a: CollectorKind, b: CollectorKind) -> Bool {
   }
 }
 
-fn required_collectors(profile: PreOsObservationCapabilities) -> List<CollectorKind> {
+fn required_collectors(profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities) -> std.types.List<CollectorKind> {
   match profile.console {
-    SolAbsent { established_by: _ } => [SelCursorTail, ControllerLivenessWatch]
-    SolPresentSilent { established_by: _ } => [ConsoleCapture, SelCursorTail, ControllerLivenessWatch]
-    SolPresentEmitting { established_by: _ } => [ConsoleCapture, SelCursorTail, ControllerLivenessWatch]
+    gunbc.machine_intake.pre_os_observation_capabilities.SolAbsent { established_by: _ } => [SelCursorTail, ControllerLivenessWatch]
+    gunbc.machine_intake.pre_os_observation_capabilities.SolPresentSilent { established_by: _ } => [ConsoleCapture, SelCursorTail, ControllerLivenessWatch]
+    gunbc.machine_intake.pre_os_observation_capabilities.SolPresentEmitting { established_by: _ } => [ConsoleCapture, SelCursorTail, ControllerLivenessWatch]
   }
 }
 
 type EvidenceSinkStanding
-  = EvidenceSinkPresent { directory: NonEmptyStr }
+  = EvidenceSinkPresent { directory: std.types.NonEmptyStr }
   | EvidenceSinkAbsent
 
 type CollectorGap
   = EvidenceSinkMissing
-  | ConsoleLeaseNotHeld { verdict: ObservationVerdict }
+  | ConsoleLeaseNotHeld { verdict: std.upsert_decision.ObservationVerdict }
   | CollectorNotProven { kind: CollectorKind }
-  | ConsoleDeadlineNotAfterAliveInstant { client_alive_at: EpochMs, terminate_deadline: EpochMs }
+  | ConsoleDeadlineNotAfterAliveInstant { client_alive_at: std.types.EpochMs, terminate_deadline: std.types.EpochMs }
 
 type CollectorsReady sole_constructor {
-  attempt: AttemptIdentity
-  evidence_sink: NonEmptyStr
-  console_lease: HeldLease
-  collectors: List<CollectorStanding>
+  attempt: std.scoped_authorization.AttemptIdentity
+  evidence_sink: std.types.NonEmptyStr
+  console_lease: std.temporal_effect.HeldLease
+  collectors: std.types.List<CollectorStanding>
 }
 
 type CollectorsReadiness
@@ -95,7 +75,7 @@ fn standing_kind(c: CollectorStanding) -> CollectorKind {
   }
 }
 
-fn collector_gap_for(kind: CollectorKind, collectors: List<CollectorStanding>) -> CollectorGap? {
+fn collector_gap_for(kind: CollectorKind, collectors: std.types.List<CollectorStanding>) -> CollectorGap? {
   let matching = filter(xs: collectors, f: c => collector_kind_eq(a: standing_kind(c: c), b: kind))
   match matching.first() {
     Absent => Present { value: CollectorNotProven { kind: kind } }
@@ -114,7 +94,7 @@ fn collector_gap_for(kind: CollectorKind, collectors: List<CollectorStanding>) -
   }
 }
 
-fn first_collector_gap(profile: PreOsObservationCapabilities, collectors: List<CollectorStanding>) -> CollectorGap? {
+fn first_collector_gap(profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities, collectors: std.types.List<CollectorStanding>) -> CollectorGap? {
   fold(
     required_collectors(profile: profile),
     init: none,
@@ -126,16 +106,16 @@ fn first_collector_gap(profile: PreOsObservationCapabilities, collectors: List<C
 }
 
 fn collectors_ready(
-  attempt: AttemptIdentity,
-  profile: PreOsObservationCapabilities,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities,
   sink: EvidenceSinkStanding,
-  console_lease: HeldLease,
-  collectors: List<CollectorStanding>,
+  console_lease: std.temporal_effect.HeldLease,
+  collectors: std.types.List<CollectorStanding>,
 ) -> CollectorsReadiness {
   let lease_gap = match profile.console {
-    SolAbsent { established_by: _ } => none
-    SolPresentSilent { established_by: _ } => console_lease_gap(console_lease: console_lease)
-    SolPresentEmitting { established_by: _ } => console_lease_gap(console_lease: console_lease)
+    gunbc.machine_intake.pre_os_observation_capabilities.SolAbsent { established_by: _ } => none
+    gunbc.machine_intake.pre_os_observation_capabilities.SolPresentSilent { established_by: _ } => console_lease_gap(console_lease: console_lease)
+    gunbc.machine_intake.pre_os_observation_capabilities.SolPresentEmitting { established_by: _ } => console_lease_gap(console_lease: console_lease)
   }
   match sink {
     EvidenceSinkAbsent => NotReady { gap: EvidenceSinkMissing }
@@ -159,10 +139,10 @@ fn collectors_ready(
   }
 }
 
-fn console_lease_gap(console_lease: HeldLease) -> CollectorGap? {
-  let verdict = held_lease_observed_verdict(observed: console_lease.observed)
+fn console_lease_gap(console_lease: std.temporal_effect.HeldLease) -> CollectorGap? {
+  let verdict = std.temporal_effect.held_lease_observed_verdict(observed: console_lease.observed)
   match verdict {
-    Converged => none
+    std.upsert_decision.Converged => none
     Absent => Present { value: ConsoleLeaseNotHeld { verdict: verdict } }
     Drifted => Present { value: ConsoleLeaseNotHeld { verdict: verdict } }
     Conflict => Present { value: ConsoleLeaseNotHeld { verdict: verdict } }
@@ -171,34 +151,34 @@ fn console_lease_gap(console_lease: HeldLease) -> CollectorGap? {
   }
 }
 
-fn ac_cycle_barrier(ready: CollectorsReady) -> HumanIntervention {
-  HumanIntervention {
-    identity: concat("ac-power-cycle:", ready.attempt as String) as NonEmptyStr,
-    frequency: BreakGlassOnly,
+fn ac_cycle_barrier(ready: CollectorsReady) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: concat("ac-power-cycle:", ready.attempt as String) as std.types.NonEmptyStr,
+    frequency: std.human_intervention.BreakGlassOnly,
     subject: "the host's AC inlet(s); this fleet has no managed PDU outlet to actuate",
     instruction: "with every collector proven running and the console lease held, remove AC from every populated inlet, wait for the controller to become unreachable, restore AC, and hand the observed instants to the attempt's evidence sink",
-    completion_evidence: NoDischargeSiteModeled,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
 type ActuatorRealization
-  = ChassisControlAction { action_wire: NonEmptyStr }
+  = ChassisControlAction { action_wire: std.types.NonEmptyStr }
   | ControllerColdReset
-  | DeclaredAcActuator { realization: DeclarationRef }
+  | DeclaredAcActuator { realization: std.decl_ref.DeclarationRef }
 
 type PowerActuationRequest
   = ActuatorRequest { ready: CollectorsReady, kind: PowerActuationKind, realization: ActuatorRealization }
-  | HumanAttendedRequest { ready: CollectorsReady, kind: PowerActuationKind, barrier: HumanIntervention }
+  | HumanAttendedRequest { ready: CollectorsReady, kind: PowerActuationKind, barrier: std.human_intervention.HumanIntervention }
 
-fn power_actuation_request(ready: CollectorsReady, profile: PreOsObservationCapabilities, kind: PowerActuationKind) -> PowerActuationRequest {
+fn power_actuation_request(ready: CollectorsReady, profile: gunbc.machine_intake.pre_os_observation_capabilities.PreOsObservationCapabilities, kind: PowerActuationKind) -> PowerActuationRequest {
   match kind {
     HostWarmReset => ActuatorRequest { ready: ready, kind: kind, realization: ChassisControlAction { action_wire: "reset" } }
     ChassisPowerCycle => ActuatorRequest { ready: ready, kind: kind, realization: ChassisControlAction { action_wire: "cycle" } }
     BmcControllerReset => ActuatorRequest { ready: ready, kind: kind, realization: ControllerColdReset }
     AcPowerCycle =>
       match profile.managed_ac {
-        NoManagedAcActuator => HumanAttendedRequest { ready: ready, kind: kind, barrier: ac_cycle_barrier(ready: ready) }
-        ManagedAcActuatorDeclared { realization: r } => ActuatorRequest { ready: ready, kind: kind, realization: DeclaredAcActuator { realization: r } }
+        gunbc.machine_intake.pre_os_observation_capabilities.NoManagedAcActuator => HumanAttendedRequest { ready: ready, kind: kind, barrier: ac_cycle_barrier(ready: ready) }
+        gunbc.machine_intake.pre_os_observation_capabilities.ManagedAcActuatorDeclared { realization: r } => ActuatorRequest { ready: ready, kind: kind, realization: DeclaredAcActuator { realization: r } }
       }
   }
 }
@@ -211,18 +191,18 @@ fn power_actuation_request_readiness(request: PowerActuationRequest) -> Collecto
 }
 
 type ControllerAcknowledgement
-  = ActuationAccepted { at: EpochMs }
-  | ActuationRefusedByController { at: EpochMs, detail: NonEmptyStr }
+  = ActuationAccepted { at: std.types.EpochMs }
+  | ActuationRefusedByController { at: std.types.EpochMs, detail: std.types.NonEmptyStr }
 
 type PowerActuationIssued sole_constructor {
   request: PowerActuationRequest
-  acknowledged_at: EpochMs
+  acknowledged_at: std.types.EpochMs
 }
 
 type PowerActuationOutcome
   = Issued { issued: PowerActuationIssued }
-  | RefusedByController { request: PowerActuationRequest, at: EpochMs, detail: NonEmptyStr }
-  | AwaitingHumanAttendance { request: PowerActuationRequest, barrier: HumanIntervention }
+  | RefusedByController { request: PowerActuationRequest, at: std.types.EpochMs, detail: std.types.NonEmptyStr }
+  | AwaitingHumanAttendance { request: PowerActuationRequest, barrier: std.human_intervention.HumanIntervention }
 
 fn power_actuation_outcome(request: PowerActuationRequest, ack: ControllerAcknowledgement) -> PowerActuationOutcome {
   match request {
@@ -235,6 +215,6 @@ fn power_actuation_outcome(request: PowerActuationRequest, ack: ControllerAcknow
   }
 }
 
-data pre_os_actuation_issuance_frontier: DissolutionCondition = unbound_dissolution(
+data pre_os_actuation_issuance_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "a collector orchestrator that produces CollectorsReady from live instruments -- console capture spawned under the held session lease with TWO bounds, an observation deadline that ends the capture interval and starts termination and a cleanup deadline bounding termination of the owned client and its children, output draining and session release, where termination at the observation deadline is the NORMAL outcome and not an interruption -- SEL cursor read, controller observed reachable -- and dispatches PowerActuationRequest to the controller transport, reading its acknowledgement into ControllerAcknowledgement; SUFFICIENT FOR every pre-OS power action in machine-intake, not merely one host's wrapper",
 )

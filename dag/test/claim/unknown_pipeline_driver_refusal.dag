@@ -1,16 +1,10 @@
 module test.claim.unknown_pipeline_driver_refusal
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data unknown_driver_probe_source: String = "module unknown_driver_probe\n\nimport std.compiler_entry \{ CompilerEntryDriver \}\n\ndata compiler_pipeline_entry: CompilerEntryDriver = std.compiler_entry.SourceRootEvalDriver\n\nfn probe_holds() -> Bool \{\n  true\n\}\n"
 
-test data w_unrecognised_driver_reading_refuses_and_names_the_reading_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(unknown_driver_probe_source)), "src/main.rs", ["compile_error!", "does not recognise", "std.compiler_entry.SourceRootEvalDriver"], [])
+test data w_unrecognised_driver_reading_refuses_and_names_the_reading_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unknown_driver_probe_source)), "src/main.rs", ["compile_error!", "does not recognise", "std.compiler_entry.SourceRootEvalDriver"], [])
 
-test data w_unrecognised_driver_does_not_render_the_direct_ingest_main_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(unknown_driver_probe_source)), "src/main.rs", [], ["compile_dag_source_to_target_text"])
+test data w_unrecognised_driver_does_not_render_the_direct_ingest_main_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unknown_driver_probe_source)), "src/main.rs", [], ["compile_dag_source_to_target_text"])

@@ -1,52 +1,31 @@
 module gunbc.runner.runner_initialization
 
-import std.types { String, NonEmptyStr, CommitSha, List, Secret }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.git.object_store { git_object_id_wire_hex }
-import gunbc.host.host_effect { HostEffectTransport }
-import gunbc.fleet.fleet_revision_acceptance { AcceptedFleetRevision }
-import gunbc.host.running_os { RunningOsReading, RunningOsObserved, RunningOsUnobserved }
-import gunbc.host.running_os_receipt { RunningOsReceiptSource }
-import gunbc.host.running_os_receipt_observed { running_os_receipt_observed, RunningOsReceiptObservation, RunningOsReceiptRead, RunningOsReceiptUnread }
-import gunbc.host.anchored_host_transport { AnchoredHostBinding, AnchoredBindingAnchorAbsent, anchored_host_transport_for_run }
-import gunbc.host.initialized_host {
-  InitializedHost, InitializedHostRefusal, InitializedHostStanding, HostInitialized, HostNotInitialized,
-  initialized_host_live, initialized_host_identity, initialized_host_transport, initialized_host_refusal_text,
-}
-import gunbc.runner.runner_host_listener_account { HostUnitSlotRunnerUser, RunnerUserSelected, RunnerUserUndeclared, host_unit_slot_runner_user }
-import gunbc.runner.runner_qualification_revision_admission {
-  QualificationRevisionAdmission, QualificationRevisionAccepted, QualificationRevisionRefused, QualificationRevisionRefusal,
-  qualification_revision_refusal_message,
-}
-import gunbc.machine_intake.mtcollins1_boot_receipts { mtcollins1_running_os_receipt_source }
 
 type RunnerInitialization sole_constructor {
-  host: InitializedHost
-  account: NonEmptyStr
-  revision: AcceptedFleetRevision<NonEmptyStr, NonEmptyStr>
+  host: gunbc.host.initialized_host.InitializedHost
+  account: std.types.NonEmptyStr
+  revision: gunbc.fleet.fleet_revision_acceptance.AcceptedFleetRevision<std.types.NonEmptyStr, std.types.NonEmptyStr>
 }
 
 type RunnerInitializationRefusal
-  = RunnerHostNotInitialized { refusal: InitializedHostRefusal }
-  | RunnerAccountUndeclared { host: HostIdentity }
-  | RunnerRevisionUnaccepted { refusal: QualificationRevisionRefusal }
+  = RunnerHostNotInitialized { refusal: gunbc.host.initialized_host.InitializedHostRefusal }
+  | RunnerAccountUndeclared { host: product.host_identity.HostIdentity }
+  | RunnerRevisionUnaccepted { refusal: gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefusal }
 
 type RunnerInitializationStanding
   = RunnerInitialized { init: RunnerInitialization }
   | RunnerNotInitialized { refusal: RunnerInitializationRefusal }
 
-fn runner_initialization_over(host: InitializedHostStanding, revision: QualificationRevisionAdmission) -> RunnerInitializationStanding {
+fn runner_initialization_over(host: gunbc.host.initialized_host.InitializedHostStanding, revision: gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAdmission) -> RunnerInitializationStanding {
   match host {
-    HostNotInitialized { refusal: r } => RunnerNotInitialized { refusal: RunnerHostNotInitialized { refusal: r } }
-    HostInitialized { host: h } =>
-      match host_unit_slot_runner_user(host: initialized_host_identity(host: h)) {
-        RunnerUserUndeclared { host: u } => RunnerNotInitialized { refusal: RunnerAccountUndeclared { host: u } }
-        RunnerUserSelected { user: account } =>
+    gunbc.host.initialized_host.HostNotInitialized { refusal: r } => RunnerNotInitialized { refusal: RunnerHostNotInitialized { refusal: r } }
+    gunbc.host.initialized_host.HostInitialized { host: h } =>
+      match gunbc.runner.runner_host_listener_account.host_unit_slot_runner_user(host: gunbc.host.initialized_host.initialized_host_identity(host: h)) {
+        gunbc.runner.runner_host_listener_account.RunnerUserUndeclared { host: u } => RunnerNotInitialized { refusal: RunnerAccountUndeclared { host: u } }
+        gunbc.runner.runner_host_listener_account.RunnerUserSelected { user: account } =>
           match revision {
-            QualificationRevisionRefused { refusal: r } => RunnerNotInitialized { refusal: RunnerRevisionUnaccepted { refusal: r } }
-            QualificationRevisionAccepted { accepted: a } => RunnerInitialized { init: RunnerInitialization { host: h, account: account, revision: a } }
+            gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: r } => RunnerNotInitialized { refusal: RunnerRevisionUnaccepted { refusal: r } }
+            gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAccepted { accepted: a } => RunnerInitialized { init: RunnerInitialization { host: h, account: account, revision: a } }
           }
       }
   }
@@ -54,67 +33,67 @@ fn runner_initialization_over(host: InitializedHostStanding, revision: Qualifica
 
 fn runner_initialization_refusal_text(refusal: RunnerInitializationRefusal) -> String {
   match refusal {
-    RunnerHostNotInitialized { refusal: r } => concat("the host is not initialized: ", initialized_host_refusal_text(refusal: r))
+    RunnerHostNotInitialized { refusal: r } => concat("the host is not initialized: ", gunbc.host.initialized_host.initialized_host_refusal_text(refusal: r))
     RunnerAccountUndeclared { host: h } => concat("no runner account is declared for ", h as String)
-    RunnerRevisionUnaccepted { refusal: r } => concat("the revision is not an accepted fleet revision: ", qualification_revision_refusal_message(refusal: r))
+    RunnerRevisionUnaccepted { refusal: r } => concat("the revision is not an accepted fleet revision: ", gunbc.runner.runner_qualification_revision_admission.qualification_revision_refusal_message(refusal: r))
   }
 }
 
-fn runner_initialization_host(init: RunnerInitialization) -> HostIdentity {
-  initialized_host_identity(host: init.host)
+fn runner_initialization_host(init: RunnerInitialization) -> product.host_identity.HostIdentity {
+  gunbc.host.initialized_host.initialized_host_identity(host: init.host)
 }
 
-fn runner_initialization_account(init: RunnerInitialization) -> NonEmptyStr {
+fn runner_initialization_account(init: RunnerInitialization) -> std.types.NonEmptyStr {
   init.account
 }
 
-fn runner_initialization_revision(init: RunnerInitialization) -> AcceptedFleetRevision<NonEmptyStr, NonEmptyStr> {
+fn runner_initialization_revision(init: RunnerInitialization) -> gunbc.fleet.fleet_revision_acceptance.AcceptedFleetRevision<std.types.NonEmptyStr, std.types.NonEmptyStr> {
   init.revision
 }
 
-fn runner_initialization_commit(init: RunnerInitialization) -> CommitSha {
-  git_object_id_wire_hex(oid: init.revision.revision) as CommitSha
+fn runner_initialization_commit(init: RunnerInitialization) -> std.types.CommitSha {
+  extdeps.git.object_store.git_object_id_wire_hex(oid: init.revision.revision) as std.types.CommitSha
 }
 
-fn runner_initialization_transport(init: RunnerInitialization) -> HostEffectTransport {
-  initialized_host_transport(host: init.host).transport
+fn runner_initialization_transport(init: RunnerInitialization) -> gunbc.host.host_effect.HostEffectTransport {
+  gunbc.host.initialized_host.initialized_host_transport(host: init.host).transport
 }
 
-data running_os_receipt_sources: List<RunningOsReceiptSource> = [mtcollins1_running_os_receipt_source]
+data running_os_receipt_sources: std.types.List<gunbc.host.running_os_receipt.RunningOsReceiptSource> = [gunbc.machine_intake.mtcollins1_boot_receipts.mtcollins1_running_os_receipt_source]
 
-fn running_os_receipt_source_for(host: HostIdentity) -> RunningOsReceiptSource? {
-  first_where(xs: running_os_receipt_sources, keep: s => host_identity_eq(a: s.host, b: host))
+fn running_os_receipt_source_for(host: product.host_identity.HostIdentity) -> gunbc.host.running_os_receipt.RunningOsReceiptSource? {
+  std.list.first_where(xs: running_os_receipt_sources, keep: s => product.host_identity.host_identity_eq(a: s.host, b: host))
 }
 
-fn runner_initialization_live(host: HostIdentity, attempt_raw: String, revision: QualificationRevisionAdmission, token: Secret) -> RunnerInitializationStanding {
+fn runner_initialization_live(host: product.host_identity.HostIdentity, attempt_raw: String, revision: gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAdmission, token: Secret) -> RunnerInitializationStanding {
   match revision {
-    QualificationRevisionRefused { refusal: r } => RunnerNotInitialized { refusal: RunnerRevisionUnaccepted { refusal: r } }
-    QualificationRevisionAccepted { accepted: _ } => runner_initialization_contacted(host: host, attempt_raw: attempt_raw, revision: revision, token: token)
+    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: r } => RunnerNotInitialized { refusal: RunnerRevisionUnaccepted { refusal: r } }
+    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAccepted { accepted: _ } => runner_initialization_contacted(host: host, attempt_raw: attempt_raw, revision: revision, token: token)
   }
 }
 
-fn runner_host_receipt_observed(host: HostIdentity, token: Secret) -> RunningOsReceiptObservation {
+fn runner_host_receipt_observed(host: product.host_identity.HostIdentity, token: Secret) -> gunbc.host.running_os_receipt_observed.RunningOsReceiptObservation {
   match running_os_receipt_source_for(host: host) {
-    Absent => RunningOsReceiptUnread { cause: concat("no boot route publishes a running-OS receipt for ", host as String) }
-    Present { value: source } => running_os_receipt_observed(source: source, token: token)
+    std.optional.Absent => gunbc.host.running_os_receipt_observed.RunningOsReceiptUnread { cause: concat("no boot route publishes a running-OS receipt for ", host as String) }
+    std.optional.Present { value: source } => gunbc.host.running_os_receipt_observed.running_os_receipt_observed(source: source, token: token)
   }
 }
 
-fn runner_initialization_contacted(host: HostIdentity, attempt_raw: String, revision: QualificationRevisionAdmission, token: Secret) -> RunnerInitializationStanding {
+fn runner_initialization_contacted(host: product.host_identity.HostIdentity, attempt_raw: String, revision: gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAdmission, token: Secret) -> RunnerInitializationStanding {
   let initialized = match runner_host_receipt_observed(host: host, token: token) {
-    RunningOsReceiptUnread { cause: c } => initialized_host_live(host: host, attempt_raw: attempt_raw, running: RunningOsUnobserved { cause: c }, host_key: none)
-    RunningOsReceiptRead { reading: r, host_key: k } => initialized_host_live(host: host, attempt_raw: attempt_raw, running: r, host_key: Present { value: k })
+    gunbc.host.running_os_receipt_observed.RunningOsReceiptUnread { cause: c } => gunbc.host.initialized_host.initialized_host_live(host: host, attempt_raw: attempt_raw, running: gunbc.host.running_os.RunningOsUnobserved { cause: c }, host_key: none)
+    gunbc.host.running_os_receipt_observed.RunningOsReceiptRead { reading: r, host_key: k } => gunbc.host.initialized_host.initialized_host_live(host: host, attempt_raw: attempt_raw, running: r, host_key: std.optional.Present { value: k })
   }
   runner_initialization_over(host: initialized, revision: revision)
 }
 
-fn runner_host_pinned_binding(host: HostIdentity, prefix: String, token: Secret) -> AnchoredHostBinding {
+fn runner_host_pinned_binding(host: product.host_identity.HostIdentity, prefix: String, token: Secret) -> gunbc.host.anchored_host_transport.AnchoredHostBinding {
   match runner_host_receipt_observed(host: host, token: token) {
-    RunningOsReceiptUnread { cause: c } => AnchoredBindingAnchorAbsent { cause: concat("no per-boot host-key pin, because the host's running-OS receipt was not read: ", c) }
-    RunningOsReceiptRead { reading: r, host_key: k } => match r {
-      RunningOsUnobserved { cause: c } => AnchoredBindingAnchorAbsent { cause: concat("no per-boot host-key pin, because the receipt's running OS is unobserved: ", c) }
-      RunningOsObserved { running: _, observed_host: _, observed_on: seen } =>
-        anchored_host_transport_for_run(host: host, prefix: prefix, host_key: k, expected_boot_id: (seen.boot_id as String) as NonEmptyStr)
+    gunbc.host.running_os_receipt_observed.RunningOsReceiptUnread { cause: c } => gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: concat("no per-boot host-key pin, because the host's running-OS receipt was not read: ", c) }
+    gunbc.host.running_os_receipt_observed.RunningOsReceiptRead { reading: r, host_key: k } => match r {
+      gunbc.host.running_os.RunningOsUnobserved { cause: c } => gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: concat("no per-boot host-key pin, because the receipt's running OS is unobserved: ", c) }
+      gunbc.host.running_os.RunningOsObserved { running: _, observed_host: _, observed_on: seen } =>
+        gunbc.host.anchored_host_transport.anchored_host_transport_for_run(host: host, prefix: prefix, host_key: k, expected_boot_id: (seen.boot_id as String) as std.types.NonEmptyStr)
     }
   }
 }

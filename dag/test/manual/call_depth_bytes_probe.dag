@@ -1,7 +1,5 @@
 module test.manual.call_depth_bytes_probe
 
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.types { Int }
 
 fn nested_depth(n: Int) -> Int {
   if n == 0 {
@@ -11,14 +9,14 @@ fn nested_depth(n: Int) -> Int {
   }
 }
 
-fn call_depth_bytes_probe_control() -> ProcessExit {
-  if nested_depth(n: 10000) == 80000 { ExitSuccess } else { exit_failure(reason: "nested_depth returned the wrong sum") }
+fn call_depth_bytes_probe_control() -> std.process.ProcessExit {
+  if nested_depth(n: 10000) == 80000 { std.process.ExitSuccess } else { std.process.exit_failure(reason: "nested_depth returned the wrong sum") }
 }
 
-fn call_depth_bytes_probe_near_limit() -> ProcessExit {
-  if nested_depth(n: 99000) == 792000 { ExitSuccess } else { exit_failure(reason: "nested_depth returned the wrong sum") }
+fn call_depth_bytes_probe_near_limit() -> std.process.ProcessExit {
+  if nested_depth(n: 99000) == 792000 { std.process.ExitSuccess } else { std.process.exit_failure(reason: "nested_depth returned the wrong sum") }
 }
 
-fn call_depth_bytes_probe_past_limit() -> ProcessExit {
-  if nested_depth(n: 100010) == 800080 { ExitSuccess } else { exit_failure(reason: "nested_depth returned the wrong sum") }
+fn call_depth_bytes_probe_past_limit() -> std.process.ProcessExit {
+  if nested_depth(n: 100010) == 800080 { std.process.ExitSuccess } else { std.process.exit_failure(reason: "nested_depth returned the wrong sum") }
 }

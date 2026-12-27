@@ -1,28 +1,20 @@
 module test.claim.test_module_hygiene_hand_rust_equivalence_witness
 
-import gunbc.test_module_hygiene {
-  is_file_grain_function,
-  ExplicitExpandInput,
-  expand_explicit_pairs_or_refuse,
-  failure_receipt_companion,
-}
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn test_module_hygiene_file_grain_empty_function_holds() -> Bool {
-  is_file_grain_function(function: "")
-    && (is_file_grain_function(function: "alpha_holds") == false)
+  gunbc.test_module_hygiene.is_file_grain_function(function: "")
+    && (gunbc.test_module_hygiene.is_file_grain_function(function: "alpha_holds") == false)
 }
 
 test fn test_module_hygiene_file_grain_expand_refuses_empty_test_decls() -> Bool {
-  match expand_explicit_pairs_or_refuse(inputs: [
-    ExplicitExpandInput {
+  match gunbc.test_module_hygiene.expand_explicit_pairs_or_refuse(inputs: [
+    (gunbc.test_module_hygiene.ExplicitExpandInput {
       entry: "empty_grain.dag",
       function: "",
       marked: []
-    }
+    })
   ]) {
     Refused { reason: reason } =>
       string_contains(s: reason, pattern: "has no test fn / test data declarations")
@@ -32,17 +24,17 @@ test fn test_module_hygiene_file_grain_expand_refuses_empty_test_decls() -> Bool
 }
 
 test fn test_module_hygiene_file_grain_expand_yields_supplied_marked_names() -> Bool {
-  match expand_explicit_pairs_or_refuse(inputs: [
-    ExplicitExpandInput {
+  match gunbc.test_module_hygiene.expand_explicit_pairs_or_refuse(inputs: [
+    (gunbc.test_module_hygiene.ExplicitExpandInput {
       entry: "__gunbc_supplied_only__.dag",
       function: "",
       marked: ["alpha", "beta"]
-    },
-    ExplicitExpandInput {
+    }),
+    (gunbc.test_module_hygiene.ExplicitExpandInput {
       entry: "__gunbc_supplied_only__.dag",
       function: "gamma",
       marked: []
-    }
+    })
   ]) {
     Expanded { pairs: pairs } =>
       length(xs: pairs) == 3
@@ -54,12 +46,12 @@ test fn test_module_hygiene_file_grain_expand_yields_supplied_marked_names() -> 
 }
 
 test fn test_module_hygiene_file_grain_expand_dedupes_repeated_pairs() -> Bool {
-  match expand_explicit_pairs_or_refuse(inputs: [
-    ExplicitExpandInput {
+  match gunbc.test_module_hygiene.expand_explicit_pairs_or_refuse(inputs: [
+    (gunbc.test_module_hygiene.ExplicitExpandInput {
       entry: "__gunbc_supplied_only__.dag",
       function: "",
       marked: ["alpha", "alpha"]
-    }
+    })
   ]) {
     Expanded { pairs: pairs } => length(xs: pairs) == 1
     Refused { reason: _ } => false
@@ -67,20 +59,20 @@ test fn test_module_hygiene_file_grain_expand_dedupes_repeated_pairs() -> Bool {
 }
 
 test fn test_module_hygiene_failure_receipt_companion_derives_suffix() -> Bool {
-  failure_receipt_companion(function: "witness_holds") == "witness_failure_receipt"
-    && failure_receipt_companion(function: "witness_passes") == "witness_failure_receipt"
+  gunbc.test_module_hygiene.failure_receipt_companion(function: "witness_holds") == "witness_failure_receipt"
+    && gunbc.test_module_hygiene.failure_receipt_companion(function: "witness_passes") == "witness_failure_receipt"
 }
 
 test fn test_module_hygiene_failure_receipt_companion_is_total() -> Bool {
-  failure_receipt_companion(function: "ordinary_fn") == "ordinary_fn_failure_receipt"
-    && failure_receipt_companion(function: "") == "_failure_receipt"
+  gunbc.test_module_hygiene.failure_receipt_companion(function: "ordinary_fn") == "ordinary_fn_failure_receipt"
+    && gunbc.test_module_hygiene.failure_receipt_companion(function: "") == "_failure_receipt"
 }
 
 test fn codex_wet_enrolled_witnesses_resolve_failure_receipt_companion() -> Bool {
-  failure_receipt_companion(
+  gunbc.test_module_hygiene.failure_receipt_companion(
     function: "materialize_codex_runtime_bundle_produces_native_executable_holds",
   ) == "materialize_codex_runtime_bundle_produces_native_executable_failure_receipt"
-    && failure_receipt_companion(
+    && gunbc.test_module_hygiene.failure_receipt_companion(
       function: "press_account_trip_yields_standing_or_typed_refusal_never_turn_started_holds",
     ) == "press_account_trip_yields_standing_or_typed_refusal_never_turn_started_failure_receipt"
 }

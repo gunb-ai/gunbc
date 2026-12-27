@@ -1,20 +1,15 @@
 module gunbc.recurring_failure_mode.qualifying_a_type_reference_changes_the_emitted_rc_wrap_and_breaks_the_self_build
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data qualifying_a_type_reference_changes_the_emitted_rc_wrap_and_breaks_the_self_build: RecurringFailureMode = RecurringFailureMode {
-  identity: "qualifying_a_type_reference_changes_the_emitted_rc_wrap_and_breaks_the_self_build" as NonEmptyStr,
+data qualifying_a_type_reference_changes_the_emitted_rc_wrap_and_breaks_the_self_build: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "qualifying_a_type_reference_changes_the_emitted_rc_wrap_and_breaks_the_self_build" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundBelowTheLadder,
-      ceiling: StructurallyGuaranteed,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "emission of a reference to a given declaration is INDEPENDENT of whether that reference is spelled bare or qualified -- two spellings of the same declaration must emit identical Rust. RED: qualifying the return type of v2.compiler.infer facts_partial_function_of_index (src/v2/compiler/infer.dag:1856) from `PartialFunction<Node, InferredFacts>` to `std.algebra.PartialFunction<Node, InferredFacts>` must emit byte-identical Rust and the native self-build of //v2/test/claim/parse/expression_bodied_fn_decl_parse:all must stay green; today the qualified spelling emits a consumer that expects `Rc<PartialFunction<Rc<Node>, Rc<_>>>` while the producer yields `PartialFunction<Rc<Node>, Rc<_>>`, and the emitted compiler fails with E0282 (type annotations needed) / E0308 in v2_compiler_infer.rs:1332. CONTROL: the bare spelling builds green. The repair is to make the emitter's Rc-wrapping decision a function of the resolved declaration only, never of the written spelling; this lane records the class and does not fix the emitter."
     },
   },
@@ -33,7 +28,7 @@ data qualifying_a_type_reference_changes_the_emitted_rc_wrap_and_breaks_the_self
   ],
 
   evidence: [
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "facts_partial_function_of_index", field: WholeDeclaration },
-    DeclarationRef { module_path: "std.algebra", decl_name: "PartialFunction", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "facts_partial_function_of_index", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "PartialFunction", field: std.decl_ref.WholeDeclaration },
   ],
 }

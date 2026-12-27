@@ -1,126 +1,90 @@
 module test.claim.approval_request_client_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, NonEmptyStr, String, List, Int }
-import std.optional { Present, Absent }
-import gunbc.instruments.multi_module_compile_fixture {
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-  CompileFixtureRow, measure_occurrences,
-}
-import gunbc.auth.approval_request_client {
-  approval_loopback_origin, approval_loopback_origin_for, approval_loopback_origin_of, approval_request_submit_path,
-  ApprovalLoopbackOrigin, ApprovalLoopbackOriginResolved, ApprovalLoopbackOriginRefused,
-  classify_approval_origin, ApprovalOriginStanding, ApprovalOriginWouldDial, ApprovalOriginUnresolved, ApprovalExecutorNotTheOriginHost, ApprovalExecutorHostUnobserved,
-  approval_poll_standing, PollStillPending, PollApproved, PollExpired, PollUnreadable,
-  StoredApprovalRequest,
-}
-import gunbc.auth.approval_status_wire {
-  parse_filed_approval_status, filed_approval_status_text, submission_filed_text, submission_body_admits_poll,
-  StatusNotFiled, StatusPending, StatusApproved, StatusDenied, StatusUnreadable,
-}
-import gunbc.auth.approval_gate { approval_filing_from_post, ApprovalFiled, ApprovalFilingRefused }
-import std.algebra { string_contains }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, srv2_deploy_dashboard_instance, ProdRoleRealization, ProdRoleUnheld }
-import gunbc.deployment_risk { ProdRoleHeldBy, NoProdRole, srv2_deploy_deployment }
-import gunbc.hostname_read { HostnameShortCapture, HostnameShortCaptured, HostnameShortCaptureRefused }
-import gunbc.live_deploy.desired { prod_role_actuated_realization, prod_role_actuated_realization_in }
-import gunbc.auth.approval_writer_authority { approval_writer_authority, approval_writer_process, ApprovalServingProcess, RoadmapProcess, BrokerProcess }
-import gunbc.auth.approval_broker_endpoint { approval_broker_loopback_base_url, approval_broker_listen_port }
-import gunbc.auth.approval_request_submission { submission_envelope_json }
-import gunbc.auth.approval_decision_store { approval_mac_key_id }
-import std.scoped_authorization { AttemptIdentity }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_stored() -> StoredApprovalRequest {
-  StoredApprovalRequest {
+fn fixture_stored() -> gunbc.auth.approval_decision_store.StoredApprovalRequest {
+  gunbc.auth.approval_decision_store.StoredApprovalRequest {
     escalation_id: "esc-1",
     request_revision: "rev-1",
-    attempt: "attempt-1" as AttemptIdentity,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity,
     requester: "briansrls@gmail.com",
     purpose: "boot",
     destructive: true,
     issued_at: "2026-09-16T20:00:00Z",
     expires_at: "2026-09-16T21:00:00Z",
-    key_id: approval_mac_key_id,
+    key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
 }
 
-fn on_host(h: String) -> HostnameShortCapture {
-  HostnameShortCaptured { value: h }
+fn on_host(h: String) -> gunbc.hostname_read.HostnameShortCapture {
+  gunbc.hostname_read.HostnameShortCaptured { value: h }
 }
 
-fn srv2_holds() -> ProdRoleRealization {
-  prod_role_actuated_realization_in(selection: ProdRoleHeldBy { deployment: srv2_deploy_deployment })
+fn srv2_holds() -> gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization {
+  gunbc.live_deploy.desired.prod_role_actuated_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_deploy_deployment })
 }
 
-fn no_prod_role() -> ProdRoleRealization {
-  prod_role_actuated_realization_in(selection: NoProdRole)
+fn no_prod_role() -> gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization {
+  gunbc.live_deploy.desired.prod_role_actuated_realization_in(selection: gunbc.deployment_risk.NoProdRole)
 }
 
-fn resolved_host_and_origin(o: ApprovalLoopbackOrigin) -> List<String> {
+fn resolved_host_and_origin(o: gunbc.auth.approval_request_client.ApprovalLoopbackOrigin) -> std.types.List<String> {
   match o {
-    ApprovalLoopbackOriginResolved { host, origin } => [host as String, origin as String]
-    ApprovalLoopbackOriginRefused { cause: _ } => []
+    gunbc.auth.approval_request_client.ApprovalLoopbackOriginResolved { host, origin } => [host as String, origin as String]
+    gunbc.auth.approval_request_client.ApprovalLoopbackOriginRefused { cause: _ } => []
   }
 }
 
-fn would_dial(st: ApprovalOriginStanding) -> List<String> {
+fn would_dial(st: gunbc.auth.approval_request_client.ApprovalOriginStanding) -> std.types.List<String> {
   match st {
-    ApprovalOriginWouldDial { host, origin } => [host as String, origin as String]
-    ApprovalOriginUnresolved { cause: _ } => []
-    ApprovalExecutorNotTheOriginHost { origin_host: _, executor_host: _ } => []
-    ApprovalExecutorHostUnobserved { reason: _ } => []
+    gunbc.auth.approval_request_client.ApprovalOriginWouldDial { host, origin } => [host as String, origin as String]
+    gunbc.auth.approval_request_client.ApprovalOriginUnresolved { cause: _ } => []
+    gunbc.auth.approval_request_client.ApprovalExecutorNotTheOriginHost { origin_host: _, executor_host: _ } => []
+    gunbc.auth.approval_request_client.ApprovalExecutorHostUnobserved { reason: _ } => []
     ApprovalOriginHostUnresolved { origin_host: _, reason: _ } => []
   }
 }
 
 test fn todays_broker_writer_on_the_srv1_holder_is_dialable_from_srv1() -> Bool {
-  would_dial(st: classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: prod_role_actuated_realization()), executor: on_host(h: "srv1")))
-    == ["srv1", approval_broker_loopback_base_url(port: approval_broker_listen_port) as String]
+  would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: gunbc.live_deploy.desired.prod_role_actuated_realization()), executor: on_host(h: "srv1")))
+    == ["srv1", gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
 }
 
 test fn a_broker_writer_on_a_srv2_holder_is_dialable_from_srv2() -> Bool {
-  would_dial(st: classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv2")))
-    == ["srv2", approval_broker_loopback_base_url(port: approval_broker_listen_port) as String]
+  would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv2")))
+    == ["srv2", gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
 }
 
 test fn a_broker_writer_on_a_srv2_holder_refuses_a_srv1_executor_before_any_request() -> Bool {
-  match classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv1")) {
-    ApprovalExecutorNotTheOriginHost { origin_host, executor_host } => (origin_host as String) == "srv2" && executor_host == "srv1"
+  match gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv1")) {
+    gunbc.auth.approval_request_client.ApprovalExecutorNotTheOriginHost { origin_host, executor_host } => (origin_host as String) == "srv2" && executor_host == "srv1"
     _ => false
   }
 }
 
 test fn the_roadmap_writer_changes_the_endpoint_and_keeps_the_holders_host() -> Bool {
   let r = srv2_holds()
-  would_dial(st: classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: r), executor: on_host(h: "srv2")))
-    == ["srv2", approval_broker_loopback_base_url(port: approval_broker_listen_port) as String]
-    && would_dial(st: classify_approval_origin(origin: approval_loopback_origin_for(writer: RoadmapProcess, realization: r), executor: on_host(h: "srv2")))
-    == ["srv2", approval_loopback_origin_of(instance: srv2_deploy_dashboard_instance()) as String]
+  would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: r), executor: on_host(h: "srv2")))
+    == ["srv2", gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
+    && would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.RoadmapProcess, realization: r), executor: on_host(h: "srv2")))
+    == ["srv2", gunbc.auth.approval_request_client.approval_loopback_origin_of(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()) as String]
 }
 
-fn unresolved_under_no_prod_role(w: ApprovalServingProcess) -> Bool {
-  match classify_approval_origin(origin: approval_loopback_origin_for(writer: w, realization: no_prod_role()), executor: on_host(h: "srv1")) {
-    ApprovalOriginUnresolved { cause: ProdRoleUnheld } => true
+fn unresolved_under_no_prod_role(w: gunbc.auth.approval_writer_authority.ApprovalServingProcess) -> Bool {
+  match gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: w, realization: no_prod_role()), executor: on_host(h: "srv1")) {
+    gunbc.auth.approval_request_client.ApprovalOriginUnresolved { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleUnheld } => true
     _ => false
   }
 }
 
 test fn no_prod_role_refuses_on_both_writer_arms() -> Bool {
-  unresolved_under_no_prod_role(w: RoadmapProcess) && unresolved_under_no_prod_role(w: BrokerProcess)
+  unresolved_under_no_prod_role(w: gunbc.auth.approval_writer_authority.RoadmapProcess) && unresolved_under_no_prod_role(w: gunbc.auth.approval_writer_authority.BrokerProcess)
 }
 
 test fn an_executor_whose_host_is_unobserved_refuses() -> Bool {
-  match classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: prod_role_actuated_realization()), executor: HostnameShortCaptureRefused { reason: "hostname -s exited unsuccessfully" }) {
-    ApprovalExecutorHostUnobserved { reason: _ } => true
+  match gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: gunbc.live_deploy.desired.prod_role_actuated_realization()), executor: (gunbc.hostname_read.HostnameShortCaptureRefused { reason: "hostname -s exited unsuccessfully" })) {
+    gunbc.auth.approval_request_client.ApprovalExecutorHostUnobserved { reason: _ } => true
     _ => false
   }
 }
@@ -129,148 +93,148 @@ data forged_approval_routes_source: String = "module probe_forged_approval_route
 
 data canonical_approval_routes_source: String = "module probe_canonical_approval_routes\nimport gunbc.auth.approval_gate { approval_file_stored_request, approval_standing_read, ApprovalFiling, ApprovalStandingRead }\nimport gunbc.auth.approval_decision_store { StoredApprovalRequest }\nimport std.measure { Second }\nimport std.types { Timestamp, NonEmptyStr }\nfn file(s: StoredApprovalRequest, t: Second) -> ApprovalFiling { approval_file_stored_request(stored: s, body_file_name: \"x\", submit_timeout: t) }\nfn read(e: NonEmptyStr, x: Timestamp) -> ApprovalStandingRead { approval_standing_read(escalation_id: e, expires_at: x) }\n"
 
-fn forged_route_refusal(class: String, subject: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_approval_routes_source)),
-    selector: selector_located(diagnostic_class: class, subject_name: subject, severity: severity_blocking()),
-    cmp: cmp_at_least(),
+fn forged_route_refusal(class: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_approval_routes_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: class, subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn no_outside_module_can_mint_a_dial_token_through_the_mint() -> CompileFixtureRow {
+test fn no_outside_module_can_mint_a_dial_token_through_the_mint() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   forged_route_refusal(class: "ConstructorCallAdmissionRefused", subject: "mint_dialable_approval_origin")
 }
 
-test fn no_outside_module_can_write_a_dial_token_literal() -> CompileFixtureRow {
+test fn no_outside_module_can_write_a_dial_token_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   forged_route_refusal(class: "SoleConstructorViolation", subject: "DialableApprovalOrigin")
 }
 
-test fn no_outside_module_can_call_the_live_origin_admission() -> CompileFixtureRow {
+test fn no_outside_module_can_call_the_live_origin_admission() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   forged_route_refusal(class: "ConstructorCallAdmissionRefused", subject: "approval_origin_admission_here")
 }
 
-test fn no_outside_module_can_call_the_filing_step() -> CompileFixtureRow {
+test fn no_outside_module_can_call_the_filing_step() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   forged_route_refusal(class: "ConstructorCallAdmissionRefused", subject: "approval_file_stored_request_at")
 }
 
-test fn the_canonical_filing_and_standing_read_routes_compile() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: canonical_approval_routes_source)),
-    selector: selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: severity_blocking()),
-    cmp: cmp_eq(),
+test fn the_canonical_filing_and_standing_read_routes_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: canonical_approval_routes_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 test fn the_live_origin_is_the_declared_writers() -> Bool {
-  let r = prod_role_actuated_realization()
-  resolved_host_and_origin(o: approval_loopback_origin()) == resolved_host_and_origin(o: approval_loopback_origin_for(writer: approval_writer_process(authority: approval_writer_authority), realization: r))
-    && resolved_host_and_origin(o: approval_loopback_origin_for(writer: BrokerProcess, realization: r)) != resolved_host_and_origin(o: approval_loopback_origin_for(writer: RoadmapProcess, realization: r))
+  let r = gunbc.live_deploy.desired.prod_role_actuated_realization()
+  resolved_host_and_origin(o: gunbc.auth.approval_request_client.approval_loopback_origin()) == resolved_host_and_origin(o: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.approval_writer_process(authority: gunbc.auth.approval_writer_authority.approval_writer_authority), realization: r))
+    && resolved_host_and_origin(o: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: r)) != resolved_host_and_origin(o: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.RoadmapProcess, realization: r))
 }
 
 test fn submit_body_nests_the_stored_request_as_a_json_string() -> Bool {
-  let body = submission_envelope_json(request: fixture_stored(), tag_hex: "ab")
-  string_contains(s: body, pattern: "\"tag\"")
-    && string_contains(s: body, pattern: "\"request\"")
-    && string_contains(s: body, pattern: "\\\"kind\\\"")
-    && !string_contains(s: body, pattern: "\"kind\":\"request\"")
+  let body = gunbc.auth.approval_request_submission.submission_envelope_json(request: fixture_stored(), tag_hex: "ab")
+  std.algebra.string_contains(s: body, pattern: "\"tag\"")
+    && std.algebra.string_contains(s: body, pattern: "\"request\"")
+    && std.algebra.string_contains(s: body, pattern: "\\\"kind\\\"")
+    && !std.algebra.string_contains(s: body, pattern: "\"kind\":\"request\"")
 }
 
 test fn status_words_are_closed() -> Bool {
-  match parse_filed_approval_status(body: "standing=pending\nexpires_at=2026-09-16T21:00:00Z\n") {
-    StatusPending { expires_at: e } => e == "2026-09-16T21:00:00Z"
+  match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=pending\nexpires_at=2026-09-16T21:00:00Z\n") {
+    gunbc.auth.approval_status_wire.StatusPending { expires_at: e } => e == "2026-09-16T21:00:00Z"
     _ => false
   }
-    && match parse_filed_approval_status(body: "standing=not-filed\n") { StatusNotFiled => true  _ => false }
-    && match parse_filed_approval_status(body: "standing=approved\nrevision=r1\ndecided_by=op\ndecided_at=2026-09-16T20:30:00Z\nexecute_by=2026-09-16T21:00:00Z\n") {
-      StatusApproved { revision: r, decided_by: by, decided_at: _, execute_by: _ } => r as String == "r1" && by as String == "op"
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=not-filed\n") { gunbc.auth.approval_status_wire.StatusNotFiled => true  _ => false }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=approved\nrevision=r1\ndecided_by=op\ndecided_at=2026-09-16T20:30:00Z\nexecute_by=2026-09-16T21:00:00Z\n") {
+      gunbc.auth.approval_status_wire.StatusApproved { revision: r, decided_by: by, decided_at: _, execute_by: _ } => r as String == "r1" && by as String == "op"
       _ => false
     }
-    && match parse_filed_approval_status(body: "standing=denied\nrevision=r1\ndecided_by=op\ndecided_at=2026-09-16T20:30:00Z\nreason=no\n") {
-      StatusDenied { revision: _, decided_by: _, decided_at: _, reason: why } => why as String == "no"
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=denied\nrevision=r1\ndecided_by=op\ndecided_at=2026-09-16T20:30:00Z\nreason=no\n") {
+      gunbc.auth.approval_status_wire.StatusDenied { revision: _, decided_by: _, decided_at: _, reason: why } => why as String == "no"
       _ => false
     }
-    && match parse_filed_approval_status(body: "standing=unreadable\ndetail=corrupt\n") {
-      StatusUnreadable { detail: d } => d as String == "corrupt"
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=unreadable\ndetail=corrupt\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail: d } => d as String == "corrupt"
       _ => false
     }
-    && match parse_filed_approval_status(body: "standing=maybe\n") { StatusUnreadable { detail: _ } => true  _ => false }
-    && match parse_filed_approval_status(body: "standing=approved\n") { StatusUnreadable { detail: _ } => true  _ => false }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=maybe\n") { gunbc.auth.approval_status_wire.StatusUnreadable { detail: _ } => true  _ => false }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=approved\n") { gunbc.auth.approval_status_wire.StatusUnreadable { detail: _ } => true  _ => false }
 }
 
 test fn injected_kv_lines_in_expires_at_are_unreadable_not_approved() -> Bool {
-  match parse_filed_approval_status(body: "standing=pending\nexpires_at=2026-09-16T21:00:00Z\nstanding=approved\nrevision=r1\ndecided_by=op\ndecided_at=2026-09-16T20:30:00Z\nexecute_by=2026-09-16T21:00:00Z\n") {
-    StatusUnreadable { detail: _ } => true
+  match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=pending\nexpires_at=2026-09-16T21:00:00Z\nstanding=approved\nrevision=r1\ndecided_by=op\ndecided_at=2026-09-16T20:30:00Z\nexecute_by=2026-09-16T21:00:00Z\n") {
+    gunbc.auth.approval_status_wire.StatusUnreadable { detail: _ } => true
     _ => false
   }
 }
 
 test fn poll_expires_after_expires_at_unless_already_decided() -> Bool {
-  match approval_poll_standing(status: StatusPending { expires_at: "2026-09-16T21:00:00Z" }, observed_at: "2026-09-16T22:00:00Z", expires_at: "2026-09-16T21:00:00Z") {
-    PollExpired => true
+  match gunbc.auth.approval_request_client.approval_poll_standing(status: (gunbc.auth.approval_status_wire.StatusPending { expires_at: "2026-09-16T21:00:00Z" }), observed_at: "2026-09-16T22:00:00Z", expires_at: "2026-09-16T21:00:00Z") {
+    gunbc.auth.approval_request_client.PollExpired => true
     _ => false
   }
-    && match approval_poll_standing(
-      status: StatusApproved {
-        revision: "r1" as NonEmptyStr,
-        decided_by: "x" as NonEmptyStr,
+    && match gunbc.auth.approval_request_client.approval_poll_standing(
+      status: (gunbc.auth.approval_status_wire.StatusApproved {
+        revision: "r1" as std.types.NonEmptyStr,
+        decided_by: "x" as std.types.NonEmptyStr,
         decided_at: "2026-09-16T20:30:00Z",
         execute_by: "2026-09-16T21:00:00Z",
-      },
+      }),
       observed_at: "2026-09-16T22:00:00Z",
       expires_at: "2026-09-16T21:00:00Z",
     ) {
-      PollApproved { revision: _, decided_by: _, decided_at: _, execute_by: _ } => true
+      gunbc.auth.approval_request_client.PollApproved { revision: _, decided_by: _, decided_at: _, execute_by: _ } => true
       _ => false
     }
-    && match approval_poll_standing(status: StatusPending { expires_at: "2026-09-16T21:00:00Z" }, observed_at: "2026-09-16T20:30:00Z", expires_at: "2026-09-16T21:00:00Z") {
-      PollStillPending => true
+    && match gunbc.auth.approval_request_client.approval_poll_standing(status: (gunbc.auth.approval_status_wire.StatusPending { expires_at: "2026-09-16T21:00:00Z" }), observed_at: "2026-09-16T20:30:00Z", expires_at: "2026-09-16T21:00:00Z") {
+      gunbc.auth.approval_request_client.PollStillPending => true
       _ => false
     }
-    && match approval_poll_standing(
-      status: StatusUnreadable { detail: "get failed" as NonEmptyStr },
+    && match gunbc.auth.approval_request_client.approval_poll_standing(
+      status: (gunbc.auth.approval_status_wire.StatusUnreadable { detail: "get failed" as std.types.NonEmptyStr }),
       observed_at: "2026-09-16T22:00:00Z",
       expires_at: "2026-09-16T21:00:00Z",
     ) {
-      PollUnreadable { detail: _ } => true
+      gunbc.auth.approval_request_client.PollUnreadable { detail: _ } => true
       _ => false
     }
 }
 
 test fn a_pending_filing_expires_by_its_filed_window_not_the_callers() -> Bool {
-  match approval_poll_standing(status: StatusPending { expires_at: "2026-09-16T21:00:00Z" }, observed_at: "2026-09-16T21:30:00Z", expires_at: "2026-09-16T23:00:00Z") {
-    PollExpired => true
+  match gunbc.auth.approval_request_client.approval_poll_standing(status: (gunbc.auth.approval_status_wire.StatusPending { expires_at: "2026-09-16T21:00:00Z" }), observed_at: "2026-09-16T21:30:00Z", expires_at: "2026-09-16T23:00:00Z") {
+    gunbc.auth.approval_request_client.PollExpired => true
     _ => false
   }
-    && match approval_poll_standing(status: StatusPending { expires_at: "2026-09-16T23:00:00Z" }, observed_at: "2026-09-16T21:30:00Z", expires_at: "2026-09-16T21:00:00Z") {
-      PollStillPending => true
+    && match gunbc.auth.approval_request_client.approval_poll_standing(status: (gunbc.auth.approval_status_wire.StatusPending { expires_at: "2026-09-16T23:00:00Z" }), observed_at: "2026-09-16T21:30:00Z", expires_at: "2026-09-16T21:00:00Z") {
+      gunbc.auth.approval_request_client.PollStillPending => true
       _ => false
     }
-    && match approval_poll_standing(status: StatusNotFiled, observed_at: "2026-09-16T21:30:00Z", expires_at: "2026-09-16T21:00:00Z") {
-      PollExpired => true
+    && match gunbc.auth.approval_request_client.approval_poll_standing(status: gunbc.auth.approval_status_wire.StatusNotFiled, observed_at: "2026-09-16T21:30:00Z", expires_at: "2026-09-16T21:00:00Z") {
+      gunbc.auth.approval_request_client.PollExpired => true
       _ => false
     }
-    && match approval_poll_standing(status: StatusNotFiled, observed_at: "2026-09-16T20:30:00Z", expires_at: "2026-09-16T21:00:00Z") {
+    && match gunbc.auth.approval_request_client.approval_poll_standing(status: gunbc.auth.approval_status_wire.StatusNotFiled, observed_at: "2026-09-16T20:30:00Z", expires_at: "2026-09-16T21:00:00Z") {
       PollNotFiled => true
       _ => false
     }
 }
 
 test fn the_exact_expiry_instant_is_expired_and_one_second_before_is_live() -> Bool {
-  match approval_poll_standing(status: StatusPending { expires_at: "2026-09-16T21:00:00Z" }, observed_at: "2026-09-16T21:00:00Z", expires_at: "2026-09-16T23:00:00Z") {
-    PollExpired => true
+  match gunbc.auth.approval_request_client.approval_poll_standing(status: (gunbc.auth.approval_status_wire.StatusPending { expires_at: "2026-09-16T21:00:00Z" }), observed_at: "2026-09-16T21:00:00Z", expires_at: "2026-09-16T23:00:00Z") {
+    gunbc.auth.approval_request_client.PollExpired => true
     _ => false
   }
-    && match approval_poll_standing(status: StatusNotFiled, observed_at: "2026-09-16T21:00:00Z", expires_at: "2026-09-16T21:00:00Z") {
-      PollExpired => true
+    && match gunbc.auth.approval_request_client.approval_poll_standing(status: gunbc.auth.approval_status_wire.StatusNotFiled, observed_at: "2026-09-16T21:00:00Z", expires_at: "2026-09-16T21:00:00Z") {
+      gunbc.auth.approval_request_client.PollExpired => true
       _ => false
     }
-    && match approval_poll_standing(status: StatusPending { expires_at: "2026-09-16T21:00:00Z" }, observed_at: "2026-09-16T20:59:59Z", expires_at: "2026-09-16T21:00:00Z") {
-      PollStillPending => true
+    && match gunbc.auth.approval_request_client.approval_poll_standing(status: (gunbc.auth.approval_status_wire.StatusPending { expires_at: "2026-09-16T21:00:00Z" }), observed_at: "2026-09-16T20:59:59Z", expires_at: "2026-09-16T21:00:00Z") {
+      gunbc.auth.approval_request_client.PollStillPending => true
       _ => false
     }
-    && match approval_poll_standing(status: StatusNotFiled, observed_at: "2026-09-16T20:59:59Z", expires_at: "2026-09-16T21:00:00Z") {
+    && match gunbc.auth.approval_request_client.approval_poll_standing(status: gunbc.auth.approval_status_wire.StatusNotFiled, observed_at: "2026-09-16T20:59:59Z", expires_at: "2026-09-16T21:00:00Z") {
       PollNotFiled => true
       _ => false
     }
@@ -279,51 +243,51 @@ test fn the_exact_expiry_instant_is_expired_and_one_second_before_is_live() -> B
 
 
 test fn post_filed_token_admits_poll_including_notify_failure() -> Bool {
-  submission_body_admits_poll(body: submission_filed_text(filed: true, reason: "approval submission: filed esc-1 and notified (ntfy message m)"))
-    && submission_body_admits_poll(body: submission_filed_text(filed: true, reason: "approval submission: escalation esc-1 is already filed"))
-    && submission_body_admits_poll(body: submission_filed_text(filed: true, reason: "approval submission: filed esc-1 but the notification did not publish: refused 502 x"))
-    && !submission_body_admits_poll(body: submission_filed_text(filed: false, reason: "approval submission: requester not enrolled: bad tag"))
-    && !submission_body_admits_poll(body: "approval submission: filed esc-1 and notified (ntfy message m)")
+  gunbc.auth.approval_status_wire.submission_body_admits_poll(body: gunbc.auth.approval_status_wire.submission_filed_text(filed: true, reason: "approval submission: filed esc-1 and notified (ntfy message m)"))
+    && gunbc.auth.approval_status_wire.submission_body_admits_poll(body: gunbc.auth.approval_status_wire.submission_filed_text(filed: true, reason: "approval submission: escalation esc-1 is already filed"))
+    && gunbc.auth.approval_status_wire.submission_body_admits_poll(body: gunbc.auth.approval_status_wire.submission_filed_text(filed: true, reason: "approval submission: filed esc-1 but the notification did not publish: refused 502 x"))
+    && !gunbc.auth.approval_status_wire.submission_body_admits_poll(body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: requester not enrolled: bad tag"))
+    && !gunbc.auth.approval_status_wire.submission_body_admits_poll(body: "approval submission: filed esc-1 and notified (ntfy message m)")
 }
 
 test fn status_text_round_trips_through_the_same_grammar() -> Bool {
-  match parse_filed_approval_status(body: filed_approval_status_text(status: StatusNotFiled)) {
-    StatusNotFiled => true
+  match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: gunbc.auth.approval_status_wire.filed_approval_status_text(status: gunbc.auth.approval_status_wire.StatusNotFiled)) {
+    gunbc.auth.approval_status_wire.StatusNotFiled => true
     _ => false
   }
-    && match parse_filed_approval_status(body: filed_approval_status_text(status: StatusPending { expires_at: "2026-09-16T21:00:00Z" })) {
-      StatusPending { expires_at: e } => e == "2026-09-16T21:00:00Z"
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: gunbc.auth.approval_status_wire.filed_approval_status_text(status: (gunbc.auth.approval_status_wire.StatusPending { expires_at: "2026-09-16T21:00:00Z" }))) {
+      gunbc.auth.approval_status_wire.StatusPending { expires_at: e } => e == "2026-09-16T21:00:00Z"
       _ => false
     }
 }
 
 test fn filing_decision_refuses_a_503_whose_body_says_filed() -> Bool {
-  match approval_filing_from_post(success: false, body: submission_filed_text(filed: true, reason: "approval submission: filed esc-1 but the publisher token is unavailable: absent")) {
-    ApprovalFilingRefused { reason } =>
-      string_contains(s: reason, pattern: "did not answer 2xx")
-        && string_contains(s: reason, pattern: "publisher token is unavailable")
-    ApprovalFiled => false
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: true, reason: "approval submission: filed esc-1 but the publisher token is unavailable: absent")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      std.algebra.string_contains(s: reason, pattern: "did not answer 2xx")
+        && std.algebra.string_contains(s: reason, pattern: "publisher token is unavailable")
+    gunbc.auth.approval_gate.ApprovalFiled => false
   }
 }
 
 test fn filing_decision_admits_the_poll_over_a_2xx_that_says_filed() -> Bool {
-  match approval_filing_from_post(success: true, body: submission_filed_text(filed: true, reason: "approval submission: filed esc-1 and notified (apns device d)")) {
-    ApprovalFiled => true
-    ApprovalFilingRefused { reason: _ } => false
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: true, reason: "approval submission: filed esc-1 and notified (apns device d)")) {
+    gunbc.auth.approval_gate.ApprovalFiled => true
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason: _ } => false
   }
 }
 
 test fn filing_decision_refuses_a_2xx_whose_body_does_not_say_filed() -> Bool {
-  match approval_filing_from_post(success: true, body: submission_filed_text(filed: false, reason: "approval submission: requester not enrolled: bad tag")) {
-    ApprovalFilingRefused { reason } => string_contains(s: reason, pattern: "requester not enrolled")
-    ApprovalFiled => false
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: requester not enrolled: bad tag")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } => std.algebra.string_contains(s: reason, pattern: "requester not enrolled")
+    gunbc.auth.approval_gate.ApprovalFiled => false
   }
 }
 
 test fn filing_decision_refuses_a_transport_failure_with_no_body() -> Bool {
-  match approval_filing_from_post(success: false, body: "") {
-    ApprovalFilingRefused { reason } =>
-      string_contains(s: reason, pattern: "no answer at all") && !string_contains(s: reason, pattern: "2xx")
-    ApprovalFiled => false
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: "") {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      std.algebra.string_contains(s: reason, pattern: "no answer at all") && !std.algebra.string_contains(s: reason, pattern: "2xx")
+    gunbc.auth.approval_gate.ApprovalFiled => false
   }
 }

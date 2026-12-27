@@ -1,20 +1,5 @@
 module test.claim.dimensionless_ratio_vs_count_mean_refusal_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  census_relation_blocking_histograms_equal,
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  row_census_pair,
-  row_count,
-  rows_all,
-  selector_all_blocking,
-  selector_all_rows,
-  single_module_fixture,
-  measure_occurrences
-}
 
 
 data mean_at_permille_source: String = "module probe_ratio_vs_countmean_mean_at_permille\nimport std.measure { Permille, ConcurrentRequestThousandths, concurrent_request_thousandths }\nfn parity_share(p: Permille) -> Int { 0 }\nfn call() -> Int { parity_share(p: concurrent_request_thousandths(count: 15860)) }\n"
@@ -33,74 +18,74 @@ data add_count_to_ratio_source: String = "module probe_ratio_vs_countmean_add_co
 data consumers_source: String = "module probe_ratio_vs_countmean_consumers\nimport std.types { Bool }\nimport std.measure { ConcurrentRequestHundredths, ConcurrentRequestThousandths, concurrent_request_hundredths, concurrent_request_thousandths }\nimport extdeps.vllm.log_lines { VllmNumberReading }\nimport extdeps.vllm.kv_layout { hundredths_within_printed_precision }\nimport gunbc.serving.flash_next_recipe_throughput_evidence { mean_decode_concurrency, RecipeThroughputVerdict }\nimport gunbc.spark.serving_rank_observe { RankStartupObservation }\nfn uses(predicted: ConcurrentRequestHundredths, reported: ConcurrentRequestHundredths, mean: ConcurrentRequestThousandths, reading: VllmNumberReading<ConcurrentRequestHundredths>, verdict: RecipeThroughputVerdict, observed: RankStartupObservation) -> Bool { hundredths_within_printed_precision(predicted: predicted, reported: reported) }\n"
 data consumers_int_baseline_source: String = "module probe_ratio_vs_countmean_baseline\nimport std.types { Bool }\nimport std.measure { ConcurrentRequestHundredths, ConcurrentRequestThousandths, concurrent_request_hundredths, concurrent_request_thousandths }\nimport extdeps.vllm.log_lines { VllmNumberReading }\nimport extdeps.vllm.kv_layout { hundredths_within_printed_precision }\nimport gunbc.serving.flash_next_recipe_throughput_evidence { mean_decode_concurrency, RecipeThroughputVerdict }\nimport gunbc.spark.serving_rank_observe { RankStartupObservation }\nfn uses(predicted: Int, reported: Int, mean: Int, reading: Int, verdict: RecipeThroughputVerdict, observed: RankStartupObservation) -> Bool { true }\n"
 
-test fn a_mean_concurrency_refuses_at_a_ratio_parameter() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: mean_at_permille_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_mean_concurrency_refuses_at_a_ratio_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mean_at_permille_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_ratio_refuses_at_a_mean_concurrency_parameter() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ratio_at_thousandths_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_ratio_refuses_at_a_mean_concurrency_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ratio_at_thousandths_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_hundredth_of_concurrency_refuses_at_a_percent_parameter() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: hundredths_at_percent_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_hundredth_of_concurrency_refuses_at_a_percent_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: hundredths_at_percent_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_percent_refuses_at_a_mean_concurrency_parameter() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: percent_at_thousandths_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_percent_refuses_at_a_mean_concurrency_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: percent_at_thousandths_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_ratio_is_admitted_at_a_ratio_parameter() -> CompileFixtureRow {
-  rows_all([
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ratio_at_permille_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ratio_at_permille_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_ratio_is_admitted_at_a_ratio_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ratio_at_permille_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ratio_at_permille_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn a_mean_concurrency_is_admitted_at_its_own_parameter() -> CompileFixtureRow {
-  rows_all([
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: mean_at_thousandths_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: mean_at_thousandths_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_mean_concurrency_is_admitted_at_its_own_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mean_at_thousandths_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mean_at_thousandths_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn a_hundredth_of_concurrency_is_admitted_at_its_own_parameter() -> CompileFixtureRow {
-  rows_all([
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: mean_at_hundredths_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: mean_at_hundredths_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_hundredth_of_concurrency_is_admitted_at_its_own_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mean_at_hundredths_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mean_at_hundredths_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn a_token_count_refuses_at_a_concurrency_hundredths_parameter() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: count_at_hundredths_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_token_count_refuses_at_a_concurrency_hundredths_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: count_at_hundredths_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_byte_size_refuses_at_a_percent_parameter() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: byte_size_at_percent_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_byte_size_refuses_at_a_percent_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: byte_size_at_percent_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_percent_refuses_at_a_permille_parameter_because_scale_is_an_alias_argument() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: percent_at_permille_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_percent_refuses_at_a_permille_parameter_because_scale_is_an_alias_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: percent_at_permille_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn concurrency_hundredths_refuse_at_the_thousandths_parameter_because_scale_is_an_alias_argument() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: hundredths_at_thousandths_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn concurrency_hundredths_refuse_at_the_thousandths_parameter_because_scale_is_an_alias_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: hundredths_at_thousandths_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_basis_point_is_admitted_at_a_percent_parameter_as_one_ratio_concept_at_one_scale() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: basis_point_at_percent_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_basis_point_is_admitted_at_a_percent_parameter_as_one_ratio_concept_at_one_scale() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: basis_point_at_percent_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn the_generic_algebra_still_admits_a_count_and_a_ratio_together() -> CompileFixtureRow {
-  rows_all([
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: add_count_to_ratio_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: add_count_to_ratio_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn the_generic_algebra_still_admits_a_count_and_a_ratio_together() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: add_count_to_ratio_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: add_count_to_ratio_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn the_consuming_modules_resolve_on_the_moved_axes() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: consumers_source)),
+test fn the_consuming_modules_resolve_on_the_moved_axes() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: consumers_source)),
     source_b: consumers_int_baseline_source,
-    relation: census_relation_blocking_histograms_equal()
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
   )
 }

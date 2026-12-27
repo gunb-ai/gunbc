@@ -1,43 +1,34 @@
 module test.claim.machine_intake.mtcollins_member_leg_producer_local_wet
 
-import std.types { Bool, NonEmptyStr, String }
-import gunbc.machine_intake.mtcollins1_census_member_readback {
-  answer_on, HostLeg, LegAnswered, LegNotDispatched, LegUnanswered,
-  MemberRead, MemberUnread, IsoMeasured, IsoUnmeasured,
-  member_reading_of_measure, iso_reading_of, member_reading_after_extract, digest_of_sha256sum,
-}
-import gunbc.host_command_binding { LocalCommandHost }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-fn never_spawned_readback_executable() -> ArgvCommand {
-  argv_command(
-    program: uncataloged_program(invocation: "/nonexistent/gunbc-vivid-tern-749-not-a-real-executable" as NonEmptyStr),
+fn never_spawned_readback_executable() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.exec.program.uncataloged_program(invocation: "/nonexistent/gunbc-vivid-tern-749-not-a-real-executable" as std.types.NonEmptyStr),
     arguments: [],
   )
 }
 
 test fn a_never_spawned_readback_leg_is_unread_by_its_cause_never_a_fabricated_exit() -> Bool {
-  let leg = answer_on(host: LocalCommandHost, command: never_spawned_readback_executable())
+  let leg = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: gunbc.host_command_binding.LocalCommandHost, command: never_spawned_readback_executable())
   match leg {
-    LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
-    LegUnanswered { cause: _ } => false
-    LegNotDispatched { reason: cause } =>
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => false
+    gunbc.host_command_binding.LegNotDispatched { reason: cause } =>
       cause != ""
         && !string_contains(s: cause, pattern: "exit=")
         && !string_contains(s: cause, pattern: "-1")
-        && match member_reading_of_measure(measure: leg) {
-          MemberUnread { reason: r } => string_contains(s: r, pattern: cause) && !string_contains(s: r, pattern: "exit=") && !string_contains(s: r, pattern: "-1")
+        && match gunbc.machine_intake.mtcollins1_census_member_readback.member_reading_of_measure(measure: leg) {
+          gunbc.machine_intake.mtcollins1_census_member_readback.MemberUnread { reason: r } => string_contains(s: r, pattern: cause) && !string_contains(s: r, pattern: "exit=") && !string_contains(s: r, pattern: "-1")
           _ => false
         }
-        && match iso_reading_of(measure: leg) {
-          IsoUnmeasured { reason: r } => string_contains(s: r, pattern: cause) && !string_contains(s: r, pattern: "exit=") && !string_contains(s: r, pattern: "-1")
+        && match gunbc.machine_intake.mtcollins1_census_member_readback.iso_reading_of(measure: leg) {
+          gunbc.machine_intake.mtcollins1_census_member_readback.IsoUnmeasured { reason: r } => string_contains(s: r, pattern: cause) && !string_contains(s: r, pattern: "exit=") && !string_contains(s: r, pattern: "-1")
           _ => false
         }
-        && match member_reading_after_extract(extract: leg) {
-          Present { value: MemberUnread { reason: r } } => string_contains(s: r, pattern: cause) && !string_contains(s: r, pattern: "exit=") && !string_contains(s: r, pattern: "-1")
+        && match gunbc.machine_intake.mtcollins1_census_member_readback.member_reading_after_extract(extract: leg) {
+          Present { value: gunbc.machine_intake.mtcollins1_census_member_readback.MemberUnread { reason: r } } => string_contains(s: r, pattern: cause) && !string_contains(s: r, pattern: "exit=") && !string_contains(s: r, pattern: "-1")
           _ => false
         }
-        && match digest_of_sha256sum(measure: leg) { Absent => true  _ => false }
+        && match gunbc.machine_intake.mtcollins1_census_member_readback.digest_of_sha256sum(measure: leg) { Absent => true  _ => false }
   }
 }

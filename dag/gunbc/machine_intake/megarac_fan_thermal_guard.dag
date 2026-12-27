@@ -1,58 +1,25 @@
 module gunbc.machine_intake.megarac_fan_thermal_guard
 
-import std.types { Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.measure { Celsius, Percent }
-import product.fleet_fan_policy {
-  ChassisOutlet,
-  DimmChannel,
-  GuardCeilingUnstated,
-  GuardHolds,
-  GuardRunExited,
-  GuardSensorUnreadable,
-  GuardTripped,
-  GuardRestoreAutomatic,
-  SocJunction,
-  ThermalGuardRole,
-  VoltageRegulator,
-  fleet_fan_policy,
-  fleet_fan_guard_reading,
-}
-import extdeps.cpu.ampere { ampere_altra_thermal_limits_for_catalog }
-import extdeps.cpu.types { CpuModelCatalogRow, ProcessorThermalLimits }
-import extdeps.bmc.megarac_fan_policy {
-  CoolingManagerAutomatic,
-  CoolingManagerDisabledManual,
-  MegaRacFanPwmAllAdmitted,
-  MegaRacFanPwmAllRefused,
-  megarac_fan_pwm_all_body,
-  megarac_fan_pwm_all_of,
-  megarac_set_manager_status_body,
-}
-import gunbc.machine_intake.megarac_fan_mode_observation {
-  MegaRacFanPhaseDesire,
-  megarac_fan_boot_phase_desire,
-}
 
-data megarac_manual_duty_soc_sensor: NonEmptyStr = "CPU0_SOC_Temp"
+data megarac_manual_duty_soc_sensor: std.types.NonEmptyStr = "CPU0_SOC_Temp"
 
-fn megarac_guard_sensor_class(sensor: NonEmptyStr) -> ThermalGuardRole? {
+fn megarac_guard_sensor_class(sensor: std.types.NonEmptyStr) -> product.fleet_fan_policy.ThermalGuardRole? {
   let s = sensor as String
   match (s == "CPU0_SOC_Temp") {
-    true => Present { value: SocJunction }
+    true => std.optional.Present { value: product.fleet_fan_policy.SocJunction }
     false => match (s == "CPU0_DIMMG0_Temp") {
-      true => Present { value: DimmChannel }
+      true => std.optional.Present { value: product.fleet_fan_policy.DimmChannel }
       false => match (s == "CPU0_DIMMG1_Temp") {
-        true => Present { value: DimmChannel }
+        true => std.optional.Present { value: product.fleet_fan_policy.DimmChannel }
         false => match (s == "CPU0_SOC_VRDTemp") {
-          true => Present { value: VoltageRegulator }
+          true => std.optional.Present { value: product.fleet_fan_policy.VoltageRegulator }
           false => match (s == "CPU0_DIMMVRDTemp") {
-            true => Present { value: VoltageRegulator }
+            true => std.optional.Present { value: product.fleet_fan_policy.VoltageRegulator }
             false => match (s == "Outlet_1_Temp") {
-              true => Present { value: ChassisOutlet }
+              true => std.optional.Present { value: product.fleet_fan_policy.ChassisOutlet }
               false => match (s == "Outlet_2_Temp") {
-                true => Present { value: ChassisOutlet }
-                false => Absent
+                true => std.optional.Present { value: product.fleet_fan_policy.ChassisOutlet }
+                false => std.optional.Absent
               }
             }
           }
@@ -62,15 +29,15 @@ fn megarac_guard_sensor_class(sensor: NonEmptyStr) -> ThermalGuardRole? {
   }
 }
 
-fn megarac_guard_component_ceiling(kind: ThermalGuardRole, cpu_limits: ProcessorThermalLimits?) -> Celsius? {
+fn megarac_guard_component_ceiling(kind: product.fleet_fan_policy.ThermalGuardRole, cpu_limits: extdeps.cpu.types.ProcessorThermalLimits?) -> std.measure.Celsius? {
   match kind {
-    SocJunction => match cpu_limits {
-      Present { value: l } => Present { value: l.maximum_continuous_junction_temperature }
-      Absent => Absent
+    product.fleet_fan_policy.SocJunction => match cpu_limits {
+      std.optional.Present { value: l } => std.optional.Present { value: l.maximum_continuous_junction_temperature }
+      std.optional.Absent => std.optional.Absent
     }
-    DimmChannel => Absent
-    VoltageRegulator => Absent
-    ChassisOutlet => Absent
+    product.fleet_fan_policy.DimmChannel => std.optional.Absent
+    product.fleet_fan_policy.VoltageRegulator => std.optional.Absent
+    product.fleet_fan_policy.ChassisOutlet => std.optional.Absent
   }
 }
 
@@ -79,25 +46,25 @@ type MegaRacSensorVerdict
   | MegaRacSensorTrips
   | MegaRacSensorCeilingUnestablished
 
-fn megarac_sensor_verdict(sensor: NonEmptyStr, temperature: Celsius, cpu_limits: ProcessorThermalLimits?) -> MegaRacSensorVerdict {
+fn megarac_sensor_verdict(sensor: std.types.NonEmptyStr, temperature: std.measure.Celsius, cpu_limits: extdeps.cpu.types.ProcessorThermalLimits?) -> MegaRacSensorVerdict {
   match megarac_guard_sensor_class(sensor: sensor) {
-    Absent => MegaRacSensorHolds
-    Present { value: kind } => match fleet_fan_guard_reading(
-      policy: fleet_fan_policy,
+    std.optional.Absent => MegaRacSensorHolds
+    std.optional.Present { value: kind } => match product.fleet_fan_policy.fleet_fan_guard_reading(
+      policy: product.fleet_fan_policy.fleet_fan_policy,
       role: kind,
       component_ceiling: megarac_guard_component_ceiling(kind: kind, cpu_limits: cpu_limits),
-      reading: Present { value: temperature },
+      reading: (std.optional.Present { value: temperature }),
     ) {
-      GuardHolds => MegaRacSensorHolds
-      GuardRestoreAutomatic { cause: GuardCeilingUnstated { role: _ } } => MegaRacSensorCeilingUnestablished
-      GuardRestoreAutomatic { cause: GuardTripped { role: _, temperature: _ } } => MegaRacSensorTrips
-      GuardRestoreAutomatic { cause: GuardSensorUnreadable { role: _ } } => MegaRacSensorTrips
-      GuardRestoreAutomatic { cause: GuardRunExited } => MegaRacSensorTrips
+      product.fleet_fan_policy.GuardHolds => MegaRacSensorHolds
+      product.fleet_fan_policy.GuardRestoreAutomatic { cause: product.fleet_fan_policy.GuardCeilingUnstated { role: _ } } => MegaRacSensorCeilingUnestablished
+      product.fleet_fan_policy.GuardRestoreAutomatic { cause: product.fleet_fan_policy.GuardTripped { role: _, temperature: _ } } => MegaRacSensorTrips
+      product.fleet_fan_policy.GuardRestoreAutomatic { cause: product.fleet_fan_policy.GuardSensorUnreadable { role: _ } } => MegaRacSensorTrips
+      product.fleet_fan_policy.GuardRestoreAutomatic { cause: product.fleet_fan_policy.GuardRunExited } => MegaRacSensorTrips
     }
   }
 }
 
-data megarac_manual_duty_required_sensors: List<NonEmptyStr> = [
+data megarac_manual_duty_required_sensors: std.types.List<std.types.NonEmptyStr> = [
   "CPU0_SOC_Temp",
   "CPU0_DIMMG0_Temp",
   "CPU0_DIMMG1_Temp",
@@ -108,22 +75,22 @@ data megarac_manual_duty_required_sensors: List<NonEmptyStr> = [
 ]
 
 type MegaRacTempReading
-  = MegaRacTempObserved { sensor: NonEmptyStr, value: Celsius }
-  | MegaRacTempUnreadable { sensor: NonEmptyStr }
+  = MegaRacTempObserved { sensor: std.types.NonEmptyStr, value: std.measure.Celsius }
+  | MegaRacTempUnreadable { sensor: std.types.NonEmptyStr }
 
-fn megarac_temp_sensor(reading: MegaRacTempReading) -> NonEmptyStr {
+fn megarac_temp_sensor(reading: MegaRacTempReading) -> std.types.NonEmptyStr {
   match reading {
     MegaRacTempObserved { sensor: n, value: _ } => n
     MegaRacTempUnreadable { sensor: n } => n
   }
 }
 
-fn megarac_temp_for(readings: List<MegaRacTempReading>, sensor: NonEmptyStr) -> MegaRacTempReading? {
+fn megarac_temp_for(readings: std.types.List<MegaRacTempReading>, sensor: std.types.NonEmptyStr) -> MegaRacTempReading? {
   match readings.first() {
-    Absent => Absent
-    Present { value: r } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } =>
       if megarac_temp_sensor(reading: r) == sensor {
-        Present { value: r }
+        std.optional.Present { value: r }
       } else {
         megarac_temp_for(readings: readings.skip(n: 1), sensor: sensor)
       }
@@ -131,15 +98,15 @@ fn megarac_temp_for(readings: List<MegaRacTempReading>, sensor: NonEmptyStr) -> 
 }
 
 fn megarac_first_unread(
-  readings: List<MegaRacTempReading>,
-  required: List<NonEmptyStr>,
-) -> NonEmptyStr? {
+  readings: std.types.List<MegaRacTempReading>,
+  required: std.types.List<std.types.NonEmptyStr>,
+) -> std.types.NonEmptyStr? {
   match required.first() {
-    Absent => Absent
-    Present { value: s } => match megarac_temp_for(readings: readings, sensor: s) {
-      Absent => Present { value: s }
-      Present { value: r } => match r {
-        MegaRacTempUnreadable { sensor: u } => Present { value: u }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => match megarac_temp_for(readings: readings, sensor: s) {
+      std.optional.Absent => std.optional.Present { value: s }
+      std.optional.Present { value: r } => match r {
+        MegaRacTempUnreadable { sensor: u } => std.optional.Present { value: u }
         MegaRacTempObserved { sensor: _, value: _ } =>
           megarac_first_unread(readings: readings, required: required.skip(n: 1))
       }
@@ -149,21 +116,21 @@ fn megarac_first_unread(
 
 type MegaRacThermalGuardVerdict
   = MegaRacThermalGuardHolds
-  | MegaRacThermalGuardTrip { sensor: NonEmptyStr, temperature: Celsius }
-  | MegaRacThermalGuardUnread { sensor: NonEmptyStr }
-  | MegaRacThermalGuardCeilingUnestablished { sensor: NonEmptyStr, model: NonEmptyStr, read_obligation: NonEmptyStr }
+  | MegaRacThermalGuardTrip { sensor: std.types.NonEmptyStr, temperature: std.measure.Celsius }
+  | MegaRacThermalGuardUnread { sensor: std.types.NonEmptyStr }
+  | MegaRacThermalGuardCeilingUnestablished { sensor: std.types.NonEmptyStr, model: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
 
 fn megarac_first_trip(
-  readings: List<MegaRacTempReading>,
-  required: List<NonEmptyStr>,
-  cpu: CpuModelCatalogRow,
+  readings: std.types.List<MegaRacTempReading>,
+  required: std.types.List<std.types.NonEmptyStr>,
+  cpu: extdeps.cpu.types.CpuModelCatalogRow,
 ) -> MegaRacThermalGuardVerdict {
-  let cpu_limits = ampere_altra_thermal_limits_for_catalog(row: cpu)
+  let cpu_limits = extdeps.cpu.ampere.ampere_altra_thermal_limits_for_catalog(row: cpu)
   match required.first() {
-    Absent => MegaRacThermalGuardHolds
-    Present { value: s } => match megarac_temp_for(readings: readings, sensor: s) {
-      Absent => MegaRacThermalGuardUnread { sensor: s }
-      Present { value: r } => match r {
+    std.optional.Absent => MegaRacThermalGuardHolds
+    std.optional.Present { value: s } => match megarac_temp_for(readings: readings, sensor: s) {
+      std.optional.Absent => MegaRacThermalGuardUnread { sensor: s }
+      std.optional.Present { value: r } => match r {
         MegaRacTempUnreadable { sensor: u } => MegaRacThermalGuardUnread { sensor: u }
         MegaRacTempObserved { sensor: n, value: t } =>
           match megarac_sensor_verdict(sensor: n, temperature: t, cpu_limits: cpu_limits) {
@@ -172,7 +139,7 @@ fn megarac_first_trip(
               MegaRacThermalGuardCeilingUnestablished {
                 sensor: n,
                 model: cpu.model_number,
-                read_obligation: "read this CPU model's maximum continuous junction temperature from its datasheet and add its limits row" as NonEmptyStr,
+                read_obligation: "read this CPU model's maximum continuous junction temperature from its datasheet and add its limits row" as std.types.NonEmptyStr,
               }
             MegaRacSensorHolds => megarac_first_trip(readings: readings, required: required.skip(n: 1), cpu: cpu)
           }
@@ -181,13 +148,13 @@ fn megarac_first_trip(
   }
 }
 
-fn megarac_thermal_guard_verdict(readings: List<MegaRacTempReading>, cpu: CpuModelCatalogRow) -> MegaRacThermalGuardVerdict {
+fn megarac_thermal_guard_verdict(readings: std.types.List<MegaRacTempReading>, cpu: extdeps.cpu.types.CpuModelCatalogRow) -> MegaRacThermalGuardVerdict {
   match megarac_first_unread(
     readings: readings,
     required: megarac_manual_duty_required_sensors,
   ) {
-    Present { value: s } => MegaRacThermalGuardUnread { sensor: s }
-    Absent => megarac_first_trip(
+    std.optional.Present { value: s } => MegaRacThermalGuardUnread { sensor: s }
+    std.optional.Absent => megarac_first_trip(
       readings: readings,
       required: megarac_manual_duty_required_sensors,
       cpu: cpu,
@@ -196,35 +163,35 @@ fn megarac_thermal_guard_verdict(readings: List<MegaRacTempReading>, cpu: CpuMod
 }
 
 type MegaRacFanRestoreCause
-  = ThermalGuardTripped { sensor: NonEmptyStr, temperature: Celsius }
-  | TemperatureUnreadable { sensor: NonEmptyStr }
-  | CeilingUnestablished { sensor: NonEmptyStr, model: NonEmptyStr, read_obligation: NonEmptyStr }
+  = ThermalGuardTripped { sensor: std.types.NonEmptyStr, temperature: std.measure.Celsius }
+  | TemperatureUnreadable { sensor: std.types.NonEmptyStr }
+  | CeilingUnestablished { sensor: std.types.NonEmptyStr, model: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
   | RunExited
 
 type MegaRacFanPolicyRestore
   = ReEnableCoolingManager { cause: MegaRacFanRestoreCause }
 
-fn megarac_fan_exit_manager_readback_body() -> NonEmptyStr {
-  megarac_set_manager_status_body(standing: CoolingManagerAutomatic)
+fn megarac_fan_exit_manager_readback_body() -> std.types.NonEmptyStr {
+  extdeps.bmc.megarac_fan_policy.megarac_set_manager_status_body(standing: extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic)
 }
 
 fn megarac_fan_safety_restore(verdict: MegaRacThermalGuardVerdict) -> MegaRacFanPolicyRestore? {
   match verdict {
-    MegaRacThermalGuardHolds => Absent
+    MegaRacThermalGuardHolds => std.optional.Absent
     MegaRacThermalGuardTrip { sensor: s, temperature: t } =>
-      Present {
+      std.optional.Present {
         value: ReEnableCoolingManager {
           cause: ThermalGuardTripped { sensor: s, temperature: t },
         },
       }
     MegaRacThermalGuardUnread { sensor: s } =>
-      Present {
+      std.optional.Present {
         value: ReEnableCoolingManager {
           cause: TemperatureUnreadable { sensor: s },
         },
       }
     MegaRacThermalGuardCeilingUnestablished { sensor: s, model: m, read_obligation: o } =>
-      Present {
+      std.optional.Present {
         value: ReEnableCoolingManager {
           cause: CeilingUnestablished { sensor: s, model: m, read_obligation: o },
         },
@@ -237,27 +204,27 @@ fn megarac_fan_run_exit_restore() -> MegaRacFanPolicyRestore {
 }
 
 type MegaRacFanPhaseWritePlan
-  = MegaRacFanPhaseWritesReady { manager_body: NonEmptyStr, pwm_body: NonEmptyStr? }
-  | MegaRacFanPhasePwmRefused { duty: Percent }
+  = MegaRacFanPhaseWritesReady { manager_body: std.types.NonEmptyStr, pwm_body: std.types.NonEmptyStr? }
+  | MegaRacFanPhasePwmRefused { duty: std.measure.Percent }
 
-fn megarac_fan_phase_write_plan(desire: MegaRacFanPhaseDesire) -> MegaRacFanPhaseWritePlan {
-  let manager_body = megarac_set_manager_status_body(standing: desire.manager)
+fn megarac_fan_phase_write_plan(desire: gunbc.machine_intake.megarac_fan_mode_observation.MegaRacFanPhaseDesire) -> MegaRacFanPhaseWritePlan {
+  let manager_body = extdeps.bmc.megarac_fan_policy.megarac_set_manager_status_body(standing: desire.manager)
   match desire.manager {
-    CoolingManagerAutomatic =>
-      MegaRacFanPhaseWritesReady { manager_body: manager_body, pwm_body: Absent }
-    CoolingManagerDisabledManual => match megarac_fan_pwm_all_of(duty: desire.manual_pwm_min) {
-      MegaRacFanPwmAllRefused { duty: d } => MegaRacFanPhasePwmRefused { duty: d }
-      MegaRacFanPwmAllAdmitted { wire: w } => match megarac_fan_pwm_all_body(
-        pwm: MegaRacFanPwmAllAdmitted { wire: w },
+    extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic =>
+      MegaRacFanPhaseWritesReady { manager_body: manager_body, pwm_body: std.optional.Absent }
+    extdeps.bmc.megarac_fan_policy.CoolingManagerDisabledManual => match extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_of(duty: desire.manual_pwm_min) {
+      extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllRefused { duty: d } => MegaRacFanPhasePwmRefused { duty: d }
+      extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllAdmitted { wire: w } => match extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_body(
+        pwm: (extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllAdmitted { wire: w }),
       ) {
-        Absent => MegaRacFanPhasePwmRefused { duty: desire.manual_pwm_min }
-        Present { value: b } =>
-          MegaRacFanPhaseWritesReady { manager_body: manager_body, pwm_body: Present { value: b } }
+        std.optional.Absent => MegaRacFanPhasePwmRefused { duty: desire.manual_pwm_min }
+        std.optional.Present { value: b } =>
+          MegaRacFanPhaseWritesReady { manager_body: manager_body, pwm_body: std.optional.Present { value: b } }
       }
     }
   }
 }
 
 fn megarac_fan_boot_phase_write_plan() -> MegaRacFanPhaseWritePlan {
-  megarac_fan_phase_write_plan(desire: megarac_fan_boot_phase_desire)
+  megarac_fan_phase_write_plan(desire: gunbc.machine_intake.megarac_fan_mode_observation.megarac_fan_boot_phase_desire)
 }

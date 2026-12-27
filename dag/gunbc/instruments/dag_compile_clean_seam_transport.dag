@@ -1,16 +1,5 @@
 module gunbc.instruments.dag_compile_clean_seam_transport
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import std.types { String, Bool }
-import v2.std.subject_evidence { EvidenceInstrumentRefused, EvidenceSubjectCompleted, SubjectEvidence }
-import gunbc.instruments.host_prelude { WitnessBinReady, WitnessBinRefused, WitnessBinRefusal }
-import gunbc.instruments.dag_compile_clean_transport { dcc_gunbc_readiness }
-import gunbc.whole_corpus_compile_admission { whole_corpus_compile_repository }
-import gunbc.generated_artifact { artifact_path, WholeCorpusCompileMeasuredRootDemandsArtifact }
 
 data cross_shard_seam_importer_entry_path: String = "dag/test/fixture/cross_shard_seam/importer.dag"
 data cross_shard_seam_importee_entry_path: String = "dag/test/fixture/cross_shard_seam/importee.dag"
@@ -38,7 +27,7 @@ fn cross_shard_seam_probe_failed() -> CrossShardSeamProbeResult {
 
 fn cross_shard_seam_compile_args(stage: String, entry_file: String, broken_dag: String, out_dir: String) -> List<String> {
   let staged = if stage == "" {
-    ["compile", "--repository", whole_corpus_compile_repository as String, "--measured-root-demands", artifact_path(a: WholeCorpusCompileMeasuredRootDemandsArtifact)]
+    ["compile", "--repository", gunbc.whole_corpus_compile_admission.whole_corpus_compile_repository as String, "--measured-root-demands", gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WholeCorpusCompileMeasuredRootDemandsArtifact)]
   } else {
     ["compile", "--source-root", stage, "--entry", concat(stage, concat("/", entry_file))]
   }
@@ -53,67 +42,67 @@ fn cross_shard_seam_compile_args(stage: String, entry_file: String, broken_dag: 
 
 fn cross_shard_seam_break_module(broken_dag: String) -> Bool {
   let target_path = concat(broken_dag, "/test/fixture/cross_shard_seam/importee.dag")
-  let original = Filesystem.Read(path: target_path)
+  let original = extdeps.filesystem.filesystem_io.Filesystem.Read(path: target_path)
   if original.success {
     let broken_content = replace(original.content, cross_shard_seam_break_needle, cross_shard_seam_break_replacement)
-    let wrote = Filesystem.Write(path: target_path, content: broken_content)
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: target_path, content: broken_content)
     wrote.success
   } else {
     false
   }
 }
 
-fn run_cross_shard_seam_probe() -> SubjectEvidence<WitnessBinRefusal, CrossShardSeamProbeResult> {
-  let root = git.Inspect.Toplevel()
-  match dcc_gunbc_readiness(root: root.path) {
-    WitnessBinRefused { bin_name: b, path: p, reason: r } =>
-      EvidenceInstrumentRefused { cause: WitnessBinRefusal { bin_name: b, path: p, reason: r } }
-    WitnessBinReady { path: gunbc_path } => EvidenceSubjectCompleted {
+fn run_cross_shard_seam_probe() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, CrossShardSeamProbeResult> {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  match gunbc.instruments.dag_compile_clean_transport.dcc_gunbc_readiness(root: root.path) {
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: b, path: p, reason: r } =>
+      v2.std.subject_evidence.EvidenceInstrumentRefused { cause: gunbc.instruments.host_prelude.WitnessBinRefusal { bin_name: b, path: p, reason: r } }
+    gunbc.instruments.host_prelude.WitnessBinReady { path: gunbc_path } => v2.std.subject_evidence.EvidenceSubjectCompleted {
       outcome: cross_shard_seam_probe_staged(root: root.path, gunbc_path: gunbc_path)
     }
   }
 }
 
 fn cross_shard_seam_probe_staged(root: String, gunbc_path: String) -> CrossShardSeamProbeResult {
-  let broken = shell.Mktemp.Dir()
-  let stage_y = shell.Mktemp.Dir()
-  let stage_x = shell.Mktemp.Dir()
-  let out_y = shell.Mktemp.Dir()
-  let out_x = shell.Mktemp.Dir()
-  let out_m = shell.Mktemp.Dir()
+  let broken = extdeps.shell.shell.Mktemp.Dir()
+  let stage_y = extdeps.shell.shell.Mktemp.Dir()
+  let stage_x = extdeps.shell.shell.Mktemp.Dir()
+  let out_y = extdeps.shell.shell.Mktemp.Dir()
+  let out_x = extdeps.shell.shell.Mktemp.Dir()
+  let out_m = extdeps.shell.shell.Mktemp.Dir()
   if broken.success && stage_y.success && stage_x.success && out_y.success && out_x.success && out_m.success {
     let broken_dag = concat(broken.path, "/dag")
-    let copied = shell.Copy.Recursive(source: concat(root, "/dag"), destination: broken_dag)
+    let copied = extdeps.shell.shell.Copy.Recursive(source: concat(root, "/dag"), destination: broken_dag)
     let seam_broken = cross_shard_seam_break_module(broken_dag: broken_dag)
-    let staged_y = shell.Copy.File(
+    let staged_y = extdeps.shell.shell.Copy.File(
       source: concat(broken.path, concat("/", cross_shard_seam_importee_entry_path)),
       destination: stage_y.path
     )
-    let staged_x = shell.Copy.File(
+    let staged_x = extdeps.shell.shell.Copy.File(
       source: concat(broken.path, concat("/", cross_shard_seam_importer_entry_path)),
       destination: stage_x.path
     )
-      let compile_y = gunbc.WitnessBin.Run(
+      let compile_y = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: root,
       bin_path: gunbc_path,
       args: cross_shard_seam_compile_args(stage: stage_y.path, entry_file: "importee.dag", broken_dag: broken_dag, out_dir: out_y.path)
     )
-    let compile_x = gunbc.WitnessBin.Run(
+    let compile_x = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: root,
       bin_path: gunbc_path,
       args: cross_shard_seam_compile_args(stage: stage_x.path, entry_file: "importer.dag", broken_dag: broken_dag, out_dir: out_x.path)
     )
-    let compile_m = gunbc.WitnessBin.Run(
+    let compile_m = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: root,
       bin_path: gunbc_path,
       args: cross_shard_seam_compile_args(stage: "", entry_file: "", broken_dag: broken_dag, out_dir: out_m.path)
     )
-    let cleaned_broken = shell.Remove.RecursiveForce(path: broken.path)
-    let cleaned_sy = shell.Remove.RecursiveForce(path: stage_y.path)
-    let cleaned_sx = shell.Remove.RecursiveForce(path: stage_x.path)
-    let cleaned_oy = shell.Remove.RecursiveForce(path: out_y.path)
-    let cleaned_ox = shell.Remove.RecursiveForce(path: out_x.path)
-    let cleaned_om = shell.Remove.RecursiveForce(path: out_m.path)
+    let cleaned_broken = extdeps.shell.shell.Remove.RecursiveForce(path: broken.path)
+    let cleaned_sy = extdeps.shell.shell.Remove.RecursiveForce(path: stage_y.path)
+    let cleaned_sx = extdeps.shell.shell.Remove.RecursiveForce(path: stage_x.path)
+    let cleaned_oy = extdeps.shell.shell.Remove.RecursiveForce(path: out_y.path)
+    let cleaned_ox = extdeps.shell.shell.Remove.RecursiveForce(path: out_x.path)
+    let cleaned_om = extdeps.shell.shell.Remove.RecursiveForce(path: out_m.path)
     CrossShardSeamProbeResult {
       probe_ran: copied.success && seam_broken && staged_y.success && staged_x.success
         && cleaned_broken.success && cleaned_sy.success && cleaned_sx.success

@@ -1,67 +1,58 @@
 module v2.test.claim.parse.repeat_progress
 
-import std.types { List }
-import v2.std.compilers.lexing { Token }
-import v2.std.grammar { GrammarExpr, ModeledGrammar, GrammarProduction, GrammarRoot, Optional, Repeat, StampClass, Terminal, grammar_atom, grammar_empty_sync_tokens }
-import v2.compiler.parse { ParseExprAccepted, ParseExprRejected, PreparedModeled, PreparedVoidGrammar, parse_expr, parse_production_prepared, parse_prov_initial, parse_refusal_reason_diagnostic, parse_table_empty, prepare_grammar }
-import v2.std.diagnostic { diagnostic_eq, Accepted, Rejected }
-import v2.std.parse_refusal_reason { TokenStartsNotIncreasing }
-import std.algebra { Cons, length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rp_token(token_class: Symbol, start: Int) -> Token {
-  Token { class: token_class, lexeme: "", file: ^rp_file, start: start, end: start + 1 }
+fn rp_token(token_class: v2.std.node.Symbol, start: Int) -> v2.std.compilers.lexing.Token {
+  v2.std.compilers.lexing.Token { class: token_class, lexeme: "", file: ^rp_file, start: start, end: start + 1 }
 }
 
-fn rp_root() -> GrammarRoot {
-  GrammarRoot {
+fn rp_root() -> v2.std.grammar.GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ^rp_start,
-    productions: Cons {
-      head: GrammarProduction { name: ^rp_start, expression: Terminal { token_class: ^rp_x, stamp: StampClass }, emitted: grammar_atom(identity: ^rp_start) },
+    productions: std.algebra.Cons {
+      head: v2.std.grammar.GrammarProduction { name: ^rp_start, expression: v2.std.grammar.Terminal { token_class: ^rp_x, stamp: v2.std.grammar.StampClass }, emitted: v2.std.grammar.grammar_atom(identity: ^rp_start) },
       tail: std.algebra.Empty
     },
-    sync_tokens: grammar_empty_sync_tokens()
+    sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
   }
 }
 
-fn rp_remaining(expr: GrammarExpr, tokens: List<Token>) -> Int {
-  match parse_expr(expr: expr, tokens: tokens, all_tokens: tokens, root: rp_root(), table: parse_table_empty(), prov: parse_prov_initial()) {
-    ParseExprAccepted { remaining: remaining, captured: _, diagnostics: _, prov: _, table: _ } => length(xs: remaining)
-    ParseExprRejected { diagnostics: _, table: _ } => -1
+fn rp_remaining(expr: v2.std.grammar.GrammarExpr, tokens: std.types.List<v2.std.compilers.lexing.Token>) -> Int {
+  match v2.compiler.parse.parse_expr(expr: expr, tokens: tokens, all_tokens: tokens, root: rp_root(), table: v2.compiler.parse.parse_table_empty(), prov: v2.compiler.parse.parse_prov_initial()) {
+    v2.compiler.parse.ParseExprAccepted { remaining: remaining, captured: _, diagnostics: _, prov: _, table: _ } => std.algebra.length(xs: remaining)
+    v2.compiler.parse.ParseExprRejected { diagnostics: _, table: _ } => -1
   }
 }
 
 test fn a_repeat_of_a_nullable_element_stops_where_it_consumes_nothing_holds() -> Bool {
   rp_remaining(
-    expr: Repeat { element: Optional { element: Terminal { token_class: ^rp_x, stamp: StampClass } } },
+    expr: v2.std.grammar.Repeat { element: v2.std.grammar.Optional { element: v2.std.grammar.Terminal { token_class: ^rp_x, stamp: v2.std.grammar.StampClass } } },
     tokens: [rp_token(token_class: ^rp_x, start: 0), rp_token(token_class: ^rp_x, start: 2), rp_token(token_class: ^rp_y, start: 4)]
   ) == 1
 }
 
 test fn a_repeat_stops_at_the_end_of_input_holds() -> Bool {
   rp_remaining(
-    expr: Repeat { element: Terminal { token_class: ^rp_x, stamp: StampClass } },
+    expr: v2.std.grammar.Repeat { element: v2.std.grammar.Terminal { token_class: ^rp_x, stamp: v2.std.grammar.StampClass } },
     tokens: [rp_token(token_class: ^rp_x, start: 0), rp_token(token_class: ^rp_x, start: 2)]
   ) == 0
 }
 
 test fn colliding_token_starts_refuse_at_the_first_offending_token_holds() -> Bool {
-  match prepare_grammar(grammar: ModeledGrammar { root: rp_root() }) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: PreparedVoidGrammar, diagnostics: _ } => false
-    Accepted { value: PreparedModeled { modeled: m }, diagnostics: _ } =>
-      match parse_production_prepared(
-        tokens: [rp_token(token_class: ^rp_x, start: 0), Token { class: ^rp_x, lexeme: "", file: ^rp_file, start: 0, end: 2 }],
+  match v2.compiler.parse.prepare_grammar(grammar: (v2.std.grammar.ModeledGrammar { root: rp_root() })) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedVoidGrammar, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedModeled { modeled: m }, diagnostics: _ } =>
+      match v2.compiler.parse.parse_production_prepared(
+        tokens: [rp_token(token_class: ^rp_x, start: 0), (v2.std.compilers.lexing.Token { class: ^rp_x, lexeme: "", file: ^rp_file, start: 0, end: 2 })],
         validated: m.validated,
         analysis: m.analysis,
         production_name: ^rp_start
       ) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: ds } =>
-          diagnostic_eq(a: ds.head, b: parse_refusal_reason_diagnostic(reason: TokenStartsNotIncreasing, file: ^rp_file, start: 0, end: 2))
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: ds } =>
+          v2.std.diagnostic.diagnostic_eq(a: ds.head, b: v2.compiler.parse.parse_refusal_reason_diagnostic(reason: v2.std.parse_refusal_reason.TokenStartsNotIncreasing, file: ^rp_file, start: 0, end: 2))
       }
   }
 }

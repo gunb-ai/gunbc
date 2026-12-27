@@ -1,66 +1,51 @@
 module test.claim.product.cohort_observation_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ObservationInstant, ClockDomain, SharedMonotonic, WallClock, nanosecond }
-import std.interval { interval_low, interval_high }
-import std.observation { AttemptOccurrenceId }
-import product.capacity.cohort_observation {
-  SeatSettlement, SeatSettledAs, SeatSucceeded, SeatFailed, SeatUnsettled,
-  CohortSeatReading, CohortReading, CohortSeal, CohortSealed, CohortRefused,
-  CohortRosterEmpty, CohortRosterSeatDuplicated, CohortSeatReadingDuplicated, CohortSeatOffRoster,
-  CohortSeatReadingMissing, CohortHostInstantsIncomparable, CohortHostWindowReversed,
-  CohortSeatInstantsIncomparable, CohortSeatNotReadyAtBarrier, CohortSeatStartedBeforeBarrier,
-  CohortSeatWindowReversed, CohortSeatOutsideHostWindow, CohortSeatNotSettled, CohortNeverAllActive,
-  seal_cohort,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn host_clock() -> ClockDomain { SharedMonotonic { origin: "mtcollins1-boot" as NonEmptyStr } }
+fn host_clock() -> std.measure.ClockDomain { std.measure.SharedMonotonic { origin: "mtcollins1-boot" as std.types.NonEmptyStr } }
 
-fn other_clock() -> ClockDomain { SharedMonotonic { origin: "srv3-boot" as NonEmptyStr } }
+fn other_clock() -> std.measure.ClockDomain { std.measure.SharedMonotonic { origin: "srv3-boot" as std.types.NonEmptyStr } }
 
-fn t(n: Nat) -> ObservationInstant { ObservationInstant { domain: host_clock(), basis: WallClock, since_origin: nanosecond(count: n) } }
+fn t(n: std.nat.Nat) -> std.measure.ObservationInstant { std.measure.ObservationInstant { domain: host_clock(), basis: std.measure.WallClock, since_origin: std.measure.nanosecond(count: n) } }
 
-fn t_other(n: Nat) -> ObservationInstant { ObservationInstant { domain: other_clock(), basis: WallClock, since_origin: nanosecond(count: n) } }
+fn t_other(n: std.nat.Nat) -> std.measure.ObservationInstant { std.measure.ObservationInstant { domain: other_clock(), basis: std.measure.WallClock, since_origin: std.measure.nanosecond(count: n) } }
 
-fn occ(id: String) -> AttemptOccurrenceId { AttemptOccurrenceId { attempt: "cohort-1" as NonEmptyStr, id: id as NonEmptyStr } }
+fn occ(id: String) -> std.observation.AttemptOccurrenceId { std.observation.AttemptOccurrenceId { attempt: "cohort-1" as std.types.NonEmptyStr, id: id as std.types.NonEmptyStr } }
 
 fn seat_key(s: String) -> String { s }
 
-fn seat(name: String, ready: ObservationInstant, start: ObservationInstant, end: ObservationInstant, settlement: SeatSettlement) -> CohortSeatReading<String> {
-  CohortSeatReading { seat: name, source: occ(id: name), ready_at: ready, started_at: start, ended_at: end, settlement: settlement }
+fn seat(name: String, ready: std.measure.ObservationInstant, start: std.measure.ObservationInstant, end: std.measure.ObservationInstant, settlement: product.capacity.cohort_observation.SeatSettlement) -> product.capacity.cohort_observation.CohortSeatReading<String> {
+  product.capacity.cohort_observation.CohortSeatReading { seat: name, source: occ(id: name), ready_at: ready, started_at: start, ended_at: end, settlement: settlement }
 }
 
-fn cohort(roster: List<String>, seats: List<CohortSeatReading<String>>) -> CohortReading<String> {
-  CohortReading { roster: roster, barrier_released_at: t(n: 10), host_window_from: t(n: 0), host_window_to: t(n: 100), host_source: occ(id: "host"), seats: seats }
+fn cohort(roster: std.types.List<String>, seats: std.types.List<product.capacity.cohort_observation.CohortSeatReading<String>>) -> product.capacity.cohort_observation.CohortReading<String> {
+  product.capacity.cohort_observation.CohortReading { roster: roster, barrier_released_at: t(n: 10), host_window_from: t(n: 0), host_window_to: t(n: 100), host_source: occ(id: "host"), seats: seats }
 }
 
-fn ok(name: String, start: Nat, end: Nat) -> CohortSeatReading<String> {
-  seat(name: name, ready: t(n: 5), start: t(n: start), end: t(n: end), settlement: SeatSettledAs { settled: SeatSucceeded })
+fn ok(name: String, start: std.nat.Nat, end: std.nat.Nat) -> product.capacity.cohort_observation.CohortSeatReading<String> {
+  seat(name: name, ready: t(n: 5), start: t(n: start), end: t(n: end), settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded })
 }
 
-fn refused_on(s: CohortSeal<String>, expect: String) -> Bool {
+fn refused_on(s: product.capacity.cohort_observation.CohortSeal<String>, expect: String) -> Bool {
   match s {
-    CohortSealed { cohort: _ } => false
-    CohortRefused { refusal: r } =>
+    product.capacity.cohort_observation.CohortSealed { cohort: _ } => false
+    product.capacity.cohort_observation.CohortRefused { refusal: r } =>
       match r {
-        CohortRosterEmpty => expect == "roster empty"
-        CohortRosterSeatDuplicated { seat: k } => expect == concat("roster duplicated ", k)
-        CohortSeatReadingDuplicated { seat: k } => expect == concat("reading duplicated ", k)
-        CohortSeatOffRoster { seat: k } => expect == concat("off roster ", k)
-        CohortSeatReadingMissing { seat: k } => expect == concat("reading missing ", k)
-        CohortHostInstantsIncomparable => expect == "host incomparable"
-        CohortHostWindowReversed => expect == "host reversed"
-        CohortSeatInstantsIncomparable { seat: k } => expect == concat("seat incomparable ", k)
-        CohortSeatNotReadyAtBarrier { seat: k } => expect == concat("not ready ", k)
-        CohortSeatStartedBeforeBarrier { seat: k } => expect == concat("started early ", k)
-        CohortSeatWindowReversed { seat: k } => expect == concat("window reversed ", k)
-        CohortSeatOutsideHostWindow { seat: k } => expect == concat("outside host ", k)
-        CohortSeatNotSettled { seat: k } => expect == concat("unsettled ", k)
-        CohortNeverAllActive { last_to_start: a, first_to_end: b } => expect == concat(concat("never all active ", a), concat(" ", b))
+        product.capacity.cohort_observation.CohortRosterEmpty => expect == "roster empty"
+        product.capacity.cohort_observation.CohortRosterSeatDuplicated { seat: k } => expect == concat("roster duplicated ", k)
+        product.capacity.cohort_observation.CohortSeatReadingDuplicated { seat: k } => expect == concat("reading duplicated ", k)
+        product.capacity.cohort_observation.CohortSeatOffRoster { seat: k } => expect == concat("off roster ", k)
+        product.capacity.cohort_observation.CohortSeatReadingMissing { seat: k } => expect == concat("reading missing ", k)
+        product.capacity.cohort_observation.CohortHostInstantsIncomparable => expect == "host incomparable"
+        product.capacity.cohort_observation.CohortHostWindowReversed => expect == "host reversed"
+        product.capacity.cohort_observation.CohortSeatInstantsIncomparable { seat: k } => expect == concat("seat incomparable ", k)
+        product.capacity.cohort_observation.CohortSeatNotReadyAtBarrier { seat: k } => expect == concat("not ready ", k)
+        product.capacity.cohort_observation.CohortSeatStartedBeforeBarrier { seat: k } => expect == concat("started early ", k)
+        product.capacity.cohort_observation.CohortSeatWindowReversed { seat: k } => expect == concat("window reversed ", k)
+        product.capacity.cohort_observation.CohortSeatOutsideHostWindow { seat: k } => expect == concat("outside host ", k)
+        product.capacity.cohort_observation.CohortSeatNotSettled { seat: k } => expect == concat("unsettled ", k)
+        product.capacity.cohort_observation.CohortNeverAllActive { last_to_start: a, first_to_end: b } => expect == concat(concat("never all active ", a), concat(" ", b))
       }
   }
 }
@@ -69,40 +54,40 @@ test fn a_cohort_all_active_at_once_seals_with_its_overlap_window() -> Bool {
   let r = cohort(roster: ["a", "b", "c"], seats: [
     ok(name: "a", start: 20, end: 40),
     ok(name: "b", start: 30, end: 60),
-    seat(name: "c", ready: t(n: 5), start: t(n: 25), end: t(n: 50), settlement: SeatSettledAs { settled: SeatFailed { cause: "floor phase refused" as NonEmptyStr } }),
+    seat(name: "c", ready: t(n: 5), start: t(n: 25), end: t(n: 50), settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatFailed { cause: "floor phase refused" as std.types.NonEmptyStr } }),
   ])
-  match seal_cohort(reading: r, seat_key: seat_key) {
-    CohortSealed { cohort: c } =>
+  match product.capacity.cohort_observation.seal_cohort(reading: r, seat_key: seat_key) {
+    product.capacity.cohort_observation.CohortSealed { cohort: c } =>
       c.population == 3
-        && interval_low(interval: c.all_active) == t(n: 30)
-        && interval_high(interval: c.all_active) == t(n: 40)
-    CohortRefused { refusal: _ } => false
+        && std.interval.interval_low(interval: c.all_active) == t(n: 30)
+        && std.interval.interval_high(interval: c.all_active) == t(n: 40)
+    product.capacity.cohort_observation.CohortRefused { refusal: _ } => false
   }
 }
 
 test fn seats_that_overlap_pairwise_but_never_all_at_once_are_refused() -> Bool {
-  refused_on(s: seal_cohort(reading: cohort(roster: ["a", "b", "c"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "b", start: 30, end: 60), ok(name: "c", start: 50, end: 70)]), seat_key: seat_key), expect: "never all active c a")
+  refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "b", "c"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "b", start: 30, end: 60), ok(name: "c", start: 50, end: 70)]), seat_key: seat_key), expect: "never all active c a")
 }
 
 test fn a_seat_not_ready_at_the_barrier_or_started_before_it_is_refused() -> Bool {
-  refused_on(s: seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), seat(name: "b", ready: t(n: 15), start: t(n: 20), end: t(n: 40), settlement: SeatSettledAs { settled: SeatSucceeded })]), seat_key: seat_key), expect: "not ready b")
-    && refused_on(s: seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "b", start: 8, end: 40)]), seat_key: seat_key), expect: "started early b")
+  refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), seat(name: "b", ready: t(n: 15), start: t(n: 20), end: t(n: 40), settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded })]), seat_key: seat_key), expect: "not ready b")
+    && refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "b", start: 8, end: 40)]), seat_key: seat_key), expect: "started early b")
 }
 
 test fn the_roster_join_refuses_a_missing_extra_or_repeated_seat() -> Bool {
-  refused_on(s: seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40)]), seat_key: seat_key), expect: "reading missing b")
-    && refused_on(s: seal_cohort(reading: cohort(roster: ["a"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "z", start: 20, end: 40)]), seat_key: seat_key), expect: "off roster z")
-    && refused_on(s: seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "a", start: 20, end: 40)]), seat_key: seat_key), expect: "reading duplicated a")
-    && refused_on(s: seal_cohort(reading: cohort(roster: ["a", "a"], seats: [ok(name: "a", start: 20, end: 40)]), seat_key: seat_key), expect: "roster duplicated a")
-    && refused_on(s: seal_cohort(reading: cohort(roster: [], seats: []), seat_key: seat_key), expect: "roster empty")
+  refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40)]), seat_key: seat_key), expect: "reading missing b")
+    && refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "z", start: 20, end: 40)]), seat_key: seat_key), expect: "off roster z")
+    && refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "a", start: 20, end: 40)]), seat_key: seat_key), expect: "reading duplicated a")
+    && refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "a"], seats: [ok(name: "a", start: 20, end: 40)]), seat_key: seat_key), expect: "roster duplicated a")
+    && refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: [], seats: []), seat_key: seat_key), expect: "roster empty")
 }
 
 test fn a_seat_whose_outcome_was_never_read_refuses() -> Bool {
-  refused_on(s: seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), seat(name: "b", ready: t(n: 5), start: t(n: 20), end: t(n: 40), settlement: SeatUnsettled)]), seat_key: seat_key), expect: "unsettled b")
+  refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), seat(name: "b", ready: t(n: 5), start: t(n: 20), end: t(n: 40), settlement: product.capacity.cohort_observation.SeatUnsettled)]), seat_key: seat_key), expect: "unsettled b")
 }
 
 test fn an_incomparable_reversed_or_uncovered_seat_window_refuses() -> Bool {
-  refused_on(s: seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), seat(name: "b", ready: t(n: 5), start: t_other(n: 20), end: t_other(n: 40), settlement: SeatSettledAs { settled: SeatSucceeded })]), seat_key: seat_key), expect: "seat incomparable b")
-    && refused_on(s: seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "b", start: 40, end: 20)]), seat_key: seat_key), expect: "window reversed b")
-    && refused_on(s: seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "b", start: 30, end: 140)]), seat_key: seat_key), expect: "outside host b")
+  refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), seat(name: "b", ready: t(n: 5), start: t_other(n: 20), end: t_other(n: 40), settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded })]), seat_key: seat_key), expect: "seat incomparable b")
+    && refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "b", start: 40, end: 20)]), seat_key: seat_key), expect: "window reversed b")
+    && refused_on(s: product.capacity.cohort_observation.seal_cohort(reading: cohort(roster: ["a", "b"], seats: [ok(name: "a", start: 20, end: 40), ok(name: "b", start: 30, end: 140)]), seat_key: seat_key), expect: "outside host b")
 }

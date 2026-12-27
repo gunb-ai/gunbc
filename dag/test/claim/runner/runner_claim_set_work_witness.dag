@@ -1,62 +1,44 @@
 module test.claim.runner.runner_claim_set_work_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.algebra { FreeSemigroup }
-import extdeps.bazel.label { Label }
-import extdeps.crypto.hash { sha256_digest }
-import extdeps.git.object_store { git_sha1_object_id }
-import product.fabric.identity { WorkKey }
-import gunbc.floor.floor_demand { floor_execution_requirements }
-import gunbc.instrument_targets { self_host_label, v2_native_cli_label }
-import gunbc.compute.vm_guest_artifacts {
-  GuestBaseArtifact, ArtifactDigestPinned, ArtifactDigestNotPinnable, FirstObservedOnFetch,
-  runner_guest_kernel_artifact, runner_guest_base_rootfs_artifact,
-}
-import gunbc.fabric.fabric_witness_run {
-  FabricCiSource, ExactGitSource, MovingGitRef, GitCommitTreeVerified, GitCommitTreeMismatch,
-  verify_git_commit_tree, FabricCiWorkBinding, FabricCiWorkBound, FabricCiWorkRefused,
-  FabricCiMovingRefRefused, FabricCiCoordinateMissing,
-}
-import gunbc.runner.runner_claim_set_work { claim_set_run_work, claim_set_run_work_with_guest }
 
-fn exact_source(tree_hex: NonEmptyStr) -> FabricCiSource? {
-  match git_sha1_object_id(hex: "e9eaa579ed0b6585a48965842b43ee09af5671a1") {
+fn exact_source(tree_hex: std.types.NonEmptyStr) -> gunbc.fabric.fabric_witness_run.FabricCiSource? {
+  match extdeps.git.object_store.git_sha1_object_id(hex: "e9eaa579ed0b6585a48965842b43ee09af5671a1") {
     Absent => none
-    Present { value: commit } => match git_sha1_object_id(hex: tree_hex) {
+    Present { value: commit } => match extdeps.git.object_store.git_sha1_object_id(hex: tree_hex) {
       Absent => none
-      Present { value: tree } => match verify_git_commit_tree(commit: commit, declared_tree: tree, observed_commit_tree: tree) {
-        GitCommitTreeMismatch { commit: _, declared_tree: _, observed_commit_tree: _ } => none
-        GitCommitTreeVerified { subject } => Present { value: ExactGitSource { subject: subject } }
+      Present { value: tree } => match gunbc.fabric.fabric_witness_run.verify_git_commit_tree(commit: commit, declared_tree: tree, observed_commit_tree: tree) {
+        gunbc.fabric.fabric_witness_run.GitCommitTreeMismatch { commit: _, declared_tree: _, observed_commit_tree: _ } => none
+        gunbc.fabric.fabric_witness_run.GitCommitTreeVerified { subject } => Present { value: gunbc.fabric.fabric_witness_run.ExactGitSource { subject: subject } }
       }
     }
   }
 }
 
-fn one_claim(label: Label) -> FreeSemigroup<Label> {
-  FreeSemigroup { head: label, tail: [] }
+fn one_claim(label: extdeps.bazel.label.Label) -> std.algebra.FreeSemigroup<extdeps.bazel.label.Label> {
+  std.algebra.FreeSemigroup { head: label, tail: [] }
 }
 
-fn two_claims() -> FreeSemigroup<Label> {
-  FreeSemigroup { head: self_host_label(), tail: [v2_native_cli_label()] }
+fn two_claims() -> std.algebra.FreeSemigroup<extdeps.bazel.label.Label> {
+  std.algebra.FreeSemigroup { head: gunbc.instrument_targets.self_host_label(), tail: [gunbc.instrument_targets.v2_native_cli_label()] }
 }
 
-fn binding_key(binding: FabricCiWorkBinding) -> WorkKey? {
+fn binding_key(binding: gunbc.fabric.fabric_witness_run.FabricCiWorkBinding) -> product.fabric.identity.WorkKey? {
   match binding {
-    FabricCiWorkRefused { cause: _ } => none
-    FabricCiWorkBound { work, source_tree_digest: _, environment_materialization_digest: _ } => Present { value: work.id.key }
+    gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: _ } => none
+    gunbc.fabric.fabric_witness_run.FabricCiWorkBound { work, source_tree_digest: _, environment_materialization_digest: _ } => Present { value: work.id.key }
   }
 }
 
-fn bound_key(source: FabricCiSource, claims: FreeSemigroup<Label>) -> WorkKey? {
-  binding_key(binding: claim_set_run_work(source: source, claims: claims, requirements: floor_execution_requirements()))
+fn bound_key(source: gunbc.fabric.fabric_witness_run.FabricCiSource, claims: std.algebra.FreeSemigroup<extdeps.bazel.label.Label>) -> product.fabric.identity.WorkKey? {
+  binding_key(binding: gunbc.runner.runner_claim_set_work.claim_set_run_work(source: source, claims: claims, requirements: gunbc.floor.floor_demand.floor_execution_requirements()))
 }
 
-data fixture_tree: NonEmptyStr = "c8983a3d8412a5e37a309b2d90ceafc698856619"
+data fixture_tree: std.types.NonEmptyStr = "c8983a3d8412a5e37a309b2d90ceafc698856619"
 
 test fn production_claim_set_work_is_possessed() -> Bool {
   match exact_source(tree_hex: fixture_tree) {
     Absent => false
-    Present { value: source } => match bound_key(source: source, claims: one_claim(label: self_host_label())) {
+    Present { value: source } => match bound_key(source: source, claims: one_claim(label: gunbc.instrument_targets.self_host_label())) {
       Absent => false
       Present { value: _ } => true
     }
@@ -76,9 +58,9 @@ test fn identical_claim_set_inputs_derive_identical_work_identity() -> Bool {
 test fn changed_claim_changes_work_identity() -> Bool {
   match exact_source(tree_hex: fixture_tree) {
     Absent => false
-    Present { value: source } => match bound_key(source: source, claims: one_claim(label: self_host_label())) {
+    Present { value: source } => match bound_key(source: source, claims: one_claim(label: gunbc.instrument_targets.self_host_label())) {
       Absent => false
-      Present { value: left } => match bound_key(source: source, claims: one_claim(label: v2_native_cli_label())) {
+      Present { value: left } => match bound_key(source: source, claims: one_claim(label: gunbc.instrument_targets.v2_native_cli_label())) {
         Absent => false
         Present { value: right } => left != right
       }
@@ -89,7 +71,7 @@ test fn changed_claim_changes_work_identity() -> Bool {
 test fn added_claim_changes_work_identity() -> Bool {
   match exact_source(tree_hex: fixture_tree) {
     Absent => false
-    Present { value: source } => match bound_key(source: source, claims: one_claim(label: self_host_label())) {
+    Present { value: source } => match bound_key(source: source, claims: one_claim(label: gunbc.instrument_targets.self_host_label())) {
       Absent => false
       Present { value: left } => match bound_key(source: source, claims: two_claims()) {
         Absent => false
@@ -115,13 +97,13 @@ test fn changed_verified_tree_changes_work_identity() -> Bool {
   }
 }
 
-fn kernel_with_digest(hex: NonEmptyStr) -> GuestBaseArtifact {
-  GuestBaseArtifact {
-    url: runner_guest_kernel_artifact.url,
-    filename: runner_guest_kernel_artifact.filename,
-    integrity: ArtifactDigestPinned {
-      digest: sha256_digest(hex: hex),
-      provenance: FirstObservedOnFetch { observed_from: "witness fixture", observed_on: "2026-10-13" },
+fn kernel_with_digest(hex: std.types.NonEmptyStr) -> gunbc.compute.vm_guest_artifacts.GuestBaseArtifact {
+  gunbc.compute.vm_guest_artifacts.GuestBaseArtifact {
+    url: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact.url,
+    filename: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact.filename,
+    integrity: gunbc.compute.vm_guest_artifacts.ArtifactDigestPinned {
+      digest: extdeps.crypto.hash.sha256_digest(hex: hex),
+      provenance: gunbc.compute.vm_guest_artifacts.FirstObservedOnFetch { observed_from: "witness fixture", observed_on: "2026-10-13" },
     },
   }
 }
@@ -129,9 +111,9 @@ fn kernel_with_digest(hex: NonEmptyStr) -> GuestBaseArtifact {
 test fn changed_guest_image_digest_changes_work_identity() -> Bool {
   match exact_source(tree_hex: fixture_tree) {
     Absent => false
-    Present { value: source } => match binding_key(binding: claim_set_run_work_with_guest(source: source, claims: two_claims(), requirements: floor_execution_requirements(), kernel: runner_guest_kernel_artifact, rootfs: runner_guest_base_rootfs_artifact)) {
+    Present { value: source } => match binding_key(binding: gunbc.runner.runner_claim_set_work.claim_set_run_work_with_guest(source: source, claims: two_claims(), requirements: gunbc.floor.floor_demand.floor_execution_requirements(), kernel: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact, rootfs: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact)) {
       Absent => false
-      Present { value: left } => match binding_key(binding: claim_set_run_work_with_guest(source: source, claims: two_claims(), requirements: floor_execution_requirements(), kernel: kernel_with_digest(hex: "0000000000000000000000000000000000000000000000000000000000000000"), rootfs: runner_guest_base_rootfs_artifact)) {
+      Present { value: left } => match binding_key(binding: gunbc.runner.runner_claim_set_work.claim_set_run_work_with_guest(source: source, claims: two_claims(), requirements: gunbc.floor.floor_demand.floor_execution_requirements(), kernel: kernel_with_digest(hex: "0000000000000000000000000000000000000000000000000000000000000000"), rootfs: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact)) {
         Absent => false
         Present { value: right } => left != right
       }
@@ -143,24 +125,24 @@ test fn unpinned_guest_artifact_refuses_instead_of_entering_identity_by_name() -
   match exact_source(tree_hex: fixture_tree) {
     Absent => false
     Present { value: source } => {
-      let unpinnable = GuestBaseArtifact {
-        url: runner_guest_kernel_artifact.url,
-        filename: runner_guest_kernel_artifact.filename,
-        integrity: ArtifactDigestNotPinnable { cause: "witness fixture" },
+      let unpinnable = gunbc.compute.vm_guest_artifacts.GuestBaseArtifact {
+        url: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact.url,
+        filename: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact.filename,
+        integrity: gunbc.compute.vm_guest_artifacts.ArtifactDigestNotPinnable { cause: "witness fixture" },
       }
-      match claim_set_run_work_with_guest(source: source, claims: two_claims(), requirements: floor_execution_requirements(), kernel: unpinnable, rootfs: runner_guest_base_rootfs_artifact) {
-        FabricCiWorkRefused { cause: FabricCiCoordinateMissing { coordinate } } => coordinate == "guest-artifact-pinned-digest"
-        FabricCiWorkRefused { cause: _ } => false
-        FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
+      match gunbc.runner.runner_claim_set_work.claim_set_run_work_with_guest(source: source, claims: two_claims(), requirements: gunbc.floor.floor_demand.floor_execution_requirements(), kernel: unpinnable, rootfs: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact) {
+        gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: gunbc.fabric.fabric_witness_run.FabricCiCoordinateMissing { coordinate } } => coordinate == "guest-artifact-pinned-digest"
+        gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: _ } => false
+        gunbc.fabric.fabric_witness_run.FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
       }
     }
   }
 }
 
 test fn moving_ref_refuses_before_claim_set_work_construction() -> Bool {
-  match claim_set_run_work(source: MovingGitRef { ref_name: "main" }, claims: two_claims(), requirements: floor_execution_requirements()) {
-    FabricCiWorkRefused { cause: FabricCiMovingRefRefused { ref_name: _ } } => true
-    FabricCiWorkRefused { cause: _ } => false
-    FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
+  match gunbc.runner.runner_claim_set_work.claim_set_run_work(source: (gunbc.fabric.fabric_witness_run.MovingGitRef { ref_name: "main" }), claims: two_claims(), requirements: gunbc.floor.floor_demand.floor_execution_requirements()) {
+    gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: gunbc.fabric.fabric_witness_run.FabricCiMovingRefRefused { ref_name: _ } } => true
+    gunbc.fabric.fabric_witness_run.FabricCiWorkRefused { cause: _ } => false
+    gunbc.fabric.fabric_witness_run.FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
   }
 }

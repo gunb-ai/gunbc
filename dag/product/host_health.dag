@@ -1,40 +1,11 @@
 module product.host_health
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.measure { Celsius, celsius, celsius_count }
-import extdeps.cited_field { RowField, FromCitedFigure, NeedsReading }
-import extdeps.external_authority { CitedToAuthority, TranscribedUncited, ObservedByReceipt }
-import product.host_identity { HostIdentity }
-import product.fan_tach { FanTachWindow }
-import product.fan_tach_health {
-  FanTachDeviation,
-  FanTachGoal,
-  FanTachRefusalCause,
-  FanTachUnknown,
-  assess_fan_tach,
-  fan_tach_observed,
-}
-import std.goal_assessment {
-  GoalAssessment,
-  GoalAssessmentRefused,
-  GoalDiverged,
-  GoalIndeterminate,
-  GoalInspected,
-  GoalInspection,
-  GoalObservationRefused,
-  GoalSatisfied,
-  ObservationAttempt,
-  ObservationEstablished,
-  ObservationRefused,
-  assess_by_deviations_and_unknowns,
-}
-import std.algebra { non_empty_to_list }
 
 type CounterEpoch {
-  host: HostIdentity
-  producer: NonEmptyStr
-  generation: NonEmptyStr
-  endpoint_set: List<NonEmptyStr>
+  host: product.host_identity.HostIdentity
+  producer: std.types.NonEmptyStr
+  generation: std.types.NonEmptyStr
+  endpoint_set: std.types.List<std.types.NonEmptyStr>
 }
 
 type MemoryErrorCounters {
@@ -106,7 +77,7 @@ type HostHealthBaselineBasis
   | PriorAdmittedBaseline { snapshot: CounterSnapshot }
 
 type TemperatureSample
-  = TemperatureReadingPresent { celsius: Celsius }
+  = TemperatureReadingPresent { celsius: std.measure.Celsius }
   | TemperatureReadingUnavailable
   | TemperatureSensorDisabled
 
@@ -118,38 +89,38 @@ type BmcThresholdStanding
   | BmcThresholdUnreported
 
 type TemperatureWindow {
-  host: HostIdentity
-  sensor: NonEmptyStr
-  samples: List<TemperatureSample>
+  host: product.host_identity.HostIdentity
+  sensor: std.types.NonEmptyStr
+  samples: std.types.List<TemperatureSample>
   worst_bmc_standing: BmcThresholdStanding
 }
 
 type TemperatureExpectation {
-  sensor: NonEmptyStr
-  limit: RowField<Celsius>
+  sensor: std.types.NonEmptyStr
+  limit: extdeps.cited_field.RowField<std.measure.Celsius>
 }
 
 type HostTemperatureExpectation
-  = TemperatureRosterDeclared { sensors: List<TemperatureExpectation> }
+  = TemperatureRosterDeclared { sensors: std.types.List<TemperatureExpectation> }
   | TemperatureRosterUnestablished
 
 type BmcEventKind
   = CorrectedMemoryErrorEvent
   | UncorrectedMemoryErrorEvent
   | MemoryErrorDetailEvent
-  | DimmThermalEvent { subject: NonEmptyStr, asserted: Bool }
-  | SensorThresholdEvent { sensor: NonEmptyStr, critical: Bool, asserted: Bool }
+  | DimmThermalEvent { subject: std.types.NonEmptyStr, asserted: Bool }
+  | SensorThresholdEvent { sensor: std.types.NonEmptyStr, critical: Bool, asserted: Bool }
   | UnclassifiedEvent
 
 type BmcEventRecord {
   id: Int
   kind: BmcEventKind
-  message: NonEmptyStr
+  message: std.types.NonEmptyStr
 }
 
 type BmcEventWindow
-  = BmcEventsObserved { history_count: Int, appended: List<BmcEventRecord> }
-  | BmcEventLogContinuityUnestablished { cause: NonEmptyStr }
+  = BmcEventsObserved { history_count: Int, appended: std.types.List<BmcEventRecord> }
+  | BmcEventLogContinuityUnestablished { cause: std.types.NonEmptyStr }
 
 type HostHealthSignal
   = MemoryErrorCounterSignal
@@ -159,29 +130,29 @@ type HostHealthSignal
   | BmcEventLogSignal
 
 type HostHealthGoal sole_constructor {
-  host: HostIdentity
-  fans: FanTachGoal
+  host: product.host_identity.HostIdentity
+  fans: product.fan_tach_health.FanTachGoal
   temperatures: HostTemperatureExpectation
   baseline: HostHealthBaselineBasis
 }
 
 type HostSignalAttempt<T>
   = SignalObserved { observed: T }
-  | SignalNotExposedOutOfBand { observed_surface: NonEmptyStr }
-  | SignalUnreadable { cause: NonEmptyStr }
+  | SignalNotExposedOutOfBand { observed_surface: std.types.NonEmptyStr }
+  | SignalUnreadable { cause: std.types.NonEmptyStr }
 
 type HostHealthObserved sole_constructor {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   memory: HostSignalAttempt<CumulativeCounterWindow>
-  processor_platform: HostSignalAttempt<List<NonEmptyStr>>
-  fans: HostSignalAttempt<List<FanTachWindow>>
-  temperatures: HostSignalAttempt<List<TemperatureWindow>>
+  processor_platform: HostSignalAttempt<std.types.List<std.types.NonEmptyStr>>
+  fans: HostSignalAttempt<std.types.List<product.fan_tach.FanTachWindow>>
+  temperatures: HostSignalAttempt<std.types.List<TemperatureWindow>>
   bmc_events: HostSignalAttempt<BmcEventWindow>
 }
 
 fn host_health_goal(
-  host: HostIdentity,
-  fans: FanTachGoal,
+  host: product.host_identity.HostIdentity,
+  fans: product.fan_tach_health.FanTachGoal,
   temperatures: HostTemperatureExpectation,
   baseline: HostHealthBaselineBasis,
 ) -> HostHealthGoal {
@@ -189,11 +160,11 @@ fn host_health_goal(
 }
 
 fn host_health_observed(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   memory: HostSignalAttempt<CumulativeCounterWindow>,
-  processor_platform: HostSignalAttempt<List<NonEmptyStr>>,
-  fans: HostSignalAttempt<List<FanTachWindow>>,
-  temperatures: HostSignalAttempt<List<TemperatureWindow>>,
+  processor_platform: HostSignalAttempt<std.types.List<std.types.NonEmptyStr>>,
+  fans: HostSignalAttempt<std.types.List<product.fan_tach.FanTachWindow>>,
+  temperatures: HostSignalAttempt<std.types.List<TemperatureWindow>>,
   bmc_events: HostSignalAttempt<BmcEventWindow>,
 ) -> HostHealthObserved {
   HostHealthObserved {
@@ -209,51 +180,51 @@ fn host_health_observed(
 type HostHealthDeviation
   = CorrectedMemoryErrorIncrement { delta: Int, since_baseline: Bool }
   | UncorrectedMemoryErrorIncrement { delta: Int, since_baseline: Bool }
-  | ProcessorPlatformErrorObserved { record: NonEmptyStr }
-  | FanDeviation { deviation: FanTachDeviation }
-  | TemperatureLimitExceeded { sensor: NonEmptyStr, maximum: Celsius, critical: Celsius }
-  | BmcSensorThresholdCrossed { sensor: NonEmptyStr, standing: BmcThresholdStanding }
-  | TemperatureObservationForUndeclaredSensor { sensor: NonEmptyStr }
+  | ProcessorPlatformErrorObserved { record: std.types.NonEmptyStr }
+  | FanDeviation { deviation: product.fan_tach_health.FanTachDeviation }
+  | TemperatureLimitExceeded { sensor: std.types.NonEmptyStr, maximum: std.measure.Celsius, critical: std.measure.Celsius }
+  | BmcSensorThresholdCrossed { sensor: std.types.NonEmptyStr, standing: BmcThresholdStanding }
+  | TemperatureObservationForUndeclaredSensor { sensor: std.types.NonEmptyStr }
   | MemoryErrorEventsLogged { corrected: Bool, events: Int }
-  | DimmThermalAsserted { subject: NonEmptyStr, events: Int }
-  | SensorThresholdAsserted { sensor: NonEmptyStr, critical: Bool, events: Int }
+  | DimmThermalAsserted { subject: std.types.NonEmptyStr, events: Int }
+  | SensorThresholdAsserted { sensor: std.types.NonEmptyStr, critical: Bool, events: Int }
 
 type HostHealthUnknown
-  = RequiredSignalUnavailable { signal: HostHealthSignal, cause: NonEmptyStr }
-  | RequiredSignalNotExposedOutOfBand { signal: HostHealthSignal, observed_surface: NonEmptyStr }
+  = RequiredSignalUnavailable { signal: HostHealthSignal, cause: std.types.NonEmptyStr }
+  | RequiredSignalNotExposedOutOfBand { signal: HostHealthSignal, observed_surface: std.types.NonEmptyStr }
   | HistoricalErrorResidueUndispositioned { residue: MemoryErrorCounters }
   | CounterContinuityUnestablished { cause: CounterWindowUnestablishedCause, against_baseline: Bool }
-  | FanUnknown { unknown: FanTachUnknown }
+  | FanUnknown { unknown: product.fan_tach_health.FanTachUnknown }
   | TemperatureRosterUndeclared
-  | ExpectedTemperatureSensorMissing { sensor: NonEmptyStr }
-  | TemperatureReadingNeverPresent { sensor: NonEmptyStr, disabled: Bool }
-  | ThermalLimitUnestablished { sensor: NonEmptyStr }
-  | BmcEventUnclassified { entry: NonEmptyStr }
+  | ExpectedTemperatureSensorMissing { sensor: std.types.NonEmptyStr }
+  | TemperatureReadingNeverPresent { sensor: std.types.NonEmptyStr, disabled: Bool }
+  | ThermalLimitUnestablished { sensor: std.types.NonEmptyStr }
+  | BmcEventUnclassified { entry: std.types.NonEmptyStr }
   | HistoricalEventResidueUndispositioned { entries: Int }
-  | EventLogContinuityUnestablished { cause: NonEmptyStr }
+  | EventLogContinuityUnestablished { cause: std.types.NonEmptyStr }
 
 type HostHealthRefusal
-  = ObservationForAnotherHost { goal_host: HostIdentity, observed_host: HostIdentity }
-  | BaselineForAnotherHost { goal_host: HostIdentity, baseline_host: HostIdentity }
-  | CounterWindowForAnotherHost { goal_host: HostIdentity, window_host: HostIdentity }
-  | TemperatureWindowForAnotherHost { sensor: NonEmptyStr }
-  | DuplicateExpectedTemperatureSensor { sensor: NonEmptyStr }
-  | DuplicateObservedTemperatureSensor { sensor: NonEmptyStr }
-  | EmptyTemperatureWindow { sensor: NonEmptyStr }
-  | FanAssessmentRefused { cause: FanTachRefusalCause }
+  = ObservationForAnotherHost { goal_host: product.host_identity.HostIdentity, observed_host: product.host_identity.HostIdentity }
+  | BaselineForAnotherHost { goal_host: product.host_identity.HostIdentity, baseline_host: product.host_identity.HostIdentity }
+  | CounterWindowForAnotherHost { goal_host: product.host_identity.HostIdentity, window_host: product.host_identity.HostIdentity }
+  | TemperatureWindowForAnotherHost { sensor: std.types.NonEmptyStr }
+  | DuplicateExpectedTemperatureSensor { sensor: std.types.NonEmptyStr }
+  | DuplicateObservedTemperatureSensor { sensor: std.types.NonEmptyStr }
+  | EmptyTemperatureWindow { sensor: std.types.NonEmptyStr }
+  | FanAssessmentRefused { cause: product.fan_tach_health.FanTachRefusalCause }
 
 type HostHealthEvidence sole_constructor {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   against_baseline: Bool
   temperature_sensors_judged: Int
   fan_headers_judged: Int
 }
 
-type HostHealthAssessment = GoalAssessment<HostHealthEvidence, HostHealthDeviation, HostHealthUnknown, HostHealthRefusal>
+type HostHealthAssessment = std.goal_assessment.GoalAssessment<HostHealthEvidence, HostHealthDeviation, HostHealthUnknown, HostHealthRefusal>
 
 type SignalVerdict {
-  deviations: List<HostHealthDeviation>
-  unknowns: List<HostHealthUnknown>
+  deviations: std.types.List<HostHealthDeviation>
+  unknowns: std.types.List<HostHealthUnknown>
   refusal: HostHealthRefusal?
   judged: Int
 }
@@ -270,7 +241,7 @@ fn signal_refused(refusal: HostHealthRefusal) -> SignalVerdict {
   SignalVerdict { deviations: [], unknowns: [], refusal: Present { value: refusal }, judged: 0 }
 }
 
-fn signal_unavailable(signal: HostHealthSignal, cause: NonEmptyStr) -> SignalVerdict {
+fn signal_unavailable(signal: HostHealthSignal, cause: std.types.NonEmptyStr) -> SignalVerdict {
   signal_unknown(unknown: RequiredSignalUnavailable { signal: signal, cause: cause })
 }
 
@@ -278,7 +249,7 @@ fn memory_increments(
   corrected_delta: Int,
   uncorrected_delta: Int,
   since_baseline: Bool,
-) -> List<HostHealthDeviation> {
+) -> std.types.List<HostHealthDeviation> {
   flat_map(
     [
       if corrected_delta > 0 {
@@ -293,7 +264,7 @@ fn memory_increments(
 }
 
 fn assess_memory(
-  goal_host: HostIdentity,
+  goal_host: product.host_identity.HostIdentity,
   baseline: HostHealthBaselineBasis,
   window: CumulativeCounterWindow,
 ) -> SignalVerdict {
@@ -334,7 +305,7 @@ fn assess_memory(
   }
 }
 
-fn assess_processor_platform(records: List<NonEmptyStr>) -> SignalVerdict {
+fn assess_processor_platform(records: std.types.List<std.types.NonEmptyStr>) -> SignalVerdict {
   SignalVerdict {
     deviations: map(records, r => ProcessorPlatformErrorObserved { record: r }),
     unknowns: [],
@@ -343,53 +314,53 @@ fn assess_processor_platform(records: List<NonEmptyStr>) -> SignalVerdict {
   }
 }
 
-fn assess_fans(goal: FanTachGoal, windows: List<FanTachWindow>) -> SignalVerdict {
-  match assess_fan_tach(goal: goal, observed: fan_tach_observed(windows: windows)) {
-    GoalSatisfied { evidence } => signal_clear(judged: evidence.headers_judged)
-    GoalDiverged { deviations } => SignalVerdict {
-      deviations: map(non_empty_to_list(deviations), d => FanDeviation { deviation: d }),
+fn assess_fans(goal: product.fan_tach_health.FanTachGoal, windows: std.types.List<product.fan_tach.FanTachWindow>) -> SignalVerdict {
+  match product.fan_tach_health.assess_fan_tach(goal: goal, observed: product.fan_tach_health.fan_tach_observed(windows: windows)) {
+    std.goal_assessment.GoalSatisfied { evidence } => signal_clear(judged: evidence.headers_judged)
+    std.goal_assessment.GoalDiverged { deviations } => SignalVerdict {
+      deviations: map(std.algebra.non_empty_to_list(deviations), d => FanDeviation { deviation: d }),
       unknowns: [],
       refusal: none,
-      judged: count(non_empty_to_list(deviations)),
+      judged: count(std.algebra.non_empty_to_list(deviations)),
     }
-    GoalIndeterminate { known_deviations, unknowns } => SignalVerdict {
+    std.goal_assessment.GoalIndeterminate { known_deviations, unknowns } => SignalVerdict {
       deviations: map(known_deviations, d => FanDeviation { deviation: d }),
-      unknowns: map(non_empty_to_list(unknowns), u => FanUnknown { unknown: u }),
+      unknowns: map(std.algebra.non_empty_to_list(unknowns), u => FanUnknown { unknown: u }),
       refusal: none,
       judged: count(known_deviations),
     }
-    GoalAssessmentRefused { cause } => signal_refused(refusal: FanAssessmentRefused { cause: cause })
+    std.goal_assessment.GoalAssessmentRefused { cause } => signal_refused(refusal: FanAssessmentRefused { cause: cause })
   }
 }
 
-fn count_name(names: List<NonEmptyStr>, name: NonEmptyStr) -> Int {
+fn count_name(names: std.types.List<std.types.NonEmptyStr>, name: std.types.NonEmptyStr) -> Int {
   fold(names, init: 0, f: (acc, n) => if n == name { acc + 1 } else { acc })
 }
 
-fn first_duplicate_name(names: List<NonEmptyStr>) -> NonEmptyStr? {
+fn first_duplicate_name(names: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
   fold(names, init: none, f: (acc, n) => match acc {
     Present { value } => Present { value: value }
     none => if count_name(names: names, name: n) > 1 { Present { value: n } } else { none }
   })
 }
 
-fn temperature_window_for(windows: List<TemperatureWindow>, sensor: NonEmptyStr) -> TemperatureWindow? {
+fn temperature_window_for(windows: std.types.List<TemperatureWindow>, sensor: std.types.NonEmptyStr) -> TemperatureWindow? {
   filter(windows, w => w.sensor == sensor).first()
 }
 
-fn temperature_expected(expectations: List<TemperatureExpectation>, sensor: NonEmptyStr) -> Bool {
+fn temperature_expected(expectations: std.types.List<TemperatureExpectation>, sensor: std.types.NonEmptyStr) -> Bool {
   any(expectations, e => e.sensor == sensor)
 }
 
-fn present_celsius(samples: List<TemperatureSample>) -> List<Int> {
+fn present_celsius(samples: std.types.List<TemperatureSample>) -> std.types.List<Int> {
   flat_map(samples, s => match s {
-    TemperatureReadingPresent { celsius } => [celsius_count(celsius)]
+    TemperatureReadingPresent { celsius } => [std.measure.celsius_count(celsius)]
     TemperatureReadingUnavailable => []
     TemperatureSensorDisabled => []
   })
 }
 
-fn any_disabled(samples: List<TemperatureSample>) -> Bool {
+fn any_disabled(samples: std.types.List<TemperatureSample>) -> Bool {
   any(samples, s => match s { TemperatureSensorDisabled => true TemperatureReadingPresent { celsius: _ } => false TemperatureReadingUnavailable => false })
 }
 
@@ -403,7 +374,7 @@ fn bmc_standing_crossed(standing: BmcThresholdStanding) -> Bool {
   }
 }
 
-fn judge_temperature(expectation: TemperatureExpectation, windows: List<TemperatureWindow>) -> SignalVerdict {
+fn judge_temperature(expectation: TemperatureExpectation, windows: std.types.List<TemperatureWindow>) -> SignalVerdict {
   match temperature_window_for(windows: windows, sensor: expectation.sensor) {
     none => signal_unknown(unknown: ExpectedTemperatureSensorMissing { sensor: expectation.sensor })
     Present { value: w } => {
@@ -421,30 +392,30 @@ fn judge_temperature(expectation: TemperatureExpectation, windows: List<Temperat
         Present { value: first } => {
           let maximum = fold(readings, init: first, f: (acc, r) => if r > acc { r } else { acc })
           match expectation.limit {
-            NeedsReading { read_obligation: _ } => SignalVerdict {
+            extdeps.cited_field.NeedsReading { read_obligation: _ } => SignalVerdict {
               deviations: bmc,
               unknowns: [ThermalLimitUnestablished { sensor: w.sensor }],
               refusal: none,
               judged: 1,
             }
-            FromCitedFigure { value: limit_value, standing: standing } => match standing {
-              TranscribedUncited { read_obligation: _ } => SignalVerdict {
+            extdeps.cited_field.FromCitedFigure { value: limit_value, standing: standing } => match standing {
+              extdeps.external_authority.TranscribedUncited { read_obligation: _ } => SignalVerdict {
                 deviations: bmc,
                 unknowns: [ThermalLimitUnestablished { sensor: w.sensor }],
                 refusal: none,
                 judged: 1,
               }
-              ObservedByReceipt { observed: _ } => SignalVerdict {
+              extdeps.external_authority.ObservedByReceipt { observed: _ } => SignalVerdict {
                 deviations: bmc,
                 unknowns: [ThermalLimitUnestablished { sensor: w.sensor }],
                 refusal: none,
                 judged: 1,
               }
-              CitedToAuthority { authority: _ } => SignalVerdict {
+              extdeps.external_authority.CitedToAuthority { authority: _ } => SignalVerdict {
                 deviations: flat_map([
                   bmc,
-                  if maximum > celsius_count(limit_value) {
-                    [TemperatureLimitExceeded { sensor: w.sensor, maximum: celsius(maximum), critical: limit_value }]
+                  if maximum > std.measure.celsius_count(limit_value) {
+                    [TemperatureLimitExceeded { sensor: w.sensor, maximum: std.measure.celsius(maximum), critical: limit_value }]
                   } else { [] },
                 ], group => group),
                 unknowns: [],
@@ -460,9 +431,9 @@ fn judge_temperature(expectation: TemperatureExpectation, windows: List<Temperat
 }
 
 fn assess_temperatures(
-  goal_host: HostIdentity,
+  goal_host: product.host_identity.HostIdentity,
   expectation: HostTemperatureExpectation,
-  windows: List<TemperatureWindow>,
+  windows: std.types.List<TemperatureWindow>,
 ) -> SignalVerdict {
   match filter(windows, w => w.host != goal_host).first() {
     Present { value: stray } => signal_refused(refusal: TemperatureWindowForAnotherHost { sensor: stray.sensor })
@@ -494,7 +465,7 @@ fn assess_temperatures(
   }
 }
 
-fn distinct_names(names: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn distinct_names(names: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   reverse(fold(names, init: [], f: (acc, n) => if any(acc, x => x == n) { acc } else { concat([n], acc) }))
 }
 
@@ -537,7 +508,7 @@ fn assess_bmc_events(window: BmcEventWindow) -> SignalVerdict {
   }
 }
 
-fn merge_verdicts(verdicts: List<SignalVerdict>) -> SignalVerdict {
+fn merge_verdicts(verdicts: std.types.List<SignalVerdict>) -> SignalVerdict {
   SignalVerdict {
     deviations: flat_map(verdicts, v => v.deviations),
     unknowns: flat_map(verdicts, v => v.unknowns),
@@ -564,7 +535,7 @@ fn signal_of<T>(
 
 fn assess_host_health(goal: HostHealthGoal, observed: HostHealthObserved) -> HostHealthAssessment {
   if observed.host != goal.host {
-    GoalAssessmentRefused { cause: ObservationForAnotherHost { goal_host: goal.host, observed_host: observed.host } }
+    std.goal_assessment.GoalAssessmentRefused { cause: ObservationForAnotherHost { goal_host: goal.host, observed_host: observed.host } }
   } else {
     let fans = signal_of(attempt: observed.fans, signal: FanTachSignal,
       judge: windows => assess_fans(goal: goal.fans, windows: windows))
@@ -581,8 +552,8 @@ fn assess_host_health(goal: HostHealthGoal, observed: HostHealthObserved) -> Hos
         judge: window => assess_bmc_events(window: window)),
     ])
     match all.refusal {
-      Present { value: refusal } => GoalAssessmentRefused { cause: refusal }
-      none => assess_by_deviations_and_unknowns(
+      Present { value: refusal } => std.goal_assessment.GoalAssessmentRefused { cause: refusal }
+      none => std.goal_assessment.assess_by_deviations_and_unknowns(
         evidence: HostHealthEvidence {
           host: goal.host,
           against_baseline: match goal.baseline { NoPriorBaseline => false PriorAdmittedBaseline { snapshot: _ } => true },
@@ -596,48 +567,48 @@ fn assess_host_health(goal: HostHealthGoal, observed: HostHealthObserved) -> Hos
   }
 }
 
-type HostHealthInspection = GoalInspection<HostIdentity, HostHealthGoal, HostIdentity, HostHealthObserved, HostHealthEvidence, HostHealthDeviation, HostHealthUnknown, NonEmptyStr, HostHealthRefusal>
+type HostHealthInspection = std.goal_assessment.GoalInspection<product.host_identity.HostIdentity, HostHealthGoal, product.host_identity.HostIdentity, HostHealthObserved, HostHealthEvidence, HostHealthDeviation, HostHealthUnknown, std.types.NonEmptyStr, HostHealthRefusal>
 
-type FleetHealthDeviation { host: HostIdentity, deviation: HostHealthDeviation }
+type FleetHealthDeviation { host: product.host_identity.HostIdentity, deviation: HostHealthDeviation }
 
 type FleetHealthUnknown
-  = HostUnknownAt { host: HostIdentity, unknown: HostHealthUnknown }
-  | HostObservationRefusedAt { host: HostIdentity, cause: NonEmptyStr }
-  | HostAssessmentRefusedAt { host: HostIdentity, cause: HostHealthRefusal }
+  = HostUnknownAt { host: product.host_identity.HostIdentity, unknown: HostHealthUnknown }
+  | HostObservationRefusedAt { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | HostAssessmentRefusedAt { host: product.host_identity.HostIdentity, cause: HostHealthRefusal }
 
 type FleetHealthRefusal
   = EmptyRoster
-  | DuplicateRosterHost { host: HostIdentity }
-  | ObservationForUnrosteredHost { host: HostIdentity }
-  | DuplicateHostObservation { host: HostIdentity }
+  | DuplicateRosterHost { host: product.host_identity.HostIdentity }
+  | ObservationForUnrosteredHost { host: product.host_identity.HostIdentity }
+  | DuplicateHostObservation { host: product.host_identity.HostIdentity }
 
-type FleetHealthEvidence sole_constructor { hosts_satisfied: List<HostIdentity> }
+type FleetHealthEvidence sole_constructor { hosts_satisfied: std.types.List<product.host_identity.HostIdentity> }
 
-type FleetHealthAssessment = GoalAssessment<FleetHealthEvidence, FleetHealthDeviation, FleetHealthUnknown, FleetHealthRefusal>
+type FleetHealthAssessment = std.goal_assessment.GoalAssessment<FleetHealthEvidence, FleetHealthDeviation, FleetHealthUnknown, FleetHealthRefusal>
 
 type FleetHealthReceipt sole_constructor {
-  hosts: List<HostHealthInspection>
+  hosts: std.types.List<HostHealthInspection>
   assessment: FleetHealthAssessment
 }
 
-fn host_names(hosts: List<HostIdentity>) -> List<NonEmptyStr> {
-  map(hosts, h => h as NonEmptyStr)
+fn host_names(hosts: std.types.List<product.host_identity.HostIdentity>) -> std.types.List<std.types.NonEmptyStr> {
+  map(hosts, h => h as std.types.NonEmptyStr)
 }
 
 type KeyedHostObservation {
-  host: HostIdentity
-  attempt: ObservationAttempt<HostHealthObserved, NonEmptyStr>
+  host: product.host_identity.HostIdentity
+  attempt: std.goal_assessment.ObservationAttempt<HostHealthObserved, std.types.NonEmptyStr>
 }
 
-fn fleet_inspections(goals: List<HostHealthGoal>, observations: List<KeyedHostObservation>) -> List<HostHealthInspection> {
+fn fleet_inspections(goals: std.types.List<HostHealthGoal>, observations: std.types.List<KeyedHostObservation>) -> std.types.List<HostHealthInspection> {
   map(goals, goal => match filter(observations, o => o.host == goal.host).first() {
-    none => GoalObservationRefused {
+    none => std.goal_assessment.GoalObservationRefused {
       subject: goal.host, goal: goal, request: goal.host,
-      cause: concat("no observation was collected for rostered host ", goal.host as String) as NonEmptyStr,
+      cause: concat("no observation was collected for rostered host ", goal.host as String) as std.types.NonEmptyStr,
     }
     Present { value: keyed } => match keyed.attempt {
-      ObservationRefused { cause } => GoalObservationRefused { subject: goal.host, goal: goal, request: goal.host, cause: cause }
-      ObservationEstablished { observed } => GoalInspected {
+      std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.GoalObservationRefused { subject: goal.host, goal: goal, request: goal.host, cause: cause }
+      std.goal_assessment.ObservationEstablished { observed } => std.goal_assessment.GoalInspected {
         subject: goal.host, goal: goal, request: goal.host, observed: observed,
         assessment: assess_host_health(goal: goal, observed: observed),
       }
@@ -647,21 +618,21 @@ fn fleet_inspections(goals: List<HostHealthGoal>, observations: List<KeyedHostOb
 
 fn inspection_contribution(inspection: HostHealthInspection) -> SignalVerdictAt {
   match inspection {
-    GoalObservationRefused { subject, goal: _, request: _, cause } =>
+    std.goal_assessment.GoalObservationRefused { subject, goal: _, request: _, cause } =>
       SignalVerdictAt { satisfied: [], deviations: [], unknowns: [HostObservationRefusedAt { host: subject, cause: cause }] }
-    GoalInspected { subject, goal: _, request: _, observed: _, assessment } => match assessment {
-      GoalSatisfied { evidence: _ } => SignalVerdictAt { satisfied: [subject], deviations: [], unknowns: [] }
-      GoalDiverged { deviations } => SignalVerdictAt {
+    std.goal_assessment.GoalInspected { subject, goal: _, request: _, observed: _, assessment } => match assessment {
+      std.goal_assessment.GoalSatisfied { evidence: _ } => SignalVerdictAt { satisfied: [subject], deviations: [], unknowns: [] }
+      std.goal_assessment.GoalDiverged { deviations } => SignalVerdictAt {
         satisfied: [],
-        deviations: map(non_empty_to_list(deviations), d => FleetHealthDeviation { host: subject, deviation: d }),
+        deviations: map(std.algebra.non_empty_to_list(deviations), d => FleetHealthDeviation { host: subject, deviation: d }),
         unknowns: [],
       }
-      GoalIndeterminate { known_deviations, unknowns } => SignalVerdictAt {
+      std.goal_assessment.GoalIndeterminate { known_deviations, unknowns } => SignalVerdictAt {
         satisfied: [],
         deviations: map(known_deviations, d => FleetHealthDeviation { host: subject, deviation: d }),
-        unknowns: map(non_empty_to_list(unknowns), u => HostUnknownAt { host: subject, unknown: u }),
+        unknowns: map(std.algebra.non_empty_to_list(unknowns), u => HostUnknownAt { host: subject, unknown: u }),
       }
-      GoalAssessmentRefused { cause } => SignalVerdictAt {
+      std.goal_assessment.GoalAssessmentRefused { cause } => SignalVerdictAt {
         satisfied: [], deviations: [], unknowns: [HostAssessmentRefusedAt { host: subject, cause: cause }],
       }
     }
@@ -669,18 +640,18 @@ fn inspection_contribution(inspection: HostHealthInspection) -> SignalVerdictAt 
 }
 
 type SignalVerdictAt {
-  satisfied: List<HostIdentity>
-  deviations: List<FleetHealthDeviation>
-  unknowns: List<FleetHealthUnknown>
+  satisfied: std.types.List<product.host_identity.HostIdentity>
+  deviations: std.types.List<FleetHealthDeviation>
+  unknowns: std.types.List<FleetHealthUnknown>
 }
 
-fn assess_fleet_health(goals: List<HostHealthGoal>, observations: List<KeyedHostObservation>) -> FleetHealthReceipt {
+fn assess_fleet_health(goals: std.types.List<HostHealthGoal>, observations: std.types.List<KeyedHostObservation>) -> FleetHealthReceipt {
   let roster = map(goals, g => g.host)
   let refusal: FleetHealthRefusal? = if count(roster) == 0 { Present { value: EmptyRoster } } else {
     match first_duplicate_name(names: host_names(hosts: roster)) {
-      Present { value: h } => Present { value: DuplicateRosterHost { host: h as HostIdentity } }
+      Present { value: h } => Present { value: DuplicateRosterHost { host: h as product.host_identity.HostIdentity } }
       none => match first_duplicate_name(names: host_names(hosts: map(observations, o => o.host))) {
-        Present { value: h } => Present { value: DuplicateHostObservation { host: h as HostIdentity } }
+        Present { value: h } => Present { value: DuplicateHostObservation { host: h as product.host_identity.HostIdentity } }
         none => match filter(observations, o => !any(roster, r => r == o.host)).first() {
           Present { value: stray } => Present { value: ObservationForUnrosteredHost { host: stray.host } }
           none => none
@@ -690,12 +661,12 @@ fn assess_fleet_health(goals: List<HostHealthGoal>, observations: List<KeyedHost
   }
   let inspections = fleet_inspections(goals: goals, observations: observations)
   match refusal {
-    Present { value: cause } => FleetHealthReceipt { hosts: inspections, assessment: GoalAssessmentRefused { cause: cause } }
+    Present { value: cause } => FleetHealthReceipt { hosts: inspections, assessment: std.goal_assessment.GoalAssessmentRefused { cause: cause } }
     none => {
       let parts = map(inspections, i => inspection_contribution(inspection: i))
       FleetHealthReceipt {
         hosts: inspections,
-        assessment: assess_by_deviations_and_unknowns(
+        assessment: std.goal_assessment.assess_by_deviations_and_unknowns(
           evidence: FleetHealthEvidence { hosts_satisfied: flat_map(parts, p => p.satisfied) },
           deviations: flat_map(parts, p => p.deviations),
           unknowns: flat_map(parts, p => p.unknowns),

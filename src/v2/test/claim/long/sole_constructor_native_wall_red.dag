@@ -1,36 +1,5 @@
 module v2.test.claim.long.sole_constructor_native_wall_red
 
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, fold_list }
-import v2.compiler.infer { infer }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.self_host.closure_emission {
-  ClosureEmissionLocated,
-  ClosureMemberEmitted,
-  ClosureMemberRefused,
-  emit_closure_from_ingest_located
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.extdeps.languages.rust { rust_target_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { V2Tree }
-import std.types { List }
-import v2.std.diagnostic { Accepted, Diagnostic, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.integer { Int }
-import v2.std.logic { Bool }
-import v2.std.node { Node, Symbol, node_synthetic }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
-import v2.std.text { String }
-import v2.workflow.realization_attempt {
-  PhaseInfer,
-  PhaseTranslate,
-  V2RealizationRefused,
-  V2TranslateSerialized,
-  attempt_assembled
-}
 
 fn wall_peer_sealed_text() -> String {
   "module aca\n\ntype SealedRec sole_constructor { n: Int }\n\ntype SealedChoice sole_constructor\n  = SealedA { n: Int }\n  | SealedB { s: String }\n\nfn mint_rec(n: Int) -> SealedRec {\n  SealedRec { n: n }\n}\n\nfn read_rec(v: SealedRec) -> Int { v.n }\n"
@@ -128,87 +97,87 @@ fn wall_subject_homonym_plain_and_forge_text() -> String {
   "module bcb\n\nimport aca\n\ntype DupShape { n: Int }\n\nfn own() -> DupShape { DupShape { n: 1 } }\n\nfn forge() -> aca.DupShape { aca.DupShape { n: 999 } }\n"
 }
 
-data wall_subject_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data wall_subject_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^wall_sc_subject_artifact,
   file_path: "src/v2/pilot/sole_constructor_wall_subject.dag"
 }
 
-data wall_peer_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data wall_peer_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^wall_sc_peer_artifact,
   file_path: "src/v2/pilot/sole_constructor_wall_peer.dag"
 }
 
-data wall_other_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data wall_other_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^wall_sc_other_artifact,
   file_path: "src/v2/pilot/sole_constructor_wall_other.dag"
 }
 
-fn wall_source(src: String, artifact: Artifact, cu: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
+fn wall_source(src: String, artifact: v2.std.artifact.Artifact, cu: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
     artifact: artifact,
     compilation_unit: cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn wall_assembled(subject_src: String, peer_src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn wall_assembled(subject_src: String, peer_src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: wall_source(src: subject_src, artifact: wall_subject_artifact, cu: ^wall_sc_subject_cu),
       tail: [
         wall_source(src: peer_src, artifact: wall_peer_artifact, cu: ^wall_sc_peer_cu)
       ]
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^bcb, tail: Empty } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^bcb, tail: std.algebra.Empty } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn wall_assembled3(subject_src: String, peer_src: String, other_src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn wall_assembled3(subject_src: String, peer_src: String, other_src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: wall_source(src: subject_src, artifact: wall_subject_artifact, cu: ^wall_sc_subject_cu),
       tail: [
         wall_source(src: peer_src, artifact: wall_peer_artifact, cu: ^wall_sc_peer_cu),
         wall_source(src: other_src, artifact: wall_other_artifact, cu: ^wall_sc_other_cu)
       ]
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^bcb, tail: Empty } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^bcb, tail: std.algebra.Empty } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn wall_refusal_count(head: Diagnostic, tail: List<Diagnostic>) -> Int {
-  fold_list(
+fn wall_refusal_count(head: v2.std.diagnostic.Diagnostic, tail: std.types.List<v2.std.diagnostic.Diagnostic>) -> Int {
+  std.algebra.fold_list(
     xs: tail,
     empty: if head.reason == ^infer_reason_sole_constructor_refused { 1 } else { 0 },
     cons: fn(n, d) { if d.reason == ^infer_reason_sole_constructor_refused { n + 1 } else { n } }
   )
 }
 
-fn wall_infer_refusal_count(assembled: Outcome<ResolvedTree>) -> Int {
+fn wall_infer_refusal_count(assembled: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Int {
   match assembled {
-    Rejected { diagnostics: d } => wall_refusal_count(head: d.head, tail: d.tail)
-    Accepted { value: rt, diagnostics: _ } =>
-      match infer(tree: rt) {
-        Rejected { diagnostics: d } => wall_refusal_count(head: d.head, tail: d.tail)
-        Accepted { value: _, diagnostics: _ } => 0
+    v2.std.diagnostic.Rejected { diagnostics: d } => wall_refusal_count(head: d.head, tail: d.tail)
+    v2.std.diagnostic.Accepted { value: rt, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: rt) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => wall_refusal_count(head: d.head, tail: d.tail)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => 0
       }
   }
 }
 
-fn wall_two_ingest(subject_src: String, peer_src: String) -> SourceRootIngest {
-  Cons {
+fn wall_two_ingest(subject_src: String, peer_src: String) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
     head: wall_source(src: subject_src, artifact: wall_subject_artifact, cu: ^wall_sc_subject_cu),
     tail: [
       wall_source(src: peer_src, artifact: wall_peer_artifact, cu: ^wall_sc_peer_cu)
@@ -216,62 +185,62 @@ fn wall_two_ingest(subject_src: String, peer_src: String) -> SourceRootIngest {
   }
 }
 
-fn wall_emit(entry: String, ingest: SourceRootIngest) -> ClosureEmissionLocated {
-  emit_closure_from_ingest_located(
+fn wall_emit(entry: String, ingest: v2.compiler.source_authority.SourceRootIngest) -> v2.compiler.self_host.closure_emission.ClosureEmissionLocated {
+  v2.compiler.self_host.closure_emission.emit_closure_from_ingest_located(
     ingest: ingest,
-    entry: qualified_name_from_dotted_string(dotted: entry),
-    entry_locus: node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^wall_sc_emit_locus } }, children: []),
-    target: rust_target_model()
+    entry: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: entry),
+    entry_locus: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^wall_sc_emit_locus } }, children: []),
+    target: v2.extdeps.languages.rust.rust_target_model()
   )
 }
 
-fn wall_emission_all_members_emitted(located: ClosureEmissionLocated) -> Bool {
+fn wall_emission_all_members_emitted(located: v2.compiler.self_host.closure_emission.ClosureEmissionLocated) -> Bool {
   match located.outcome {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: ce, diagnostics: _ } =>
-      fold_list(xs: ce.modules, empty: true, cons: fn(ok, m) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ce, diagnostics: _ } =>
+      std.algebra.fold_list(xs: ce.modules, empty: true, cons: fn(ok, m) {
         if !ok {
           false
         } else {
           match m {
-            ClosureMemberEmitted { module: _, text: _, references: _ } => true
-            ClosureMemberRefused { module: _, diagnostics: _ } => false
+            v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: _, text: _, references: _ } => true
+            v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: _, diagnostics: _ } => false
           }
         }
       })
   }
 }
 
-fn wall_emission_has_reason(located: ClosureEmissionLocated, reason: Symbol) -> Bool {
+fn wall_emission_has_reason(located: v2.compiler.self_host.closure_emission.ClosureEmissionLocated, reason: v2.std.node.Symbol) -> Bool {
   match located.outcome {
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       (d.head.reason == reason)
-        || fold_list(xs: d.tail, empty: false, cons: fn(acc, x) { acc || (x.reason == reason) })
-    Accepted { value: ce, diagnostics: _ } =>
-      fold_list(xs: ce.modules, empty: false, cons: fn(acc, m) {
+        || std.algebra.fold_list(xs: d.tail, empty: false, cons: fn(acc, x) { acc || (x.reason == reason) })
+    v2.std.diagnostic.Accepted { value: ce, diagnostics: _ } =>
+      std.algebra.fold_list(xs: ce.modules, empty: false, cons: fn(acc, m) {
         if acc {
           true
         } else {
           match m {
-            ClosureMemberEmitted { module: _, text: _, references: _ } => false
-            ClosureMemberRefused { module: _, diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+            v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: _, text: _, references: _ } => false
+            v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: _, diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
           }
         }
       })
   }
 }
 
-fn wall_infer_has_reason(assembled: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
+fn wall_infer_has_reason(assembled: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
   match assembled {
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       (d.head.reason == reason)
-        || fold_list(xs: d.tail, empty: false, cons: fn(acc, x) { acc || (x.reason == reason) })
-    Accepted { value: rt, diagnostics: _ } =>
-      match infer(tree: rt) {
-        Rejected { diagnostics: d } =>
+        || std.algebra.fold_list(xs: d.tail, empty: false, cons: fn(acc, x) { acc || (x.reason == reason) })
+    v2.std.diagnostic.Accepted { value: rt, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: rt) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           (d.head.reason == reason)
-            || fold_list(xs: d.tail, empty: false, cons: fn(acc, x) { acc || (x.reason == reason) })
-        Accepted { value: _, diagnostics: _ } => false
+            || std.algebra.fold_list(xs: d.tail, empty: false, cons: fn(acc, x) { acc || (x.reason == reason) })
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
       }
   }
 }
@@ -303,11 +272,11 @@ test fn the_native_route_refuses_a_foreign_parameter_default_holds() -> Bool {
 
 test fn the_native_route_admits_in_module_construction_and_foreign_consumption_holds() -> Bool {
   match wall_assembled(subject_src: wall_subject_consume_text(), peer_src: wall_peer_sealed_text()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: rt, diagnostics: _ } =>
-      match infer(tree: rt) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: rt, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: rt) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
@@ -320,11 +289,11 @@ test fn removing_the_modifier_clears_the_sole_constructor_refusals_holds() -> Bo
 
 test fn a_plain_homonym_may_construct_its_own_type_while_a_peer_seals_the_same_name_holds() -> Bool {
   match wall_assembled(subject_src: wall_subject_homonym_plain_own_text(), peer_src: wall_peer_homonym_sealed_text()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: rt, diagnostics: _ } =>
-      match infer(tree: rt) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: rt, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: rt) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
@@ -338,11 +307,11 @@ test fn a_foreign_construction_of_the_sealed_homonym_still_refuses_holds() -> Bo
 
 test fn a_foreign_match_over_a_sealed_variant_is_not_construction_holds() -> Bool {
   match wall_assembled(subject_src: wall_subject_match_inspect_text(), peer_src: wall_peer_sealed_text()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: rt, diagnostics: _ } =>
-      match infer(tree: rt) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: rt, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: rt) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
@@ -353,11 +322,11 @@ test fn an_imported_unsealed_record_is_constructable_when_a_peer_seals_the_same_
     peer_src: wall_peer_imported_open_text(),
     other_src: wall_other_sealed_homonym_text()
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: rt, diagnostics: _ } =>
-      match infer(tree: rt) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: rt, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: rt) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
@@ -369,41 +338,41 @@ test fn constructing_a_sealed_variant_inside_a_foreign_match_arm_refuses_exactly
 }
 
 test fn attempt_joined_admits_in_module_construction_of_a_sealed_type_holds() -> Bool {
-  match attempt_assembled(
-    ingest: Cons {
+  match v2.workflow.realization_attempt.attempt_assembled(
+    ingest: (std.algebra.Cons {
       head: wall_source(src: wall_peer_sealed_text(), artifact: wall_peer_artifact, cu: ^wall_sc_peer_cu),
-      tail: Empty
-    },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^aca, tail: Empty } },
-      imports: Empty
-    },
+      tail: std.algebra.Empty
+    }),
+    admission: (v2.compiler.name_resolve.Admission {
+      subject: (v2.compiler.name_resolve.ResolutionSubject { name: (std.algebra.Cons { head: ^aca, tail: std.algebra.Empty }) }),
+      imports: std.algebra.Empty
+    }),
     fn_name: ^mint_rec,
     entry: "planted://wall_sc_home_mint"
   ).standing {
-    V2TranslateSerialized { emitted_nonempty: _ } => true
-    V2RealizationRefused { phase: p, exact_cause: _, located: _ } =>
+    v2.workflow.realization_attempt.V2TranslateSerialized { emitted_nonempty: _ } => true
+    v2.workflow.realization_attempt.V2RealizationRefused { phase: p, exact_cause: _, located: _ } =>
       match p {
-        PhaseTranslate => true
+        v2.workflow.realization_attempt.PhaseTranslate => true
         _ => false
       }
   }
 }
 
 test fn attempt_joined_refuses_a_foreign_extracted_construction_holds() -> Bool {
-  match attempt_assembled(
+  match v2.workflow.realization_attempt.attempt_assembled(
     ingest: wall_two_ingest(subject_src: wall_subject_forge_literal_text(), peer_src: wall_peer_sealed_text()),
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^bcb, tail: Empty } },
-      imports: Empty
-    },
+    admission: (v2.compiler.name_resolve.Admission {
+      subject: (v2.compiler.name_resolve.ResolutionSubject { name: (std.algebra.Cons { head: ^bcb, tail: std.algebra.Empty }) }),
+      imports: std.algebra.Empty
+    }),
     fn_name: ^forged_lit,
     entry: "planted://wall_sc_foreign_forge"
   ).standing {
-    V2TranslateSerialized { emitted_nonempty: _ } => false
-    V2RealizationRefused { phase: p, exact_cause: c, located: _ } =>
+    v2.workflow.realization_attempt.V2TranslateSerialized { emitted_nonempty: _ } => false
+    v2.workflow.realization_attempt.V2RealizationRefused { phase: p, exact_cause: c, located: _ } =>
       match p {
-        PhaseInfer => c == ^infer_reason_sole_constructor_refused
+        v2.workflow.realization_attempt.PhaseInfer => c == ^infer_reason_sole_constructor_refused
         _ => false
       }
   }

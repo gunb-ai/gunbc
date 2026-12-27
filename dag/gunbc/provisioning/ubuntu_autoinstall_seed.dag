@@ -1,115 +1,32 @@
 module gunbc.provisioning.ubuntu_autoinstall_seed
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { list_append, length }
-import std.os.types { NobleNumbat2404Lts, UbuntuDistribution }
-import std.measure { ByteSize, CharacterCount, byte_size_count, character_count, measure_le }
-import std.decl_ref { decl_ref }
-import std.optional { Optional, Absent, Present }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_combine_structural, content_hash_eq_structural, content_hash_tagged_structural, sha256_hex_of_text }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority, TranscribedUncited, cited_figure_read_obligation }
-import extdeps.debian.debconf {
-  DebconfAnswerKind,
-  DebconfSelectionRecord,
-  MintedSelection,
-  RefusedAtTheMint,
-  debconf_answer_record,
-  debconf_selection_answer,
-  debconf_selection_file,
-  debconf_selection_kind,
-  debconf_selection_kind_spelling,
-  debconf_selection_label,
-  debconf_selection_owner,
-  debconf_selection_value,
-}
-import extdeps.libxcrypt.crypt_scheme {
-  CryptSchemeFormat,
-  Sha512CryptFormat,
-  cost_field_is_well_formed,
-  crypt_acceptance_rules,
-  crypt_reserved_characters,
-  digest_characters_are_admitted,
-  salt_holds_only_admitted_characters,
-  shared_restriction_rejects,
-  sha512_crypt_figure_read_obligation,
-  sha512_crypt_format,
-}
-import extdeps.uri { Uri, Https }
-import extdeps.os.ubuntu_autoinstall {
-  AutoinstallDeliveryMethod,
-  AutoinstallIdentity,
-  WithIdentity,
-  UserDataOnly,
-  CloudInitUserEntry,
-  AutoinstallStoragePolicy,
-  NoCloudLocal,
-  NoCloudNet,
-  StoragePolicyDirectLayout,
-  InstallerChoosesDisk,
-  UbuntuAutoinstallPayload,
-  AutoinstallSshServer,
-  BashLoginShell,
-}
-import gunbc.os_install_emit { AutoinstallUserData, autoinstall_user_data }
-import extdeps.ssh.keys { SshPublicKey, ssh_public_key_line, ssh_ed25519_key_identity }
-import extdeps.storage.types {
-  BareDevice,
-  CachedMirror,
-  Ephemeral,
-  NvmeDevice,
-  Persistent,
-  PersistenceKind,
-  StorageDevice,
-  storage_device_persistence,
-  storage_device_serial,
-}
-import extdeps.toolchain.types { Aarch64, Architecture, X86_64 }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcFirmwareFamily, OpenBmc, SupermicroAten }
-import gunbc.boot_artifact_delivery { BootControlTarget, BootDeliveryPlan, BootDeliverySolution, BootDeliveryPlanned, BootDeliveryPlanAdmitted, BootDeliveryPlanIncoherent, admit_boot_delivery_plan, PxeChainBoot, BootDeliveryRefused, BootFromNetworkPxe, BootFromUefiHttp, BootFromRemovableMedia }
-import extdeps.provisioning.dhcp_client_arch { DhcpProcessorArchitecture, BiosX86, UefiX86_64, UefiArm64, HttpBootX86_64, HttpBootArm64 }
-import extdeps.os.ubuntu_kernel_nic_coverage { UbuntuKernelFlavour, r8169_claims_pci_device }
-import extdeps.pci.identity { PciDeviceId }
-import gunbc.machine_intake.bmc_first_contact_standing {
-  BmcFirmwareFamilyStanding,
-  FamilyObserved,
-  FamilyUnobserved,
-}
-import gunbc.machine_intake.subject {
-  IntakeAttemptId,
-  UnitKey,
-  UnitKeyBound,
-  UnitKeyRefusalCause,
-  UnitKeyRefused,
-  UnitKeyStanding,
-  content_hash_of_unit_key,
-}
 
-data gunbc_provisioning_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data gunbc_provisioning_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html"
   }
 }
 
-data interactive_sections_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data interactive_sections_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html#interactive-sections"
   }
 }
 
-data debconf_preseed_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data debconf_preseed_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "help.ubuntu.com/community/AutoInstallAndSeeding"
   }
 }
 
 type ProvisioningTargetStanding sole_constructor {
-  architecture: Architecture
-  bmc_firmware: BmcFirmwareFamily
+  architecture: extdeps.toolchain.types.Architecture
+  bmc_firmware: extdeps.bmc.endpoint.BmcFirmwareFamily
   role: ProvisioningTargetRole
-  kernel_flavour: UbuntuKernelFlavour
+  kernel_flavour: extdeps.os.ubuntu_kernel_nic_coverage.UbuntuKernelFlavour
 }
 
 type ProvisioningTargetRole = ProvisioningTarget | RunnerBacked
@@ -119,26 +36,26 @@ type ProvisioningTargetAdmission
   | TargetRefused { reason: TargetRefusalCause }
 
 type TargetRefusalCause
-  = UnitKeyUnbound { cause: UnitKeyRefusalCause }
-  | PlatformUnsupported { architecture: Architecture }
-  | ArchitectureHasNoPackageRows { architecture: Architecture }
-  | BmcFirmwareFamilyUnobserved { discriminator: NonEmptyStr }
+  = UnitKeyUnbound { cause: gunbc.machine_intake.subject.UnitKeyRefusalCause }
+  | PlatformUnsupported { architecture: extdeps.toolchain.types.Architecture }
+  | ArchitectureHasNoPackageRows { architecture: extdeps.toolchain.types.Architecture }
+  | BmcFirmwareFamilyUnobserved { discriminator: std.types.NonEmptyStr }
   | NotAnProvisioningTarget { role: ProvisioningTargetRole }
 
 fn admit_provisioning_target(
-  unit_key: UnitKeyStanding,
-  architecture: Architecture,
-  bmc_firmware: BmcFirmwareFamilyStanding,
+  unit_key: gunbc.machine_intake.subject.UnitKeyStanding,
+  architecture: extdeps.toolchain.types.Architecture,
+  bmc_firmware: gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding,
   role: ProvisioningTargetRole,
-  kernel_flavour: UbuntuKernelFlavour,
+  kernel_flavour: extdeps.os.ubuntu_kernel_nic_coverage.UbuntuKernelFlavour,
 ) -> ProvisioningTargetAdmission {
   match unit_key {
-    UnitKeyBound { key: _ } =>
+    gunbc.machine_intake.subject.UnitKeyBound { key: _ } =>
       match bmc_firmware {
-        FamilyObserved { family: observed } =>
+        gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: observed } =>
           match find_seed_architecture_row(architecture: architecture) {
-            Absent => TargetRefused { reason: PlatformUnsupported { architecture: architecture } }
-            Present { value: row } =>
+            std.optional.Absent => TargetRefused { reason: PlatformUnsupported { architecture: architecture } }
+            std.optional.Present { value: row } =>
               match architecture_row_admissible(row: row, architecture: architecture) {
                 False => TargetRefused {
                   reason: ArchitectureHasNoPackageRows { architecture: architecture },
@@ -160,33 +77,33 @@ fn admit_provisioning_target(
                   }
               }
           }
-        FamilyUnobserved { discriminator: d } => TargetRefused {
+        gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: d } => TargetRefused {
           reason: BmcFirmwareFamilyUnobserved { discriminator: d },
         }
       }
-    UnitKeyRefused { cause: c } => TargetRefused { reason: UnitKeyUnbound { cause: c } }
+    gunbc.machine_intake.subject.UnitKeyRefused { cause: c } => TargetRefused { reason: UnitKeyUnbound { cause: c } }
   }
 }
 
-fn delivery_strategy_diagnostic(strategy: BootControlTarget, client_arch: DhcpProcessorArchitecture?) -> NonEmptyStr {
+fn delivery_strategy_diagnostic(strategy: gunbc.boot_artifact_delivery.BootControlTarget, client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?) -> std.types.NonEmptyStr {
   match strategy {
-    BootFromNetworkPxe =>
+    gunbc.boot_artifact_delivery.BootFromNetworkPxe =>
       match client_arch {
-        Present { value: arch } => concat("pxe-", client_arch_token(arch: arch))
-        Absent => "pxe-unobserved"
+        std.optional.Present { value: arch } => concat("pxe-", client_arch_token(arch: arch))
+        std.optional.Absent => "pxe-unobserved"
       }
-    BootFromUefiHttp => "uefi-http"
-    BootFromRemovableMedia => "virtual-media"
+    gunbc.boot_artifact_delivery.BootFromUefiHttp => "uefi-http"
+    gunbc.boot_artifact_delivery.BootFromRemovableMedia => "virtual-media"
   }
 }
 
-fn client_arch_token(arch: DhcpProcessorArchitecture) -> NonEmptyStr {
+fn client_arch_token(arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture) -> std.types.NonEmptyStr {
   match arch {
-    BiosX86 => "bios"
-    UefiX86_64 => "uefi-pxe"
-    UefiArm64 => "uefi-pxe"
-    HttpBootX86_64 => "uefi-http"
-    HttpBootArm64 => "uefi-http"
+    extdeps.provisioning.dhcp_client_arch.BiosX86 => "bios"
+    extdeps.provisioning.dhcp_client_arch.UefiX86_64 => "uefi-pxe"
+    extdeps.provisioning.dhcp_client_arch.UefiArm64 => "uefi-pxe"
+    extdeps.provisioning.dhcp_client_arch.HttpBootX86_64 => "uefi-http"
+    extdeps.provisioning.dhcp_client_arch.HttpBootArm64 => "uefi-http"
   }
 }
 
@@ -197,7 +114,7 @@ type SeedInstallDriver =
   | LinuxFirmwareDriver
   | Amd64MicrocodeDriver
 
-fn install_driver_package(driver: SeedInstallDriver) -> NonEmptyStr {
+fn install_driver_package(driver: SeedInstallDriver) -> std.types.NonEmptyStr {
   match driver {
     NvmeCliDriver => "nvme-cli"
     IpmiToolDriver => "ipmitool"
@@ -207,7 +124,7 @@ fn install_driver_package(driver: SeedInstallDriver) -> NonEmptyStr {
   }
 }
 
-fn board_required_late_package_rows() -> List<PackageIntent> {
+fn board_required_late_package_rows() -> std.types.List<PackageIntent> {
   [
     PackageVerifiedSilent { silence: nvme_cli_silence_receipt },
     PackageVerifiedSilent { silence: ipmitool_silence_receipt },
@@ -216,7 +133,7 @@ fn board_required_late_package_rows() -> List<PackageIntent> {
   ]
 }
 
-fn board_required_amd64_late_package_rows() -> List<PackageIntent> {
+fn board_required_amd64_late_package_rows() -> std.types.List<PackageIntent> {
   [
     PackageVerifiedSilent { silence: nvme_cli_amd64_silence_receipt },
     PackageVerifiedSilent { silence: ipmitool_amd64_silence_receipt },
@@ -230,13 +147,13 @@ type ProvisioningBoard =
   | SupermicroH11SslBoard
 
 type BoardSeedProfile sole_constructor {
-  install_drivers: List<SeedInstallDriver>
-  loadable_modules: List<LoadableModuleClass>
-  late_drivers: List<LateDriver>
-  late_packages: List<PackageIntent>
+  install_drivers: std.types.List<SeedInstallDriver>
+  loadable_modules: std.types.List<LoadableModuleClass>
+  late_drivers: std.types.List<LateDriver>
+  late_packages: std.types.List<PackageIntent>
 }
 
-fn virtual_media_usb_modules() -> List<LoadableModuleClass> {
+fn virtual_media_usb_modules() -> std.types.List<LoadableModuleClass> {
   [
     UsbStorageModule,
     UasModule,
@@ -246,22 +163,22 @@ fn virtual_media_usb_modules() -> List<LoadableModuleClass> {
 
 fn profile_with_delivery_modules(
   profile: BoardSeedProfile,
-  delivery: BootControlTarget,
+  delivery: gunbc.boot_artifact_delivery.BootControlTarget,
 ) -> BoardSeedProfile {
   match delivery {
-    BootFromNetworkPxe => profile
-    BootFromUefiHttp => profile
-    BootFromRemovableMedia =>
+    gunbc.boot_artifact_delivery.BootFromNetworkPxe => profile
+    gunbc.boot_artifact_delivery.BootFromUefiHttp => profile
+    gunbc.boot_artifact_delivery.BootFromRemovableMedia =>
       BoardSeedProfile {
         install_drivers: profile.install_drivers,
-        loadable_modules: list_append(left: profile.loadable_modules, right: virtual_media_usb_modules()),
+        loadable_modules: std.algebra.list_append(left: profile.loadable_modules, right: virtual_media_usb_modules()),
         late_drivers: profile.late_drivers,
         late_packages: profile.late_packages,
       }
   }
 }
 
-fn board_seed_profile(board: ProvisioningBoard, delivery: BootControlTarget) -> BoardSeedProfile {
+fn board_seed_profile(board: ProvisioningBoard, delivery: gunbc.boot_artifact_delivery.BootControlTarget) -> BoardSeedProfile {
   let row = match board {
     AltraBoard =>
       BoardSeedProfile {
@@ -303,204 +220,204 @@ fn board_seed_profile(board: ProvisioningBoard, delivery: BootControlTarget) -> 
 }
 
 data nvme_cli_silence_receipt: PackageSilenceReceipt = SilentReceipt {
-  package: "nvme-cli" as NonEmptyStr,
-  architecture: Aarch64,
-  observed_version: "2.8-1build2" as NonEmptyStr,
-  standing: CitedToAuthority { authority: nvme_cli_deb_authority },
+  package: "nvme-cli" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.Aarch64,
+  observed_version: "2.8-1build2" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: nvme_cli_deb_authority },
 }
 
 data ipmitool_silence_receipt: PackageSilenceReceipt = SilentReceipt {
-  package: "ipmitool" as NonEmptyStr,
-  architecture: Aarch64,
-  observed_version: "1.8.19-7build2" as NonEmptyStr,
-  standing: CitedToAuthority { authority: ipmitool_deb_authority },
+  package: "ipmitool" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.Aarch64,
+  observed_version: "1.8.19-7build2" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: ipmitool_deb_authority },
 }
 
 data dmidecode_silence_receipt: PackageSilenceReceipt = SilentReceipt {
-  package: "dmidecode" as NonEmptyStr,
-  architecture: Aarch64,
-  observed_version: "3.5-3build1" as NonEmptyStr,
-  standing: CitedToAuthority { authority: dmidecode_deb_authority },
+  package: "dmidecode" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.Aarch64,
+  observed_version: "3.5-3build1" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: dmidecode_deb_authority },
 }
 
 data rasdaemon_silence_receipt: PackageSilenceReceipt = SilentReceipt {
-  package: "rasdaemon" as NonEmptyStr,
-  architecture: Aarch64,
-  observed_version: "0.8.0-2" as NonEmptyStr,
-  standing: CitedToAuthority { authority: rasdaemon_deb_authority },
+  package: "rasdaemon" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.Aarch64,
+  observed_version: "0.8.0-2" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: rasdaemon_deb_authority },
 }
 
-data nvme_cli_deb_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data nvme_cli_deb_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "ports.ubuntu.com/ubuntu-ports/pool/main/n/nvme-cli/nvme-cli_2.8-1build2_arm64.deb"
   }
 }
 
-data ipmitool_deb_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ipmitool_deb_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "ports.ubuntu.com/ubuntu-ports/pool/universe/i/ipmitool/ipmitool_1.8.19-7build2_arm64.deb"
   }
 }
 
-data dmidecode_deb_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data dmidecode_deb_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "ports.ubuntu.com/ubuntu-ports/pool/main/d/dmidecode/dmidecode_3.5-3build1_arm64.deb"
   }
 }
 
-data rasdaemon_deb_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rasdaemon_deb_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "ports.ubuntu.com/ubuntu-ports/pool/universe/r/rasdaemon/rasdaemon_0.8.0-2_arm64.deb"
   }
 }
 
-data nvme_cli_amd64_deb_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data nvme_cli_amd64_deb_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "archive.ubuntu.com/ubuntu/pool/main/n/nvme-cli/nvme-cli_2.8-1build2_amd64.deb"
   }
 }
 
-data ipmitool_amd64_deb_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ipmitool_amd64_deb_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "archive.ubuntu.com/ubuntu/pool/universe/i/ipmitool/ipmitool_1.8.19-7build2_amd64.deb"
   }
 }
 
-data dmidecode_amd64_deb_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data dmidecode_amd64_deb_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "archive.ubuntu.com/ubuntu/pool/main/d/dmidecode/dmidecode_3.5-3build1_amd64.deb"
   }
 }
 
-data rasdaemon_amd64_deb_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rasdaemon_amd64_deb_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "archive.ubuntu.com/ubuntu/pool/universe/r/rasdaemon/rasdaemon_0.8.0-2_amd64.deb"
   }
 }
 
-data amd64_microcode_deb_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data amd64_microcode_deb_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "archive.ubuntu.com/ubuntu/pool/main/a/amd64-microcode/amd64-microcode_3.20231019.1ubuntu2_amd64.deb"
   }
 }
 
 data nvme_cli_amd64_silence_receipt: PackageSilenceReceipt = SilentReceipt {
-  package: "nvme-cli" as NonEmptyStr,
-  architecture: X86_64,
-  observed_version: "2.8-1build2" as NonEmptyStr,
-  standing: CitedToAuthority { authority: nvme_cli_amd64_deb_authority },
+  package: "nvme-cli" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.X86_64,
+  observed_version: "2.8-1build2" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: nvme_cli_amd64_deb_authority },
 }
 
 data ipmitool_amd64_silence_receipt: PackageSilenceReceipt = SilentReceipt {
-  package: "ipmitool" as NonEmptyStr,
-  architecture: X86_64,
-  observed_version: "1.8.19-7build2" as NonEmptyStr,
-  standing: CitedToAuthority { authority: ipmitool_amd64_deb_authority },
+  package: "ipmitool" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.X86_64,
+  observed_version: "1.8.19-7build2" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: ipmitool_amd64_deb_authority },
 }
 
 data dmidecode_amd64_silence_receipt: PackageSilenceReceipt = SilentReceipt {
-  package: "dmidecode" as NonEmptyStr,
-  architecture: X86_64,
-  observed_version: "3.5-3build1" as NonEmptyStr,
-  standing: CitedToAuthority { authority: dmidecode_amd64_deb_authority },
+  package: "dmidecode" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.X86_64,
+  observed_version: "3.5-3build1" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: dmidecode_amd64_deb_authority },
 }
 
 data rasdaemon_amd64_silence_receipt: PackageSilenceReceipt = SilentReceipt {
-  package: "rasdaemon" as NonEmptyStr,
-  architecture: X86_64,
-  observed_version: "0.8.0-2" as NonEmptyStr,
-  standing: CitedToAuthority { authority: rasdaemon_amd64_deb_authority },
+  package: "rasdaemon" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.X86_64,
+  observed_version: "0.8.0-2" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: rasdaemon_amd64_deb_authority },
 }
 
 data amd64_microcode_silence_receipt: PackageSilenceReceipt = SilentReceipt {
-  package: "amd64-microcode" as NonEmptyStr,
-  architecture: X86_64,
-  observed_version: "3.20231019.1ubuntu2" as NonEmptyStr,
-  standing: CitedToAuthority { authority: amd64_microcode_deb_authority },
+  package: "amd64-microcode" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.X86_64,
+  observed_version: "3.20231019.1ubuntu2" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: amd64_microcode_deb_authority },
 }
 
 type SeedPackageRow sole_constructor {
-  architecture: Architecture
+  architecture: extdeps.toolchain.types.Architecture
   receipt: PackageSilenceReceipt
 }
 
-fn seed_package_rows() -> List<SeedPackageRow> {
+fn seed_package_rows() -> std.types.List<SeedPackageRow> {
   [
     SeedPackageRow {
-      architecture: Aarch64,
+      architecture: extdeps.toolchain.types.Aarch64,
       receipt: nvme_cli_silence_receipt,
     },
     SeedPackageRow {
-      architecture: Aarch64,
+      architecture: extdeps.toolchain.types.Aarch64,
       receipt: ipmitool_silence_receipt,
     },
     SeedPackageRow {
-      architecture: Aarch64,
+      architecture: extdeps.toolchain.types.Aarch64,
       receipt: dmidecode_silence_receipt,
     },
     SeedPackageRow {
-      architecture: Aarch64,
+      architecture: extdeps.toolchain.types.Aarch64,
       receipt: rasdaemon_silence_receipt,
     },
     SeedPackageRow {
-      architecture: X86_64,
+      architecture: extdeps.toolchain.types.X86_64,
       receipt: nvme_cli_amd64_silence_receipt,
     },
     SeedPackageRow {
-      architecture: X86_64,
+      architecture: extdeps.toolchain.types.X86_64,
       receipt: ipmitool_amd64_silence_receipt,
     },
     SeedPackageRow {
-      architecture: X86_64,
+      architecture: extdeps.toolchain.types.X86_64,
       receipt: dmidecode_amd64_silence_receipt,
     },
     SeedPackageRow {
-      architecture: X86_64,
+      architecture: extdeps.toolchain.types.X86_64,
       receipt: rasdaemon_amd64_silence_receipt,
     },
     SeedPackageRow {
-      architecture: X86_64,
+      architecture: extdeps.toolchain.types.X86_64,
       receipt: amd64_microcode_silence_receipt,
     },
   ]
 }
 
-fn find_seed_architecture_row(architecture: Architecture) -> Optional<SeedPackageRow> {
+fn find_seed_architecture_row(architecture: extdeps.toolchain.types.Architecture) -> std.optional.Optional<SeedPackageRow> {
   seed_package_rows().filter(row => row.architecture == architecture).first()
 }
 
 fn architecture_row_admissible(
   row: SeedPackageRow,
-  architecture: Architecture,
+  architecture: extdeps.toolchain.types.Architecture,
 ) -> Bool {
   match blocking_refusal(
     intent: PackageVerifiedSilent { silence: row.receipt },
     architecture: architecture,
   ) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 fn architecture_admits_package(
-  architecture: Architecture,
-  package: NonEmptyStr,
+  architecture: extdeps.toolchain.types.Architecture,
+  package: std.types.NonEmptyStr,
 ) -> Bool {
   seed_package_rows().filter(row =>
     row.architecture == architecture && silenced_package(receipt: row.receipt) == package
   ).count() > 0
 }
 
-fn silenced_receipt_architecture(receipt: PackageSilenceReceipt) -> Architecture {
+fn silenced_receipt_architecture(receipt: PackageSilenceReceipt) -> extdeps.toolchain.types.Architecture {
   match receipt {
     SilentReceipt { package: _, architecture: arch, observed_version: _, standing: _ } => arch
   }
@@ -508,7 +425,7 @@ fn silenced_receipt_architecture(receipt: PackageSilenceReceipt) -> Architecture
 
 fn silence_receipt_is_admitted_for(
   receipt: PackageSilenceReceipt,
-  architecture: Architecture,
+  architecture: extdeps.toolchain.types.Architecture,
 ) -> Bool {
   silenced_receipt_architecture(receipt: receipt) == architecture
     && architecture_admits_package(
@@ -517,7 +434,7 @@ fn silence_receipt_is_admitted_for(
     )
 }
 
-fn package_rows_for_architecture(architecture: Architecture) -> List<PackageIntent> {
+fn package_rows_for_architecture(architecture: extdeps.toolchain.types.Architecture) -> std.types.List<PackageIntent> {
   seed_package_rows().filter(row => row.architecture == architecture)
     .map(row => PackageVerifiedSilent { silence: row.receipt })
 }
@@ -533,7 +450,7 @@ type LoadableModuleClass =
   | UasModule
   | SdModuleModule
 
-fn loadable_module_name(driver: LoadableModuleClass) -> NonEmptyStr {
+fn loadable_module_name(driver: LoadableModuleClass) -> std.types.NonEmptyStr {
   match driver {
     NvmeBlockModule => "nvme"
     AhciPlatformModule => "ahci_platform"
@@ -547,7 +464,7 @@ fn loadable_module_name(driver: LoadableModuleClass) -> NonEmptyStr {
   }
 }
 
-fn loadable_module_kconfig_symbol(driver: LoadableModuleClass) -> NonEmptyStr {
+fn loadable_module_kconfig_symbol(driver: LoadableModuleClass) -> std.types.NonEmptyStr {
   match driver {
     NvmeBlockModule => "BLK_DEV_NVME"
     AhciPlatformModule => "SATA_AHCI_PLATFORM"
@@ -561,7 +478,7 @@ fn loadable_module_kconfig_symbol(driver: LoadableModuleClass) -> NonEmptyStr {
   }
 }
 
-fn loadable_module_kconfig_path(driver: LoadableModuleClass) -> NonEmptyStr {
+fn loadable_module_kconfig_path(driver: LoadableModuleClass) -> std.types.NonEmptyStr {
   match driver {
     NvmeBlockModule => "drivers/nvme/host/Kconfig"
     AhciPlatformModule => "drivers/ata/Kconfig"
@@ -577,7 +494,7 @@ fn loadable_module_kconfig_path(driver: LoadableModuleClass) -> NonEmptyStr {
 
 type LateDriver = KipmiIpmbDriver | KipmiSiDriver | Ast2500DrmDriver | IpmiWatchdogDriver
 
-fn late_driver_module(driver: LateDriver) -> NonEmptyStr {
+fn late_driver_module(driver: LateDriver) -> std.types.NonEmptyStr {
   match driver {
     KipmiIpmbDriver => "ipmi_ipmb"
     KipmiSiDriver => "ipmi_si"
@@ -586,7 +503,7 @@ fn late_driver_module(driver: LateDriver) -> NonEmptyStr {
   }
 }
 
-fn late_driver_kconfig_symbol(driver: LateDriver) -> NonEmptyStr {
+fn late_driver_kconfig_symbol(driver: LateDriver) -> std.types.NonEmptyStr {
   match driver {
     KipmiIpmbDriver => "IPMI_IPMB"
     KipmiSiDriver => "IPMI_SI"
@@ -595,44 +512,44 @@ fn late_driver_kconfig_symbol(driver: LateDriver) -> NonEmptyStr {
   }
 }
 
-data module_axis_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data module_axis_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "elixir.bootlin.com/linux/v6.8/source"
   }
 }
 
-data package_axis_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data package_axis_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "packages.ubuntu.com/noble/arm64"
   }
 }
 
 type PackageIntent =
-    QuestionAnswered { package: KnownPromptingPackage, answers: List<DebconfSelectionRecord> }
+    QuestionAnswered { package: KnownPromptingPackage, answers: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord> }
   | QuestionUnanswered { package: KnownPromptingPackage }
-  | UnclassifiedPackage { name: NonEmptyStr, answers: List<DebconfSelectionRecord> }
+  | UnclassifiedPackage { name: std.types.NonEmptyStr, answers: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord> }
   | PackageVerifiedSilent { silence: PackageSilenceReceipt }
 
 fn debconf_answer(
-  owner: NonEmptyStr,
-  kind: DebconfAnswerKind,
-  label: NonEmptyStr,
-  value: NonEmptyStr,
-) -> List<DebconfSelectionRecord> {
-  match debconf_answer_record(owner: owner, label: label, kind: kind, value: value) {
-    MintedSelection { record: record } => [record]
-    RefusedAtTheMint { cause: _ } => []
+  owner: std.types.NonEmptyStr,
+  kind: extdeps.debian.debconf.DebconfAnswerKind,
+  label: std.types.NonEmptyStr,
+  value: std.types.NonEmptyStr,
+) -> std.types.List<extdeps.debian.debconf.DebconfSelectionRecord> {
+  match extdeps.debian.debconf.debconf_answer_record(owner: owner, label: label, kind: kind, value: value) {
+    extdeps.debian.debconf.MintedSelection { record: record } => [record]
+    extdeps.debian.debconf.RefusedAtTheMint { cause: _ } => []
   }
 }
 
 fn debconf_answer_for(
   package: KnownPromptingPackage,
-  kind: DebconfAnswerKind,
-  label: NonEmptyStr,
-  value: NonEmptyStr,
-) -> List<DebconfSelectionRecord> {
+  kind: extdeps.debian.debconf.DebconfAnswerKind,
+  label: std.types.NonEmptyStr,
+  value: std.types.NonEmptyStr,
+) -> std.types.List<extdeps.debian.debconf.DebconfSelectionRecord> {
   debconf_answer(
     owner: known_prompting_package_name(package: package),
     kind: kind,
@@ -642,54 +559,54 @@ fn debconf_answer_for(
 }
 
 type PackageSilenceReceipt = SilentReceipt {
-  package: NonEmptyStr
-  architecture: Architecture
-  observed_version: NonEmptyStr
-  standing: CitedFigureStanding
+  package: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
+  observed_version: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn silenced_package(receipt: PackageSilenceReceipt) -> NonEmptyStr {
+fn silenced_package(receipt: PackageSilenceReceipt) -> std.types.NonEmptyStr {
   match receipt {
     SilentReceipt { package: pkg, architecture: _, observed_version: _, standing: _ } => pkg
   }
 }
 
 type PackagePromptingVerdict =
-    ClosedQuestion { name: NonEmptyStr, question: NonEmptyStr }
-  | OpenQuestion { name: NonEmptyStr, question: NonEmptyStr }
-  | UnclassifiedPrompting { name: NonEmptyStr }
-  | NothingToAsk { name: NonEmptyStr, silence: PackageSilenceReceipt }
+    ClosedQuestion { name: std.types.NonEmptyStr, question: std.types.NonEmptyStr }
+  | OpenQuestion { name: std.types.NonEmptyStr, question: std.types.NonEmptyStr }
+  | UnclassifiedPrompting { name: std.types.NonEmptyStr }
+  | NothingToAsk { name: std.types.NonEmptyStr, silence: PackageSilenceReceipt }
 
 type DebconfRequirement
-  = FixedKey { key: NonEmptyStr }
-  | ParametricKey { prefix: NonEmptyStr, answered_by: NonEmptyStr }
+  = FixedKey { key: std.types.NonEmptyStr }
+  | ParametricKey { prefix: std.types.NonEmptyStr, answered_by: std.types.NonEmptyStr }
 
-fn debconf_requirements(package: KnownPromptingPackage) -> List<DebconfRequirement> {
+fn debconf_requirements(package: KnownPromptingPackage) -> std.types.List<DebconfRequirement> {
   match package {
-    ConsoleSetupPackage => [FixedKey { key: "console-setup/ask_detect" as NonEmptyStr }]
-    KeyboardConfigurationPackage => [FixedKey { key: "keyboard-configuration/layout" as NonEmptyStr }]
+    ConsoleSetupPackage => [FixedKey { key: "console-setup/ask_detect" as std.types.NonEmptyStr }]
+    KeyboardConfigurationPackage => [FixedKey { key: "keyboard-configuration/layout" as std.types.NonEmptyStr }]
     TzdataPackage => [
-      FixedKey { key: "tzdata/Areas" as NonEmptyStr },
-      ParametricKey { prefix: "tzdata/Zones/" as NonEmptyStr, answered_by: "tzdata/Areas" as NonEmptyStr },
+      FixedKey { key: "tzdata/Areas" as std.types.NonEmptyStr },
+      ParametricKey { prefix: "tzdata/Zones/" as std.types.NonEmptyStr, answered_by: "tzdata/Areas" as std.types.NonEmptyStr },
     ]
-    PostfixPackage => [FixedKey { key: "postfix/main_mailer_type" as NonEmptyStr }]
-    NtpPackage => [FixedKey { key: "ntp/utc" as NonEmptyStr }]
-    OpenSshServerPackage => [FixedKey { key: "openssh-server/password-authentication" as NonEmptyStr }]
-    CloudInitPackage => [FixedKey { key: "cloud-init/datasources" as NonEmptyStr }]
+    PostfixPackage => [FixedKey { key: "postfix/main_mailer_type" as std.types.NonEmptyStr }]
+    NtpPackage => [FixedKey { key: "ntp/utc" as std.types.NonEmptyStr }]
+    OpenSshServerPackage => [FixedKey { key: "openssh-server/password-authentication" as std.types.NonEmptyStr }]
+    CloudInitPackage => [FixedKey { key: "cloud-init/datasources" as std.types.NonEmptyStr }]
   }
 }
 
 fn requirement_label(
-  answers: List<DebconfSelectionRecord>,
-  owner: NonEmptyStr,
+  answers: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord>,
+  owner: std.types.NonEmptyStr,
   requirement: DebconfRequirement,
-) -> Optional<NonEmptyStr> {
+) -> std.optional.Optional<std.types.NonEmptyStr> {
   match requirement {
-    FixedKey { key: key } => Present { value: key }
+    FixedKey { key: key } => std.optional.Present { value: key }
     ParametricKey { prefix: prefix, answered_by: source } =>
       match value_established_for(records: answers, owner: owner, label: source) {
-        Present { value: area } => Present { value: concat(prefix, area) as NonEmptyStr }
-        Absent => Absent
+        std.optional.Present { value: area } => std.optional.Present { value: concat(prefix, area) as std.types.NonEmptyStr }
+        std.optional.Absent => std.optional.Absent
       }
   }
 }
@@ -720,19 +637,19 @@ fn package_prompting_verdict(intent: PackageIntent) -> PackagePromptingVerdict {
 }
 
 fn value_established_for(
-  records: List<DebconfSelectionRecord>,
-  owner: NonEmptyStr,
-  label: NonEmptyStr,
-) -> Optional<NonEmptyStr> {
+  records: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord>,
+  owner: std.types.NonEmptyStr,
+  label: std.types.NonEmptyStr,
+) -> std.optional.Optional<std.types.NonEmptyStr> {
   match records {
-    Empty => Absent
+    Empty => std.optional.Absent
     Cons { head: record, tail: rest } =>
-      match debconf_selection_owner(record: record) == owner {
-        True => match debconf_selection_label(record: record) == label {
+      match extdeps.debian.debconf.debconf_selection_owner(record: record) == owner {
+        True => match extdeps.debian.debconf.debconf_selection_label(record: record) == label {
           True =>
-            match debconf_selection_answer(record: record) {
-              Present { value: _ } => Present { value: debconf_selection_value(record: record) }
-              Absent => value_established_for(records: rest, owner: owner, label: label)
+            match extdeps.debian.debconf.debconf_selection_answer(record: record) {
+              std.optional.Present { value: _ } => std.optional.Present { value: extdeps.debian.debconf.debconf_selection_value(record: record) }
+              std.optional.Absent => value_established_for(records: rest, owner: owner, label: label)
             }
           False => value_established_for(records: rest, owner: owner, label: label)
         }
@@ -741,44 +658,44 @@ fn value_established_for(
   }
 }
 
-fn all_required_keys_present(package: KnownPromptingPackage, answers: List<DebconfSelectionRecord>) -> Bool {
+fn all_required_keys_present(package: KnownPromptingPackage, answers: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord>) -> Bool {
   match first_unestablished(
     needed: debconf_requirements(package: package),
     answers: answers,
     owner: known_prompting_package_name(package: package),
   ) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 fn first_unestablished(
-  needed: List<DebconfRequirement>,
-  answers: List<DebconfSelectionRecord>,
-  owner: NonEmptyStr,
-) -> Optional<DebconfRequirement> {
+  needed: std.types.List<DebconfRequirement>,
+  answers: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord>,
+  owner: std.types.NonEmptyStr,
+) -> std.optional.Optional<DebconfRequirement> {
   match needed {
-    Empty => Absent
+    Empty => std.optional.Absent
     Cons { head: requirement, tail: rest } =>
       match requirement_label(answers: answers, owner: owner, requirement: requirement) {
-        Present { value: label } =>
+        std.optional.Present { value: label } =>
           match value_established_for(records: answers, owner: owner, label: label) {
-            Present { value: _ } => first_unestablished(needed: rest, answers: answers, owner: owner)
-            Absent => Present { value: requirement }
+            std.optional.Present { value: _ } => first_unestablished(needed: rest, answers: answers, owner: owner)
+            std.optional.Absent => std.optional.Present { value: requirement }
           }
-        Absent => Present { value: requirement }
+        std.optional.Absent => std.optional.Present { value: requirement }
       }
   }
 }
 
-fn zone_key_for_area(area: NonEmptyStr) -> NonEmptyStr {
-  concat("tzdata/Zones/", area) as NonEmptyStr
+fn zone_key_for_area(area: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat("tzdata/Zones/", area) as std.types.NonEmptyStr
 }
 
-fn established_zone_key(answers: List<DebconfSelectionRecord>, owner: NonEmptyStr) -> Optional<NonEmptyStr> {
-  match value_established_for(records: answers, owner: owner, label: "tzdata/Areas" as NonEmptyStr) {
-    Present { value: area } => Present { value: zone_key_for_area(area: area) }
-    Absent => Absent
+fn established_zone_key(answers: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord>, owner: std.types.NonEmptyStr) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match value_established_for(records: answers, owner: owner, label: "tzdata/Areas" as std.types.NonEmptyStr) {
+    std.optional.Present { value: area } => std.optional.Present { value: zone_key_for_area(area: area) }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
@@ -791,7 +708,7 @@ type KnownPromptingPackage =
   | OpenSshServerPackage
   | CloudInitPackage
 
-fn known_prompting_package_question(package: KnownPromptingPackage) -> NonEmptyStr {
+fn known_prompting_package_question(package: KnownPromptingPackage) -> std.types.NonEmptyStr {
   match package {
     ConsoleSetupPackage => "console-setup/ask_detect: which keyboard and font to use"
     KeyboardConfigurationPackage => "keyboard-configuration/layout: which layout"
@@ -804,7 +721,7 @@ fn known_prompting_package_question(package: KnownPromptingPackage) -> NonEmptyS
   }
 }
 
-fn known_prompting_package_name(package: KnownPromptingPackage) -> NonEmptyStr {
+fn known_prompting_package_name(package: KnownPromptingPackage) -> std.types.NonEmptyStr {
   match package {
     ConsoleSetupPackage => "console-setup"
     KeyboardConfigurationPackage => "keyboard-configuration"
@@ -816,7 +733,7 @@ fn known_prompting_package_name(package: KnownPromptingPackage) -> NonEmptyStr {
   }
 }
 
-fn known_prompting_packages() -> List<KnownPromptingPackage> {
+fn known_prompting_packages() -> std.types.List<KnownPromptingPackage> {
   [
     ConsoleSetupPackage,
     KeyboardConfigurationPackage,
@@ -828,13 +745,13 @@ fn known_prompting_packages() -> List<KnownPromptingPackage> {
   ]
 }
 
-type ArchiveMirrorAuthority = | NamedMirrorAuthority { host: NonEmptyStr }
+type ArchiveMirrorAuthority = | NamedMirrorAuthority { host: std.types.NonEmptyStr }
 
-type ArchiveMirror = Optional<ArchiveMirrorAuthority>
+type ArchiveMirror = std.optional.Optional<ArchiveMirrorAuthority>
 
 type SeedLocale = EnUsUtf8 | CUtf8
 
-fn seed_locale_wire(locale: SeedLocale) -> NonEmptyStr {
+fn seed_locale_wire(locale: SeedLocale) -> std.types.NonEmptyStr {
   match locale {
     EnUsUtf8 => "en_US.UTF-8"
     CUtf8 => "C.UTF-8"
@@ -842,18 +759,18 @@ fn seed_locale_wire(locale: SeedLocale) -> NonEmptyStr {
 }
 
 type AdminPasswordHandle sole_constructor {
-  secret_locator: NonEmptyStr
-  secret_version: NonEmptyStr
+  secret_locator: std.types.NonEmptyStr
+  secret_version: std.types.NonEmptyStr
 }
 
-fn admin_password_handle(secret_locator: NonEmptyStr, secret_version: NonEmptyStr) -> AdminPasswordHandle {
+fn admin_password_handle(secret_locator: std.types.NonEmptyStr, secret_version: std.types.NonEmptyStr) -> AdminPasswordHandle {
   AdminPasswordHandle { secret_locator: secret_locator, secret_version: secret_version }
 }
 
 type AdminCredentialPosture = PasswordHandle { handle: AdminPasswordHandle } | PasswordUnset
 
 type AdminAccessAuthorisation sole_constructor {
-  authorised_keys: List<SshPublicKey>
+  authorised_keys: std.types.List<extdeps.ssh.keys.SshPublicKey>
   console_entry: ConsoleEntryAuthorisation
 }
 
@@ -863,15 +780,15 @@ type ConsoleEntryAuthorisation =
 
 type ConsoleEntryUnlockReason = SerialConsoleGettyUnlocked | BmcSolConsoleUnlocked
 
-fn keys_are_the_admitted_authorisation(keys: List<SshPublicKey>) -> Bool {
+fn keys_are_the_admitted_authorisation(keys: std.types.List<extdeps.ssh.keys.SshPublicKey>) -> Bool {
   match keys {
     Empty => true
     Cons { head: key, tail: rest } =>
       match key.algorithm {
         Ed25519 =>
-          match ssh_ed25519_key_identity(material: key.material) {
-            Absent => false
-            Present { value: _ } => keys_are_the_admitted_authorisation(keys: rest)
+          match extdeps.ssh.keys.ssh_ed25519_key_identity(material: key.material) {
+            std.optional.Absent => false
+            std.optional.Present { value: _ } => keys_are_the_admitted_authorisation(keys: rest)
           }
         Rsa => false
         EcdsaP256 => false
@@ -880,26 +797,26 @@ fn keys_are_the_admitted_authorisation(keys: List<SshPublicKey>) -> Bool {
 }
 
 fn admit_admin_access_authorisation(
-  authorised_keys: List<SshPublicKey>,
+  authorised_keys: std.types.List<extdeps.ssh.keys.SshPublicKey>,
   console_entry: ConsoleEntryAuthorisation,
-) -> Optional<AdminAccessAuthorisation> {
+) -> std.optional.Optional<AdminAccessAuthorisation> {
   match keys_are_the_admitted_authorisation(keys: authorised_keys) {
-    False => Absent
+    False => std.optional.Absent
     True =>
-      match length(xs: authorised_keys) == 0 {
+      match std.algebra.length(xs: authorised_keys) == 0 {
         True =>
           match console_entry {
             ConsoleEntryUnlocked { reason: _ } =>
-              Present {
+              std.optional.Present {
                 value: AdminAccessAuthorisation {
                   authorised_keys: authorised_keys,
                   console_entry: console_entry,
                 },
               }
-            ConsoleEntryLocked => Absent
+            ConsoleEntryLocked => std.optional.Absent
           }
         False =>
-          Present {
+          std.optional.Present {
             value: AdminAccessAuthorisation {
               authorised_keys: authorised_keys,
               console_entry: console_entry,
@@ -910,12 +827,12 @@ fn admit_admin_access_authorisation(
 }
 
 fn authorised_key_count(authorisation: AdminAccessAuthorisation) -> Int {
-  length(xs: authorisation.authorised_keys)
+  std.algebra.length(xs: authorisation.authorised_keys)
 }
 
 type CeremonialKeyboardLayout = | UsLayout
 
-fn ceremonial_keyboard_layout_wire(layout: CeremonialKeyboardLayout) -> NonEmptyStr {
+fn ceremonial_keyboard_layout_wire(layout: CeremonialKeyboardLayout) -> std.types.NonEmptyStr {
   match layout { UsLayout => "us" }
 }
 
@@ -925,13 +842,13 @@ type SeedNetworkPosture {
   mirror: ArchiveMirror
 }
 
-type SeedAddressing = InstallerManaged | SeededNetplan { source: NonEmptyStr }
+type SeedAddressing = InstallerManaged | SeededNetplan { source: std.types.NonEmptyStr }
 
 type SeedAddressFamily = DualStack | Ipv4Only
 
 type TargetDiskSelector =
-    ByObservedSerial { serial: NonEmptyStr }
-  | ByCatalogIdentity { part_number: NonEmptyStr, capacity_bytes: ByteSize }
+    ByObservedSerial { serial: std.types.NonEmptyStr }
+  | ByCatalogIdentity { part_number: std.types.NonEmptyStr, capacity_bytes: std.measure.ByteSize }
 
 type DiskSelectionProvenance sole_constructor {
   selector: TargetDiskSelector
@@ -942,27 +859,27 @@ type DiskSelectionProvenance sole_constructor {
 
 fn disk_selection_provenance(
   selector: TargetDiskSelector,
-  admitted: StorageDevice,
-  observed: List<StorageDevice>,
+  admitted: extdeps.storage.types.StorageDevice,
+  observed: std.types.List<extdeps.storage.types.StorageDevice>,
 ) -> DiskSelectionProvenance admit_callers: [
-  decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "select_target_disk")
+  std.decl_ref.decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "select_target_disk")
 ] {
   DiskSelectionProvenance {
     selector: selector,
     chosen: bound_disk_identity(
       device: admitted,
       matched: candidate_count(selector: selector, observed: observed),
-      observed: length(xs: observed),
+      observed: std.algebra.length(xs: observed),
     ),
     matched: candidate_count(selector: selector, observed: observed),
-    observed: length(xs: observed),
+    observed: std.algebra.length(xs: observed),
   }
 }
 
-fn bound_disk_identity(device: StorageDevice, matched: Int, observed: Int) -> BoundDiskEvidence {
-  match storage_device_serial(d: device) {
-    Present { value: serial } => BoundDisk { serial: serial, matched: matched, observed: observed }
-    Absent => BoundDiskUnread { part_number: candidate_identity_label(device: device) }
+fn bound_disk_identity(device: extdeps.storage.types.StorageDevice, matched: Int, observed: Int) -> BoundDiskEvidence {
+  match extdeps.storage.types.storage_device_serial(d: device) {
+    std.optional.Present { value: serial } => BoundDisk { serial: serial, matched: matched, observed: observed }
+    std.optional.Absent => BoundDiskUnread { part_number: candidate_identity_label(device: device) }
   }
 }
 
@@ -978,59 +895,59 @@ type TargetDiskSelection
 
 type DiskSelectionRefusalCause
   = NoDiskMatches { selector: TargetDiskSelector }
-  | MultipleDisksMatch { selector: TargetDiskSelector, candidates: List<NonEmptyStr> }
-  | CandidateIdentityUnobserved { part_number: NonEmptyStr }
-  | CandidateIsNotPersistent { serial: NonEmptyStr, persistence: PersistenceKind }
+  | MultipleDisksMatch { selector: TargetDiskSelector, candidates: std.types.List<std.types.NonEmptyStr> }
+  | CandidateIdentityUnobserved { part_number: std.types.NonEmptyStr }
+  | CandidateIsNotPersistent { serial: std.types.NonEmptyStr, persistence: extdeps.storage.types.PersistenceKind }
 
-fn selector_matches_rule(selector: TargetDiskSelector, device: StorageDevice) -> Bool {
+fn selector_matches_rule(selector: TargetDiskSelector, device: extdeps.storage.types.StorageDevice) -> Bool {
   match selector {
     ByObservedSerial { serial: wanted } =>
-      match storage_device_serial(d: device) {
-        Present { value: observed } => observed == wanted
-        Absent => false
+      match extdeps.storage.types.storage_device_serial(d: device) {
+        std.optional.Present { value: observed } => observed == wanted
+        std.optional.Absent => false
       }
     ByCatalogIdentity { part_number: wanted_part, capacity_bytes: wanted_capacity } =>
       match device {
-        NvmeDevice { catalog: c, serial: _, persistence: _ } =>
-          c.part_number == wanted_part && measure_le(a: c.capacity_bytes, b: wanted_capacity) && measure_le(a: wanted_capacity, b: c.capacity_bytes)
-        BareDevice { capacity: _, medium: _, serial: _, read_bandwidth: _, write_bandwidth: _, persistence: _ } => false
+        extdeps.storage.types.NvmeDevice { catalog: c, serial: _, persistence: _ } =>
+          c.part_number == wanted_part && std.measure.measure_le(a: c.capacity_bytes, b: wanted_capacity) && std.measure.measure_le(a: wanted_capacity, b: c.capacity_bytes)
+        extdeps.storage.types.BareDevice { capacity: _, medium: _, serial: _, read_bandwidth: _, write_bandwidth: _, persistence: _ } => false
       }
   }
 }
 
-fn selector_admits_observed(selector: TargetDiskSelector, device: StorageDevice) -> Bool {
+fn selector_admits_observed(selector: TargetDiskSelector, device: extdeps.storage.types.StorageDevice) -> Bool {
   selector_matches_rule(selector: selector, device: device) && disk_may_be_erased_onto(device: device)
 }
 
 fn select_target_disk(
   selector: TargetDiskSelector,
-  observed: List<StorageDevice>,
+  observed: std.types.List<extdeps.storage.types.StorageDevice>,
 ) -> TargetDiskSelection {
   let unexamined = match first_unexamined_candidate(selector: selector, observed: observed) {
-    Present { value: cause } => SelectionRefused { cause: cause }
-    Absent =>
+    std.optional.Present { value: cause } => SelectionRefused { cause: cause }
+    std.optional.Absent =>
       match candidate_count(selector: selector, observed: observed) {
         0 => SelectionRefused { cause: NoDiskMatches { selector: selector } }
         _ =>
           match admissible_count(selector: selector, observed: observed) {
             0 => match matched_candidate(selector: selector, observed: observed) {
-              Present { value: offender } => SelectionRefused {
+              std.optional.Present { value: offender } => SelectionRefused {
                 cause: CandidateIsNotPersistent {
                   serial: candidate_identity_label(device: offender),
-                  persistence: storage_device_persistence(d: offender),
+                  persistence: extdeps.storage.types.storage_device_persistence(d: offender),
                 },
               }
-              Absent => SelectionRefused { cause: NoDiskMatches { selector: selector } }
+              std.optional.Absent => SelectionRefused { cause: NoDiskMatches { selector: selector } }
             }
             1 => match admissible_candidate(selector: selector, observed: observed) {
-              Present { value: only } => DiskSelected {
+              std.optional.Present { value: only } => DiskSelected {
                 provenance: disk_selection_provenance(
                   selector: selector,
                   admitted: only,
                   observed: observed,
                 ),
               }
-              Absent => SelectionRefused { cause: NoDiskMatches { selector: selector } }
+              std.optional.Absent => SelectionRefused { cause: NoDiskMatches { selector: selector } }
             }
             _ => SelectionRefused {
               cause: MultipleDisksMatch {
@@ -1044,32 +961,32 @@ fn select_target_disk(
   unexamined
 }
 
-fn disk_erase_authorisation(device: StorageDevice) -> Optional<PersistenceKind> {
-  match storage_device_persistence(d: device) {
-    Persistent => Present { value: Persistent }
-    Ephemeral => Absent
-    CachedMirror => Absent
+fn disk_erase_authorisation(device: extdeps.storage.types.StorageDevice) -> std.optional.Optional<extdeps.storage.types.PersistenceKind> {
+  match extdeps.storage.types.storage_device_persistence(d: device) {
+    extdeps.storage.types.Persistent => std.optional.Present { value: extdeps.storage.types.Persistent }
+    extdeps.storage.types.Ephemeral => std.optional.Absent
+    extdeps.storage.types.CachedMirror => std.optional.Absent
   }
 }
-fn disk_may_be_erased_onto(device: StorageDevice) -> Bool {
+fn disk_may_be_erased_onto(device: extdeps.storage.types.StorageDevice) -> Bool {
   match disk_erase_authorisation(device: device) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn candidate_count(selector: TargetDiskSelector, observed: List<StorageDevice>) -> Int {
+fn candidate_count(selector: TargetDiskSelector, observed: std.types.List<extdeps.storage.types.StorageDevice>) -> Int {
   observed.filter(device => selector_matches_rule(selector: selector, device: device)).length()
 }
 
 fn matched_candidate(
   selector: TargetDiskSelector,
-  observed: List<StorageDevice>,
-) -> Optional<StorageDevice> {
+  observed: std.types.List<extdeps.storage.types.StorageDevice>,
+) -> std.optional.Optional<extdeps.storage.types.StorageDevice> {
   observed.filter(device => selector_matches_rule(selector: selector, device: device)).first()
 }
 
-fn admissible_count(selector: TargetDiskSelector, observed: List<StorageDevice>) -> Int {
+fn admissible_count(selector: TargetDiskSelector, observed: std.types.List<extdeps.storage.types.StorageDevice>) -> Int {
   observed
     .filter(device => selector_matches_rule(selector: selector, device: device))
     .filter(device => disk_may_be_erased_onto(device: device))
@@ -1078,8 +995,8 @@ fn admissible_count(selector: TargetDiskSelector, observed: List<StorageDevice>)
 
 fn admissible_candidate(
   selector: TargetDiskSelector,
-  observed: List<StorageDevice>,
-) -> Optional<StorageDevice> {
+  observed: std.types.List<extdeps.storage.types.StorageDevice>,
+) -> std.optional.Optional<extdeps.storage.types.StorageDevice> {
   observed
     .filter(device => selector_matches_rule(selector: selector, device: device))
     .filter(device => disk_may_be_erased_onto(device: device))
@@ -1088,8 +1005,8 @@ fn admissible_candidate(
 
 fn admissible_candidate_labels(
   selector: TargetDiskSelector,
-  observed: List<StorageDevice>,
-) -> List<NonEmptyStr> {
+  observed: std.types.List<extdeps.storage.types.StorageDevice>,
+) -> std.types.List<std.types.NonEmptyStr> {
   observed
     .filter(device => selector_matches_rule(selector: selector, device: device))
     .filter(device => disk_may_be_erased_onto(device: device))
@@ -1098,52 +1015,52 @@ fn admissible_candidate_labels(
 
 fn matched_candidate_serials(
   selector: TargetDiskSelector,
-  observed: List<StorageDevice>,
-) -> List<NonEmptyStr> {
+  observed: std.types.List<extdeps.storage.types.StorageDevice>,
+) -> std.types.List<std.types.NonEmptyStr> {
   observed
     .filter(device => selector_matches_rule(selector: selector, device: device))
     .map(device => candidate_identity_label(device: device))
 }
 
-fn candidate_identity_label(device: StorageDevice) -> NonEmptyStr {
-  match storage_device_serial(d: device) {
-    Present { value: serial } => serial
-    Absent => match device {
-      NvmeDevice { catalog: c, serial: _, persistence: _ } => c.part_number
-      BareDevice { capacity: _, medium: _, serial: _, read_bandwidth: _, write_bandwidth: _, persistence: _ } =>
-        "device-without-serial-or-part-number" as NonEmptyStr
+fn candidate_identity_label(device: extdeps.storage.types.StorageDevice) -> std.types.NonEmptyStr {
+  match extdeps.storage.types.storage_device_serial(d: device) {
+    std.optional.Present { value: serial } => serial
+    std.optional.Absent => match device {
+      extdeps.storage.types.NvmeDevice { catalog: c, serial: _, persistence: _ } => c.part_number
+      extdeps.storage.types.BareDevice { capacity: _, medium: _, serial: _, read_bandwidth: _, write_bandwidth: _, persistence: _ } =>
+        "device-without-serial-or-part-number" as std.types.NonEmptyStr
     },
   }
 }
 
 fn first_unexamined_candidate(
   selector: TargetDiskSelector,
-  observed: List<StorageDevice>,
-) -> Optional<DiskSelectionRefusalCause> {
+  observed: std.types.List<extdeps.storage.types.StorageDevice>,
+) -> std.optional.Optional<DiskSelectionRefusalCause> {
   match observed {
-    Empty => Absent
+    Empty => std.optional.Absent
     Cons { head: device, tail: rest } =>
       match unexamined_candidate(selector: selector, device: device) {
-        Present { value: cause } => Present { value: cause }
-        Absent => first_unexamined_candidate(selector: selector, observed: rest)
+        std.optional.Present { value: cause } => std.optional.Present { value: cause }
+        std.optional.Absent => first_unexamined_candidate(selector: selector, observed: rest)
       }
   }
 }
 
 fn unexamined_candidate(
   selector: TargetDiskSelector,
-  device: StorageDevice,
-) -> Optional<DiskSelectionRefusalCause> {
+  device: extdeps.storage.types.StorageDevice,
+) -> std.optional.Optional<DiskSelectionRefusalCause> {
   match selector {
-    ByCatalogIdentity { part_number: _, capacity_bytes: _ } => Absent
+    ByCatalogIdentity { part_number: _, capacity_bytes: _ } => std.optional.Absent
     ByObservedSerial { serial: _ } =>
-      match storage_device_serial(d: device) {
-        Present { value: _ } => Absent
-        Absent => match device {
-          NvmeDevice { catalog: c, serial: _, persistence: _ } =>
-            Present { value: CandidateIdentityUnobserved { part_number: c.part_number } }
-          BareDevice { capacity: _, medium: _, serial: _, read_bandwidth: _, write_bandwidth: _, persistence: _ } =>
-            Absent
+      match extdeps.storage.types.storage_device_serial(d: device) {
+        std.optional.Present { value: _ } => std.optional.Absent
+        std.optional.Absent => match device {
+          extdeps.storage.types.NvmeDevice { catalog: c, serial: _, persistence: _ } =>
+            std.optional.Present { value: CandidateIdentityUnobserved { part_number: c.part_number } }
+          extdeps.storage.types.BareDevice { capacity: _, medium: _, serial: _, read_bandwidth: _, write_bandwidth: _, persistence: _ } =>
+            std.optional.Absent
         }
       }
   }
@@ -1154,12 +1071,12 @@ type SeedAudit
   | SeedRefused { cause: SeedInteractiveCause }
 
 type SeedInteractiveCause
-  = PackagePrompts { name: NonEmptyStr, question: NonEmptyStr }
-  | PackagePromptingUnclassified { name: NonEmptyStr }
+  = PackagePrompts { name: std.types.NonEmptyStr, question: std.types.NonEmptyStr }
+  | PackagePromptingUnclassified { name: std.types.NonEmptyStr }
   | AddressingIsInstallerManaged
   | ArchiveMirrorAbsent
   | NoEntrypointAtAll
-  | PackageSilenceUnestablishedForArchitecture { name: NonEmptyStr, architecture: NonEmptyStr }
+  | PackageSilenceUnestablishedForArchitecture { name: std.types.NonEmptyStr, architecture: std.types.NonEmptyStr }
   | KeyOnlyPostureAdmitsNoKeys
   | PxeClientArchitectureUnobserved
 
@@ -1170,31 +1087,31 @@ type NonInteractiveProof {
 
 type NonInteractiveConsoleStanza = ConsoleSuppressed | ConsoleAnsweredByUnattended
 
-fn console_stanza_for(strategy: BootControlTarget, client_arch: DhcpProcessorArchitecture?) -> NonInteractiveConsoleStanza? {
+fn console_stanza_for(strategy: gunbc.boot_artifact_delivery.BootControlTarget, client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?) -> NonInteractiveConsoleStanza? {
   match strategy {
-    BootFromRemovableMedia => Present { value: ConsoleSuppressed }
-    BootFromUefiHttp => Present { value: ConsoleAnsweredByUnattended }
-    BootFromNetworkPxe =>
+    gunbc.boot_artifact_delivery.BootFromRemovableMedia => std.optional.Present { value: ConsoleSuppressed }
+    gunbc.boot_artifact_delivery.BootFromUefiHttp => std.optional.Present { value: ConsoleAnsweredByUnattended }
+    gunbc.boot_artifact_delivery.BootFromNetworkPxe =>
       match client_arch {
-        Absent => none
-        Present { value: BiosX86 } => Present { value: ConsoleSuppressed }
-        Present { value: UefiX86_64 } => Present { value: ConsoleAnsweredByUnattended }
-        Present { value: UefiArm64 } => Present { value: ConsoleAnsweredByUnattended }
-        Present { value: HttpBootX86_64 } => Present { value: ConsoleAnsweredByUnattended }
-        Present { value: HttpBootArm64 } => Present { value: ConsoleAnsweredByUnattended }
+        std.optional.Absent => none
+        std.optional.Present { value: extdeps.provisioning.dhcp_client_arch.BiosX86 } => std.optional.Present { value: ConsoleSuppressed }
+        std.optional.Present { value: extdeps.provisioning.dhcp_client_arch.UefiX86_64 } => std.optional.Present { value: ConsoleAnsweredByUnattended }
+        std.optional.Present { value: extdeps.provisioning.dhcp_client_arch.UefiArm64 } => std.optional.Present { value: ConsoleAnsweredByUnattended }
+        std.optional.Present { value: extdeps.provisioning.dhcp_client_arch.HttpBootX86_64 } => std.optional.Present { value: ConsoleAnsweredByUnattended }
+        std.optional.Present { value: extdeps.provisioning.dhcp_client_arch.HttpBootArm64 } => std.optional.Present { value: ConsoleAnsweredByUnattended }
       }
   }
 }
 
 fn audit_ubuntu_autoinstall_seed(
   network: SeedNetworkPosture,
-  install_packages: List<PackageIntent>,
-  late_packages: List<PackageIntent>,
+  install_packages: std.types.List<PackageIntent>,
+  late_packages: std.types.List<PackageIntent>,
   locale: SeedLocale,
   entry: AdminAccessAuthorisation,
-  strategy: BootControlTarget,
-  client_arch: DhcpProcessorArchitecture?,
-  architecture: Architecture,
+  strategy: gunbc.boot_artifact_delivery.BootControlTarget,
+  client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?,
+  architecture: extdeps.toolchain.types.Architecture,
   credential: AdminCredentialPosture,
 ) -> SeedAudit {
   match key_only_posture_admits_no_entry(credential: credential, entry: entry) {
@@ -1202,7 +1119,7 @@ fn audit_ubuntu_autoinstall_seed(
     False =>
       match entry.console_entry {
         ConsoleEntryLocked =>
-          match length(xs: entry.authorised_keys) {
+          match std.algebra.length(xs: entry.authorised_keys) {
             0 =>
               SeedRefused {
                 cause: NoEntrypointAtAll,
@@ -1237,7 +1154,7 @@ fn key_only_posture_admits_no_entry(
   match credential {
     PasswordHandle { handle: _ } => false
     PasswordUnset =>
-      match length(xs: entry.authorised_keys) {
+      match std.algebra.length(xs: entry.authorised_keys) {
         0 => true
         n => false
       }
@@ -1246,32 +1163,32 @@ fn key_only_posture_admits_no_entry(
 
 fn audit_seed_interactivity(
   network: SeedNetworkPosture,
-  install_packages: List<PackageIntent>,
-  late_packages: List<PackageIntent>,
+  install_packages: std.types.List<PackageIntent>,
+  late_packages: std.types.List<PackageIntent>,
   locale: SeedLocale,
-  strategy: BootControlTarget,
-  client_arch: DhcpProcessorArchitecture?,
-  architecture: Architecture,
+  strategy: gunbc.boot_artifact_delivery.BootControlTarget,
+  client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?,
+  architecture: extdeps.toolchain.types.Architecture,
 ) -> SeedAudit {
   match prompt_over_locale(locale: locale) {
-    Present { value: question } =>
-      SeedRefused { cause: PackagePrompts { name: "locale" as NonEmptyStr, question: question } }
-    Absent =>
+    std.optional.Present { value: question } =>
+      SeedRefused { cause: PackagePrompts { name: "locale" as std.types.NonEmptyStr, question: question } }
+    std.optional.Absent =>
       match network.mirror {
-        Absent => SeedRefused { cause: ArchiveMirrorAbsent }
-        Present { value: _ } =>
+        std.optional.Absent => SeedRefused { cause: ArchiveMirrorAbsent }
+        std.optional.Present { value: _ } =>
           match network.addressing {
             InstallerManaged => SeedRefused { cause: AddressingIsInstallerManaged }
             SeededNetplan { source: _ } =>
               match first_blocking_refusal(intents: install_packages, architecture: architecture) {
-                Present { value: offender } => SeedRefused { cause: offender }
-                Absent =>
+                std.optional.Present { value: offender } => SeedRefused { cause: offender }
+                std.optional.Absent =>
                   match first_blocking_refusal(intents: late_packages, architecture: architecture) {
-                    Present { value: late_offender } => SeedRefused { cause: late_offender }
-                    Absent =>
+                    std.optional.Present { value: late_offender } => SeedRefused { cause: late_offender }
+                    std.optional.Absent =>
                       match console_stanza_for(strategy: strategy, client_arch: client_arch) {
-                        Absent => SeedRefused { cause: PxeClientArchitectureUnobserved }
-                        Present { value: stanza } =>
+                        std.optional.Absent => SeedRefused { cause: PxeClientArchitectureUnobserved }
+                        std.optional.Present { value: stanza } =>
                           SeedIsNonInteractive {
                             evidence: NonInteractiveProof {
                               questions_closed: questions_closed_count(
@@ -1290,41 +1207,41 @@ fn audit_seed_interactivity(
   }
 }
 
-fn prompt_over_locale(locale: SeedLocale) -> Optional<NonEmptyStr> {
+fn prompt_over_locale(locale: SeedLocale) -> std.optional.Optional<std.types.NonEmptyStr> {
   match locale {
-    EnUsUtf8 => Absent
-    CUtf8 => Absent
+    EnUsUtf8 => std.optional.Absent
+    CUtf8 => std.optional.Absent
   }
 }
 
 fn first_blocking_refusal(
-  intents: List<PackageIntent>,
-  architecture: Architecture,
-) -> Optional<SeedInteractiveCause> {
+  intents: std.types.List<PackageIntent>,
+  architecture: extdeps.toolchain.types.Architecture,
+) -> std.optional.Optional<SeedInteractiveCause> {
   match intents {
-    Empty => Absent
+    Empty => std.optional.Absent
     Cons { head: head, tail: rest } =>
       match blocking_refusal(intent: head, architecture: architecture) {
-        Present { value: cause } => Present { value: cause }
-        Absent => first_blocking_refusal(intents: rest, architecture: architecture)
+        std.optional.Present { value: cause } => std.optional.Present { value: cause }
+        std.optional.Absent => first_blocking_refusal(intents: rest, architecture: architecture)
       }
   }
 }
 
 fn blocking_refusal(
   intent: PackageIntent,
-  architecture: Architecture,
-) -> Optional<SeedInteractiveCause> {
+  architecture: extdeps.toolchain.types.Architecture,
+) -> std.optional.Optional<SeedInteractiveCause> {
   match package_prompting_verdict(intent: intent) {
-    ClosedQuestion { name: _, question: _ } => Absent
-    OpenQuestion { name: prompted, question: asked } => Present {
+    ClosedQuestion { name: _, question: _ } => std.optional.Absent
+    OpenQuestion { name: prompted, question: asked } => std.optional.Present {
       value: PackagePrompts { name: prompted, question: asked },
     }
-    UnclassifiedPrompting { name: un } => Present { value: PackagePromptingUnclassified { name: un } }
+    UnclassifiedPrompting { name: un } => std.optional.Present { value: PackagePromptingUnclassified { name: un } }
     NothingToAsk { name: asked_name, silence: silence } =>
       match silence_receipt_is_admitted_for(receipt: silence, architecture: architecture) {
-        True => Absent
-        False => Present {
+        True => std.optional.Absent
+        False => std.optional.Present {
           value: PackageSilenceUnestablishedForArchitecture {
             name: asked_name,
             architecture: architecture_token(architecture: architecture),
@@ -1344,8 +1261,8 @@ fn intent_answered_its_question(intent: PackageIntent) -> Bool {
 }
 
 fn questions_closed_count(
-  install_packages: List<PackageIntent>,
-  late_packages: List<PackageIntent>,
+  install_packages: std.types.List<PackageIntent>,
+  late_packages: std.types.List<PackageIntent>,
   network: SeedNetworkPosture,
 ) -> Int {
   let closed = install_packages.filter(intent => intent_answered_its_question(intent: intent)).length() + late_packages.filter(intent => intent_answered_its_question(intent: intent)).length()
@@ -1354,8 +1271,8 @@ fn questions_closed_count(
     InstallerManaged => 0
   }
   let mirror_closed = match network.mirror {
-    Present { value: _ } => 1
-    Absent => 0
+    std.optional.Present { value: _ } => 1
+    std.optional.Absent => 0
   }
   closed + addressing_closed + mirror_closed + 1
 }
@@ -1363,18 +1280,18 @@ fn questions_closed_count(
 type UbuntuAutoinstallSeed sole_constructor {
   target: ProvisioningTargetStanding,
   network: SeedNetworkPosture,
-  install_drivers: List<SeedInstallDriver>,
-  loadable_modules: List<LoadableModuleClass>,
-  late_drivers: List<LateDriver>,
-  install_packages: List<PackageIntent>,
-  late_packages: List<PackageIntent>,
+  install_drivers: std.types.List<SeedInstallDriver>,
+  loadable_modules: std.types.List<LoadableModuleClass>,
+  late_drivers: std.types.List<LateDriver>,
+  install_packages: std.types.List<PackageIntent>,
+  late_packages: std.types.List<PackageIntent>,
   disk: TargetDiskSelector,
   entry: AdminAccessAuthorisation,
   credential: AdminCredentialPosture,
-  password_read: Optional<AdminPasswordHashReceipt>,
+  password_read: std.optional.Optional<AdminPasswordHashReceipt>,
   locale: SeedLocale,
-  delivery: BootControlTarget,
-  client_arch: DhcpProcessorArchitecture?,
+  delivery: gunbc.boot_artifact_delivery.BootControlTarget,
+  client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?,
   keyboard: CeremonialKeyboardLayout,
   proof: NonInteractiveProof,
 }
@@ -1382,27 +1299,27 @@ type UbuntuAutoinstallSeed sole_constructor {
 fn build_ubuntu_autoinstall_seed(
   target: ProvisioningTargetAdmission,
   network: SeedNetworkPosture,
-  install_drivers: List<SeedInstallDriver>,
-  loadable_modules: List<LoadableModuleClass>,
-  late_drivers: List<LateDriver>,
-  install_packages: List<PackageIntent>,
-  late_packages: List<PackageIntent>,
+  install_drivers: std.types.List<SeedInstallDriver>,
+  loadable_modules: std.types.List<LoadableModuleClass>,
+  late_drivers: std.types.List<LateDriver>,
+  install_packages: std.types.List<PackageIntent>,
+  late_packages: std.types.List<PackageIntent>,
   disk: TargetDiskSelector,
   entry: AdminAccessAuthorisation,
   credential: AdminCredentialPosture,
-  password_read: Optional<AdminPasswordHashReceipt>,
+  password_read: std.optional.Optional<AdminPasswordHashReceipt>,
   locale: SeedLocale,
-  solution: BootDeliverySolution,
+  solution: gunbc.boot_artifact_delivery.BootDeliverySolution,
   keyboard: CeremonialKeyboardLayout,
-) -> Optional<UbuntuAutoinstallSeed> {
+) -> std.optional.Optional<UbuntuAutoinstallSeed> {
   match solution {
-    BootDeliveryRefused { cause: _ } => Absent
-    BootDeliveryPlanned { plan: unadmitted } =>
-      match admit_boot_delivery_plan(plan: unadmitted) {
-        BootDeliveryPlanIncoherent { cause: _ } => Absent
-        BootDeliveryPlanAdmitted { plan: planned } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => std.optional.Absent
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: unadmitted } =>
+      match gunbc.boot_artifact_delivery.admit_boot_delivery_plan(plan: unadmitted) {
+        gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherent { cause: _ } => std.optional.Absent
+        gunbc.boot_artifact_delivery.BootDeliveryPlanAdmitted { plan: planned } =>
           if plan_artifact_serves_target(plan: planned, target: target) == false {
-            Absent
+            std.optional.Absent
           } else {
           build_seed_for_control(
           target: target, network: network, install_drivers: install_drivers, loadable_modules: loadable_modules,
@@ -1415,16 +1332,16 @@ fn build_ubuntu_autoinstall_seed(
   }
 }
 
-fn plan_artifact_serves_target(plan: BootDeliveryPlan, target: ProvisioningTargetAdmission) -> Bool {
+fn plan_artifact_serves_target(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, target: ProvisioningTargetAdmission) -> Bool {
   match target {
     TargetAdmitted { standing: admitted } => admitted.architecture == plan.artifact.architecture
     TargetRefused { reason: _ } => true
   }
 }
 
-fn plan_observed_client_arch(plan: BootDeliveryPlan) -> DhcpProcessorArchitecture? {
+fn plan_observed_client_arch(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan) -> extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture? {
   match plan.delivery {
-    PxeChainBoot { evidence: e } => Present { value: e.client.client.arch }
+    gunbc.boot_artifact_delivery.PxeChainBoot { evidence: e } => std.optional.Present { value: e.client.client.arch }
     _ => none
   }
 }
@@ -1432,26 +1349,26 @@ fn plan_observed_client_arch(plan: BootDeliveryPlan) -> DhcpProcessorArchitectur
 fn build_seed_for_control(
   target: ProvisioningTargetAdmission,
   network: SeedNetworkPosture,
-  install_drivers: List<SeedInstallDriver>,
-  loadable_modules: List<LoadableModuleClass>,
-  late_drivers: List<LateDriver>,
-  install_packages: List<PackageIntent>,
-  late_packages: List<PackageIntent>,
+  install_drivers: std.types.List<SeedInstallDriver>,
+  loadable_modules: std.types.List<LoadableModuleClass>,
+  late_drivers: std.types.List<LateDriver>,
+  install_packages: std.types.List<PackageIntent>,
+  late_packages: std.types.List<PackageIntent>,
   disk: TargetDiskSelector,
   entry: AdminAccessAuthorisation,
   credential: AdminCredentialPosture,
-  password_read: Optional<AdminPasswordHashReceipt>,
+  password_read: std.optional.Optional<AdminPasswordHashReceipt>,
   locale: SeedLocale,
-  delivery: BootControlTarget,
-  client_arch: DhcpProcessorArchitecture?,
+  delivery: gunbc.boot_artifact_delivery.BootControlTarget,
+  client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?,
   keyboard: CeremonialKeyboardLayout,
-) -> Optional<UbuntuAutoinstallSeed> admit_callers: [
-  decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "build_ubuntu_autoinstall_seed"),
-  decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_witness", decl_name: "build_seed_fixture_with_modules"),
-  decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_witness", decl_name: "build_seed_fixture_under_rule"),
+) -> std.optional.Optional<UbuntuAutoinstallSeed> admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "build_ubuntu_autoinstall_seed"),
+  std.decl_ref.decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_witness", decl_name: "build_seed_fixture_with_modules"),
+  std.decl_ref.decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_witness", decl_name: "build_seed_fixture_under_rule"),
 ] {
   match target {
-    TargetRefused { reason: _ } => Absent
+    TargetRefused { reason: _ } => std.optional.Absent
     TargetAdmitted { standing: admitted } =>
       match audit_ubuntu_autoinstall_seed(
         network: network,
@@ -1464,12 +1381,12 @@ fn build_seed_for_control(
         architecture: admitted.architecture,
         credential: credential,
       ) {
-        SeedRefused { cause: _ } => Absent
+        SeedRefused { cause: _ } => std.optional.Absent
         SeedIsNonInteractive { evidence: established } =>
           match receipt_pairs_credential(credential: credential, password_read: password_read) {
-            False => Absent
+            False => std.optional.Absent
             True =>
-              Present {
+              std.optional.Present {
                 value: UbuntuAutoinstallSeed {
                 target: admitted,
                 network: network,
@@ -1496,18 +1413,18 @@ fn build_seed_for_control(
 
 fn receipt_pairs_credential(
   credential: AdminCredentialPosture,
-  password_read: Optional<AdminPasswordHashReceipt>,
+  password_read: std.optional.Optional<AdminPasswordHashReceipt>,
 ) -> Bool {
   match credential {
     PasswordUnset =>
       match password_read {
-        Absent => true
-        Present { value: _ } => false
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
     PasswordHandle { handle: source } =>
       match password_read {
-        Absent => true
-        Present { value: issued } => receipt_matches_handle(handle: source, issued: issued)
+        std.optional.Absent => true
+        std.optional.Present { value: issued } => receipt_matches_handle(handle: source, issued: issued)
       }
   }
 }
@@ -1516,7 +1433,7 @@ fn receipt_matches_handle(handle: AdminPasswordHandle, issued: AdminPasswordHash
   issued.secret_locator == handle.secret_locator && issued.secret_version == handle.secret_version
 }
 
-type AdminPasswordHashReceipt sole_constructor { crypt_digest: NonEmptyStr, secret_locator: NonEmptyStr, secret_version: NonEmptyStr }
+type AdminPasswordHashReceipt sole_constructor { crypt_digest: std.types.NonEmptyStr, secret_locator: std.types.NonEmptyStr, secret_version: std.types.NonEmptyStr }
 
 type AdminPasswordReceiptResult = ReceiptAccepted { receipt: AdminPasswordHashReceipt } | ReceiptRefused { cause: AdminPasswordRefusalCause }
 
@@ -1527,24 +1444,24 @@ type AdminPasswordRefusalCause
   | SchemeUnsupported
   | RoundsMalformed
   | SaltAbsent
-  | SaltTooLong { length: CharacterCount, ceiling: CharacterCount }
+  | SaltTooLong { length: std.measure.CharacterCount, ceiling: std.measure.CharacterCount }
   | SaltHoldsForbiddenCharacter
   | DigestAbsent
-  | DigestWrongLength { length: CharacterCount, expected: CharacterCount }
+  | DigestWrongLength { length: std.measure.CharacterCount, expected: std.measure.CharacterCount }
   | DigestNotInCryptAlphabet
-  | SettingHoldsReservedCharacter { reserved: NonEmptyStr }
+  | SettingHoldsReservedCharacter { reserved: std.types.NonEmptyStr }
   | CredentialHandleUnset
 
 fn admin_password_hash_receipt(
   credential: AdminCredentialPosture,
-  crypt_digest: NonEmptyStr,
+  crypt_digest: std.types.NonEmptyStr,
 ) -> AdminPasswordReceiptResult {
   match credential {
     PasswordUnset => ReceiptRefused { cause: CredentialHandleUnset }
     PasswordHandle { handle: source } =>
       match admin_digest_refusal(crypt_digest: crypt_digest) {
-        Present { value: cause } => ReceiptRefused { cause: cause }
-        Absent => ReceiptAccepted {
+        std.optional.Present { value: cause } => ReceiptRefused { cause: cause }
+        std.optional.Absent => ReceiptAccepted {
           receipt: AdminPasswordHashReceipt {
             crypt_digest: crypt_digest,
             secret_locator: source.secret_locator,
@@ -1555,9 +1472,9 @@ fn admin_password_hash_receipt(
   }
 }
 
-fn admin_digest_refusal(crypt_digest: NonEmptyStr) -> Optional<AdminPasswordRefusalCause> {
+fn admin_digest_refusal(crypt_digest: std.types.NonEmptyStr) -> std.optional.Optional<AdminPasswordRefusalCause> {
   let segments = (crypt_digest as String).split(sep: "$")
-  let count = length(xs: segments)
+  let count = std.algebra.length(xs: segments)
   let layout = crypt_layout(segments: segments, count: count)
   first_refusal(
     causes: [
@@ -1573,96 +1490,96 @@ fn admin_digest_refusal(crypt_digest: NonEmptyStr) -> Optional<AdminPasswordRefu
 }
 
 type CryptLibraryVerdict
-  = LibraryAccepted { setting: NonEmptyStr }
-  | LibraryAcceptedButNotAStoredHash { setting: NonEmptyStr, gap: UnstoredHashGap }
-  | LibraryRefused { setting: NonEmptyStr }
+  = LibraryAccepted { setting: std.types.NonEmptyStr }
+  | LibraryAcceptedButNotAStoredHash { setting: std.types.NonEmptyStr, gap: UnstoredHashGap }
+  | LibraryRefused { setting: std.types.NonEmptyStr }
 
 type UnstoredHashGap
   = GapCostFormMissingSalt { fields_seen: Int }
   | GapUnaccountedFieldBeforeSalt { fields_seen: Int }
 
 type CryptLibraryAcceptance {
-  observed_build: NonEmptyStr,
-  observed_on: List<NonEmptyStr>,
-  verdicts: List<CryptLibraryVerdict>,
-  owed: Optional<NonEmptyStr>,
+  observed_build: std.types.NonEmptyStr,
+  observed_on: std.types.List<std.types.NonEmptyStr>,
+  verdicts: std.types.List<CryptLibraryVerdict>,
+  owed: std.optional.Optional<std.types.NonEmptyStr>,
 }
 
 data crypt_library_acceptance: CryptLibraryAcceptance = CryptLibraryAcceptance {
-  observed_build: "libcrypt1 1:4.4.36-4build1 (Ubuntu Noble), libcrypt.so.1.1.0, crypt_r(password, setting)" as NonEmptyStr,
+  observed_build: "libcrypt1 1:4.4.36-4build1 (Ubuntu Noble), libcrypt.so.1.1.0, crypt_r(password, setting)" as std.types.NonEmptyStr,
   observed_on: [
-    "amd64 Noble, the archive build linked directly" as NonEmptyStr,
-    "arm64 Noble native (the target architecture)" as NonEmptyStr,
-    "the CI image, Debian libcrypt1 4.4.38-1" as NonEmptyStr,
+    "amd64 Noble, the archive build linked directly" as std.types.NonEmptyStr,
+    "arm64 Noble native (the target architecture)" as std.types.NonEmptyStr,
+    "the CI image, Debian libcrypt1 4.4.38-1" as std.types.NonEmptyStr,
   ],
   verdicts: [
-    LibraryAccepted { setting: "$6$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryAccepted { setting: "$6$rounds=1000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryAccepted { setting: "$6$rounds=999999999$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryAccepted { setting: "$6$~a.b_c-d+e$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryAccepted { setting: "$6$sa=ltx$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryAccepted { setting: "$6$s$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryAccepted { setting: "$6$ssssssssssssssss$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
+    LibraryAccepted { setting: "$6$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryAccepted { setting: "$6$rounds=1000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryAccepted { setting: "$6$rounds=999999999$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryAccepted { setting: "$6$~a.b_c-d+e$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryAccepted { setting: "$6$sa=ltx$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryAccepted { setting: "$6$s$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryAccepted { setting: "$6$ssssssssssssssss$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
     LibraryAcceptedButNotAStoredHash {
-      setting: "$6$rounds=1000$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr,
+      setting: "$6$rounds=1000$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr,
       gap: GapCostFormMissingSalt { fields_seen: 4 },
     },
     LibraryAcceptedButNotAStoredHash {
-      setting: "$6$ignored$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr,
+      setting: "$6$ignored$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr,
       gap: GapUnaccountedFieldBeforeSalt { fields_seen: 5 },
     },
     LibraryAcceptedButNotAStoredHash {
-      setting: "$6$ROUNDS=1000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr,
+      setting: "$6$ROUNDS=1000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr,
       gap: GapUnaccountedFieldBeforeSalt { fields_seen: 5 },
     },
     LibraryAcceptedButNotAStoredHash {
-      setting: "$6$9999$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr,
+      setting: "$6$9999$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr,
       gap: GapUnaccountedFieldBeforeSalt { fields_seen: 5 },
     },
-    LibraryRefused { setting: "$6$sa!tsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$sa:ltsa$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$sa*tsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$sa ltx$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$sa\tltx$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$rounds=999$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$rounds=1000000000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$rounds=$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$rounds=-1$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$rounds=1 000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$rounds=abc$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$rounds=05000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
-    LibraryRefused { setting: "$6$rounds=1000rounds=garbage$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as NonEmptyStr },
+    LibraryRefused { setting: "$6$sa!tsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$sa:ltsa$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$sa*tsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$sa ltx$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$sa\tltx$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$rounds=999$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$rounds=1000000000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$rounds=$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$rounds=-1$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$rounds=1 000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$rounds=abc$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$rounds=05000$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
+    LibraryRefused { setting: "$6$rounds=1000rounds=garbage$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj." as std.types.NonEmptyStr },
   ],
-  owed: Present { value: "*0 tells you the library refused, not WHY: reserved-character and malformed-setting both arrive as errno=22, and separating them needs the library source or a status field the probe does not read. The refusals above are established; their causes are not. The same limit runs the other way: the middle arm records THAT the library hashed a setting, and the salt it used was read from the library's own reply — the probe does not ask the library which field it chose, so each gap is stated by the shape of the setting, not by a claim about the library's internals." as NonEmptyStr },
+  owed: std.optional.Present { value: "*0 tells you the library refused, not WHY: reserved-character and malformed-setting both arrive as errno=22, and separating them needs the library source or a status field the probe does not read. The refusals above are established; their causes are not. The same limit runs the other way: the middle arm records THAT the library hashed a setting, and the salt it used was read from the library's own reply — the probe does not ask the library which field it chose, so each gap is stated by the shape of the setting, not by a claim about the library's internals." as std.types.NonEmptyStr },
 }
 
-fn crypt_library_verdicts() -> List<CryptLibraryVerdict> {
+fn crypt_library_verdicts() -> std.types.List<CryptLibraryVerdict> {
   crypt_library_acceptance.verdicts
 }
 
 fn first_refusal(
-  causes: List<Optional<AdminPasswordRefusalCause>>,
-) -> Optional<AdminPasswordRefusalCause> {
+  causes: std.types.List<std.optional.Optional<AdminPasswordRefusalCause>>,
+) -> std.optional.Optional<AdminPasswordRefusalCause> {
   match causes {
-    Empty => Absent
+    Empty => std.optional.Absent
     Cons { head: head, tail: rest } =>
       match head {
-        Present { value: cause } => Present { value: cause }
-        Absent => first_refusal(causes: rest)
+        std.optional.Present { value: cause } => std.optional.Present { value: cause }
+        std.optional.Absent => first_refusal(causes: rest)
       }
   }
 }
 
-fn reject_shared_scan(candidate: NonEmptyStr) -> Optional<AdminPasswordRefusalCause> {
-  match shared_restriction_rejects(candidate: candidate as String) {
-    False => Absent
-    True => Present { value: SettingHoldsReservedCharacter { reserved: first_reserved_character(candidate: candidate) } }
+fn reject_shared_scan(candidate: std.types.NonEmptyStr) -> std.optional.Optional<AdminPasswordRefusalCause> {
+  match extdeps.libxcrypt.crypt_scheme.shared_restriction_rejects(candidate: candidate as String) {
+    False => std.optional.Absent
+    True => std.optional.Present { value: SettingHoldsReservedCharacter { reserved: first_reserved_character(candidate: candidate) } }
   }
 }
 
-fn first_reserved_character(candidate: NonEmptyStr) -> NonEmptyStr {
+fn first_reserved_character(candidate: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   match fold(
-    crypt_reserved_characters(),
+    extdeps.libxcrypt.crypt_scheme.crypt_reserved_characters(),
     init: "" as String,
     f: (found, character) =>
       match found == "" {
@@ -1674,7 +1591,7 @@ fn first_reserved_character(candidate: NonEmptyStr) -> NonEmptyStr {
       },
   ) {
     "" => "non-printable"
-    found => found as NonEmptyStr
+    found => found as std.types.NonEmptyStr
   }
 }
 
@@ -1682,110 +1599,110 @@ type CryptLayout
   = FourFieldsWithoutCost { salt_index: Int, digest_index: Int }
   | FiveFieldsWithCost { cost_index: Int, salt_index: Int, digest_index: Int }
 
-fn crypt_layout(segments: List<String>, count: Int) -> Optional<CryptLayout> {
-  match sha512_crypt_format {
-    Sha512CryptFormat {
+fn crypt_layout(segments: std.types.List<String>, count: Int) -> std.optional.Optional<CryptLayout> {
+  match extdeps.libxcrypt.crypt_scheme.sha512_crypt_format {
+    extdeps.libxcrypt.crypt_scheme.Sha512CryptFormat {
       scheme_token: _, cost_marker: marker, salt_forbidden_characters: _, salt_least_characters: _,
       salt_greatest_characters: _, digest_alphabet: _, digest_exact_characters: _, cost_least_digits: _,
       cost_greatest_digits: _, figure_standing: _,
     } =>
       match piece_at(pieces: segments, index: 2) {
-        Absent => Absent
-        Present { value: field } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: field } =>
           match field.starts_with(prefix: marker as String) {
             True =>
               match count {
-                4 => Absent
-                5 => Present { value: FiveFieldsWithCost { cost_index: 2, salt_index: 3, digest_index: 4 } }
-                _ => Absent
+                4 => std.optional.Absent
+                5 => std.optional.Present { value: FiveFieldsWithCost { cost_index: 2, salt_index: 3, digest_index: 4 } }
+                _ => std.optional.Absent
               }
             False =>
               match count {
-                4 => Present { value: FourFieldsWithoutCost { salt_index: 2, digest_index: 3 } }
-                5 => Absent
-                _ => Absent
+                4 => std.optional.Present { value: FourFieldsWithoutCost { salt_index: 2, digest_index: 3 } }
+                5 => std.optional.Absent
+                _ => std.optional.Absent
               }
           }
       }
   }
 }
 
-fn reject_layout(count: Int, layout: Optional<CryptLayout>) -> Optional<AdminPasswordRefusalCause> {
+fn reject_layout(count: Int, layout: std.optional.Optional<CryptLayout>) -> std.optional.Optional<AdminPasswordRefusalCause> {
   match layout {
-    Present { value: _ } => Absent
-    Absent =>
+    std.optional.Present { value: _ } => std.optional.Absent
+    std.optional.Absent =>
       match count {
-        4 => Present { value: CostFormMissingSalt { fields_seen: count } }
-        5 => Present { value: UnaccountedFieldBeforeSalt { fields_seen: count } }
-        _ => Present { value: NotACryptDigest }
+        4 => std.optional.Present { value: CostFormMissingSalt { fields_seen: count } }
+        5 => std.optional.Present { value: UnaccountedFieldBeforeSalt { fields_seen: count } }
+        _ => std.optional.Present { value: NotACryptDigest }
       }
   }
 }
 
-fn reject_shape(segments: List<String>) -> Optional<AdminPasswordRefusalCause> {
+fn reject_shape(segments: std.types.List<String>) -> std.optional.Optional<AdminPasswordRefusalCause> {
   match piece_at(pieces: segments, index: 0) {
-    Present { value: leading } =>
+    std.optional.Present { value: leading } =>
       match leading == "" {
-        True => Absent
-        False => Present { value: NotACryptDigest }
+        True => std.optional.Absent
+        False => std.optional.Present { value: NotACryptDigest }
       }
-    Absent => Present { value: NotACryptDigest }
+    std.optional.Absent => std.optional.Present { value: NotACryptDigest }
   }
 }
 
 fn reject_cost(
-  segments: List<String>,
-  layout: Optional<CryptLayout>,
-) -> Optional<AdminPasswordRefusalCause> {
+  segments: std.types.List<String>,
+  layout: std.optional.Optional<CryptLayout>,
+) -> std.optional.Optional<AdminPasswordRefusalCause> {
   match layout {
-    Absent => Absent
-    Present { value: FourFieldsWithoutCost { salt_index: _, digest_index: _ } } => Absent
-    Present { value: FiveFieldsWithCost { cost_index: index, salt_index: _, digest_index: _ } } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: FourFieldsWithoutCost { salt_index: _, digest_index: _ } } => std.optional.Absent
+    std.optional.Present { value: FiveFieldsWithCost { cost_index: index, salt_index: _, digest_index: _ } } =>
       match piece_at(pieces: segments, index: index) {
-        Absent => Present { value: RoundsMalformed }
-        Present { value: field } =>
-          match sha512_crypt_format {
-            Sha512CryptFormat {
+        std.optional.Absent => std.optional.Present { value: RoundsMalformed }
+        std.optional.Present { value: field } =>
+          match extdeps.libxcrypt.crypt_scheme.sha512_crypt_format {
+            extdeps.libxcrypt.crypt_scheme.Sha512CryptFormat {
               scheme_token: _, cost_marker: marker, salt_forbidden_characters: _, salt_least_characters: _,
               salt_greatest_characters: _, digest_alphabet: _, digest_exact_characters: _, cost_least_digits: _,
               cost_greatest_digits: _, figure_standing: _,
             } =>
-              match cost_field_is_well_formed(digits: field.substring(start: marker.length(), end: field.length())) {
-                True => Absent
-                False => Present { value: RoundsMalformed }
+              match extdeps.libxcrypt.crypt_scheme.cost_field_is_well_formed(digits: field.substring(start: marker.length(), end: field.length())) {
+                True => std.optional.Absent
+                False => std.optional.Present { value: RoundsMalformed }
               }
           }
       }
   }
 }
 
-fn reject_salt_for_layout(segments: List<String>, layout: Optional<CryptLayout>) -> Optional<AdminPasswordRefusalCause> {
+fn reject_salt_for_layout(segments: std.types.List<String>, layout: std.optional.Optional<CryptLayout>) -> std.optional.Optional<AdminPasswordRefusalCause> {
   match layout {
-    Absent => Absent
-    Present { value: shape } => reject_salt_at(segments: segments, layout: shape)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: shape } => reject_salt_at(segments: segments, layout: shape)
   }
 }
 
-fn reject_salt_at(segments: List<String>, layout: CryptLayout) -> Optional<AdminPasswordRefusalCause> {
-  let measured_salt = character_count(count: salt_length_of(segments: segments, layout: layout))
-  match sha512_crypt_format {
-    Sha512CryptFormat {
+fn reject_salt_at(segments: std.types.List<String>, layout: CryptLayout) -> std.optional.Optional<AdminPasswordRefusalCause> {
+  let measured_salt = std.measure.character_count(count: salt_length_of(segments: segments, layout: layout))
+  match extdeps.libxcrypt.crypt_scheme.sha512_crypt_format {
+    extdeps.libxcrypt.crypt_scheme.Sha512CryptFormat {
       scheme_token: _, cost_marker: _, salt_forbidden_characters: _, salt_least_characters: least,
       salt_greatest_characters: greatest, digest_alphabet: _, digest_exact_characters: _, cost_least_digits: _,
       cost_greatest_digits: _, figure_standing: _,
     } =>
       match piece_at(pieces: segments, index: salt_index_of(layout: layout)) {
-        Absent => Present { value: SaltAbsent }
-        Present { value: salt } =>
-          match measure_le(a: least, b: measured_salt) {
-            False => Present { value: SaltAbsent }
+        std.optional.Absent => std.optional.Present { value: SaltAbsent }
+        std.optional.Present { value: salt } =>
+          match std.measure.measure_le(a: least, b: measured_salt) {
+            False => std.optional.Present { value: SaltAbsent }
             True =>
-              match measure_le(a: measured_salt, b: greatest) {
-                False => Present { value: SaltTooLong { length: measured_salt, ceiling: greatest } }
+              match std.measure.measure_le(a: measured_salt, b: greatest) {
+                False => std.optional.Present { value: SaltTooLong { length: measured_salt, ceiling: greatest } }
                 True =>
-                  match salt_holds_only_admitted_characters(salt: salt) {
-                    True => Absent
-                    False => Present { value: SaltHoldsForbiddenCharacter }
+                  match extdeps.libxcrypt.crypt_scheme.salt_holds_only_admitted_characters(salt: salt) {
+                    True => std.optional.Absent
+                    False => std.optional.Present { value: SaltHoldsForbiddenCharacter }
                   }
               }
           }
@@ -1793,33 +1710,33 @@ fn reject_salt_at(segments: List<String>, layout: CryptLayout) -> Optional<Admin
   }
 }
 
-fn reject_digest_for_layout(segments: List<String>, layout: Optional<CryptLayout>) -> Optional<AdminPasswordRefusalCause> {
+fn reject_digest_for_layout(segments: std.types.List<String>, layout: std.optional.Optional<CryptLayout>) -> std.optional.Optional<AdminPasswordRefusalCause> {
   match layout {
-    Absent => Absent
-    Present { value: shape } => reject_digest_at(segments: segments, layout: shape)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: shape } => reject_digest_at(segments: segments, layout: shape)
   }
 }
 
-fn reject_digest_at(segments: List<String>, layout: CryptLayout) -> Optional<AdminPasswordRefusalCause> {
-  let measured_digest = character_count(count: digest_length_of(segments: segments, layout: layout))
-  match sha512_crypt_format {
-    Sha512CryptFormat {
+fn reject_digest_at(segments: std.types.List<String>, layout: CryptLayout) -> std.optional.Optional<AdminPasswordRefusalCause> {
+  let measured_digest = std.measure.character_count(count: digest_length_of(segments: segments, layout: layout))
+  match extdeps.libxcrypt.crypt_scheme.sha512_crypt_format {
+    extdeps.libxcrypt.crypt_scheme.Sha512CryptFormat {
       scheme_token: _, cost_marker: _, salt_forbidden_characters: _, salt_least_characters: _,
       salt_greatest_characters: _, digest_alphabet: _, digest_exact_characters: width, cost_least_digits: _,
       cost_greatest_digits: _, figure_standing: _,
     } =>
       match piece_at(pieces: segments, index: digest_index_of(layout: layout)) {
-        Absent => Present { value: DigestAbsent }
-        Present { value: digest } =>
+        std.optional.Absent => std.optional.Present { value: DigestAbsent }
+        std.optional.Present { value: digest } =>
           match digest.length() == 0 {
-            True => Present { value: DigestAbsent }
+            True => std.optional.Present { value: DigestAbsent }
             False =>
               match measured_digest == width {
-                False => Present { value: DigestWrongLength { length: measured_digest, expected: width } }
+                False => std.optional.Present { value: DigestWrongLength { length: measured_digest, expected: width } }
                 True =>
-                  match digest_characters_are_admitted(digest: digest) {
-                    True => Absent
-                    False => Present { value: DigestNotInCryptAlphabet }
+                  match extdeps.libxcrypt.crypt_scheme.digest_characters_are_admitted(digest: digest) {
+                    True => std.optional.Absent
+                    False => std.optional.Present { value: DigestNotInCryptAlphabet }
                   }
               }
           }
@@ -1827,10 +1744,10 @@ fn reject_digest_at(segments: List<String>, layout: CryptLayout) -> Optional<Adm
   }
 }
 
-fn digest_length_of(segments: List<String>, layout: CryptLayout) -> Int {
+fn digest_length_of(segments: std.types.List<String>, layout: CryptLayout) -> Int {
   match piece_at(pieces: segments, index: digest_index_of(layout: layout)) {
-    Absent => 0
-    Present { value: digest } => digest.length()
+    std.optional.Absent => 0
+    std.optional.Present { value: digest } => digest.length()
   }
 }
 
@@ -1848,66 +1765,66 @@ fn digest_index_of(layout: CryptLayout) -> Int {
   }
 }
 
-fn salt_length_of(segments: List<String>, layout: CryptLayout) -> Int {
+fn salt_length_of(segments: std.types.List<String>, layout: CryptLayout) -> Int {
   match piece_at(pieces: segments, index: salt_index_of(layout: layout)) {
-    Absent => 0
-    Present { value: salt } => salt.length()
+    std.optional.Absent => 0
+    std.optional.Present { value: salt } => salt.length()
   }
 }
 
-fn reject_scheme(segments: List<String>, count: Int) -> Optional<AdminPasswordRefusalCause> {
-  match sha512_crypt_format {
-    Sha512CryptFormat {
+fn reject_scheme(segments: std.types.List<String>, count: Int) -> std.optional.Optional<AdminPasswordRefusalCause> {
+  match extdeps.libxcrypt.crypt_scheme.sha512_crypt_format {
+    extdeps.libxcrypt.crypt_scheme.Sha512CryptFormat {
       scheme_token: token, cost_marker: _, salt_forbidden_characters: _, salt_least_characters: _,
       salt_greatest_characters: _, digest_alphabet: _, digest_exact_characters: _, cost_least_digits: _,
       cost_greatest_digits: _, figure_standing: _,
     } =>
       match piece_at(pieces: segments, index: 1) {
-        Present { value: found } =>
+        std.optional.Present { value: found } =>
           match found == (token as String) {
-            True => Absent
-            False => Present { value: SchemeUnsupported }
+            True => std.optional.Absent
+            False => std.optional.Present { value: SchemeUnsupported }
           }
-        Absent => Present { value: SchemeUnsupported }
+        std.optional.Absent => std.optional.Present { value: SchemeUnsupported }
       }
   }
 }
 
-fn piece_at(pieces: List<String>, index: Int) -> Optional<String> {
+fn piece_at(pieces: std.types.List<String>, index: Int) -> std.optional.Optional<String> {
   match pieces {
-    Empty => Absent
+    Empty => std.optional.Absent
     Cons { head: first, tail: rest } =>
-      if index == 0 { Present { value: first } } else { piece_at(pieces: rest, index: index - 1) }
+      if index == 0 { std.optional.Present { value: first } } else { piece_at(pieces: rest, index: index - 1) }
   }
 }
 
 type IdentityProjection
-  = ProjectedIdentity { identity: AutoinstallIdentity }
-  | IdentityHasNoCredential { posture: NonEmptyStr }
+  = ProjectedIdentity { identity: extdeps.os.ubuntu_autoinstall.AutoinstallIdentity }
+  | IdentityHasNoCredential { posture: std.types.NonEmptyStr }
   | IdentityReceiptMissing
-  | IdentityReceiptIsForeign { expected: NonEmptyStr, presented: NonEmptyStr }
+  | IdentityReceiptIsForeign { expected: std.types.NonEmptyStr, presented: std.types.NonEmptyStr }
 
 fn project_autoinstall_identity(
   seed: UbuntuAutoinstallSeed,
-  binding_hostname: NonEmptyStr,
-  receipt: Optional<AdminPasswordHashReceipt>,
+  binding_hostname: std.types.NonEmptyStr,
+  receipt: std.optional.Optional<AdminPasswordHashReceipt>,
 ) -> IdentityProjection {
   match seed.credential {
     PasswordUnset => IdentityHasNoCredential { posture: "credential-unset" }
     PasswordHandle { handle: source } =>
       match receipt {
-        Absent => IdentityReceiptMissing
-        Present { value: issued } =>
+        std.optional.Absent => IdentityReceiptMissing
+        std.optional.Present { value: issued } =>
           match receipt_matches_handle(handle: source, issued: issued) {
             False => IdentityReceiptIsForeign {
               expected: locator_version(locator: source.secret_locator, version: source.secret_version),
               presented: locator_version(locator: issued.secret_locator, version: issued.secret_version),
             }
             True => ProjectedIdentity {
-              identity: AutoinstallIdentity {
+              identity: extdeps.os.ubuntu_autoinstall.AutoinstallIdentity {
                 hostname: binding_hostname,
-                username: "gunbc-admin" as NonEmptyStr,
-                realname: "gunbc provisioning" as NonEmptyStr,
+                username: "gunbc-admin" as std.types.NonEmptyStr,
+                realname: "gunbc provisioning" as std.types.NonEmptyStr,
                 hashed_password: issued.crypt_digest,
               },
             }
@@ -1916,18 +1833,18 @@ fn project_autoinstall_identity(
   }
 }
 
-fn locator_version(locator: NonEmptyStr, version: NonEmptyStr) -> NonEmptyStr {
-  concat(concat(locator, "@"), version) as NonEmptyStr
+fn locator_version(locator: std.types.NonEmptyStr, version: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(concat(locator, "@"), version) as std.types.NonEmptyStr
 }
 
 type StorageProjection
-  = Projected { policy: AutoinstallStoragePolicy, device: BoundDiskEvidence, provenance: DiskSelectionProvenance }
+  = Projected { policy: extdeps.os.ubuntu_autoinstall.AutoinstallStoragePolicy, device: BoundDiskEvidence, provenance: DiskSelectionProvenance }
   | ProjectionUnresolved { cause: DiskSelectionRefusalCause }
 
 fn project_storage_policy(selection: TargetDiskSelection) -> StorageProjection {
   match selection {
     DiskSelected { provenance: provenance } => Projected {
-      policy: StoragePolicyDirectLayout { target: InstallerChoosesDisk },
+      policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
       device: provenance_chosen_identity(provenance: provenance),
       provenance: provenance,
     }
@@ -1935,7 +1852,7 @@ fn project_storage_policy(selection: TargetDiskSelection) -> StorageProjection {
   }
 }
 
-fn render_ubuntu_autoinstall_seed(seed: UbuntuAutoinstallSeed) -> NonEmptyStr {
+fn render_ubuntu_autoinstall_seed(seed: UbuntuAutoinstallSeed) -> std.types.NonEmptyStr {
   [
     "autoinstall/1",
     concat("arch=", architecture_token(architecture: seed.target.architecture)),
@@ -1957,13 +1874,13 @@ fn render_ubuntu_autoinstall_seed(seed: UbuntuAutoinstallSeed) -> NonEmptyStr {
     concat("packages=", package_list_diagnostic(intents: seed.install_packages)),
     concat("latepackages=", package_list_diagnostic(intents: seed.late_packages)),
     concat("closed=", int_diagnostic(count: seed.proof.questions_closed)),
-  ].join("|") as NonEmptyStr
+  ].join("|") as std.types.NonEmptyStr
 }
 
-fn architecture_token(architecture: Architecture) -> NonEmptyStr {
+fn architecture_token(architecture: extdeps.toolchain.types.Architecture) -> std.types.NonEmptyStr {
   match architecture {
-    Aarch64 => "aarch64"
-    X86_64 => "x86_64"
+    extdeps.toolchain.types.Aarch64 => "aarch64"
+    extdeps.toolchain.types.X86_64 => "x86_64"
     X86 => "x86"
     Arm => "arm"
     Armv7 => "armv7"
@@ -1977,103 +1894,103 @@ fn architecture_token(architecture: Architecture) -> NonEmptyStr {
 }
 
 
-fn ubuntu_autoinstall_seed_digest(seed: UbuntuAutoinstallSeed) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn ubuntu_autoinstall_seed_digest(seed: UbuntuAutoinstallSeed) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "gunbc.provisioning.ubuntu_autoinstall_seed/1",
-    payload: content_hash_atom(value: render_ubuntu_autoinstall_seed(seed: seed)),
+    payload: std.content_hash.content_hash_atom(value: render_ubuntu_autoinstall_seed(seed: seed)),
   )
 }
 
 type SeedDocument
-  = DocumentBuilt { payload: UbuntuAutoinstallPayload, content: NonEmptyStr }
-  | DocumentRefused { reason: NonEmptyStr }
+  = DocumentBuilt { payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload, content: std.types.NonEmptyStr }
+  | DocumentRefused { reason: std.types.NonEmptyStr }
 
 fn seed_document(seed: UbuntuAutoinstallSeed) -> SeedDocument {
   match autoinstall_payload(seed: seed) {
-    Absent => DocumentRefused { reason: "seed-declares-nothing-to-write" as NonEmptyStr }
-    Present { value: payload } =>
-      match autoinstall_user_data(payload: payload) {
-        AutoinstallUserDataRefused { reason: why } => DocumentRefused { reason: why as NonEmptyStr }
+    std.optional.Absent => DocumentRefused { reason: "seed-declares-nothing-to-write" as std.types.NonEmptyStr }
+    std.optional.Present { value: payload } =>
+      match gunbc.os_install_emit.autoinstall_user_data(payload: payload) {
+        AutoinstallUserDataRefused { reason: why } => DocumentRefused { reason: why as std.types.NonEmptyStr }
         AutoinstallUserDataRendered { content: body } =>
-          DocumentBuilt { payload: payload, content: body as NonEmptyStr }
+          DocumentBuilt { payload: payload, content: body as std.types.NonEmptyStr }
       }
   }
 }
 
-fn autoinstall_payload(seed: UbuntuAutoinstallSeed) -> Optional<UbuntuAutoinstallPayload> {
+fn autoinstall_payload(seed: UbuntuAutoinstallSeed) -> std.optional.Optional<extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload> {
   match seed.credential {
     PasswordHandle { handle: _ } =>
       match password_field_from(seed: seed) {
-        Present { value: hashed } =>
-          Present { value: UbuntuAutoinstallPayload {
+        std.optional.Present { value: hashed } =>
+          std.optional.Present { value: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
             autoinstall_version: 1,
             delivery: payload_delivery_for(delivery: seed.delivery),
             fully_automated: true,
-            target_distribution: NobleNumbat2404Lts,
-            identity_posture: WithIdentity {
-              identity: AutoinstallIdentity {
-                hostname: "altra-installer" as NonEmptyStr,
-                username: "gunbc-admin" as NonEmptyStr,
-                realname: "gunbc provisioning" as NonEmptyStr,
+            target_distribution: std.os.types.NobleNumbat2404Lts,
+            identity_posture: extdeps.os.ubuntu_autoinstall.WithIdentity {
+              identity: extdeps.os.ubuntu_autoinstall.AutoinstallIdentity {
+                hostname: "altra-installer" as std.types.NonEmptyStr,
+                username: "gunbc-admin" as std.types.NonEmptyStr,
+                realname: "gunbc provisioning" as std.types.NonEmptyStr,
                 hashed_password: hashed,
               },
-              user_data: Absent,
+              user_data: std.optional.Absent,
             },
             locale: seed_locale_wire(locale: seed.locale),
             keyboard_layout: ceremonial_keyboard_layout_wire(layout: seed.keyboard),
             ssh: openssh_server_section(intents: seed.install_packages, authorised_keys: seed.entry.authorised_keys),
-            storage_policy: StoragePolicyDirectLayout { target: InstallerChoosesDisk },
+            storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
           } }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
     PasswordUnset =>
-      Present { value: UbuntuAutoinstallPayload {
+      std.optional.Present { value: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
         autoinstall_version: 1,
         delivery: payload_delivery_for(delivery: seed.delivery),
         fully_automated: true,
-        target_distribution: NobleNumbat2404Lts,
-        identity_posture: UserDataOnly {
+        target_distribution: std.os.types.NobleNumbat2404Lts,
+        identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly {
           users: [
-          CloudInitUserEntry {
-            name: "gunbcadmin" as NonEmptyStr,
+          extdeps.os.ubuntu_autoinstall.CloudInitUserEntry {
+            name: "gunbcadmin" as std.types.NonEmptyStr,
             ssh_authorized_keys: seed.entry.authorised_keys,
             lock_passwd: true,
-            shell: BashLoginShell,
+            shell: extdeps.os.ubuntu_autoinstall.BashLoginShell,
           },
           ],
         },
         locale: seed_locale_wire(locale: seed.locale),
         keyboard_layout: ceremonial_keyboard_layout_wire(layout: seed.keyboard),
         ssh: openssh_server_section(intents: seed.install_packages, authorised_keys: seed.entry.authorised_keys),
-        storage_policy: StoragePolicyDirectLayout { target: InstallerChoosesDisk },
+        storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
       } }
   }
 }
 
-fn password_field_from(seed: UbuntuAutoinstallSeed) -> Optional<NonEmptyStr> {
+fn password_field_from(seed: UbuntuAutoinstallSeed) -> std.optional.Optional<std.types.NonEmptyStr> {
   match seed.credential {
-    PasswordUnset => Absent
+    PasswordUnset => std.optional.Absent
     PasswordHandle { handle: _ } =>
       match seed.password_read {
-        Absent => Absent
-        Present { value: issued } => Present { value: issued.crypt_digest }
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: issued } => std.optional.Present { value: issued.crypt_digest }
       }
   }
 }
 
-fn payload_delivery_for(delivery: BootControlTarget) -> AutoinstallDeliveryMethod {
+fn payload_delivery_for(delivery: gunbc.boot_artifact_delivery.BootControlTarget) -> extdeps.os.ubuntu_autoinstall.AutoinstallDeliveryMethod {
   match delivery {
-    BootFromNetworkPxe => NoCloudLocal
-    BootFromUefiHttp => NoCloudLocal
-    BootFromRemovableMedia => NoCloudLocal
+    gunbc.boot_artifact_delivery.BootFromNetworkPxe => extdeps.os.ubuntu_autoinstall.NoCloudLocal
+    gunbc.boot_artifact_delivery.BootFromUefiHttp => extdeps.os.ubuntu_autoinstall.NoCloudLocal
+    gunbc.boot_artifact_delivery.BootFromRemovableMedia => extdeps.os.ubuntu_autoinstall.NoCloudLocal
   }
 }
 
-fn seed_preseed_file(intents: List<PackageIntent>) -> String {
-  debconf_selection_file(records: preseed_records(intents: intents))
+fn seed_preseed_file(intents: std.types.List<PackageIntent>) -> String {
+  extdeps.debian.debconf.debconf_selection_file(records: preseed_records(intents: intents))
 }
 
-fn preseed_records(intents: List<PackageIntent>) -> List<DebconfSelectionRecord> {
+fn preseed_records(intents: std.types.List<PackageIntent>) -> std.types.List<extdeps.debian.debconf.DebconfSelectionRecord> {
   match intents {
     Empty => []
     Cons { head: intent, tail: rest } =>
@@ -2088,25 +2005,25 @@ fn preseed_records(intents: List<PackageIntent>) -> List<DebconfSelectionRecord>
   }
 }
 
-fn records_before(answers: List<DebconfSelectionRecord>, later: List<DebconfSelectionRecord>) -> List<DebconfSelectionRecord> {
+fn records_before(answers: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord>, later: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord>) -> std.types.List<extdeps.debian.debconf.DebconfSelectionRecord> {
   match answers {
     Empty => later
     Cons { head: record, tail: rest } => Cons { head: record, tail: records_before(answers: rest, later: later) }
   }
 }
 
-fn first_intent_named(intents: List<PackageIntent>, wanted: NonEmptyStr) -> Optional<PackageIntent> {
+fn first_intent_named(intents: std.types.List<PackageIntent>, wanted: std.types.NonEmptyStr) -> std.optional.Optional<PackageIntent> {
   match intents {
-    Empty => Absent
+    Empty => std.optional.Absent
     Cons { head: intent, tail: rest } =>
       match package_intent_names(intent: intent, wanted: wanted) {
-        True => Present { value: intent }
+        True => std.optional.Present { value: intent }
         False => first_intent_named(intents: rest, wanted: wanted)
       }
   }
 }
 
-fn package_intent_names(intent: PackageIntent, wanted: NonEmptyStr) -> Bool {
+fn package_intent_names(intent: PackageIntent, wanted: std.types.NonEmptyStr) -> Bool {
   match intent {
     QuestionAnswered { package: named, answers: _ } =>
       wanted == known_prompting_package_name(package: named)
@@ -2116,53 +2033,53 @@ fn package_intent_names(intent: PackageIntent, wanted: NonEmptyStr) -> Bool {
   }
 }
 
-fn openssh_server_section(intents: List<PackageIntent>, authorised_keys: List<SshPublicKey>) -> Optional<AutoinstallSshServer> {
-  match first_intent_named(intents: intents, wanted: "openssh-server" as NonEmptyStr) {
-    Absent => Absent
-    Present { value: _ } => Present { value: AutoinstallSshServer { authorized_keys: authorised_keys, password_auth: false } }
+fn openssh_server_section(intents: std.types.List<PackageIntent>, authorised_keys: std.types.List<extdeps.ssh.keys.SshPublicKey>) -> std.optional.Optional<extdeps.os.ubuntu_autoinstall.AutoinstallSshServer> {
+  match first_intent_named(intents: intents, wanted: "openssh-server" as std.types.NonEmptyStr) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: _ } => std.optional.Present { value: extdeps.os.ubuntu_autoinstall.AutoinstallSshServer { authorized_keys: authorised_keys, password_auth: false } }
   }
 }
 
-fn rendered_document_digest(content: NonEmptyStr) -> Optional<Fnv1a64Structural> {
-  let hex = sha256_hex_of_text(text: content)
+fn rendered_document_digest(content: std.types.NonEmptyStr) -> std.optional.Optional<std.content_hash.Fnv1a64Structural> {
+  let hex = std.content_hash.sha256_hex_of_text(text: content)
   match hex == "" {
-    True => Absent
+    True => std.optional.Absent
     False =>
-      Present {
-        value: content_hash_tagged_structural(
+      std.optional.Present {
+        value: std.content_hash.content_hash_tagged_structural(
           tag: "gunbc.provisioning.ubuntu_autoinstall_seed.document/sha256",
-          payload: content_hash_atom(value: hex as NonEmptyStr),
+          payload: std.content_hash.content_hash_atom(value: hex as std.types.NonEmptyStr),
         ),
       }
   }
 }
 
 type ServedSeedBundle sole_constructor {
-  user_data: NonEmptyStr,
+  user_data: std.types.NonEmptyStr,
   preseed: ServedPreseed,
-  document_digest: Fnv1a64Structural,
-  bundle_digest: Fnv1a64Structural,
+  document_digest: std.content_hash.Fnv1a64Structural,
+  bundle_digest: std.content_hash.Fnv1a64Structural,
 }
 
 type ServedPreseed
   = NoDebconfQuestionsToAnswer
-  | DebconfAnswersCarried { lines: NonEmptyStr }
+  | DebconfAnswersCarried { lines: std.types.NonEmptyStr }
 
-fn served_bundle_digest(document: Fnv1a64Structural, preseed: ServedPreseed) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn served_bundle_digest(document: std.content_hash.Fnv1a64Structural, preseed: ServedPreseed) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "gunbc.provisioning.ubuntu_autoinstall_seed.bundle/1",
-    payload: content_hash_combine_structural(
-      left: content_hash_tagged_structural(tag: "document", payload: document),
+    payload: std.content_hash.content_hash_combine_structural(
+      left: std.content_hash.content_hash_tagged_structural(tag: "document", payload: document),
       right: match preseed {
         NoDebconfQuestionsToAnswer =>
-          content_hash_tagged_structural(
+          std.content_hash.content_hash_tagged_structural(
             tag: "preseed/none",
-            payload: content_hash_atom(value: "no-questions-to-answer" as NonEmptyStr),
+            payload: std.content_hash.content_hash_atom(value: "no-questions-to-answer" as std.types.NonEmptyStr),
           )
         DebconfAnswersCarried { lines: lines } =>
-          content_hash_tagged_structural(
+          std.content_hash.content_hash_tagged_structural(
             tag: "preseed/answered",
-            payload: content_hash_atom(value: lines),
+            payload: std.content_hash.content_hash_atom(value: lines),
           )
       },
     ),
@@ -2173,22 +2090,22 @@ fn render_served_preseed(seed: UbuntuAutoinstallSeed) -> ServedPreseed {
   let intents = all_package_intents(seed: seed)
   match seed_preseed_file(intents: intents) == "" {
     True => NoDebconfQuestionsToAnswer
-    False => DebconfAnswersCarried { lines: seed_preseed_file(intents: intents) as NonEmptyStr }
+    False => DebconfAnswersCarried { lines: seed_preseed_file(intents: intents) as std.types.NonEmptyStr }
   }
 }
 
-fn serve_seed_bundle(seed: UbuntuAutoinstallSeed) -> Optional<ServedSeedBundle> admit_callers: [
-  decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "bind_ubuntu_autoinstall_seed")
+fn serve_seed_bundle(seed: UbuntuAutoinstallSeed) -> std.optional.Optional<ServedSeedBundle> admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "bind_ubuntu_autoinstall_seed")
 ] {
   match seed_document(seed: seed) {
-    DocumentRefused { reason: _ } => Absent
+    DocumentRefused { reason: _ } => std.optional.Absent
     DocumentBuilt { payload: _, content: content } =>
       match rendered_document_digest(content: content) {
-        Absent => Absent
-        Present { value: document } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: document } =>
           match render_served_preseed(seed: seed) {
             preseed =>
-              Present {
+              std.optional.Present {
                 value: ServedSeedBundle {
                   user_data: content,
                   preseed: preseed,
@@ -2201,11 +2118,11 @@ fn serve_seed_bundle(seed: UbuntuAutoinstallSeed) -> Optional<ServedSeedBundle> 
   }
 }
 
-fn all_package_intents(seed: UbuntuAutoinstallSeed) -> List<PackageIntent> {
+fn all_package_intents(seed: UbuntuAutoinstallSeed) -> std.types.List<PackageIntent> {
   intents_after(left: seed.install_packages, right: seed.late_packages)
 }
 
-fn intents_after(left: List<PackageIntent>, right: List<PackageIntent>) -> List<PackageIntent> {
+fn intents_after(left: std.types.List<PackageIntent>, right: std.types.List<PackageIntent>) -> std.types.List<PackageIntent> {
   match left {
     Empty => right
     Cons { head: intent, tail: rest } =>
@@ -2213,161 +2130,161 @@ fn intents_after(left: List<PackageIntent>, right: List<PackageIntent>) -> List<
   }
 }
 
-fn bmc_firmware_family_diagnostic(family: BmcFirmwareFamily) -> NonEmptyStr {
+fn bmc_firmware_family_diagnostic(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> std.types.NonEmptyStr {
   match family {
-    OpenBmc => "openbmc"
-    AmiMegaRac => "amr-megrac"
-    SupermicroAten => "supermicro-aten"
+    extdeps.bmc.endpoint.OpenBmc => "openbmc"
+    extdeps.bmc.endpoint.AmiMegaRac => "amr-megrac"
+    extdeps.bmc.endpoint.SupermicroAten => "supermicro-aten"
   }
 }
 
-fn nic_driver_claim_diagnostic(flavour: UbuntuKernelFlavour) -> NonEmptyStr {
-  match r8169_claims_pci_device(flavour: flavour, device: rtl8125_device_id()) {
+fn nic_driver_claim_diagnostic(flavour: extdeps.os.ubuntu_kernel_nic_coverage.UbuntuKernelFlavour) -> std.types.NonEmptyStr {
+  match extdeps.os.ubuntu_kernel_nic_coverage.r8169_claims_pci_device(flavour: flavour, device: rtl8125_device_id()) {
     True => "r8169-claims-rtl8125"
     False => "r8169-does-not-claim-rtl8125"
   }
 }
 
-fn rtl8125_device_id() -> PciDeviceId {
-  "8125" as PciDeviceId
+fn rtl8125_device_id() -> extdeps.pci.identity.PciDeviceId {
+  "8125" as extdeps.pci.identity.PciDeviceId
 }
 
-fn console_stanza_diagnostic(stanza: NonInteractiveConsoleStanza) -> NonEmptyStr {
+fn console_stanza_diagnostic(stanza: NonInteractiveConsoleStanza) -> std.types.NonEmptyStr {
   match stanza {
     ConsoleSuppressed => "suppressed"
     ConsoleAnsweredByUnattended => "unattended-answer"
   }
 }
 
-fn addressing_diagnostic(addressing: SeedAddressing) -> NonEmptyStr {
+fn addressing_diagnostic(addressing: SeedAddressing) -> std.types.NonEmptyStr {
   match addressing {
     SeededNetplan { source: s } =>
-      concat("seeded-netplan,", content_coverage(label: "netplan", content: s as String)) as NonEmptyStr
+      concat("seeded-netplan,", content_coverage(label: "netplan", content: s as String)) as std.types.NonEmptyStr
     InstallerManaged => "installer-managed"
   }
 }
 
-fn address_family_diagnostic(family: SeedAddressFamily) -> NonEmptyStr {
+fn address_family_diagnostic(family: SeedAddressFamily) -> std.types.NonEmptyStr {
   match family {
     DualStack => "dual"
     Ipv4Only => "v4"
   }
 }
 
-fn mirror_diagnostic(mirror: ArchiveMirror) -> NonEmptyStr {
+fn mirror_diagnostic(mirror: ArchiveMirror) -> std.types.NonEmptyStr {
   match mirror {
-    Present { value: NamedMirrorAuthority { host: h } } => framed_field(label: "host", value: h)
-    Absent => "absent"
+    std.optional.Present { value: NamedMirrorAuthority { host: h } } => framed_field(label: "host", value: h)
+    std.optional.Absent => "absent"
   }
 }
 
-fn configuration_identity_of_selector(selector: TargetDiskSelector) -> NonEmptyStr {
+fn configuration_identity_of_selector(selector: TargetDiskSelector) -> std.types.NonEmptyStr {
   match selector {
     ByObservedSerial { serial: s } =>
-      framed_field(label: "serial", value: s) as NonEmptyStr
+      framed_field(label: "serial", value: s) as std.types.NonEmptyStr
     ByCatalogIdentity { part_number: p, capacity_bytes: c } =>
       concat(
         framed_field(label: "catalog", value: p),
-        concat("|", framed_field(label: "capacity", value: to_string(byte_size_count(b: c)) as NonEmptyStr)),
-      ) as NonEmptyStr
+        concat("|", framed_field(label: "capacity", value: to_string(std.measure.byte_size_count(b: c)) as std.types.NonEmptyStr)),
+      ) as std.types.NonEmptyStr
   }
 }
 
-fn framed_field(label: NonEmptyStr, value: NonEmptyStr) -> NonEmptyStr {
+fn framed_field(label: std.types.NonEmptyStr, value: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   concat(
-    concat(concat(label, "["), to_string(value.length()) as NonEmptyStr),
+    concat(concat(label, "["), to_string(value.length()) as std.types.NonEmptyStr),
     concat("]:", value),
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn capacity_diagnostic(capacity: ByteSize) -> NonEmptyStr {
-  to_string(byte_size_count(b: capacity)) as NonEmptyStr
+fn capacity_diagnostic(capacity: std.measure.ByteSize) -> std.types.NonEmptyStr {
+  to_string(std.measure.byte_size_count(b: capacity)) as std.types.NonEmptyStr
 }
 
-fn int_diagnostic(count: Int) -> NonEmptyStr {
-  to_string(count) as NonEmptyStr
+fn int_diagnostic(count: Int) -> std.types.NonEmptyStr {
+  to_string(count) as std.types.NonEmptyStr
 }
 
-fn answers_coverage(answers: List<DebconfSelectionRecord>) -> NonEmptyStr {
+fn answers_coverage(answers: std.types.List<extdeps.debian.debconf.DebconfSelectionRecord>) -> std.types.NonEmptyStr {
   let folded = fold(
     answers,
-    init: content_hash_atom(value: "gunbc.altra.debconf_answers/1"),
+    init: std.content_hash.content_hash_atom(value: "gunbc.altra.debconf_answers/1"),
     f: (acc, record) =>
-      content_hash_combine_structural(left: acc, right: record_coverage(record: record)),
+      std.content_hash.content_hash_combine_structural(left: acc, right: record_coverage(record: record)),
   )
-  concat(concat("answers=", folded.digest as String), concat(",answered=", int_diagnostic(count: answers.length()))) as NonEmptyStr
+  concat(concat("answers=", folded.digest as String), concat(",answered=", int_diagnostic(count: answers.length()))) as std.types.NonEmptyStr
 }
 
-fn record_coverage(record: DebconfSelectionRecord) -> Fnv1a64Structural {
-  let owner = content_hash_atom(
-    value: framed_field(label: "owner", value: debconf_selection_owner(record: record)),
+fn record_coverage(record: extdeps.debian.debconf.DebconfSelectionRecord) -> std.content_hash.Fnv1a64Structural {
+  let owner = std.content_hash.content_hash_atom(
+    value: framed_field(label: "owner", value: extdeps.debian.debconf.debconf_selection_owner(record: record)),
   )
-  let label = content_hash_combine_structural(
+  let label = std.content_hash.content_hash_combine_structural(
     left: owner,
-    right: content_hash_atom(value: framed_field(label: "label", value: debconf_selection_label(record: record))),
+    right: std.content_hash.content_hash_atom(value: framed_field(label: "label", value: extdeps.debian.debconf.debconf_selection_label(record: record))),
   )
-  let kind = content_hash_combine_structural(
+  let kind = std.content_hash.content_hash_combine_structural(
     left: label,
-    right: content_hash_atom(
+    right: std.content_hash.content_hash_atom(
       value: framed_field(
         label: "kind",
-        value: debconf_selection_kind_spelling(kind: debconf_selection_kind(record: record)),
+        value: extdeps.debian.debconf.debconf_selection_kind_spelling(kind: extdeps.debian.debconf.debconf_selection_kind(record: record)),
       ),
     ),
   )
-  content_hash_combine_structural(
+  std.content_hash.content_hash_combine_structural(
     left: kind,
-    right: content_hash_atom(value: framed_field(label: "value", value: debconf_selection_value(record: record))),
+    right: std.content_hash.content_hash_atom(value: framed_field(label: "value", value: extdeps.debian.debconf.debconf_selection_value(record: record))),
   )
 }
 
-fn content_coverage(label: NonEmptyStr, content: String) -> NonEmptyStr {
-  concat(concat(label, "="), content_hash_atom(value: content as NonEmptyStr).digest as String) as NonEmptyStr
+fn content_coverage(label: std.types.NonEmptyStr, content: String) -> std.types.NonEmptyStr {
+  concat(concat(label, "="), std.content_hash.content_hash_atom(value: content as std.types.NonEmptyStr).digest as String) as std.types.NonEmptyStr
 }
 
-fn authorised_key_coverage(keys: List<SshPublicKey>) -> NonEmptyStr {
+fn authorised_key_coverage(keys: std.types.List<extdeps.ssh.keys.SshPublicKey>) -> std.types.NonEmptyStr {
   let folded = fold(
     keys,
-    init: content_hash_atom(value: "gunbc.altra.authorised_keys/1"),
+    init: std.content_hash.content_hash_atom(value: "gunbc.altra.authorised_keys/1"),
     f: (acc, key) =>
-      content_hash_combine_structural(
+      std.content_hash.content_hash_combine_structural(
         left: acc,
-        right: content_hash_atom(value: ssh_public_key_line(k: key) as NonEmptyStr),
+        right: std.content_hash.content_hash_atom(value: extdeps.ssh.keys.ssh_public_key_line(k: key) as std.types.NonEmptyStr),
       ),
   )
-  concat(concat("keys=", folded.digest as String), concat(",count=", int_diagnostic(count: keys.length()))) as NonEmptyStr
+  concat(concat("keys=", folded.digest as String), concat(",count=", int_diagnostic(count: keys.length()))) as std.types.NonEmptyStr
 }
 
-fn entrypoint_diagnostic(entry: AdminAccessAuthorisation) -> NonEmptyStr {
+fn entrypoint_diagnostic(entry: AdminAccessAuthorisation) -> std.types.NonEmptyStr {
   match entry.console_entry {
     ConsoleEntryUnlocked { reason: SerialConsoleGettyUnlocked } =>
-      concat("console=unlocked-serial-getty,", authorised_key_coverage(keys: entry.authorised_keys)) as NonEmptyStr
+      concat("console=unlocked-serial-getty,", authorised_key_coverage(keys: entry.authorised_keys)) as std.types.NonEmptyStr
     ConsoleEntryUnlocked { reason: BmcSolConsoleUnlocked } =>
-      concat("console=unlocked-bmc-sol,", authorised_key_coverage(keys: entry.authorised_keys)) as NonEmptyStr
+      concat("console=unlocked-bmc-sol,", authorised_key_coverage(keys: entry.authorised_keys)) as std.types.NonEmptyStr
     ConsoleEntryLocked =>
-      concat("console=locked,", authorised_key_coverage(keys: entry.authorised_keys)) as NonEmptyStr
+      concat("console=locked,", authorised_key_coverage(keys: entry.authorised_keys)) as std.types.NonEmptyStr
   }
 }
 
-fn credential_diagnostic(posture: AdminCredentialPosture) -> NonEmptyStr {
+fn credential_diagnostic(posture: AdminCredentialPosture) -> std.types.NonEmptyStr {
   match posture {
     PasswordUnset => "unset"
     PasswordHandle { handle: h } =>
       concat(
         framed_field(label: "locator", value: h.secret_locator),
         concat("|", framed_field(label: "version", value: h.secret_version)),
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
   }
 }
 
-fn install_driver_list_diagnostic(drivers: List<SeedInstallDriver>) -> NonEmptyStr {
+fn install_driver_list_diagnostic(drivers: std.types.List<SeedInstallDriver>) -> std.types.NonEmptyStr {
   render_sorted_names(
     names: drivers
       .map(driver => concat("pkg:", install_driver_package(driver: driver)) as String),
   )
 }
 
-fn loadable_module_list_diagnostic(modules: List<LoadableModuleClass>) -> NonEmptyStr {
+fn loadable_module_list_diagnostic(modules: std.types.List<LoadableModuleClass>) -> std.types.NonEmptyStr {
   render_sorted_names(
     names: modules
       .map(loaded =>
@@ -2381,7 +2298,7 @@ fn loadable_module_list_diagnostic(modules: List<LoadableModuleClass>) -> NonEmp
   )
 }
 
-fn late_driver_list_diagnostic(drivers: List<LateDriver>) -> NonEmptyStr {
+fn late_driver_list_diagnostic(drivers: std.types.List<LateDriver>) -> std.types.NonEmptyStr {
   render_sorted_names(
     names: drivers
       .map(driver =>
@@ -2392,91 +2309,91 @@ fn late_driver_list_diagnostic(drivers: List<LateDriver>) -> NonEmptyStr {
   )
 }
 
-fn package_list_diagnostic(intents: List<PackageIntent>) -> NonEmptyStr {
+fn package_list_diagnostic(intents: std.types.List<PackageIntent>) -> std.types.NonEmptyStr {
   render_sorted_names(
     names: intents.map(intent => package_intent_diagnostic(intent: intent)).map(name => name as String),
   )
 }
 
-fn package_intent_diagnostic(intent: PackageIntent) -> NonEmptyStr {
+fn package_intent_diagnostic(intent: PackageIntent) -> std.types.NonEmptyStr {
   match intent {
     QuestionAnswered { package: named, answers: answer } =>
       concat(
         concat(known_prompting_package_name(package: named), "+answered,"),
         answers_coverage(answers: answer),
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     QuestionUnanswered { package: named } =>
-      concat(known_prompting_package_name(package: named), "+UNANSWERED") as NonEmptyStr
+      concat(known_prompting_package_name(package: named), "+UNANSWERED") as std.types.NonEmptyStr
     UnclassifiedPackage { name: un, answers: answer } =>
       match answer {
-        Empty => concat(un, "+unclassified") as NonEmptyStr
+        Empty => concat(un, "+unclassified") as std.types.NonEmptyStr
         Cons { head: _, tail: _ } =>
-          concat(concat(un, "+unclassified,"), answers_coverage(answers: answer)) as NonEmptyStr
+          concat(concat(un, "+unclassified,"), answers_coverage(answers: answer)) as std.types.NonEmptyStr
       }
     PackageVerifiedSilent { silence: receipt } =>
       concat(
         concat(concat(silenced_package(receipt: receipt), "+silent,"), silence_receipt_diagnostic(receipt: receipt)),
         ",answered=0",
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
   }
 }
 
-fn silence_receipt_diagnostic(receipt: PackageSilenceReceipt) -> NonEmptyStr {
+fn silence_receipt_diagnostic(receipt: PackageSilenceReceipt) -> std.types.NonEmptyStr {
   match receipt {
     SilentReceipt { package: _, architecture: _, observed_version: version, standing: how } =>
       concat(
         concat("silent@", version),
-        match cited_figure_read_obligation(standing: how) {
-          Absent => ",cited"
-          Present { value: owed } => concat(",owed=", owed) as NonEmptyStr
+        match extdeps.external_authority.cited_figure_read_obligation(standing: how) {
+          std.optional.Absent => ",cited"
+          std.optional.Present { value: owed } => concat(",owed=", owed) as std.types.NonEmptyStr
         },
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
   }
 }
 
-fn silence_read_obligation(receipt: PackageSilenceReceipt) -> Optional<NonEmptyStr> {
+fn silence_read_obligation(receipt: PackageSilenceReceipt) -> std.optional.Optional<std.types.NonEmptyStr> {
   match receipt {
-    SilentReceipt { package: _, architecture: _, observed_version: _, standing: how } => cited_figure_read_obligation(standing: how)
+    SilentReceipt { package: _, architecture: _, observed_version: _, standing: how } => extdeps.external_authority.cited_figure_read_obligation(standing: how)
   }
 }
 
-fn render_sorted_names(names: List<String>) -> NonEmptyStr {
+fn render_sorted_names(names: std.types.List<String>) -> std.types.NonEmptyStr {
   match names.length() == 0 {
-    True => "none" as NonEmptyStr
-    False => names.sort_by(n => n).join(",") as NonEmptyStr
+    True => "none" as std.types.NonEmptyStr
+    False => names.sort_by(n => n).join(",") as std.types.NonEmptyStr
   }
 }
 
 type UbuntuAutoinstallSeedBinding sole_constructor {
-  unit_key: UnitKey
-  attempt: IntakeAttemptId
-  seed_digest: Fnv1a64Structural
-  document_digest: Fnv1a64Structural
-  seed_rendering: NonEmptyStr
+  unit_key: gunbc.machine_intake.subject.UnitKey
+  attempt: gunbc.machine_intake.subject.IntakeAttemptId
+  seed_digest: std.content_hash.Fnv1a64Structural
+  document_digest: std.content_hash.Fnv1a64Structural
+  seed_rendering: std.types.NonEmptyStr
   served: ServedSeedBundle
-  delivery: BootControlTarget
-  client_arch: DhcpProcessorArchitecture?
+  delivery: gunbc.boot_artifact_delivery.BootControlTarget
+  client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?
   disk: TargetDiskSelector
   disk_selection: BoundDiskEvidence
 }
 
 type BoundDiskEvidence
-  = BoundDisk { serial: NonEmptyStr, matched: Int, observed: Int }
-  | BoundDiskUnread { part_number: NonEmptyStr }
+  = BoundDisk { serial: std.types.NonEmptyStr, matched: Int, observed: Int }
+  | BoundDiskUnread { part_number: std.types.NonEmptyStr }
 
 type BindingBlocker
   = TargetNotAdmitted { cause: TargetRefusalCause }
   | DiskSelectionRefused { cause: DiskSelectionRefusalCause }
   | DiskSelectorDisagreesWithSeed { seed: TargetDiskSelector, run: DiskSelectionProvenance }
-  | SeedHasNoRenderableDocument { reason: NonEmptyStr }
+  | SeedHasNoRenderableDocument { reason: std.types.NonEmptyStr }
 
 type BindingResult = Bound { binding: UbuntuAutoinstallSeedBinding } | BindRefused { blocker: BindingBlocker }
 
 fn bind_ubuntu_autoinstall_seed(
   seed: UbuntuAutoinstallSeed,
   target: ProvisioningTargetAdmission,
-  unit_key: UnitKey,
-  attempt: IntakeAttemptId,
+  unit_key: gunbc.machine_intake.subject.UnitKey,
+  attempt: gunbc.machine_intake.subject.IntakeAttemptId,
   selection: TargetDiskSelection,
 ) -> BindingResult {
   match target {
@@ -2494,9 +2411,9 @@ fn bind_ubuntu_autoinstall_seed(
                   BindRefused { blocker: SeedHasNoRenderableDocument { reason: why } }
                 DocumentBuilt { payload: _, content: _ } =>
               match serve_seed_bundle(seed: seed) {
-                Absent =>
-                  BindRefused { blocker: SeedHasNoRenderableDocument { reason: "bundle-mint-refused-after-document-built" as NonEmptyStr } }
-                Present { value: served } =>
+                std.optional.Absent =>
+                  BindRefused { blocker: SeedHasNoRenderableDocument { reason: "bundle-mint-refused-after-document-built" as std.types.NonEmptyStr } }
+                std.optional.Present { value: served } =>
               Bound {
                 binding: UbuntuAutoinstallSeedBinding {
                   unit_key: unit_key,
@@ -2542,13 +2459,13 @@ type BindingVerdict
 fn check_binding_against_seed(
   binding: UbuntuAutoinstallSeedBinding,
   seed: UbuntuAutoinstallSeed,
-  unit_key: UnitKey,
-  attempt: IntakeAttemptId,
+  unit_key: gunbc.machine_intake.subject.UnitKey,
+  attempt: gunbc.machine_intake.subject.IntakeAttemptId,
 ) -> BindingVerdict {
   match binding.unit_key == unit_key && binding.attempt == attempt {
     False => BindingIsForeign
     True =>
-      match content_hash_eq_structural(
+      match std.content_hash.content_hash_eq_structural(
         left: binding.seed_digest,
         right: ubuntu_autoinstall_seed_digest(seed: seed),
       ) {
@@ -2559,25 +2476,25 @@ fn check_binding_against_seed(
 }
 
 type SuppliedServedDocument sole_constructor {
-  unit_key: UnitKey,
-  attempt: IntakeAttemptId,
-  supplied_user_data: NonEmptyStr,
+  unit_key: gunbc.machine_intake.subject.UnitKey,
+  attempt: gunbc.machine_intake.subject.IntakeAttemptId,
+  supplied_user_data: std.types.NonEmptyStr,
   supplied_preseed: ServedPreseed,
-  supplied_bundle_digest: Fnv1a64Structural,
-  supplied_from: ExternalAuthority,
+  supplied_bundle_digest: std.content_hash.Fnv1a64Structural,
+  supplied_from: extdeps.external_authority.ExternalAuthority,
 }
 
 fn record_supplied_served_document(
-  unit_key: UnitKey,
-  attempt: IntakeAttemptId,
-  supplied_user_data: NonEmptyStr,
+  unit_key: gunbc.machine_intake.subject.UnitKey,
+  attempt: gunbc.machine_intake.subject.IntakeAttemptId,
+  supplied_user_data: std.types.NonEmptyStr,
   supplied_preseed: ServedPreseed,
-  supplied_from: ExternalAuthority,
-) -> Optional<SuppliedServedDocument> {
+  supplied_from: extdeps.external_authority.ExternalAuthority,
+) -> std.optional.Optional<SuppliedServedDocument> {
   match rendered_document_digest(content: supplied_user_data) {
-    Absent => Absent
-    Present { value: document } =>
-      Present {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: document } =>
+      std.optional.Present {
         value: SuppliedServedDocument {
           unit_key: unit_key,
           attempt: attempt,
@@ -2598,15 +2515,15 @@ type SuppliedDocumentStanding
 
 fn supplied_document_standing(
   binding: UbuntuAutoinstallSeedBinding,
-  supplied: Optional<SuppliedServedDocument>,
+  supplied: std.optional.Optional<SuppliedServedDocument>,
 ) -> SuppliedDocumentStanding {
   match supplied {
-    Absent => NothingSupplied
-    Present { value: seen } =>
+    std.optional.Absent => NothingSupplied
+    std.optional.Present { value: seen } =>
       match binding.unit_key == seen.unit_key && binding.attempt == seen.attempt {
         False => SuppliedRecordIsNotAboutThisAttempt
         True =>
-          match content_hash_eq_structural(
+          match std.content_hash.content_hash_eq_structural(
             left: binding.served.bundle_digest,
             right: seen.supplied_bundle_digest,
           ) {
@@ -2617,39 +2534,39 @@ fn supplied_document_standing(
   }
 }
 
-fn binding_digest(binding: UbuntuAutoinstallSeedBinding) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn binding_digest(binding: UbuntuAutoinstallSeedBinding) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "gunbc.provisioning.ubuntu_autoinstall_seed.binding/3",
-    payload: content_hash_combine_structural(
-      left: content_hash_combine_structural(
-        left: content_hash_of_unit_key(key: binding.unit_key),
-        right: content_hash_atom(value: to_string(binding.attempt) as NonEmptyStr),
+    payload: std.content_hash.content_hash_combine_structural(
+      left: std.content_hash.content_hash_combine_structural(
+        left: gunbc.machine_intake.subject.content_hash_of_unit_key(key: binding.unit_key),
+        right: std.content_hash.content_hash_atom(value: to_string(binding.attempt) as std.types.NonEmptyStr),
       ),
-      right: content_hash_combine_structural(
-        left: content_hash_combine_structural(
+      right: std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_combine_structural(
           left: binding.seed_digest,
-          right: content_hash_atom(value: binding.seed_rendering),
+          right: std.content_hash.content_hash_atom(value: binding.seed_rendering),
         ),
-        right: content_hash_combine_structural(
-          left: content_hash_tagged_structural(
+        right: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_tagged_structural(
             tag: "bundle",
             payload: binding.served.bundle_digest,
           ),
-          right: content_hash_atom(value: bound_disk_evidence_diagnostic(evidence: binding.disk_selection)),
+          right: std.content_hash.content_hash_atom(value: bound_disk_evidence_diagnostic(evidence: binding.disk_selection)),
         ),
       ),
     ),
   )
 }
 
-fn bound_disk_evidence_diagnostic(evidence: BoundDiskEvidence) -> NonEmptyStr {
+fn bound_disk_evidence_diagnostic(evidence: BoundDiskEvidence) -> std.types.NonEmptyStr {
   match evidence {
     BoundDisk { serial: named, matched: m, observed: o } =>
       concat(
         concat(concat("bound:", named), ",rule-matched="),
         concat(int_diagnostic(count: m), concat("/of-", int_diagnostic(count: o))),
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     BoundDiskUnread { part_number: part } =>
-      concat("identity-unread:", part) as NonEmptyStr
+      concat("identity-unread:", part) as std.types.NonEmptyStr
   }
 }

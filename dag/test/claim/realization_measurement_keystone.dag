@@ -1,110 +1,79 @@
 module test.claim.realization_measurement_keystone
 
-import std.content_hash { ContentHash, content_hash_of_value }
-import std.realization_schedule {
-  CostAccount,
-  CostAxis,
-  CostAxisMeasured,
-  CostAxisPredicted,
-  CostAxisUnestablished,
-  CostTimeAxis,
-  CostTimeMeasured,
-  CostTimePredicted,
-  CostTimeUnestablished,
-  cost_account_measured,
-  cost_account_predicted_zero,
-  cost_account_time_count,
-}
-import std.realization_measurement {
-  RealizationMeasureEffect,
-  cost_axis_add_time,
-  witness_measured_rollup_differs_from_predicted_zero,
-  witness_concurrent_memory_peak_per_share_divides,
-}
-import std.realization_width { shard_balance_slot_for_cost }
-import extdeps.realization.v1_handler { v1_eval_expr_measure_handler_id }
-import gunbc.fleet.fleet_intent {
-  WorkUnitId,
-  performance_receipt_host_single_sample,
-  cost_account_from_performance_receipts,
-  performance_receipts_total_time,
-}
-import std.measure { ByteSize, byte_size, byte_size_count, Nanosecond, nanosecond, nanosecond_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data sample_subject: ContentHash = content_hash_of_value(value: "witness-subject-realization-measurement-keystone")
-data sample_work_shape: WorkUnitId = "witness:realization_measurement_keystone"
-data sample_wall_time: Nanosecond = nanosecond(count: 5000000)
-data sample_space_a: ByteSize = byte_size(count: 1024)
-data sample_space_b: ByteSize = byte_size(count: 2048)
+data sample_subject: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "witness-subject-realization-measurement-keystone")
+data sample_work_shape: gunbc.fleet.fleet_intent.WorkUnitId = "witness:realization_measurement_keystone"
+data sample_wall_time: std.measure.Nanosecond = std.measure.nanosecond(count: 5000000)
+data sample_space_a: std.measure.ByteSize = std.measure.byte_size(count: 1024)
+data sample_space_b: std.measure.ByteSize = std.measure.byte_size(count: 2048)
 
-data sample_measure_effect: RealizationMeasureEffect = ObserveElapsedAtSubject {
+data sample_measure_effect: std.realization_measurement.RealizationMeasureEffect = ObserveElapsedAtSubject {
   subject: sample_subject
   work_shape: "realization_measurement_keystone_witnesses"
 }
 
 fn witness_predicted_zero_is_predicted_basis() -> Bool {
-  match cost_account_predicted_zero().time {
-    CostTimePredicted { value: _ } => true
-    CostTimeMeasured { value: _ } => false
-    CostTimeUnestablished => false
+  match std.realization_schedule.cost_account_predicted_zero().time {
+    std.realization_schedule.CostTimePredicted { value: _ } => true
+    std.realization_schedule.CostTimeMeasured { value: _ } => false
+    std.realization_schedule.CostTimeUnestablished => false
   }
 }
 
 fn witness_measured_receipt_rollup_uses_lens() -> Bool {
-  let receipt = performance_receipt_host_single_sample(
+  let receipt = gunbc.fleet.fleet_intent.performance_receipt_host_single_sample(
     work_shape: sample_work_shape,
     wall_time: sample_wall_time,
     space: sample_space_a,
   )
-  let total = cost_account_from_performance_receipts(receipts: [receipt])
-  match performance_receipts_total_time(receipts: [receipt]) {
-    CostTimeUnestablished => false
-    CostTimePredicted { value: _ } => false
-    CostTimeMeasured { value: observed_time } => {
-      let observed = nanosecond_count(n: observed_time)
+  let total = gunbc.fleet.fleet_intent.cost_account_from_performance_receipts(receipts: [receipt])
+  match gunbc.fleet.fleet_intent.performance_receipts_total_time(receipts: [receipt]) {
+    std.realization_schedule.CostTimeUnestablished => false
+    std.realization_schedule.CostTimePredicted { value: _ } => false
+    std.realization_schedule.CostTimeMeasured { value: observed_time } => {
+      let observed = std.measure.nanosecond_count(n: observed_time)
       match total.time {
-        CostTimeMeasured { value: _ } =>
-          match cost_account_time_count(account: total) {
+        std.realization_schedule.CostTimeMeasured { value: _ } =>
+          match std.realization_schedule.cost_account_time_count(account: total) {
             Present { value: rolled } => rolled == observed
             Absent => false
           }
-        CostTimePredicted { value: _ } => false
-        CostTimeUnestablished => false
+        std.realization_schedule.CostTimePredicted { value: _ } => false
+        std.realization_schedule.CostTimeUnestablished => false
       }
     }
   }
 }
 
 fn witness_space_rolls_up_across_receipts() -> Bool {
-  let r1 = performance_receipt_host_single_sample(
+  let r1 = gunbc.fleet.fleet_intent.performance_receipt_host_single_sample(
     work_shape: sample_work_shape,
     wall_time: sample_wall_time,
     space: sample_space_a,
   )
-  let r2 = performance_receipt_host_single_sample(
+  let r2 = gunbc.fleet.fleet_intent.performance_receipt_host_single_sample(
     work_shape: sample_work_shape,
     wall_time: sample_wall_time,
     space: sample_space_b,
   )
-  let total = cost_account_from_performance_receipts(receipts: [r1, r2])
+  let total = gunbc.fleet.fleet_intent.cost_account_from_performance_receipts(receipts: [r1, r2])
   match total.space {
-    CostAxisMeasured { value: rolled } =>
-      byte_size_count(rolled) == byte_size_count(sample_space_b)
-        && byte_size_count(rolled) != byte_size_count(sample_space_a) + byte_size_count(sample_space_b)
-    CostAxisPredicted { value: _ } => false
-    CostAxisUnestablished => false
+    std.realization_schedule.CostAxisMeasured { value: rolled } =>
+      std.measure.byte_size_count(rolled) == std.measure.byte_size_count(sample_space_b)
+        && std.measure.byte_size_count(rolled) != std.measure.byte_size_count(sample_space_a) + std.measure.byte_size_count(sample_space_b)
+    std.realization_schedule.CostAxisPredicted { value: _ } => false
+    std.realization_schedule.CostAxisUnestablished => false
   }
 }
 
 fn witness_measured_rollup_red_on_predicted_zero() -> Bool {
-  witness_measured_rollup_differs_from_predicted_zero(wall_time: sample_wall_time)
+  std.realization_measurement.witness_measured_rollup_differs_from_predicted_zero(wall_time: sample_wall_time)
 }
 
 fn witness_v1_handler_id_declared() -> Bool {
-  let id = v1_eval_expr_measure_handler_id
+  let id = extdeps.realization.v1_handler.v1_eval_expr_measure_handler_id
   id == "host:v1-interpreter.eval_expr_self_time"
 }
 
@@ -114,96 +83,96 @@ test fn realization_measurement_keystone_witnesses() -> Bool {
     && witness_space_rolls_up_across_receipts()
     && witness_measured_rollup_red_on_predicted_zero()
     && witness_v1_handler_id_declared()
-    && witness_concurrent_memory_peak_per_share_divides()
+    && std.realization_measurement.witness_concurrent_memory_peak_per_share_divides()
 }
 
 test fn measuring_only_time_leaves_space_and_power_unestablished() -> Bool {
-  let account = cost_account_measured(time: nanosecond(count: 7))
+  let account = std.realization_schedule.cost_account_measured(time: std.measure.nanosecond(count: 7))
   let space_unestablished = match account.space {
-    CostAxisUnestablished => true
-    CostAxisMeasured { value: _ } => false
-    CostAxisPredicted { value: _ } => false
+    std.realization_schedule.CostAxisUnestablished => true
+    std.realization_schedule.CostAxisMeasured { value: _ } => false
+    std.realization_schedule.CostAxisPredicted { value: _ } => false
   }
   let power_unestablished = match account.power {
-    CostAxisUnestablished => true
-    CostAxisMeasured { value: _ } => false
-    CostAxisPredicted { value: _ } => false
+    std.realization_schedule.CostAxisUnestablished => true
+    std.realization_schedule.CostAxisMeasured { value: _ } => false
+    std.realization_schedule.CostAxisPredicted { value: _ } => false
   }
   space_unestablished && power_unestablished
 }
 
 test fn the_measured_axis_still_carries_its_value() -> Bool {
-  match cost_account_time_count(account: cost_account_measured(time: nanosecond(count: 7))) {
+  match std.realization_schedule.cost_account_time_count(account: std.realization_schedule.cost_account_measured(time: std.measure.nanosecond(count: 7))) {
     Present { value: n } => n == 7
     Absent => false
   }
 }
 
 test fn unestablished_time_refuses_a_shard_balance_slot() -> Bool {
-  let unestablished = CostAccount {
-    time: CostTimeUnestablished,
-    space: CostAxisUnestablished,
-    power: CostAxisUnestablished,
+  let unestablished = std.realization_schedule.CostAccount {
+    time: std.realization_schedule.CostTimeUnestablished,
+    space: std.realization_schedule.CostAxisUnestablished,
+    power: std.realization_schedule.CostAxisUnestablished,
   }
-  match shard_balance_slot_for_cost(cost: unestablished, baseline: cost_account_predicted_zero()) {
+  match std.realization_width.shard_balance_slot_for_cost(cost: unestablished, baseline: std.realization_schedule.cost_account_predicted_zero()) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn an_empty_receipt_roster_totals_to_nothing_established() -> Bool {
-  let account = cost_account_from_performance_receipts(receipts: [])
+  let account = gunbc.fleet.fleet_intent.cost_account_from_performance_receipts(receipts: [])
   let time_unestablished = match account.time {
-    CostTimeUnestablished => true
-    CostTimeMeasured { value: _ } => false
-    CostTimePredicted { value: _ } => false
+    std.realization_schedule.CostTimeUnestablished => true
+    std.realization_schedule.CostTimeMeasured { value: _ } => false
+    std.realization_schedule.CostTimePredicted { value: _ } => false
   }
   let space_unestablished = match account.space {
-    CostAxisUnestablished => true
-    CostAxisMeasured { value: _ } => false
-    CostAxisPredicted { value: _ } => false
+    std.realization_schedule.CostAxisUnestablished => true
+    std.realization_schedule.CostAxisMeasured { value: _ } => false
+    std.realization_schedule.CostAxisPredicted { value: _ } => false
   }
   time_unestablished && space_unestablished
 }
 
 test fn a_measured_receipt_roster_still_totals_to_a_measured_account() -> Bool {
-  let receipt = performance_receipt_host_single_sample(
+  let receipt = gunbc.fleet.fleet_intent.performance_receipt_host_single_sample(
     work_shape: sample_work_shape,
     wall_time: sample_wall_time,
     space: sample_space_a,
   )
-  match cost_account_from_performance_receipts(receipts: [receipt]).time {
-    CostTimeMeasured { value: _ } => true
-    CostTimePredicted { value: _ } => false
-    CostTimeUnestablished => false
+  match gunbc.fleet.fleet_intent.cost_account_from_performance_receipts(receipts: [receipt]).time {
+    std.realization_schedule.CostTimeMeasured { value: _ } => true
+    std.realization_schedule.CostTimePredicted { value: _ } => false
+    std.realization_schedule.CostTimeUnestablished => false
   }
 }
 
 test fn one_predicted_term_makes_the_total_predicted() -> Bool {
-  let measured = CostTimeMeasured { value: nanosecond(count: 10) }
-  let predicted = CostTimePredicted { value: nanosecond(count: 5) }
-  let mixed = cost_axis_add_time(acc: measured, term: predicted)
-  let both_measured = cost_axis_add_time(acc: measured, term: measured)
+  let measured = std.realization_schedule.CostTimeMeasured { value: std.measure.nanosecond(count: 10) }
+  let predicted = std.realization_schedule.CostTimePredicted { value: std.measure.nanosecond(count: 5) }
+  let mixed = std.realization_measurement.cost_axis_add_time(acc: measured, term: predicted)
+  let both_measured = std.realization_measurement.cost_axis_add_time(acc: measured, term: measured)
   let mixed_is_predicted = match mixed {
-    CostTimePredicted { value: v } => nanosecond_count(n: v) == 15
-    CostTimeMeasured { value: _ } => false
-    CostTimeUnestablished => false
+    std.realization_schedule.CostTimePredicted { value: v } => std.measure.nanosecond_count(n: v) == 15
+    std.realization_schedule.CostTimeMeasured { value: _ } => false
+    std.realization_schedule.CostTimeUnestablished => false
   }
   let control_is_measured = match both_measured {
-    CostTimeMeasured { value: v } => nanosecond_count(n: v) == 20
-    CostTimePredicted { value: _ } => false
-    CostTimeUnestablished => false
+    std.realization_schedule.CostTimeMeasured { value: v } => std.measure.nanosecond_count(n: v) == 20
+    std.realization_schedule.CostTimePredicted { value: _ } => false
+    std.realization_schedule.CostTimeUnestablished => false
   }
   mixed_is_predicted && control_is_measured
 }
 
 test fn one_unestablished_term_makes_the_total_unestablished() -> Bool {
-  match cost_axis_add_time(
-    acc: CostTimeMeasured { value: nanosecond(count: 10) },
-    term: CostTimeUnestablished,
+  match std.realization_measurement.cost_axis_add_time(
+    acc: (std.realization_schedule.CostTimeMeasured { value: std.measure.nanosecond(count: 10) }),
+    term: std.realization_schedule.CostTimeUnestablished,
   ) {
-    CostTimeUnestablished => true
-    CostTimeMeasured { value: _ } => false
-    CostTimePredicted { value: _ } => false
+    std.realization_schedule.CostTimeUnestablished => true
+    std.realization_schedule.CostTimeMeasured { value: _ } => false
+    std.realization_schedule.CostTimePredicted { value: _ } => false
   }
 }

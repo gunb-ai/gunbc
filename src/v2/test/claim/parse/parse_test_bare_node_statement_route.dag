@@ -1,58 +1,49 @@
 module v2.test.claim.parse.parse_test_bare_node_statement_route
 
-import v2.compiler.parse { PreparedModeled, PreparedVoidGrammar, parse_production_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
 
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.logic { Bool }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Optional, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data bns_arm_source: String = "match o {\n  S => node\n  L => x\n}"
 data bns_if_source: String = "{\n  node\n  if c { 1 }\n}"
 data bns_sugar_source: String = "{\n  node y = 1\n  y\n}"
 
-fn bns_parse(text: String, file: Symbol, production: Symbol) -> Optional<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: prepared, diagnostics: _ } =>
+fn bns_parse(text: String, file: v2.std.node.Symbol, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match prepared {
-        PreparedVoidGrammar => Absent
-        PreparedModeled { modeled: modeled } =>
+        v2.compiler.parse.PreparedVoidGrammar => std.optional.Absent
+        v2.compiler.parse.PreparedModeled { modeled: modeled } =>
           match tokenize(text: text, file: file, rules: dag_lex()) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: token_stream, diagnostics: _ } =>
-              match parse_production_prepared(
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: token_stream, diagnostics: _ } =>
+              match v2.compiler.parse.parse_production_prepared(
                 tokens: token_stream.all,
                 validated: modeled.validated,
                 analysis: modeled.analysis,
                 production_name: production
               ) {
-                Rejected { diagnostics: _ } => Absent
-                Accepted { value: artifact, diagnostics: _ } => Present { value: artifact.tree }
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.Present { value: artifact.tree }
               }
           }
       }
   }
 }
 
-fn bns_lets(root: Node) -> Int {
-  let here = match parse_production_emitted_identity_optional(node: root) {
-    Present { value: id } => if id == ^dag_surface_let_expr { 1 } else { 0 }
-    Absent => 0
+fn bns_lets(root: v2.std.node.Node) -> Int {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: id } => if id == ^dag_surface_let_expr { 1 } else { 0 }
+    std.optional.Absent => 0
   }
   fold(root.children, init: here, f: fn(acc, e) { acc + bns_lets(root: e.target) })
 }
 
-fn bns_route(text: String, file: Symbol, production: Symbol, lets: Int) -> Bool {
+fn bns_route(text: String, file: v2.std.node.Symbol, production: v2.std.node.Symbol, lets: Int) -> Bool {
   match bns_parse(text: text, file: file, production: production) {
-    Present { value: tree } => bns_lets(root: tree) == lets
-    Absent => false
+    std.optional.Present { value: tree } => bns_lets(root: tree) == lets
+    std.optional.Absent => false
   }
 }
 

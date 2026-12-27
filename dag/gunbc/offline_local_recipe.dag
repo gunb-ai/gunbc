@@ -1,84 +1,63 @@
 module gunbc.offline_local_recipe
 
-import std.types { String, List, Bool, NonEmptyStr }
-import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.ci.ci_layer_roots {
-  WitnessExclusionRow,
-  witness_exclusion_frontier,
-  witness_layer_roots
-}
-import gunbc.cli_invoke { gunbc_bin_name, invocation_words_bare, source_root_transport_argv }
-import gunbc.gunbc_cli_command {
-  TestBatchMode,
-  HermeticBatch,
-  WetBatch,
-  gunbc_test_batch_invocation_words,
-}
-import gunbc.instruments.claim_operand {
-  ClaimOperand,
-  ClaimOperandUnnameable,
-  claim_identity_operand,
-}
-import std.witness_admission { OfflineLocalRecipe, witness_consumer_cadence_eq }
 
 type RecipeSubject
-  = RecipeEntry { path: NonEmptyStr }
-  | RecipeHome { path_prefix: NonEmptyStr }
+  = RecipeEntry { path: std.types.NonEmptyStr }
+  | RecipeHome { path_prefix: std.types.NonEmptyStr }
 
 type RecipeSelection
-  = RecipeFunctions { names: List<NonEmptyStr> }
+  = RecipeFunctions { names: std.types.List<std.types.NonEmptyStr> }
   | RecipeCallerChosen
 
 type OfflineLocalRecipeRow {
-  policy: NonEmptyStr
+  policy: std.types.NonEmptyStr
   subject: RecipeSubject
   selection: RecipeSelection
-  mode: ExecutionMode
+  mode: std.execution_mode.ExecutionMode
 }
 
-data offline_local_recipes: List<OfflineLocalRecipeRow> = [
+data offline_local_recipes: std.types.List<OfflineLocalRecipeRow> = [
   OfflineLocalRecipeRow {
     policy: "wet_integration_offline_note",
     subject: RecipeEntry { path: "dag/test/claim/host/host_effect_apply_witness.dag" },
     selection: RecipeCallerChosen,
-    mode: Wet
+    mode: std.execution_mode.Wet
   },
   OfflineLocalRecipeRow {
     policy: "wet_integration_offline_note",
     subject: RecipeEntry { path: "dag/test/claim/deploy_access_privilege_witness.dag" },
     selection: RecipeCallerChosen,
-    mode: Wet
+    mode: std.execution_mode.Wet
   },
   OfflineLocalRecipeRow {
     policy: "wet_integration_offline_note",
     subject: RecipeEntry { path: "dag/test/claim/ci/ci_deploy_observed_wet.dag" },
     selection: RecipeCallerChosen,
-    mode: Wet
+    mode: std.execution_mode.Wet
   },
   OfflineLocalRecipeRow {
     policy: "wet_integration_offline_note",
     subject: RecipeEntry { path: "dag/test/claim/random_bytes_csprng_witness.dag" },
     selection: RecipeCallerChosen,
-    mode: Wet
+    mode: std.execution_mode.Wet
   },
   OfflineLocalRecipeRow {
     policy: "enforcement_coverage_exclusion_note",
     subject: RecipeEntry { path: "dag/test/claim/enforcement_cost_coverage_witness.dag" },
     selection: RecipeCallerChosen,
-    mode: Hermetic
+    mode: std.execution_mode.Hermetic
   },
   OfflineLocalRecipeRow {
     policy: "enforcement_coverage_exclusion_note",
     subject: RecipeEntry { path: "dag/test/claim/enforcement_grammar_coverage_witness.dag" },
     selection: RecipeCallerChosen,
-    mode: Hermetic
+    mode: std.execution_mode.Hermetic
   },
   OfflineLocalRecipeRow {
     policy: "enforcement_coverage_exclusion_note",
     subject: RecipeEntry { path: "dag/test/claim/enforcement_live_witness.dag" },
     selection: RecipeCallerChosen,
-    mode: Hermetic
+    mode: std.execution_mode.Hermetic
   },
   OfflineLocalRecipeRow {
     policy: "accumulator_copy_roster_gate_exclusion_note",
@@ -90,53 +69,53 @@ data offline_local_recipes: List<OfflineLocalRecipeRow> = [
         "roster_lens_traversal_file_gate_walk"
       ]
     },
-    mode: Wet
+    mode: std.execution_mode.Wet
   },
   OfflineLocalRecipeRow {
     policy: "accumulator_copy_roster_gate_exclusion_note",
     subject: RecipeEntry { path: "dag/test/claim/complexity_accumulator_copy_roster_gate_std.dag" },
     selection: RecipeCallerChosen,
-    mode: Wet
+    mode: std.execution_mode.Wet
   },
   OfflineLocalRecipeRow {
     policy: "accumulator_copy_roster_gate_exclusion_note",
     subject: RecipeEntry { path: "dag/test/claim/complexity_accumulator_copy_roster_gate_lean_bash.dag" },
     selection: RecipeFunctions { names: ["roster_lean_file_gate_walk", "roster_bash_file_gate_walk"] },
-    mode: Wet
+    mode: std.execution_mode.Wet
   },
   OfflineLocalRecipeRow {
     policy: "accumulator_copy_roster_gate_exclusion_note",
     subject: RecipeEntry { path: "dag/test/claim/complexity_accumulator_copy_roster_gate_swift.dag" },
     selection: RecipeFunctions { names: ["roster_swift_file_gate_walk"] },
-    mode: Wet
+    mode: std.execution_mode.Wet
   },
   OfflineLocalRecipeRow {
     policy: "long_lane_exclusion_note",
     subject: RecipeHome { path_prefix: "dag/test/claim/long/" },
     selection: RecipeCallerChosen,
-    mode: Hermetic
+    mode: std.execution_mode.Hermetic
   },
   OfflineLocalRecipeRow {
     policy: "long_lane_exclusion_note",
     subject: RecipeHome { path_prefix: "src/v2/test/claim/long/" },
     selection: RecipeCallerChosen,
-    mode: Hermetic
+    mode: std.execution_mode.Hermetic
   }
 ]
 
-fn recipe_subject_path(subject: RecipeSubject) -> NonEmptyStr {
+fn recipe_subject_path(subject: RecipeSubject) -> std.types.NonEmptyStr {
   match subject {
     RecipeEntry { path: p } => p
     RecipeHome { path_prefix: p } => p
   }
 }
 
-fn exclusion_row_covers_recipe_subject(row: WitnessExclusionRow, path: NonEmptyStr) -> Bool {
-  witness_consumer_cadence_eq(a: row.classification, b: OfflineLocalRecipe)
+fn exclusion_row_covers_recipe_subject(row: gunbc.ci.ci_layer_roots.WitnessExclusionRow, path: std.types.NonEmptyStr) -> Bool {
+  std.witness_admission.witness_consumer_cadence_eq(a: row.classification, b: std.witness_admission.OfflineLocalRecipe)
     && string_contains(s: path, pattern: row.pattern)
 }
 
-fn recipe_subject_is_offline_classified_in(rows: List<WitnessExclusionRow>, path: NonEmptyStr) -> Bool {
+fn recipe_subject_is_offline_classified_in(rows: std.types.List<gunbc.ci.ci_layer_roots.WitnessExclusionRow>, path: std.types.NonEmptyStr) -> Bool {
   fold(
     rows,
     init: false,
@@ -144,13 +123,13 @@ fn recipe_subject_is_offline_classified_in(rows: List<WitnessExclusionRow>, path
   )
 }
 
-fn recipe_subject_is_offline_classified(path: NonEmptyStr) -> Bool {
-  recipe_subject_is_offline_classified_in(rows: witness_exclusion_frontier, path: path)
+fn recipe_subject_is_offline_classified(path: std.types.NonEmptyStr) -> Bool {
+  recipe_subject_is_offline_classified_in(rows: gunbc.ci.ci_layer_roots.witness_exclusion_frontier, path: path)
 }
 
 fn recipes_all_offline_classified_in(
-  recipes: List<OfflineLocalRecipeRow>,
-  rows: List<WitnessExclusionRow>
+  recipes: std.types.List<OfflineLocalRecipeRow>,
+  rows: std.types.List<gunbc.ci.ci_layer_roots.WitnessExclusionRow>
 ) -> Bool {
   fold(
     recipes,
@@ -167,7 +146,7 @@ fn recipes_all_offline_classified_in(
 fn offline_local_recipes_all_offline_classified() -> Bool {
   recipes_all_offline_classified_in(
     recipes: offline_local_recipes,
-    rows: witness_exclusion_frontier
+    rows: gunbc.ci.ci_layer_roots.witness_exclusion_frontier
   )
 }
 
@@ -178,7 +157,7 @@ fn recipe_row_well_formed(row: OfflineLocalRecipeRow) -> Bool {
   }
 }
 
-fn recipes_well_formed_in(recipes: List<OfflineLocalRecipeRow>) -> Bool {
+fn recipes_well_formed_in(recipes: std.types.List<OfflineLocalRecipeRow>) -> Bool {
   fold(recipes, init: true, f: fn(ok, row) { ok && recipe_row_well_formed(row: row) })
 }
 
@@ -186,14 +165,14 @@ fn offline_local_recipes_well_formed() -> Bool {
   recipes_well_formed_in(recipes: offline_local_recipes)
 }
 
-data offline_recipe_policies: List<NonEmptyStr> = [
+data offline_recipe_policies: std.types.List<std.types.NonEmptyStr> = [
   "wet_integration_offline_note",
   "enforcement_coverage_exclusion_note",
   "accumulator_copy_roster_gate_exclusion_note",
   "long_lane_exclusion_note"
 ]
 
-fn recipes_for_policy(policy: NonEmptyStr) -> List<OfflineLocalRecipeRow> {
+fn recipes_for_policy(policy: std.types.NonEmptyStr) -> std.types.List<OfflineLocalRecipeRow> {
   offline_local_recipes |> filter(row => row.policy == policy)
 }
 
@@ -205,7 +184,7 @@ fn every_policy_owns_a_recipe() -> Bool {
   )
 }
 
-fn policy_is_declared(policy: NonEmptyStr) -> Bool {
+fn policy_is_declared(policy: std.types.NonEmptyStr) -> Bool {
   fold(offline_recipe_policies, init: false, f: fn(found, declared) { found || (declared == policy) })
 }
 
@@ -218,18 +197,18 @@ fn every_recipe_names_a_declared_policy() -> Bool {
 }
 
 type RecipeConsumerDefect
-  = RecipeUnrunnable { detail: NonEmptyStr }
-  | RecipeVerdictUncollected { function: NonEmptyStr, detail: NonEmptyStr }
+  = RecipeUnrunnable { detail: std.types.NonEmptyStr }
+  | RecipeVerdictUncollected { function: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
 
 type OfflineRecipeDefectRow {
-  policy: NonEmptyStr
-  entry: NonEmptyStr
+  policy: std.types.NonEmptyStr
+  entry: std.types.NonEmptyStr
   defect: RecipeConsumerDefect
-  measured_at_commit: NonEmptyStr
-  dissolution: DissolutionCondition
+  measured_at_commit: std.types.NonEmptyStr
+  dissolution: std.dissolution.DissolutionCondition
 }
 
-data offline_recipe_consumer_defects: List<OfflineRecipeDefectRow> = [
+data offline_recipe_consumer_defects: std.types.List<OfflineRecipeDefectRow> = [
   OfflineRecipeDefectRow {
     policy: "wet_integration_offline_note",
     entry: "dag/test/claim/ci/ci_deploy_observed_wet.dag",
@@ -237,7 +216,7 @@ data offline_recipe_consumer_defects: List<OfflineRecipeDefectRow> = [
       detail: "the documented recipe is `claim_batch --wet --source-root dag --source-root src/v2 --entry <entry> per file` and names no function. claim_batch requires a function selection and refuses the invocation outright: `--entry dag/test/claim/ci_deploy_observed_wet_test.dag has no --function or --functions`. Measured by execution; the refusal is a property of the RECIPE SHAPE, so it holds for all four entries this policy covers, and the entry named here is the one it was measured on. The typed rows carry RecipeCallerChosen, which renders a runnable command once a function is chosen -- the prose form could not. Since the claim-execution cutover deleted claim_batch, the per-file form is `gunbc test //test/claim/<package> --wet`, whose package operand needs no function selection."
     },
     measured_at_commit: "7fbbb84202",
-    dissolution: unbound_dissolution(description: "the paired note stops carrying a command of its own and cites this carrier, whose rows cannot spell a function-less invocation; then the shape that produced this refusal is unwritable rather than measured")
+    dissolution: std.dissolution.unbound_dissolution(description: "the paired note stops carrying a command of its own and cites this carrier, whose rows cannot spell a function-less invocation; then the shape that produced this refusal is unwritable rather than measured")
   }
 ]
 
@@ -245,7 +224,7 @@ fn recipe_defect_row_well_formed(row: OfflineRecipeDefectRow) -> Bool {
   policy_is_declared(policy: row.policy)
 }
 
-fn offline_recipe_defect_rows_well_formed_in(rows: List<OfflineRecipeDefectRow>) -> Bool {
+fn offline_recipe_defect_rows_well_formed_in(rows: std.types.List<OfflineRecipeDefectRow>) -> Bool {
   fold(rows, init: true, f: fn(ok, row) { ok && recipe_defect_row_well_formed(row: row) })
 }
 
@@ -254,7 +233,7 @@ fn offline_recipe_consumer_defects_well_formed() -> Bool {
 }
 
 fn defect_row_subject_has_a_recipe_in(
-  recipes: List<OfflineLocalRecipeRow>,
+  recipes: std.types.List<OfflineLocalRecipeRow>,
   row: OfflineRecipeDefectRow
 ) -> Bool {
   fold(
@@ -274,8 +253,8 @@ fn defect_row_subject_has_a_recipe(row: OfflineRecipeDefectRow) -> Bool {
 }
 
 fn defects_all_have_recipes_in(
-  defects: List<OfflineRecipeDefectRow>,
-  recipes: List<OfflineLocalRecipeRow>
+  defects: std.types.List<OfflineRecipeDefectRow>,
+  recipes: std.types.List<OfflineLocalRecipeRow>
 ) -> Bool {
   fold(
     defects,
@@ -292,38 +271,38 @@ fn every_defect_row_has_a_recipe() -> Bool {
 }
 
 type RecipeArgv
-  = RecipeArgvBuilt { argv: List<String> }
-  | RecipeArgvNothingChosen { subject: NonEmptyStr, reason: NonEmptyStr }
-  | RecipeArgvRefused { subject: NonEmptyStr, operand: NonEmptyStr, reason: NonEmptyStr }
+  = RecipeArgvBuilt { argv: std.types.List<String> }
+  | RecipeArgvNothingChosen { subject: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | RecipeArgvRefused { subject: std.types.NonEmptyStr, operand: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 type RecipeMode
-  = RecipeModeGranted { mode: TestBatchMode }
-  | RecipeModeUnsupported { mode_word: NonEmptyStr, reason: NonEmptyStr }
+  = RecipeModeGranted { mode: gunbc.gunbc_cli_command.TestBatchMode }
+  | RecipeModeUnsupported { mode_word: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
-fn recipe_batch_mode(mode: ExecutionMode) -> RecipeMode {
+fn recipe_batch_mode(mode: std.execution_mode.ExecutionMode) -> RecipeMode {
   match mode {
-    Hermetic => RecipeModeGranted { mode: HermeticBatch }
-    Wet => RecipeModeGranted { mode: WetBatch }
-    Record => RecipeModeUnsupported {
-      mode_word: "record" as NonEmptyStr,
-      reason: "Record names a fixture store this row does not carry, and gunbc test refuses --record without one" as NonEmptyStr,
+    std.execution_mode.Hermetic => RecipeModeGranted { mode: gunbc.gunbc_cli_command.HermeticBatch }
+    std.execution_mode.Wet => RecipeModeGranted { mode: gunbc.gunbc_cli_command.WetBatch }
+    std.execution_mode.Record => RecipeModeUnsupported {
+      mode_word: "record" as std.types.NonEmptyStr,
+      reason: "Record names a fixture store this row does not carry, and gunbc test refuses --record without one" as std.types.NonEmptyStr,
     }
   }
 }
 
 type RecipeOperands
-  = RecipeOperandsBuilt { operands: List<String> }
-  | RecipeOperandsRefused { operand: NonEmptyStr, reason: NonEmptyStr }
+  = RecipeOperandsBuilt { operands: std.types.List<String> }
+  | RecipeOperandsRefused { operand: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
-fn recipe_operand_words(entry: NonEmptyStr, names: List<NonEmptyStr>) -> RecipeOperands {
+fn recipe_operand_words(entry: std.types.NonEmptyStr, names: std.types.List<std.types.NonEmptyStr>) -> RecipeOperands {
   fold(
     names,
     init: RecipeOperandsBuilt { operands: [] },
     f: (acc, name) => match acc {
       RecipeOperandsRefused { operand: held, reason: why } => RecipeOperandsRefused { operand: held, reason: why }
-      RecipeOperandsBuilt { operands: built } => match claim_identity_operand(entry: entry, function: name) {
-        ClaimOperand { label: label } => RecipeOperandsBuilt { operands: concat(built, [label]) }
-        ClaimOperandUnnameable { entry: _, function: named, reason: why } => RecipeOperandsRefused {
+      RecipeOperandsBuilt { operands: built } => match gunbc.instruments.claim_operand.claim_identity_operand(entry: entry, function: name) {
+        gunbc.instruments.claim_operand.ClaimOperand { label: label } => RecipeOperandsBuilt { operands: concat(built, [label]) }
+        gunbc.instruments.claim_operand.ClaimOperandUnnameable { entry: _, function: named, reason: why } => RecipeOperandsRefused {
           operand: named,
           reason: why,
         }
@@ -335,14 +314,14 @@ fn recipe_operand_words(entry: NonEmptyStr, names: List<NonEmptyStr>) -> RecipeO
 fn recipe_argv(row: OfflineLocalRecipeRow) -> RecipeArgv {
   match row.subject {
     RecipeHome => RecipeArgvNothingChosen {
-      subject: "home" as NonEmptyStr,
-      reason: "a HOME subject has no argv of its own: there is no entry to name" as NonEmptyStr,
+      subject: "home" as std.types.NonEmptyStr,
+      reason: "a HOME subject has no argv of its own: there is no entry to name" as std.types.NonEmptyStr,
     }
     RecipeEntry { path: path } => recipe_argv_for_entry(row: row, entry: path)
   }
 }
 
-fn recipe_argv_for_entry(row: OfflineLocalRecipeRow, entry: NonEmptyStr) -> RecipeArgv {
+fn recipe_argv_for_entry(row: OfflineLocalRecipeRow, entry: std.types.NonEmptyStr) -> RecipeArgv {
   match recipe_batch_mode(mode: row.mode) {
     RecipeModeUnsupported { mode_word: word, reason: why } => RecipeArgvRefused {
       subject: recipe_subject_path(subject: row.subject),
@@ -352,7 +331,7 @@ fn recipe_argv_for_entry(row: OfflineLocalRecipeRow, entry: NonEmptyStr) -> Reci
     RecipeModeGranted { mode: mode } => match row.selection {
       RecipeCallerChosen => RecipeArgvNothingChosen {
         subject: recipe_subject_path(subject: row.subject),
-        reason: "the selection belongs to the caller: no function name is resident, so no claim is named" as NonEmptyStr,
+        reason: "the selection belongs to the caller: no function name is resident, so no claim is named" as std.types.NonEmptyStr,
       }
       RecipeFunctions { names: names } => match recipe_operand_words(entry: entry, names: names) {
         RecipeOperandsRefused { operand: operand, reason: why } => RecipeArgvRefused {
@@ -362,12 +341,12 @@ fn recipe_argv_for_entry(row: OfflineLocalRecipeRow, entry: NonEmptyStr) -> Reci
         }
         RecipeOperandsBuilt { operands: operands } => RecipeArgvBuilt {
           argv: concat(
-            [gunbc_bin_name],
-            invocation_words_bare(
-              words: gunbc_test_batch_invocation_words(
+            [gunbc.cli_invoke.gunbc_bin_name],
+            gunbc.cli_invoke.invocation_words_bare(
+              words: gunbc.gunbc_cli_command.gunbc_test_batch_invocation_words(
                 operands: operands,
                 mode: mode,
-                source_roots: witness_layer_roots
+                source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots
               )
             )
           ),
@@ -377,13 +356,13 @@ fn recipe_argv_for_entry(row: OfflineLocalRecipeRow, entry: NonEmptyStr) -> Reci
   }
 }
 
-fn entry_label_prefix(entry: NonEmptyStr) -> String {
+fn entry_label_prefix(entry: std.types.NonEmptyStr) -> String {
   let rest = entry.replace(from: "dag/test/claim/", to: "")
   let package_path = rest.replace(from: ".dag", to: "").replace(from: "/", to: ".")
   concat(concat("//", package_path), ":")
 }
 
-fn argv_names_the_entry(argv: List<String>, entry: NonEmptyStr) -> Bool {
+fn argv_names_the_entry(argv: std.types.List<String>, entry: std.types.NonEmptyStr) -> Bool {
   let head = entry_label_prefix(entry: entry)
   fold(argv, init: false, f: fn(found, word) { found || word.starts_with(head) })
 }

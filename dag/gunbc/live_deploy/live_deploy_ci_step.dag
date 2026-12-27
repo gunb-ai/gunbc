@@ -1,96 +1,80 @@
 module gunbc.live_deploy.live_deploy_ci_step
 
-import std.types { String }
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_for_target,
-  gunbc_run_step_script_with_prelude_for_target,
-}
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.live_deploy.apply_receipt { live_deploy_apply_receipt_artifact_path_for }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_live_id }
-import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted}
-import gunbc.auth.github_app_credential_step {
-  gunbc_ci_org_roster_read_app_token_prelude
-}
 
-data gunbc_ci_assert_dashboard_deploy_receipts_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_assert_dashboard_deploy_receipts_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.live_deploy.apply_receipt",
   function: "assert_dashboard_deploy_receipts",
 )
 
-data gunbc_ci_record_plan_serve_entry_verdict_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_record_plan_serve_entry_verdict_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.live_deploy.plan_serve_entry_verdict",
   function: "record_plan_serve_entry_compile_verdict",
 )
 
-data gunbc_ci_live_deploy_apply_srv1_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_live_deploy_apply_srv1_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.live_deploy.apply",
   function: "live_deploy_apply_prod_role_wet",
 )
 
-data gunbc_ci_live_deploy_transaction_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_live_deploy_transaction_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.live_deploy.apply",
   function: "live_deploy_apply_prod_role_transaction_wet",
 )
 
-data gunbc_ci_microvm_controller_install_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_microvm_controller_install_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.live_deploy.apply",
   function: "microvm_controller_install_wet",
 )
 
-data gunbc_ci_microvm_controller_install_admission_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_microvm_controller_install_admission_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.live_deploy.apply",
   function: "microvm_controller_install_admission_wet",
 )
 
-fn gunbc_ci_live_deploy_apply_srv1_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_live_deploy_apply_srv1_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_live_deploy_apply_srv1_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_live_deploy_transaction_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_live_deploy_transaction_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_live_deploy_transaction_target,
-    receipt_rel: live_deploy_apply_receipt_artifact_path_for(instance_id: srv1_dashboard_live_id as String)
+    receipt_rel: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_artifact_path_for(instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_live_id as String)
   )
 }
 
-fn gunbc_ci_microvm_controller_install_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_microvm_controller_install_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_microvm_controller_install_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_microvm_controller_install_admission_invoke() -> Outcome<String> {
-  gunbc_run_step_script_with_prelude_for_target(
-    prelude: gunbc_ci_org_roster_read_app_token_prelude(),
-    source_roots: witness_layer_roots,
+fn gunbc_ci_microvm_controller_install_admission_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_with_prelude_for_target(
+    prelude: gunbc.auth.github_app_credential_step.gunbc_ci_org_roster_read_app_token_prelude(),
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_microvm_controller_install_admission_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_assert_dashboard_deploy_receipts_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_assert_dashboard_deploy_receipts_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_assert_dashboard_deploy_receipts_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_record_plan_serve_entry_verdict_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_record_plan_serve_entry_verdict_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_record_plan_serve_entry_verdict_target,
     receipt_rel: none
   )

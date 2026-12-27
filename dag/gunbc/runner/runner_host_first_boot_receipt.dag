@@ -1,16 +1,14 @@
 module gunbc.runner.runner_host_first_boot_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import extdeps.pci.identity { PciAddress }
 
 type FirstBootReceipt {
-  unit_endpoint: NonEmptyStr
-  observed_at: NonEmptyStr
-  image_build_id: NonEmptyStr
-  kernel_release: NonEmptyStr
-  machine: NonEmptyStr
-  capture_artifact: NonEmptyStr
-  capture_sha256: NonEmptyStr
+  unit_endpoint: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
+  image_build_id: std.types.NonEmptyStr
+  kernel_release: std.types.NonEmptyStr
+  machine: std.types.NonEmptyStr
+  capture_artifact: std.types.NonEmptyStr
+  capture_sha256: std.types.NonEmptyStr
   capture_byte_count: Int
 }
 
@@ -26,22 +24,22 @@ data mtcollins1_first_own_image_boot: FirstBootReceipt = FirstBootReceipt {
 }
 
 type DriverBindingObservation {
-  driver: NonEmptyStr
-  bound_addresses: List<PciAddress>
+  driver: std.types.NonEmptyStr
+  bound_addresses: std.types.List<extdeps.pci.identity.PciAddress>
 }
 
 data mtcollins1_igb_binding: DriverBindingObservation = DriverBindingObservation {
   driver: "igb",
-  bound_addresses: ["0002:02:00.0" as PciAddress, "0002:02:00.1" as PciAddress],
+  bound_addresses: ["0002:02:00.0" as extdeps.pci.identity.PciAddress, "0002:02:00.1" as extdeps.pci.identity.PciAddress],
 }
 
 type InterfaceObservation {
-  name: NonEmptyStr
-  mac: NonEmptyStr
-  role: NonEmptyStr
+  name: std.types.NonEmptyStr
+  mac: std.types.NonEmptyStr
+  role: std.types.NonEmptyStr
 }
 
-data mtcollins1_observed_interfaces: List<InterfaceObservation> = [
+data mtcollins1_observed_interfaces: std.types.List<InterfaceObservation> = [
   InterfaceObservation {
     name: "eth0",
     mac: "28:c1:3c:8a:d6:4a",
@@ -63,14 +61,14 @@ type KvmAvailability = KvmDevicePresent | KvmDeviceAbsent
 
 data mtcollins1_kvm: KvmAvailability = KvmDevicePresent
 
-data first_boot_defects_encountered: List<NonEmptyStr> = [
+data first_boot_defects_encountered: std.types.List<std.types.NonEmptyStr> = [
   "directory-sourced initramfs carries no device nodes; PID 1 had no /dev/console and exited, panicking the kernel",
   "PID 1 exec'd a shell that could exit, so any shell exit was a kernel panic",
   "console doubling was misread as an appended firmware command line; the capture shows firmware passed none",
   "console captures started after the reset, so a panic that had already scrolled read as a silent machine",
 ]
 
-data unobserved_after_first_boot: List<NonEmptyStr> = [
+data unobserved_after_first_boot: std.types.List<std.types.NonEmptyStr> = [
   "that either interface carries traffic; no address was configured and nothing was pinged",
   "that KVM can start a guest -- /dev/kvm existing is a precondition, not a demonstration",
   "that the image is reachable over SSH; no network or sshd exists in this slice",

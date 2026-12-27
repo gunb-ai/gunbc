@@ -1,22 +1,15 @@
 module extdeps.standards.pcie_cem
 
-import std.types { NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "pcisig.com/specifications/card-electromechanical" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "pcisig.com/specifications/card-electromechanical" }
 }
 
-data cem_secondary_page: NonEmptyStr = "resources.altium.com/p/pcb-design-and-pinout-pcie-edge-cards (read 2026-10-29): maximum add-in card size (L x H x W) full length 312 x 111.15 x 20.32 mm, half length 167.65 x 111.15 x 20.32 mm, low-profile 167.65 x 68.9 x 20.32 mm; no CEM revision named"
+data cem_secondary_page: std.types.NonEmptyStr = "resources.altium.com/p/pcb-design-and-pinout-pcie-edge-cards (read 2026-10-29): maximum add-in card size (L x H x W) full length 312 x 111.15 x 20.32 mm, half length 167.65 x 111.15 x 20.32 mm, low-profile 167.65 x 68.9 x 20.32 mm; no CEM revision named"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef { module_path: "extdeps.standards.pcie_cem", decl_name: "CemHeightClass", field: WholeDeclaration }
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef { module_path: "extdeps.standards.pcie_cem", decl_name: "CemHeightClass", field: std.decl_ref.WholeDeclaration }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
@@ -30,24 +23,24 @@ fn cem_class_bracket(class: CemHeightClass) -> CemBracket {
   match class { CemFullHeight => CemFullHeightBracket CemLowProfile => CemLowProfileBracket }
 }
 
-type CemEnvelopeFigure { value: Micrometer, standing: CitedFigureStanding }
+type CemEnvelopeFigure { value: std.measure.Micrometer, standing: extdeps.external_authority.CitedFigureStanding }
 
-fn cem_transcribed(what: NonEmptyStr) -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: join(["Read PCI-SIG's PCI Express Card Electromechanical specification (name the revision and the table or figure) for ", what as String, ". This figure was transcribed from ", cem_secondary_page as String, ", which names no revision; the specification is member-distributed and this repository holds no copy."], "") }
+fn cem_transcribed(what: std.types.NonEmptyStr) -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: join(["Read PCI-SIG's PCI Express Card Electromechanical specification (name the revision and the table or figure) for ", what as String, ". This figure was transcribed from ", cem_secondary_page as String, ", which names no revision; the specification is member-distributed and this repository holds no copy."], "") }
 }
 
 data cem_slot_width: CemEnvelopeFigure = CemEnvelopeFigure {
-  value: micrometer(count: 20320),
+  value: std.measure.micrometer(count: 20320),
   standing: cem_transcribed(what: "the per-slot card width W (the add-in card's z-axis envelope, and the slot-to-slot pitch)"),
 }
 
 data cem_full_height_max_card_height: CemEnvelopeFigure = CemEnvelopeFigure {
-  value: micrometer(count: 111150),
+  value: std.measure.micrometer(count: 111150),
   standing: cem_transcribed(what: "the maximum height H of a full-height add-in card"),
 }
 
 data cem_low_profile_max_card_height: CemEnvelopeFigure = CemEnvelopeFigure {
-  value: micrometer(count: 68900),
+  value: std.measure.micrometer(count: 68900),
   standing: cem_transcribed(what: "the maximum height H of a low-profile add-in card"),
 }
 
@@ -55,10 +48,10 @@ fn cem_class_max_card_height(class: CemHeightClass) -> CemEnvelopeFigure {
   match class { CemFullHeight => cem_full_height_max_card_height CemLowProfile => cem_low_profile_max_card_height }
 }
 
-fn cem_slot_envelope(slot_count: Nat) -> CemEnvelopeFigure {
-  CemEnvelopeFigure { value: micrometer(count: micrometer_count(m: cem_slot_width.value) * slot_count), standing: cem_slot_width.standing }
+fn cem_slot_envelope(slot_count: std.nat.Nat) -> CemEnvelopeFigure {
+  CemEnvelopeFigure { value: std.measure.micrometer(count: std.measure.micrometer_count(m: cem_slot_width.value) * slot_count), standing: cem_slot_width.standing }
 }
 
-data pcie_cem_envelope_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: the printed-chassis geometry refactor (product.printed_chassis.duct_card_catalog duct_card_catalog_consumer_frontier, following PR #15243) selects the bracket a part is fitted to by cem_class_bracket over the row's height class, and bounds a part's height clearance by cem_class_max_card_height where a card row's height is unread. SUFFICIENT FOR: cem_slot_width, cem_full_height_max_card_height, cem_low_profile_max_card_height, cem_class_bracket, cem_class_max_card_height have a production consumer (cem_slot_envelope has one already)." as NonEmptyStr
+data pcie_cem_envelope_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: the printed-chassis geometry refactor (product.printed_chassis.duct_card_catalog duct_card_catalog_consumer_frontier, following PR #15243) selects the bracket a part is fitted to by cem_class_bracket over the row's height class, and bounds a part's height clearance by cem_class_max_card_height where a card row's height is unread. SUFFICIENT FOR: cem_slot_width, cem_full_height_max_card_height, cem_low_profile_max_card_height, cem_class_bracket, cem_class_max_card_height have a production consumer (cem_slot_envelope has one already)." as std.types.NonEmptyStr
 )

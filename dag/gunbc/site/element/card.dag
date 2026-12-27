@@ -1,22 +1,5 @@
 module gunbc.site.element.card
 
-import std.types { List, String }
-import std.markup { Fragment, attr }
-import gunbc.site.markup { el_attrs, txt }
-import gunbc.design.material { BuildRule, StaticRule, decl }
-import gunbc.design.scale { scale_var, scale_border, space_0, space_8 }
-import gunbc.site.element.tokens {
-  radius_element, card_padding, card_border, card_leading_bar, height_card_label_row,
-}
-import gunbc.site.element.palette {
-  palette_var, palette_action_ink_name, SlotSurface, SlotBorder, SlotAction, SlotLeadingBar,
-}
-import gunbc.site.element.text { element_text_decls, ElementBody, ElementCardLabel }
-import extdeps.languages.css.selectors { ClassSelector, RawSelector }
-import extdeps.languages.css.properties {
-  AlignItems, Background, Border, BorderLeft, BorderRadius, CustomProperty, Display, Gap, Margin,
-  MarginLeft, MinHeight, MinWidth, Padding,
-}
 
 type CardEdge
   = CardEdgePlain
@@ -24,13 +7,13 @@ type CardEdge
 
 type CardLabelRow {
   label: String
-  trailing: List<Fragment>
+  trailing: std.types.List<std.markup.Fragment>
 }
 
 type Card {
   edge: CardEdge
   label_row: CardLabelRow?
-  body: List<Fragment>
+  body: std.types.List<std.markup.Fragment>
 }
 
 data card_class: String = "el-card"
@@ -46,51 +29,51 @@ fn card_edge_key(edge: CardEdge) -> String {
   }
 }
 
-fn card_label_row_nodes(row: CardLabelRow?) -> List<Fragment> {
+fn card_label_row_nodes(row: CardLabelRow?) -> std.types.List<std.markup.Fragment> {
   match row {
     Absent => []
     Present { value: r } => [
-      el_attrs("div", [attr(name: "class", value: card_label_row_class)], concat(
-        [el_attrs("h2", [attr(name: "class", value: card_label_class)], [txt(r.label)])],
-        if count(r.trailing) == 0 { [] } else { [el_attrs("div", [attr(name: "class", value: card_trailing_class)], r.trailing)] })),
+      gunbc.site.markup.el_attrs("div", [std.markup.attr(name: "class", value: card_label_row_class)], concat(
+        [gunbc.site.markup.el_attrs("h2", [std.markup.attr(name: "class", value: card_label_class)], [gunbc.site.markup.txt(r.label)])],
+        if count(r.trailing) == 0 { [] } else { [gunbc.site.markup.el_attrs("div", [std.markup.attr(name: "class", value: card_trailing_class)], r.trailing)] })),
     ]
   }
 }
 
-fn card(input: Card) -> Fragment {
-  el_attrs("section", [
-    attr(name: "class", value: card_class),
-    attr(name: card_edge_attribute, value: card_edge_key(edge: input.edge)),
+fn card(input: Card) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("section", [
+    std.markup.attr(name: "class", value: card_class),
+    std.markup.attr(name: card_edge_attribute, value: card_edge_key(edge: input.edge)),
   ], concat(card_label_row_nodes(row: input.label_row), input.body))
 }
 
-fn card_rules() -> List<BuildRule> {
+fn card_rules() -> std.types.List<gunbc.design.material.BuildRule> {
   [
-    StaticRule { selector: ClassSelector { name: card_class }, decls: concat([
-      decl(prop: CustomProperty { name: palette_action_ink_name }, value: palette_var(slot: SlotAction)),
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
-      decl(prop: Background, value: palette_var(slot: SlotSurface)),
-      decl(prop: Border, value: scale_border(w: card_border, color_var: palette_var(slot: SlotBorder))),
-      decl(prop: BorderRadius, value: scale_var(t: radius_element)),
-      decl(prop: Padding, value: scale_var(t: card_padding)),
-    ], element_text_decls(role: ElementBody)) },
-    StaticRule { selector: RawSelector { text: join([".", card_class, "[", card_edge_attribute, "=\"", card_edge_key(edge: CardEdgeBar), "\"]"], "") }, decls: [
-      decl(prop: BorderLeft, value: scale_border(w: card_leading_bar, color_var: palette_var(slot: SlotLeadingBar))),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: card_class }, decls: concat([
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.CustomProperty { name: gunbc.site.element.palette.palette_action_ink_name }, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotAction)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotSurface)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Border, value: gunbc.design.scale.scale_border(w: gunbc.site.element.tokens.card_border, color_var: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotBorder))),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.radius_element)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.card_padding)),
+    ], gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementBody)) },
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: join([".", card_class, "[", card_edge_attribute, "=\"", card_edge_key(edge: CardEdgeBar), "\"]"], "") }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderLeft, value: gunbc.design.scale.scale_border(w: gunbc.site.element.tokens.card_leading_bar, color_var: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotLeadingBar))),
     ] },
-    StaticRule { selector: ClassSelector { name: card_label_row_class }, decls: [
-      decl(prop: Display, value: "flex"),
-      decl(prop: AlignItems, value: "center"),
-      decl(prop: Gap, value: scale_var(t: space_8)),
-      decl(prop: MinHeight, value: scale_var(t: height_card_label_row)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: card_label_row_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Gap, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_8)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.height_card_label_row)),
     ] },
-    StaticRule { selector: ClassSelector { name: card_label_class }, decls: concat([
-      decl(prop: Margin, value: scale_var(t: space_0)),
-    ], element_text_decls(role: ElementCardLabel)) },
-    StaticRule { selector: ClassSelector { name: card_trailing_class }, decls: [
-      decl(prop: Display, value: "flex"),
-      decl(prop: AlignItems, value: "center"),
-      decl(prop: Gap, value: scale_var(t: space_8)),
-      decl(prop: MarginLeft, value: "auto"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: card_label_class }, decls: concat([
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Margin, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+    ], gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementCardLabel)) },
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: card_trailing_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Gap, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_8)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MarginLeft, value: "auto"),
     ] },
   ]
 }

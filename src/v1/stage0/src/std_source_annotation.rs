@@ -4,14 +4,7 @@
 use self::AnnotationLineShape::*;
 use self::AnnotationPlacement::*;
 use self::AnnotationScope::*;
-pub use crate::std_algebra::{
-    concat_roster_signature, empty_map, int_total_order, length, list_at_optional, list_head,
-    list_push, list_snoc_item, list_sort_by_key, map_insert, map_lookup, map_support_keys,
-};
-pub use crate::std_coercion::unicode_scalar_unfold;
-pub use crate::std_occurrence_identity::OccurrenceId;
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List, Map, SourceSpan};
+pub use crate::std_types::SourceSpan;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -31,7 +24,7 @@ pub enum AnnotationPlacement {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UnboundAnnotationCapture {
     pub lexeme: String,
-    pub origin: Rc<SourceSpan>,
+    pub origin: Rc<crate::std_types::SourceSpan>,
     pub placement: AnnotationPlacement,
     pub preceded_by_blank_line: bool,
     pub preceded_by_annotation_line: bool,
@@ -41,8 +34,12 @@ pub struct UnboundAnnotationCapture {
 #[serde(tag = "_variant")]
 pub enum AnnotationScope {
     FileScope,
-    OccurrenceScope { occurrence: OccurrenceId },
-    ErasedSourceRegion { extent: Rc<SourceSpan> },
+    OccurrenceScope {
+        occurrence: crate::std_occurrence_identity::OccurrenceId,
+    },
+    ErasedSourceRegion {
+        extent: Rc<crate::std_types::SourceSpan>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -55,7 +52,7 @@ pub struct AnnotationGap {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AnnotationRegion {
     pub scope: Rc<AnnotationScope>,
-    pub extent: Rc<SourceSpan>,
+    pub extent: Rc<crate::std_types::SourceSpan>,
     pub parent: Rc<AnnotationScope>,
 }
 
@@ -63,7 +60,7 @@ pub struct AnnotationRegion {
 pub struct SourceAnnotationDebt {
     pub gap: Rc<AnnotationGap>,
     pub text: String,
-    pub origin: Rc<SourceSpan>,
+    pub origin: Rc<crate::std_types::SourceSpan>,
     pub placement: AnnotationPlacement,
 }
 
@@ -201,7 +198,7 @@ pub fn advance_annotation_line_state(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NormalizedAnnotationCapture {
     pub text: String,
-    pub origin: Rc<SourceSpan>,
+    pub origin: Rc<crate::std_types::SourceSpan>,
     pub placement: AnnotationPlacement,
     pub preceded_by_blank_line: bool,
     pub preceded_by_annotation_line: bool,
@@ -224,7 +221,7 @@ pub fn annotation_region_index(
     regions: Rc<Vec<Rc<AnnotationRegion>>>,
 ) -> Rc<AnnotationRegionIndex> {
     {
-        let grouped_seed = v1_rt::rc_empty_map::<_, _>();
+        let grouped_seed = v1_rt::rc_empty_map();
         let grouped = regions.iter().cloned().fold(
             grouped_seed.clone(),
             |acc: Rc<HashMap<Rc<AnnotationScope>, Rc<Vec<Rc<AnnotationRegion>>>>>,
@@ -244,7 +241,7 @@ pub fn annotation_region_index(
                 }
             },
         );
-        let children_seed = v1_rt::rc_empty_map::<_, _>();
+        let children_seed = v1_rt::rc_empty_map();
         Rc::new(AnnotationRegionIndex {
             children: crate::std_algebra::map_support_keys(grouped.clone())
                 .iter()
@@ -460,7 +457,7 @@ pub fn annotation_attach_step(
                                 open.text.clone(),
                                 v1_rt::concat("\n".to_string(), capture.text.clone()),
                             ),
-                            origin: Rc::new(SourceSpan {
+                            origin: Rc::new(crate::std_types::SourceSpan {
                                 file: open.origin.file.clone(),
                                 start: open.origin.start.clone(),
                                 end: capture.origin.end.clone(),

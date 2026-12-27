@@ -1,47 +1,33 @@
 module gunbc.machine_intake.host_capture_historical_binding
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.content_hash { ContentHash }
-import std.measure { ByteSize }
-import std.optional { Present }
-import gunbc.machine_intake.host_capture_envelope {
-  HostCaptureStage,
-  host_capture_argv_open,
-}
-import gunbc.machine_intake.mtcollins1_boot_milestone { mtcollins1_census_stages }
-import gunbc.machine_intake.mtcollins1_memory_census_observation {
-  mtcollins1_host_capture_artifact_path,
-  mtcollins1_host_capture_byte_count,
-  mtcollins1_host_capture_digest,
-}
 
 type HistoricalCaptureIdentity {
-  path: NonEmptyStr
-  digest: ContentHash
-  byte_count: ByteSize
+  path: std.types.NonEmptyStr
+  digest: std.content_hash.ContentHash
+  byte_count: std.measure.ByteSize
 }
 
 data census_historical_capture: HistoricalCaptureIdentity = HistoricalCaptureIdentity {
-  path: mtcollins1_host_capture_artifact_path,
-  digest: mtcollins1_host_capture_digest,
-  byte_count: mtcollins1_host_capture_byte_count,
+  path: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_capture_artifact_path,
+  digest: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_capture_digest,
+  byte_count: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_capture_byte_count,
 }
 
 type HistoricalStageDisposition
-  = HistoricalStageExact { argv: NonEmptyStr }
-  | HistoricalStageNormalized { original: NonEmptyStr, replacement: NonEmptyStr, reason: NonEmptyStr }
-  | HistoricalStageAuthoredFromDescription { original: NonEmptyStr, reason: NonEmptyStr }
-  | HistoricalStageDeliberatelyOmitted { reason: NonEmptyStr }
-  | HistoricalStageNewlyIntroduced { reason: NonEmptyStr }
+  = HistoricalStageExact { argv: std.types.NonEmptyStr }
+  | HistoricalStageNormalized { original: std.types.NonEmptyStr, replacement: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | HistoricalStageAuthoredFromDescription { original: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | HistoricalStageDeliberatelyOmitted { reason: std.types.NonEmptyStr }
+  | HistoricalStageNewlyIntroduced { reason: std.types.NonEmptyStr }
 
 type HistoricalStageBinding {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   disposition: HistoricalStageDisposition
 }
 
-data census_shell_wrapper_reason: NonEmptyStr = "attempt=3 ran this stage's pipeline through an explicit `sh -c` wrapper and suppressed tool stderr with 2>/dev/null; the new program already runs every stage under `sh -c` and captures stderr into the section (2>&1), so the wrapper is redundant and the suppression would hide the reason a stage failed" as NonEmptyStr
+data census_shell_wrapper_reason: std.types.NonEmptyStr = "attempt=3 ran this stage's pipeline through an explicit `sh -c` wrapper and suppressed tool stderr with 2>/dev/null; the new program already runs every stage under `sh -c` and captures stderr into the section (2>&1), so the wrapper is redundant and the suppression would hide the reason a stage failed" as std.types.NonEmptyStr
 
-data census_historical_stage_bindings: List<HistoricalStageBinding> = [
+data census_historical_stage_bindings: std.types.List<HistoricalStageBinding> = [
   HistoricalStageBinding { name: "subject-system", disposition: HistoricalStageExact { argv: "dmidecode --type 1" } },
   HistoricalStageBinding { name: "subject-baseboard", disposition: HistoricalStageExact { argv: "dmidecode --type 2" } },
   HistoricalStageBinding { name: "subject-chassis", disposition: HistoricalStageExact { argv: "dmidecode --type 3" } },
@@ -71,7 +57,7 @@ data census_historical_stage_bindings: List<HistoricalStageBinding> = [
     disposition: HistoricalStageNormalized {
       original: "sh -c grep -E \"MemTotal|MemAvailable\" /proc/meminfo",
       replacement: "grep -E 'MemTotal|MemAvailable' /proc/meminfo",
-      reason: "the sh -c wrapper is redundant as above, and the pattern is single-quoted so the alternation reaches grep rather than the shell" as NonEmptyStr,
+      reason: "the sh -c wrapper is redundant as above, and the pattern is single-quoted so the alternation reaches grep rather than the shell" as std.types.NonEmptyStr,
     },
   },
   HistoricalStageBinding { name: "dmidecode-type16", disposition: HistoricalStageExact { argv: "dmidecode --type 16" } },
@@ -96,27 +82,27 @@ data census_historical_stage_bindings: List<HistoricalStageBinding> = [
     name: "edac-before",
     disposition: HistoricalStageAuthoredFromDescription {
       original: "read /sys/devices/system/edac",
-      reason: "attempt=3's ARGV line is a DESCRIPTION rather than a command -- `read <path>` is not what ran -- so the counter walk is newly authored to emit the `<path> == <value>` lines the capture's own output shows, which is what the verdict reads" as NonEmptyStr,
+      reason: "attempt=3's ARGV line is a DESCRIPTION rather than a command -- `read <path>` is not what ran -- so the counter walk is newly authored to emit the `<path> == <value>` lines the capture's own output shows, which is what the verdict reads" as std.types.NonEmptyStr,
     },
   },
   HistoricalStageBinding {
     name: "workload",
     disposition: HistoricalStageAuthoredFromDescription {
       original: "4 x 16GiB tmpfs chunks, urandom-seeded, sha256 x2 passes, compare",
-      reason: "attempt=3's ARGV line is PROSE, not a command, so no source exists to carry over: the body in gunbc.machine_intake.host_capture_envelope host_capture_workload_command is written from that description and from the capture's output tokens, and shares no line with whatever ran. It is the stage least constrained by the historical bytes, which is why its own execution controls carry the weight" as NonEmptyStr,
+      reason: "attempt=3's ARGV line is PROSE, not a command, so no source exists to carry over: the body in gunbc.machine_intake.host_capture_envelope host_capture_workload_command is written from that description and from the capture's output tokens, and shares no line with whatever ran. It is the stage least constrained by the historical bytes, which is why its own execution controls carry the weight" as std.types.NonEmptyStr,
     },
   },
   HistoricalStageBinding {
     name: "edac-after",
     disposition: HistoricalStageAuthoredFromDescription {
       original: "read /sys/devices/system/edac",
-      reason: "same as edac-before: the historical ARGV is a description, and the walk is authored to emit the counter lines the verdict reads" as NonEmptyStr,
+      reason: "same as edac-before: the historical ARGV is a description, and the walk is authored to emit the counter lines the verdict reads" as std.types.NonEmptyStr,
     },
   },
   HistoricalStageBinding {
     name: "dmesg-full",
     disposition: HistoricalStageDeliberatelyOmitted {
-      reason: "the image boots with console=ttyAMA0, so the kernel ring buffer is already on the serial stream the envelope is written to; printing it again inside the envelope made it most of attempt=3's capture without adding a fact" as NonEmptyStr,
+      reason: "the image boots with console=ttyAMA0, so the kernel ring buffer is already on the serial stream the envelope is written to; printing it again inside the envelope made it most of attempt=3's capture without adding a fact" as std.types.NonEmptyStr,
     },
   },
 ]
@@ -126,16 +112,16 @@ fn historical_binding_for(name: String) -> HistoricalStageBinding? {
     census_historical_stage_bindings,
     init: none,
     f: (acc, b) => match acc {
-      Present { value: _ } => acc
-      Absent => if (b.name as String) == name { Present { value: b } } else { none }
+      std.optional.Present { value: _ } => acc
+      Absent => if (b.name as String) == name { std.optional.Present { value: b } } else { none }
     },
   )
 }
 
-fn historical_binding_expected_command(b: HistoricalStageBinding) -> NonEmptyStr? {
+fn historical_binding_expected_command(b: HistoricalStageBinding) -> std.types.NonEmptyStr? {
   match b.disposition {
-    HistoricalStageExact { argv: a } => Present { value: a }
-    HistoricalStageNormalized { original: _, replacement: r, reason: _ } => Present { value: r }
+    HistoricalStageExact { argv: a } => std.optional.Present { value: a }
+    HistoricalStageNormalized { original: _, replacement: r, reason: _ } => std.optional.Present { value: r }
     HistoricalStageAuthoredFromDescription { original: _, reason: _ } => none
     HistoricalStageDeliberatelyOmitted { reason: _ } => none
     HistoricalStageNewlyIntroduced { reason: _ } => none
@@ -152,57 +138,57 @@ fn historical_binding_is_carried(b: HistoricalStageBinding) -> Bool {
   }
 }
 
-fn stage_named(stages: List<HostCaptureStage>, name: String) -> HostCaptureStage? {
+fn stage_named(stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage>, name: String) -> gunbc.machine_intake.host_capture_envelope.HostCaptureStage? {
   fold(
     stages,
     init: none,
     f: (acc, s) => match acc {
-      Present { value: _ } => acc
-      Absent => if (s.name as String) == name { Present { value: s } } else { none }
+      std.optional.Present { value: _ } => acc
+      Absent => if (s.name as String) == name { std.optional.Present { value: s } } else { none }
     },
   )
 }
 
-fn roster_matches_bindings(stages: List<HostCaptureStage>) -> Bool {
+fn roster_matches_bindings(stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage>) -> Bool {
   fold(
     census_historical_stage_bindings,
     init: true,
     f: (acc, b) => acc && match stage_named(stages: stages, name: b.name as String) {
       Absent => historical_binding_is_carried(b: b) == false
-      Present { value: stage } =>
+      std.optional.Present { value: stage } =>
         historical_binding_is_carried(b: b) && match historical_binding_expected_command(b: b) {
           Absent => true
-          Present { value: expected } => (stage.command as String) == (expected as String)
+          std.optional.Present { value: expected } => (stage.command as String) == (expected as String)
         }
     },
   )
 }
 
 fn census_roster_matches_bindings() -> Bool {
-  roster_matches_bindings(stages: mtcollins1_census_stages)
+  roster_matches_bindings(stages: gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_census_stages)
 }
 
 fn census_roster_is_fully_bound() -> Bool {
   fold(
-    mtcollins1_census_stages,
+    gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_census_stages,
     init: true,
     f: (acc, s) => acc && match historical_binding_for(name: s.name as String) {
       Absent => false
-      Present { value: _ } => true
+      std.optional.Present { value: _ } => true
     },
   )
 }
 
-fn binding_holds_against_argv(historical: String?, stages: List<HostCaptureStage>, b: HistoricalStageBinding) -> Bool {
+fn binding_holds_against_argv(historical: String?, stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage>, b: HistoricalStageBinding) -> Bool {
   let carried = stage_named(stages: stages, name: b.name as String)
   match b.disposition {
     HistoricalStageNewlyIntroduced { reason: _ } =>
       match historical {
-        Present { value: _ } => false
+        std.optional.Present { value: _ } => false
         Absent =>
           match carried {
             Absent => false
-            Present { value: _ } => true
+            std.optional.Present { value: _ } => true
           }
       }
     HistoricalStageExact { argv: _ } => binding_holds_against_present_section(historical: historical, carried: carried, b: b)
@@ -212,33 +198,33 @@ fn binding_holds_against_argv(historical: String?, stages: List<HostCaptureStage
   }
 }
 
-fn binding_holds_against_present_section(historical: String?, carried: HostCaptureStage?, b: HistoricalStageBinding) -> Bool {
+fn binding_holds_against_present_section(historical: String?, carried: gunbc.machine_intake.host_capture_envelope.HostCaptureStage?, b: HistoricalStageBinding) -> Bool {
   match historical {
     Absent => false
-    Present { value: argv } =>
+    std.optional.Present { value: argv } =>
       match b.disposition {
         HistoricalStageExact { argv: quoted } =>
           (quoted as String) == argv
             && match carried {
               Absent => false
-              Present { value: stage } => (stage.command as String) == argv
+              std.optional.Present { value: stage } => (stage.command as String) == argv
             }
         HistoricalStageNormalized { original: o, replacement: r, reason: _ } =>
           (o as String) == argv
             && match carried {
               Absent => false
-              Present { value: stage } => (stage.command as String) == (r as String)
+              std.optional.Present { value: stage } => (stage.command as String) == (r as String)
             }
         HistoricalStageAuthoredFromDescription { original: o, reason: _ } =>
           (o as String) == argv
             && match carried {
               Absent => false
-              Present { value: _ } => true
+              std.optional.Present { value: _ } => true
             }
         HistoricalStageDeliberatelyOmitted { reason: _ } =>
           match carried {
             Absent => true
-            Present { value: _ } => false
+            std.optional.Present { value: _ } => false
           }
         HistoricalStageNewlyIntroduced { reason: _ } => false
       }
@@ -246,15 +232,15 @@ fn binding_holds_against_present_section(historical: String?, carried: HostCaptu
 }
 
 fn host_capture_text_section_argv(capture: String, name: String) -> String? {
-  let parts = split(s: capture, delimiter: concat("\n", host_capture_argv_open, name, ": "))
+  let parts = split(s: capture, delimiter: concat("\n", gunbc.machine_intake.host_capture_envelope.host_capture_argv_open, name, ": "))
   if count(parts) != 2 {
     none
   } else {
-    Present { value: join(split(s: join(parts.skip(n: 1), ""), delimiter: "\n").take(n: 1), "") }
+    std.optional.Present { value: join(split(s: join(parts.skip(n: 1), ""), delimiter: "\n").take(n: 1), "") }
   }
 }
 
-fn bindings_hold_against_capture_text(capture: String, stages: List<HostCaptureStage>) -> Bool {
+fn bindings_hold_against_capture_text(capture: String, stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage>) -> Bool {
   fold(
     census_historical_stage_bindings,
     init: true,
@@ -262,11 +248,11 @@ fn bindings_hold_against_capture_text(capture: String, stages: List<HostCaptureS
   )
 }
 
-fn census_stages_with_mutated_command(name: NonEmptyStr, command: NonEmptyStr) -> List<HostCaptureStage> {
+fn census_stages_with_mutated_command(name: std.types.NonEmptyStr, command: std.types.NonEmptyStr) -> std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> {
   map(
-    mtcollins1_census_stages,
+    gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_census_stages,
     s => if (s.name as String) == (name as String) {
-      HostCaptureStage { name: s.name, command: command }
+      gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: s.name, command: command }
     } else {
       s
     },

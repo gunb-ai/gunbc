@@ -1,44 +1,40 @@
 module extdeps.languages.json.member_conservation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import extdeps.languages.json.emit { JsonArray, JsonBool, JsonKeyValue, JsonNull, JsonNumber, JsonObject, JsonString, JsonValue }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.rfc-editor.org/rfc/rfc8259#section-4",
   },
 }
 
 type JsonOccurrenceIdentity {
-  object_path: NonEmptyStr
+  object_path: std.types.NonEmptyStr
   ordinal: Int
 }
 
 type JsonMemberOccurrence {
   identity: JsonOccurrenceIdentity
-  member: JsonKeyValue
+  member: extdeps.languages.json.emit.JsonKeyValue
 }
 
 type MemberDisposition
-  = MemberConsumed { occurrence: JsonMemberOccurrence, role: NonEmptyStr }
+  = MemberConsumed { occurrence: JsonMemberOccurrence, role: std.types.NonEmptyStr }
   | MemberUnmodeled { occurrence: JsonMemberOccurrence }
-  | MemberDefective { occurrence: JsonMemberOccurrence, cause: NonEmptyStr }
+  | MemberDefective { occurrence: JsonMemberOccurrence, cause: std.types.NonEmptyStr }
 
 type ObjectMemberPartition {
-  object_path: NonEmptyStr
-  source: List<JsonMemberOccurrence>
-  dispositions: List<MemberDisposition>
+  object_path: std.types.NonEmptyStr
+  source: std.types.List<JsonMemberOccurrence>
+  dispositions: std.types.List<MemberDisposition>
 }
 
 type ConservationVerdict
   = MembersConserved { member_count: Int }
-  | MemberLost { object_path: NonEmptyStr, ordinal: Int }
-  | MemberDispositionedTwice { object_path: NonEmptyStr, ordinal: Int, times: Int }
-  | MemberForeignToObject { object_path: NonEmptyStr, occurrence_path: NonEmptyStr, ordinal: Int }
-  | PartitionSourcePathMismatch { partition_path: NonEmptyStr, occurrence_path: NonEmptyStr, ordinal: Int }
+  | MemberLost { object_path: std.types.NonEmptyStr, ordinal: Int }
+  | MemberDispositionedTwice { object_path: std.types.NonEmptyStr, ordinal: Int, times: Int }
+  | MemberForeignToObject { object_path: std.types.NonEmptyStr, occurrence_path: std.types.NonEmptyStr, ordinal: Int }
+  | PartitionSourcePathMismatch { partition_path: std.types.NonEmptyStr, occurrence_path: std.types.NonEmptyStr, ordinal: Int }
 
 fn disposition_occurrence(disposition: MemberDisposition) -> JsonMemberOccurrence {
   match disposition {
@@ -49,9 +45,9 @@ fn disposition_occurrence(disposition: MemberDisposition) -> JsonMemberOccurrenc
 }
 
 fn object_member_occurrences(
-  object_path: NonEmptyStr,
-  members: List<JsonKeyValue>,
-) -> List<JsonMemberOccurrence> {
+  object_path: std.types.NonEmptyStr,
+  members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
+) -> std.types.List<JsonMemberOccurrence> {
   fold(
     members,
     init: [],
@@ -74,9 +70,9 @@ fn object_member_occurrences(
   )
 }
 
-fn occurrences_of_object(object_path: NonEmptyStr, value: JsonValue) -> List<JsonMemberOccurrence> {
+fn occurrences_of_object(object_path: std.types.NonEmptyStr, value: extdeps.languages.json.emit.JsonValue) -> std.types.List<JsonMemberOccurrence> {
   match value {
-    JsonObject { members } => object_member_occurrences(object_path: object_path, members: members)
+    extdeps.languages.json.emit.JsonObject { members } => object_member_occurrences(object_path: object_path, members: members)
     other => []
   }
 }
@@ -85,7 +81,7 @@ fn occurrence_identity_equal(a: JsonOccurrenceIdentity, b: JsonOccurrenceIdentit
   a.object_path == b.object_path && a.ordinal == b.ordinal
 }
 
-fn times_dispositioned(dispositions: List<MemberDisposition>, identity: JsonOccurrenceIdentity) -> Int {
+fn times_dispositioned(dispositions: std.types.List<MemberDisposition>, identity: JsonOccurrenceIdentity) -> Int {
   fold(
     dispositions,
     init: 0,
@@ -101,7 +97,7 @@ fn times_dispositioned(dispositions: List<MemberDisposition>, identity: JsonOccu
   )
 }
 
-fn source_contains_identity(source: List<JsonMemberOccurrence>, identity: JsonOccurrenceIdentity) -> Bool {
+fn source_contains_identity(source: std.types.List<JsonMemberOccurrence>, identity: JsonOccurrenceIdentity) -> Bool {
   fold(
     source,
     init: false,
@@ -110,7 +106,7 @@ fn source_contains_identity(source: List<JsonMemberOccurrence>, identity: JsonOc
   )
 }
 
-fn first_path_mismatch(partition_path: NonEmptyStr, occurrences: List<JsonMemberOccurrence>) -> List<JsonMemberOccurrence> {
+fn first_path_mismatch(partition_path: std.types.NonEmptyStr, occurrences: std.types.List<JsonMemberOccurrence>) -> std.types.List<JsonMemberOccurrence> {
   filter(occurrences, occurrence => occurrence.identity.object_path != partition_path)
 }
 
@@ -188,24 +184,24 @@ fn conservation_holds(partition: ObjectMemberPartition) -> Bool {
 }
 
 type JsonElementIdentity {
-  array_path: NonEmptyStr
+  array_path: std.types.NonEmptyStr
   index: Int
 }
 
 type JsonArrayElementOccurrence {
   identity: JsonElementIdentity
-  element: JsonValue
+  element: extdeps.languages.json.emit.JsonValue
 }
 
 type ElementDisposition
-  = ElementConsumed { occurrence: JsonArrayElementOccurrence, role: NonEmptyStr }
+  = ElementConsumed { occurrence: JsonArrayElementOccurrence, role: std.types.NonEmptyStr }
   | ElementUnmodeled { occurrence: JsonArrayElementOccurrence }
-  | ElementDefective { occurrence: JsonArrayElementOccurrence, cause: NonEmptyStr }
+  | ElementDefective { occurrence: JsonArrayElementOccurrence, cause: std.types.NonEmptyStr }
 
 type ArrayElementPartition {
-  array_path: NonEmptyStr
-  source: List<JsonArrayElementOccurrence>
-  dispositions: List<ElementDisposition>
+  array_path: std.types.NonEmptyStr
+  source: std.types.List<JsonArrayElementOccurrence>
+  dispositions: std.types.List<ElementDisposition>
 }
 
 fn element_disposition_occurrence(disposition: ElementDisposition) -> JsonArrayElementOccurrence {
@@ -217,9 +213,9 @@ fn element_disposition_occurrence(disposition: ElementDisposition) -> JsonArrayE
 }
 
 fn array_element_occurrences(
-  array_path: NonEmptyStr,
-  elements: List<JsonValue>,
-) -> List<JsonArrayElementOccurrence> {
+  array_path: std.types.NonEmptyStr,
+  elements: std.types.List<extdeps.languages.json.emit.JsonValue>,
+) -> std.types.List<JsonArrayElementOccurrence> {
   map(
     enumerate(elements),
     pair =>
@@ -234,7 +230,7 @@ fn element_identity_equal(a: JsonElementIdentity, b: JsonElementIdentity) -> Boo
   a.array_path == b.array_path && a.index == b.index
 }
 
-fn times_element_dispositioned(dispositions: List<ElementDisposition>, identity: JsonElementIdentity) -> Int {
+fn times_element_dispositioned(dispositions: std.types.List<ElementDisposition>, identity: JsonElementIdentity) -> Int {
   fold(
     dispositions,
     init: 0,
@@ -250,7 +246,7 @@ fn times_element_dispositioned(dispositions: List<ElementDisposition>, identity:
   )
 }
 
-fn source_contains_element(source: List<JsonArrayElementOccurrence>, identity: JsonElementIdentity) -> Bool {
+fn source_contains_element(source: std.types.List<JsonArrayElementOccurrence>, identity: JsonElementIdentity) -> Bool {
   fold(
     source,
     init: false,
@@ -259,9 +255,9 @@ fn source_contains_element(source: List<JsonArrayElementOccurrence>, identity: J
 }
 
 fn first_element_path_mismatch(
-  array_path: NonEmptyStr,
-  occurrences: List<JsonArrayElementOccurrence>,
-) -> List<JsonArrayElementOccurrence> {
+  array_path: std.types.NonEmptyStr,
+  occurrences: std.types.List<JsonArrayElementOccurrence>,
+) -> std.types.List<JsonArrayElementOccurrence> {
   filter(occurrences, occurrence => occurrence.identity.array_path != array_path)
 }
 

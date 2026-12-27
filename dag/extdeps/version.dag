@@ -1,27 +1,23 @@
 module extdeps.version
 
-import std.types { NonEmptyStr, brand }
-import std.algebra { Ordering }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Software_versioning"
   }
 }
 
-type VersionIdentity = NonEmptyStr where brand("VersionIdentity")
+type VersionIdentity = std.types.NonEmptyStr where brand("VersionIdentity")
 
 type ComparisonSide = LeftOperand | RightOperand
 
 type VersionComparison
-  = VersionCompared { ordering: Ordering }
+  = VersionCompared { ordering: std.algebra.Ordering }
   | VersionComparisonRefused { side: ComparisonSide, identity: String, cause: String }
 
 type VersionScheme {
   compare: fn(VersionIdentity, VersionIdentity) -> VersionComparison
 }
 
-type VersionConstraint = NonEmptyStr where brand("VersionConstraint")
+type VersionConstraint = std.types.NonEmptyStr where brand("VersionConstraint")

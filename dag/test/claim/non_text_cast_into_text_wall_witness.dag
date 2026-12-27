@@ -1,20 +1,17 @@
 module test.claim.non_text_cast_into_text_wall_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-fn blocking_nonzero(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+fn blocking_nonzero(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-fn clean(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+fn clean(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-fn refusals_at_rows(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "InternalError", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
+fn refusals_at_rows(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data int_source: String = "module probe_non_text_cast_int\nimport std.types { Int, NonEmptyStr }\nfn label(n: Int) -> NonEmptyStr { n as NonEmptyStr }\n"
 
@@ -56,49 +53,49 @@ data non_empty_text_as_string_source: String = "module probe_non_empty_text_as_s
 
 data non_text_target_source: String = "module probe_non_text_cast_float_target\nimport std.types { Int, Float }\nfn widen(n: Int) -> Float { n as Float }\n"
 
-test fn w_int_as_non_empty_text_is_refused() -> CompileFixtureRow { blocking_nonzero(source: int_source) }
+test fn w_int_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: int_source) }
 
-test fn w_bool_as_non_empty_text_is_refused() -> CompileFixtureRow { blocking_nonzero(source: bool_source) }
+test fn w_bool_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_source) }
 
-test fn w_float_as_non_empty_text_is_refused() -> CompileFixtureRow { blocking_nonzero(source: float_source) }
+test fn w_float_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: float_source) }
 
-test fn w_unit_as_non_empty_text_is_refused() -> CompileFixtureRow { blocking_nonzero(source: unit_source) }
+test fn w_unit_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: unit_source) }
 
-test fn w_nat_as_non_empty_text_is_refused() -> CompileFixtureRow { blocking_nonzero(source: nat_source) }
+test fn w_nat_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: nat_source) }
 
-test fn w_string_literal_cast_is_accepted() -> CompileFixtureRow { clean(source: literal_source) }
+test fn w_string_literal_cast_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: literal_source) }
 
-test fn w_string_value_cast_is_not_this_wall() -> CompileFixtureRow { clean(source: string_value_source) }
+test fn w_string_value_cast_is_not_this_wall() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: string_value_source) }
 
-test fn w_non_empty_text_identity_cast_is_accepted() -> CompileFixtureRow { clean(source: identity_source) }
+test fn w_non_empty_text_identity_cast_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: identity_source) }
 
-test fn w_non_text_cast_not_into_text_is_still_accepted() -> CompileFixtureRow { clean(source: non_text_target_source) }
+test fn w_non_text_cast_not_into_text_is_still_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: non_text_target_source) }
 
-test fn w_user_declared_type_spelled_int_is_not_the_kernel_int() -> CompileFixtureRow {
-  rows_all([refusals_at_rows(source: user_declared_int_source, subject: "invalid cast: Int as NonEmptyStr -- a non-text value has no route into text; …", k: 0), refusals_at_rows(source: user_declared_int_source, subject: "invalid cast: Int as NonEmptyStr: a nominal value has no declared conversion", k: 1)])
+test fn w_user_declared_type_spelled_int_is_not_the_kernel_int() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([refusals_at_rows(source: user_declared_int_source, subject: "invalid cast: Int as NonEmptyStr -- a non-text value has no route into text; …", k: 0), refusals_at_rows(source: user_declared_int_source, subject: "invalid cast: Int as NonEmptyStr: a nominal value has no declared conversion", k: 1)])
 }
 
 
-test fn w_int_as_string_is_refused() -> CompileFixtureRow { blocking_nonzero(source: int_as_string_source) }
+test fn w_int_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: int_as_string_source) }
 
-test fn w_bool_as_string_is_refused() -> CompileFixtureRow { blocking_nonzero(source: bool_as_string_source) }
+test fn w_bool_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_as_string_source) }
 
-test fn w_float_as_string_is_refused() -> CompileFixtureRow { blocking_nonzero(source: float_as_string_source) }
+test fn w_float_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: float_as_string_source) }
 
-test fn w_unit_as_string_is_refused() -> CompileFixtureRow { blocking_nonzero(source: unit_as_string_source) }
+test fn w_unit_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: unit_as_string_source) }
 
-test fn w_nat_as_string_is_refused() -> CompileFixtureRow { blocking_nonzero(source: nat_as_string_source) }
+test fn w_nat_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: nat_as_string_source) }
 
-test fn w_int_as_string_refusal_names_the_cast() -> CompileFixtureRow {
+test fn w_int_as_string_refusal_names_the_cast() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusals_at_rows(source: int_as_string_source, subject: "invalid cast: Int as String -- a non-text value has no route into text; build…", k: 1)
 }
 
-test fn w_declared_int_to_text_route_is_accepted() -> CompileFixtureRow { clean(source: declared_route_source) }
+test fn w_declared_int_to_text_route_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: declared_route_source) }
 
-test fn w_non_empty_text_as_string_is_accepted() -> CompileFixtureRow { clean(source: non_empty_text_as_string_source) }
+test fn w_non_empty_text_as_string_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: non_empty_text_as_string_source) }
 
-test fn w_bool_as_int_is_still_refused() -> CompileFixtureRow { blocking_nonzero(source: bool_as_int_source) }
+test fn w_bool_as_int_is_still_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_as_int_source) }
 
-test fn w_bool_as_nat_is_refused() -> CompileFixtureRow { blocking_nonzero(source: bool_as_nat_source) }
+test fn w_bool_as_nat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_as_nat_source) }
 
-test fn w_bool_as_record_is_refused() -> CompileFixtureRow { blocking_nonzero(source: bool_as_record_source) }
+test fn w_bool_as_record_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_as_record_source) }

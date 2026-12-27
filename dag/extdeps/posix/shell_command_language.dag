@@ -1,15 +1,9 @@
 module extdeps.posix.shell_command_language
 
-import std.types { String, NonEmptyStr, Bool, Char }
-import std.algebra { Cons, Empty, FreeMonoid, contains, for_all, string_contains }
-import std.coercion { unicode_scalar_unfold }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html"
   }
 }
@@ -19,19 +13,19 @@ type PosixShellCommandLanguage
 
 data posix_shell_command_language: PosixShellCommandLanguage = PosixShellCommandLanguageSpecification
 
-data posix_shell_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data posix_shell_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.posix.shell_command_language",
       decl_name: "posix_shell_command_language",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data extdeps_model_scope: ExternalModelScope = posix_shell_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = posix_shell_model_scope
 
 data posix_single_quote_delimiter: String = "'"
 data posix_single_quote_escape_encoding: String = "'\\''"
@@ -49,23 +43,23 @@ fn posix_single_quote(spelling: String) -> String {
 data posix_name_start_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
 data posix_name_continue_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789"
 
-data posix_name_start_chars: FreeMonoid<Char> = unicode_scalar_unfold(s: posix_name_start_alphabet)
-data posix_name_continue_chars: FreeMonoid<Char> = unicode_scalar_unfold(s: posix_name_continue_alphabet)
+data posix_name_start_chars: std.algebra.FreeMonoid<std.types.Char> = std.coercion.unicode_scalar_unfold(s: posix_name_start_alphabet)
+data posix_name_continue_chars: std.algebra.FreeMonoid<std.types.Char> = std.coercion.unicode_scalar_unfold(s: posix_name_continue_alphabet)
 
-fn posix_char_in(alphabet: FreeMonoid<Char>, c: Char) -> Bool {
-  contains(xs: alphabet, item: c, eq: fn(a, b) { a == b })
+fn posix_char_in(alphabet: std.algebra.FreeMonoid<std.types.Char>, c: std.types.Char) -> Bool {
+  std.algebra.contains(xs: alphabet, item: c, eq: fn(a, b) { a == b })
 }
 
 fn posix_name_ok(name: String) -> Bool {
-  match unicode_scalar_unfold(s: name) {
-    Empty => false
-    Cons { head: first, tail: rest } =>
+  match std.coercion.unicode_scalar_unfold(s: name) {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: first, tail: rest } =>
       posix_char_in(alphabet: posix_name_start_chars, c: first)
-        && for_all(xs: rest, predicate: fn(c) { posix_char_in(alphabet: posix_name_continue_chars, c: c) })
+        && std.algebra.for_all(xs: rest, predicate: fn(c) { posix_char_in(alphabet: posix_name_continue_chars, c: c) })
   }
 }
 
-type PosixShellName sole_constructor { spelling: NonEmptyStr }
+type PosixShellName sole_constructor { spelling: std.types.NonEmptyStr }
 
 type PosixShellNameAdmission
   = PosixShellNameAdmitted { name: PosixShellName }
@@ -73,7 +67,7 @@ type PosixShellNameAdmission
 
 fn admit_posix_shell_name(spelling: String) -> PosixShellNameAdmission {
   if posix_name_ok(name: spelling) {
-    PosixShellNameAdmitted { name: PosixShellName { spelling: spelling as NonEmptyStr } }
+    PosixShellNameAdmitted { name: PosixShellName { spelling: spelling as std.types.NonEmptyStr } }
   } else {
     PosixShellNameRefused { spelling: spelling }
   }
@@ -84,24 +78,24 @@ type PosixRedirectPathRefusal
   | RedirectPathContainsNul
 
 type PosixRedirectPathname sole_constructor {
-  spelling: NonEmptyStr
+  spelling: std.types.NonEmptyStr
 }
 
 type PosixRedirectPathAdmission
   = PosixRedirectPathAdmitted { path: PosixRedirectPathname }
   | PosixRedirectPathRefused { cause: PosixRedirectPathRefusal }
 
-fn posix_redirect_pathname_spelling(path: PosixRedirectPathname) -> NonEmptyStr {
+fn posix_redirect_pathname_spelling(path: PosixRedirectPathname) -> std.types.NonEmptyStr {
   path.spelling
 }
 
 fn admit_posix_redirect_pathname(path: String) -> PosixRedirectPathAdmission {
   if path == "" {
     PosixRedirectPathRefused { cause: RedirectPathEmpty }
-  } else if string_contains(s: path, pattern: "\u{0}") {
+  } else if std.algebra.string_contains(s: path, pattern: "\u{0}") {
     PosixRedirectPathRefused { cause: RedirectPathContainsNul }
   } else {
-    PosixRedirectPathAdmitted { path: PosixRedirectPathname { spelling: path as NonEmptyStr } }
+    PosixRedirectPathAdmitted { path: PosixRedirectPathname { spelling: path as std.types.NonEmptyStr } }
   }
 }
 

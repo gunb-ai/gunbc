@@ -1,59 +1,41 @@
 module gunbc.bmc.bmc_implementation_dispatch
 
-import std.types { List, NonEmptyStr }
-import std.credentials { FactoryLogin }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcFirmwareFamily, BmcProtocol, OpenBmc, SupermicroAten }
-import extdeps.bmc.openbmc {
-  HostStorageBlind,
-  RedfishHostStorageVisibility,
-  openbmc_factory_login,
-  openbmc_redfish_host_storage_visibility,
-  openbmc_supported_protocols,
-}
-import extdeps.bmc.megarac { megarac_factory_login, megarac_supported_protocols_floor }
-import extdeps.bmc.supermicro {
-  supermicro_factory_username,
-  supermicro_factory_password_form,
-  supermicro_unique_password_authority,
-  supermicro_supported_protocols_floor,
-}
 
 type BmcFactoryLoginStanding
-  = FactoryLoginPublished { login: FactoryLogin }
-  | FactoryLoginPerUnit { username: NonEmptyStr, password_form: NonEmptyStr, authority: ExternalAuthority }
+  = FactoryLoginPublished { login: std.credentials.FactoryLogin }
+  | FactoryLoginPerUnit { username: std.types.NonEmptyStr, password_form: std.types.NonEmptyStr, authority: extdeps.external_authority.ExternalAuthority }
 
-fn bmc_firmware_factory_login(family: BmcFirmwareFamily) -> BmcFactoryLoginStanding {
+fn bmc_firmware_factory_login(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> BmcFactoryLoginStanding {
   match family {
-    OpenBmc => FactoryLoginPublished { login: openbmc_factory_login }
-    AmiMegaRac => FactoryLoginPublished { login: megarac_factory_login }
-    SupermicroAten => FactoryLoginPerUnit { username: supermicro_factory_username, password_form: supermicro_factory_password_form, authority: supermicro_unique_password_authority }
+    extdeps.bmc.endpoint.OpenBmc => FactoryLoginPublished { login: extdeps.bmc.openbmc.openbmc_factory_login }
+    extdeps.bmc.endpoint.AmiMegaRac => FactoryLoginPublished { login: extdeps.bmc.megarac.megarac_factory_login }
+    extdeps.bmc.endpoint.SupermicroAten => FactoryLoginPerUnit { username: extdeps.bmc.supermicro.supermicro_factory_username, password_form: extdeps.bmc.supermicro.supermicro_factory_password_form, authority: extdeps.bmc.supermicro.supermicro_unique_password_authority }
   }
 }
 
-fn bmc_firmware_factory_account(family: BmcFirmwareFamily) -> NonEmptyStr {
+fn bmc_firmware_factory_account(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> std.types.NonEmptyStr {
   match bmc_firmware_factory_login(family: family) {
     FactoryLoginPublished { login: l } => l.username
     FactoryLoginPerUnit { username: u, password_form: _, authority: _ } => u
   }
 }
 
-fn bmc_firmware_supported_protocols(family: BmcFirmwareFamily) -> List<BmcProtocol> {
+fn bmc_firmware_supported_protocols(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> std.types.List<extdeps.bmc.endpoint.BmcProtocol> {
   match family {
-    OpenBmc => openbmc_supported_protocols
-    AmiMegaRac => megarac_supported_protocols_floor
-    SupermicroAten => supermicro_supported_protocols_floor
+    extdeps.bmc.endpoint.OpenBmc => extdeps.bmc.openbmc.openbmc_supported_protocols
+    extdeps.bmc.endpoint.AmiMegaRac => extdeps.bmc.megarac.megarac_supported_protocols_floor
+    extdeps.bmc.endpoint.SupermicroAten => extdeps.bmc.supermicro.supermicro_supported_protocols_floor
   }
 }
 
-data megarac_host_storage_visibility_floor: RedfishHostStorageVisibility = HostStorageBlind
+data megarac_host_storage_visibility_floor: extdeps.bmc.openbmc.RedfishHostStorageVisibility = extdeps.bmc.openbmc.HostStorageBlind
 
-data supermicro_host_storage_visibility_floor: RedfishHostStorageVisibility = HostStorageBlind
+data supermicro_host_storage_visibility_floor: extdeps.bmc.openbmc.RedfishHostStorageVisibility = extdeps.bmc.openbmc.HostStorageBlind
 
-fn bmc_firmware_host_storage_visibility(family: BmcFirmwareFamily) -> RedfishHostStorageVisibility {
+fn bmc_firmware_host_storage_visibility(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> extdeps.bmc.openbmc.RedfishHostStorageVisibility {
   match family {
-    OpenBmc => openbmc_redfish_host_storage_visibility
-    AmiMegaRac => megarac_host_storage_visibility_floor
-    SupermicroAten => supermicro_host_storage_visibility_floor
+    extdeps.bmc.endpoint.OpenBmc => extdeps.bmc.openbmc.openbmc_redfish_host_storage_visibility
+    extdeps.bmc.endpoint.AmiMegaRac => megarac_host_storage_visibility_floor
+    extdeps.bmc.endpoint.SupermicroAten => supermicro_host_storage_visibility_floor
   }
 }

@@ -1,16 +1,9 @@
 module extdeps.linux.proc_pid
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat, nat_to_decimal_string }
-import std.algebra { trim, string_contains }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.tools.gnu_coreutils { readlink_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/proc.5.html"
   }
 }
@@ -22,7 +15,7 @@ type ProcPidLeaf
   | ProcPidStat
   | ProcPidCgroup
 
-data proc_pid_leaf_roster: List<ProcPidLeaf> = [
+data proc_pid_leaf_roster: std.types.List<ProcPidLeaf> = [
   ProcPidDirectory,
   ProcPidExe,
   ProcPidCwd,
@@ -40,53 +33,53 @@ fn proc_pid_leaf_name(leaf: ProcPidLeaf) -> String {
   }
 }
 
-fn proc_pid_dir_root(pid: Nat) -> String {
-  concat("/proc/", nat_to_decimal_string(value: pid))
+fn proc_pid_dir_root(pid: std.nat.Nat) -> String {
+  concat("/proc/", std.nat.nat_to_decimal_string(value: pid))
 }
 
-fn proc_pid_dir_path(pid: Nat) -> String {
+fn proc_pid_dir_path(pid: std.nat.Nat) -> String {
   concat(proc_pid_dir_root(pid: pid), "/")
 }
 
-fn proc_pid_leaf_path(pid: Nat, leaf: ProcPidLeaf) -> String {
+fn proc_pid_leaf_path(pid: std.nat.Nat, leaf: ProcPidLeaf) -> String {
   concat(proc_pid_dir_root(pid: pid), concat("/", proc_pid_leaf_name(leaf: leaf)))
 }
 
-fn proc_pid_exe_readlink_command(pid: Nat) -> ArgvCommand {
-  readlink_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidExe))
+fn proc_pid_exe_readlink_command(pid: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.readlink_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidExe))
 }
 
-fn proc_pid_cwd_readlink_command(pid: Nat) -> ArgvCommand {
-  readlink_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidCwd))
+fn proc_pid_cwd_readlink_command(pid: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.readlink_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidCwd))
 }
 
 type ProcPidLinkReading
-  = LinkTargetObserved { target: NonEmptyStr }
-  | LinkTargetDeleted { target: NonEmptyStr }
+  = LinkTargetObserved { target: std.types.NonEmptyStr }
+  | LinkTargetDeleted { target: std.types.NonEmptyStr }
   | LinkReadRefused { detail: String }
 
 data proc_pid_link_deleted_suffix: String = " (deleted)"
 
 fn proc_pid_link_reading(text: String) -> ProcPidLinkReading {
-  let line = trim(s: text)
+  let line = std.algebra.trim(s: text)
   if line == "" {
     return LinkReadRefused { detail: concat("readlink printed no target: '", text, "'") }
   }
-  if string_contains(s: line, pattern: "\n") {
+  if std.algebra.string_contains(s: line, pattern: "\n") {
     return LinkReadRefused { detail: concat("readlink printed more than one line: '", text, "'") }
   }
   let suffix = proc_pid_link_deleted_suffix
   let len = string_length(s: line)
   let suffix_len = string_length(s: suffix)
   if len > suffix_len && substring(s: line, start: len - suffix_len, end: len) == suffix {
-    let bare = trim(s: substring(s: line, start: 0, end: len - suffix_len))
+    let bare = std.algebra.trim(s: substring(s: line, start: 0, end: len - suffix_len))
     if bare == "" {
       LinkReadRefused { detail: concat("readlink printed only the deleted marker: '", text, "'") }
     } else {
-      LinkTargetDeleted { target: bare as NonEmptyStr }
+      LinkTargetDeleted { target: bare as std.types.NonEmptyStr }
     }
   } else {
-    LinkTargetObserved { target: line as NonEmptyStr }
+    LinkTargetObserved { target: line as std.types.NonEmptyStr }
   }
 }
 

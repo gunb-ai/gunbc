@@ -1,173 +1,162 @@
 module v2.test.claim.body_lowering.match_arm_list_structure
 
-import v2.compiler.body_lowering_fold { body_lower_match_arms_optional, body_lower_unwrap_captured }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, Atom, Conj, Edge, Authored, Node, Symbol, TypeNode, node_synthetic, CoreEdgeLabel, MatchArmBodyEdge, MatchArmPatternEdge, edge_is_core, NotADeclaration }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_list, length }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data mals_source: String = "module m\n\ntype MalsT = MalsA | MalsB | MalsC | MalsD\n\nfn mals_probe(t: MalsT, mals_wa: Int, mals_wb: Int, mals_wc: Int, mals_wd: Int) -> Int {\n  match t {\n    MalsA => mals_wa\n    MalsB => mals_wb\n    MalsC => mals_wc\n    MalsD => mals_wd\n  }\n}\n"
 
-fn mals_parsed(source: String) -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: source, file: ^mals_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: artifact, diagnostics: _ } => optional_present(value: artifact.tree)
+fn mals_parsed(source: String) -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: source, file: ^mals_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.optional_present(value: artifact.tree)
       }
   }
 }
 
-fn mals_emitted(root: Node, production: Symbol) -> FreeMonoid<Node> {
-  let own = match parse_production_emitted_identity_optional(node: root) {
-    Present { value: e } => if e == production { Cons { head: root, tail: Empty } } else { Empty }
-    Absent => Empty
+fn mals_emitted(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  let own = match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: e } => if e == production { std.algebra.Cons { head: root, tail: std.algebra.Empty } } else { std.algebra.Empty }
+    std.optional.Absent => std.algebra.Empty
   }
-  fold(root.children, init: own, f: fn(acc, e) { list_append(left: acc, right: mals_emitted(root: e.target, production: production)) })
+  fold(root.children, init: own, f: fn(acc, e) { std.algebra.list_append(left: acc, right: mals_emitted(root: e.target, production: production)) })
 }
 
-fn mals_first_emitted(root: Node, production: Symbol) -> Optional<Node> {
+fn mals_first_emitted(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match mals_emitted(root: root, production: production) {
-    Cons { head: n, tail: _ } => optional_present(value: n)
-    Empty => optional_absent()
+    std.algebra.Cons { head: n, tail: _ } => std.optional.optional_present(value: n)
+    std.algebra.Empty => std.optional.optional_absent()
   }
 }
 
 type MalsArms
   = MalsArmsRefused
   | MalsArmsAbsent
-  | MalsArmsLowered { arms: List<Node> }
+  | MalsArmsLowered { arms: List<v2.std.node.Node> }
 
-fn mals_arms_of(tree: Node) -> MalsArms {
+fn mals_arms_of(tree: v2.std.node.Node) -> MalsArms {
   match mals_first_emitted(root: tree, production: ^dag_surface_match_expr) {
-    Absent => MalsArmsAbsent
-    Present { value: shell } =>
-      match body_lower_unwrap_captured(shell: shell) {
-        Absent => MalsArmsAbsent
-        Present { value: captured } =>
-          match body_lower_match_arms_optional(captured: captured) {
-            Rejected { diagnostics: _ } => MalsArmsRefused
-            Accepted { value: Absent, diagnostics: _ } => MalsArmsAbsent
-            Accepted { value: Present { value: arms }, diagnostics: _ } => MalsArmsLowered { arms: arms }
+    std.optional.Absent => MalsArmsAbsent
+    std.optional.Present { value: shell } =>
+      match v2.compiler.body_lowering_fold.body_lower_unwrap_captured(shell: shell) {
+        std.optional.Absent => MalsArmsAbsent
+        std.optional.Present { value: captured } =>
+          match v2.compiler.body_lowering_fold.body_lower_match_arms_optional(captured: captured) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => MalsArmsRefused
+            v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => MalsArmsAbsent
+            v2.std.diagnostic.Accepted { value: std.optional.Present { value: arms }, diagnostics: _ } => MalsArmsLowered { arms: arms }
           }
       }
   }
 }
 
-fn mals_first_atom(n: Node) -> Optional<Symbol> {
-  match node_atom_identity_optional(node: n) {
-    Present { value: s } => optional_present(value: s)
-    Absent =>
-      fold(n.children, init: optional_absent(), f: fn(acc, e) {
+fn mals_first_atom(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: s } => std.optional.optional_present(value: s)
+    std.optional.Absent =>
+      fold(n.children, init: std.optional.optional_absent(), f: fn(acc, e) {
         match acc {
-          Present { value: _ } => acc
-          Absent => mals_first_atom(n: e.target)
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => mals_first_atom(n: e.target)
         }
       })
   }
 }
 
-fn mals_core_child(n: Node, marker: CoreEdgeLabel) -> Optional<Node> {
-  fold(n.children, init: optional_absent(), f: fn(acc, e) {
+fn mals_core_child(n: v2.std.node.Node, marker: v2.std.node.CoreEdgeLabel) -> std.optional.Optional<v2.std.node.Node> {
+  fold(n.children, init: std.optional.optional_absent(), f: fn(acc, e) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if edge_is_core(e: e, marker: marker) { optional_present(value: e.target) } else { acc }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if v2.std.node.edge_is_core(e: e, marker: marker) { std.optional.optional_present(value: e.target) } else { acc }
     }
   })
 }
 
-type MalsPair { pattern: Symbol, body: Symbol }
+type MalsPair { pattern: v2.std.node.Symbol, body: v2.std.node.Symbol }
 
-fn mals_pair(arm: Node) -> Optional<MalsPair> {
-  match mals_core_child(n: arm, marker: MatchArmPatternEdge) {
-    Absent => optional_absent()
-    Present { value: p } =>
-      match mals_core_child(n: arm, marker: MatchArmBodyEdge) {
-        Absent => optional_absent()
-        Present { value: b } =>
+fn mals_pair(arm: v2.std.node.Node) -> std.optional.Optional<MalsPair> {
+  match mals_core_child(n: arm, marker: v2.std.node.MatchArmPatternEdge) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: p } =>
+      match mals_core_child(n: arm, marker: v2.std.node.MatchArmBodyEdge) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: b } =>
           match mals_first_atom(n: p) {
-            Absent => optional_absent()
-            Present { value: ps } =>
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: ps } =>
               match mals_first_atom(n: b) {
-                Absent => optional_absent()
-                Present { value: bs } => optional_present(value: MalsPair { pattern: ps, body: bs })
+                std.optional.Absent => std.optional.optional_absent()
+                std.optional.Present { value: bs } => std.optional.optional_present(value: MalsPair { pattern: ps, body: bs })
               }
           }
       }
   }
 }
 
-fn mals_pair_is(arm: Node, pattern: Symbol, body: Symbol) -> Bool {
+fn mals_pair_is(arm: v2.std.node.Node, pattern: v2.std.node.Symbol, body: v2.std.node.Symbol) -> Bool {
   match mals_pair(arm: arm) {
-    Present { value: p } => (p.pattern == pattern) && (p.body == body)
-    Absent => false
+    std.optional.Present { value: p } => (p.pattern == pattern) && (p.body == body)
+    std.optional.Absent => false
   }
 }
 
 fn mals_lowered() -> MalsArms {
   match mals_parsed(source: mals_source) {
-    Absent => MalsArmsAbsent
-    Present { value: tree } => mals_arms_of(tree: tree)
+    std.optional.Absent => MalsArmsAbsent
+    std.optional.Present { value: tree } => mals_arms_of(tree: tree)
   }
 }
 
-fn mals_replace(n: Node, target: Node, replacement: Node) -> Node {
-  if node_same_occurrence(a: n, b: target) {
+fn mals_replace(n: v2.std.node.Node, target: v2.std.node.Node, replacement: v2.std.node.Node) -> v2.std.node.Node {
+  if v2.std.node.node_same_occurrence(a: n, b: target) {
     replacement
   } else {
-    Node {
+    v2.std.node.Node {
       kind: n.kind,
-      children: fold(n.children, init: Empty, f: fn(acc, e) {
-        list_snoc_item(xs: acc, item: Edge { label: e.label, target: mals_replace(n: e.target, target: target, replacement: replacement), declaration: e.declaration })
+      children: fold(n.children, init: std.algebra.Empty, f: fn(acc, e) {
+        std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: e.label, target: mals_replace(n: e.target, target: target, replacement: replacement), declaration: e.declaration })
       }),
       occurrence_id: n.occurrence_id
     }
   }
 }
 
-fn mals_not_an_arm() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^mals_not_an_arm } }, children: [])
+fn mals_not_an_arm() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^mals_not_an_arm } }, children: [])
 }
 
 fn mals_third_arm_malformed() -> MalsArms {
   match mals_parsed(source: mals_source) {
-    Absent => MalsArmsAbsent
-    Present { value: tree } =>
+    std.optional.Absent => MalsArmsAbsent
+    std.optional.Present { value: tree } =>
       match mals_emitted(root: tree, production: ^dag_surface_match_arm) {
-        Cons { head: _, tail: Cons { head: _, tail: Cons { head: third, tail: _ } } } =>
+        std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: third, tail: _ } } } =>
           mals_arms_of(tree: mals_replace(n: tree, target: third, replacement: mals_not_an_arm()))
         _ => MalsArmsAbsent
       }
   }
 }
 
-fn mals_nth(arms: List<Node>, i: Int) -> Optional<Node> {
+fn mals_nth(arms: List<v2.std.node.Node>, i: Int) -> std.optional.Optional<v2.std.node.Node> {
   match arms.skip(n: i).first() {
-    Present { value: a } => optional_present(value: a)
-    Absent => optional_absent()
+    std.optional.Present { value: a } => std.optional.optional_present(value: a)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn mals_nth_is(arms: List<Node>, i: Int, pattern: Symbol, body: Symbol) -> Bool {
+fn mals_nth_is(arms: List<v2.std.node.Node>, i: Int, pattern: v2.std.node.Symbol, body: v2.std.node.Symbol) -> Bool {
   match mals_nth(arms: arms, i: i) {
-    Present { value: a } => mals_pair_is(arm: a, pattern: pattern, body: body)
-    Absent => false
+    std.optional.Present { value: a } => mals_pair_is(arm: a, pattern: pattern, body: body)
+    std.optional.Absent => false
   }
 }
 
 test fn a_four_arm_match_lowers_exactly_four_arms() -> Bool {
   match mals_lowered() {
-    MalsArmsLowered { arms: arms } => length(xs: arms) == 4
+    MalsArmsLowered { arms: arms } => std.algebra.length(xs: arms) == 4
     _ => false
   }
 }

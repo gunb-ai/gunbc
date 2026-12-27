@@ -1,29 +1,25 @@
 module test.claim.ci.workflow_artifact_upload_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import extdeps.languages.yaml.types { YamlKeyValue, YamlString }
-import gunbc.ci.workflow_artifact_upload { AbsenceRefused, AbsenceExpected, workflow_artifact_upload_with }
 
-fn no_files_word(with: List<YamlKeyValue>) -> String {
+fn no_files_word(with: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> String {
   with |> fold(init: "", f: (acc, k) => if k.key == "if-no-files-found" {
-    match k.value { YamlString { value: v } => v  _ => "not-a-string" }
+    match k.value { extdeps.languages.yaml.types.YamlString { value: v } => v  _ => "not-a-string" }
   } else { acc })
 }
 
-fn keys_of(with: List<YamlKeyValue>) -> List<String> {
+fn keys_of(with: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> std.types.List<String> {
   with |> map(k => k.key)
 }
 
 test fn absence_refused_renders_error_and_only_a_reason_renders_warn() -> Bool {
-  let refused = workflow_artifact_upload_with(name: "r", path: "p", retention_days: Present { value: 30 }, compression_level: none, absence: AbsenceRefused)
-  let expected = workflow_artifact_upload_with(name: "r", path: "p", retention_days: Present { value: 30 }, compression_level: none, absence: AbsenceExpected { reason: "a fixture reason" as NonEmptyStr })
+  let refused = gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(name: "r", path: "p", retention_days: std.optional.Present { value: 30 }, compression_level: none, absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused)
+  let expected = gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(name: "r", path: "p", retention_days: std.optional.Present { value: 30 }, compression_level: none, absence: gunbc.ci.workflow_artifact_upload.AbsenceExpected { reason: "a fixture reason" as std.types.NonEmptyStr })
   no_files_word(with: refused) == "error" && no_files_word(with: expected) == "warn"
 }
 
 test fn the_inputs_render_in_action_yml_names_in_one_order_and_omit_what_is_not_passed() -> Bool {
-  let full = workflow_artifact_upload_with(name: "r", path: "p", retention_days: Present { value: 7 }, compression_level: Present { value: 0 }, absence: AbsenceRefused)
-  let bare = workflow_artifact_upload_with(name: "r", path: "p", retention_days: none, compression_level: none, absence: AbsenceRefused)
+  let full = gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(name: "r", path: "p", retention_days: std.optional.Present { value: 7 }, compression_level: std.optional.Present { value: 0 }, absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused)
+  let bare = gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(name: "r", path: "p", retention_days: none, compression_level: none, absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused)
   keys_of(with: full) == ["name", "path", "if-no-files-found", "retention-days", "compression-level"]
     && keys_of(with: bare) == ["name", "path", "if-no-files-found"]
 }

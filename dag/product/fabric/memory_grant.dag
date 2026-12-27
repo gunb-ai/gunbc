@@ -1,35 +1,30 @@
 module product.fabric.memory_grant
 
-import std.types { NonEmptyStr, String }
-import std.measure { ByteSize, FiniteByteSize, byte_size_count, finite_byte_size_count }
-import std.decl_ref { DeclarationRef }
-import product.fabric.envelope { MemoryRequirement }
-import product.fabric.identity { FabricIdentity, WorkKey, ExecutionAttemptKey }
 
 type MemoryCompatibilityPermit {
-  default_grant: ByteSize
-  permitted_by: DeclarationRef
-  reason: NonEmptyStr
+  default_grant: std.measure.ByteSize
+  permitted_by: std.decl_ref.DeclarationRef
+  reason: std.types.NonEmptyStr
 }
 
 type MemoryGrantProvenance
-  = GrantedAgainstStatedRequirement { required: MemoryRequirement }
+  = GrantedAgainstStatedRequirement { required: product.fabric.envelope.MemoryRequirement }
   | GrantedUnderCompatibilityPermit { permit: MemoryCompatibilityPermit }
 
 type MemoryGrant<P, A> sole_constructor {
-  work: FabricIdentity<P, WorkKey>
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
-  granted: ByteSize
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
+  granted: std.measure.ByteSize
   provenance: MemoryGrantProvenance
-  policy: DeclarationRef
+  policy: std.decl_ref.DeclarationRef
   authority: A
 }
 
-fn memory_grant_bytes<P, A>(g: MemoryGrant<P, A>) -> ByteSize {
+fn memory_grant_bytes<P, A>(g: MemoryGrant<P, A>) -> std.measure.ByteSize {
   g.granted
 }
 
-fn memory_grant_required_minimum<P, A>(g: MemoryGrant<P, A>) -> MemoryRequirement? {
+fn memory_grant_required_minimum<P, A>(g: MemoryGrant<P, A>) -> product.fabric.envelope.MemoryRequirement? {
   match g.provenance {
     GrantedAgainstStatedRequirement { required: r } => Present { value: r }
     GrantedUnderCompatibilityPermit { permit: _ } => none
@@ -37,8 +32,8 @@ fn memory_grant_required_minimum<P, A>(g: MemoryGrant<P, A>) -> MemoryRequiremen
 }
 
 type MemoryGrantRefusal
-  = GrantBelowStatedMinimum { required: ByteSize, granted: ByteSize }
-  | GrantAboveCeiling { granted: ByteSize, ceiling: FiniteByteSize }
+  = GrantBelowStatedMinimum { required: std.measure.ByteSize, granted: std.measure.ByteSize }
+  | GrantAboveCeiling { granted: std.measure.ByteSize, ceiling: std.measure.FiniteByteSize }
 
 type MemoryGrantIssue<P, A>
   = MemoryGranted { grant: MemoryGrant<P, A> }
@@ -47,27 +42,27 @@ type MemoryGrantIssue<P, A>
 fn memory_grant_refusal_text(r: MemoryGrantRefusal) -> String {
   match r {
     GrantBelowStatedMinimum { required: q, granted: g } =>
-      join(["the policy granted ", to_string(byte_size_count(b: g)), " bytes for a Work that states a minimum of ", to_string(byte_size_count(b: q)), " bytes; a grant below the stated minimum authorizes an attempt the Work already said cannot run"], "")
+      join(["the policy granted ", to_string(std.measure.byte_size_count(b: g)), " bytes for a Work that states a minimum of ", to_string(std.measure.byte_size_count(b: q)), " bytes; a grant below the stated minimum authorizes an attempt the Work already said cannot run"], "")
     GrantAboveCeiling { granted: g, ceiling: c } =>
-      join(["the policy sized a grant of ", to_string(byte_size_count(b: g)), " bytes against a ceiling of ", to_string(finite_byte_size_count(size: c)), " bytes; the grant is REFUSED and is never reduced to the ceiling -- raise the cell row, lower the policy allowance or reduce the demand"], "")
+      join(["the policy sized a grant of ", to_string(std.measure.byte_size_count(b: g)), " bytes against a ceiling of ", to_string(std.measure.finite_byte_size_count(size: c)), " bytes; the grant is REFUSED and is never reduced to the ceiling -- raise the cell row, lower the policy allowance or reduce the demand"], "")
   }
 }
 
 fn issue_memory_grant<P, A>(
-  work: FabricIdentity<P, WorkKey>,
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
-  granted: ByteSize,
-  ceiling: FiniteByteSize,
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+  granted: std.measure.ByteSize,
+  ceiling: std.measure.FiniteByteSize,
   provenance: MemoryGrantProvenance,
-  policy: DeclarationRef,
+  policy: std.decl_ref.DeclarationRef,
   authority: A,
 ) -> MemoryGrantIssue<P, A> {
-  if byte_size_count(b: granted) > finite_byte_size_count(size: ceiling) {
+  if std.measure.byte_size_count(b: granted) > std.measure.finite_byte_size_count(size: ceiling) {
     MemoryGrantRefused { refusal: GrantAboveCeiling { granted: granted, ceiling: ceiling } }
   } else {
     match provenance {
       GrantedAgainstStatedRequirement { required: need } =>
-        if byte_size_count(b: granted) < byte_size_count(b: need.min_bytes) {
+        if std.measure.byte_size_count(b: granted) < std.measure.byte_size_count(b: need.min_bytes) {
           MemoryGrantRefused {
             refusal: GrantBelowStatedMinimum { required: need.min_bytes, granted: granted },
           }
@@ -91,8 +86,8 @@ fn issue_memory_grant<P, A>(
 }
 
 type MemoryGrantStanding
-  = RequirementCheckedAtOrAbove { required: ByteSize, granted: ByteSize }
-  | NoRequirementStatedCompatibilityDefault { permit: MemoryCompatibilityPermit, granted: ByteSize }
+  = RequirementCheckedAtOrAbove { required: std.measure.ByteSize, granted: std.measure.ByteSize }
+  | NoRequirementStatedCompatibilityDefault { permit: MemoryCompatibilityPermit, granted: std.measure.ByteSize }
 
 fn memory_grant_standing<P, A>(g: MemoryGrant<P, A>) -> MemoryGrantStanding {
   match g.provenance {
@@ -106,8 +101,8 @@ fn memory_grant_standing<P, A>(g: MemoryGrant<P, A>) -> MemoryGrantStanding {
 fn memory_grant_standing_text(s: MemoryGrantStanding) -> String {
   match s {
     RequirementCheckedAtOrAbove { required: q, granted: g } =>
-      join(["memory requirement checked: the Work states a minimum of ", to_string(byte_size_count(b: q)), " bytes and this attempt is authorized to consume ", to_string(byte_size_count(b: g)), " bytes"], "")
+      join(["memory requirement checked: the Work states a minimum of ", to_string(std.measure.byte_size_count(b: q)), " bytes and this attempt is authorized to consume ", to_string(std.measure.byte_size_count(b: g)), " bytes"], "")
     NoRequirementStatedCompatibilityDefault { permit: p, granted: g } =>
-      join(["the Work stated no memory requirement; fleet compatibility policy nevertheless granted ", to_string(byte_size_count(b: g)), " bytes, permitted by ", p.permitted_by.decl_name as String, " because ", p.reason as String, " -- no memory requirement was checked for this attempt"], "")
+      join(["the Work stated no memory requirement; fleet compatibility policy nevertheless granted ", to_string(std.measure.byte_size_count(b: g)), " bytes, permitted by ", p.permitted_by.decl_name as String, " because ", p.reason as String, " -- no memory requirement was checked for this attempt"], "")
   }
 }

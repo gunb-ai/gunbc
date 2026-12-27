@@ -1,20 +1,9 @@
 module v2.lens.enforcement.grammar_coverage
 
-import std.types { List }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.lens.coverage { dedupe_snoc }
-import std.algebra { list_append, fold_list, length }
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Rejected, diagnostics_fatal_reason }
-import v2.std.integer { Int }
-import v2.std.node { Symbol, symbol_identity_digest }
-import v2.std.text { String, string_eq }
 
 type GrammarCoverageParseVerdict
   = ParsedClean
-  | ParseRejected { stage: String, reason: Symbol }
+  | ParseRejected { stage: String, reason: v2.std.node.Symbol }
 
 type GrammarCoverageFileReceipt {
   rel_path: String
@@ -23,7 +12,7 @@ type GrammarCoverageFileReceipt {
 
 type GrammarCoverageRejectedRow {
   stage: String
-  reason: Symbol
+  reason: v2.std.node.Symbol
   count: Int
 }
 
@@ -32,8 +21,8 @@ type GrammarCoverageTreeReceipt {
   files_attempted: Int
   parsed_clean: Int
   rejected_count: Int
-  rejected_rows: List<GrammarCoverageRejectedRow>
-  file_rows: List<GrammarCoverageFileReceipt>
+  rejected_rows: std.types.List<GrammarCoverageRejectedRow>
+  file_rows: std.types.List<GrammarCoverageFileReceipt>
 }
 
 type GrammarCoverageTimingPoint {
@@ -45,20 +34,20 @@ type GrammarCoverageCensusAcc {
   files_attempted: Int
   parsed_clean: Int
   rejected_count: Int
-  rejected_rows: List<GrammarCoverageRejectedRow>
-  file_rows: List<GrammarCoverageFileReceipt>
+  rejected_rows: std.types.List<GrammarCoverageRejectedRow>
+  file_rows: std.types.List<GrammarCoverageFileReceipt>
 }
 
 type GrammarCoverageTakeAcc {
-  taken: List<String>
+  taken: std.types.List<String>
   remaining: Int
 }
 
-data grammar_coverage_no_reject: Symbol = ^grammar_coverage_no_reject
+data grammar_coverage_no_reject: v2.std.node.Symbol = ^grammar_coverage_no_reject
 
-data grammar_coverage_file_anchor: Symbol = ^grammar_coverage_file_anchor
+data grammar_coverage_file_anchor: v2.std.node.Symbol = ^grammar_coverage_file_anchor
 
-data grammar_coverage_reject_probe: Symbol = ^grammar_coverage_reject_probe
+data grammar_coverage_reject_probe: v2.std.node.Symbol = ^grammar_coverage_reject_probe
 
 fn grammar_coverage_tree_root_for_path(path: String) -> String {
   if path.starts_with(prefix: "dag/") {
@@ -73,9 +62,9 @@ fn grammar_coverage_tree_root_for_path(path: String) -> String {
 }
 
 fn grammar_coverage_paths_for_tree(
-  paths: List<String>,
+  paths: std.types.List<String>,
   tree_root: String
-) -> List<String> {
+) -> std.types.List<String> {
   filter(xs: paths, predicate: fn(path) {
     grammar_coverage_tree_root_for_path(path: path) == tree_root
   })
@@ -89,14 +78,14 @@ fn grammar_coverage_take_step(
     acc
   } else {
     GrammarCoverageTakeAcc {
-      taken: list_append(left: acc.taken, right: [path]),
+      taken: std.algebra.list_append(left: acc.taken, right: [path]),
       remaining: acc.remaining - 1
     }
   }
 }
 
-fn grammar_coverage_take_n(paths: List<String>, n: Int) -> List<String> {
-  let acc = fold_list(
+fn grammar_coverage_take_n(paths: std.types.List<String>, n: Int) -> std.types.List<String> {
+  let acc = std.algebra.fold_list(
     xs: paths,
     empty: GrammarCoverageTakeAcc { taken: std.algebra.Empty, remaining: n },
     cons: fn(a, p) {
@@ -106,27 +95,27 @@ fn grammar_coverage_take_n(paths: List<String>, n: Int) -> List<String> {
   acc.taken
 }
 
-fn grammar_coverage_stage_rejected(stage: String, d: NonEmptyDiagnostics) -> GrammarCoverageParseVerdict {
-  ParseRejected { stage: stage, reason: diagnostics_fatal_reason(d: d) }
+fn grammar_coverage_stage_rejected(stage: String, d: v2.std.diagnostic.NonEmptyDiagnostics) -> GrammarCoverageParseVerdict {
+  ParseRejected { stage: stage, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
 }
 
 fn grammar_coverage_ingest_source_text(
   source_text: String,
-  file: Symbol
+  file: v2.std.node.Symbol
 ) -> GrammarCoverageParseVerdict {
-  let lm = dag_language_model()
-  match tokenize(text: source_text, file: file, rules: lm.lex) {
-    Rejected { diagnostics: d } =>
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: source_text, file: file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       grammar_coverage_stage_rejected(stage: "tokenize", d: d)
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           grammar_coverage_stage_rejected(stage: "parse", d: d)
-        Accepted { value: artifact, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
           match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
-            Rejected { diagnostics: d } =>
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
               grammar_coverage_stage_rejected(stage: "normalize", d: d)
-            Accepted { value: _, diagnostics: _ } =>
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
               ParsedClean
           }
       }
@@ -148,14 +137,14 @@ fn grammar_coverage_file_receipt(rel_path: String) -> GrammarCoverageFileReceipt
   }
 }
 
-fn grammar_coverage_symbol_reason_eq(a: Symbol, b: Symbol) -> Bool {
-  symbol_identity_digest(sym: a) == symbol_identity_digest(sym: b)
+fn grammar_coverage_symbol_reason_eq(a: v2.std.node.Symbol, b: v2.std.node.Symbol) -> Bool {
+  v2.std.node.symbol_identity_digest(sym: a) == v2.std.node.symbol_identity_digest(sym: b)
 }
 
 fn grammar_coverage_file_reject_locus_matches(
   receipt: GrammarCoverageFileReceipt,
   stage: String,
-  reason: Symbol
+  reason: v2.std.node.Symbol
 ) -> Bool {
   match receipt.verdict {
     ParsedClean => false
@@ -176,27 +165,27 @@ fn grammar_coverage_census_fold_step(
         parsed_clean: acc.parsed_clean + 1,
         rejected_count: acc.rejected_count,
         rejected_rows: acc.rejected_rows,
-        file_rows: list_append(left: acc.file_rows, right: [file_row])
+        file_rows: std.algebra.list_append(left: acc.file_rows, right: [file_row])
       }
     ParseRejected { stage: stage, reason: reason } =>
       GrammarCoverageCensusAcc {
         files_attempted: acc.files_attempted + 1,
         parsed_clean: acc.parsed_clean,
         rejected_count: acc.rejected_count + 1,
-        rejected_rows: list_append(
+        rejected_rows: std.algebra.list_append(
           left: acc.rejected_rows,
           right: [GrammarCoverageRejectedRow { stage: stage, reason: reason, count: 1 }]
         ),
-        file_rows: list_append(left: acc.file_rows, right: [file_row])
+        file_rows: std.algebra.list_append(left: acc.file_rows, right: [file_row])
       }
   }
 }
 
 fn grammar_coverage_tree_census(
   tree_root: String,
-  paths: List<String>
+  paths: std.types.List<String>
 ) -> GrammarCoverageTreeReceipt {
-  let acc = fold_list(
+  let acc = std.algebra.fold_list(
     xs: paths,
     empty: GrammarCoverageCensusAcc {
       files_attempted: 0,
@@ -221,7 +210,7 @@ fn grammar_coverage_tree_census(
 
 fn grammar_coverage_tree_census_from_roster(
   tree_root: String,
-  roster: List<String>
+  roster: std.types.List<String>
 ) -> GrammarCoverageTreeReceipt {
   grammar_coverage_tree_census(
     tree_root: tree_root,
@@ -241,7 +230,7 @@ fn grammar_coverage_expected_work_units(
 }
 
 fn grammar_coverage_timing_point_for_subset(
-  roster: List<String>,
+  roster: std.types.List<String>,
   subset_n: Int
 ) -> GrammarCoverageTimingPoint {
   let subset = grammar_coverage_take_n(paths: roster, n: subset_n)
@@ -253,7 +242,7 @@ fn grammar_coverage_timing_point_for_subset(
 }
 
 fn grammar_coverage_timing_work_units_match_take_n(
-  roster: List<String>,
+  roster: std.types.List<String>,
   subset_n: Int
 ) -> Bool {
   let point = grammar_coverage_timing_point_for_subset(
@@ -262,18 +251,18 @@ fn grammar_coverage_timing_work_units_match_take_n(
   )
   let work_units = point.work_units
   let expected = grammar_coverage_expected_work_units(
-    roster_len: length(xs: roster),
+    roster_len: std.algebra.length(xs: roster),
     subset_n: subset_n
   )
   work_units == expected
 }
 
 fn grammar_coverage_rejected_row_present(
-  rows: List<GrammarCoverageRejectedRow>,
+  rows: std.types.List<GrammarCoverageRejectedRow>,
   stage: String,
-  reason: Symbol
+  reason: v2.std.node.Symbol
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: rows,
     empty: false,
     cons: fn(acc, row) {
@@ -286,8 +275,8 @@ fn grammar_coverage_receipt_totality_holds(receipt: GrammarCoverageTreeReceipt) 
   receipt.files_attempted == (receipt.parsed_clean + receipt.rejected_count)
 }
 
-fn grammar_coverage_rejected_row_count_sum(rows: List<GrammarCoverageRejectedRow>) -> Int {
-  fold_list(
+fn grammar_coverage_rejected_row_count_sum(rows: std.types.List<GrammarCoverageRejectedRow>) -> Int {
+  std.algebra.fold_list(
     xs: rows,
     empty: 0,
     cons: fn(acc, row) {
@@ -316,10 +305,10 @@ fn grammar_coverage_parse_fraction_bps(receipt: GrammarCoverageTreeReceipt) -> I
 }
 
 fn grammar_coverage_roster_contains_path(
-  roster: List<String>,
+  roster: std.types.List<String>,
   path: String
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: roster,
     empty: false,
     cons: fn(acc, p) {

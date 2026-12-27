@@ -1,51 +1,42 @@
 module test.claim.auth.request_cookie_evidence_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { NonEmptyStr, Bool, FilePath }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardObserveOnly, DashboardLocalProvision }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_request_security }
-import gunbc.auth.tailnet_serve_readback { TailnetServeReadback, TailnetServeReadbackUntaken }
-import gunbc.auth.request_authentication { TailnetReadbackNotDemanded, IngressUnattested, RequestAuthenticationEvidence, AuthAbsent, GoogleOidcSession, FabricServiceEvidence, SessionStandingInvalid }
-import gunbc.auth.session { SessionCookieMalformed, SessionCookieValid, SessionCookieExpired, SessionCookieAbsent, SessionCookieUnknown, SessionCookieUnread }
 
-fn fixture_instance() -> HostDashboardInstance {
-  isolated_dashboard_instance(deployment: deployment_id(name: "cookie-seam-fixture" as NonEmptyStr), instance_id: "cookie-seam-fixture", stage: Dev, layout: srv1_host_layout(), root: "/fixture-never-read" as FilePath,
-    serve_function: "unused", listen_port: 18745, source_anchor_ref: "refs/heads/fixture", actuation: DashboardObserveOnly, actuator_host: srv1_host_layout().host_identity)
+fn fixture_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(deployment: gunbc.deployment_risk.deployment_id(name: "cookie-seam-fixture" as std.types.NonEmptyStr), instance_id: "cookie-seam-fixture", stage: gunbc.roadmap.roadmap_deployment_stage.Dev, layout: gunbc.host.host_layout.srv1_host_layout(), root: "/fixture-never-read" as std.types.FilePath,
+    serve_function: "unused", listen_port: 18745, source_anchor_ref: "refs/heads/fixture", actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly, actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity)
 }
 
-fn no_readback() -> TailnetServeReadback {
-  TailnetServeReadbackUntaken { gap: TailnetReadbackNotDemanded }
+fn no_readback() -> gunbc.auth.tailnet_serve_readback.TailnetServeReadback {
+  gunbc.auth.tailnet_serve_readback.TailnetServeReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackNotDemanded }
 }
 
-fn is_auth_absent(e: RequestAuthenticationEvidence) -> Bool {
+fn is_auth_absent(e: gunbc.auth.request_authentication.RequestAuthenticationEvidence) -> Bool {
   match e {
-    AuthAbsent => true
-    GoogleOidcSession { session: _ } => false
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => false
-    SessionStandingInvalid { standing: _ } => false
+    gunbc.auth.request_authentication.AuthAbsent => true
+    gunbc.auth.request_authentication.GoogleOidcSession { session: _ } => false
+    gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => false
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => false
   }
 }
 
 test fn an_absent_cookie_header_reads_as_auth_absent() -> Bool {
-  is_auth_absent(e: roadmap_serve_request_security(instance: fixture_instance(), tailscale_identity: "", ingress: IngressUnattested, readback: no_readback(), decided_at: "").authentication)
+  is_auth_absent(e: gunbc.roadmap.roadmap_serve.roadmap_serve_request_security(instance: fixture_instance(), tailscale_identity: "", ingress: gunbc.auth.request_authentication.IngressUnattested, readback: no_readback(), decided_at: "").authentication)
 }
 
 test fn a_header_with_only_other_cookies_reads_as_auth_absent() -> Bool {
-  is_auth_absent(e: roadmap_serve_request_security(instance: fixture_instance(), tailscale_identity: "", ingress: IngressUnattested, readback: no_readback(), decided_at: "", cookie_header: "theme=dark; __Host-gunbc-login=x").authentication)
+  is_auth_absent(e: gunbc.roadmap.roadmap_serve.roadmap_serve_request_security(instance: fixture_instance(), tailscale_identity: "", ingress: gunbc.auth.request_authentication.IngressUnattested, readback: no_readback(), decided_at: "", cookie_header: "theme=dark; __Host-gunbc-login=x").authentication)
 }
 
 test fn a_duplicated_session_cookie_is_a_typed_invalid_standing_not_absence() -> Bool {
-  match roadmap_serve_request_security(instance: fixture_instance(), tailscale_identity: "", ingress: IngressUnattested, readback: no_readback(), decided_at: "", cookie_header: "gunbc_session=a; gunbc_session=b").authentication {
-    SessionStandingInvalid { standing: SessionCookieMalformed { detail: _ } } => true
-    SessionStandingInvalid { standing: SessionCookieValid { session: _ } } => false
-    SessionStandingInvalid { standing: SessionCookieExpired { session: _, observed_at: _ } } => false
-    SessionStandingInvalid { standing: SessionCookieAbsent } => false
-    SessionStandingInvalid { standing: SessionCookieUnknown { session_id: _ } } => false
-    SessionStandingInvalid { standing: SessionCookieUnread { detail: _ } } => false
-    AuthAbsent => false
-    GoogleOidcSession { session: _ } => false
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => false
+  match gunbc.roadmap.roadmap_serve.roadmap_serve_request_security(instance: fixture_instance(), tailscale_identity: "", ingress: gunbc.auth.request_authentication.IngressUnattested, readback: no_readback(), decided_at: "", cookie_header: "gunbc_session=a; gunbc_session=b").authentication {
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieMalformed { detail: _ } } => true
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieValid { session: _ } } => false
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieExpired { session: _, observed_at: _ } } => false
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieAbsent } => false
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieUnknown { session_id: _ } } => false
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieUnread { detail: _ } } => false
+    gunbc.auth.request_authentication.AuthAbsent => false
+    gunbc.auth.request_authentication.GoogleOidcSession { session: _ } => false
+    gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => false
   }
 }

@@ -1,79 +1,72 @@
 module gunbc.spark.vllm_image_identity
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.content_hash { ContentHash, content_hash_atom, serialize_content_hash }
-import std.artifact_store { ArtifactRealizationInput, artifact_realization_digest }
-import extdeps.vllm.source_build {
-  VllmContainerBuildRecipe, vllm_glm_5_3_flash_sm121_revision, vllm_torch_cuda_arch_list_wire,
-}
-import extdeps.flashinfer.flashinfer { flashinfer_0_7_0_dev20260910_wheels }
 
-data vllm_image_repository: NonEmptyStr = "gunbc-vllm-dsv41-gb10" as NonEmptyStr
+data vllm_image_repository: std.types.NonEmptyStr = "gunbc-vllm-dsv41-gb10" as std.types.NonEmptyStr
 
-data glm53_image_repository: NonEmptyStr = "gunbc-vllm-glm53-gb10" as NonEmptyStr
+data glm53_image_repository: std.types.NonEmptyStr = "gunbc-vllm-glm53-gb10" as std.types.NonEmptyStr
 
-fn vllm_image_repository_for(r: VllmContainerBuildRecipe) -> NonEmptyStr {
-  if (r.source.full_revision as String) == (vllm_glm_5_3_flash_sm121_revision.full_revision as String) {
+fn vllm_image_repository_for(r: extdeps.vllm.source_build.VllmContainerBuildRecipe) -> std.types.NonEmptyStr {
+  if (r.source.full_revision as String) == (extdeps.vllm.source_build.vllm_glm_5_3_flash_sm121_revision.full_revision as String) {
     glm53_image_repository
   } else {
     vllm_image_repository
   }
 }
 
-fn glm53_derived_key_inputs(base_key: ContentHash) -> List<ArtifactRealizationInput> {
+fn glm53_derived_key_inputs(base_key: std.content_hash.ContentHash) -> std.types.List<std.artifact_store.ArtifactRealizationInput> {
   concat(
-    [ArtifactRealizationInput { identity: "base_image_build_key" as NonEmptyStr, content_digest: content_hash_atom(value: serialize_content_hash(hash: base_key)) }],
-    map(flashinfer_0_7_0_dev20260910_wheels, w => ArtifactRealizationInput {
+    [std.artifact_store.ArtifactRealizationInput { identity: "base_image_build_key" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: std.content_hash.serialize_content_hash(hash: base_key)) }],
+    map(extdeps.flashinfer.flashinfer.flashinfer_0_7_0_dev20260910_wheels, w => std.artifact_store.ArtifactRealizationInput {
       identity: w.filename,
-      content_digest: content_hash_atom(value: w.sha256.hex as NonEmptyStr),
+      content_digest: std.content_hash.content_hash_atom(value: w.sha256.hex as std.types.NonEmptyStr),
     })
   )
 }
 
-fn glm53_derived_key(base_key: ContentHash) -> ContentHash {
-  artifact_realization_digest(inputs: glm53_derived_key_inputs(base_key: base_key))
+fn glm53_derived_key(base_key: std.content_hash.ContentHash) -> std.content_hash.ContentHash {
+  std.artifact_store.artifact_realization_digest(inputs: glm53_derived_key_inputs(base_key: base_key))
 }
 
-fn glm53_derived_tag(base_key: ContentHash) -> NonEmptyStr {
-  join([glm53_image_repository as String, ":derived-", serialize_content_hash(hash: glm53_derived_key(base_key: base_key)) as String], "") as NonEmptyStr
+fn glm53_derived_tag(base_key: std.content_hash.ContentHash) -> std.types.NonEmptyStr {
+  join([glm53_image_repository as String, ":derived-", std.content_hash.serialize_content_hash(hash: glm53_derived_key(base_key: base_key)) as String], "") as std.types.NonEmptyStr
 }
 
-fn vllm_image_build_key_inputs(r: VllmContainerBuildRecipe) -> List<ArtifactRealizationInput> {
+fn vllm_image_build_key_inputs(r: extdeps.vllm.source_build.VllmContainerBuildRecipe) -> std.types.List<std.artifact_store.ArtifactRealizationInput> {
   [
-    ArtifactRealizationInput { identity: "source_repository" as NonEmptyStr, content_digest: content_hash_atom(value: r.source.repository) },
-    ArtifactRealizationInput { identity: "source_revision" as NonEmptyStr, content_digest: content_hash_atom(value: r.source.full_revision) },
-    ArtifactRealizationInput { identity: "dockerfile_path" as NonEmptyStr, content_digest: content_hash_atom(value: r.dockerfile_path) },
-    ArtifactRealizationInput { identity: "build_target" as NonEmptyStr, content_digest: content_hash_atom(value: r.build_target) },
-    ArtifactRealizationInput { identity: "cuda_version" as NonEmptyStr, content_digest: content_hash_atom(value: r.cuda_version) },
-    ArtifactRealizationInput { identity: "build_base_image" as NonEmptyStr, content_digest: content_hash_atom(value: r.build_base_image) },
-    ArtifactRealizationInput { identity: "final_base_image" as NonEmptyStr, content_digest: content_hash_atom(value: r.final_base_image) },
-    ArtifactRealizationInput { identity: "python_version" as NonEmptyStr, content_digest: content_hash_atom(value: r.python_version) },
-    ArtifactRealizationInput { identity: "torch_version" as NonEmptyStr, content_digest: content_hash_atom(value: r.torch_version) },
-    ArtifactRealizationInput { identity: "flashinfer_version" as NonEmptyStr, content_digest: content_hash_atom(value: r.flashinfer_version) },
-    ArtifactRealizationInput { identity: "torch_cuda_arch_list" as NonEmptyStr, content_digest: content_hash_atom(value: vllm_torch_cuda_arch_list_wire(archs: r.torch_cuda_arch_list) as NonEmptyStr) },
-    ArtifactRealizationInput { identity: "install_kv_connectors" as NonEmptyStr, content_digest: content_hash_atom(value: (if r.install_kv_connectors { "true" } else { "false" }) as NonEmptyStr) },
+    std.artifact_store.ArtifactRealizationInput { identity: "source_repository" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.source.repository) },
+    std.artifact_store.ArtifactRealizationInput { identity: "source_revision" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.source.full_revision) },
+    std.artifact_store.ArtifactRealizationInput { identity: "dockerfile_path" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.dockerfile_path) },
+    std.artifact_store.ArtifactRealizationInput { identity: "build_target" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.build_target) },
+    std.artifact_store.ArtifactRealizationInput { identity: "cuda_version" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.cuda_version) },
+    std.artifact_store.ArtifactRealizationInput { identity: "build_base_image" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.build_base_image) },
+    std.artifact_store.ArtifactRealizationInput { identity: "final_base_image" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.final_base_image) },
+    std.artifact_store.ArtifactRealizationInput { identity: "python_version" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.python_version) },
+    std.artifact_store.ArtifactRealizationInput { identity: "torch_version" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.torch_version) },
+    std.artifact_store.ArtifactRealizationInput { identity: "flashinfer_version" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: r.flashinfer_version) },
+    std.artifact_store.ArtifactRealizationInput { identity: "torch_cuda_arch_list" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: extdeps.vllm.source_build.vllm_torch_cuda_arch_list_wire(archs: r.torch_cuda_arch_list) as std.types.NonEmptyStr) },
+    std.artifact_store.ArtifactRealizationInput { identity: "install_kv_connectors" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: (if r.install_kv_connectors { "true" } else { "false" }) as std.types.NonEmptyStr) },
   ]
 }
 
-fn vllm_image_build_key(r: VllmContainerBuildRecipe) -> ContentHash {
-  artifact_realization_digest(inputs: vllm_image_build_key_inputs(r: r))
+fn vllm_image_build_key(r: extdeps.vllm.source_build.VllmContainerBuildRecipe) -> std.content_hash.ContentHash {
+  std.artifact_store.artifact_realization_digest(inputs: vllm_image_build_key_inputs(r: r))
 }
 
-fn vllm_image_tag_for_key(r: VllmContainerBuildRecipe, key: ContentHash) -> NonEmptyStr {
-  join([vllm_image_repository_for(r: r) as String, ":", serialize_content_hash(hash: key) as String], "") as NonEmptyStr
+fn vllm_image_tag_for_key(r: extdeps.vllm.source_build.VllmContainerBuildRecipe, key: std.content_hash.ContentHash) -> std.types.NonEmptyStr {
+  join([vllm_image_repository_for(r: r) as String, ":", std.content_hash.serialize_content_hash(hash: key) as String], "") as std.types.NonEmptyStr
 }
 
-fn vllm_image_tag(r: VllmContainerBuildRecipe) -> NonEmptyStr {
+fn vllm_image_tag(r: extdeps.vllm.source_build.VllmContainerBuildRecipe) -> std.types.NonEmptyStr {
   vllm_image_tag_for_key(r: r, key: vllm_image_build_key(r: r))
 }
 
-fn glm53_kvplan_key(derived_key: ContentHash, patch_sha256_hex: NonEmptyStr) -> ContentHash {
-  artifact_realization_digest(inputs: [
-    ArtifactRealizationInput { identity: "derived_image_build_key" as NonEmptyStr, content_digest: content_hash_atom(value: serialize_content_hash(hash: derived_key)) },
-    ArtifactRealizationInput { identity: "kv_allocation_plan_patch_sha256" as NonEmptyStr, content_digest: content_hash_atom(value: patch_sha256_hex) },
+fn glm53_kvplan_key(derived_key: std.content_hash.ContentHash, patch_sha256_hex: std.types.NonEmptyStr) -> std.content_hash.ContentHash {
+  std.artifact_store.artifact_realization_digest(inputs: [
+    std.artifact_store.ArtifactRealizationInput { identity: "derived_image_build_key" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: std.content_hash.serialize_content_hash(hash: derived_key)) },
+    std.artifact_store.ArtifactRealizationInput { identity: "kv_allocation_plan_patch_sha256" as std.types.NonEmptyStr, content_digest: std.content_hash.content_hash_atom(value: patch_sha256_hex) },
   ])
 }
 
-fn glm53_kvplan_tag(derived_key: ContentHash, patch_sha256_hex: NonEmptyStr) -> NonEmptyStr {
-  join([glm53_image_repository as String, ":kvplan-v2-", serialize_content_hash(hash: glm53_kvplan_key(derived_key: derived_key, patch_sha256_hex: patch_sha256_hex)) as String], "") as NonEmptyStr
+fn glm53_kvplan_tag(derived_key: std.content_hash.ContentHash, patch_sha256_hex: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([glm53_image_repository as String, ":kvplan-v2-", std.content_hash.serialize_content_hash(hash: glm53_kvplan_key(derived_key: derived_key, patch_sha256_hex: patch_sha256_hex)) as String], "") as std.types.NonEmptyStr
 }

@@ -1,59 +1,43 @@
 module gunbc.runner.provider_guest_incarnation
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref }
-import product.host_identity { HostIdentity }
-import product.fabric.isolation {
-  IsolationGuarantee, IsolationProfile, DedicatedKernel, FreshWritableRoot, PrivateProcessNamespace,
-  PrivateUserNamespace, PrivateNetworkNamespace, AttemptScopedSecrets, DefaultDenyEgress,
-  unsatisfied_isolation_guarantees,
-}
-import gunbc.fleet.provider_acquisition { ProviderResourceAcquisition }
-import gunbc.fleet.fleet_host_identity { operator_host_183527, operator_host_3dde7f }
-import gunbc.host.host_control_route { ControlledHost, ProviderApiControlRoute, BmcControlRoute }
-import gunbc.host.provider_guest_adoption { ProviderGuestAdoption, GuestAdopted, GuestAdoptionRefused, GuestAdoptionRefusal }
-import gunbc.runner.runner_isolation_admission {
-  SandboxOffer, DedicatedKernelSandboxProvider, RunnerWorkProvenance, runner_work_isolation_requirement,
-  offer_profile,
-}
 
 type ProviderRebuildReceipt sole_constructor {
-  acquisition: ProviderResourceAcquisition
-  attempt: NonEmptyStr
-  image: NonEmptyStr
-  action_id: NonEmptyStr
-  finished_at: NonEmptyStr
+  acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition
+  attempt: std.types.NonEmptyStr
+  image: std.types.NonEmptyStr
+  action_id: std.types.NonEmptyStr
+  finished_at: std.types.NonEmptyStr
 }
 
 type ProviderGuestIncarnation sole_constructor {
-  controlled: ControlledHost
+  controlled: gunbc.host.host_control_route.ControlledHost
   rebuild: ProviderRebuildReceipt
-  adoption: ProviderGuestAdoption
+  adoption: gunbc.host.provider_guest_adoption.ProviderGuestAdoption
 }
 
 type IncarnationRefusal
-  = IncarnationHostNotProviderControlled { host: HostIdentity }
-  | IncarnationRebuildForAnotherResource { controlled: NonEmptyStr, rebuilt: NonEmptyStr }
-  | IncarnationGuestNotAdopted { cause: GuestAdoptionRefusal }
-  | IncarnationAdoptionForAnotherResource { rebuilt: NonEmptyStr, adopted: NonEmptyStr }
+  = IncarnationHostNotProviderControlled { host: product.host_identity.HostIdentity }
+  | IncarnationRebuildForAnotherResource { controlled: std.types.NonEmptyStr, rebuilt: std.types.NonEmptyStr }
+  | IncarnationGuestNotAdopted { cause: gunbc.host.provider_guest_adoption.GuestAdoptionRefusal }
+  | IncarnationAdoptionForAnotherResource { rebuilt: std.types.NonEmptyStr, adopted: std.types.NonEmptyStr }
 
 type IncarnationStanding
   = IncarnationEstablished { incarnation: ProviderGuestIncarnation }
   | IncarnationRefused { refusal: IncarnationRefusal }
 
 fn provider_guest_incarnation(
-  controlled: ControlledHost,
+  controlled: gunbc.host.host_control_route.ControlledHost,
   rebuild: ProviderRebuildReceipt,
-  adoption: ProviderGuestAdoption,
+  adoption: gunbc.host.provider_guest_adoption.ProviderGuestAdoption,
 ) -> IncarnationStanding {
   match controlled.route {
-    BmcControlRoute { route: _ } => IncarnationRefused { refusal: IncarnationHostNotProviderControlled { host: controlled.host } }
-    ProviderApiControlRoute { route: _, acquisition: held, observed: _ } =>
+    gunbc.host.host_control_route.BmcControlRoute { route: _ } => IncarnationRefused { refusal: IncarnationHostNotProviderControlled { host: controlled.host } }
+    gunbc.host.host_control_route.ProviderApiControlRoute { route: _, acquisition: held, observed: _ } =>
       if (held.resource_id as String) != (rebuild.acquisition.resource_id as String) {
         IncarnationRefused { refusal: IncarnationRebuildForAnotherResource { controlled: held.resource_id, rebuilt: rebuild.acquisition.resource_id } }
       } else { match adoption {
-        GuestAdoptionRefused { host: _, cause: c } => IncarnationRefused { refusal: IncarnationGuestNotAdopted { cause: c } }
-        GuestAdopted { host: _, resource_id: adopted, observation: _, execution: _ } =>
+        gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: c } => IncarnationRefused { refusal: IncarnationGuestNotAdopted { cause: c } }
+        gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: adopted, observation: _, execution: _ } =>
           if (adopted as String) != (rebuild.acquisition.resource_id as String) {
             IncarnationRefused { refusal: IncarnationAdoptionForAnotherResource { rebuilt: rebuild.acquisition.resource_id, adopted: adopted } }
           } else {
@@ -63,46 +47,46 @@ fn provider_guest_incarnation(
   }
 }
 
-fn incarnation_offer(incarnation: ProviderGuestIncarnation) -> SandboxOffer {
-  SandboxOffer {
-    provider_class: DedicatedKernelSandboxProvider,
-    evidenced: [DedicatedKernel, FreshWritableRoot, PrivateProcessNamespace, PrivateUserNamespace, PrivateNetworkNamespace],
-    withheld: [AttemptScopedSecrets, DefaultDenyEgress],
+fn incarnation_offer(incarnation: ProviderGuestIncarnation) -> gunbc.runner.runner_isolation_admission.SandboxOffer {
+  gunbc.runner.runner_isolation_admission.SandboxOffer {
+    provider_class: gunbc.runner.runner_isolation_admission.DedicatedKernelSandboxProvider,
+    evidenced: [product.fabric.isolation.DedicatedKernel, product.fabric.isolation.FreshWritableRoot, product.fabric.isolation.PrivateProcessNamespace, product.fabric.isolation.PrivateUserNamespace, product.fabric.isolation.PrivateNetworkNamespace],
+    withheld: [product.fabric.isolation.AttemptScopedSecrets, product.fabric.isolation.DefaultDenyEgress],
     standing: join([
       "provider guest ", incarnation.controlled.host as String,
       " rebuilt from ", incarnation.rebuild.image as String,
       " by provider action ", incarnation.rebuild.action_id as String,
       "; AttemptScopedSecrets awaits the reset loop's revocation, DefaultDenyEgress is not provided",
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
 type IsolationExcuse {
-  guarantee: IsolationGuarantee
-  hosts: List<HostIdentity>
-  drop: DeclarationRef
+  guarantee: product.fabric.isolation.IsolationGuarantee
+  hosts: std.types.List<product.host_identity.HostIdentity>
+  drop: std.decl_ref.DeclarationRef
 }
 
 data provider_guest_egress_excuse: IsolationExcuse = IsolationExcuse {
-  guarantee: DefaultDenyEgress,
-  hosts: [operator_host_183527, operator_host_3dde7f],
-  drop: decl_ref(module_path: "gunbc.rung_drop.provider_guest_ci_egress_unfiltered", decl_name: "provider_guest_ci_egress_unfiltered"),
+  guarantee: product.fabric.isolation.DefaultDenyEgress,
+  hosts: [gunbc.fleet.fleet_host_identity.operator_host_183527, gunbc.fleet.fleet_host_identity.operator_host_3dde7f],
+  drop: std.decl_ref.decl_ref(module_path: "gunbc.rung_drop.provider_guest_ci_egress_unfiltered", decl_name: "provider_guest_ci_egress_unfiltered"),
 }
 
-data provider_guest_isolation_excuses: List<IsolationExcuse> = [provider_guest_egress_excuse]
+data provider_guest_isolation_excuses: std.types.List<IsolationExcuse> = [provider_guest_egress_excuse]
 
-fn excuse_covers(excuse: IsolationExcuse, host: HostIdentity, g: IsolationGuarantee) -> Bool {
+fn excuse_covers(excuse: IsolationExcuse, host: product.host_identity.HostIdentity, g: product.fabric.isolation.IsolationGuarantee) -> Bool {
   excuse.guarantee == g && (filter(excuse.hosts, h => (h as String) == (host as String)) |> count) > 0
 }
 
 type IncarnationAdmission
-  = IncarnationAdmitted { excused: List<IsolationGuarantee> }
-  | IncarnationAdmissionRefused { missing: List<IsolationGuarantee> }
+  = IncarnationAdmitted { excused: std.types.List<product.fabric.isolation.IsolationGuarantee> }
+  | IncarnationAdmissionRefused { missing: std.types.List<product.fabric.isolation.IsolationGuarantee> }
 
-fn admit_offer_on_host(host: HostIdentity, offer: SandboxOffer, work: RunnerWorkProvenance, excuses: List<IsolationExcuse>) -> IncarnationAdmission {
-  let missing = unsatisfied_isolation_guarantees(
-    required: runner_work_isolation_requirement(p: work),
-    provided: offer_profile(o: offer),
+fn admit_offer_on_host(host: product.host_identity.HostIdentity, offer: gunbc.runner.runner_isolation_admission.SandboxOffer, work: gunbc.runner.runner_isolation_admission.RunnerWorkProvenance, excuses: std.types.List<IsolationExcuse>) -> IncarnationAdmission {
+  let missing = product.fabric.isolation.unsatisfied_isolation_guarantees(
+    required: gunbc.runner.runner_isolation_admission.runner_work_isolation_requirement(p: work),
+    provided: gunbc.runner.runner_isolation_admission.offer_profile(o: offer),
   )
   let unexcused = filter(missing, g => (filter(excuses, e => excuse_covers(excuse: e, host: host, g: g)) |> count) == 0)
   if (unexcused |> count) == 0 {
@@ -112,6 +96,6 @@ fn admit_offer_on_host(host: HostIdentity, offer: SandboxOffer, work: RunnerWork
   }
 }
 
-fn admit_incarnation_work(incarnation: ProviderGuestIncarnation, work: RunnerWorkProvenance, excuses: List<IsolationExcuse>) -> IncarnationAdmission {
+fn admit_incarnation_work(incarnation: ProviderGuestIncarnation, work: gunbc.runner.runner_isolation_admission.RunnerWorkProvenance, excuses: std.types.List<IsolationExcuse>) -> IncarnationAdmission {
   admit_offer_on_host(host: incarnation.controlled.host, offer: incarnation_offer(incarnation: incarnation), work: work, excuses: excuses)
 }

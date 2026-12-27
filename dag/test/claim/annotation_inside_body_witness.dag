@@ -1,15 +1,5 @@
 module test.claim.annotation_inside_body_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  row_census_pair,
-  single_module_fixture,
-  inline_fixture_module,
-  census_relation_histograms_equal,
-  census_relation_total_blocking_delta,
-  delta_cmp_at_least,
-}
 
 
 data commented_source: String = "module zqx_annot_body\nimport std.types { Int, List }\nimport std.optional { Optional, Absent, Present }\nfn zqx_pick(o: Optional<Int>) -> Int {\n  // inside the body, before the first statement\n  let base = 1 // trailing after a let\n  match o {\n    // inside the match, above an arm\n    Present { value: v } => v + base // trailing on an arm\n    Absent => base\n  }\n  // before the closing brace\n}\ndata zqx_rows: List<Int> = [\n  1, // trailing on a list element\n  // between list elements\n  2,\n]\n"
@@ -19,18 +9,18 @@ data stripped_source: String = "module zqx_annot_body\nimport std.types { Int, L
 data broken_source: String = "module zqx_annot_body\nimport std.types { Int, List }\nimport std.optional { Optional, Absent, Present }\nfn zqx_pick(o: Optional<Int>) -> Int {\n  let base = zqx_not_declared\n  match o {\n    Present { value: v } => v + base\n    Absent => base\n  }\n}\ndata zqx_rows: List<Int> = [\n  1,\n  2,\n]\n"
 
 
-test fn w_in_body_comments_leave_the_census_unchanged() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: commented_source)),
+test fn w_in_body_comments_leave_the_census_unchanged() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: commented_source)),
     source_b: stripped_source,
-    relation: census_relation_histograms_equal()
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_histograms_equal()
   )
 }
 
-test fn w_census_sees_a_blocking_error_in_the_fixture() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: broken_source)),
+test fn w_census_sees_a_blocking_error_in_the_fixture() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: broken_source)),
     source_b: stripped_source,
-    relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1)
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
   )
 }

@@ -1,13 +1,5 @@
 module test.claim.compute.attempt_lifecycle_payload_seal_witness
 
-import std.types { Bool, Int, String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
-  inline_fixture_module, single_module_fixture,
-  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
-  selector_all_blocking, selector_located, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences,
-  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
-}
 
 data probe_hdr: String = "module probe_begin_launch_arg\nimport gunbc.durable_cas_file_store { SlotStore }\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.compute.attempt_lifecycle { AttemptRecord, AttemptTransition, attempt_begin_launch, attempt_record_reference }\n"
 
@@ -27,73 +19,73 @@ data foreign_codec_rewrites_snapshot_source: String = foreign_codec_imports + "f
 
 data lawful_credential_open_source: String = "module probe_lawful_credential_open\nimport std.types { NonEmptyStr }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionRecord, CredentialAcquisitionStore, credential_open }\nfn lawful(credentials: CredentialAcquisitionStore, rec: CredentialAcquisitionRecord) -> AttemptTransition {\n  credential_open(credentials: credentials, record: rec)\n}\n"
 
-fn seal_row(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_located_blocking_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
+fn seal_row(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: subject,
     k: k,
   )
 }
 
-fn blocking_delta_row(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(inline_fixture_module(content: hostile)),
+fn blocking_delta_row(hostile: String, safe: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: hostile)),
     source_b: safe,
-    relation: census_relation_total_blocking_delta(cmp: cmp, k: k),
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: cmp, k: k),
   )
 }
 
-fn blocking_total_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_all_blocking(),
+fn blocking_total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: cmp,
     k: k,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: cmp,
     k: k,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-test data handing_a_payload_to_begin_launch_is_refused_at_compile: CompileFixtureRow =
-  rows_all(rows: [
-    blocking_delta_row(hostile: payload_resupply_source, safe: lawful_begin_launch_source, cmp: delta_cmp_at_least(), k: 1),
-    located_row(source: payload_resupply_source, diagnostic_class: "CallArgumentNameUnknown", subject_name: "record", cmp: cmp_at_least(), k: 1),
+test data handing_a_payload_to_begin_launch_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_delta_row(hostile: payload_resupply_source, safe: lawful_begin_launch_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
+    located_row(source: payload_resupply_source, diagnostic_class: "CallArgumentNameUnknown", subject_name: "record", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
   ])
 
 
-test data a_begin_launch_that_names_only_the_slot_is_not_refused: CompileFixtureRow =
-  located_row(source: lawful_begin_launch_source, diagnostic_class: "CallArgumentNameUnknown", subject_name: "record", cmp: cmp_eq(), k: 0)
+test data a_begin_launch_that_names_only_the_slot_is_not_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: lawful_begin_launch_source, diagnostic_class: "CallArgumentNameUnknown", subject_name: "record", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
 
-test data a_module_outside_attempt_lifecycle_cannot_call_attempt_commit_bytes: CompileFixtureRow =
-  located_row(source: unadmitted_commit_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attempt_commit_bytes", cmp: cmp_at_least(), k: 1)
+test data a_module_outside_attempt_lifecycle_cannot_call_attempt_commit_bytes: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: unadmitted_commit_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attempt_commit_bytes", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 
-test data an_admitted_open_is_not_refused_as_an_unadmitted_commit: CompileFixtureRow =
-  located_row(source: lawful_open_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attempt_commit_bytes", cmp: cmp_eq(), k: 0)
+test data an_admitted_open_is_not_refused_as_an_unadmitted_commit: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: lawful_open_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attempt_commit_bytes", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
 
-test data a_foreign_codec_cannot_open_a_credential_payload: CompileFixtureRow =
-  located_row(source: foreign_codec_rewrites_snapshot_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attempt_open_payload", cmp: cmp_at_least(), k: 1)
+test data a_foreign_codec_cannot_open_a_credential_payload: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: foreign_codec_rewrites_snapshot_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attempt_open_payload", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 
-test data a_credential_open_wrapper_is_not_an_unadmitted_payload_call: CompileFixtureRow =
-  located_row(source: lawful_credential_open_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attempt_open_payload", cmp: cmp_eq(), k: 0)
+test data a_credential_open_wrapper_is_not_an_unadmitted_payload_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: lawful_credential_open_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attempt_open_payload", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
 
-test data the_lawful_controls_add_no_blocking_diagnostic: CompileFixtureRow =
-  rows_all(rows: [
-    blocking_delta_row(hostile: lawful_begin_launch_source, safe: probe_hdr, cmp: delta_cmp_at_most(), k: 0),
-    blocking_delta_row(hostile: lawful_open_source, safe: commit_probe_imports, cmp: delta_cmp_at_most(), k: 0),
+test data the_lawful_controls_add_no_blocking_diagnostic: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_delta_row(hostile: lawful_begin_launch_source, safe: probe_hdr, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
+    blocking_delta_row(hostile: lawful_open_source, safe: commit_probe_imports, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
   ])
 

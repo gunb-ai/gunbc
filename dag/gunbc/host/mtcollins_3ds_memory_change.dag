@@ -1,124 +1,99 @@
 module gunbc.host.mtcollins_3ds_memory_change
 
-import std.types { List, NonEmptyStr, String }
-import std.measure { byte_size }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.ampere.mt_collins_product_brief.memory_population {
-  MtCollinsChannelPopulationRole, MtCollinsPopulationRoleRefusal,
-  PopulationRolesResolved, PopulationRolesRefused, mt_collins_channel_population_roles,
-}
-import gunbc.host.memory_configuration {
-  MemoryModuleIdentity, ObservedMemoryModule, MemoryConfiguration, PositionedMemoryModule,
-  MemoryDeliveryVariant, AcquireMemoryUnit,
-}
-import gunbc.host.memory_observation {
-  MemoryCollectorReceipt, MemoryCaptureCycles, MemoryPrintedPartBinding, MemoryPrintedPositionBinding,
-  MemoryEvaluationEvidence, read_verified_memory_capture,
-}
-import gunbc.host.mtcollins_memory_change {
-  mtcollins_dram_cycle_start,
-  mtcollins_witnessed_configuration, mtcollins_memory_module, mtcollins_hynix_part,
-  mtcollins_training_mixture_finding, mtcollins_memory_evidence_from_capture,
-  mtcollins_training_capture_path, mtcollins_training_capture_sha256, mtcollins_replay_proposal,
-}
-import gunbc.host.memory_change_evaluation { MemoryChangeAssessment, evaluate_memory_change, memory_change_admission_refusal, ProductionMemoryPurchase }
-import gunbc.host.memory_change_report { explain_memory_change }
 
-data mtcollins_3ds_capture_path: NonEmptyStr = "artifacts/bmc/mtcollins1-sol-3ds-mixture-refusal-2026-09-12.txt"
-data mtcollins_3ds_capture_sha256: NonEmptyStr = "de1af941fee140e0280b77722b68c338111441c567fff570ce9065f6a72258d8"
-data mtcollins_3ds_capture_source: DeclarationRef = decl_ref(module_path: "gunbc.host.mtcollins_3ds_memory_change", decl_name: "mtcollins_3ds_capture_path")
+data mtcollins_3ds_capture_path: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-sol-3ds-mixture-refusal-2026-09-12.txt"
+data mtcollins_3ds_capture_sha256: std.types.NonEmptyStr = "de1af941fee140e0280b77722b68c338111441c567fff570ce9065f6a72258d8"
+data mtcollins_3ds_capture_source: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.host.mtcollins_3ds_memory_change", decl_name: "mtcollins_3ds_capture_path")
 
-data mtcollins_samsung_observed_identity: MemoryModuleIdentity = ObservedMemoryModule {
-  printed_part: "M393A8G40D40-CRB", capacity: Present { value: byte_size(count: 68719476736) }, source: mtcollins_3ds_capture_source,
+data mtcollins_samsung_observed_identity: gunbc.host.memory_configuration.MemoryModuleIdentity = gunbc.host.memory_configuration.ObservedMemoryModule {
+  printed_part: "M393A8G40D40-CRB", capacity: Present { value: std.measure.byte_size(count: 68719476736) }, source: mtcollins_3ds_capture_source,
   missing_catalog_binding: "The printed token omits the catalog's 0Q suffix. Obtain an SPD/physical-label read or Samsung suffix-decoder evidence; matching capacity/rate/ranks/width alone does not identify the SKU.",
 }
-data mtcollins_samsung_observed_part: DeclarationRef = decl_ref(module_path: "gunbc.host.mtcollins_3ds_memory_change", decl_name: "mtcollins_samsung_observed_identity")
+data mtcollins_samsung_observed_part: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.host.mtcollins_3ds_memory_change", decl_name: "mtcollins_samsung_observed_identity")
 
-fn mtcollins_3ds_configuration(roles: List<MtCollinsChannelPopulationRole>) -> MemoryConfiguration {
-  let first = mtcollins_witnessed_configuration(roles: roles)
-  MemoryConfiguration { platform: first.platform, population: map(first.population, dimm =>
+fn mtcollins_3ds_configuration(roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>) -> gunbc.host.memory_configuration.MemoryConfiguration {
+  let first = gunbc.host.mtcollins_memory_change.mtcollins_witnessed_configuration(roles: roles)
+  gunbc.host.memory_configuration.MemoryConfiguration { platform: first.platform, population: map(first.population, dimm =>
     if dimm.position.socket == 0 && dimm.position.controller < 4 {
-      PositionedMemoryModule { position: dimm.position, part: mtcollins_samsung_observed_part,
-        identity: mtcollins_samsung_observed_identity, origin: AcquireMemoryUnit,
-        alternatives: [MemoryDeliveryVariant { identity: "captured unsuffixed Samsung identity; individual package byte unmeasured", package: none, register_vendor: none }],
+      gunbc.host.memory_configuration.PositionedMemoryModule { position: dimm.position, part: mtcollins_samsung_observed_part,
+        identity: mtcollins_samsung_observed_identity, origin: gunbc.host.memory_configuration.AcquireMemoryUnit,
+        alternatives: [gunbc.host.memory_configuration.MemoryDeliveryVariant { identity: "captured unsuffixed Samsung identity; individual package byte unmeasured", package: none, register_vendor: none }],
       }
-    } else { mtcollins_memory_module(position: dimm.position, ads: false) }
+    } else { gunbc.host.mtcollins_memory_change.mtcollins_memory_module(position: dimm.position, ads: false) }
   ) }
 }
 
-fn mtcollins_3ds_printed_parts() -> List<MemoryPrintedPartBinding> {
+fn mtcollins_3ds_printed_parts() -> std.types.List<gunbc.host.memory_observation.MemoryPrintedPartBinding> {
   [
-      MemoryPrintedPartBinding { part: mtcollins_samsung_observed_part, printed: "M393A8G40D40-CRB", required_descriptors: ["3DS 64GB 2133 ECC 8R x4"] },
-      MemoryPrintedPartBinding { part: mtcollins_hynix_part, printed: "HMA82GR7AFR4N-VK", required_descriptors: [] },
+      gunbc.host.memory_observation.MemoryPrintedPartBinding { part: mtcollins_samsung_observed_part, printed: "M393A8G40D40-CRB", required_descriptors: ["3DS 64GB 2133 ECC 8R x4"] },
+      gunbc.host.memory_observation.MemoryPrintedPartBinding { part: gunbc.host.mtcollins_memory_change.mtcollins_hynix_part, printed: "HMA82GR7AFR4N-VK", required_descriptors: [] },
     ]
 }
 
-fn mtcollins_3ds_printed_positions(configuration: MemoryConfiguration) -> List<MemoryPrintedPositionBinding> {
-  map(configuration.population, dimm => MemoryPrintedPositionBinding {
-      position: dimm.position, printed: concat("  SK", to_string(dimm.position.socket), " MC", to_string(dimm.position.controller), " S", to_string(dimm.position.slot), ":") as NonEmptyStr,
+fn mtcollins_3ds_printed_positions(configuration: gunbc.host.memory_configuration.MemoryConfiguration) -> std.types.List<gunbc.host.memory_observation.MemoryPrintedPositionBinding> {
+  map(configuration.population, dimm => gunbc.host.memory_observation.MemoryPrintedPositionBinding {
+      position: dimm.position, printed: concat("  SK", to_string(dimm.position.socket), " MC", to_string(dimm.position.controller), " S", to_string(dimm.position.slot), ":") as std.types.NonEmptyStr,
     })
 }
 
-fn mtcollins_3ds_collector(configuration: MemoryConfiguration, payload: String) -> MemoryCollectorReceipt {
-  MemoryCollectorReceipt {
+fn mtcollins_3ds_collector(configuration: gunbc.host.memory_configuration.MemoryConfiguration, payload: String) -> gunbc.host.memory_observation.MemoryCollectorReceipt {
+  gunbc.host.memory_observation.MemoryCollectorReceipt {
     source: mtcollins_3ds_capture_source,
     printed_parts: mtcollins_3ds_printed_parts(),
     printed_positions: mtcollins_3ds_printed_positions(configuration: configuration),
     expected_payload_token: "DRAM populated DIMMs:", session: "mtcollins1 SOL 2026-09-12T18:31:43Z",
     expected_stimulus: "two complete captured firmware-210525 boot cycles",
     observed_stimulus: Present { value: "two complete captured firmware-210525 boot cycles" },
-    coverage: MemoryCaptureCycles { required_cycles: 2, start_token: mtcollins_dram_cycle_start, completion_token: "ERROR:   Non-identical DIMM mixture NOT supported!" },
-    process_exit: ExitSuccess, payload: payload, capture_digest: mtcollins_3ds_capture_sha256, previous_capture_digest: none,
+    coverage: gunbc.host.memory_observation.MemoryCaptureCycles { required_cycles: 2, start_token: gunbc.host.mtcollins_memory_change.mtcollins_dram_cycle_start, completion_token: "ERROR:   Non-identical DIMM mixture NOT supported!" },
+    process_exit: std.process.ExitSuccess, payload: payload, capture_digest: mtcollins_3ds_capture_sha256, previous_capture_digest: none,
   }
 }
 
 fn mtcollins_two_capture_evidence(
-  first_configuration: MemoryConfiguration, second_configuration: MemoryConfiguration,
-  first_capture: ObservationAttempt<String, NonEmptyStr>, second_capture: ObservationAttempt<String, NonEmptyStr>,
-) -> MemoryEvaluationEvidence {
+  first_configuration: gunbc.host.memory_configuration.MemoryConfiguration, second_configuration: gunbc.host.memory_configuration.MemoryConfiguration,
+  first_capture: std.goal_assessment.ObservationAttempt<String, std.types.NonEmptyStr>, second_capture: std.goal_assessment.ObservationAttempt<String, std.types.NonEmptyStr>,
+) -> gunbc.host.memory_observation.MemoryEvaluationEvidence {
   let first = match first_capture {
-    ObservationEstablished { observed: payload } => mtcollins_memory_evidence_from_capture(configuration: first_configuration, payload: payload).mixtures
-    ObservationRefused { cause } => [ObservationRefused { cause: cause }]
+    std.goal_assessment.ObservationEstablished { observed: payload } => gunbc.host.mtcollins_memory_change.mtcollins_memory_evidence_from_capture(configuration: first_configuration, payload: payload).mixtures
+    std.goal_assessment.ObservationRefused { cause } => [std.goal_assessment.ObservationRefused { cause: cause }]
   }
   let second = match second_capture {
-    ObservationEstablished { observed: payload } => mtcollins_training_mixture_finding(actual_byte: 0, expected_byte: 178,
+    std.goal_assessment.ObservationEstablished { observed: payload } => gunbc.host.mtcollins_memory_change.mtcollins_training_mixture_finding(actual_byte: 0, expected_byte: 178,
       attempt: "2026-09-12T18:31:43Z two captured cycles", configuration: second_configuration,
       collector: mtcollins_3ds_collector(configuration: second_configuration, payload: payload))
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
   }
-  MemoryEvaluationEvidence { revision: concat(mtcollins_training_capture_sha256, ";", mtcollins_3ds_capture_sha256) as NonEmptyStr,
+  gunbc.host.memory_observation.MemoryEvaluationEvidence { revision: concat(gunbc.host.mtcollins_memory_change.mtcollins_training_capture_sha256, ";", mtcollins_3ds_capture_sha256) as std.types.NonEmptyStr,
     mixtures: concat(first, [second]), qualifications: [], training_failures: [] }
 }
 
-fn replay_mtcollins_two_configurations() -> ObservationAttempt<List<MemoryChangeAssessment>, List<MtCollinsPopulationRoleRefusal>> {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals } => ObservationRefused { cause: refusals }
-    PopulationRolesResolved { roles } => {
-      let first = mtcollins_witnessed_configuration(roles: roles)
+fn replay_mtcollins_two_configurations() -> std.goal_assessment.ObservationAttempt<std.types.List<gunbc.host.memory_change_evaluation.MemoryChangeAssessment>, std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsPopulationRoleRefusal>> {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals } => std.goal_assessment.ObservationRefused { cause: refusals }
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let first = gunbc.host.mtcollins_memory_change.mtcollins_witnessed_configuration(roles: roles)
       let second = mtcollins_3ds_configuration(roles: roles)
-      let first_capture = read_verified_memory_capture(path: mtcollins_training_capture_path, expected_sha256: mtcollins_training_capture_sha256)
-      let second_capture = read_verified_memory_capture(path: mtcollins_3ds_capture_path, expected_sha256: mtcollins_3ds_capture_sha256)
+      let first_capture = gunbc.host.memory_observation.read_verified_memory_capture(path: gunbc.host.mtcollins_memory_change.mtcollins_training_capture_path, expected_sha256: gunbc.host.mtcollins_memory_change.mtcollins_training_capture_sha256)
+      let second_capture = gunbc.host.memory_observation.read_verified_memory_capture(path: mtcollins_3ds_capture_path, expected_sha256: mtcollins_3ds_capture_sha256)
       let evidence = mtcollins_two_capture_evidence(first_configuration: first, second_configuration: second,
         first_capture: first_capture,
         second_capture: second_capture)
-      ObservationEstablished { observed: map([first, second], configuration =>
-        evaluate_memory_change(proposal: mtcollins_replay_proposal(configuration: configuration), evidence: evidence)) }
+      std.goal_assessment.ObservationEstablished { observed: map([first, second], configuration =>
+        gunbc.host.memory_change_evaluation.evaluate_memory_change(proposal: gunbc.host.mtcollins_memory_change.mtcollins_replay_proposal(configuration: configuration), evidence: evidence)) }
     }
   }
 }
 
-fn assess_mtcollins_two_configurations() -> ProcessExit {
+fn assess_mtcollins_two_configurations() -> std.process.ProcessExit {
   match replay_mtcollins_two_configurations() {
-    ObservationRefused { cause } => exit_failure(reason: concat("UNEVALUATED: population-role authority refused: ", to_string(cause)))
-    ObservationEstablished { observed: assessments } => {
-      let refused = filter(assessments, a => match memory_change_admission_refusal(a: a, purpose: ProductionMemoryPurchase) {
+    std.goal_assessment.ObservationRefused { cause } => std.process.exit_failure(reason: concat("UNEVALUATED: population-role authority refused: ", to_string(cause)))
+    std.goal_assessment.ObservationEstablished { observed: assessments } => {
+      let refused = filter(assessments, a => match gunbc.host.memory_change_evaluation.memory_change_admission_refusal(a: a, purpose: gunbc.host.memory_change_evaluation.ProductionMemoryPurchase) {
         Absent => false
         Present { value: _ } => true
       })
-      if count(refused) == 0 { ExitSuccess }
-      else { exit_failure(reason: join(flat_map(refused, a => map(explain_memory_change(assessment: a).lines, line => line as String)), "\n")) }
+      if count(refused) == 0 { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: join(flat_map(refused, a => map(gunbc.host.memory_change_report.explain_memory_change(assessment: a).lines, line => line as String)), "\n")) }
     }
   }
 }

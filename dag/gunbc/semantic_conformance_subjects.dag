@@ -1,39 +1,32 @@
 module gunbc.semantic_conformance_subjects
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.semantic_conformance {
-  PrimarySemanticAuthority, AuthoredExpectedOutcome,
-  ExpectedOutcome, ExpectsRefusal,
-  BehaviorSubject, BehaviorSubjectIdentity, ContractFacet, RefusalBehaviorFacet,
-}
 
-data cross_module_exhaustiveness_subject_identity: BehaviorSubjectIdentity = BehaviorSubjectIdentity {
-  retained_consumer: decl_ref(module_path: "v2.compiler.compile", decl_name: "compile"),
-  facet: RefusalBehaviorFacet,
+data cross_module_exhaustiveness_subject_identity: gunbc.semantic_conformance.BehaviorSubjectIdentity = gunbc.semantic_conformance.BehaviorSubjectIdentity {
+  retained_consumer: std.decl_ref.decl_ref(module_path: "v2.compiler.compile", decl_name: "compile"),
+  facet: gunbc.semantic_conformance.RefusalBehaviorFacet,
 }
 
 data cross_module_exhaustiveness_provider_fixture: String = "module fixture.exhaustiveness.provider\n\ntype TriState = | Alpha | Beta | Gamma\n"
 
-data cross_module_exhaustiveness_incomplete_consumer_fixture: String = "module fixture.exhaustiveness.consumer\n\nimport fixture.exhaustiveness.provider { TriState, Alpha, Beta, Gamma }\nimport std.types { Bool }\n\nfn is_alpha(t: TriState) -> Bool {\n  match t {\n    Alpha => true\n    Beta => false\n  }\n}\n"
+data cross_module_exhaustiveness_incomplete_consumer_fixture: String = "module fixture.exhaustiveness.consumer\n\nfn is_alpha(t: fixture.exhaustiveness.provider.TriState) -> Bool {\n  match t {\n    fixture.exhaustiveness.provider.Alpha => true\n    fixture.exhaustiveness.provider.Beta => false\n  }\n}\n"
 
-data cross_module_exhaustiveness_complete_consumer_fixture: String = "module fixture.exhaustiveness.consumer\n\nimport fixture.exhaustiveness.provider { TriState, Alpha, Beta, Gamma }\nimport std.types { Bool }\n\nfn is_alpha(t: TriState) -> Bool {\n  match t {\n    Alpha => true\n    Beta => false\n    Gamma => false\n  }\n}\n"
+data cross_module_exhaustiveness_complete_consumer_fixture: String = "module fixture.exhaustiveness.consumer\n\nfn is_alpha(t: fixture.exhaustiveness.provider.TriState) -> Bool {\n  match t {\n    fixture.exhaustiveness.provider.Alpha => true\n    fixture.exhaustiveness.provider.Beta => false\n    fixture.exhaustiveness.provider.Gamma => false\n  }\n}\n"
 
 data cross_module_exhaustiveness_widened_provider_fixture: String = "module fixture.exhaustiveness.provider\n\ntype TriState = | Alpha | Beta | Gamma | Delta\n"
 
-data cross_module_exhaustiveness_authority_statement: NonEmptyStr = "A match over a closed coproduct with no catch-all must cover every variant of the provider's CURRENT declaration, across module boundaries exactly as within one; the refusal must carry the infer_match_non_exhaustive identity and name each omitted variant. Acceptance of the incomplete consumer fixture, or continued acceptance of the complete consumer after the provider widens, is a NativeV2Defect at the compiler floor." as NonEmptyStr
+data cross_module_exhaustiveness_authority_statement: std.types.NonEmptyStr = "A match over a closed coproduct with no catch-all must cover every variant of the provider's CURRENT declaration, across module boundaries exactly as within one; the refusal must carry the infer_match_non_exhaustive identity and name each omitted variant. Acceptance of the incomplete consumer fixture, or continued acceptance of the complete consumer after the provider widens, is a NativeV2Defect at the compiler floor." as std.types.NonEmptyStr
 
-data cross_module_exhaustiveness_subject: BehaviorSubject = BehaviorSubject {
+data cross_module_exhaustiveness_subject: gunbc.semantic_conformance.BehaviorSubject = gunbc.semantic_conformance.BehaviorSubject {
   subject_id: cross_module_exhaustiveness_subject_identity,
-  authority: AuthoredExpectedOutcome {
+  authority: gunbc.semantic_conformance.AuthoredExpectedOutcome {
     statement: cross_module_exhaustiveness_authority_statement,
   },
-  authority_producer: decl_ref(
+  authority_producer: std.decl_ref.decl_ref(
     module_path: "gunbc.semantic_conformance_subjects",
     decl_name: "cross_module_exhaustiveness_authority_statement"
   ),
-  expected: ExpectsRefusal {
-    diagnostic_identity: "infer_match_non_exhaustive" as NonEmptyStr,
+  expected: gunbc.semantic_conformance.ExpectsRefusal {
+    diagnostic_identity: "infer_match_non_exhaustive" as std.types.NonEmptyStr,
   },
   supplementary: [],
 }

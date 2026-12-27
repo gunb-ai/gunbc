@@ -1,87 +1,71 @@
 module test.claim.auth.gcp_operation_wait_witness
 
-import std.types { Bool, Int, String }
-import std.measure { second, second_count }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.transports.rest { RestRefusal, RestTransportRefused }
-import extdeps.cloud.gcp.gcp {
-  gcp_access_change_propagation_documented_max, GoogleRpcStatus, GcpOperationStanding, OperationRunning, OperationDone, OperationFailed, gcp_operation_standing,
-  WifPoolOperation, WifProviderOperation, WifOperationNamed, WifOperationNameMismatch, wif_operation_name_parse,
-}
-import gunbc.auth.gcp_operation_wait {
-  OperationRead, OperationUnreadable, OperationWaitReturn, OperationWaitSleepAndContinue,
-  OperationWaitDone, OperationWaitFailed, OperationWaitBudgetSpent, OperationWaitUnreadable, OperationWaitIdentityMismatch, OperationWaitPacingRefused, operation_wait_after_pace,
-  IamDenyOperationNamed, IamDenyOperationNameMismatch, iam_deny_operation_name_parse,
-  gcp_access_change_propagation_attempts, iam_converge_token_lifetime,
-  operation_wait_step, gcp_quota_wait_fits_actuation_allowance, gcp_operation_poll_ticks, gcp_operation_budget_fits_actuation_allowance,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_operation_standing_decides_absence_once() -> Bool {
-  let e = GoogleRpcStatus { code: Present { value: 7 }, message: Present { value: "denied" } }
-  (match gcp_operation_standing(done: Absent, error: Absent) { OperationRunning => true  _ => false })
-    && (match gcp_operation_standing(done: Present { value: false }, error: Absent) { OperationRunning => true  _ => false })
-    && (match gcp_operation_standing(done: Present { value: true }, error: Absent) { OperationDone => true  _ => false })
-    && (match gcp_operation_standing(done: Present { value: true }, error: Present { value: e }) { OperationFailed { code: c, message: m } => c == 7 && m == "denied"  _ => false })
-    && (match gcp_operation_standing(done: Absent, error: Present { value: GoogleRpcStatus { code: Absent, message: Absent } }) { OperationFailed { code: c, message: m } => c == 0 && m == ""  _ => false })
+  let e = extdeps.cloud.gcp.gcp.GoogleRpcStatus { code: std.optional.Present { value: 7 }, message: std.optional.Present { value: "denied" } }
+  (match extdeps.cloud.gcp.gcp.gcp_operation_standing(done: std.optional.Absent, error: std.optional.Absent) { extdeps.cloud.gcp.gcp.OperationRunning => true  _ => false })
+    && (match extdeps.cloud.gcp.gcp.gcp_operation_standing(done: (std.optional.Present { value: false }), error: std.optional.Absent) { extdeps.cloud.gcp.gcp.OperationRunning => true  _ => false })
+    && (match extdeps.cloud.gcp.gcp.gcp_operation_standing(done: (std.optional.Present { value: true }), error: std.optional.Absent) { extdeps.cloud.gcp.gcp.OperationDone => true  _ => false })
+    && (match extdeps.cloud.gcp.gcp.gcp_operation_standing(done: (std.optional.Present { value: true }), error: (std.optional.Present { value: e })) { extdeps.cloud.gcp.gcp.OperationFailed { code: c, message: m } => c == 7 && m == "denied"  _ => false })
+    && (match extdeps.cloud.gcp.gcp.gcp_operation_standing(done: std.optional.Absent, error: (std.optional.Present { value: (extdeps.cloud.gcp.gcp.GoogleRpcStatus { code: std.optional.Absent, message: std.optional.Absent }) })) { extdeps.cloud.gcp.gcp.OperationFailed { code: c, message: m } => c == 0 && m == ""  _ => false })
 }
 
 test fn the_wait_step_continues_while_ticks_remain_and_never_relabels_a_spent_budget() -> Bool {
-  let running = OperationRead { returned_name: "op", standing: OperationRunning }
-  (match operation_wait_step(operation_name: "op", reading: running, remaining: 3) { OperationWaitSleepAndContinue { next_remaining: n } => n == 2  _ => false })
-    && (match operation_wait_step(operation_name: "op", reading: running, remaining: 0) { OperationWaitReturn { outcome: OperationWaitBudgetSpent { operation_name: n } } => n == "op"  _ => false })
-    && (match operation_wait_step(operation_name: "op", reading: OperationRead { returned_name: "op", standing: OperationDone }, remaining: 0) { OperationWaitReturn { outcome: OperationWaitDone } => true  _ => false })
-    && (match operation_wait_step(operation_name: "op", reading: OperationRead { returned_name: "op", standing: OperationFailed { code: 3, message: "bad" } }, remaining: 5) { OperationWaitReturn { outcome: OperationWaitFailed { operation_name: _, code: c, message: m } } => c == 3 && m == "bad"  _ => false })
-    && (match operation_wait_step(operation_name: "op", reading: OperationUnreadable { refusal: RestTransportRefused { cause: "x" } }, remaining: 5) { OperationWaitReturn { outcome: OperationWaitUnreadable { operation_name: _, refusal: _ } } => true  _ => false })
+  let running = gunbc.auth.gcp_operation_wait.OperationRead { returned_name: "op", standing: extdeps.cloud.gcp.gcp.OperationRunning }
+  (match gunbc.auth.gcp_operation_wait.operation_wait_step(operation_name: "op", reading: running, remaining: 3) { gunbc.auth.gcp_operation_wait.OperationWaitSleepAndContinue { next_remaining: n } => n == 2  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.operation_wait_step(operation_name: "op", reading: running, remaining: 0) { gunbc.auth.gcp_operation_wait.OperationWaitReturn { outcome: gunbc.auth.gcp_operation_wait.OperationWaitBudgetSpent { operation_name: n } } => n == "op"  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.operation_wait_step(operation_name: "op", reading: (gunbc.auth.gcp_operation_wait.OperationRead { returned_name: "op", standing: extdeps.cloud.gcp.gcp.OperationDone }), remaining: 0) { gunbc.auth.gcp_operation_wait.OperationWaitReturn { outcome: gunbc.auth.gcp_operation_wait.OperationWaitDone } => true  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.operation_wait_step(operation_name: "op", reading: (gunbc.auth.gcp_operation_wait.OperationRead { returned_name: "op", standing: (extdeps.cloud.gcp.gcp.OperationFailed { code: 3, message: "bad" }) }), remaining: 5) { gunbc.auth.gcp_operation_wait.OperationWaitReturn { outcome: gunbc.auth.gcp_operation_wait.OperationWaitFailed { operation_name: _, code: c, message: m } } => c == 3 && m == "bad"  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.operation_wait_step(operation_name: "op", reading: (gunbc.auth.gcp_operation_wait.OperationUnreadable { refusal: (extdeps.transports.rest.RestTransportRefused { cause: "x" }) }), remaining: 5) { gunbc.auth.gcp_operation_wait.OperationWaitReturn { outcome: gunbc.auth.gcp_operation_wait.OperationWaitUnreadable { operation_name: _, refusal: _ } } => true  _ => false })
 }
 
 test fn the_operation_name_parse_accepts_the_created_subject_and_refuses_any_other() -> Bool {
-  let provider = WifProviderOperation { pool_id: "pool-a", provider_id: "prov-a" }
+  let provider = extdeps.cloud.gcp.gcp.WifProviderOperation { pool_id: "pool-a", provider_id: "prov-a" }
   let ok = "projects/123/locations/global/workloadIdentityPools/pool-a/providers/prov-a/operations/op-9"
-  (match wif_operation_name_parse(name: ok, project_number: "123", subject: provider) { WifOperationNamed { operation_id: id } => id == "op-9"  _ => false })
-    && (match wif_operation_name_parse(name: "projects/123/locations/global/workloadIdentityPools/pool-a/operations/op-1", project_number: "123", subject: WifPoolOperation { pool_id: "pool-a" }) { WifOperationNamed { operation_id: id } => id == "op-1"  _ => false })
-    && (match wif_operation_name_parse(name: "projects/123/locations/global/workloadIdentityPools/pool-a/providers/other/operations/op-9", project_number: "123", subject: provider) { WifOperationNameMismatch { reason: _ } => true  _ => false })
-    && (match wif_operation_name_parse(name: ok, project_number: "999", subject: provider) { WifOperationNameMismatch { reason: _ } => true  _ => false })
-    && (match wif_operation_name_parse(name: "projects/123/locations/global/workloadIdentityPools/pool-a/providers/prov-a/operations", project_number: "123", subject: provider) { WifOperationNameMismatch { reason: _ } => true  _ => false })
+  (match extdeps.cloud.gcp.gcp.wif_operation_name_parse(name: ok, project_number: "123", subject: provider) { extdeps.cloud.gcp.gcp.WifOperationNamed { operation_id: id } => id == "op-9"  _ => false })
+    && (match extdeps.cloud.gcp.gcp.wif_operation_name_parse(name: "projects/123/locations/global/workloadIdentityPools/pool-a/operations/op-1", project_number: "123", subject: (extdeps.cloud.gcp.gcp.WifPoolOperation { pool_id: "pool-a" })) { extdeps.cloud.gcp.gcp.WifOperationNamed { operation_id: id } => id == "op-1"  _ => false })
+    && (match extdeps.cloud.gcp.gcp.wif_operation_name_parse(name: "projects/123/locations/global/workloadIdentityPools/pool-a/providers/other/operations/op-9", project_number: "123", subject: provider) { extdeps.cloud.gcp.gcp.WifOperationNameMismatch { reason: _ } => true  _ => false })
+    && (match extdeps.cloud.gcp.gcp.wif_operation_name_parse(name: ok, project_number: "999", subject: provider) { extdeps.cloud.gcp.gcp.WifOperationNameMismatch { reason: _ } => true  _ => false })
+    && (match extdeps.cloud.gcp.gcp.wif_operation_name_parse(name: "projects/123/locations/global/workloadIdentityPools/pool-a/providers/prov-a/operations", project_number: "123", subject: provider) { extdeps.cloud.gcp.gcp.WifOperationNameMismatch { reason: _ } => true  _ => false })
 }
 
 test fn the_poll_budget_derives_its_ticks_and_fits_the_actuation_allowance() -> Bool {
-  gcp_operation_poll_ticks() == 24 && gcp_operation_budget_fits_actuation_allowance()
+  gunbc.auth.gcp_operation_wait.gcp_operation_poll_ticks() == 24 && gunbc.auth.gcp_operation_wait.gcp_operation_budget_fits_actuation_allowance()
 }
 
 test fn a_poll_answer_naming_another_operation_is_an_identity_mismatch_not_done() -> Bool {
   let a = "projects/1/locations/global/workloadIdentityPools/p/operations/op-a"
   let b = "projects/1/locations/global/workloadIdentityPools/p/operations/op-b"
-  (match operation_wait_step(operation_name: a, reading: OperationRead { returned_name: b, standing: OperationDone }, remaining: 5) { OperationWaitReturn { outcome: OperationWaitIdentityMismatch { operation_name: n, returned_name: r } } => n == a && r == b  _ => false })
-    && (match operation_wait_step(operation_name: a, reading: OperationRead { returned_name: a, standing: OperationDone }, remaining: 5) { OperationWaitReturn { outcome: OperationWaitDone } => true  _ => false })
+  (match gunbc.auth.gcp_operation_wait.operation_wait_step(operation_name: a, reading: (gunbc.auth.gcp_operation_wait.OperationRead { returned_name: b, standing: extdeps.cloud.gcp.gcp.OperationDone }), remaining: 5) { gunbc.auth.gcp_operation_wait.OperationWaitReturn { outcome: gunbc.auth.gcp_operation_wait.OperationWaitIdentityMismatch { operation_name: n, returned_name: r } } => n == a && r == b  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.operation_wait_step(operation_name: a, reading: (gunbc.auth.gcp_operation_wait.OperationRead { returned_name: a, standing: extdeps.cloud.gcp.gcp.OperationDone }), remaining: 5) { gunbc.auth.gcp_operation_wait.OperationWaitReturn { outcome: gunbc.auth.gcp_operation_wait.OperationWaitDone } => true  _ => false })
 }
 
 test fn a_failed_pace_is_a_pacing_refusal_and_never_a_continue() -> Bool {
-  (match operation_wait_after_pace(operation_name: "op", paced: false, next_remaining: 4) { OperationWaitReturn { outcome: OperationWaitPacingRefused { operation_name: n } } => n == "op"  _ => false })
-    && (match operation_wait_after_pace(operation_name: "op", paced: true, next_remaining: 4) { OperationWaitSleepAndContinue { next_remaining: n } => n == 4  _ => false })
+  (match gunbc.auth.gcp_operation_wait.operation_wait_after_pace(operation_name: "op", paced: false, next_remaining: 4) { gunbc.auth.gcp_operation_wait.OperationWaitReturn { outcome: gunbc.auth.gcp_operation_wait.OperationWaitPacingRefused { operation_name: n } } => n == "op"  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.operation_wait_after_pace(operation_name: "op", paced: true, next_remaining: 4) { gunbc.auth.gcp_operation_wait.OperationWaitSleepAndContinue { next_remaining: n } => n == 4  _ => false })
 }
 
 test fn the_deny_operation_name_parse_accepts_the_created_policy_and_refuses_any_other() -> Bool {
   let ok = "policies/ap/denypolicies/pol-a/operations/op-1"
-  (match iam_deny_operation_name_parse(name: ok, attachment_point: "ap", policy_id: "pol-a") { IamDenyOperationNamed { operation_id: id } => id == "op-1"  _ => false })
-    && (match iam_deny_operation_name_parse(name: ok, attachment_point: "ap", policy_id: "pol-b") { IamDenyOperationNameMismatch { reason: _ } => true  _ => false })
-    && (match iam_deny_operation_name_parse(name: ok, attachment_point: "other", policy_id: "pol-a") { IamDenyOperationNameMismatch { reason: _ } => true  _ => false })
-    && (match iam_deny_operation_name_parse(name: "policies/ap/denypolicies/pol-a/operations", attachment_point: "ap", policy_id: "pol-a") { IamDenyOperationNameMismatch { reason: _ } => true  _ => false })
+  (match gunbc.auth.gcp_operation_wait.iam_deny_operation_name_parse(name: ok, attachment_point: "ap", policy_id: "pol-a") { gunbc.auth.gcp_operation_wait.IamDenyOperationNamed { operation_id: id } => id == "op-1"  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.iam_deny_operation_name_parse(name: ok, attachment_point: "ap", policy_id: "pol-b") { gunbc.auth.gcp_operation_wait.IamDenyOperationNameMismatch { reason: _ } => true  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.iam_deny_operation_name_parse(name: ok, attachment_point: "other", policy_id: "pol-a") { gunbc.auth.gcp_operation_wait.IamDenyOperationNameMismatch { reason: _ } => true  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.iam_deny_operation_name_parse(name: "policies/ap/denypolicies/pol-a/operations", attachment_point: "ap", policy_id: "pol-a") { gunbc.auth.gcp_operation_wait.IamDenyOperationNameMismatch { reason: _ } => true  _ => false })
 }
 
 test fn a_deny_operation_not_done_is_never_done_and_done_true_is_done() -> Bool {
   let n = "policies/ap/denypolicies/pol-a/operations/op-1"
-  (match operation_wait_step(operation_name: n, reading: OperationRead { returned_name: n, standing: gcp_operation_standing(done: Present { value: false }, error: Absent) }, remaining: 0) { OperationWaitReturn { outcome: OperationWaitBudgetSpent { operation_name: _ } } => true  _ => false })
-    && (match operation_wait_step(operation_name: n, reading: OperationRead { returned_name: n, standing: gcp_operation_standing(done: Present { value: true }, error: Absent) }, remaining: 0) { OperationWaitReturn { outcome: OperationWaitDone } => true  _ => false })
+  (match gunbc.auth.gcp_operation_wait.operation_wait_step(operation_name: n, reading: (gunbc.auth.gcp_operation_wait.OperationRead { returned_name: n, standing: extdeps.cloud.gcp.gcp.gcp_operation_standing(done: (std.optional.Present { value: false }), error: std.optional.Absent) }), remaining: 0) { gunbc.auth.gcp_operation_wait.OperationWaitReturn { outcome: gunbc.auth.gcp_operation_wait.OperationWaitBudgetSpent { operation_name: _ } } => true  _ => false })
+    && (match gunbc.auth.gcp_operation_wait.operation_wait_step(operation_name: n, reading: (gunbc.auth.gcp_operation_wait.OperationRead { returned_name: n, standing: extdeps.cloud.gcp.gcp.gcp_operation_standing(done: (std.optional.Present { value: true }), error: std.optional.Absent) }), remaining: 0) { gunbc.auth.gcp_operation_wait.OperationWaitReturn { outcome: gunbc.auth.gcp_operation_wait.OperationWaitDone } => true  _ => false })
 }
 
 test fn a_derived_quota_wait_beyond_the_actuation_allowance_does_not_fit() -> Bool {
-  gcp_quota_wait_fits_actuation_allowance(wait: second(count: 50)) && !gcp_quota_wait_fits_actuation_allowance(wait: second(count: 86390))
+  gunbc.auth.gcp_operation_wait.gcp_quota_wait_fits_actuation_allowance(wait: std.measure.second(count: 50)) && !gunbc.auth.gcp_operation_wait.gcp_quota_wait_fits_actuation_allowance(wait: std.measure.second(count: 86390))
 }
 
 test fn the_access_change_retry_attempts_derive_from_the_documented_propagation_figure() -> Bool {
-  gcp_access_change_propagation_attempts() == 85
-    && second_count(s: gcp_access_change_propagation_documented_max) < second_count(s: iam_converge_token_lifetime)
+  gunbc.auth.gcp_operation_wait.gcp_access_change_propagation_attempts() == 85
+    && std.measure.second_count(s: extdeps.cloud.gcp.gcp.gcp_access_change_propagation_documented_max) < std.measure.second_count(s: gunbc.auth.gcp_operation_wait.iam_converge_token_lifetime)
 }

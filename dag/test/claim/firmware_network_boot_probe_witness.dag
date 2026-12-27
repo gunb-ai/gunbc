@@ -1,91 +1,63 @@
 module test.claim.firmware_network_boot_probe_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import gunbc.firmware_network_boot_standing {
-  FirmwareBootObservation, BootOptionsUnobserved, NicsObserved, NicsUnobserved, NicsRefused,
-  boot_order_entry, BootOrderObserved, BootOrderRefused, BootOrderUnobserved,
-}
-import gunbc.secure_boot_observation { AuthenticationRequired, SecureBootEnabled, SecureBootDisabled, SecureBootUnobserved, SecureBootRefused }
-import gunbc.firmware_network_boot_probe {
-  FirmwareBootFamilyRow, BmcStack, RouteVerdict,
-  firmware_boot_axis_reader_frontier_status, no_reply_reason, firmware_boot_axis_reply_inhabitation, AxisReplyUninhabited, AxisReplyInhabitedByReader,
-}
-import std.optional { Present, Absent }
-import std.decl_ref { decl_ref }
-import std.dissolution { DissolutionPending, DissolutionFired }
-import extdeps.bmc.endpoint { AmiMegaRac, OpenBmc }
-import extdeps.external_authority { TranscribedUncited }
-import gunbc.firmware_network_boot_probe {
-  firmware_boot_family_rows, firmware_boot_family_row, probe, route_for, supplied_probe_input, SuppliedProbeInput, ReadAttemptReceipt, ReadResponseReceipt, ReadReceiptStanding, AttemptWithoutResponse, AttemptAnswered, BmcContact,
-  ReplyNics, NicsAxis, SuppliedRouteMismatch,
-  FamilyKey, FirmwareFamilyStack, RedfishOnlyStack, DedicatedManagementPort, SharedHostNic,
-  RedfishGetRoute, MegaRacRestGetRoute, OpenBmcRedfishGetRoute,
-  TransportAnswers, BootOrderAxis, SecureBootAxis, TransportCannotAnswer,
-  ReplyBootOrder, ReplySecureBootEnabled, ReplyRefusedByBmc, ReplyBeyondDecoder, ReplyBiosVersion, BiosVersionAxis,
-  BmcResponded, BmcSilent, ConnectTimedOut, ContactAttempt, AxisReply, ReadRoute,
-  SuppliedSilence, DecodedFromSuppliedReplies, ProbeSubject,
-  ReadAxisRequest, SetBootOverrideRequest, ChangeBootOrderRequest, PowerActionRequest,
-  Routed, RequestRefused,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn subject() -> ProbeSubject {
-  ProbeSubject { unit_label: "unit-under-test" }
+fn subject() -> gunbc.firmware_network_boot_probe.ProbeSubject {
+  gunbc.firmware_network_boot_probe.ProbeSubject { unit_label: "unit-under-test" }
 }
 
 type SuppliedShape
-  = Said { replies: List<AxisReply> }
-  | Quiet { attempt: ContactAttempt }
+  = Said { replies: std.types.List<gunbc.firmware_network_boot_probe.AxisReply> }
+  | Quiet { attempt: gunbc.firmware_network_boot_probe.ContactAttempt }
 
-fn attempt_for(route: ReadRoute) -> ReadAttemptReceipt {
-  ReadAttemptReceipt { observed_at: 1, attempt_identity: "supplied-attempt", route: route }
+fn attempt_for(route: gunbc.firmware_network_boot_probe.ReadRoute) -> gunbc.firmware_network_boot_probe.ReadAttemptReceipt {
+  gunbc.firmware_network_boot_probe.ReadAttemptReceipt { observed_at: 1, attempt_identity: "supplied-attempt", route: route }
 }
 
-fn contact_for(route: ReadRoute, shape: SuppliedShape) -> BmcContact {
+fn contact_for(route: gunbc.firmware_network_boot_probe.ReadRoute, shape: SuppliedShape) -> gunbc.firmware_network_boot_probe.BmcContact {
   match shape {
-    Said { replies: rs } => BmcResponded { receipt: ReadResponseReceipt { attempt: attempt_for(route: route), response_identity: "supplied-fixture" }, replies: rs }
-    Quiet { attempt: a } => BmcSilent { receipt: attempt_for(route: route), attempt: a }
+    Said { replies: rs } => gunbc.firmware_network_boot_probe.BmcResponded { receipt: gunbc.firmware_network_boot_probe.ReadResponseReceipt { attempt: attempt_for(route: route), response_identity: "supplied-fixture" }, replies: rs }
+    Quiet { attempt: a } => gunbc.firmware_network_boot_probe.BmcSilent { receipt: attempt_for(route: route), attempt: a }
   }
 }
 
-fn ev(row: FirmwareBootFamilyRow, contact: SuppliedShape) -> SuppliedProbeInput {
-  supplied_probe_input(subject: subject(), row: row, contact: contact_for(route: row.route, shape: contact))
+fn ev(row: gunbc.firmware_network_boot_probe.FirmwareBootFamilyRow, contact: SuppliedShape) -> gunbc.firmware_network_boot_probe.SuppliedProbeInput {
+  gunbc.firmware_network_boot_probe.supplied_probe_input(subject: subject(), row: row, contact: contact_for(route: row.route, shape: contact))
 }
 
-fn nics_of(row: FirmwareBootFamilyRow, nics: List<NonEmptyStr>) -> Bool? {
-  match probe(input: ev(row: row, contact: Said { replies: [ReplyNics { nics: nics }] })) {
-    DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } =>
+fn nics_of(row: gunbc.firmware_network_boot_probe.FirmwareBootFamilyRow, nics: std.types.List<std.types.NonEmptyStr>) -> Bool? {
+  match gunbc.firmware_network_boot_probe.probe(input: ev(row: row, contact: Said { replies: [(gunbc.firmware_network_boot_probe.ReplyNics { nics: nics })] })) {
+    gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } =>
       match o.nics {
-        NicsObserved { nics: _ } => Present { value: true }
-        NicsUnobserved { reason: _ } => Present { value: false }
-        NicsRefused { refusal: _ } => Absent
+        gunbc.firmware_network_boot_standing.NicsObserved { nics: _ } => std.optional.Present { value: true }
+        gunbc.firmware_network_boot_standing.NicsUnobserved { reason: _ } => std.optional.Present { value: false }
+        gunbc.firmware_network_boot_standing.NicsRefused { refusal: _ } => std.optional.Absent
       }
-    SuppliedSilence { subject: _, provenance: _, attempt: _ } => Absent
-    SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => Absent
+    gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => std.optional.Absent
+    gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => std.optional.Absent
   }
 }
 
 test fn empty_nic_reply_is_unobserved_never_observed_empty() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: OpenBmc }) {
-    Absent => false
-    Present { value: r } =>
-      nics_of(row: r, nics: []) == Present { value: false } && nics_of(row: r, nics: ["eth0"]) == Present { value: true }
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: (gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc })) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      nics_of(row: r, nics: []) == std.optional.Present { value: false } && nics_of(row: r, nics: ["eth0"]) == std.optional.Present { value: true }
   }
 }
 
 test fn silence_carries_provenance_and_route_disagreement_decodes_nothing() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: RedfishOnlyStack) {
-    Absent => false
-    Present { value: r } => {
-      let silent_ok = match probe(input: ev(row: r, contact: Quiet { attempt: ConnectTimedOut })) {
-        SuppliedSilence { subject: _, provenance: p, attempt: _ } => p.route == r.route && p.authority == r.authority && p.family == r.family
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: gunbc.firmware_network_boot_probe.RedfishOnlyStack) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => {
+      let silent_ok = match gunbc.firmware_network_boot_probe.probe(input: ev(row: r, contact: Quiet { attempt: gunbc.firmware_network_boot_probe.ConnectTimedOut })) {
+        gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: p, attempt: _ } => p.route == r.route && p.authority == r.authority && p.family == r.family
         _ => false
       }
-      let other = supplied_probe_input(subject: subject(), row: r, contact: contact_for(route: MegaRacRestGetRoute, shape: Said { replies: [ReplyBootOrder { devices: [boot_order_entry(reference: "0001", label: "pxe")] }] }))
-      let mismatch_ok = match probe(input: other) {
-        SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => true
+      let other = gunbc.firmware_network_boot_probe.supplied_probe_input(subject: subject(), row: r, contact: contact_for(route: gunbc.firmware_network_boot_probe.MegaRacRestGetRoute, shape: Said { replies: [gunbc.firmware_network_boot_probe.ReplyBootOrder { devices: [gunbc.firmware_network_boot_standing.boot_order_entry(reference: "0001", label: "pxe")] }] }))
+      let mismatch_ok = match gunbc.firmware_network_boot_probe.probe(input: other) {
+        gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => true
         _ => false
       }
       silent_ok && mismatch_ok
@@ -93,27 +65,27 @@ test fn silence_carries_provenance_and_route_disagreement_decodes_nothing() -> B
   }
 }
 
-fn answered_with(standing: ReadReceiptStanding, identity: NonEmptyStr) -> Bool {
+fn answered_with(standing: gunbc.firmware_network_boot_probe.ReadReceiptStanding, identity: std.types.NonEmptyStr) -> Bool {
   match standing {
-    AttemptAnswered { response: rr } => rr.response_identity == identity && rr.attempt.attempt_identity == "supplied-attempt"
-    AttemptWithoutResponse { attempt: _ } => false
+    gunbc.firmware_network_boot_probe.AttemptAnswered { response: rr } => rr.response_identity == identity && rr.attempt.attempt_identity == "supplied-attempt"
+    gunbc.firmware_network_boot_probe.AttemptWithoutResponse { attempt: _ } => false
   }
 }
 
 test fn silence_keeps_attempt_id_without_response_id_and_response_keeps_both() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: RedfishOnlyStack) {
-    Absent => false
-    Present { value: r } => {
-      let silent_ok = match probe(input: ev(row: r, contact: Quiet { attempt: ConnectTimedOut })) {
-        SuppliedSilence { subject: _, provenance: p, attempt: _ } =>
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: gunbc.firmware_network_boot_probe.RedfishOnlyStack) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => {
+      let silent_ok = match gunbc.firmware_network_boot_probe.probe(input: ev(row: r, contact: Quiet { attempt: gunbc.firmware_network_boot_probe.ConnectTimedOut })) {
+        gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: p, attempt: _ } =>
           match p.receipt {
-            AttemptWithoutResponse { attempt: a } => a.attempt_identity == "supplied-attempt"
-            AttemptAnswered { response: _ } => false
+            gunbc.firmware_network_boot_probe.AttemptWithoutResponse { attempt: a } => a.attempt_identity == "supplied-attempt"
+            gunbc.firmware_network_boot_probe.AttemptAnswered { response: _ } => false
           }
         _ => false
       }
-      let answered_ok = match probe(input: ev(row: r, contact: Said { replies: [] })) {
-        DecodedFromSuppliedReplies { subject: _, provenance: p, observation: _ } => answered_with(standing: p.receipt, identity: "supplied-fixture")
+      let answered_ok = match gunbc.firmware_network_boot_probe.probe(input: ev(row: r, contact: Said { replies: [] })) {
+        gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: p, observation: _ } => answered_with(standing: p.receipt, identity: "supplied-fixture")
         _ => false
       }
       silent_ok && answered_ok
@@ -122,115 +94,115 @@ test fn silence_keeps_attempt_id_without_response_id_and_response_keeps_both() -
 }
 
 test fn uncovered_axis_reply_is_unobserved_never_routed() -> Bool {
-  let row = firmware_boot_family_row(
-    family: FamilyKey { stack: FirmwareFamilyStack { family: AmiMegaRac }, release_line: none, reach: DedicatedManagementPort },
-    authority: TranscribedUncited { read_obligation: "witness row" },
-    route: MegaRacRestGetRoute,
-    coverage: [TransportAnswers { axis: BootOrderAxis }]
+  let row = gunbc.firmware_network_boot_probe.firmware_boot_family_row(
+    family: gunbc.firmware_network_boot_probe.FamilyKey { stack: gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.AmiMegaRac }, release_line: none, reach: gunbc.firmware_network_boot_probe.DedicatedManagementPort },
+    authority: extdeps.external_authority.TranscribedUncited { read_obligation: "witness row" },
+    route: gunbc.firmware_network_boot_probe.MegaRacRestGetRoute,
+    coverage: [gunbc.firmware_network_boot_probe.TransportAnswers { axis: gunbc.firmware_network_boot_probe.BootOrderAxis }]
   )
-  match probe(input: ev(row: row, contact: Said { replies: [ReplySecureBootEnabled] })) {
-    DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_unobserved_secure_boot(o: o)
-    SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
-    SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
+  match gunbc.firmware_network_boot_probe.probe(input: ev(row: row, contact: Said { replies: [gunbc.firmware_network_boot_probe.ReplySecureBootEnabled] })) {
+    gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_unobserved_secure_boot(o: o)
+    gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
+    gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
   }
 }
 
 test fn outcome_preserves_row_route_authority_and_receipt() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: RedfishOnlyStack) {
-    Absent => false
-    Present { value: r } =>
-      match probe(input: ev(row: r, contact: Said { replies: [] })) {
-        DecodedFromSuppliedReplies { subject: _, provenance: p, observation: _ } =>
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: gunbc.firmware_network_boot_probe.RedfishOnlyStack) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.firmware_network_boot_probe.probe(input: ev(row: r, contact: Said { replies: [] })) {
+        gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: p, observation: _ } =>
           p.route == r.route && p.family == r.family && p.authority == r.authority && answered_with(standing: p.receipt, identity: "supplied-fixture")
-        SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
-        SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
       }
   }
 }
 
-fn first_row_of(rows: List<FirmwareBootFamilyRow>, stack: BmcStack) -> FirmwareBootFamilyRow? {
+fn first_row_of(rows: std.types.List<gunbc.firmware_network_boot_probe.FirmwareBootFamilyRow>, stack: gunbc.firmware_network_boot_probe.BmcStack) -> gunbc.firmware_network_boot_probe.FirmwareBootFamilyRow? {
   fold(
     rows,
-    init: Absent,
+    init: std.optional.Absent,
     f: (acc, r) =>
       match acc {
-        Present { value: _ } => acc
-        Absent => if r.family.stack == stack { Present { value: r } } else { Absent }
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => if r.family.stack == stack { std.optional.Present { value: r } } else { std.optional.Absent }
       }
   )
 }
 
-fn is_refused(verdict: RouteVerdict) -> Bool {
+fn is_refused(verdict: gunbc.firmware_network_boot_probe.RouteVerdict) -> Bool {
   match verdict {
-    RequestRefused { why: _ } => true
-    Routed { route: _ } => false
+    gunbc.firmware_network_boot_probe.RequestRefused { why: _ } => true
+    gunbc.firmware_network_boot_probe.Routed { route: _ } => false
   }
 }
 
-fn is_unobserved_boot_order(o: FirmwareBootObservation) -> Bool {
+fn is_unobserved_boot_order(o: gunbc.firmware_network_boot_standing.FirmwareBootObservation) -> Bool {
   match o.boot_order {
-    BootOrderUnobserved { reason: _ } => true
-    BootOrderObserved { devices: _ } => false
-    BootOrderRefused { refusal: _ } => false
+    gunbc.firmware_network_boot_standing.BootOrderUnobserved { reason: _ } => true
+    gunbc.firmware_network_boot_standing.BootOrderObserved { devices: _ } => false
+    gunbc.firmware_network_boot_standing.BootOrderRefused { refusal: _ } => false
   }
 }
 
-fn is_observed_boot_order(o: FirmwareBootObservation) -> Bool {
+fn is_observed_boot_order(o: gunbc.firmware_network_boot_standing.FirmwareBootObservation) -> Bool {
   match o.boot_order {
-    BootOrderObserved { devices: _ } => true
-    BootOrderUnobserved { reason: _ } => false
-    BootOrderRefused { refusal: _ } => false
+    gunbc.firmware_network_boot_standing.BootOrderObserved { devices: _ } => true
+    gunbc.firmware_network_boot_standing.BootOrderUnobserved { reason: _ } => false
+    gunbc.firmware_network_boot_standing.BootOrderRefused { refusal: _ } => false
   }
 }
 
-fn is_unobserved_secure_boot(o: FirmwareBootObservation) -> Bool {
+fn is_unobserved_secure_boot(o: gunbc.firmware_network_boot_standing.FirmwareBootObservation) -> Bool {
   match o.secure_boot {
-    SecureBootUnobserved { reason: _ } => true
-    SecureBootEnabled => false
-    SecureBootDisabled => false
-    SecureBootRefused { refusal: _ } => false
+    gunbc.secure_boot_observation.SecureBootUnobserved { reason: _ } => true
+    gunbc.secure_boot_observation.SecureBootEnabled => false
+    gunbc.secure_boot_observation.SecureBootDisabled => false
+    gunbc.secure_boot_observation.SecureBootRefused { refusal: _ } => false
   }
 }
 
 test fn five_family_configuration_rows_of_one_table() -> Bool {
-  let rows = firmware_boot_family_rows()
+  let rows = gunbc.firmware_network_boot_probe.firmware_boot_family_rows()
   let count = fold(rows, init: 0, f: (n, _r) => n + 1)
-  let megarac = fold(rows, init: 0, f: (n, r) => if (r.family.stack == (FirmwareFamilyStack { family: AmiMegaRac })) { n + 1 } else { n })
-  let shared = any(rows, r => r.family.reach == SharedHostNic)
-  let open = any(rows, r => r.family.stack == FirmwareFamilyStack { family: OpenBmc })
-  let smc = any(rows, r => r.family.stack == RedfishOnlyStack)
+  let megarac = fold(rows, init: 0, f: (n, r) => if (r.family.stack == ((gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.AmiMegaRac }))) { n + 1 } else { n })
+  let shared = any(rows, r => r.family.reach == gunbc.firmware_network_boot_probe.SharedHostNic)
+  let open = any(rows, r => r.family.stack == gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc })
+  let smc = any(rows, r => r.family.stack == gunbc.firmware_network_boot_probe.RedfishOnlyStack)
   count == 5 && megarac == 2 && shared && open && smc
 }
 
 test fn supermicro_refuses_every_write_shaped_request() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: RedfishOnlyStack) {
-    Absent => false
-    Present { value: row } =>
-      is_refused(verdict: route_for(row: row, request: SetBootOverrideRequest))
-        && is_refused(verdict: route_for(row: row, request: ChangeBootOrderRequest))
-        && is_refused(verdict: route_for(row: row, request: PowerActionRequest))
-        && !is_refused(verdict: route_for(row: row, request: ReadAxisRequest { axis: BootOrderAxis }))
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: gunbc.firmware_network_boot_probe.RedfishOnlyStack) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      is_refused(verdict: gunbc.firmware_network_boot_probe.route_for(row: row, request: gunbc.firmware_network_boot_probe.SetBootOverrideRequest))
+        && is_refused(verdict: gunbc.firmware_network_boot_probe.route_for(row: row, request: gunbc.firmware_network_boot_probe.ChangeBootOrderRequest))
+        && is_refused(verdict: gunbc.firmware_network_boot_probe.route_for(row: row, request: gunbc.firmware_network_boot_probe.PowerActionRequest))
+        && !is_refused(verdict: gunbc.firmware_network_boot_probe.route_for(row: row, request: gunbc.firmware_network_boot_probe.ReadAxisRequest { axis: gunbc.firmware_network_boot_probe.BootOrderAxis }))
   }
 }
 
 test fn every_row_refuses_writes_not_only_supermicro() -> Bool {
-  all(firmware_boot_family_rows(), r => is_refused(verdict: route_for(row: r, request: PowerActionRequest)))
+  all(gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), r => is_refused(verdict: gunbc.firmware_network_boot_probe.route_for(row: r, request: gunbc.firmware_network_boot_probe.PowerActionRequest)))
 }
 
 test fn silent_bmc_is_not_an_empty_answer() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: AmiMegaRac }) {
-    Absent => false
-    Present { value: r } => {
-      let off = probe(input: ev(row: r, contact: Quiet { attempt: ConnectTimedOut }))
-      let empty = probe(input: ev(row: r, contact: Said { replies: [] }))
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: (gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.AmiMegaRac })) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => {
+      let off = gunbc.firmware_network_boot_probe.probe(input: ev(row: r, contact: Quiet { attempt: gunbc.firmware_network_boot_probe.ConnectTimedOut }))
+      let empty = gunbc.firmware_network_boot_probe.probe(input: ev(row: r, contact: Said { replies: [] }))
       let off_ok = match off {
-        SuppliedSilence { subject: _, provenance: _, attempt: ConnectTimedOut } => true
+        gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: gunbc.firmware_network_boot_probe.ConnectTimedOut } => true
         _ => false
       }
       let empty_ok = match empty {
-        DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_unobserved_boot_order(o: o)
-        SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
-        SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
+        gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_unobserved_boot_order(o: o)
+        gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
       }
       off_ok && empty_ok
     }
@@ -238,118 +210,118 @@ test fn silent_bmc_is_not_an_empty_answer() -> Bool {
 }
 
 test fn cannot_answer_secure_boot_is_unobserved_never_defaulted() -> Bool {
-  let row = firmware_boot_family_row(
-    family: FamilyKey { stack: FirmwareFamilyStack { family: AmiMegaRac }, release_line: none, reach: DedicatedManagementPort },
-    authority: TranscribedUncited { read_obligation: "witness row" },
-    route: MegaRacRestGetRoute,
-    coverage: [TransportAnswers { axis: BootOrderAxis }, TransportCannotAnswer { axis: SecureBootAxis, why: "not exposed" }]
+  let row = gunbc.firmware_network_boot_probe.firmware_boot_family_row(
+    family: gunbc.firmware_network_boot_probe.FamilyKey { stack: gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.AmiMegaRac }, release_line: none, reach: gunbc.firmware_network_boot_probe.DedicatedManagementPort },
+    authority: extdeps.external_authority.TranscribedUncited { read_obligation: "witness row" },
+    route: gunbc.firmware_network_boot_probe.MegaRacRestGetRoute,
+    coverage: [gunbc.firmware_network_boot_probe.TransportAnswers { axis: gunbc.firmware_network_boot_probe.BootOrderAxis }, gunbc.firmware_network_boot_probe.TransportCannotAnswer { axis: gunbc.firmware_network_boot_probe.SecureBootAxis, why: "not exposed" }]
   )
-  match probe(input: ev(row: row, contact: Said { replies: [ReplyBootOrder { devices: [boot_order_entry(reference: "0001", label: "pxe")] }, ReplySecureBootEnabled] })) {
-    DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_unobserved_secure_boot(o: o) && is_observed_boot_order(o: o)
-    SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
-    SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
+  match gunbc.firmware_network_boot_probe.probe(input: ev(row: row, contact: Said { replies: [(gunbc.firmware_network_boot_probe.ReplyBootOrder { devices: [gunbc.firmware_network_boot_standing.boot_order_entry(reference: "0001", label: "pxe")] }), gunbc.firmware_network_boot_probe.ReplySecureBootEnabled] })) {
+    gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_unobserved_secure_boot(o: o) && is_observed_boot_order(o: o)
+    gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
+    gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
   }
 }
 
 test fn bmc_refusal_is_preserved_as_refused() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: OpenBmc }) {
-    Absent => false
-    Present { value: r } =>
-      match probe(input: ev(row: r, contact: Said { replies: [ReplyRefusedByBmc { axis: BootOrderAxis, refusal: AuthenticationRequired { detail: "403 PasswordChangeRequired" } }] })) {
-        DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } =>
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: (gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc })) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.firmware_network_boot_probe.probe(input: ev(row: r, contact: Said { replies: [(gunbc.firmware_network_boot_probe.ReplyRefusedByBmc { axis: gunbc.firmware_network_boot_probe.BootOrderAxis, refusal: (gunbc.secure_boot_observation.AuthenticationRequired { detail: "403 PasswordChangeRequired" }) })] })) {
+        gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } =>
           match o.boot_order {
-            BootOrderRefused { refusal: AuthenticationRequired { detail: d } } => d == "403 PasswordChangeRequired"
-            BootOrderRefused { refusal: _ } => false
-            BootOrderObserved { devices: _ } => false
-            BootOrderUnobserved { reason: _ } => false
+            gunbc.firmware_network_boot_standing.BootOrderRefused { refusal: gunbc.secure_boot_observation.AuthenticationRequired { detail: d } } => d == "403 PasswordChangeRequired"
+            gunbc.firmware_network_boot_standing.BootOrderRefused { refusal: _ } => false
+            gunbc.firmware_network_boot_standing.BootOrderObserved { devices: _ } => false
+            gunbc.firmware_network_boot_standing.BootOrderUnobserved { reason: _ } => false
           }
-        SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
-        SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
       }
   }
 }
 
 test fn another_release_row_probes_without_touching_the_instrument() -> Bool {
-  let sixth = firmware_boot_family_row(
-    family: FamilyKey { stack: FirmwareFamilyStack { family: OpenBmc }, release_line: Present { value: "9.99" }, reach: DedicatedManagementPort },
-    authority: TranscribedUncited { read_obligation: "hypothetical sixth family" },
-    route: OpenBmcRedfishGetRoute,
-    coverage: [TransportAnswers { axis: BootOrderAxis }]
+  let sixth = gunbc.firmware_network_boot_probe.firmware_boot_family_row(
+    family: gunbc.firmware_network_boot_probe.FamilyKey { stack: gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc }, release_line: std.optional.Present { value: "9.99" }, reach: gunbc.firmware_network_boot_probe.DedicatedManagementPort },
+    authority: extdeps.external_authority.TranscribedUncited { read_obligation: "hypothetical sixth family" },
+    route: gunbc.firmware_network_boot_probe.OpenBmcRedfishGetRoute,
+    coverage: [gunbc.firmware_network_boot_probe.TransportAnswers { axis: gunbc.firmware_network_boot_probe.BootOrderAxis }]
   )
-  match probe(input: ev(row: sixth, contact: Said { replies: [ReplyBootOrder { devices: [boot_order_entry(reference: "0001", label: "net")] }] })) {
-    DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_observed_boot_order(o: o)
-    SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
-    SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
+  match gunbc.firmware_network_boot_probe.probe(input: ev(row: sixth, contact: Said { replies: [(gunbc.firmware_network_boot_probe.ReplyBootOrder { devices: [gunbc.firmware_network_boot_standing.boot_order_entry(reference: "0001", label: "net")] })] })) {
+    gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_observed_boot_order(o: o)
+    gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
+    gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
   }
 }
 
 test fn reader_frontier_is_pending_and_pinned_to_a_literal_ref() -> Bool {
-  let reader = decl_ref(module_path: "gunbc.firmware_network_boot_readers", decl_name: "observe_redfish_boot_axes")
-  let pending = match firmware_boot_axis_reader_frontier_status(present_decls: []) {
-    DissolutionPending => true
+  let reader = std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_readers", decl_name: "observe_redfish_boot_axes")
+  let pending = match gunbc.firmware_network_boot_probe.firmware_boot_axis_reader_frontier_status(present_decls: []) {
+    std.dissolution.DissolutionPending => true
     _ => false
   }
-  let fired = match firmware_boot_axis_reader_frontier_status(present_decls: [reader]) {
-    DissolutionFired => true
+  let fired = match gunbc.firmware_network_boot_probe.firmware_boot_axis_reader_frontier_status(present_decls: [reader]) {
+    std.dissolution.DissolutionFired => true
     _ => false
   }
-  let uninhabited = match firmware_boot_axis_reply_inhabitation {
-    AxisReplyUninhabited { owed_by: o, over: _, falsified_by: _ } => o == reader
-    AxisReplyInhabitedByReader { observed: _ } => false
+  let uninhabited = match gunbc.firmware_network_boot_probe.firmware_boot_axis_reply_inhabitation {
+    gunbc.firmware_network_boot_probe.AxisReplyUninhabited { owed_by: o, over: _, falsified_by: _ } => o == reader
+    gunbc.firmware_network_boot_probe.AxisReplyInhabitedByReader { observed: _ } => false
   }
   pending && fired && uninhabited
 }
 
 test fn conflicting_replies_for_one_axis_are_not_settled_by_order() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: OpenBmc }) {
-    Absent => false
-    Present { value: r } =>
-      match probe(input: ev(row: r, contact: Said { replies: [ReplyBootOrder { devices: [boot_order_entry(reference: "0001", label: "net0")] }, ReplyRefusedByBmc { axis: BootOrderAxis, refusal: AuthenticationRequired { detail: "403" } }] })) {
-        DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_unobserved_boot_order(o: o)
-        SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
-        SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: (gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc })) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.firmware_network_boot_probe.probe(input: ev(row: r, contact: Said { replies: [(gunbc.firmware_network_boot_probe.ReplyBootOrder { devices: [gunbc.firmware_network_boot_standing.boot_order_entry(reference: "0001", label: "net0")] }), (gunbc.firmware_network_boot_probe.ReplyRefusedByBmc { axis: gunbc.firmware_network_boot_probe.BootOrderAxis, refusal: (gunbc.secure_boot_observation.AuthenticationRequired { detail: "403" }) })] })) {
+        gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } => is_unobserved_boot_order(o: o)
+        gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
       }
   }
 }
 
 test fn a_row_listing_an_axis_twice_routes_nothing() -> Bool {
-  let twice = firmware_boot_family_row(
-    family: FamilyKey { stack: FirmwareFamilyStack { family: OpenBmc }, release_line: Present { value: "9.98" }, reach: DedicatedManagementPort },
-    authority: TranscribedUncited { read_obligation: "hypothetical row with a contradictory coverage list" },
-    route: OpenBmcRedfishGetRoute,
-    coverage: [TransportAnswers { axis: BiosVersionAxis }, TransportCannotAnswer { axis: BiosVersionAxis, why: "contradicts the line above" }]
+  let twice = gunbc.firmware_network_boot_probe.firmware_boot_family_row(
+    family: gunbc.firmware_network_boot_probe.FamilyKey { stack: gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc }, release_line: std.optional.Present { value: "9.98" }, reach: gunbc.firmware_network_boot_probe.DedicatedManagementPort },
+    authority: extdeps.external_authority.TranscribedUncited { read_obligation: "hypothetical row with a contradictory coverage list" },
+    route: gunbc.firmware_network_boot_probe.OpenBmcRedfishGetRoute,
+    coverage: [gunbc.firmware_network_boot_probe.TransportAnswers { axis: gunbc.firmware_network_boot_probe.BiosVersionAxis }, gunbc.firmware_network_boot_probe.TransportCannotAnswer { axis: gunbc.firmware_network_boot_probe.BiosVersionAxis, why: "contradicts the line above" }]
   )
-  is_refused(verdict: route_for(row: twice, request: ReadAxisRequest { axis: BiosVersionAxis }))
+  is_refused(verdict: gunbc.firmware_network_boot_probe.route_for(row: twice, request: gunbc.firmware_network_boot_probe.ReadAxisRequest { axis: gunbc.firmware_network_boot_probe.BiosVersionAxis }))
 }
 
 test fn a_reply_beyond_the_decoder_is_unobserved_not_refused() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: OpenBmc }) {
-    Absent => false
-    Present { value: row } =>
-      match probe(input: ev(row: row, contact: Said { replies: [ReplyBeyondDecoder { axis: NicsAxis, why: "paged" }] })) {
-        DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } =>
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: (gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc })) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match gunbc.firmware_network_boot_probe.probe(input: ev(row: row, contact: Said { replies: [(gunbc.firmware_network_boot_probe.ReplyBeyondDecoder { axis: gunbc.firmware_network_boot_probe.NicsAxis, why: "paged" })] })) {
+        gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } =>
           match o.nics {
-            NicsUnobserved { reason: _ } => true
+            gunbc.firmware_network_boot_standing.NicsUnobserved { reason: _ } => true
             _ => false
           }
-        SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
-        SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
       }
   }
 }
 
 test fn a_boot_options_reply_beyond_the_decoder_is_unobserved_with_its_reason() -> Bool {
-  match first_row_of(rows: firmware_boot_family_rows(), stack: FirmwareFamilyStack { family: OpenBmc }) {
-    Absent => false
-    Present { value: row } =>
-      match probe(input: ev(row: row, contact: Said { replies: [ReplyBeyondDecoder { axis: BootOptionsAxis, why: "unread" }] })) {
-        DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } =>
+  match first_row_of(rows: gunbc.firmware_network_boot_probe.firmware_boot_family_rows(), stack: (gunbc.firmware_network_boot_probe.FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc })) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match gunbc.firmware_network_boot_probe.probe(input: ev(row: row, contact: Said { replies: [(gunbc.firmware_network_boot_probe.ReplyBeyondDecoder { axis: BootOptionsAxis, why: "unread" })] })) {
+        gunbc.firmware_network_boot_probe.DecodedFromSuppliedReplies { subject: _, provenance: _, observation: o } =>
           match o.boot_options {
-            BootOptionsUnobserved { reason: r } => r == "unread"
+            gunbc.firmware_network_boot_standing.BootOptionsUnobserved { reason: r } => r == "unread"
             _ => false
           }
-        SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
-        SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedSilence { subject: _, provenance: _, attempt: _ } => false
+        gunbc.firmware_network_boot_probe.SuppliedRouteMismatch { subject: _, row_route: _, receipt_route: _ } => false
       }
   }
 }

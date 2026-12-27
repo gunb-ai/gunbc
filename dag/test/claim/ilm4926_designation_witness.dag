@@ -1,92 +1,27 @@
 module test.claim.ilm4926_designation_witness
 
-import std.algebra { length }
-import extdeps.vendor.lotes { lotes }
-import extdeps.cpu_attachment.ilm4926 {
-  lotes_part_attestations,
-  any_part_officially_attested,
-  part_referent_is_assigned,
-  part_candidate_is_officially_attested,
-  PublisherOfRecord,
-  ThirdPartyUnofficial,
-  ClaimedSocketBody,
-  ClaimedLoadingMechanism,
-  ReferentAssignmentDisputed,
-  PartNumberCandidate,
-  MountingAndOutlineGeometry,
-  BoardSidePadArray,
-  lga4926_retention_drawing_scope,
-  lotes_azif0222_product_authority,
-  ClaimedLoadingMechanismWithBackplate,
-  ampere_community_lga4926_thread_authority,
-  DesignationFactEstablished,
-  DesignationFactUnresolved,
-  IndependentLoadingMechanismOnly,
-  ReferentUnresolvedByCitedDocuments,
-  SocketAssemblyIncludingLoadingMechanism,
-  SocketBodyOnly,
-  altra_classic_datasheet_authority,
-  attestation_count,
-  attested_by_ampere_datasheets,
-  attested_by_independent_publishers,
-  attested_by_ocp_specification,
-  attestations_from_authority,
-  designation_referent_is_resolved,
-  extdeps_external_authority_anchor,
-  ilm4926,
-  ilm4926_attestations,
-  ilm4926_referent,
-  attachment_board_land_pattern,
-  attachment_footprint_may_emit,
-  attachment_socket_body_is_identified,
-  attachment_unresolved_constituent_count,
-  ilm4926_attachment_standing,
-  AccessGatedReferenceCollateral,
-  PublicSocketVendorDrawing,
-  ampere_customer_reference_boards_authority,
-  lga4926_land_pattern_gated_route,
-  lga4926_land_pattern_public_route,
-  route_yields_a_carriable_fact,
-  AttachmentStanding,
-  ConstituentStanding,
-  SocketBodyStanding,
-  standing_is_established,
-  ocp_mt_jade_specification_authority,
-  azifa072_drawing_authority,
-  lga4926_footprint_may_release,
-  azif0222_retention_drawing_request,
-  lotes_azif0222_product_authority,
-}
-import extdeps.cpu_attachment.lotes_azifa072 {
-  azifa072_footprint_may_emit,
-  land_pattern_gap_count,
-  azifa072_held_copies,
-  azifa072_drawing_held_copy,
-  azifa072_step_held_copy,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_ilm4926_is_carried_as_a_designator() -> Bool {
-  ilm4926.designator == "ILM4926"
+  extdeps.cpu_attachment.ilm4926.ilm4926.designator == "ILM4926"
 }
 
 test fn w_the_designation_is_attested_by_independent_publishers() -> Bool {
-  attestation_count() == 3
-    && length(xs: ilm4926_attestations) == 3
-    && attested_by_ampere_datasheets()
-    && attested_by_ocp_specification()
-    && attested_by_independent_publishers()
+  extdeps.cpu_attachment.ilm4926.attestation_count() == 3
+    && std.algebra.length(xs: extdeps.cpu_attachment.ilm4926.ilm4926_attestations) == 3
+    && extdeps.cpu_attachment.ilm4926.attested_by_ampere_datasheets()
+    && extdeps.cpu_attachment.ilm4926.attested_by_ocp_specification()
+    && extdeps.cpu_attachment.ilm4926.attested_by_independent_publishers()
 }
 
 test fn w_each_attestation_carries_its_own_authority_and_wording() -> Bool {
-  let ampere_max = attestations_from_authority(authority: extdeps_external_authority_anchor)
-  let ampere_classic = attestations_from_authority(authority: altra_classic_datasheet_authority)
-  let ocp = attestations_from_authority(authority: ocp_mt_jade_specification_authority)
-  length(xs: ampere_max) == 1
-    && length(xs: ampere_classic) == 1
-    && length(xs: ocp) == 1
+  let ampere_max = extdeps.cpu_attachment.ilm4926.attestations_from_authority(authority: extdeps.cpu_attachment.ilm4926.extdeps_external_authority_anchor)
+  let ampere_classic = extdeps.cpu_attachment.ilm4926.attestations_from_authority(authority: extdeps.cpu_attachment.ilm4926.altra_classic_datasheet_authority)
+  let ocp = extdeps.cpu_attachment.ilm4926.attestations_from_authority(authority: extdeps.cpu_attachment.ilm4926.ocp_mt_jade_specification_authority)
+  std.algebra.length(xs: ampere_max) == 1
+    && std.algebra.length(xs: ampere_classic) == 1
+    && std.algebra.length(xs: ocp) == 1
     && match ampere_max.first() {
          Present { value: e } => e.wording == "device seated in ILM4926 socket"
          Absent => false
@@ -98,210 +33,210 @@ test fn w_each_attestation_carries_its_own_authority_and_wording() -> Bool {
 }
 
 test fn w_the_referent_is_unresolved_by_the_cited_documents() -> Bool {
-  !designation_referent_is_resolved(referent: ilm4926_referent)
+  !extdeps.cpu_attachment.ilm4926.designation_referent_is_resolved(referent: extdeps.cpu_attachment.ilm4926.ilm4926_referent)
 }
 
 test fn w_red_a_concrete_referent_would_resolve_the_question() -> Bool {
-  designation_referent_is_resolved(referent: SocketBodyOnly)
-    && designation_referent_is_resolved(referent: IndependentLoadingMechanismOnly)
-    && designation_referent_is_resolved(referent: SocketAssemblyIncludingLoadingMechanism)
-    && !designation_referent_is_resolved(referent: ReferentUnresolvedByCitedDocuments { reason: "any reason at all" })
+  extdeps.cpu_attachment.ilm4926.designation_referent_is_resolved(referent: extdeps.cpu_attachment.ilm4926.SocketBodyOnly)
+    && extdeps.cpu_attachment.ilm4926.designation_referent_is_resolved(referent: extdeps.cpu_attachment.ilm4926.IndependentLoadingMechanismOnly)
+    && extdeps.cpu_attachment.ilm4926.designation_referent_is_resolved(referent: extdeps.cpu_attachment.ilm4926.SocketAssemblyIncludingLoadingMechanism)
+    && !extdeps.cpu_attachment.ilm4926.designation_referent_is_resolved(referent: extdeps.cpu_attachment.ilm4926.ReferentUnresolvedByCitedDocuments { reason: "any reason at all" })
 }
 
 test fn w_red_one_publisher_twice_is_not_independent_attestation() -> Bool {
-  let ampere_only = attestations_from_authority(authority: extdeps_external_authority_anchor)
-  let ocp_only = attestations_from_authority(authority: ocp_mt_jade_specification_authority)
-  length(xs: ampere_only) != length(xs: ilm4926_attestations)
-    && length(xs: ocp_only) != length(xs: ilm4926_attestations)
+  let ampere_only = extdeps.cpu_attachment.ilm4926.attestations_from_authority(authority: extdeps.cpu_attachment.ilm4926.extdeps_external_authority_anchor)
+  let ocp_only = extdeps.cpu_attachment.ilm4926.attestations_from_authority(authority: extdeps.cpu_attachment.ilm4926.ocp_mt_jade_specification_authority)
+  std.algebra.length(xs: ampere_only) != std.algebra.length(xs: extdeps.cpu_attachment.ilm4926.ilm4926_attestations)
+    && std.algebra.length(xs: ocp_only) != std.algebra.length(xs: extdeps.cpu_attachment.ilm4926.ilm4926_attestations)
 }
 
 test fn w_the_socket_body_is_identified_while_the_designator_stays_unexpanded() -> Bool {
-  let a = ilm4926_attachment_standing
-  standing_is_established(s: a.socket_body.vendor_identity)
-    && standing_is_established(s: a.socket_body.orderable_part_number)
-    && standing_is_established(s: attachment_board_land_pattern(a: a))
-    && attachment_socket_body_is_identified(a: a)
-    && !designation_referent_is_resolved(referent: ilm4926_referent)
+  let a = extdeps.cpu_attachment.ilm4926.ilm4926_attachment_standing
+  extdeps.cpu_attachment.ilm4926.standing_is_established(s: a.socket_body.vendor_identity)
+    && extdeps.cpu_attachment.ilm4926.standing_is_established(s: a.socket_body.orderable_part_number)
+    && extdeps.cpu_attachment.ilm4926.standing_is_established(s: extdeps.cpu_attachment.ilm4926.attachment_board_land_pattern(a: a))
+    && extdeps.cpu_attachment.ilm4926.attachment_socket_body_is_identified(a: a)
+    && !extdeps.cpu_attachment.ilm4926.designation_referent_is_resolved(referent: extdeps.cpu_attachment.ilm4926.ilm4926_referent)
 }
 
 test fn w_the_two_constituents_resolve_to_their_own_separate_authorities() -> Bool {
-  let a = ilm4926_attachment_standing
+  let a = extdeps.cpu_attachment.ilm4926.ilm4926_attachment_standing
   (match a.retention_assembly.orderable_part_number {
-    DesignationFactEstablished { value: _, authority: auth } => auth == lotes_azif0222_product_authority
-    DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
+    extdeps.cpu_attachment.ilm4926.DesignationFactEstablished { value: _, authority: auth } => auth == extdeps.cpu_attachment.ilm4926.lotes_azif0222_product_authority
+    extdeps.cpu_attachment.ilm4926.DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
   })
     && (match a.socket_body.orderable_part_number {
-      DesignationFactEstablished { value: _, authority: auth } => auth == azifa072_drawing_authority
-      DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
+      extdeps.cpu_attachment.ilm4926.DesignationFactEstablished { value: _, authority: auth } => auth == extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_authority
+      extdeps.cpu_attachment.ilm4926.DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
     })
-    && (match attachment_board_land_pattern(a: a) {
-      DesignationFactEstablished { value: _, authority: auth } => auth == azifa072_drawing_authority
-      DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
+    && (match extdeps.cpu_attachment.ilm4926.attachment_board_land_pattern(a: a) {
+      extdeps.cpu_attachment.ilm4926.DesignationFactEstablished { value: _, authority: auth } => auth == extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_authority
+      extdeps.cpu_attachment.ilm4926.DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
     })
-    && standing_is_established(s: a.retention_assembly.vendor_identity)
-    && lotes_azif0222_product_authority != azifa072_drawing_authority
+    && extdeps.cpu_attachment.ilm4926.standing_is_established(s: a.retention_assembly.vendor_identity)
+    && extdeps.cpu_attachment.ilm4926.lotes_azif0222_product_authority != extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_authority
 }
 
 test fn w_mounting_hardware_is_separately_unresolved() -> Bool {
-  let a = ilm4926_attachment_standing
-  !standing_is_established(s: a.mounting_hardware.orderable_part_number)
-    && attachment_unresolved_constituent_count(a: a) == 1
+  let a = extdeps.cpu_attachment.ilm4926.ilm4926_attachment_standing
+  !extdeps.cpu_attachment.ilm4926.standing_is_established(s: a.mounting_hardware.orderable_part_number)
+    && extdeps.cpu_attachment.ilm4926.attachment_unresolved_constituent_count(a: a) == 1
 }
 
 test fn w_the_standing_gate_opens_while_the_release_gate_still_refuses() -> Bool {
-  attachment_footprint_may_emit(a: ilm4926_attachment_standing)
-    && !lga4926_footprint_may_release()
-    && !azifa072_footprint_may_emit()
-    && land_pattern_gap_count() == 3
+  extdeps.cpu_attachment.ilm4926.attachment_footprint_may_emit(a: extdeps.cpu_attachment.ilm4926.ilm4926_attachment_standing)
+    && !extdeps.cpu_attachment.ilm4926.lga4926_footprint_may_release()
+    && !extdeps.cpu_attachment.lotes_azifa072.azifa072_footprint_may_emit()
+    && extdeps.cpu_attachment.lotes_azifa072.land_pattern_gap_count() == 3
 }
 
 test fn w_red_an_identified_socket_body_with_a_land_pattern_would_permit_emission() -> Bool {
-  let cited = DesignationFactEstablished {
+  let cited = extdeps.cpu_attachment.ilm4926.DesignationFactEstablished {
     value: "some cited value",
-    authority: lotes_azif0222_product_authority,
+    authority: extdeps.cpu_attachment.ilm4926.lotes_azif0222_product_authority,
   }
-  let missing = DesignationFactUnresolved {
+  let missing = extdeps.cpu_attachment.ilm4926.DesignationFactUnresolved {
     reason: "any reason at all",
     next_authority_to_consult: none,
   }
-  let complete = AttachmentStanding {
-    socket_body: SocketBodyStanding {
+  let complete = extdeps.cpu_attachment.ilm4926.AttachmentStanding {
+    socket_body: extdeps.cpu_attachment.ilm4926.SocketBodyStanding {
       vendor_identity: cited,
       orderable_part_number: cited,
       board_land_pattern: cited,
     },
-    retention_assembly: ConstituentStanding {
+    retention_assembly: extdeps.cpu_attachment.ilm4926.ConstituentStanding {
       vendor_identity: cited,
       orderable_part_number: cited,
     },
-    mounting_hardware: ConstituentStanding {
+    mounting_hardware: extdeps.cpu_attachment.ilm4926.ConstituentStanding {
       vendor_identity: cited,
       orderable_part_number: cited,
     },
   }
-  let no_land_pattern = AttachmentStanding {
-    socket_body: SocketBodyStanding {
+  let no_land_pattern = extdeps.cpu_attachment.ilm4926.AttachmentStanding {
+    socket_body: extdeps.cpu_attachment.ilm4926.SocketBodyStanding {
       vendor_identity: cited,
       orderable_part_number: cited,
       board_land_pattern: missing,
     },
-    retention_assembly: ConstituentStanding {
+    retention_assembly: extdeps.cpu_attachment.ilm4926.ConstituentStanding {
       vendor_identity: cited,
       orderable_part_number: cited,
     },
-    mounting_hardware: ConstituentStanding {
+    mounting_hardware: extdeps.cpu_attachment.ilm4926.ConstituentStanding {
       vendor_identity: cited,
       orderable_part_number: cited,
     },
   }
-  let unnamed_socket = AttachmentStanding {
-    socket_body: SocketBodyStanding {
+  let unnamed_socket = extdeps.cpu_attachment.ilm4926.AttachmentStanding {
+    socket_body: extdeps.cpu_attachment.ilm4926.SocketBodyStanding {
       vendor_identity: missing,
       orderable_part_number: missing,
       board_land_pattern: cited,
     },
-    retention_assembly: ConstituentStanding {
+    retention_assembly: extdeps.cpu_attachment.ilm4926.ConstituentStanding {
       vendor_identity: cited,
       orderable_part_number: cited,
     },
-    mounting_hardware: ConstituentStanding {
+    mounting_hardware: extdeps.cpu_attachment.ilm4926.ConstituentStanding {
       vendor_identity: cited,
       orderable_part_number: cited,
     },
   }
-  attachment_footprint_may_emit(a: complete)
-    && !attachment_footprint_may_emit(a: no_land_pattern)
-    && !attachment_footprint_may_emit(a: unnamed_socket)
-    && attachment_unresolved_constituent_count(a: complete) == 0
+  extdeps.cpu_attachment.ilm4926.attachment_footprint_may_emit(a: complete)
+    && !extdeps.cpu_attachment.ilm4926.attachment_footprint_may_emit(a: no_land_pattern)
+    && !extdeps.cpu_attachment.ilm4926.attachment_footprint_may_emit(a: unnamed_socket)
+    && extdeps.cpu_attachment.ilm4926.attachment_unresolved_constituent_count(a: complete) == 0
 }
 
 test fn w_red_a_cited_value_would_establish_a_resolution_axis() -> Bool {
-  let established = DesignationFactEstablished {
+  let established = extdeps.cpu_attachment.ilm4926.DesignationFactEstablished {
     value: "Lotes",
-    authority: extdeps_external_authority_anchor,
+    authority: extdeps.cpu_attachment.ilm4926.extdeps_external_authority_anchor,
   }
-  let unresolved = DesignationFactUnresolved {
+  let unresolved = extdeps.cpu_attachment.ilm4926.DesignationFactUnresolved {
     reason: "any reason at all",
     next_authority_to_consult: none,
   }
   match established {
-    DesignationFactEstablished { value: _, authority: _ } => true
-    DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
+    extdeps.cpu_attachment.ilm4926.DesignationFactEstablished { value: _, authority: _ } => true
+    extdeps.cpu_attachment.ilm4926.DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
   }
     && match unresolved {
-      DesignationFactEstablished { value: _, authority: _ } => false
-      DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => true
+      extdeps.cpu_attachment.ilm4926.DesignationFactEstablished { value: _, authority: _ } => false
+      extdeps.cpu_attachment.ilm4926.DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => true
     }
 }
 
 
 test fn w_one_lotes_part_is_carried_and_vendor_attested() -> Bool {
-  count(lotes_part_attestations) == 1
-    && any_part_officially_attested()
-    && all(lotes_part_attestations, c => part_referent_is_assigned(c: c))
-    && all(lotes_part_attestations, c => match c.claimed_referent {
-      ClaimedLoadingMechanismWithBackplate => true
-      ClaimedSocketBody => false
-      ClaimedLoadingMechanism => false
-      ReferentAssignmentDisputed { because: _ } => false
+  count(extdeps.cpu_attachment.ilm4926.lotes_part_attestations) == 1
+    && extdeps.cpu_attachment.ilm4926.any_part_officially_attested()
+    && all(extdeps.cpu_attachment.ilm4926.lotes_part_attestations, c => extdeps.cpu_attachment.ilm4926.part_referent_is_assigned(c: c))
+    && all(extdeps.cpu_attachment.ilm4926.lotes_part_attestations, c => match c.claimed_referent {
+      extdeps.cpu_attachment.ilm4926.ClaimedLoadingMechanismWithBackplate => true
+      extdeps.cpu_attachment.ilm4926.ClaimedSocketBody => false
+      extdeps.cpu_attachment.ilm4926.ClaimedLoadingMechanism => false
+      extdeps.cpu_attachment.ilm4926.ReferentAssignmentDisputed { because: _ } => false
     })
 }
 
 test fn w_no_carried_part_claims_to_be_the_socket_body() -> Bool {
-  all(lotes_part_attestations, c => match c.claimed_referent {
-    ClaimedSocketBody => false
-    ClaimedLoadingMechanism => true
-    ClaimedLoadingMechanismWithBackplate => true
-    ReferentAssignmentDisputed { because: _ } => true
+  all(extdeps.cpu_attachment.ilm4926.lotes_part_attestations, c => match c.claimed_referent {
+    extdeps.cpu_attachment.ilm4926.ClaimedSocketBody => false
+    extdeps.cpu_attachment.ilm4926.ClaimedLoadingMechanism => true
+    extdeps.cpu_attachment.ilm4926.ClaimedLoadingMechanismWithBackplate => true
+    extdeps.cpu_attachment.ilm4926.ReferentAssignmentDisputed { because: _ } => true
   })
 }
 
 test fn w_red_an_official_attestation_would_register_as_one() -> Bool {
-  let official = PartNumberCandidate {
+  let official = extdeps.cpu_attachment.ilm4926.PartNumberCandidate {
     part_number: "SOME-PART",
-    vendor: lotes,
-    claimed_referent: ClaimedSocketBody,
-    standing: PublisherOfRecord,
-    authority: ampere_community_lga4926_thread_authority,
+    vendor: extdeps.vendor.lotes.lotes,
+    claimed_referent: extdeps.cpu_attachment.ilm4926.ClaimedSocketBody,
+    standing: extdeps.cpu_attachment.ilm4926.PublisherOfRecord,
+    authority: extdeps.cpu_attachment.ilm4926.ampere_community_lga4926_thread_authority,
   }
-  part_candidate_is_officially_attested(c: official)
-    && part_referent_is_assigned(c: official)
+  extdeps.cpu_attachment.ilm4926.part_candidate_is_officially_attested(c: official)
+    && extdeps.cpu_attachment.ilm4926.part_referent_is_assigned(c: official)
 }
 
 test fn w_retention_drawing_does_not_establish_the_land_pattern() -> Bool {
-  (match lga4926_retention_drawing_scope {
-    MountingAndOutlineGeometry => true
-    BoardSidePadArray => false
+  (match extdeps.cpu_attachment.ilm4926.lga4926_retention_drawing_scope {
+    extdeps.cpu_attachment.ilm4926.MountingAndOutlineGeometry => true
+    extdeps.cpu_attachment.ilm4926.BoardSidePadArray => false
   })
-    && (match attachment_board_land_pattern(a: ilm4926_attachment_standing) {
-      DesignationFactEstablished { value: _, authority: auth } =>
-        auth == azifa072_drawing_authority && auth != lotes_azif0222_product_authority
-      DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
+    && (match extdeps.cpu_attachment.ilm4926.attachment_board_land_pattern(a: extdeps.cpu_attachment.ilm4926.ilm4926_attachment_standing) {
+      extdeps.cpu_attachment.ilm4926.DesignationFactEstablished { value: _, authority: auth } =>
+        auth == extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_authority && auth != extdeps.cpu_attachment.ilm4926.lotes_azif0222_product_authority
+      extdeps.cpu_attachment.ilm4926.DesignationFactUnresolved { reason: _, next_authority_to_consult: _ } => false
     })
 }
 
 test fn w_only_the_public_socket_vendor_route_yields_a_carriable_fact() -> Bool {
-  route_yields_a_carriable_fact(r: lga4926_land_pattern_public_route)
-    && !route_yields_a_carriable_fact(r: lga4926_land_pattern_gated_route)
+  extdeps.cpu_attachment.ilm4926.route_yields_a_carriable_fact(r: extdeps.cpu_attachment.ilm4926.lga4926_land_pattern_public_route)
+    && !extdeps.cpu_attachment.ilm4926.route_yields_a_carriable_fact(r: extdeps.cpu_attachment.ilm4926.lga4926_land_pattern_gated_route)
 }
 
 test fn w_the_gated_route_is_retained_beside_the_public_one() -> Bool {
-  match lga4926_land_pattern_gated_route {
-    AccessGatedReferenceCollateral { access_route: a, why_not_carriable: _ } =>
-      a == ampere_customer_reference_boards_authority
-    PublicSocketVendorDrawing { vendor_authority: _, what_to_request: _ } => false
+  match extdeps.cpu_attachment.ilm4926.lga4926_land_pattern_gated_route {
+    extdeps.cpu_attachment.ilm4926.AccessGatedReferenceCollateral { access_route: a, why_not_carriable: _ } =>
+      a == extdeps.vendor.ampere.ampere_customer_reference_boards_authority
+    extdeps.cpu_attachment.ilm4926.PublicSocketVendorDrawing { vendor_authority: _, what_to_request: _ } => false
   }
 }
 
 test fn w_two_held_copies_are_recorded_beside_the_vendor_route() -> Bool {
-  length(xs: azifa072_held_copies) == 2
-    && azifa072_drawing_held_copy.received_on == azifa072_step_held_copy.received_on
-    && azifa072_drawing_held_copy.file_name != azifa072_step_held_copy.file_name
-    && azifa072_drawing_held_copy.locator != azifa072_drawing_authority
-    && azifa072_step_held_copy.locator != azifa072_drawing_authority
+  std.algebra.length(xs: extdeps.cpu_attachment.lotes_azifa072.azifa072_held_copies) == 2
+    && extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_held_copy.received_on == extdeps.cpu_attachment.lotes_azifa072.azifa072_step_held_copy.received_on
+    && extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_held_copy.file_name != extdeps.cpu_attachment.lotes_azifa072.azifa072_step_held_copy.file_name
+    && extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_held_copy.locator != extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_authority
+    && extdeps.cpu_attachment.lotes_azifa072.azifa072_step_held_copy.locator != extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_authority
 }
 
 test fn w_the_retention_drawing_request_names_azif0222_on_the_lotes_route() -> Bool {
-  azif0222_retention_drawing_request.part_number == "AZIF0222"
-    && azif0222_retention_drawing_request.vendor_authority == lotes_azif0222_product_authority
+  extdeps.cpu_attachment.ilm4926.azif0222_retention_drawing_request.part_number == "AZIF0222"
+    && extdeps.cpu_attachment.ilm4926.azif0222_retention_drawing_request.vendor_authority == extdeps.cpu_attachment.ilm4926.lotes_azif0222_product_authority
 }

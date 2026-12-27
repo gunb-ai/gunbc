@@ -1,189 +1,160 @@
 module test.claim.fleet.fleet_converge_arrival_step_budget_witness
 
-import gunbc.fleet.fleet_converge_workflow {
-  fleet_converge_arrival_converge_job,
-  fleet_converge_arrival_converge_step_timeout_minutes,
-  fleet_converge_arrival_converge_job_backstop_timeout_minutes,
-  fleet_converge_arrival_converge_backstop_holds,
-  fleet_converge_gunbc_run_step_timeout_minutes,
-}
-import gunbc.fleet.fleet_workflow_steps {
-  gunbc_ci_aux_step_timeout_minutes,
-  gunbc_ci_artifact_transfer_step_timeout_minutes,
-  gunbc_ci_prelude_allowance_minutes,
-  gunbc_ci_gunbc_run_resolve_step_timeout_minutes,
-}
-import gunbc.auth.secret_manager_shell_fetch { gunbc_ci_sm_max_time }
-import gunbc.machine_intake.arrival_run {
-  arrival_candidate_channel_numbers, arrival_threshold_read_legs, arrival_counted_census_ops,
-  arrival_ipmi_leg_bound, arrival_wet_ipmi_legs_bound, arrival_hpm_check_leg_bound,
-}
-import gunbc.machine_intake.prior_life_capture_live {
-  live_prior_life_ipmi_legs, live_prior_life_redfish_single_call_legs, live_ipmi_leg_bound,
-  live_prior_life_legs_bound, live_redfish_read_budget, live_log_services_read_bound,
-}
-import extdeps.github.actions { Job, Step, RunStep, UsesStep, max_job_timeout_minutes }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import v2.std.diagnostic { outcome_accepted_value }
-import std.measure { second_count }
-import gunbc.design_ruling { DesignRuling, design_rulings }
-import std.decl_ref { declaration_ref_display_key }
 
-fn step_id_of(s: Step) -> NonEmptyStr {
+fn step_id_of(s: extdeps.github.actions.Step) -> std.types.NonEmptyStr {
   match s {
-    RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+    extdeps.github.actions.RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       match i {
-        Present { value: v } => v
-        Absent => "<unnamed>"
+        std.optional.Present { value: v } => v
+        std.optional.Absent => "<unnamed>"
       }
-    UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+    extdeps.github.actions.UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       match i {
-        Present { value: v } => v
-        Absent => "<unnamed>"
+        std.optional.Present { value: v } => v
+        std.optional.Absent => "<unnamed>"
       }
   }
 }
 
-fn step_timeout_of(s: Step) -> Int {
+fn step_timeout_of(s: extdeps.github.actions.Step) -> Int {
   match s {
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: t } =>
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: t } =>
       match t {
-        Present { value: m } => m
-        Absent => -1
+        std.optional.Present { value: m } => m
+        std.optional.Absent => -1
       }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: t } =>
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: t } =>
       match t {
-        Present { value: m } => m
-        Absent => -1
+        std.optional.Present { value: m } => m
+        std.optional.Absent => -1
       }
   }
 }
 
-fn arrival_step_timeouts(job: Job, step_id: NonEmptyStr) -> List<Int> {
+fn arrival_step_timeouts(job: extdeps.github.actions.Job, step_id: std.types.NonEmptyStr) -> std.types.List<Int> {
   fold(job.steps, init: [], f: (acc, s) =>
     if step_id_of(s) == step_id { acc + [step_timeout_of(s: s)] } else { acc })
 }
 
-fn arrival_job_timeout_minutes(job: Job) -> Int {
+fn arrival_job_timeout_minutes(job: extdeps.github.actions.Job) -> Int {
   match job.timeout_minutes {
-    Present { value: m } => m
-    Absent => -1
+    std.optional.Present { value: m } => m
+    std.optional.Absent => -1
   }
 }
 
 test fn the_step_fold_is_the_phases_it_declares() -> Bool {
-  fleet_converge_arrival_converge_step_timeout_minutes()
-    == fleet_converge_gunbc_run_step_timeout_minutes(phases: [gunbc_ci_sm_max_time, arrival_wet_ipmi_legs_bound(), arrival_hpm_check_leg_bound(), live_prior_life_legs_bound()])
-    && fleet_converge_arrival_converge_step_timeout_minutes() > gunbc_ci_aux_step_timeout_minutes
-    && second_count(s: arrival_hpm_check_leg_bound()) > 0
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_step_timeout_minutes()
+    == gunbc.fleet.fleet_converge_workflow.fleet_converge_gunbc_run_step_timeout_minutes(phases: [gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time, gunbc.machine_intake.arrival_run.arrival_wet_ipmi_legs_bound(), gunbc.machine_intake.arrival_run.arrival_hpm_check_leg_bound(), gunbc.machine_intake.prior_life_capture_live.live_prior_life_legs_bound()])
+    && gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_step_timeout_minutes() > gunbc.fleet.fleet_workflow_steps.gunbc_ci_aux_step_timeout_minutes
+    && std.measure.second_count(s: gunbc.machine_intake.arrival_run.arrival_hpm_check_leg_bound()) > 0
 }
 
 test fn the_arrival_converge_step_ships_the_fold() -> Bool {
-  match outcome_accepted_value(fleet_converge_arrival_converge_job()) {
-    Absent => false
-    Present { value: job } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: job } =>
       let t = arrival_step_timeouts(job: job, step_id: "arrival_converge")
       t.length() == 1
         && all(t, m => m >= 0)
-        && all(t, m => m == fleet_converge_arrival_converge_step_timeout_minutes())
-        && all(t, m => m > gunbc_ci_aux_step_timeout_minutes)
+        && all(t, m => m == gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_step_timeout_minutes())
+        && all(t, m => m > gunbc.fleet.fleet_workflow_steps.gunbc_ci_aux_step_timeout_minutes)
   }
 }
 
-fn governs_the_ci_contract(row: DesignRuling) -> Bool {
-  declaration_ref_display_key(ref: row.governs) == "gunbc.design_document::ci_contract_blocks"
+fn governs_the_ci_contract(row: gunbc.design_ruling.DesignRuling) -> Bool {
+  std.decl_ref.declaration_ref_display_key(ref: row.governs) == "gunbc.design_document::ci_contract_blocks"
 }
 
 test fn the_shipped_raise_carries_its_ledger_row() -> Bool {
   let rows = filter(
-    design_rulings(),
-    r => declaration_ref_display_key(ref: r.reference) == "gunbc.design_ruling::srv15_arrival_converge_step_raised_to_21_minutes"
+    gunbc.design_ruling.design_rulings(),
+    r => std.decl_ref.declaration_ref_display_key(ref: r.reference) == "gunbc.design_ruling::srv15_arrival_converge_step_raised_to_21_minutes"
   )
-  match outcome_accepted_value(fleet_converge_arrival_converge_job()) {
-    Absent => false
-    Present { value: job } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: job } =>
       let step = arrival_step_timeouts(job: job, step_id: "arrival_converge")
       let job_minutes = arrival_job_timeout_minutes(job: job)
       rows.length() == 1
         && match rows.first() {
-             Present { value: row } => governs_the_ci_contract(row: row)
-             Absent => false
+             std.optional.Present { value: row } => governs_the_ci_contract(row: row)
+             std.optional.Absent => false
            }
         && step.length() == 1
         && all(step, m => m >= 0)
-        && all(step, m => m == fleet_converge_arrival_converge_step_timeout_minutes())
-        && job_minutes == fleet_converge_arrival_converge_job_backstop_timeout_minutes()
+        && all(step, m => m == gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_step_timeout_minutes())
+        && job_minutes == gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_job_backstop_timeout_minutes()
   }
 }
 
 
 test fn the_step_fold_covers_the_resolve_allowance_and_every_declared_leg() -> Bool {
-  let seconds = (gunbc_ci_gunbc_run_resolve_step_timeout_minutes * 60)
-    + (second_count(s: gunbc_ci_sm_max_time) as Int)
-    + (second_count(s: arrival_wet_ipmi_legs_bound()) as Int)
-    + (second_count(s: arrival_hpm_check_leg_bound()) as Int)
-    + (second_count(s: live_prior_life_legs_bound()) as Int)
-  (fleet_converge_arrival_converge_step_timeout_minutes() * 60) >= seconds
+  let seconds = (gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes * 60)
+    + (std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time) as Int)
+    + (std.measure.second_count(s: gunbc.machine_intake.arrival_run.arrival_wet_ipmi_legs_bound()) as Int)
+    + (std.measure.second_count(s: gunbc.machine_intake.arrival_run.arrival_hpm_check_leg_bound()) as Int)
+    + (std.measure.second_count(s: gunbc.machine_intake.prior_life_capture_live.live_prior_life_legs_bound()) as Int)
+  (gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_step_timeout_minutes() * 60) >= seconds
 }
 
 test fn the_leg_rosters_are_what_the_bounds_fold() -> Bool {
-  let ipmi_legs = length(xs: live_prior_life_ipmi_legs)
-  let redfish_legs = length(xs: live_prior_life_redfish_single_call_legs)
+  let ipmi_legs = length(xs: gunbc.machine_intake.prior_life_capture_live.live_prior_life_ipmi_legs)
+  let redfish_legs = length(xs: gunbc.machine_intake.prior_life_capture_live.live_prior_life_redfish_single_call_legs)
   ipmi_legs > 0
     && redfish_legs > 0
-    && (second_count(s: live_prior_life_legs_bound()) as Int)
-        >= (ipmi_legs * (second_count(s: live_ipmi_leg_bound()) as Int))
-          + ((redfish_legs + live_log_services_read_bound) * (second_count(s: live_redfish_read_budget) as Int))
-    && length(xs: arrival_threshold_read_legs) > 0
-    && length(xs: arrival_counted_census_ops) > 0
-    && length(xs: arrival_candidate_channel_numbers) > 0
-    && (second_count(s: arrival_wet_ipmi_legs_bound()) as Int)
-        >= ((length(xs: arrival_candidate_channel_numbers)
-            + length(xs: arrival_threshold_read_legs)
-            + length(xs: arrival_counted_census_ops)) * (second_count(s: arrival_ipmi_leg_bound()) as Int))
+    && (std.measure.second_count(s: gunbc.machine_intake.prior_life_capture_live.live_prior_life_legs_bound()) as Int)
+        >= (ipmi_legs * (std.measure.second_count(s: gunbc.machine_intake.prior_life_capture_live.live_ipmi_leg_bound()) as Int))
+          + ((redfish_legs + gunbc.machine_intake.prior_life_capture_live.live_log_services_read_bound) * (std.measure.second_count(s: gunbc.machine_intake.prior_life_capture_live.live_redfish_read_budget) as Int))
+    && length(xs: gunbc.machine_intake.arrival_run.arrival_threshold_read_legs) > 0
+    && length(xs: gunbc.machine_intake.arrival_run.arrival_counted_census_ops) > 0
+    && length(xs: gunbc.machine_intake.arrival_run.arrival_candidate_channel_numbers) > 0
+    && (std.measure.second_count(s: gunbc.machine_intake.arrival_run.arrival_wet_ipmi_legs_bound()) as Int)
+        >= ((length(xs: gunbc.machine_intake.arrival_run.arrival_candidate_channel_numbers)
+            + length(xs: gunbc.machine_intake.arrival_run.arrival_threshold_read_legs)
+            + length(xs: gunbc.machine_intake.arrival_run.arrival_counted_census_ops)) * (std.measure.second_count(s: gunbc.machine_intake.arrival_run.arrival_ipmi_leg_bound()) as Int))
 }
 
 test fn the_derived_job_backstop_is_shipped_and_covers_its_steps() -> Bool {
-  match outcome_accepted_value(fleet_converge_arrival_converge_job()) {
-    Absent => false
-    Present { value: job } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: job } =>
       let shipped = arrival_job_timeout_minutes(job: job)
-      let derived = fleet_converge_arrival_converge_job_backstop_timeout_minutes()
-      let steps = (gunbc_ci_prelude_allowance_minutes + gunbc_ci_artifact_transfer_step_timeout_minutes
-          + (3 * gunbc_ci_aux_step_timeout_minutes) + fleet_converge_arrival_converge_step_timeout_minutes())
+      let derived = gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_job_backstop_timeout_minutes()
+      let steps = (gunbc.fleet.fleet_workflow_steps.gunbc_ci_prelude_allowance_minutes + gunbc.fleet.fleet_workflow_steps.gunbc_ci_artifact_transfer_step_timeout_minutes
+          + (3 * gunbc.fleet.fleet_workflow_steps.gunbc_ci_aux_step_timeout_minutes) + gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_step_timeout_minutes())
       shipped > 0
         && shipped == derived
         && derived == steps
-        && shipped != gunbc_ci_aux_step_timeout_minutes + 20
+        && shipped != gunbc.fleet.fleet_workflow_steps.gunbc_ci_aux_step_timeout_minutes + 20
   }
 }
 
 test fn the_arrival_job_backstop_holds_under_the_platform_ceiling() -> Bool {
-  match outcome_accepted_value(fleet_converge_arrival_converge_job()) {
-    Absent => false
-    Present { value: job } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: job } =>
       arrival_converge_ceiling_holds()
-        && arrival_job_timeout_minutes(job: job) <= max_job_timeout_minutes
+        && arrival_job_timeout_minutes(job: job) <= extdeps.github.actions.max_job_timeout_minutes
   }
 }
 
 fn arrival_converge_ceiling_holds() -> Bool {
-  fleet_converge_arrival_converge_backstop_holds()
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_backstop_holds()
 }
 
 test fn the_arrival_jobs_aux_steps_stay_on_the_aux_figure() -> Bool {
-  let admit = match outcome_accepted_value(fleet_converge_arrival_converge_job()) {
-    Present { value: job } => arrival_step_timeouts(job: job, step_id: "arrival_admit")
-    Absent => []
+  let admit = match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_job()) {
+    std.optional.Present { value: job } => arrival_step_timeouts(job: job, step_id: "arrival_admit")
+    std.optional.Absent => []
   }
-  admit.length() == 1 && all(admit, m => m >= 0) && all(admit, m => m == gunbc_ci_aux_step_timeout_minutes)
+  admit.length() == 1 && all(admit, m => m >= 0) && all(admit, m => m == gunbc.fleet.fleet_workflow_steps.gunbc_ci_aux_step_timeout_minutes)
 }
 
 test fn the_arrival_budgets_are_all_declared() -> Bool {
-  match outcome_accepted_value(fleet_converge_arrival_converge_job()) {
-    Absent => false
-    Present { value: job } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_arrival_converge_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: job } =>
       let converge = arrival_step_timeouts(job: job, step_id: "arrival_converge")
       let admit = arrival_step_timeouts(job: job, step_id: "arrival_admit")
       converge.length() == 1

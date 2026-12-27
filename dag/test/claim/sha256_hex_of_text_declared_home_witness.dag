@@ -1,20 +1,10 @@
 module test.claim.sha256_hex_of_text_declared_home_witness
 
-import std.types { String }
-import std.content_hash { sha256_hex_of_text, sha256_hex_digest }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn digest_is(text: String, known: String) -> Bool {
-  sha256_hex_of_text(text: text) == known
+  std.content_hash.sha256_hex_of_text(text: text) == known
 }
 
 test fn the_declared_digest_of_the_empty_text_is_the_fips_answer() -> Bool {
@@ -36,24 +26,24 @@ test fn the_declared_digest_of_a_three_and_a_four_octet_scalar_is_over_their_utf
 }
 
 test fn the_declared_digest_is_admitted_by_the_sha256_hex_wall() -> Bool {
-  match sha256_hex_digest(hex: sha256_hex_of_text(text: "abc")) {
-    Present { value: _ } => true
-    Absent => false
+  match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: "abc")) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 test fn the_sha256_hex_wall_refuses_an_uppercase_render() -> Bool {
-  match sha256_hex_digest(hex: "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD") {
-    Present { value: _ } => false
-    Absent => true
+  match std.content_hash.sha256_hex_digest(hex: "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-test data w_declared_sha256_seam_emits_its_bridge_not_the_refusal_or_recursion: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.content_hash_sha256_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n")), "src/std_content_hash.rs", ["-> String {\n    v1_rt::sha256_hex_of_text(text)\n"], ["unrealized host seam 'sha256_hex_of_text'", "-> String {\n    sha256_hex_of_text(", "crate::std_content_hash::sha256_hex_of_text("])
+test data w_declared_sha256_seam_emits_its_bridge_not_the_refusal_or_recursion: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.content_hash_sha256_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n")), "src/std_content_hash.rs", ["-> String {\n    v1_rt::sha256_hex_of_text(text)\n"], ["unrealized host seam 'sha256_hex_of_text'", "-> String {\n    sha256_hex_of_text(", "crate::std_content_hash::sha256_hex_of_text("])
 
-test data w_call_to_the_bridged_seam_emits_the_bridge_not_the_declaration: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.content_hash_sha256_call_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n")), "src/test_claim_content_hash_sha256_call_probe.rs", ["v1_rt::sha256_hex_of_text("], ["crate::std_content_hash::sha256_hex_of_text(", "v1_rt::unrealized_host_seam"])
+test data w_call_to_the_bridged_seam_emits_the_bridge_not_the_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.content_hash_sha256_call_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n")), "src/test_claim_content_hash_sha256_call_probe.rs", ["v1_rt::sha256_hex_of_text("], ["crate::std_content_hash::sha256_hex_of_text(", "v1_rt::unrealized_host_seam"])
 
-test data w_homonym_sha256_hex_of_text_keeps_authored_body: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.homonym_sha256_probe\nimport std.integer { Int }\nfn sha256_hex_of_text(text: Int) -> Int { 424244 }\nfn probe() -> Int { sha256_hex_of_text(text: 1) }\n")), "src/test_claim_homonym_sha256_probe.rs", ["424244"], ["unrealized host seam"])
+test data w_homonym_sha256_hex_of_text_keeps_authored_body: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.homonym_sha256_probe\nimport std.integer { Int }\nfn sha256_hex_of_text(text: Int) -> Int { 424244 }\nfn probe() -> Int { sha256_hex_of_text(text: 1) }\n")), "src/test_claim_homonym_sha256_probe.rs", ["424244"], ["unrealized host seam"])

@@ -1,13 +1,9 @@
 module gunbc.recurring_failure_mode.bind_and_match_binders_not_typed_from_their_dependency_sibling
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { AtCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
 
-data bind_and_match_binders_not_typed_from_their_dependency_sibling: RecurringFailureMode = RecurringFailureMode {
-  identity: "bind_and_match_binders_not_typed_from_their_dependency_sibling" as NonEmptyStr,
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: AtCeiling { rung: StructurallyGuaranteed, ceiling_reason: "The let and match-arm producers place their dependency-derived binder type in InferBinderType; infer_payload_binder_derived_type reads both, and their arguments are judged by declared_type_inhabitance. Missing evidence cannot become a derived binder type. Both kinds accept Int and refuse Bool at the same Int formal with the same produced type." as NonEmptyStr } },
+data bind_and_match_binders_not_typed_from_their_dependency_sibling: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "bind_and_match_binders_not_typed_from_their_dependency_sibling" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.AtCeiling { rung: gunbc.guarantee_rung.StructurallyGuaranteed, ceiling_reason: "The let and match-arm producers place their dependency-derived binder type in InferBinderType; infer_payload_binder_derived_type reads both, and their arguments are judged by declared_type_inhabitance. Missing evidence cannot become a derived binder type. Both kinds accept Int and refuse Bool at the same Int formal with the same produced type." as std.types.NonEmptyStr } },
 
   receipts: [
     "EXECUTED 2026-11-20 on source b94646b1a6c with the fixture and controls in this change: all 12 let_binder_frame claims pass on srv1, including the three shared-relation claims recovered from unmerged #15931. Both Bool binder kinds refuse at need_int.n with application_argument_does_not_inhabit and the same produced type; both Int positives pass. Replacing infer_payload_binder_derived_type with Absent makes all five selected let/match positive and produced-type controls fail. infer_frame_with_binder_type is only the let producer, so its mutation would not prove sharing. The implementation is already on main; the missing GroundingNoValue arm in body_let_annotation blocked the fixture before execution and is repaired here. This states the previously unread rung from executed evidence; it is not a roadmap acceptance event.",
@@ -17,16 +13,16 @@ data bind_and_match_binders_not_typed_from_their_dependency_sibling: RecurringFa
     "LET CLIMBED, 2026-10-13 (native-seven g_fatal_at's `let fatal = diagnostics_fatal(d: d)`). THE TRIGGER'S DESIGN PREDICTION IS SUPERSEDED: the row above predicted that a Bind binder would carry its own type position (declared or fresh) for a frame to instantiate. It needed none. The binder-site InferBinderType frame that match arms already use is keyed by the binder SITE, and v2.compiler.lexical_scope bind_binder is the reader resolve sites a let binder with, so the let half climbed through that existing frame with no new binder carrier. v2.compiler.infer infer_gather_child_context enters an ordinary let's body under infer_let_body_frame -- one row typed by the value's settled type, or by the annotation where one is authored (the value is then evidence judged at PositionLetAnnotation, never the binder's type) -- and infer_gather_let_result_row gives the Bind its body's settled type. The binder key is binding syntax (v2.std.node bind_key_edge), declined by infer's gather and by v2.std.type_binder node_inferred_subtree_nodes as a match arm's pattern is. Resolve's LexicalValued node is not read: it is the value before its own subtree was resolved, so it is not an entry key. A value with no derived type adds no row and the reference stays counted on the frontier. Claims: v2.test.claim.compiler.let_binder_frame. THE TWO POPULATIONS CLIMBED BY SEPARATE IMPLEMENTATIONS: the match half earlier, through the match-arm payload binder frame (infer_match_arm_child_frame); the let half here, through infer_let_body_frame and infer_gather_let_result_row. The match half's evidence was flipped to regression controls 2026-10-15 (rung drop match_arm_binder_typing_lost_to_lexical_carrier retired): field_projection_stages fps_a_match_binder_receiver_is_typed_holds and match_binder_typing mbt_the_binder_is_typed_from_its_variant_field_holds.",
   ],
   evidence: [
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_payload_binder_derived_type", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.compiler.let_binder_frame", decl_name: "lbf_let_and_arm_binders_at_the_wrong_type_refuse_alike", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.compiler.let_binder_frame", decl_name: "lbf_an_int_payload_binder_is_accepted_at_an_int_argument", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.std.node", decl_name: "fold_node_dependent", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_gather_child_context", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_lexical_reference_facts", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_let_body_frame", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_gather_let_result_row", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.std.node", decl_name: "bind_key_edge", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.compiler.let_binder_frame", decl_name: "lbf_a_let_reference_and_the_let_take_the_bound_type", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.field_projection.field_projection_stages", decl_name: "fps_a_match_binder_receiver_is_typed_holds", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_payload_binder_derived_type", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.compiler.let_binder_frame", decl_name: "lbf_let_and_arm_binders_at_the_wrong_type_refuse_alike", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.compiler.let_binder_frame", decl_name: "lbf_an_int_payload_binder_is_accepted_at_an_int_argument", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "fold_node_dependent", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_gather_child_context", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_lexical_reference_facts", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_let_body_frame", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.infer", decl_name: "infer_gather_let_result_row", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "bind_key_edge", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.compiler.let_binder_frame", decl_name: "lbf_a_let_reference_and_the_let_take_the_bound_type", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.field_projection.field_projection_stages", decl_name: "fps_a_match_binder_receiver_is_typed_holds", field: std.decl_ref.WholeDeclaration },
   ],
 }

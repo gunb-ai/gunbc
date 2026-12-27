@@ -1,32 +1,19 @@
 module extdeps.vllm.batch_defaults
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision_1967a5627 }
-import extdeps.nvidia.management_library {
-  DeviceMemoryObservation,
-  NvmlDeviceMemoryObserved,
-  NvmlDeviceMemoryUnsupportedOnUnifiedMemory,
-  TorchDeviceMemoryObserved,
-  DeviceMemoryUnread,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/vllm-project/vllm/blob/main/vllm/engine/arg_utils.py"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.batch_defaults",
       decl_name: "UpstreamBatchDefaultResolution",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -37,46 +24,46 @@ type VllmUsageContext
   = LlmClass
   | OpenAiApiServer
 
-fn vllm_usage_context_wire(c: VllmUsageContext) -> NonEmptyStr {
+fn vllm_usage_context_wire(c: VllmUsageContext) -> std.types.NonEmptyStr {
   match c {
-    LlmClass => "LLM_CLASS" as NonEmptyStr
-    OpenAiApiServer => "OPENAI_API_SERVER" as NonEmptyStr
+    LlmClass => "LLM_CLASS" as std.types.NonEmptyStr
+    OpenAiApiServer => "OPENAI_API_SERVER" as std.types.NonEmptyStr
   }
 }
 
 type UpstreamDeviceClass
-  = LargeMemoryDevice { bytes: Nat }
-  | SmallMemoryDevice { bytes: Nat }
-  | ClassifiedSmallByAbsorbedRefusal { device_name: NonEmptyStr, actual_bytes_per_other_authority: Nat }
+  = LargeMemoryDevice { bytes: std.nat.Nat }
+  | SmallMemoryDevice { bytes: std.nat.Nat }
+  | ClassifiedSmallByAbsorbedRefusal { device_name: std.types.NonEmptyStr, actual_bytes_per_other_authority: std.nat.Nat }
 
-fn upstream_device_class(o: DeviceMemoryObservation) -> UpstreamDeviceClass {
+fn upstream_device_class(o: extdeps.nvidia.management_library.DeviceMemoryObservation) -> UpstreamDeviceClass {
   match o {
-    NvmlDeviceMemoryObserved { bytes: b } =>
+    extdeps.nvidia.management_library.NvmlDeviceMemoryObserved { bytes: b } =>
       if b >= 75161927680 { LargeMemoryDevice { bytes: b } } else { SmallMemoryDevice { bytes: b } }
-    TorchDeviceMemoryObserved { bytes: b } =>
+    extdeps.nvidia.management_library.TorchDeviceMemoryObserved { bytes: b } =>
       if b >= 75161927680 { LargeMemoryDevice { bytes: b } } else { SmallMemoryDevice { bytes: b } }
-    NvmlDeviceMemoryUnsupportedOnUnifiedMemory { device_name: n, error: _ } =>
+    extdeps.nvidia.management_library.NvmlDeviceMemoryUnsupportedOnUnifiedMemory { device_name: n, error: _ } =>
       ClassifiedSmallByAbsorbedRefusal { device_name: n, actual_bytes_per_other_authority: 130663231488 }
-    DeviceMemoryUnread { because: _ } =>
-      ClassifiedSmallByAbsorbedRefusal { device_name: "unread" as NonEmptyStr, actual_bytes_per_other_authority: 0 }
+    extdeps.nvidia.management_library.DeviceMemoryUnread { because: _ } =>
+      ClassifiedSmallByAbsorbedRefusal { device_name: "unread" as std.types.NonEmptyStr, actual_bytes_per_other_authority: 0 }
   }
 }
 
-fn large_device_default(ctx: VllmUsageContext) -> Nat {
+fn large_device_default(ctx: VllmUsageContext) -> std.nat.Nat {
   match ctx {
     LlmClass => 16384
     OpenAiApiServer => 8192
   }
 }
 
-fn small_device_default(ctx: VllmUsageContext) -> Nat {
+fn small_device_default(ctx: VllmUsageContext) -> std.nat.Nat {
   match ctx {
     LlmClass => 8192
     OpenAiApiServer => 2048
   }
 }
 
-fn upstream_default_batched_tokens(cls: UpstreamDeviceClass, ctx: VllmUsageContext) -> Nat {
+fn upstream_default_batched_tokens(cls: UpstreamDeviceClass, ctx: VllmUsageContext) -> std.nat.Nat {
   match cls {
     LargeMemoryDevice { bytes: _ } => large_device_default(ctx: ctx)
     SmallMemoryDevice { bytes: _ } => small_device_default(ctx: ctx)
@@ -86,35 +73,35 @@ fn upstream_default_batched_tokens(cls: UpstreamDeviceClass, ctx: VllmUsageConte
 }
 
 type UpstreamBatchDefaultSelectionCause
-  = SelectedFromObservedDeviceMemory { bytes: Nat }
-  | SelectedFromAbsorbedProbeRefusal { probe: NonEmptyStr, absorbed_to: NonEmptyStr }
+  = SelectedFromObservedDeviceMemory { bytes: std.nat.Nat }
+  | SelectedFromAbsorbedProbeRefusal { probe: std.types.NonEmptyStr, absorbed_to: std.types.NonEmptyStr }
   | SelectedByExplicitFlag
 
 type UpstreamBatchDefaultResolution sole_constructor {
-  selected_max_num_batched_tokens: Nat
+  selected_max_num_batched_tokens: std.nat.Nat
   usage_context: VllmUsageContext
   cause: UpstreamBatchDefaultSelectionCause
-  established_against: VllmSourceRevision
-  note: NonEmptyStr
+  established_against: extdeps.vllm.server.VllmSourceRevision
+  note: std.types.NonEmptyStr
 }
 
 data spark_gb10_batch_default_resolution: UpstreamBatchDefaultResolution = UpstreamBatchDefaultResolution {
   selected_max_num_batched_tokens: 2048,
   usage_context: OpenAiApiServer,
   cause: SelectedFromAbsorbedProbeRefusal {
-    probe: "nvmlDeviceGetMemoryInfo via current_platform.get_device_total_memory()" as NonEmptyStr,
-    absorbed_to: "device_memory = 0 by a bare `except Exception`, which fails the >= 70 GiB test and takes the small-device branch" as NonEmptyStr,
+    probe: "nvmlDeviceGetMemoryInfo via current_platform.get_device_total_memory()" as std.types.NonEmptyStr,
+    absorbed_to: "device_memory = 0 by a bare `except Exception`, which fails the >= 70 GiB test and takes the small-device branch" as std.types.NonEmptyStr,
   },
-  established_against: vllm_source_revision_1967a5627,
-  note: "re-derived by EXECUTING EngineArgs.get_batch_defaults(world_size=4) inside the serving container on the group A head 2026-09-07, which returned 8192 for the LLM_CLASS context and 2048 for OPENAI_API_SERVER; independently read back from the running engine, whose banner logs compile_ranges_endpoints [2048] and whose _set_compile_ranges sets that endpoint FROM scheduler_config.max_num_batched_tokens" as NonEmptyStr,
+  established_against: extdeps.vllm.server.vllm_source_revision_1967a5627,
+  note: "re-derived by EXECUTING EngineArgs.get_batch_defaults(world_size=4) inside the serving container on the group A head 2026-09-07, which returned 8192 for the LLM_CLASS context and 2048 for OPENAI_API_SERVER; independently read back from the running engine, whose banner logs compile_ranges_endpoints [2048] and whose _set_compile_ranges sets that endpoint FROM scheduler_config.max_num_batched_tokens" as std.types.NonEmptyStr,
 }
 
 type EffectiveBatchBudgetStanding
-  = EffectiveBatchBudgetReadFromEngine { tokens: Nat, source: NonEmptyStr }
-  | EffectiveBatchBudgetDerivedOnly { tokens: Nat, from: NonEmptyStr }
-  | EffectiveBatchBudgetUnread { because: NonEmptyStr }
+  = EffectiveBatchBudgetReadFromEngine { tokens: std.nat.Nat, source: std.types.NonEmptyStr }
+  | EffectiveBatchBudgetDerivedOnly { tokens: std.nat.Nat, from: std.types.NonEmptyStr }
+  | EffectiveBatchBudgetUnread { because: std.types.NonEmptyStr }
 
 data spark_group_a_effective_batch_budget: EffectiveBatchBudgetStanding = EffectiveBatchBudgetReadFromEngine {
   tokens: 2048,
-  source: "the running engine's own startup banner: 'compile_ranges_endpoints': [2048]. vllm/config/vllm.py::_set_compile_ranges states the binding -- `compile_range_end = self.scheduler_config.max_num_batched_tokens` -- so the endpoint IS the budget rather than a quantity resembling it. Read on the group A head 2026-09-07 and again on the group B head, both [2048]" as NonEmptyStr,
+  source: "the running engine's own startup banner: 'compile_ranges_endpoints': [2048]. vllm/config/vllm.py::_set_compile_ranges states the binding -- `compile_range_end = self.scheduler_config.max_num_batched_tokens` -- so the endpoint IS the budget rather than a quantity resembling it. Read on the group A head 2026-09-07 and again on the group B head, both [2048]" as std.types.NonEmptyStr,
 }

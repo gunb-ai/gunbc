@@ -1,11 +1,5 @@
 module extdeps.bmc.ipmi_session
 
-import std.algebra { string_contains, trim }
-import std.types { Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.tools.gnu_coreutils { coreutils_timeout_expired_exit_code }
 
 type IpmiSessionFailure = IpmiSessionAuthRefused | IpmiSessionUnestablished | IpmiCommandNotServed
 
@@ -13,12 +7,12 @@ data ipmitool_lanplus_session_unestablished_line: String = "Error: Unable to est
 data ipmitool_lanplus_session_unestablished_marker: String = "Unable to establish IPMI v2"
 
 fn ipmi_session_failure(output: String) -> IpmiSessionFailure? {
-  if string_contains(s: output, pattern: "RAKP 2 HMAC is invalid") || string_contains(s: output, pattern: "Unauthorized name") || string_contains(s: output, pattern: "Insufficient privilege level") {
-    Present { value: IpmiSessionAuthRefused }
-  } else if string_contains(s: output, pattern: ipmitool_lanplus_session_unestablished_marker) {
-    Present { value: IpmiSessionUnestablished }
-  } else if string_contains(s: output, pattern: "Unknown command") || string_contains(s: output, pattern: "Invalid command") {
-    Present { value: IpmiCommandNotServed }
+  if std.algebra.string_contains(s: output, pattern: "RAKP 2 HMAC is invalid") || std.algebra.string_contains(s: output, pattern: "Unauthorized name") || std.algebra.string_contains(s: output, pattern: "Insufficient privilege level") {
+    std.optional.Present { value: IpmiSessionAuthRefused }
+  } else if std.algebra.string_contains(s: output, pattern: ipmitool_lanplus_session_unestablished_marker) {
+    std.optional.Present { value: IpmiSessionUnestablished }
+  } else if std.algebra.string_contains(s: output, pattern: "Unknown command") || std.algebra.string_contains(s: output, pattern: "Invalid command") {
+    std.optional.Present { value: IpmiCommandNotServed }
   } else {
     none
   }
@@ -30,12 +24,12 @@ type IpmitoolReadFailure
   | IpmitoolReadFailedOtherwise
 
 fn ipmitool_read_failure(exit_code: Int, stderr: String) -> IpmitoolReadFailure {
-  if exit_code == coreutils_timeout_expired_exit_code {
+  if exit_code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code {
     IpmitoolReadDeadlineExpired
   } else {
     match ipmi_session_failure(output: stderr) {
-      Present { value: f } => IpmitoolReadSessionFailed { failure: f }
-      Absent => IpmitoolReadFailedOtherwise
+      std.optional.Present { value: f } => IpmitoolReadSessionFailed { failure: f }
+      std.optional.Absent => IpmitoolReadFailedOtherwise
     }
   }
 }
@@ -47,7 +41,7 @@ data ipmitool_lanplus_rakp3_no_response_line: String = "> Error: no response fro
 data ipmitool_lanplus_set_privilege_prefix: String = "Set Session Privilege Level to "
 data ipmitool_lanplus_set_privilege_bare_suffix: String = " failed"
 
-data ipmitool_lanplus_answered_failure_prefixes: List<String> = [
+data ipmitool_lanplus_answered_failure_prefixes: std.types.List<String> = [
   "Error in open session response message",
   "RAKP 2 message indicates an error",
   "> RAKP 2 HMAC is invalid",
@@ -57,33 +51,33 @@ data ipmitool_lanplus_answered_failure_prefixes: List<String> = [
   "Error: Received an Unexpected",
 ]
 
-fn ipmitool_lanplus_verbose_answered(lines: List<String>) -> Bool {
+fn ipmitool_lanplus_verbose_answered(lines: std.types.List<String>) -> Bool {
   any(lines, l => any(ipmitool_lanplus_answered_failure_prefixes, pre => starts_with(s: l, prefix: pre)))
-    || any(lines, l => starts_with(s: l, prefix: ipmitool_lanplus_set_privilege_prefix) && string_contains(s: l, pattern: " failed: "))
+    || any(lines, l => starts_with(s: l, prefix: ipmitool_lanplus_set_privilege_prefix) && std.algebra.string_contains(s: l, pattern: " failed: "))
 }
 
-data ipmitool_lanplus_source_standing: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority {
-    uri: Uri {
-      scheme: Https,
+data ipmitool_lanplus_source_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https,
       locator: "github.com/ipmitool/ipmitool/blob/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c (sha256 0b1355193c081ceee5038fd0a6078e8f15fe5688732702ee0fe3ad9fba4dc068)",
     },
   },
 }
 
-data ipmitool_log_source_standing: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority {
-    uri: Uri {
-      scheme: Https,
+data ipmitool_log_source_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https,
       locator: "github.com/ipmitool/ipmitool/blob/IPMITOOL_1_8_19/lib/log.c (sha256 7b1728649b4b77e49b9cad0cad0b499d80658761c85068ff9332321a169b2115)",
     },
   },
 }
 
-data ipmitool_lanplus_dump_source_standing: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority {
-    uri: Uri {
-      scheme: Https,
+data ipmitool_lanplus_dump_source_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https,
       locator: "github.com/ipmitool/ipmitool/blob/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus_dump.c (sha256 42f3b2d9ae12a9b72d599462ea371c0f28b20f1c0dc5d3fadc2bb04587ea0d24)",
     },
   },
@@ -91,22 +85,22 @@ data ipmitool_lanplus_dump_source_standing: CitedFigureStanding = CitedToAuthori
 
 type IpmitoolVerbosity = IpmitoolDefaultVerbosity | IpmitoolVerboseOnce
 
-fn ipmitool_verbosity_argv(verbosity: IpmitoolVerbosity) -> List<String> {
+fn ipmitool_verbosity_argv(verbosity: IpmitoolVerbosity) -> std.types.List<String> {
   match verbosity {
     IpmitoolDefaultVerbosity => []
     IpmitoolVerboseOnce => ["-v"]
   }
 }
 
-fn ipmitool_lanplus_stderr_lines(stderr: String) -> List<String> {
-  map(split(s: stderr, delimiter: "\n"), l => trim(s: l))
+fn ipmitool_lanplus_stderr_lines(stderr: String) -> std.types.List<String> {
+  map(split(s: stderr, delimiter: "\n"), l => std.algebra.trim(s: l))
 }
 
 fn ipmitool_lanplus_stderr_shows_an_answer(stderr: String) -> Bool {
   ipmitool_lanplus_verbose_answered(lines: ipmitool_lanplus_stderr_lines(stderr: stderr))
     || match ipmi_session_failure(output: stderr) {
-         Present { value: f } => ipmi_session_failure_was_answered(failure: f)
-         Absent => false
+         std.optional.Present { value: f } => ipmi_session_failure_was_answered(failure: f)
+         std.optional.Absent => false
        }
 }
 
@@ -118,18 +112,18 @@ fn ipmi_session_failure_was_answered(failure: IpmiSessionFailure) -> Bool {
   }
 }
 
-fn ipmitool_lanplus_verbose_no_answer_stage(stderr: String) -> NonEmptyStr? {
+fn ipmitool_lanplus_verbose_no_answer_stage(stderr: String) -> std.types.NonEmptyStr? {
   let lines = ipmitool_lanplus_stderr_lines(stderr: stderr)
   if ipmitool_lanplus_verbose_answered(lines: lines) {
     none
   } else if any(lines, l => l == ipmitool_lanplus_get_auth_caps_no_reply_line) {
-    Present { value: "no reply to Get Channel Authentication Capabilities" as NonEmptyStr }
+    std.optional.Present { value: "no reply to Get Channel Authentication Capabilities" as std.types.NonEmptyStr }
   } else if any(lines, l => l == ipmitool_lanplus_rakp1_no_response_line) {
-    Present { value: "no reply to RAKP 1" as NonEmptyStr }
+    std.optional.Present { value: "no reply to RAKP 1" as std.types.NonEmptyStr }
   } else if any(lines, l => l == ipmitool_lanplus_rakp3_no_response_line) {
-    Present { value: "no reply to RAKP 3" as NonEmptyStr }
+    std.optional.Present { value: "no reply to RAKP 3" as std.types.NonEmptyStr }
   } else if any(lines, l => starts_with(s: l, prefix: ipmitool_lanplus_set_privilege_prefix) && ends_with(s: l, suffix: ipmitool_lanplus_set_privilege_bare_suffix)) {
-    Present { value: "no reply after open session (Set Session Privilege Level)" as NonEmptyStr }
+    std.optional.Present { value: "no reply after open session (Set Session Privilege Level)" as std.types.NonEmptyStr }
   } else {
     none
   }

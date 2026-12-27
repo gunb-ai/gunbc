@@ -1,7 +1,5 @@
 module v2.lens.coverage
 
-import v2.lens.common.construction_justification { ConstructionJustification }
-import std.algebra { contains }
 
 
 type Coverage<C> {
@@ -73,7 +71,7 @@ fn coverage_of<C>(key: C) -> Coverage<C> {
 }
 
 fn dedupe_snoc<C>(acc: List<C>, item: C, eq: fn(C, C) -> Bool) -> List<C> {
-  match contains(xs: acc, item: item, eq: eq) {
+  match std.algebra.contains(xs: acc, item: item, eq: eq) {
     true => acc
     false => list_snoc_item(xs: acc, item: item)
   }
@@ -85,7 +83,7 @@ fn missing_keys<C>(
   eq: fn(C, C) -> Bool
 ) -> List<C> {
   filter(xs: expected, predicate: fn(key) {
-    match contains(xs: actual, item: key, eq: eq) {
+    match std.algebra.contains(xs: actual, item: key, eq: eq) {
       true => false
       false => true
     }
@@ -106,6 +104,6 @@ fn missing_coverage<C>(
   )
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
   class: WallAfterGrounding { dissolves_to: SubstrateMandatoryTag }
 }

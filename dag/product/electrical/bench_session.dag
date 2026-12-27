@@ -1,94 +1,72 @@
 module product.electrical.bench_session
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat, nat_min, nat_max }
-import std.measure { Millivolt, Volt, millivolt_count, volt_count }
-import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
-import product.electrical.connectivity { ElectricalTerminalRef, ComponentInstanceIdentity, component_identity_eq, terminal_ref_equal }
-import product.electrical.continuity {
-  AfterIncidents,
-  BeforeIncidents,
-  BenchConditions,
-  BetweenIncidents,
-  ModuleInstalled,
-  ModuleRemoved,
-  ModuleState,
-  ModuleUnrecorded,
-  ContinuityObservation,
-  EvidenceRef,
-  OrderUnrecorded,
-  ReadingOrder,
-  ProbeRecord,
-  probe_record_inferred,
-  terminal_text,
-}
 
 type DamageInspection
-  = NoDamageSeen { looked_at: NonEmptyStr }
-  | DamageSeen { description: NonEmptyStr }
+  = NoDamageSeen { looked_at: std.types.NonEmptyStr }
+  | DamageSeen { description: std.types.NonEmptyStr }
   | NotInspected
 
 type BenchIncident {
-  key: NonEmptyStr
-  asset: PhysicalAssetIdentity
-  bridged: List<ElectricalTerminalRef>
-  record: ProbeRecord
-  conditions: BenchConditions
-  observed: NonEmptyStr
+  key: std.types.NonEmptyStr
+  asset: product.placement_supply.PhysicalAssetIdentity
+  bridged: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>
+  record: product.electrical.continuity.ProbeRecord
+  conditions: product.electrical.continuity.BenchConditions
+  observed: std.types.NonEmptyStr
   inspection: DamageInspection
-  evidence: EvidenceRef
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 
 type StatementCertainty
   = StatedPlainly
-  | StatedHedged { verbatim: NonEmptyStr }
+  | StatedHedged { verbatim: std.types.NonEmptyStr }
 
 type VoltageValue
-  = ReadAbout { value: Millivolt }
-  | ReadBelow { bound: Millivolt }
+  = ReadAbout { value: std.measure.Millivolt }
+  | ReadBelow { bound: std.measure.Millivolt }
 
 type NodeVoltageObservation {
-  asset: PhysicalAssetIdentity
-  at: ElectricalTerminalRef
-  reference: ElectricalTerminalRef
-  record: ProbeRecord
-  conditions: BenchConditions
-  source: Volt
+  asset: product.placement_supply.PhysicalAssetIdentity
+  at: product.electrical.connectivity.ElectricalTerminalRef
+  reference: product.electrical.connectivity.ElectricalTerminalRef
+  record: product.electrical.continuity.ProbeRecord
+  conditions: product.electrical.continuity.BenchConditions
+  source: std.measure.Volt
   value: VoltageValue
   certainty: StatementCertainty
-  order: ReadingOrder
-  evidence: List<EvidenceRef>
+  order: product.electrical.continuity.ReadingOrder
+  evidence: std.types.List<product.electrical.continuity.EvidenceRef>
 }
 
 type ForcedCurrentReading {
-  asset: PhysicalAssetIdentity
-  at: ElectricalTerminalRef
-  reference: ElectricalTerminalRef
-  record: ProbeRecord
-  injected_at: ElectricalTerminalRef
-  injected_milliamps: Nat
-  millivolts: Nat
+  asset: product.placement_supply.PhysicalAssetIdentity
+  at: product.electrical.connectivity.ElectricalTerminalRef
+  reference: product.electrical.connectivity.ElectricalTerminalRef
+  record: product.electrical.continuity.ProbeRecord
+  injected_at: product.electrical.connectivity.ElectricalTerminalRef
+  injected_milliamps: std.nat.Nat
+  millivolts: std.nat.Nat
   certainty: StatementCertainty
-  order: ReadingOrder
-  evidence: EvidenceRef
+  order: product.electrical.continuity.ReadingOrder
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type MeterRange
-  = RangeFullScale { ohms: Nat }
+  = RangeFullScale { ohms: std.nat.Nat }
   | AutoRanging
   | RangeUnrecorded
 
 type ShortedProbeBaseline {
-  full_scale_ohms: Nat
-  shown: NonEmptyStr
-  evidence: EvidenceRef
+  full_scale_ohms: std.nat.Nat
+  shown: std.types.NonEmptyStr
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type ResistanceDisplay
-  = DisplayValue { ohms: Nat, approximate: Bool }
-  | DisplayAtProbeBaseline { shown: NonEmptyStr, baseline: ShortedProbeBaseline }
-  | DisplayZeroWithoutBaseline { reported: NonEmptyStr }
+  = DisplayValue { ohms: std.nat.Nat, approximate: Bool }
+  | DisplayAtProbeBaseline { shown: std.types.NonEmptyStr, baseline: ShortedProbeBaseline }
+  | DisplayZeroWithoutBaseline { reported: std.types.NonEmptyStr }
   | DisplayAboveBaseline
   | DisplayOverRange
 
@@ -103,18 +81,18 @@ type ReadingStability
   | StabilityUnrecorded
 
 type ResistanceObservation {
-  asset: PhysicalAssetIdentity
-  first: ElectricalTerminalRef
-  second: ElectricalTerminalRef
-  record: ProbeRecord
-  conditions: BenchConditions
+  asset: product.placement_supply.PhysicalAssetIdentity
+  first: product.electrical.connectivity.ElectricalTerminalRef
+  second: product.electrical.connectivity.ElectricalTerminalRef
+  record: product.electrical.continuity.ProbeRecord
+  conditions: product.electrical.continuity.BenchConditions
   polarity: ProbePolarity
   range: MeterRange
   display: ResistanceDisplay
   stability: ReadingStability
   certainty: StatementCertainty
-  order: ReadingOrder
-  evidence: List<EvidenceRef>
+  order: product.electrical.continuity.ReadingOrder
+  evidence: std.types.List<product.electrical.continuity.EvidenceRef>
 }
 
 fn is_reported_zero(o: ResistanceObservation) -> Bool {
@@ -142,11 +120,11 @@ fn is_at_baseline(o: ResistanceObservation) -> Bool {
 }
 
 type ProbeAttachment {
-  point: ElectricalTerminalRef
-  intended: ElectricalTerminalRef
-  statement: EvidenceRef
-  disputes: List<EvidenceRef>
-  ruling: List<EvidenceRef>
+  point: product.electrical.connectivity.ElectricalTerminalRef
+  intended: product.electrical.connectivity.ElectricalTerminalRef
+  statement: product.electrical.continuity.EvidenceRef
+  disputes: std.types.List<product.electrical.continuity.EvidenceRef>
+  ruling: std.types.List<product.electrical.continuity.EvidenceRef>
 }
 
 type ThermalInterface
@@ -157,15 +135,15 @@ type ThermalInterface
 type AlterationChange
   = ThermalInterfaceChanged { removed: ThermalInterface, applied: ThermalInterface? }
   | PartRemoved { refitted: Bool }
-  | PartFitted { part_number: NonEmptyStr }
+  | PartFitted { part_number: std.types.NonEmptyStr }
 
 type AssetAlteration {
-  key: NonEmptyStr
-  asset: PhysicalAssetIdentity
-  part: ComponentInstanceIdentity
-  performed_on: NonEmptyStr
+  key: std.types.NonEmptyStr
+  asset: product.placement_supply.PhysicalAssetIdentity
+  part: product.electrical.connectivity.ComponentInstanceIdentity
+  performed_on: std.types.NonEmptyStr
   change: AlterationChange
-  evidence: EvidenceRef
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 fn thermal_interface_text(t: ThermalInterface) -> String {
@@ -177,28 +155,28 @@ fn thermal_interface_text(t: ThermalInterface) -> String {
 }
 
 type BenchRecord {
-  incidents: List<BenchIncident>
-  attachments: List<ProbeAttachment>
-  alterations: List<AssetAlteration>
-  voltages: List<NodeVoltageObservation>
-  resistances: List<ResistanceObservation>
+  incidents: std.types.List<BenchIncident>
+  attachments: std.types.List<ProbeAttachment>
+  alterations: std.types.List<AssetAlteration>
+  voltages: std.types.List<NodeVoltageObservation>
+  resistances: std.types.List<ResistanceObservation>
 }
 
 data no_bench_record: BenchRecord = BenchRecord { incidents: [], attachments: [], alterations: [], voltages: [], resistances: [] }
 
-fn is_before_incidents(o: ReadingOrder) -> Bool {
+fn is_before_incidents(o: product.electrical.continuity.ReadingOrder) -> Bool {
   match o {
-    BeforeIncidents { keys: _ } => true
-    AfterIncidents { keys: _ } => false
-    BetweenIncidents { after: _, before: _ } => false
-    OrderUnrecorded { relative_to: _ } => false
+    product.electrical.continuity.BeforeIncidents { keys: _ } => true
+    product.electrical.continuity.AfterIncidents { keys: _ } => false
+    product.electrical.continuity.BetweenIncidents { after: _, before: _ } => false
+    product.electrical.continuity.OrderUnrecorded { relative_to: _ } => false
   }
 }
 
 type SpecimenState sole_constructor {
-  asset: PhysicalAssetIdentity
-  after: List<NonEmptyStr>
-  module: ModuleState
+  asset: product.placement_supply.PhysicalAssetIdentity
+  after: std.types.List<std.types.NonEmptyStr>
+  module: product.electrical.continuity.ModuleState
 }
 
 fn alteration_divides_state(a: AssetAlteration) -> Bool {
@@ -213,59 +191,59 @@ fn alteration_refitted(a: AssetAlteration) -> Bool {
   }
 }
 
-fn incidents_of(r: BenchRecord, asset: PhysicalAssetIdentity) -> List<BenchIncident> {
-  filter(r.incidents, i => physical_asset_identity_eq(a: i.asset, b: asset))
+fn incidents_of(r: BenchRecord, asset: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<BenchIncident> {
+  filter(r.incidents, i => product.placement_supply.physical_asset_identity_eq(a: i.asset, b: asset))
 }
 
-fn alterations_of(r: BenchRecord, asset: PhysicalAssetIdentity) -> List<AssetAlteration> {
-  filter(r.alterations, a => physical_asset_identity_eq(a: a.asset, b: asset))
+fn alterations_of(r: BenchRecord, asset: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<AssetAlteration> {
+  filter(r.alterations, a => product.placement_supply.physical_asset_identity_eq(a: a.asset, b: asset))
 }
 
-fn recorded_events(r: BenchRecord, asset: PhysicalAssetIdentity) -> List<NonEmptyStr> {
+fn recorded_events(r: BenchRecord, asset: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<std.types.NonEmptyStr> {
   concat(map(incidents_of(r: r, asset: asset), i => i.key), map(alterations_of(r: r, asset: asset), a => a.key))
 }
 
-fn state_boundaries(r: BenchRecord, asset: PhysicalAssetIdentity) -> List<NonEmptyStr> {
+fn state_boundaries(r: BenchRecord, asset: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<std.types.NonEmptyStr> {
   concat(map(incidents_of(r: r, asset: asset), i => i.key), map(filter(alterations_of(r: r, asset: asset), a => alteration_divides_state(a: a)), a => a.key))
 }
 
-fn key_listed(keys: List<NonEmptyStr>, k: NonEmptyStr) -> Bool {
+fn key_listed(keys: std.types.List<std.types.NonEmptyStr>, k: std.types.NonEmptyStr) -> Bool {
   any(keys, x => (x as String) == (k as String))
 }
 
-fn same_keys(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+fn same_keys(a: std.types.List<std.types.NonEmptyStr>, b: std.types.List<std.types.NonEmptyStr>) -> Bool {
   all(a, k => key_listed(keys: b, k: k)) && all(b, k => key_listed(keys: a, k: k))
 }
 
-fn module_matches(a: ModuleState, b: ModuleState) -> Bool {
+fn module_matches(a: product.electrical.continuity.ModuleState, b: product.electrical.continuity.ModuleState) -> Bool {
   match a {
-    ModuleRemoved => match b { ModuleRemoved => true, _ => false }
-    ModuleInstalled { asset: x } => match b { ModuleInstalled { asset: y } => physical_asset_identity_eq(a: x, b: y), _ => false }
-    ModuleUnrecorded => match b { ModuleUnrecorded => true, _ => false }
+    product.electrical.continuity.ModuleRemoved => match b { product.electrical.continuity.ModuleRemoved => true, _ => false }
+    product.electrical.continuity.ModuleInstalled { asset: x } => match b { product.electrical.continuity.ModuleInstalled { asset: y } => product.placement_supply.physical_asset_identity_eq(a: x, b: y), _ => false }
+    product.electrical.continuity.ModuleUnrecorded => match b { product.electrical.continuity.ModuleUnrecorded => true, _ => false }
   }
 }
 
-fn intact_state(asset: PhysicalAssetIdentity, module: ModuleState) -> SpecimenState {
+fn intact_state(asset: product.placement_supply.PhysicalAssetIdentity, module: product.electrical.continuity.ModuleState) -> SpecimenState {
   SpecimenState { asset: asset, after: [], module: module }
 }
 
-fn state_after(r: BenchRecord, asset: PhysicalAssetIdentity, keys: List<NonEmptyStr>, module: ModuleState) -> SpecimenState? {
+fn state_after(r: BenchRecord, asset: product.placement_supply.PhysicalAssetIdentity, keys: std.types.List<std.types.NonEmptyStr>, module: product.electrical.continuity.ModuleState) -> SpecimenState? {
   let boundaries = state_boundaries(r: r, asset: asset)
   let refitted = map(filter(alterations_of(r: r, asset: asset), a => alteration_refitted(a: a)), a => a.key)
   if all(keys, k => key_listed(keys: boundaries, k: k) && !key_listed(keys: refitted, k: k)) { Present { value: SpecimenState { asset: asset, after: keys, module: module } } } else { Absent }
 }
 
 type ReadingPlacement
-  = PlacedAfter { after: List<NonEmptyStr> }
+  = PlacedAfter { after: std.types.List<std.types.NonEmptyStr> }
   | OrderUncovered
-  | EventUnresolved { keys: List<NonEmptyStr> }
+  | EventUnresolved { keys: std.types.List<std.types.NonEmptyStr> }
 
-fn order_keys(o: ReadingOrder) -> List<NonEmptyStr> {
+fn order_keys(o: product.electrical.continuity.ReadingOrder) -> std.types.List<std.types.NonEmptyStr> {
   match o {
-    BeforeIncidents { keys } => keys
-    AfterIncidents { keys } => keys
-    BetweenIncidents { after, before } => concat(after, before)
-    OrderUnrecorded { relative_to } => relative_to
+    product.electrical.continuity.BeforeIncidents { keys } => keys
+    product.electrical.continuity.AfterIncidents { keys } => keys
+    product.electrical.continuity.BetweenIncidents { after, before } => concat(after, before)
+    product.electrical.continuity.OrderUnrecorded { relative_to } => relative_to
   }
 }
 
@@ -273,19 +251,19 @@ fn placed_before_all() -> ReadingPlacement {
   PlacedAfter { after: [] }
 }
 
-fn reading_placement(r: BenchRecord, asset: PhysicalAssetIdentity, o: ReadingOrder) -> ReadingPlacement {
+fn reading_placement(r: BenchRecord, asset: product.placement_supply.PhysicalAssetIdentity, o: product.electrical.continuity.ReadingOrder) -> ReadingPlacement {
   let events = recorded_events(r: r, asset: asset)
   let boundaries = state_boundaries(r: r, asset: asset)
   let unresolved = filter(order_keys(o: o), k => !key_listed(keys: events, k: k))
   if count(unresolved) > 0 { EventUnresolved { keys: unresolved } } else {
     match o {
-      BeforeIncidents { keys } => if all(boundaries, b => key_listed(keys: keys, k: b)) { placed_before_all() } else { OrderUncovered }
-      AfterIncidents { keys } => if all(boundaries, b => key_listed(keys: keys, k: b)) { PlacedAfter { after: boundaries } } else { OrderUncovered }
-      BetweenIncidents { after, before } =>
+      product.electrical.continuity.BeforeIncidents { keys } => if all(boundaries, b => key_listed(keys: keys, k: b)) { placed_before_all() } else { OrderUncovered }
+      product.electrical.continuity.AfterIncidents { keys } => if all(boundaries, b => key_listed(keys: keys, k: b)) { PlacedAfter { after: boundaries } } else { OrderUncovered }
+      product.electrical.continuity.BetweenIncidents { after, before } =>
         if all(boundaries, b => key_listed(keys: after, k: b) || key_listed(keys: before, k: b)) && count(order_contradictions(o: o)) == 0 {
           PlacedAfter { after: filter(boundaries, b => key_listed(keys: after, k: b)) }
         } else { OrderUncovered }
-      OrderUnrecorded { relative_to: _ } => if count(boundaries) == 0 { placed_before_all() } else { OrderUncovered }
+      product.electrical.continuity.OrderUnrecorded { relative_to: _ } => if count(boundaries) == 0 { placed_before_all() } else { OrderUncovered }
     }
   }
 }
@@ -297,7 +275,7 @@ type ReadingDisposition
   | Uncovered
   | Unresolved
 
-fn reading_disposition(r: BenchRecord, s: SpecimenState, o: ReadingOrder, c: BenchConditions) -> ReadingDisposition {
+fn reading_disposition(r: BenchRecord, s: SpecimenState, o: product.electrical.continuity.ReadingOrder, c: product.electrical.continuity.BenchConditions) -> ReadingDisposition {
   match reading_placement(r: r, asset: s.asset, o: o) {
     EventUnresolved { keys: _ } => Unresolved
     OrderUncovered => Uncovered
@@ -317,21 +295,21 @@ fn is_disposition(d: ReadingDisposition, want: ReadingDisposition) -> Bool {
 
 type EventPlacement
   = BeforeEvery
-  | AfterEvent { key: NonEmptyStr }
-  | OrderNotStated { key: NonEmptyStr }
-  | PlacementUnresolved { keys: List<NonEmptyStr> }
-  | OrderContradicted { keys: List<NonEmptyStr> }
+  | AfterEvent { key: std.types.NonEmptyStr }
+  | OrderNotStated { key: std.types.NonEmptyStr }
+  | PlacementUnresolved { keys: std.types.List<std.types.NonEmptyStr> }
+  | OrderContradicted { keys: std.types.List<std.types.NonEmptyStr> }
 
-fn order_contradictions(o: ReadingOrder) -> List<NonEmptyStr> {
+fn order_contradictions(o: product.electrical.continuity.ReadingOrder) -> std.types.List<std.types.NonEmptyStr> {
   match o {
-    BetweenIncidents { after, before } => filter(after, k => key_listed(keys: before, k: k))
-    BeforeIncidents { keys: _ } => no_keys()
-    AfterIncidents { keys: _ } => no_keys()
-    OrderUnrecorded { relative_to: _ } => no_keys()
+    product.electrical.continuity.BetweenIncidents { after, before } => filter(after, k => key_listed(keys: before, k: k))
+    product.electrical.continuity.BeforeIncidents { keys: _ } => no_keys()
+    product.electrical.continuity.AfterIncidents { keys: _ } => no_keys()
+    product.electrical.continuity.OrderUnrecorded { relative_to: _ } => no_keys()
   }
 }
 
-fn no_keys() -> List<NonEmptyStr> {
+fn no_keys() -> std.types.List<std.types.NonEmptyStr> {
   []
 }
 
@@ -351,29 +329,29 @@ fn fitting_of(a: AssetAlteration) -> Bool {
   }
 }
 
-fn removals_of(r: BenchRecord, asset: PhysicalAssetIdentity, c: ComponentInstanceIdentity) -> List<AssetAlteration> {
-  filter(alterations_of(r: r, asset: asset), a => removal_of(a: a) && component_identity_eq(a: a.part, b: c))
+fn removals_of(r: BenchRecord, asset: product.placement_supply.PhysicalAssetIdentity, c: product.electrical.connectivity.ComponentInstanceIdentity) -> std.types.List<AssetAlteration> {
+  filter(alterations_of(r: r, asset: asset), a => removal_of(a: a) && product.electrical.connectivity.component_identity_eq(a: a.part, b: c))
 }
 
-fn seen_before(o: ReadingOrder, k: NonEmptyStr) -> Bool {
+fn seen_before(o: product.electrical.continuity.ReadingOrder, k: std.types.NonEmptyStr) -> Bool {
   match o {
-    BeforeIncidents { keys } => key_listed(keys: keys, k: k)
-    AfterIncidents { keys: _ } => false
-    BetweenIncidents { after: _, before } => key_listed(keys: before, k: k)
-    OrderUnrecorded { relative_to: _ } => false
+    product.electrical.continuity.BeforeIncidents { keys } => key_listed(keys: keys, k: k)
+    product.electrical.continuity.AfterIncidents { keys: _ } => false
+    product.electrical.continuity.BetweenIncidents { after: _, before } => key_listed(keys: before, k: k)
+    product.electrical.continuity.OrderUnrecorded { relative_to: _ } => false
   }
 }
 
-fn seen_after(o: ReadingOrder, k: NonEmptyStr) -> Bool {
+fn seen_after(o: product.electrical.continuity.ReadingOrder, k: std.types.NonEmptyStr) -> Bool {
   match o {
-    BeforeIncidents { keys: _ } => false
-    AfterIncidents { keys } => key_listed(keys: keys, k: k)
-    BetweenIncidents { after, before: _ } => key_listed(keys: after, k: k)
-    OrderUnrecorded { relative_to: _ } => false
+    product.electrical.continuity.BeforeIncidents { keys: _ } => false
+    product.electrical.continuity.AfterIncidents { keys } => key_listed(keys: keys, k: k)
+    product.electrical.continuity.BetweenIncidents { after, before: _ } => key_listed(keys: after, k: k)
+    product.electrical.continuity.OrderUnrecorded { relative_to: _ } => false
   }
 }
 
-fn place_against(r: BenchRecord, asset: PhysicalAssetIdentity, seen: ReadingOrder, keys: List<NonEmptyStr>) -> EventPlacement {
+fn place_against(r: BenchRecord, asset: product.placement_supply.PhysicalAssetIdentity, seen: product.electrical.continuity.ReadingOrder, keys: std.types.List<std.types.NonEmptyStr>) -> EventPlacement {
   let unresolved = filter(order_keys(o: seen), k => !key_listed(keys: recorded_events(r: r, asset: asset), k: k))
   if count(unresolved) > 0 { PlacementUnresolved { keys: unresolved } }
   else if count(order_contradictions(o: seen)) > 0 { OrderContradicted { keys: order_contradictions(o: seen) } } else {
@@ -389,19 +367,19 @@ fn place_against(r: BenchRecord, asset: PhysicalAssetIdentity, seen: ReadingOrde
 
 type StateReadings {
   state: SpecimenState
-  continuity: List<ContinuityObservation>
-  resistances: List<ResistanceObservation>
-  voltages: List<NodeVoltageObservation>
-  excluded_other_state: Nat
-  excluded_other_configuration: Nat
-  excluded_order_uncovered: Nat
-  excluded_event_unresolved: Nat
+  continuity: std.types.List<product.electrical.continuity.ContinuityObservation>
+  resistances: std.types.List<ResistanceObservation>
+  voltages: std.types.List<NodeVoltageObservation>
+  excluded_other_state: std.nat.Nat
+  excluded_other_configuration: std.nat.Nat
+  excluded_order_uncovered: std.nat.Nat
+  excluded_event_unresolved: std.nat.Nat
 }
 
-fn state_readings(r: BenchRecord, continuity: List<ContinuityObservation>, s: SpecimenState) -> StateReadings {
-  let cs = filter(continuity, o => physical_asset_identity_eq(a: o.asset, b: s.asset))
-  let rs = filter(r.resistances, o => physical_asset_identity_eq(a: o.asset, b: s.asset))
-  let vs = filter(r.voltages, o => physical_asset_identity_eq(a: o.asset, b: s.asset))
+fn state_readings(r: BenchRecord, continuity: std.types.List<product.electrical.continuity.ContinuityObservation>, s: SpecimenState) -> StateReadings {
+  let cs = filter(continuity, o => product.placement_supply.physical_asset_identity_eq(a: o.asset, b: s.asset))
+  let rs = filter(r.resistances, o => product.placement_supply.physical_asset_identity_eq(a: o.asset, b: s.asset))
+  let vs = filter(r.voltages, o => product.placement_supply.physical_asset_identity_eq(a: o.asset, b: s.asset))
   let ds = concat(concat(map(cs, o => reading_disposition(r: r, s: s, o: o.order, c: o.conditions)), map(rs, o => reading_disposition(r: r, s: s, o: o.order, c: o.conditions))), map(vs, o => reading_disposition(r: r, s: s, o: o.order, c: o.conditions)))
   StateReadings {
     state: s,
@@ -415,10 +393,10 @@ fn state_readings(r: BenchRecord, continuity: List<ContinuityObservation>, s: Sp
   }
 }
 
-fn value_ceiling(v: VoltageValue) -> Nat {
+fn value_ceiling(v: VoltageValue) -> std.nat.Nat {
   match v {
-    ReadAbout { value } => millivolt_count(v: value)
-    ReadBelow { bound } => millivolt_count(v: bound)
+    ReadAbout { value } => std.measure.millivolt_count(v: value)
+    ReadBelow { bound } => std.measure.millivolt_count(v: bound)
   }
 }
 
@@ -436,14 +414,14 @@ fn is_hedged(c: StatementCertainty) -> Bool {
   }
 }
 
-fn millivolt_text(n: Nat) -> String {
+fn millivolt_text(n: std.nat.Nat) -> String {
   join([to_string(n / 1000), ".", if n % 1000 < 100 { if n % 1000 < 10 { "00" } else { "0" } } else { "" }, to_string(n % 1000), " V"], "")
 }
 
 fn value_text(v: VoltageValue) -> String {
   match v {
-    ReadAbout { value } => join(["about ", millivolt_text(n: millivolt_count(v: value))], "")
-    ReadBelow { bound } => join(["below ", millivolt_text(n: millivolt_count(v: bound)), " (a stated bound, not a value)"], "")
+    ReadAbout { value } => join(["about ", millivolt_text(n: std.measure.millivolt_count(v: value))], "")
+    ReadBelow { bound } => join(["below ", millivolt_text(n: std.measure.millivolt_count(v: bound)), " (a stated bound, not a value)"], "")
   }
 }
 
@@ -454,26 +432,26 @@ fn certainty_text(c: StatementCertainty) -> String {
   }
 }
 
-fn keys_text(keys: List<NonEmptyStr>) -> String {
+fn keys_text(keys: std.types.List<std.types.NonEmptyStr>) -> String {
   join(map(keys, k => join(["incident ", k as String], "")), " and ")
 }
 
-fn order_text(o: ReadingOrder) -> String {
+fn order_text(o: product.electrical.continuity.ReadingOrder) -> String {
   match o {
-    BeforeIncidents { keys } => match keys.first() {
+    product.electrical.continuity.BeforeIncidents { keys } => match keys.first() {
       Absent => ""
       Present { value: _ } => join([", read before ", keys_text(keys: keys)], "")
     }
-    AfterIncidents { keys } => join([", read after ", keys_text(keys: keys)], "")
-    BetweenIncidents { after, before } => join([", read after ", keys_text(keys: after), " and before ", keys_text(keys: before)], "")
-    OrderUnrecorded { relative_to } => join([", order against ", keys_text(keys: relative_to), " unrecorded"], "")
+    product.electrical.continuity.AfterIncidents { keys } => join([", read after ", keys_text(keys: keys)], "")
+    product.electrical.continuity.BetweenIncidents { after, before } => join([", read after ", keys_text(keys: after), " and before ", keys_text(keys: before)], "")
+    product.electrical.continuity.OrderUnrecorded { relative_to } => join([", order against ", keys_text(keys: relative_to), " unrecorded"], "")
   }
 }
 
 fn node_voltage_text(o: NodeVoltageObservation) -> String {
   join([
-    terminal_text(t: o.at), " read ", value_text(v: o.value), " against ", terminal_text(t: o.reference), " with the source at ", to_string(volt_count(v: o.source)), " V", certainty_text(c: o.certainty),
-    if probe_record_inferred(r: o.record) { ", on probe points inferred from the operator's words" } else { "" },
+    product.electrical.continuity.terminal_text(t: o.at), " read ", value_text(v: o.value), " against ", product.electrical.continuity.terminal_text(t: o.reference), " with the source at ", to_string(std.measure.volt_count(v: o.source)), " V", certainty_text(c: o.certainty),
+    if product.electrical.continuity.probe_record_inferred(r: o.record) { ", on probe points inferred from the operator's words" } else { "" },
     order_text(o: o.order),
   ], "")
 }
@@ -506,32 +484,32 @@ fn range_text(r: MeterRange) -> String {
 
 fn polarity_text(o: ResistanceObservation) -> String {
   match o.polarity {
-    RedOnFirst => join([", red probe on ", terminal_text(t: o.first)], "")
-    RedOnSecond => join([", red probe on ", terminal_text(t: o.second)], "")
+    RedOnFirst => join([", red probe on ", product.electrical.continuity.terminal_text(t: o.first)], "")
+    RedOnSecond => join([", red probe on ", product.electrical.continuity.terminal_text(t: o.second)], "")
     PolarityUnrecorded => ""
   }
 }
 
 fn resistance_text(o: ResistanceObservation) -> String {
   join([
-    terminal_text(t: o.first), " to ", terminal_text(t: o.second), " read ", resistance_display_text(d: o.display), range_text(r: o.range), polarity_text(o: o), stability_text(s: o.stability),
+    product.electrical.continuity.terminal_text(t: o.first), " to ", product.electrical.continuity.terminal_text(t: o.second), " read ", resistance_display_text(d: o.display), range_text(r: o.range), polarity_text(o: o), stability_text(s: o.stability),
     certainty_text(c: o.certainty), order_text(o: o.order),
   ], "")
 }
 
-data range_agreement_factor: Nat = 2
+data range_agreement_factor: std.nat.Nat = 2
 
 type PairRangeStanding
-  = ReadingMovesWithRange { readings: List<ResistanceObservation>, lowest_ohms: Nat, highest_ohms: Nat }
-  | ReadingHoldsAcrossRanges { readings: List<ResistanceObservation>, lowest_ohms: Nat, highest_ohms: Nat }
-  | PairValuedOnOneRange { readings: List<ResistanceObservation> }
+  = ReadingMovesWithRange { readings: std.types.List<ResistanceObservation>, lowest_ohms: std.nat.Nat, highest_ohms: std.nat.Nat }
+  | ReadingHoldsAcrossRanges { readings: std.types.List<ResistanceObservation>, lowest_ohms: std.nat.Nat, highest_ohms: std.nat.Nat }
+  | PairValuedOnOneRange { readings: std.types.List<ResistanceObservation> }
   | PairRangeUnread
 
-fn observation_reads_pair(o: ResistanceObservation, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> Bool {
-  (terminal_ref_equal(a: o.first, b: a) && terminal_ref_equal(a: o.second, b: b)) || (terminal_ref_equal(a: o.first, b: b) && terminal_ref_equal(a: o.second, b: a))
+fn observation_reads_pair(o: ResistanceObservation, a: product.electrical.connectivity.ElectricalTerminalRef, b: product.electrical.connectivity.ElectricalTerminalRef) -> Bool {
+  (product.electrical.connectivity.terminal_ref_equal(a: o.first, b: a) && product.electrical.connectivity.terminal_ref_equal(a: o.second, b: b)) || (product.electrical.connectivity.terminal_ref_equal(a: o.first, b: b) && product.electrical.connectivity.terminal_ref_equal(a: o.second, b: a))
 }
 
-fn valued_ohms(o: ResistanceObservation) -> Nat? {
+fn valued_ohms(o: ResistanceObservation) -> std.nat.Nat? {
   match o.display {
     DisplayValue { ohms, approximate: _ } => match o.range {
       RangeFullScale { ohms: _ } => Present { value: ohms }
@@ -545,7 +523,7 @@ fn valued_ohms(o: ResistanceObservation) -> Nat? {
   }
 }
 
-fn recorded_full_scale(o: ResistanceObservation) -> Nat? {
+fn recorded_full_scale(o: ResistanceObservation) -> std.nat.Nat? {
   match o.range {
     RangeFullScale { ohms } => Present { value: ohms }
     AutoRanging => Absent
@@ -553,7 +531,7 @@ fn recorded_full_scale(o: ResistanceObservation) -> Nat? {
   }
 }
 
-fn distinct_full_scales(os: List<ResistanceObservation>) -> List<Nat> {
+fn distinct_full_scales(os: std.types.List<ResistanceObservation>) -> std.types.List<std.nat.Nat> {
   let scales = flat_map(os, o => match recorded_full_scale(o: o) { Present { value: n } => [n], Absent => [] })
   match scales.first() {
     Absent => []
@@ -561,7 +539,7 @@ fn distinct_full_scales(os: List<ResistanceObservation>) -> List<Nat> {
   }
 }
 
-fn pair_range_standing(os: List<ResistanceObservation>, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> PairRangeStanding {
+fn pair_range_standing(os: std.types.List<ResistanceObservation>, a: product.electrical.connectivity.ElectricalTerminalRef, b: product.electrical.connectivity.ElectricalTerminalRef) -> PairRangeStanding {
   let ranged = filter(os, o => observation_reads_pair(o: o, a: a, b: b)
     && match valued_ohms(o: o) { Present { value: _ } => true, Absent => false }
     && match recorded_full_scale(o: o) { Present { value: _ } => true, Absent => false })
@@ -569,8 +547,8 @@ fn pair_range_standing(os: List<ResistanceObservation>, a: ElectricalTerminalRef
   match ohms.first() {
     Absent => PairRangeUnread
     Present { value: f } => {
-      let lo = fold(ohms, init: f, f: (acc, n) => nat_min(a: acc, b: n))
-      let hi = fold(ohms, init: f, f: (acc, n) => nat_max(a: acc, b: n))
+      let lo = fold(ohms, init: f, f: (acc, n) => std.nat.nat_min(a: acc, b: n))
+      let hi = fold(ohms, init: f, f: (acc, n) => std.nat.nat_max(a: acc, b: n))
       if count(distinct_full_scales(os: ranged)) < 2 { PairValuedOnOneRange { readings: ranged } }
       else if hi > lo * range_agreement_factor { ReadingMovesWithRange { readings: ranged, lowest_ohms: lo, highest_ohms: hi } }
       else { ReadingHoldsAcrossRanges { readings: ranged, lowest_ohms: lo, highest_ohms: hi } }
@@ -587,27 +565,27 @@ fn pair_range_text(s: PairRangeStanding) -> String {
   }
 }
 
-data polarity_agreement_tenths: Nat = 1
+data polarity_agreement_tenths: std.nat.Nat = 1
 
 type PairPolarityStanding
-  = ReadsAlikeBothWays { red_on_first_ohms: Nat, red_on_second_ohms: Nat }
-  | ReadsDirectionally { red_on_first_ohms: Nat, red_on_second_ohms: Nat }
-  | ReadOneWayOnly { readings: List<ResistanceObservation> }
+  = ReadsAlikeBothWays { red_on_first_ohms: std.nat.Nat, red_on_second_ohms: std.nat.Nat }
+  | ReadsDirectionally { red_on_first_ohms: std.nat.Nat, red_on_second_ohms: std.nat.Nat }
+  | ReadOneWayOnly { readings: std.types.List<ResistanceObservation> }
   | PairPolarityUnread
 
-fn red_was_on(o: ResistanceObservation, a: ElectricalTerminalRef) -> Bool {
+fn red_was_on(o: ResistanceObservation, a: product.electrical.connectivity.ElectricalTerminalRef) -> Bool {
   match o.polarity {
-    RedOnFirst => terminal_ref_equal(a: o.first, b: a)
-    RedOnSecond => terminal_ref_equal(a: o.second, b: a)
+    RedOnFirst => product.electrical.connectivity.terminal_ref_equal(a: o.first, b: a)
+    RedOnSecond => product.electrical.connectivity.terminal_ref_equal(a: o.second, b: a)
     PolarityUnrecorded => false
   }
 }
 
-fn valued_with_red_on(os: List<ResistanceObservation>, a: ElectricalTerminalRef, b: ElectricalTerminalRef, red: ElectricalTerminalRef) -> List<Nat> {
+fn valued_with_red_on(os: std.types.List<ResistanceObservation>, a: product.electrical.connectivity.ElectricalTerminalRef, b: product.electrical.connectivity.ElectricalTerminalRef, red: product.electrical.connectivity.ElectricalTerminalRef) -> std.types.List<std.nat.Nat> {
   flat_map(filter(os, o => observation_reads_pair(o: o, a: a, b: b) && red_was_on(o: o, a: red)), o => match valued_ohms(o: o) { Present { value: n } => [n], Absent => [] })
 }
 
-fn pair_polarity_standing(os: List<ResistanceObservation>, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> PairPolarityStanding {
+fn pair_polarity_standing(os: std.types.List<ResistanceObservation>, a: product.electrical.connectivity.ElectricalTerminalRef, b: product.electrical.connectivity.ElectricalTerminalRef) -> PairPolarityStanding {
   let on_a = valued_with_red_on(os: os, a: a, b: b, red: a)
   let on_b = valued_with_red_on(os: os, a: a, b: b, red: b)
   match on_a.first() {
@@ -618,18 +596,18 @@ fn pair_polarity_standing(os: List<ResistanceObservation>, a: ElectricalTerminal
     Present { value: x } => match on_b.first() {
       Absent => ReadOneWayOnly { readings: filter(os, o => observation_reads_pair(o: o, a: a, b: b)) }
       Present { value: y } => {
-        let larger = nat_max(a: x, b: y)
-        let diff = larger - nat_min(a: x, b: y)
+        let larger = std.nat.nat_max(a: x, b: y)
+        let diff = larger - std.nat.nat_min(a: x, b: y)
         if diff * 10 <= larger * polarity_agreement_tenths { ReadsAlikeBothWays { red_on_first_ohms: x, red_on_second_ohms: y } } else { ReadsDirectionally { red_on_first_ohms: x, red_on_second_ohms: y } }
       }
     }
   }
 }
 
-fn pair_polarity_text(s: PairPolarityStanding, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> String {
+fn pair_polarity_text(s: PairPolarityStanding, a: product.electrical.connectivity.ElectricalTerminalRef, b: product.electrical.connectivity.ElectricalTerminalRef) -> String {
   match s {
-    ReadsAlikeBothWays { red_on_first_ohms, red_on_second_ohms } => join(["reads alike both ways (", to_string(red_on_first_ohms), " ohm with red on ", terminal_text(t: a), ", ", to_string(red_on_second_ohms), " ohm with red on ", terminal_text(t: b), ")"], "")
-    ReadsDirectionally { red_on_first_ohms, red_on_second_ohms } => join(["reads DIRECTIONALLY (", to_string(red_on_first_ohms), " ohm with red on ", terminal_text(t: a), ", ", to_string(red_on_second_ohms), " ohm with red on ", terminal_text(t: b), "): a path holding a junction, not a resistor"], "")
+    ReadsAlikeBothWays { red_on_first_ohms, red_on_second_ohms } => join(["reads alike both ways (", to_string(red_on_first_ohms), " ohm with red on ", product.electrical.continuity.terminal_text(t: a), ", ", to_string(red_on_second_ohms), " ohm with red on ", product.electrical.continuity.terminal_text(t: b), ")"], "")
+    ReadsDirectionally { red_on_first_ohms, red_on_second_ohms } => join(["reads DIRECTIONALLY (", to_string(red_on_first_ohms), " ohm with red on ", product.electrical.continuity.terminal_text(t: a), ", ", to_string(red_on_second_ohms), " ohm with red on ", product.electrical.continuity.terminal_text(t: b), "): a path holding a junction, not a resistor"], "")
     ReadOneWayOnly { readings } => join(["is read with the probes one way only (", to_string(count(readings)), " readings), so whether it holds a junction is unread"], "")
     PairPolarityUnread => "has no valued reading with a recorded probe polarity"
   }
@@ -645,6 +623,6 @@ fn inspection_text(d: DamageInspection) -> String {
 
 fn incident_text(i: BenchIncident) -> String {
   join([
-    "incident ", i.key as String, ": ", join(map(i.bridged, t => terminal_text(t: t)), " bridged to "), " (", i.observed as String, "; ", inspection_text(d: i.inspection), ")",
+    "incident ", i.key as String, ": ", join(map(i.bridged, t => product.electrical.continuity.terminal_text(t: t)), " bridged to "), " (", i.observed as String, "; ", inspection_text(d: i.inspection), ")",
   ], "")
 }

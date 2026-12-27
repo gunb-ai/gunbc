@@ -1,71 +1,47 @@
 module test.claim.orchestration_if_emit
 
-import v2.compiler.emit_orchestration { orch_emit_step, orch_emit_pipeline }
-import v2.extdeps.languages.bash_orchestration_emit { bash_orchestration_emit_medium }
-import v2.std.orchestration {
-  PipelineStep,
-  If,
-  Do,
-  Run,
-  Pipeline,
-  FailFast,
-  Predicate,
-  ExitZero,
-  StrEq,
-  StrEmpty,
-  StrNonempty,
-  Not,
-  And,
-  LogMatches,
-  RedirectSpec,
-  CaptureSpec,
-  DiscardAll,
-  IgnoreFail
-}
-import std.optional { Absent, Present }
-import v2.std.diagnostic { Accepted, None, Rejected }
 
 fn orch_if_streq_empty_then_golden() -> String {
   "if [ -z \"$1\" ]; then verdict=absent; fi"
 }
 
-fn orch_if_streq_empty_then_intent() -> PipelineStep {
+fn orch_if_streq_empty_then_intent() -> v2.std.orchestration.PipelineStep {
   v2.std.orchestration.If {
-    cond: StrEmpty { operand: "\"$1\"" },
-    then_: Pipeline {
+    cond: v2.std.orchestration.StrEmpty { operand: "\"$1\"" },
+    then_: v2.std.orchestration.Pipeline {
       steps: [
-        Do {
-          run: Run {
+        v2.std.orchestration.Do {
+          run: v2.std.orchestration.Run {
             command: "verdict=absent",
             env: Empty,
-            redirect: Absent,
-            capture: Absent
+            redirect: std.optional.Absent,
+            capture: std.optional.Absent
           }
         }
       ],
-      on_failure: FailFast
+      on_failure: v2.std.orchestration.FailFast
     },
-    else_: Absent
+    else_: std.optional.Absent
   }
 }
 
-fn orch_if_streq_empty_then_perturbed_intent() -> PipelineStep {
+fn orch_if_streq_empty_then_perturbed_intent() -> v2.std.orchestration.PipelineStep {
   v2.std.orchestration.If {
-    cond: StrEmpty { operand: "\"$2\"" },
-    then_: Pipeline {
+    cond: v2.std.orchestration.StrEmpty { operand: "\"$2\"" },
+    then_: v2.std.orchestration.Pipeline {
       steps: [
-        Do {
-          run: Run {
+        v2.std.orchestration.Do {
+          run: v2.std.orchestration.Run {
             command: "verdict=absent",
             env: Empty,
-            redirect: Absent,
-            capture: Absent
+            redirect: std.optional.Absent,
+            capture: std.optional.Absent
           }
         }
       ],
-      on_failure: FailFast
+      on_failure: v2.std.orchestration.FailFast
     },
-    else_: Absent
+    else_: std.optional.Absent
   }
 }
 
@@ -73,35 +49,35 @@ fn orch_if_streq_else_golden() -> String {
   "if [ \"$1\" = \"$2\" ]; then verdict=converged; else verdict=drifted; fi"
 }
 
-fn orch_if_streq_else_intent() -> PipelineStep {
+fn orch_if_streq_else_intent() -> v2.std.orchestration.PipelineStep {
   v2.std.orchestration.If {
-    cond: StrEq { lhs: "\"$1\"", rhs: "\"$2\"" },
-    then_: Pipeline {
+    cond: v2.std.orchestration.StrEq { lhs: "\"$1\"", rhs: "\"$2\"" },
+    then_: v2.std.orchestration.Pipeline {
       steps: [
-        Do {
-          run: Run {
+        v2.std.orchestration.Do {
+          run: v2.std.orchestration.Run {
             command: "verdict=converged",
             env: Empty,
-            redirect: Absent,
-            capture: Absent
+            redirect: std.optional.Absent,
+            capture: std.optional.Absent
           }
         }
       ],
-      on_failure: FailFast
+      on_failure: v2.std.orchestration.FailFast
     },
-    else_: Present {
-      value: Pipeline {
+    else_: std.optional.Present {
+      value: v2.std.orchestration.Pipeline {
         steps: [
-          Do {
-            run: Run {
+          v2.std.orchestration.Do {
+            run: v2.std.orchestration.Run {
               command: "verdict=drifted",
               env: Empty,
-              redirect: Absent,
-              capture: Absent
+              redirect: std.optional.Absent,
+              capture: std.optional.Absent
             }
           }
         ],
-        on_failure: FailFast
+        on_failure: v2.std.orchestration.FailFast
       }
     }
   }
@@ -111,32 +87,32 @@ fn orch_if_exit_zero_negated_golden() -> String {
   "if ! mkdir -p \"$7\"; then echo missing; fi"
 }
 
-fn orch_if_exit_zero_negated_intent() -> PipelineStep {
+fn orch_if_exit_zero_negated_intent() -> v2.std.orchestration.PipelineStep {
   v2.std.orchestration.If {
-    cond: Not {
-      inner: ExitZero {
-        run: Run {
+    cond: v2.std.orchestration.Not {
+      inner: v2.std.orchestration.ExitZero {
+        run: v2.std.orchestration.Run {
           command: "mkdir -p \"$7\"",
           env: Empty,
-          redirect: Absent,
-          capture: Absent
+          redirect: std.optional.Absent,
+          capture: std.optional.Absent
         }
       }
     },
-    then_: Pipeline {
+    then_: v2.std.orchestration.Pipeline {
       steps: [
-        Do {
-          run: Run {
+        v2.std.orchestration.Do {
+          run: v2.std.orchestration.Run {
             command: "echo missing",
             env: Empty,
-            redirect: Absent,
-            capture: Absent
+            redirect: std.optional.Absent,
+            capture: std.optional.Absent
           }
         }
       ],
-      on_failure: FailFast
+      on_failure: v2.std.orchestration.FailFast
     },
-    else_: Absent
+    else_: std.optional.Absent
   }
 }
 
@@ -144,30 +120,30 @@ fn orch_if_run_redirect_ignore_fail_golden() -> String {
   "if (cd \"$checkout\" && git fetch --prune origin) >/dev/null 2>&1 || true; then echo ok; fi"
 }
 
-fn orch_if_run_redirect_ignore_fail_intent() -> PipelineStep {
+fn orch_if_run_redirect_ignore_fail_intent() -> v2.std.orchestration.PipelineStep {
   v2.std.orchestration.If {
-    cond: ExitZero {
-      run: Run {
+    cond: v2.std.orchestration.ExitZero {
+      run: v2.std.orchestration.Run {
         command: "(cd \"$checkout\" && git fetch --prune origin)",
         env: Empty,
-        redirect: Present { value: DiscardAll },
-        capture: Present { value: IgnoreFail }
+        redirect: std.optional.Present { value: v2.std.orchestration.DiscardAll },
+        capture: std.optional.Present { value: v2.std.orchestration.IgnoreFail }
       }
     },
-    then_: Pipeline {
+    then_: v2.std.orchestration.Pipeline {
       steps: [
-        Do {
-          run: Run {
+        v2.std.orchestration.Do {
+          run: v2.std.orchestration.Run {
             command: "echo ok",
             env: Empty,
-            redirect: Absent,
-            capture: Absent
+            redirect: std.optional.Absent,
+            capture: std.optional.Absent
           }
         }
       ],
-      on_failure: FailFast
+      on_failure: v2.std.orchestration.FailFast
     },
-    else_: Absent
+    else_: std.optional.Absent
   }
 }
 
@@ -175,26 +151,26 @@ fn orch_if_log_matches_golden() -> String {
   "if grep -qiE 'EAGAIN|Resource temporarily unavailable' \"$BUILD_LOG\"; then echo retry; fi"
 }
 
-fn orch_if_log_matches_intent() -> PipelineStep {
+fn orch_if_log_matches_intent() -> v2.std.orchestration.PipelineStep {
   v2.std.orchestration.If {
-    cond: LogMatches {
+    cond: v2.std.orchestration.LogMatches {
       source: "\"$BUILD_LOG\"",
       pattern: "EAGAIN|Resource temporarily unavailable"
     },
-    then_: Pipeline {
+    then_: v2.std.orchestration.Pipeline {
       steps: [
-        Do {
-          run: Run {
+        v2.std.orchestration.Do {
+          run: v2.std.orchestration.Run {
             command: "echo retry",
             env: Empty,
-            redirect: Absent,
-            capture: Absent
+            redirect: std.optional.Absent,
+            capture: std.optional.Absent
           }
         }
       ],
-      on_failure: FailFast
+      on_failure: v2.std.orchestration.FailFast
     },
-    else_: Absent
+    else_: std.optional.Absent
   }
 }
 
@@ -202,81 +178,81 @@ fn orch_if_and_tests_golden() -> String {
   "if [ -n \"$ctrl_pin\" ] && [ -n \"$dag_pin\" ]; then pin_ok=1; fi"
 }
 
-fn orch_if_and_tests_intent() -> PipelineStep {
+fn orch_if_and_tests_intent() -> v2.std.orchestration.PipelineStep {
   v2.std.orchestration.If {
     cond: v2.std.orchestration.And {
-      lhs: StrNonempty { operand: "\"$ctrl_pin\"" },
-      rhs: StrNonempty { operand: "\"$dag_pin\"" }
+      lhs: v2.std.orchestration.StrNonempty { operand: "\"$ctrl_pin\"" },
+      rhs: v2.std.orchestration.StrNonempty { operand: "\"$dag_pin\"" }
     },
-    then_: Pipeline {
+    then_: v2.std.orchestration.Pipeline {
       steps: [
-        Do {
-          run: Run {
+        v2.std.orchestration.Do {
+          run: v2.std.orchestration.Run {
             command: "pin_ok=1",
             env: Empty,
-            redirect: Absent,
-            capture: Absent
+            redirect: std.optional.Absent,
+            capture: std.optional.Absent
           }
         }
       ],
-      on_failure: FailFast
+      on_failure: v2.std.orchestration.FailFast
     },
-    else_: Absent
+    else_: std.optional.Absent
   }
 }
 
 test fn orch_if_streq_empty_then_holds() -> Bool {
-  match orch_emit_step(s: orch_if_streq_empty_then_intent(), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: dg } =>
-      (source.carried == orch_if_streq_empty_then_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.emit_orchestration.orch_emit_step(s: orch_if_streq_empty_then_intent(), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: dg } =>
+      (source.carried == orch_if_streq_empty_then_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn orch_if_streq_empty_then_has_teeth_holds() -> Bool {
-  match orch_emit_step(s: orch_if_streq_empty_then_perturbed_intent(), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: _ } =>
+  match v2.compiler.emit_orchestration.orch_emit_step(s: orch_if_streq_empty_then_perturbed_intent(), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
       source.carried != orch_if_streq_empty_then_golden()
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn orch_if_streq_else_holds() -> Bool {
-  match orch_emit_step(s: orch_if_streq_else_intent(), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: dg } =>
-      (source.carried == orch_if_streq_else_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.emit_orchestration.orch_emit_step(s: orch_if_streq_else_intent(), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: dg } =>
+      (source.carried == orch_if_streq_else_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn orch_if_exit_zero_negated_holds() -> Bool {
-  match orch_emit_step(s: orch_if_exit_zero_negated_intent(), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: dg } =>
-      (source.carried == orch_if_exit_zero_negated_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.emit_orchestration.orch_emit_step(s: orch_if_exit_zero_negated_intent(), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: dg } =>
+      (source.carried == orch_if_exit_zero_negated_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn orch_if_run_redirect_ignore_fail_holds() -> Bool {
-  match orch_emit_step(s: orch_if_run_redirect_ignore_fail_intent(), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: dg } =>
-      (source.carried == orch_if_run_redirect_ignore_fail_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.emit_orchestration.orch_emit_step(s: orch_if_run_redirect_ignore_fail_intent(), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: dg } =>
+      (source.carried == orch_if_run_redirect_ignore_fail_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn orch_if_log_matches_holds() -> Bool {
-  match orch_emit_step(s: orch_if_log_matches_intent(), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: dg } =>
-      (source.carried == orch_if_log_matches_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.emit_orchestration.orch_emit_step(s: orch_if_log_matches_intent(), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: dg } =>
+      (source.carried == orch_if_log_matches_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn orch_if_and_tests_holds() -> Bool {
-  match orch_emit_step(s: orch_if_and_tests_intent(), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: dg } =>
-      (source.carried == orch_if_and_tests_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.emit_orchestration.orch_emit_step(s: orch_if_and_tests_intent(), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: dg } =>
+      (source.carried == orch_if_and_tests_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

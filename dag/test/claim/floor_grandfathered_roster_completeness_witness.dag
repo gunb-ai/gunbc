@@ -1,55 +1,20 @@
 module test.claim.floor_grandfathered_roster_completeness_witness
 
-import v2.std.integer { Int, int_add, int_eq, int_gt }
-import v2.std.text { String }
-import std.types { NonEmptyStr, List }
-import std.optional { Optional, Present, Absent }
-import std.measure { EvalStepCount, eval_step_count_value }
-import std.algebra { Cons, Empty, length }
-import std.content_hash { Sha256DigestHex }
-import v2.workflow.floor_grandfathered_roster {
-  GrandfatheredPopulationReport,
-  RosterPopulationAdoption, RosterPopulationAdmitted, RefusedPullRequestRun, RefusedIncompleteRun,
-  RefusedCheckMissingFromRoster, RefusedRosterCoversWholeCorpus,
-  floor_grandfathered_population, floor_grandfathered_population_prefix_total,
-  floor_grandfathered_completeness_probes,
-  roster_population_adoption_verdict, first_check_missing_from_roster,
-  population_sites_total, population_planned_total, population_declined_total,
-  population_source, population_reach, population_standing, population_instrument_sha256,
-  floor_grandfathered_chunks, grandfathered_in_chunks, removal_withdraws, floor_grandfathered_removals,
-  floor_grandfathered_cut_size,
-  PopulationSource, FullRoutedPopulationRun, PullRequestRun,
-  PopulationReach, ReachedWholeRoutedPopulation, ReachedLessThanWholeRoutedPopulation,
-  floor_grandfathered_at_cut_group_00, floor_grandfathered_at_cut_group_01,
-  floor_grandfathered_at_cut_group_02, floor_grandfathered_at_cut_group_03,
-  floor_grandfathered_at_cut_group_04, floor_grandfathered_at_cut_group_05,
-  floor_grandfathered_at_cut_group_06, floor_grandfathered_at_cut_group_07,
-  floor_grandfathered_at_cut_group_08,
-  floor_grandfathered_at_cut_rows, floor_grandfathered_recovered_rows,
-  floor_grandfathered_at_cut_row_total, floor_grandfathered_recovered_row_total,
-  floor_grandfathered_recovered_region, first_recovered_row_divergence,
-  floor_grandfathered_roster_adoption,
-}
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
-import v2.workflow.required_floor {
-  ClaimCeilingTier, GrandfatheredTier, NewWitnessTier,
-  claim_ceiling_tier, claim_ceiling_eval_step_budget, claim_eval_step_budget_for_identity,
-}
 
 fn fixture_report(
-  source: PopulationSource,
-  reach: PopulationReach,
+  source: v2.workflow.floor_grandfathered_roster.PopulationSource,
+  reach: v2.workflow.floor_grandfathered_roster.PopulationReach,
   sites: Int,
   planned: Int,
   declined: Int,
-) -> GrandfatheredPopulationReport {
-  GrandfatheredPopulationReport {
-    producer: "fixture" as NonEmptyStr,
-    instrument_sha256: "0000000000000000000000000000000000000000000000000000000000000000" as Sha256DigestHex,
-    at_sha: "0000000000000000000000000000000000000000" as NonEmptyStr,
+) -> v2.workflow.floor_grandfathered_roster.GrandfatheredPopulationReport {
+  v2.workflow.floor_grandfathered_roster.GrandfatheredPopulationReport {
+    producer: "fixture" as std.types.NonEmptyStr,
+    instrument_sha256: "0000000000000000000000000000000000000000000000000000000000000000" as std.content_hash.Sha256DigestHex,
+    at_sha: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr,
     source: source,
     reach: reach,
-    standing: TranscribedUncited { read_obligation: "fixture: no figure here is read for a fact about the corpus" as NonEmptyStr },
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture: no figure here is read for a fact about the corpus" as std.types.NonEmptyStr },
     sites_total: sites,
     planned_total: planned,
     declined_long_module: declined,
@@ -59,369 +24,369 @@ fn fixture_report(
   }
 }
 
-fn admissible_report() -> GrandfatheredPopulationReport {
+fn admissible_report() -> v2.workflow.floor_grandfathered_roster.GrandfatheredPopulationReport {
   fixture_report(
-    source: FullRoutedPopulationRun { roots: "dag/ + src/v2/" as NonEmptyStr },
-    reach: ReachedWholeRoutedPopulation,
+    source: v2.workflow.floor_grandfathered_roster.FullRoutedPopulationRun { roots: "dag/ + src/v2/" as std.types.NonEmptyStr },
+    reach: v2.workflow.floor_grandfathered_roster.ReachedWholeRoutedPopulation,
     sites: 100, planned: 60, declined: 40,
   )
 }
 
-fn fixture_chunks_three() -> List<List<String>> {
-  Cons {
-    head: Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.c", tail: Empty {} } } },
-    tail: Empty {},
+fn fixture_chunks_three() -> std.types.List<std.types.List<String>> {
+  std.algebra.Cons {
+    head: std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } } },
+    tail: std.algebra.Empty {},
   }
 }
 
-fn fixture_rows_three() -> List<String> {
-  Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.c", tail: Empty {} } } }
+fn fixture_rows_three() -> std.types.List<String> {
+  std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } } }
 }
 
 test fn the_producer_report_closes_in_both_directions() -> Bool {
-  int_eq(a: floor_grandfathered_population_prefix_total(), b: population_planned_total(report: floor_grandfathered_population))
-    && int_eq(
-         a: int_add(a: population_planned_total(report: floor_grandfathered_population),
-                    b: population_declined_total(report: floor_grandfathered_population)),
-         b: population_sites_total(report: floor_grandfathered_population),
+  v2.std.integer.int_eq(a: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population_prefix_total(), b: v2.workflow.floor_grandfathered_roster.population_planned_total(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population))
+    && v2.std.integer.int_eq(
+         a: v2.std.integer.int_add(a: v2.workflow.floor_grandfathered_roster.population_planned_total(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population),
+                    b: v2.workflow.floor_grandfathered_roster.population_declined_total(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population)),
+         b: v2.workflow.floor_grandfathered_roster.population_sites_total(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population),
        )
-    && (match population_reach(report: floor_grandfathered_population) {
-         ReachedWholeRoutedPopulation => true
-         ReachedLessThanWholeRoutedPopulation { reached_sites: _ } => false
+    && (match v2.workflow.floor_grandfathered_roster.population_reach(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population) {
+         v2.workflow.floor_grandfathered_roster.ReachedWholeRoutedPopulation => true
+         v2.workflow.floor_grandfathered_roster.ReachedLessThanWholeRoutedPopulation { reached_sites: _ } => false
        })
-    && int_gt(a: population_sites_total(report: floor_grandfathered_population),
-              b: population_planned_total(report: floor_grandfathered_population))
+    && v2.std.integer.int_gt(a: v2.workflow.floor_grandfathered_roster.population_sites_total(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population),
+              b: v2.workflow.floor_grandfathered_roster.population_planned_total(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population))
 }
 
 test fn the_named_completeness_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_completeness_probes, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_completeness_probes, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn a_run_that_reported_reaching_less_than_the_whole_population_refuses() -> Bool {
-  match roster_population_adoption_verdict(
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
     report: fixture_report(
-      source: FullRoutedPopulationRun { roots: "dag/ + src/v2/" as NonEmptyStr },
-      reach: ReachedLessThanWholeRoutedPopulation { reached_sites: 40 },
+      source: (v2.workflow.floor_grandfathered_roster.FullRoutedPopulationRun { roots: "dag/ + src/v2/" as std.types.NonEmptyStr }),
+      reach: (v2.workflow.floor_grandfathered_roster.ReachedLessThanWholeRoutedPopulation { reached_sites: 40 }),
       sites: 100, planned: 60, declined: 40,
     ),
     prefix_total: 60,
     roster_rows: 60,
-    first_missing: Absent {},
+    first_missing: (std.optional.Absent {}),
   ) {
-    RosterPopulationAdmitted => false
-    RefusedIncompleteRun { sites_total: s, planned_total: p, prefix_total: pt, arm_total: at } =>
-      int_eq(a: s, b: 100) && int_eq(a: p, b: 60) && int_eq(a: pt, b: 60) && int_eq(a: at, b: 100)
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => false
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: s, planned_total: p, prefix_total: pt, arm_total: at } =>
+      v2.std.integer.int_eq(a: s, b: 100) && v2.std.integer.int_eq(a: p, b: 60) && v2.std.integer.int_eq(a: pt, b: 60) && v2.std.integer.int_eq(a: at, b: 100)
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
 }
 
 test fn a_report_whose_prefix_rows_do_not_sum_to_its_planned_total_refuses() -> Bool {
-  match roster_population_adoption_verdict(
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
     report: admissible_report(),
     prefix_total: 3751,
     roster_rows: 60,
-    first_missing: Absent {},
+    first_missing: (std.optional.Absent {}),
   ) {
-    RosterPopulationAdmitted => false
-    RefusedIncompleteRun { sites_total: _, planned_total: p, prefix_total: pt, arm_total: _ } =>
-      int_eq(a: p, b: 60) && int_eq(a: pt, b: 3751)
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => false
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: _, planned_total: p, prefix_total: pt, arm_total: _ } =>
+      v2.std.integer.int_eq(a: p, b: 60) && v2.std.integer.int_eq(a: pt, b: 3751)
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
 }
 
 test fn a_report_whose_arms_do_not_sum_to_the_site_census_refuses() -> Bool {
-  match roster_population_adoption_verdict(
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
     report: fixture_report(
-      source: FullRoutedPopulationRun { roots: "dag/ + src/v2/" as NonEmptyStr },
-      reach: ReachedWholeRoutedPopulation,
+      source: (v2.workflow.floor_grandfathered_roster.FullRoutedPopulationRun { roots: "dag/ + src/v2/" as std.types.NonEmptyStr }),
+      reach: v2.workflow.floor_grandfathered_roster.ReachedWholeRoutedPopulation,
       sites: 100, planned: 60, declined: 39,
     ),
     prefix_total: 60,
     roster_rows: 60,
-    first_missing: Absent {},
+    first_missing: (std.optional.Absent {}),
   ) {
-    RosterPopulationAdmitted => false
-    RefusedIncompleteRun { sites_total: s, planned_total: p, prefix_total: _, arm_total: at } =>
-      int_eq(a: s, b: 100) && int_eq(a: p, b: 60) && int_eq(a: at, b: 99)
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => false
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: s, planned_total: p, prefix_total: _, arm_total: at } =>
+      v2.std.integer.int_eq(a: s, b: 100) && v2.std.integer.int_eq(a: p, b: 60) && v2.std.integer.int_eq(a: at, b: 99)
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
 }
 
 test fn an_admissible_population_report_is_adopted() -> Bool {
-  match roster_population_adoption_verdict(
-      report: admissible_report(), prefix_total: 60, roster_rows: 60, first_missing: Absent {},
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
+      report: admissible_report(), prefix_total: 60, roster_rows: 60, first_missing: (std.optional.Absent {}),
     ) {
-    RosterPopulationAdmitted => true
-    RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => true
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
 }
 
 test fn a_list_drawn_from_a_pull_request_run_refuses_on_that_ground_alone() -> Bool {
-  match roster_population_adoption_verdict(
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
     report: fixture_report(
-      source: PullRequestRun { pr_number: 5058 },
-      reach: ReachedWholeRoutedPopulation,
+      source: (v2.workflow.floor_grandfathered_roster.PullRequestRun { pr_number: 5058 }),
+      reach: v2.workflow.floor_grandfathered_roster.ReachedWholeRoutedPopulation,
       sites: 100, planned: 60, declined: 40,
     ),
     prefix_total: 60,
     roster_rows: 60,
-    first_missing: Absent {},
+    first_missing: (std.optional.Absent {}),
   ) {
-    RosterPopulationAdmitted => false
-    RefusedPullRequestRun { pr_number: n } => int_eq(a: n, b: 5058)
-    RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => false
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: n } => v2.std.integer.int_eq(a: n, b: 5058)
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
 }
 
 test fn the_same_report_from_a_full_population_run_is_adopted() -> Bool {
-  match roster_population_adoption_verdict(
-      report: admissible_report(), prefix_total: 60, roster_rows: 60, first_missing: Absent {},
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
+      report: admissible_report(), prefix_total: 60, roster_rows: 60, first_missing: (std.optional.Absent {}),
     ) {
-    RosterPopulationAdmitted => true
-    RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => true
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
 }
 
 test fn a_planned_check_missing_from_the_list_is_named_as_a_finding() -> Bool {
-  match roster_population_adoption_verdict(
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
     report: admissible_report(),
     prefix_total: 60,
     roster_rows: 60,
-    first_missing: first_check_missing_from_roster(
-      rows: Cons { head: "m.a", tail: Cons { head: "m.MISSING", tail: Cons { head: "m.c", tail: Empty {} } } },
+    first_missing: v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(
+      rows: (std.algebra.Cons { head: "m.a", tail: (std.algebra.Cons { head: "m.MISSING", tail: (std.algebra.Cons { head: "m.c", tail: (std.algebra.Empty {}) }) }) }),
       chunks: fixture_chunks_three(),
     ),
   ) {
-    RosterPopulationAdmitted => false
-    RefusedCheckMissingFromRoster { identity: i } => (i == "m.MISSING")
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: i } => (i == "m.MISSING")
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
 }
 
 test fn rows_the_list_holds_yield_no_finding_and_are_adopted() -> Bool {
-  match first_check_missing_from_roster(rows: fixture_rows_three(), chunks: fixture_chunks_three()) {
-    Present { value: v } => false
-    Absent {} => match roster_population_adoption_verdict(
-        report: admissible_report(), prefix_total: 60, roster_rows: 60, first_missing: Absent {},
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: fixture_rows_three(), chunks: fixture_chunks_three()) {
+    std.optional.Present { value: v } => false
+    std.optional.Absent {} => match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
+        report: admissible_report(), prefix_total: 60, roster_rows: 60, first_missing: (std.optional.Absent {}),
       ) {
-    RosterPopulationAdmitted => true
-    RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => true
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
   }
 }
 
 test fn a_list_as_large_as_the_corpus_refuses() -> Bool {
-  match roster_population_adoption_verdict(
-    report: admissible_report(), prefix_total: 60, roster_rows: 100, first_missing: Absent {},
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
+    report: admissible_report(), prefix_total: 60, roster_rows: 100, first_missing: (std.optional.Absent {}),
   ) {
-    RefusedRosterCoversWholeCorpus { roster_rows: r, sites_total: s } => int_eq(a: r, b: 100) && int_eq(a: s, b: 100)
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: r, sites_total: s } => v2.std.integer.int_eq(a: r, b: 100) && v2.std.integer.int_eq(a: s, b: 100)
     _ => false
   }
 }
 
 test fn a_list_larger_than_the_corpus_refuses() -> Bool {
-  match roster_population_adoption_verdict(
-    report: admissible_report(), prefix_total: 60, roster_rows: 101, first_missing: Absent {},
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
+    report: admissible_report(), prefix_total: 60, roster_rows: 101, first_missing: (std.optional.Absent {}),
   ) {
-    RefusedRosterCoversWholeCorpus { roster_rows: r, sites_total: _ } => int_eq(a: r, b: 101)
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: r, sites_total: _ } => v2.std.integer.int_eq(a: r, b: 101)
     _ => false
   }
 }
 
 test fn a_list_smaller_than_the_corpus_is_adopted() -> Bool {
-  match roster_population_adoption_verdict(
-      report: admissible_report(), prefix_total: 60, roster_rows: 99, first_missing: Absent {},
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
+      report: admissible_report(), prefix_total: 60, roster_rows: 99, first_missing: (std.optional.Absent {}),
     ) {
-    RosterPopulationAdmitted => true
-    RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => true
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
 }
 
 test fn the_two_allowances_are_distinguished_by_the_tier_authority() -> Bool {
-  int_gt(
-    a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})),
-    b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})),
+  v2.std.integer.int_gt(
+    a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})),
+    b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
   )
-    && match claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses") {
-         GrandfatheredTier {} => true
-         NewWitnessTier {} => false
+    && match v2.workflow.required_floor.claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses") {
+         v2.workflow.required_floor.GrandfatheredTier {} => true
+         v2.workflow.required_floor.NewWitnessTier {} => false
        }
 }
 
 test fn a_name_the_list_has_never_seen_answers_the_tighter_allowance() -> Bool {
-  match claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses_post_cut_rename_of_the_same_witness") {
-    GrandfatheredTier {} => false
-    NewWitnessTier {} => true
+  match v2.workflow.required_floor.claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses_post_cut_rename_of_the_same_witness") {
+    v2.workflow.required_floor.GrandfatheredTier {} => false
+    v2.workflow.required_floor.NewWitnessTier {} => true
   }
 }
 
 test fn the_measured_population_report_is_adopted_by_the_verdict() -> Bool {
-  match roster_population_adoption_verdict(
-      report: floor_grandfathered_population,
-      prefix_total: floor_grandfathered_population_prefix_total(),
-      roster_rows: floor_grandfathered_cut_size(),
-      first_missing: first_check_missing_from_roster(
-        rows: floor_grandfathered_completeness_probes,
-        chunks: floor_grandfathered_chunks(),
+  match v2.workflow.floor_grandfathered_roster.roster_population_adoption_verdict(
+      report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population,
+      prefix_total: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population_prefix_total(),
+      roster_rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_cut_size(),
+      first_missing: v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(
+        rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_completeness_probes,
+        chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks(),
       ),
     ) {
-    RosterPopulationAdmitted => true
-    RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => true
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
-    && int_gt(a: floor_grandfathered_cut_size(), b: 3000)
-    && int_gt(a: population_sites_total(report: floor_grandfathered_population), b: floor_grandfathered_cut_size())
+    && v2.std.integer.int_gt(a: v2.workflow.floor_grandfathered_roster.floor_grandfathered_cut_size(), b: 3000)
+    && v2.std.integer.int_gt(a: v2.workflow.floor_grandfathered_roster.population_sites_total(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population), b: v2.workflow.floor_grandfathered_roster.floor_grandfathered_cut_size())
 }
 
 test fn the_previously_misclassified_check_sits_in_the_older_allowance() -> Bool {
-  match claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses") {
-    GrandfatheredTier {} => int_eq(
-      a: eval_step_count_value(s: claim_eval_step_budget_for_identity(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses")),
-      b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})),
+  match v2.workflow.required_floor.claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses") {
+    v2.workflow.required_floor.GrandfatheredTier {} => v2.std.integer.int_eq(
+      a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses")),
+      b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})),
     )
-    NewWitnessTier {} => false
+    v2.workflow.required_floor.NewWitnessTier {} => false
   }
 }
 
 test fn no_typed_removal_withdraws_the_first_three_completeness_rows() -> Bool {
-  removal_withdraws(name: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.a_field_label_sharing_an_ambiguous_name_does_not_refuse", removals: floor_grandfathered_removals) == false
-    && removal_withdraws(name: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses", removals: floor_grandfathered_removals) == false
-    && removal_withdraws(name: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_corpus_roster_nonempty", removals: floor_grandfathered_removals) == false
+  v2.workflow.floor_grandfathered_roster.removal_withdraws(name: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.a_field_label_sharing_an_ambiguous_name_does_not_refuse", removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals) == false
+    && v2.workflow.floor_grandfathered_roster.removal_withdraws(name: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses", removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals) == false
+    && v2.workflow.floor_grandfathered_roster.removal_withdraws(name: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_corpus_roster_nonempty", removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals) == false
 }
 
 test fn no_typed_removal_withdraws_the_last_three_completeness_rows() -> Bool {
-  removal_withdraws(name: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_corpus_roster_dedupes_decl_facts", removals: floor_grandfathered_removals) == false
-    && removal_withdraws(name: "v2.test.claim.fold_lowering.algebra_carrying_fold_is_step_form_unresolved", removals: floor_grandfathered_removals) == false
-    && removal_withdraws(name: "v2.test.floor_enrolment_margin.a_bound_with_no_ceiling_blocks_under_a_cause_distinct_from_both_neighbours", removals: floor_grandfathered_removals) == false
+  v2.workflow.floor_grandfathered_roster.removal_withdraws(name: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_corpus_roster_dedupes_decl_facts", removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals) == false
+    && v2.workflow.floor_grandfathered_roster.removal_withdraws(name: "v2.test.claim.fold_lowering.algebra_carrying_fold_is_step_form_unresolved", removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals) == false
+    && v2.workflow.floor_grandfathered_roster.removal_withdraws(name: "v2.test.floor_enrolment_margin.a_bound_with_no_ceiling_blocks_under_a_cause_distinct_from_both_neighbours", removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals) == false
 }
 
 test fn the_at_cut_group_00_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_at_cut_group_00, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_group_00, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn the_at_cut_group_01_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_at_cut_group_01, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_group_01, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn the_at_cut_group_02_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_at_cut_group_02, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_group_02, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn the_at_cut_group_03_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_at_cut_group_03, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_group_03, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn the_at_cut_group_04_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_at_cut_group_04, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_group_04, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn the_at_cut_group_05_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_at_cut_group_05, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_group_05, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn the_at_cut_group_06_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_at_cut_group_06, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_group_06, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn the_at_cut_group_07_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_at_cut_group_07, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_group_07, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn the_at_cut_group_08_rows_are_held_by_the_list() -> Bool {
-  match first_check_missing_from_roster(rows: floor_grandfathered_at_cut_group_08, chunks: floor_grandfathered_chunks()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_check_missing_from_roster(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_group_08, chunks: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunks()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 
 test fn the_at_cut_population_carries_every_recovered_row() -> Bool {
-  int_eq(a: floor_grandfathered_at_cut_row_total(), b: 135)
-    && int_eq(a: floor_grandfathered_recovered_row_total(), b: 135)
+  v2.std.integer.int_eq(a: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_row_total(), b: 135)
+    && v2.std.integer.int_eq(a: v2.workflow.floor_grandfathered_roster.floor_grandfathered_recovered_row_total(), b: 135)
 }
 
 test fn the_recovered_region_is_the_at_cut_population_row_for_row() -> Bool {
-  match first_recovered_row_divergence(rows: floor_grandfathered_at_cut_rows(),
-                                       region: floor_grandfathered_recovered_rows()) {
-    Absent {} => true
-    Present { value: v } => false
+  match v2.workflow.floor_grandfathered_roster.first_recovered_row_divergence(rows: v2.workflow.floor_grandfathered_roster.floor_grandfathered_at_cut_rows(),
+                                       region: v2.workflow.floor_grandfathered_roster.floor_grandfathered_recovered_rows()) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: v } => false
   }
 }
 
 test fn the_live_roster_data_yields_an_adoption_verdict_that_admits() -> Bool {
-  match floor_grandfathered_roster_adoption() {
-    RosterPopulationAdmitted => true
-    RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
-    RefusedPullRequestRun { pr_number: _ } => false
-    RefusedCheckMissingFromRoster { identity: _ } => false
-    RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
+  match v2.workflow.floor_grandfathered_roster.floor_grandfathered_roster_adoption() {
+    v2.workflow.floor_grandfathered_roster.RosterPopulationAdmitted => true
+    v2.workflow.floor_grandfathered_roster.RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedPullRequestRun { pr_number: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedCheckMissingFromRoster { identity: _ } => false
+    v2.workflow.floor_grandfathered_roster.RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
   }
 }
 
-fn live_population_standing() -> CitedFigureStanding {
-  population_standing(report: floor_grandfathered_population)
+fn live_population_standing() -> extdeps.external_authority.CitedFigureStanding {
+  v2.workflow.floor_grandfathered_roster.population_standing(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population)
 }
 
 test fn the_population_figures_carry_a_read_obligation_and_not_a_receipt() -> Bool {
-  match cited_figure_read_obligation(standing: live_population_standing()) {
-    Present { value: _ } => true
-    Absent {} => false
+  match extdeps.external_authority.cited_figure_read_obligation(standing: live_population_standing()) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent {} => false
   }
 }
 
 test fn the_population_run_reference_is_the_digest_of_the_binary_that_produced_the_figures() -> Bool {
-  population_instrument_sha256(report: floor_grandfathered_population)
+  v2.workflow.floor_grandfathered_roster.population_instrument_sha256(report: v2.workflow.floor_grandfathered_roster.floor_grandfathered_population)
     == "fab6957cb4e614d42efb8e4ad00832c0a585ad7f37f10e6c874a3f6920d463fe"
 }
 
@@ -434,22 +399,22 @@ fn an_identity_no_roster_holds() -> String {
 }
 
 test fn the_recovered_check_is_tiered_as_older_work_at_this_roster() -> Bool {
-  match claim_ceiling_tier(identity: the_recovered_check_identity()) {
-    GrandfatheredTier {} => true
-    NewWitnessTier {} => false
+  match v2.workflow.required_floor.claim_ceiling_tier(identity: the_recovered_check_identity()) {
+    v2.workflow.required_floor.GrandfatheredTier {} => true
+    v2.workflow.required_floor.NewWitnessTier {} => false
   }
 }
 
 test fn the_recovered_check_is_measured_against_the_older_allowance_at_this_roster() -> Bool {
-  int_eq(
-    a: eval_step_count_value(s: claim_eval_step_budget_for_identity(identity: the_recovered_check_identity())),
-    b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})),
+  v2.std.integer.int_eq(
+    a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: the_recovered_check_identity())),
+    b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})),
   )
 }
 
 test fn an_identity_no_roster_holds_is_still_measured_against_the_new_witness_envelope() -> Bool {
-  int_eq(
-    a: eval_step_count_value(s: claim_eval_step_budget_for_identity(identity: an_identity_no_roster_holds())),
-    b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})),
+  v2.std.integer.int_eq(
+    a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: an_identity_no_roster_holds())),
+    b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
   )
 }

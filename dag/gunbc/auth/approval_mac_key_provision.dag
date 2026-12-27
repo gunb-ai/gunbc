@@ -1,82 +1,54 @@
 module gunbc.auth.approval_mac_key_provision
 
-import std.types { Bool, Int, List, NonEmptyStr, String, Secret }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import std.encoding { base64_decode, Standard }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused, uint8_octets_of_ints }
-import std.algebra { trim }
-import extdeps.numeric.base16 { base16_encode_lower }
-import extdeps.entropy { Urandom }
-import extdeps.cloud.gcp.secret_manager
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, classify_rest_refusal, RestExchangeStatusRefused, RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable, RestReadExchange }
-import gunbc.secret_provision { SecretRef, SecretProvisionAttemptIdentity, fleet_secrets_gcp_project }
-import gunbc.secret_provision_actuator {
-  observe_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused,
-  create_secret_for_attempt, SecretCreatedForAttempt, SecretCreationOutcome,
-  ObservedSecretContainer, version_add_capability_for_observed_container, add_initial_version,
-  VersionAdditionOutcome, VersionAddedAndVerified, VersionAddedButUnverified,
-  snapshot_minted_secret, CredentialSnapshotTaken, CredentialSnapshotRefused, CredentialSnapshotRefusedResidueRemains,
-  verified_version, verified_snapshot_identity,
-}
-import std.delivery { Answered, is_open, may_resend_non_idempotent }
-import gunbc.auth.access_token_source { OperatorSuppliedToken, read_supplied_access_token, SuppliedTokenReady, SuppliedTokenUnavailable }
-import gunbc.auth.gcp_secret_access { secret_access_ensure_for }
-import gunbc.auth.fleet_secret_accessor_roster { FleetAccessorGrantRow, fleet_accessor_grant, approval_capability_mac_key_accessor_row, approval_submission_mac_key_accessor_row, approval_store_receipt_mac_key_accessor_row }
-import gunbc.auth.approval_store_receipt { approval_store_receipt_mac_key_secret_ref }
-import gunbc.auth.approval_decision_store { approval_mac_key_secret_ref, approval_mac_key_suite }
-import extdeps.crypto.mac { mac_suite_key_size }
-import std.measure { byte_size_count }
-import gunbc.auth.approval_request_submission { approval_submission_mac_key_secret_ref }
 
 
-data approval_mac_key_provision_attempt: SecretProvisionAttemptIdentity = "approval-mac-keys-2026-09-16" as SecretProvisionAttemptIdentity
+data approval_mac_key_provision_attempt: gunbc.secret_provision.SecretProvisionAttemptIdentity = "approval-mac-keys-2026-09-16" as gunbc.secret_provision.SecretProvisionAttemptIdentity
 
 type MintedKeyMaterial
   = KeyMaterialMinted { hex: Secret }
-  | KeyMaterialRefused { cause: NonEmptyStr }
+  | KeyMaterialRefused { cause: std.types.NonEmptyStr }
 
 fn mint_key_material() -> MintedKeyMaterial {
-  match base64_decode(s: trim(Urandom.ReadBytes(count: byte_size_count(b: mac_suite_key_size(s: approval_mac_key_suite))).octets_b64), variant: Standard) {
+  match std.encoding.base64_decode(s: std.algebra.trim(extdeps.entropy.Urandom.ReadBytes(count: std.measure.byte_size_count(b: extdeps.crypto.mac.mac_suite_key_size(s: gunbc.auth.mac_keyring.approval_mac_key_suite))).octets_b64), variant: std.encoding.Standard) {
     Absent => KeyMaterialRefused { cause: "the entropy read did not decode as base64" }
     Present { value: octets } =>
-      if count(octets) != byte_size_count(b: mac_suite_key_size(s: approval_mac_key_suite)) {
-        KeyMaterialRefused { cause: concat("the entropy read returned the wrong octet count: ", to_string(count(octets))) as NonEmptyStr }
+      if count(octets) != std.measure.byte_size_count(b: extdeps.crypto.mac.mac_suite_key_size(s: gunbc.auth.mac_keyring.approval_mac_key_suite)) {
+        KeyMaterialRefused { cause: concat("the entropy read returned the wrong octet count: ", to_string(count(octets))) as std.types.NonEmptyStr }
       } else {
-        match uint8_octets_of_ints(values: octets) {
-          QualifiedOctetsRefused { observed: o } =>
-            KeyMaterialRefused { cause: concat("the entropy read decoded to an out-of-range octet: ", to_string(o)) as NonEmptyStr }
-          QualifiedOctetsReady { value: qualified } =>
-            KeyMaterialMinted { hex: base16_encode_lower(octets: qualified) as Secret }
+        match std.integer.uint8_octets_of_ints(values: octets) {
+          std.integer.QualifiedOctetsRefused { observed: o } =>
+            KeyMaterialRefused { cause: concat("the entropy read decoded to an out-of-range octet: ", to_string(o)) as std.types.NonEmptyStr }
+          std.integer.QualifiedOctetsReady { value: qualified } =>
+            KeyMaterialMinted { hex: extdeps.numeric.base16.base16_encode_lower(octets: qualified) as Secret }
         }
       }
   }
 }
 
 type KeyProvisionStanding
-  = KeyAlreadyEnabled { secret_id: NonEmptyStr, version: NonEmptyStr }
-  | KeyPreconditionRefused { secret_id: NonEmptyStr, cause: NonEmptyStr }
-  | KeyContainerStep { secret_id: NonEmptyStr, delivery: SecretCreationOutcome }
-  | KeyVersionStep { secret_id: NonEmptyStr, delivery: VersionAdditionOutcome }
-  | KeyProvisioned { secret_id: NonEmptyStr, version: NonEmptyStr, digest_prefix: String }
+  = KeyAlreadyEnabled { secret_id: std.types.NonEmptyStr, version: std.types.NonEmptyStr }
+  | KeyPreconditionRefused { secret_id: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | KeyContainerStep { secret_id: std.types.NonEmptyStr, delivery: gunbc.secret_provision_actuator.SecretCreationOutcome }
+  | KeyVersionStep { secret_id: std.types.NonEmptyStr, delivery: gunbc.secret_provision_actuator.VersionAdditionOutcome }
+  | KeyProvisioned { secret_id: std.types.NonEmptyStr, version: std.types.NonEmptyStr, digest_prefix: String }
 
-fn create_delivery_fragment(delivery: SecretCreationOutcome) -> String {
-  if may_resend_non_idempotent(delivery) {
+fn create_delivery_fragment(delivery: gunbc.secret_provision_actuator.SecretCreationOutcome) -> String {
+  if std.delivery.may_resend_non_idempotent(delivery) {
     "outcome=create-never-sent may-rerun=true"
-  } else if is_open(delivery) {
+  } else if std.delivery.is_open(delivery) {
     "outcome=create-unknown do-not-rerun=true resolve-the-container-by-inspection-first"
   } else {
-    match delivery { Answered { answer: SecretCreatedForAttempt { capability: _ }, running: _ } => "outcome=create-answered", _ => "outcome=create-refused-by-target" }
+    match delivery { std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretCreatedForAttempt { capability: _ }, running: _ } => "outcome=create-answered", _ => "outcome=create-refused-by-target" }
   }
 }
 
-fn version_delivery_fragment(delivery: VersionAdditionOutcome) -> String {
-  if may_resend_non_idempotent(delivery) {
+fn version_delivery_fragment(delivery: gunbc.secret_provision_actuator.VersionAdditionOutcome) -> String {
+  if std.delivery.may_resend_non_idempotent(delivery) {
     "outcome=add-never-sent may-rerun=true"
-  } else if is_open(delivery) {
+  } else if std.delivery.is_open(delivery) {
     "outcome=add-unknown do-not-rerun=true a-404-after-this-does-not-establish-absence"
   } else {
-    match delivery { Answered { answer: VersionAddedButUnverified { version: _, cause: _ }, running: _ } => "outcome=added-unverified investigate-or-disable-never-rewrite", _ => "outcome=add-refused-by-target" }
+    match delivery { std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedButUnverified { version: _, cause: _ }, running: _ } => "outcome=added-unverified investigate-or-disable-never-rewrite", _ => "outcome=add-refused-by-target" }
   }
 }
 
@@ -96,59 +68,59 @@ fn standing_ok(s: KeyProvisionStanding) -> Bool {
     KeyProvisioned { secret_id: _, version: _, digest_prefix: _ } => true
     KeyPreconditionRefused { secret_id: _, cause: _ } => false
     KeyContainerStep { secret_id: _, delivery: _ } => false
-    KeyVersionStep { secret_id: _, delivery: d } => match d { Answered { answer: VersionAddedAndVerified { verified: _ }, running: _ } => true, _ => false }
+    KeyVersionStep { secret_id: _, delivery: d } => match d { std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedAndVerified { verified: _ }, running: _ } => true, _ => false }
   }
 }
 
 type PinnedVersionStanding
-  = PinnedVersionAccessible { version: NonEmptyStr }
-  | PinnedVersionNotAccessible { version: NonEmptyStr, detail: String }
+  = PinnedVersionAccessible { version: std.types.NonEmptyStr }
+  | PinnedVersionNotAccessible { version: std.types.NonEmptyStr, detail: String }
   | RefUnpinned
 
-fn pinned_version_standing(ref: SecretRef, token: Secret) -> PinnedVersionStanding
+fn pinned_version_standing(ref: extdeps.cloud.gcp.secret_ref.SecretRef, token: Secret) -> PinnedVersionStanding
 {
   if ref.version == "pending" || ref.version == "latest" {
     RefUnpinned
   } else {
-    match gcp.SecretManager.AccessVersion(access_token: token, project_id: ref.project, secret: ref.secret, version: ref.version) {
-      RestAnswered { answer: _ } => PinnedVersionAccessible { version: ref.version }
-      RestRefused { refusal } =>
-        match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-          RestExchangeStatusRefused { status: st, body: b } => PinnedVersionNotAccessible { version: ref.version, detail: concat(to_string(st), concat(" ", b)) }
-          RestExchangeCommitAmbiguous { detail: d } => PinnedVersionNotAccessible { version: ref.version, detail: d as String }
-          RestExchangeUnreached { cause: c } => PinnedVersionNotAccessible { version: ref.version, detail: c as String }
-          RestExchangeUndecodable { status: st, cause: c } => PinnedVersionNotAccessible { version: ref.version, detail: concat(to_string(st), concat(" ", c as String)) }
+    match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.AccessVersion(access_token: token, project_id: ref.project, secret: ref.secret, version: ref.version) {
+      extdeps.transports.rest.RestAnswered { answer: _ } => PinnedVersionAccessible { version: ref.version }
+      extdeps.transports.rest.RestRefused { refusal } =>
+        match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+          extdeps.transports.rest.RestExchangeStatusRefused { status: st, body: b } => PinnedVersionNotAccessible { version: ref.version, detail: concat(to_string(st), concat(" ", b)) }
+          extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: d } => PinnedVersionNotAccessible { version: ref.version, detail: d as String }
+          extdeps.transports.rest.RestExchangeUnreached { cause: c } => PinnedVersionNotAccessible { version: ref.version, detail: c as String }
+          extdeps.transports.rest.RestExchangeUndecodable { status: st, cause: c } => PinnedVersionNotAccessible { version: ref.version, detail: concat(to_string(st), concat(" ", c as String)) }
         }
     }
   }
 }
 
-fn standing_of_addition(secret_id: NonEmptyStr, added: VersionAdditionOutcome) -> KeyProvisionStanding {
+fn standing_of_addition(secret_id: std.types.NonEmptyStr, added: gunbc.secret_provision_actuator.VersionAdditionOutcome) -> KeyProvisionStanding {
   match added {
-    Answered { answer: VersionAddedAndVerified { verified: v }, running: _ } =>
-      KeyProvisioned { secret_id: secret_id, version: verified_version(v), digest_prefix: (verified_snapshot_identity(v).hex as String).substring(start: 0, end: 12) }
+    std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedAndVerified { verified: v }, running: _ } =>
+      KeyProvisioned { secret_id: secret_id, version: gunbc.secret_provision_actuator.verified_version(v), digest_prefix: (gunbc.secret_provision_actuator.verified_snapshot_identity(v).hex as String).substring(start: 0, end: 12) }
     _ => KeyVersionStep { secret_id: secret_id, delivery: added }
   }
 }
 
-fn add_first_version(secret_id: NonEmptyStr, container: ObservedSecretContainer?, token: Secret, attempt: SecretProvisionAttemptIdentity = approval_mac_key_provision_attempt) -> KeyProvisionStanding
+fn add_first_version(secret_id: std.types.NonEmptyStr, container: gunbc.secret_provision_actuator.ObservedSecretContainer?, token: Secret, attempt: gunbc.secret_provision.SecretProvisionAttemptIdentity = approval_mac_key_provision_attempt) -> KeyProvisionStanding
 {
   match mint_key_material() {
     KeyMaterialRefused { cause: c } => KeyPreconditionRefused { secret_id: secret_id, cause: c }
-    KeyMaterialMinted { hex: material } => match snapshot_minted_secret(payload: material) {
-      CredentialSnapshotRefused { cause: c } => KeyPreconditionRefused { secret_id: secret_id, cause: c }
-      CredentialSnapshotRefusedResidueRemains { workspace: w, cause: c } =>
-        KeyPreconditionRefused { secret_id: secret_id, cause: concat(c as String, concat(" (residue remains at ", concat(w as String, ")"))) as NonEmptyStr }
-      CredentialSnapshotTaken { snapshot: snap } => {
+    KeyMaterialMinted { hex: material } => match gunbc.secret_provision_actuator.snapshot_minted_secret(payload: material) {
+      gunbc.secret_provision_actuator.CredentialSnapshotRefused { cause: c } => KeyPreconditionRefused { secret_id: secret_id, cause: c }
+      gunbc.secret_provision_actuator.CredentialSnapshotRefusedResidueRemains { workspace: w, cause: c } =>
+        KeyPreconditionRefused { secret_id: secret_id, cause: concat(c as String, concat(" (residue remains at ", concat(w as String, ")"))) as std.types.NonEmptyStr }
+      gunbc.secret_provision_actuator.CredentialSnapshotTaken { snapshot: snap } => {
         match container {
           Absent =>
-            match create_secret_for_attempt(attempt: attempt, project: fleet_secrets_gcp_project, secret_id: secret_id, snapshot: snap, token: token) {
-              Answered { answer: SecretCreatedForAttempt { capability: cap }, running: _ } => standing_of_addition(secret_id: secret_id, added: add_initial_version(capability: cap, token: token))
+            match gunbc.secret_provision_actuator.create_secret_for_attempt(attempt: attempt, project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project, secret_id: secret_id, snapshot: snap, token: token) {
+              std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretCreatedForAttempt { capability: cap }, running: _ } => standing_of_addition(secret_id: secret_id, added: gunbc.secret_provision_actuator.add_initial_version(capability: cap, token: token))
               other => KeyContainerStep { secret_id: secret_id, delivery: other }
             }
           Present { value: c } =>
-            standing_of_addition(secret_id: secret_id, added: add_initial_version(
-              capability: version_add_capability_for_observed_container(container: c, attempt: attempt, snapshot: snap),
+            standing_of_addition(secret_id: secret_id, added: gunbc.secret_provision_actuator.add_initial_version(
+              capability: gunbc.secret_provision_actuator.version_add_capability_for_observed_container(container: c, attempt: attempt, snapshot: snap),
               token: token,
             ))
         }
@@ -157,19 +129,19 @@ fn add_first_version(secret_id: NonEmptyStr, container: ObservedSecretContainer?
   }
 }
 
-fn provision_one(ref: SecretRef, token: Secret, attempt: SecretProvisionAttemptIdentity = approval_mac_key_provision_attempt) -> KeyProvisionStanding
+fn provision_one(ref: extdeps.cloud.gcp.secret_ref.SecretRef, token: Secret, attempt: gunbc.secret_provision.SecretProvisionAttemptIdentity = approval_mac_key_provision_attempt) -> KeyProvisionStanding
 {
   let secret_id = ref.secret
-  match observe_secret_container(project: fleet_secrets_gcp_project, secret_id: secret_id, token: token) {
-    SecretObservationRefused { cause: c } =>
-      KeyPreconditionRefused { secret_id: secret_id, cause: concat("the container could not be observed, so nothing is created over it: ", c as String) as NonEmptyStr }
-    SecretContainerAbsent { project: _, secret_id: _ } =>
+  match gunbc.secret_provision_actuator.observe_secret_container(project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project, secret_id: secret_id, token: token) {
+    gunbc.secret_provision_actuator.SecretObservationRefused { cause: c } =>
+      KeyPreconditionRefused { secret_id: secret_id, cause: concat("the container could not be observed, so nothing is created over it: ", c as String) as std.types.NonEmptyStr }
+    gunbc.secret_provision_actuator.SecretContainerAbsent { project: _, secret_id: _ } =>
       add_first_version(secret_id: secret_id, container: none, token: token, attempt: attempt)
-    SecretContainerObserved { container: _ } =>
+    gunbc.secret_provision_actuator.SecretContainerObserved { container: _ } =>
       match pinned_version_standing(ref: ref, token: token) {
         PinnedVersionAccessible { version: v } => KeyAlreadyEnabled { secret_id: secret_id, version: v }
         PinnedVersionNotAccessible { version: v, detail: d } =>
-          KeyPreconditionRefused { secret_id: secret_id, cause: concat("the container exists but pinned version ", concat(v as String, concat(" is not accessible; refusing to add a version beside the pin: ", d))) as NonEmptyStr }
+          KeyPreconditionRefused { secret_id: secret_id, cause: concat("the container exists but pinned version ", concat(v as String, concat(" is not accessible; refusing to add a version beside the pin: ", d))) as std.types.NonEmptyStr }
         RefUnpinned =>
           KeyPreconditionRefused { secret_id: secret_id, cause: "the container exists but the SecretRef is unpinned; pin the version the store holds (this run adds versions only to a container it created)" }
       }
@@ -177,14 +149,14 @@ fn provision_one(ref: SecretRef, token: Secret, attempt: SecretProvisionAttemptI
 }
 
 type GrantStanding
-  = GrantConverged { secret_id: NonEmptyStr }
-  | GrantRefused { secret_id: NonEmptyStr, reason: String }
+  = GrantConverged { secret_id: std.types.NonEmptyStr }
+  | GrantRefused { secret_id: std.types.NonEmptyStr, reason: String }
 
-fn ensure_grant(row: FleetAccessorGrantRow, token: Secret) -> GrantStanding
+fn ensure_grant(row: gunbc.auth.fleet_secret_accessor_roster.FleetAccessorGrantRow, token: Secret) -> GrantStanding
 {
-  match secret_access_ensure_for(grant: fleet_accessor_grant(row: row), token_source: OperatorSuppliedToken { token: token }) {
-    ExitSuccess => GrantConverged { secret_id: row.target.secret }
-    ExitFailure { code: _, reason: r } => GrantRefused { secret_id: row.target.secret, reason: r }
+  match gunbc.auth.gcp_secret_access.secret_access_ensure_for(grant: gunbc.auth.fleet_secret_accessor_roster.fleet_accessor_grant(row: row), token_source: (gunbc.auth.access_token_source.OperatorSuppliedToken { token: token })) {
+    std.process.ExitSuccess => GrantConverged { secret_id: row.target.secret }
+    std.process.ExitFailure { code: _, reason: r } => GrantRefused { secret_id: row.target.secret, reason: r }
   }
 }
 
@@ -202,18 +174,18 @@ fn grant_ok(g: GrantStanding) -> Bool {
   }
 }
 
-data approval_mac_key_ceremony_rows: List<FleetAccessorGrantRow> = [approval_capability_mac_key_accessor_row, approval_submission_mac_key_accessor_row, approval_store_receipt_mac_key_accessor_row]
+data approval_mac_key_ceremony_rows: std.types.List<gunbc.auth.fleet_secret_accessor_roster.FleetAccessorGrantRow> = [gunbc.auth.fleet_secret_accessor_roster.approval_capability_mac_key_accessor_row, gunbc.auth.fleet_secret_accessor_roster.approval_submission_mac_key_accessor_row, gunbc.auth.fleet_secret_accessor_roster.approval_store_receipt_mac_key_accessor_row]
 
-fn provision_approval_mac_keys() -> CliWireResponse
+fn provision_approval_mac_keys() -> gunbc.cli_wire.CliWireResponse
 {
-  match read_supplied_access_token() {
-    SuppliedTokenUnavailable { cause: c } => CliWirePrintable { bytes: concat("NO TOKEN: ", c as String), exit: exit_failure(reason: c as String) }
-    SuppliedTokenReady { token: token } => {
-      let capability = provision_one(ref: approval_mac_key_secret_ref, token: token)
-      let submission = provision_one(ref: approval_submission_mac_key_secret_ref, token: token)
-      let store_receipt = provision_one(ref: approval_store_receipt_mac_key_secret_ref, token: token)
+  match gunbc.auth.access_token_source.read_supplied_access_token() {
+    gunbc.auth.access_token_source.SuppliedTokenUnavailable { cause: c } => gunbc.cli_wire.CliWirePrintable { bytes: concat("NO TOKEN: ", c as String), exit: std.process.exit_failure(reason: c as String) }
+    gunbc.auth.access_token_source.SuppliedTokenReady { token: token } => {
+      let capability = provision_one(ref: gunbc.auth.approval_decision_store.approval_mac_key_secret_ref, token: token)
+      let submission = provision_one(ref: gunbc.auth.approval_request_submission.approval_submission_mac_key_secret_ref, token: token)
+      let store_receipt = provision_one(ref: gunbc.auth.approval_store_receipt.approval_store_receipt_mac_key_secret_ref, token: token)
       let keys_ok = standing_ok(s: capability) && standing_ok(s: submission) && standing_ok(s: store_receipt)
-      let grants: List<GrantStanding> = if keys_ok {
+      let grants: std.types.List<GrantStanding> = if keys_ok {
         map(approval_mac_key_ceremony_rows, r => ensure_grant(row: r, token: token))
       } else {
         []
@@ -224,9 +196,9 @@ fn provision_approval_mac_keys() -> CliWireResponse
         if keys_ok { join(map(grants, g => grant_line(g: g)), "\n") } else { "grants: skipped, a key refused" }, "\n",
       ], "")
       if grants_ok {
-        CliWirePrintable { bytes: report, exit: ExitSuccess }
+        gunbc.cli_wire.CliWirePrintable { bytes: report, exit: std.process.ExitSuccess }
       } else {
-        CliWirePrintable { bytes: report, exit: exit_failure(reason: "approval MAC key provisioning did not converge") }
+        gunbc.cli_wire.CliWirePrintable { bytes: report, exit: std.process.exit_failure(reason: "approval MAC key provisioning did not converge") }
       }
     }
   }

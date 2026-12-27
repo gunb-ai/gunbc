@@ -1,30 +1,20 @@
 module extdeps.bmc.capability
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import extdeps.bmc.endpoint { BmcFirmwareFamily, BmcEndpoint }
-import std.nat { Nat }
-import extdeps.firmware.types { FirmwareSemanticVersion, firmware_semantic_version }
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.algebra { length, skip }
-import std.optional { Present }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.dmtf.org/standards/redfish"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.capability",
       decl_name: "BmcFirmwareVersion",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -43,12 +33,12 @@ type BmcCapability
   | CapabilitySerialConsole
 
 type BmcFirmwareVersion {
-  family: BmcFirmwareFamily
-  version: FirmwareSemanticVersion
+  family: extdeps.bmc.endpoint.BmcFirmwareFamily
+  version: extdeps.firmware.types.FirmwareSemanticVersion
 }
 
 type BmcFirmwareVersionParse
-  = BmcFirmwareVersionParsed { version: FirmwareSemanticVersion }
+  = BmcFirmwareVersionParsed { version: extdeps.firmware.types.FirmwareSemanticVersion }
   | BmcFirmwareVersionRefused { wire: String }
 
 fn bmc_firmware_version_from_wire(wire: String) -> BmcFirmwareVersionParse {
@@ -58,24 +48,24 @@ fn bmc_firmware_version_from_wire(wire: String) -> BmcFirmwareVersionParse {
   } else {
     match fields.first() {
       Absent => BmcFirmwareVersionRefused { wire: wire }
-      Present { value: wire_field } => match parse_int(s: wire_field) {
+      std.optional.Present { value: wire_field } => match parse_int(s: wire_field) {
       Absent => BmcFirmwareVersionRefused { wire: wire }
-      Present { value: major } =>
+      std.optional.Present { value: major } =>
         match fields.skip(n: 1).first() {
       Absent => BmcFirmwareVersionRefused { wire: wire }
-      Present { value: wire_field } => match parse_int(s: wire_field) {
+      std.optional.Present { value: wire_field } => match parse_int(s: wire_field) {
           Absent => BmcFirmwareVersionRefused { wire: wire }
-          Present { value: minor } =>
+          std.optional.Present { value: minor } =>
             match fields.skip(n: 2).first() {
       Absent => BmcFirmwareVersionRefused { wire: wire }
-      Present { value: wire_field } => match parse_int(s: wire_field) {
+      std.optional.Present { value: wire_field } => match parse_int(s: wire_field) {
               Absent => BmcFirmwareVersionRefused { wire: wire }
-              Present { value: patch } =>
+              std.optional.Present { value: patch } =>
                 if major < 0 || minor < 0 || patch < 0 {
                   BmcFirmwareVersionRefused { wire: wire }
                 } else {
                   BmcFirmwareVersionParsed {
-                    version: firmware_semantic_version(
+                    version: extdeps.firmware.types.firmware_semantic_version(
                       major: major,
                       minor: minor,
                       patch: patch,
@@ -89,8 +79,8 @@ fn bmc_firmware_version_from_wire(wire: String) -> BmcFirmwareVersionParse {
 }
 
 type BmcFirmwareTrack {
-  family: BmcFirmwareFamily
-  major_version: Nat
+  family: extdeps.bmc.endpoint.BmcFirmwareFamily
+  major_version: std.nat.Nat
 }
 
 type BmcFirmwareIntent
@@ -98,10 +88,10 @@ type BmcFirmwareIntent
   | BmcFirmwareTrackRequired { track: BmcFirmwareTrack }
 
 type BmcFirmwareObservation {
-  endpoint: BmcEndpoint
+  endpoint: extdeps.bmc.endpoint.BmcEndpoint
   firmware: BmcFirmwareVersion
   evidence_scope: BmcEvidenceTemporalScope
-  observed_at: EpochMs
+  observed_at: std.types.EpochMs
 }
 
 type BmcFirmwareIntentObservationVerdict
@@ -117,7 +107,7 @@ type BmcEvidenceTemporalScope
 
 type BmcFirmwareCapabilityRow {
   firmware: BmcFirmwareVersion
-  capabilities: List<BmcCapability>
+  capabilities: std.types.List<BmcCapability>
 }
 
 fn bmc_firmware_version_matches_track(
@@ -165,19 +155,19 @@ type BmcFirmwareCapabilityLookup
   | BmcFirmwareCapabilityAmbiguous { firmware: BmcFirmwareVersion, count: Int }
 
 type BmcFirmwareReleaseIdentity {
-  family: BmcFirmwareFamily
-  raw_version: NonEmptyStr
-  semantic_version: FirmwareSemanticVersion?
+  family: extdeps.bmc.endpoint.BmcFirmwareFamily
+  raw_version: std.types.NonEmptyStr
+  semantic_version: extdeps.firmware.types.FirmwareSemanticVersion?
 }
 
 fn bmc_firmware_release_identity_eq(a: BmcFirmwareReleaseIdentity, b: BmcFirmwareReleaseIdentity) -> Bool {
   a.family == b.family && a.raw_version == b.raw_version
 }
 
-fn bmc_firmware_release_identity_of_wire(family: BmcFirmwareFamily, wire: NonEmptyStr) -> BmcFirmwareReleaseIdentity {
+fn bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.BmcFirmwareFamily, wire: std.types.NonEmptyStr) -> BmcFirmwareReleaseIdentity {
   match bmc_firmware_version_from_wire(wire: wire as String) {
     BmcFirmwareVersionParsed { version: v } =>
-      BmcFirmwareReleaseIdentity { family: family, raw_version: wire, semantic_version: Present { value: v } }
+      BmcFirmwareReleaseIdentity { family: family, raw_version: wire, semantic_version: std.optional.Present { value: v } }
     BmcFirmwareVersionRefused { wire: _ } =>
       BmcFirmwareReleaseIdentity { family: family, raw_version: wire, semantic_version: none }
   }
@@ -186,7 +176,7 @@ fn bmc_firmware_release_identity_of_wire(family: BmcFirmwareFamily, wire: NonEmp
 fn bmc_firmware_release_matches_version(rel: BmcFirmwareReleaseIdentity, version: BmcFirmwareVersion) -> Bool {
   match rel.semantic_version {
     Absent => false
-    Present { value: v } =>
+    std.optional.Present { value: v } =>
       bmc_firmware_version_eq(a: BmcFirmwareVersion { family: rel.family, version: v }, b: version)
   }
 }
@@ -200,7 +190,7 @@ fn bmc_firmware_version_eq(a: BmcFirmwareVersion, b: BmcFirmwareVersion) -> Bool
 
 fn bmc_firmware_capability_row_for(
   firmware: BmcFirmwareVersion,
-  catalog: List<BmcFirmwareCapabilityRow>
+  catalog: std.types.List<BmcFirmwareCapabilityRow>
 ) -> BmcFirmwareCapabilityLookup {
   let hits = catalog |> filter(row => bmc_firmware_version_eq(a: row.firmware, b: firmware))
   let n = count(hits)
@@ -223,15 +213,15 @@ fn firmware_has_capability(row: BmcFirmwareCapabilityRow, cap: BmcCapability) ->
 
 type BmcFirmwareReleaseCapabilityRow {
   firmware: BmcFirmwareReleaseIdentity
-  capabilities: List<BmcCapability>
+  capabilities: std.types.List<BmcCapability>
 }
 
 fn release_row_has_capability(row: BmcFirmwareReleaseCapabilityRow, cap: BmcCapability) -> Bool {
   row.capabilities |> any(c => c == cap)
 }
 
-fn catalog_has_vm_capable_firmware(catalog: List<BmcFirmwareCapabilityRow>) -> Bool {
+fn catalog_has_vm_capable_firmware(catalog: std.types.List<BmcFirmwareCapabilityRow>) -> Bool {
   catalog |> any(row => firmware_has_capability(row: row, cap: CapabilityVirtualMedia))
 }
 
-data bmc_firmware_semver_parser_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: a cited semantic-version grammar row set lands in the shared grammar substrate with forward ingest. bmc_firmware_version_from_wire then consumes that grammar fold instead of its local three-component parser; until then this is the declared Redfish/OpenBMC wire scaffold and refuses every non-exact or non-Nat component through BmcFirmwareVersionRefused.")
+data bmc_firmware_semver_parser_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: a cited semantic-version grammar row set lands in the shared grammar substrate with forward ingest. bmc_firmware_version_from_wire then consumes that grammar fold instead of its local three-component parser; until then this is the declared Redfish/OpenBMC wire scaffold and refuses every non-exact or non-Nat component through BmcFirmwareVersionRefused.")

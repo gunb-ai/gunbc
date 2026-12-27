@@ -1,12 +1,10 @@
 module gunbc.self_compile_blocking_disposition
 
-import std.types { Bool, Int, String, NonEmptyStr, CommitSha, List }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type SelfCompileDiagnosticIdentity {
-  module_path: NonEmptyStr
-  site: NonEmptyStr
-  diagnostic: NonEmptyStr
+  module_path: std.types.NonEmptyStr
+  site: std.types.NonEmptyStr
+  diagnostic: std.types.NonEmptyStr
   occurrence: Int
 }
 
@@ -24,39 +22,39 @@ type ObservedSelfCompileDisposition
   | ObservedRefusal { identity: SelfCompileDiagnosticIdentity }
 
 type SelfCompileDispositionJoin {
-  source_revision: CommitSha
-  primary_root: NonEmptyStr
-  dependency_pool_root: NonEmptyStr
-  render_target: NonEmptyStr
-  declared: List<DeclaredSelfCompileDisposition>
-  observed: List<ObservedSelfCompileDisposition>
+  source_revision: std.types.CommitSha
+  primary_root: std.types.NonEmptyStr
+  dependency_pool_root: std.types.NonEmptyStr
+  render_target: std.types.NonEmptyStr
+  declared: std.types.List<DeclaredSelfCompileDisposition>
+  observed: std.types.List<ObservedSelfCompileDisposition>
 }
 
 type SelfCompileReceiptStanding {
-  previous_rung: NonEmptyStr
-  temporary_rung: NonEmptyStr
-  reason: NonEmptyStr
+  previous_rung: std.types.NonEmptyStr
+  temporary_rung: std.types.NonEmptyStr
+  reason: std.types.NonEmptyStr
   bounded_population: Int
-  stale_against_revision: CommitSha
+  stale_against_revision: std.types.CommitSha
   stale_by_at_least_commits: Int
-  restoration_trigger: DissolutionCondition
+  restoration_trigger: std.dissolution.DissolutionCondition
 }
 
 data self_compile_receipt_standing: SelfCompileReceiptStanding = SelfCompileReceiptStanding {
-  previous_rung: "fresh identity-and-disposition receipt for its named source revision" as NonEmptyStr,
-  temporary_rung: "revision-pinned historical receipt; inapplicable as evidence about the current tree" as NonEmptyStr,
-  reason: "the substrate has no executing consumer that launches a whole-root compile, so the observation was captured by a local host run and cannot compare its source revision with current main" as NonEmptyStr,
+  previous_rung: "fresh identity-and-disposition receipt for its named source revision" as std.types.NonEmptyStr,
+  temporary_rung: "revision-pinned historical receipt; inapplicable as evidence about the current tree" as std.types.NonEmptyStr,
+  reason: "the substrate has no executing consumer that launches a whole-root compile, so the observation was captured by a local host run and cannot compare its source revision with current main" as std.types.NonEmptyStr,
   bounded_population: 20,
   stale_against_revision: "39fc6226366d48274e82d75bac8d9d71bf984c20",
   stale_by_at_least_commits: 6,
-  restoration_trigger: unbound_dissolution(description: "dissolve-on: a .dag consumer launches the src/v2-primary whole-root compile under the admitted host-budget envelope, captures termination plus every blocking diagnostic identity and observed disposition from that execution, binds the observation to the compiled source revision, and REFUSES applicability when that revision differs from the tree under judgment; the declared roster is then joined to that producer-minted observation in both directions with exact multiplicity"),
+  restoration_trigger: std.dissolution.unbound_dissolution(description: "dissolve-on: a .dag consumer launches the src/v2-primary whole-root compile under the admitted host-budget envelope, captures termination plus every blocking diagnostic identity and observed disposition from that execution, binds the observation to the compiled source revision, and REFUSES applicability when that revision differs from the tree under judgment; the declared roster is then joined to that producer-minted observation in both directions with exact multiplicity"),
 }
 
 fn diagnostic_identity(module_path: String, site: String, diagnostic: String, occurrence: Int) -> SelfCompileDiagnosticIdentity {
   SelfCompileDiagnosticIdentity {
-    module_path: module_path as NonEmptyStr,
-    site: site as NonEmptyStr,
-    diagnostic: diagnostic as NonEmptyStr,
+    module_path: module_path as std.types.NonEmptyStr,
+    site: site as std.types.NonEmptyStr,
+    diagnostic: diagnostic as std.types.NonEmptyStr,
     occurrence: occurrence,
   }
 }
@@ -83,11 +81,11 @@ fn observed_matches_declared(o: ObservedSelfCompileDisposition, d: DeclaredSelfC
     }
 }
 
-fn declared_match_count(d: DeclaredSelfCompileDisposition, observed: List<ObservedSelfCompileDisposition>) -> Int {
+fn declared_match_count(d: DeclaredSelfCompileDisposition, observed: std.types.List<ObservedSelfCompileDisposition>) -> Int {
   observed |> filter(o => observed_matches_declared(o: o, d: d)) |> count
 }
 
-fn observed_match_count(o: ObservedSelfCompileDisposition, declared: List<DeclaredSelfCompileDisposition>) -> Int {
+fn observed_match_count(o: ObservedSelfCompileDisposition, declared: std.types.List<DeclaredSelfCompileDisposition>) -> Int {
   declared |> filter(d => observed_matches_declared(o: o, d: d)) |> count
 }
 
@@ -117,7 +115,7 @@ fn confinement_plant() -> SelfCompileDiagnosticIdentity {
   )
 }
 
-fn current_self_compile_identities() -> List<SelfCompileDiagnosticIdentity> {
+fn current_self_compile_identities() -> std.types.List<SelfCompileDiagnosticIdentity> {
   [
     ownership(site: "<module-import>", diagnostic: "unresolved import: module 'v1.compiler.ownership' not found", occurrence: 1),
     ownership(site: "proof_one", diagnostic: "unresolved type 'EdgeClassification'", occurrence: 1),
@@ -142,12 +140,12 @@ fn current_self_compile_identities() -> List<SelfCompileDiagnosticIdentity> {
   ]
 }
 
-fn declared_current_self_compile_dispositions() -> List<DeclaredSelfCompileDisposition> {
+fn declared_current_self_compile_dispositions() -> std.types.List<DeclaredSelfCompileDisposition> {
   current_self_compile_identities()
     |> map(i => DeclaredSelfCompileDisposition { identity: i, expected: RefusesWithThisDiagnostic })
 }
 
-fn observed_current_self_compile_dispositions() -> List<ObservedSelfCompileDisposition> {
+fn observed_current_self_compile_dispositions() -> std.types.List<ObservedSelfCompileDisposition> {
   [
     ObservedRefusal { identity: ownership(site: "<module-import>", diagnostic: "unresolved import: module 'v1.compiler.ownership' not found", occurrence: 1) },
     ObservedRefusal { identity: ownership(site: "proof_one", diagnostic: "unresolved type 'EdgeClassification'", occurrence: 1) },
@@ -174,9 +172,9 @@ fn observed_current_self_compile_dispositions() -> List<ObservedSelfCompileDispo
 
 data current_self_compile_disposition_join: SelfCompileDispositionJoin = SelfCompileDispositionJoin {
   source_revision: "8bfae78d7819eb895a0fa260073f852132a82f5f",
-  primary_root: "src/v2" as NonEmptyStr,
-  dependency_pool_root: "dag" as NonEmptyStr,
-  render_target: "rust+dag" as NonEmptyStr,
+  primary_root: "src/v2" as std.types.NonEmptyStr,
+  dependency_pool_root: "dag" as std.types.NonEmptyStr,
+  render_target: "rust+dag" as std.types.NonEmptyStr,
   declared: declared_current_self_compile_dispositions(),
   observed: observed_current_self_compile_dispositions(),
 }

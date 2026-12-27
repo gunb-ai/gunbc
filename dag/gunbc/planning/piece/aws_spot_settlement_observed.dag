@@ -1,16 +1,15 @@
 module gunbc.planning.piece.aws_spot_settlement_observed
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, owed_tests, NewModule, new_module }
 
-data flex_aws_settlement_witness_module: NewModule = new_module(path: "test.claim.fleet.flex_aws_settlement_witness")
+data flex_aws_settlement_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.flex_aws_settlement_witness")
 
-data aws_spot_settlement_observed: Piece = Piece {
-  id: pid(s: "aws-spot-settlement-observed"),
-  identity: minted(s: "rn_NFAKTXE16Q7M28CSQYJNSRS7V0"),
-  owner: FleetOwner,
+data aws_spot_settlement_observed: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "aws-spot-settlement-observed"),
+  identity: gunbc.planning.piece.minted(s: "rn_NFAKTXE16Q7M28CSQYJNSRS7V0"),
+  owner: gunbc.planning.piece.FleetOwner,
   name: "Each AWS card's billed cost is read from a billing record joined by instance id",
-  produces: [creates(module_path: flex_aws_settlement_witness_module), changes(module_path: "gunbc.rung_drop.aws_flex_settlement_unobserved", decl_name: "aws_flex_settlement_unobserved")],
+  produces: [gunbc.planning.piece.creates(module_path: flex_aws_settlement_witness_module), gunbc.planning.piece.changes(module_path: "gunbc.rung_drop.aws_flex_settlement_unobserved", decl_name: "aws_flex_settlement_unobserved")],
   delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: flex_aws_settlement_witness_module)],
+  checks: [gunbc.planning.piece.owed_tests(module_path: flex_aws_settlement_witness_module)],
 }

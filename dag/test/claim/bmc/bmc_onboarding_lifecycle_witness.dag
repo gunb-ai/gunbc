@@ -1,296 +1,238 @@
 module test.claim.bmc.bmc_onboarding_lifecycle_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, Int, String }
-import std.algebra { string_contains }
-import std.optional { Absent, Present }
-import extdeps.bmc.endpoint { BmcControllerEndpoint, bmc_controller_of_endpoint }
-import extdeps.bmc.types {
-  AccountRoleAdministrator,
-  BootTargetCd,
-  redfish_account_role_wire,
-  redfish_boot_target_wire,
-}
-import extdeps.languages.yaml.emit { EmittedYaml, YamlEmitRefused }
-import gunbc.auth.access_token_source { GoogleCloudInteractiveAuthenticationRequired }
-import gunbc.assimilate.bmc_token_federation { emit_bmc_token_smoke_workflow_yaml }
-import gunbc.boot_artifact_delivery { BootDeliveryPlanned, BootDeliveryRefused, BootDeliverySolution, DeliveryAccessUnbound }
-import gunbc.bmc.bmc_onboarding {
-  BmcOnboardingPlan,
-  BmcCredentialPosture,
-  BmcCredentialProbeResult,
-  BmcLifecycleState,
-  BmcOnboardingPhase,
-  bmc_credential_probe_to_phase,
-  bmc_decom_to_factory,
-  bmc_factory_state,
-  bmc_install_step,
-  bmc_lifecycle_is_monotone_hardening,
-  bmc_lifecycle_length,
-  bmc_onboard_to_steady,
-  bmc_onboarding_next_phase,
-  bmc_onboarding_prev_phase,
-  bmc_phase_credential_posture,
-  bmc_plan_steady_state_phase,
-  bmc_plan_steady_state_posture,
-  bmc_recoverable_quotient,
-  bmc_transition_roundtrips_on_quotient,
-  CredentialAccessUpsertRequired,
-  CredentialStateUnknown,
-  CredentialsRotated,
-  FactoryCredentialActive,
-  FactoryDefault,
-  FactoryPublished,
-  FabricJoined,
-  KeylessFederated,
-  OsInstalled,
-  RotatedCredentialActive,
-  RotatedSecretManaged,
-  srv1_onboarding_plan,
-  srv2_onboarding_plan,
-  srv3_onboarding_plan,
-  srv4_onboarding_plan,
-}
-import gunbc.fleet.fleet_boot_delivery_solution {
-  srv1_boot_delivery_solution,
-  srv2_boot_delivery_solution,
-  srv3_boot_delivery_solution,
-  srv4_boot_delivery_solution,
-}
-import gunbc.machine_intake.access { AccessContextProfileLookupNotRun }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn phase_tag(p: BmcOnboardingPhase) -> Int {
+fn phase_tag(p: gunbc.bmc.bmc_onboarding.BmcOnboardingPhase) -> Int {
   match p {
-    FactoryDefault => 0
-    CredentialsRotated => 1
-    OsInstalled => 2
-    FabricJoined => 3
+    gunbc.bmc.bmc_onboarding.FactoryDefault => 0
+    gunbc.bmc.bmc_onboarding.CredentialsRotated => 1
+    gunbc.bmc.bmc_onboarding.OsInstalled => 2
+    gunbc.bmc.bmc_onboarding.FabricJoined => 3
   }
 }
 
-fn next_tag(p: BmcOnboardingPhase) -> Int {
-  match bmc_onboarding_next_phase(phase: p) {
-    Present { value: q } => phase_tag(p: q)
-    Absent => -1
+fn next_tag(p: gunbc.bmc.bmc_onboarding.BmcOnboardingPhase) -> Int {
+  match gunbc.bmc.bmc_onboarding.bmc_onboarding_next_phase(phase: p) {
+    std.optional.Present { value: q } => phase_tag(p: q)
+    std.optional.Absent => -1
   }
 }
 
 test fn bmc_onboarding_lifecycle_is_linear_dag() -> Bool {
-  next_tag(p: FactoryDefault) == 1
-    && next_tag(p: CredentialsRotated) == 2
-    && next_tag(p: OsInstalled) == 3
-    && next_tag(p: FabricJoined) == -1
+  next_tag(p: gunbc.bmc.bmc_onboarding.FactoryDefault) == 1
+    && next_tag(p: gunbc.bmc.bmc_onboarding.CredentialsRotated) == 2
+    && next_tag(p: gunbc.bmc.bmc_onboarding.OsInstalled) == 3
+    && next_tag(p: gunbc.bmc.bmc_onboarding.FabricJoined) == -1
 }
 
-fn posture_tag(p: BmcCredentialPosture) -> Int {
+fn posture_tag(p: gunbc.bmc.bmc_onboarding.BmcCredentialPosture) -> Int {
   match p {
-    FactoryPublished => 0
-    RotatedSecretManaged => 1
-    KeylessFederated => 2
+    gunbc.bmc.bmc_onboarding.FactoryPublished => 0
+    gunbc.bmc.bmc_onboarding.RotatedSecretManaged => 1
+    gunbc.bmc.bmc_onboarding.KeylessFederated => 2
   }
 }
 
-fn posture_is_keyless(p: BmcCredentialPosture) -> Bool {
+fn posture_is_keyless(p: gunbc.bmc.bmc_onboarding.BmcCredentialPosture) -> Bool {
   match p {
-    FactoryPublished => false
-    RotatedSecretManaged => false
-    KeylessFederated => true
+    gunbc.bmc.bmc_onboarding.FactoryPublished => false
+    gunbc.bmc.bmc_onboarding.RotatedSecretManaged => false
+    gunbc.bmc.bmc_onboarding.KeylessFederated => true
   }
 }
 
 test fn bmc_credential_posture_hardens_to_keyless_steady_state() -> Bool {
-  posture_tag(p: bmc_phase_credential_posture(phase: FactoryDefault)) == 0
-    && posture_tag(p: bmc_phase_credential_posture(phase: CredentialsRotated)) == 1
-    && posture_tag(p: bmc_phase_credential_posture(phase: OsInstalled)) == 1
-    && posture_tag(p: bmc_phase_credential_posture(phase: FabricJoined)) == 2
-    && !posture_is_keyless(p: bmc_phase_credential_posture(phase: FactoryDefault))
-    && !posture_is_keyless(p: bmc_phase_credential_posture(phase: OsInstalled))
-    && posture_is_keyless(p: bmc_phase_credential_posture(phase: FabricJoined))
+  posture_tag(p: gunbc.bmc.bmc_onboarding.bmc_phase_credential_posture(phase: gunbc.bmc.bmc_onboarding.FactoryDefault)) == 0
+    && posture_tag(p: gunbc.bmc.bmc_onboarding.bmc_phase_credential_posture(phase: gunbc.bmc.bmc_onboarding.CredentialsRotated)) == 1
+    && posture_tag(p: gunbc.bmc.bmc_onboarding.bmc_phase_credential_posture(phase: gunbc.bmc.bmc_onboarding.OsInstalled)) == 1
+    && posture_tag(p: gunbc.bmc.bmc_onboarding.bmc_phase_credential_posture(phase: gunbc.bmc.bmc_onboarding.FabricJoined)) == 2
+    && !posture_is_keyless(p: gunbc.bmc.bmc_onboarding.bmc_phase_credential_posture(phase: gunbc.bmc.bmc_onboarding.FactoryDefault))
+    && !posture_is_keyless(p: gunbc.bmc.bmc_onboarding.bmc_phase_credential_posture(phase: gunbc.bmc.bmc_onboarding.OsInstalled))
+    && posture_is_keyless(p: gunbc.bmc.bmc_onboarding.bmc_phase_credential_posture(phase: gunbc.bmc.bmc_onboarding.FabricJoined))
 }
 
 test fn bmc_lifecycle_fold_is_complete_and_monotone() -> Bool {
-  bmc_lifecycle_length() == 4
-    && bmc_lifecycle_is_monotone_hardening()
+  gunbc.bmc.bmc_onboarding.bmc_lifecycle_length() == 4
+    && gunbc.bmc.bmc_onboarding.bmc_lifecycle_is_monotone_hardening()
 }
 
 test fn bmc_plan_steady_state_is_keyless_wif() -> Bool {
-  let steady = bmc_plan_steady_state_phase(plan: srv3_onboarding_plan)
-  (steady == FabricJoined)
-    && posture_is_keyless(p: bmc_plan_steady_state_posture(plan: srv3_onboarding_plan))
-    && !string_contains(s: bmc_smoke_workflow_text(), pattern: "credentials_json")
-    && string_contains(s: bmc_smoke_workflow_text(), pattern: "id-token: write")
+  let steady = gunbc.bmc.bmc_onboarding.bmc_plan_steady_state_phase(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan)
+  (steady == gunbc.bmc.bmc_onboarding.FabricJoined)
+    && posture_is_keyless(p: gunbc.bmc.bmc_onboarding.bmc_plan_steady_state_posture(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan))
+    && !std.algebra.string_contains(s: bmc_smoke_workflow_text(), pattern: "credentials_json")
+    && std.algebra.string_contains(s: bmc_smoke_workflow_text(), pattern: "id-token: write")
 }
 
-fn prev_next_is_identity(p: BmcOnboardingPhase) -> Bool {
-  match bmc_onboarding_next_phase(phase: p) {
-    Present { value: nxt } =>
-      match bmc_onboarding_prev_phase(phase: nxt) {
-        Present { value: back } => back == p
-        Absent => false
+fn prev_next_is_identity(p: gunbc.bmc.bmc_onboarding.BmcOnboardingPhase) -> Bool {
+  match gunbc.bmc.bmc_onboarding.bmc_onboarding_next_phase(phase: p) {
+    std.optional.Present { value: nxt } =>
+      match gunbc.bmc.bmc_onboarding.bmc_onboarding_prev_phase(phase: nxt) {
+        std.optional.Present { value: back } => back == p
+        std.optional.Absent => false
       }
-    Absent => true
+    std.optional.Absent => true
   }
 }
 
-fn next_prev_is_identity(p: BmcOnboardingPhase) -> Bool {
-  match bmc_onboarding_prev_phase(phase: p) {
-    Present { value: prv } =>
-      match bmc_onboarding_next_phase(phase: prv) {
-        Present { value: fwd } => fwd == p
-        Absent => false
+fn next_prev_is_identity(p: gunbc.bmc.bmc_onboarding.BmcOnboardingPhase) -> Bool {
+  match gunbc.bmc.bmc_onboarding.bmc_onboarding_prev_phase(phase: p) {
+    std.optional.Present { value: prv } =>
+      match gunbc.bmc.bmc_onboarding.bmc_onboarding_next_phase(phase: prv) {
+        std.optional.Present { value: fwd } => fwd == p
+        std.optional.Absent => false
       }
-    Absent => true
+    std.optional.Absent => true
   }
 }
 
 test fn bmc_decom_is_two_sided_inverse_on_phase_ladder() -> Bool {
-  prev_next_is_identity(p: FactoryDefault)
-    && prev_next_is_identity(p: CredentialsRotated)
-    && prev_next_is_identity(p: OsInstalled)
-    && prev_next_is_identity(p: FabricJoined)
-    && next_prev_is_identity(p: FactoryDefault)
-    && next_prev_is_identity(p: CredentialsRotated)
-    && next_prev_is_identity(p: OsInstalled)
-    && next_prev_is_identity(p: FabricJoined)
+  prev_next_is_identity(p: gunbc.bmc.bmc_onboarding.FactoryDefault)
+    && prev_next_is_identity(p: gunbc.bmc.bmc_onboarding.CredentialsRotated)
+    && prev_next_is_identity(p: gunbc.bmc.bmc_onboarding.OsInstalled)
+    && prev_next_is_identity(p: gunbc.bmc.bmc_onboarding.FabricJoined)
+    && next_prev_is_identity(p: gunbc.bmc.bmc_onboarding.FactoryDefault)
+    && next_prev_is_identity(p: gunbc.bmc.bmc_onboarding.CredentialsRotated)
+    && next_prev_is_identity(p: gunbc.bmc.bmc_onboarding.OsInstalled)
+    && next_prev_is_identity(p: gunbc.bmc.bmc_onboarding.FabricJoined)
 }
 
 test fn bmc_onboard_then_decom_recovers_factory_phase() -> Bool {
-  let decom_after_install = bmc_decom_to_factory(phase: bmc_onboard_to_steady(phase: FactoryDefault))
-  let install_after_decom = bmc_onboard_to_steady(phase: bmc_decom_to_factory(phase: FabricJoined))
-  (decom_after_install == FactoryDefault) && (install_after_decom == FabricJoined)
+  let decom_after_install = gunbc.bmc.bmc_onboarding.bmc_decom_to_factory(phase: gunbc.bmc.bmc_onboarding.bmc_onboard_to_steady(phase: gunbc.bmc.bmc_onboarding.FactoryDefault))
+  let install_after_decom = gunbc.bmc.bmc_onboarding.bmc_onboard_to_steady(phase: gunbc.bmc.bmc_onboarding.bmc_decom_to_factory(phase: gunbc.bmc.bmc_onboarding.FabricJoined))
+  (decom_after_install == gunbc.bmc.bmc_onboarding.FactoryDefault) && (install_after_decom == gunbc.bmc.bmc_onboarding.FabricJoined)
 }
 
-fn factory_at(p: BmcOnboardingPhase) -> BmcLifecycleState {
+fn factory_at(p: gunbc.bmc.bmc_onboarding.BmcOnboardingPhase) -> gunbc.bmc.bmc_onboarding.BmcLifecycleState {
   match p {
-    FactoryDefault => bmc_factory_state()
-    CredentialsRotated => bmc_install_step(s: bmc_factory_state())
-    OsInstalled => bmc_install_step(s: bmc_install_step(s: bmc_factory_state()))
-    FabricJoined => bmc_install_step(s: bmc_install_step(s: bmc_install_step(s: bmc_factory_state())))
+    gunbc.bmc.bmc_onboarding.FactoryDefault => gunbc.bmc.bmc_onboarding.bmc_factory_state()
+    gunbc.bmc.bmc_onboarding.CredentialsRotated => gunbc.bmc.bmc_onboarding.bmc_install_step(s: gunbc.bmc.bmc_onboarding.bmc_factory_state())
+    gunbc.bmc.bmc_onboarding.OsInstalled => gunbc.bmc.bmc_onboarding.bmc_install_step(s: gunbc.bmc.bmc_onboarding.bmc_install_step(s: gunbc.bmc.bmc_onboarding.bmc_factory_state()))
+    gunbc.bmc.bmc_onboarding.FabricJoined => gunbc.bmc.bmc_onboarding.bmc_install_step(s: gunbc.bmc.bmc_onboarding.bmc_install_step(s: gunbc.bmc.bmc_onboarding.bmc_install_step(s: gunbc.bmc.bmc_onboarding.bmc_factory_state())))
   }
 }
 
 test fn bmc_decom_roundtrips_canonical_on_named_quotient() -> Bool {
-  bmc_transition_roundtrips_on_quotient(s: factory_at(p: FactoryDefault))
-    && bmc_transition_roundtrips_on_quotient(s: factory_at(p: CredentialsRotated))
-    && bmc_transition_roundtrips_on_quotient(s: factory_at(p: OsInstalled))
+  gunbc.bmc.bmc_onboarding.bmc_transition_roundtrips_on_quotient(s: factory_at(p: gunbc.bmc.bmc_onboarding.FactoryDefault))
+    && gunbc.bmc.bmc_onboarding.bmc_transition_roundtrips_on_quotient(s: factory_at(p: gunbc.bmc.bmc_onboarding.CredentialsRotated))
+    && gunbc.bmc.bmc_onboarding.bmc_transition_roundtrips_on_quotient(s: factory_at(p: gunbc.bmc.bmc_onboarding.OsInstalled))
 }
 
-fn decom_step_broken(s: BmcLifecycleState) -> BmcLifecycleState {
-  match bmc_onboarding_prev_phase(phase: s.phase) {
-    Present { value: prv } => BmcLifecycleState {
+fn decom_step_broken(s: gunbc.bmc.bmc_onboarding.BmcLifecycleState) -> gunbc.bmc.bmc_onboarding.BmcLifecycleState {
+  match gunbc.bmc.bmc_onboarding.bmc_onboarding_prev_phase(phase: s.phase) {
+    std.optional.Present { value: prv } => gunbc.bmc.bmc_onboarding.BmcLifecycleState {
       phase: prv,
-      credential: bmc_phase_credential_posture(phase: prv),
+      credential: gunbc.bmc.bmc_onboarding.bmc_phase_credential_posture(phase: prv),
       secret_epoch: s.secret_epoch,
       boot_cleared: s.boot_cleared
     }
-    Absent => s
+    std.optional.Absent => s
   }
 }
 
-fn transition_does_not_roundtrip_on_quotient(s: BmcLifecycleState) -> Bool {
-  let recovered = bmc_recoverable_quotient(s: decom_step_broken(s: bmc_install_step(s: s)))
-  let original = bmc_recoverable_quotient(s: s)
+fn transition_does_not_roundtrip_on_quotient(s: gunbc.bmc.bmc_onboarding.BmcLifecycleState) -> Bool {
+  let recovered = gunbc.bmc.bmc_onboarding.bmc_recoverable_quotient(s: decom_step_broken(s: gunbc.bmc.bmc_onboarding.bmc_install_step(s: s)))
+  let original = gunbc.bmc.bmc_onboarding.bmc_recoverable_quotient(s: s)
   !(recovered == original)
 }
 
 test fn bmc_decom_does_not_roundtrip_when_inverse_is_wrong() -> Bool {
-  transition_does_not_roundtrip_on_quotient(s: factory_at(p: CredentialsRotated))
+  transition_does_not_roundtrip_on_quotient(s: factory_at(p: gunbc.bmc.bmc_onboarding.CredentialsRotated))
 }
 
 test fn srv3_plan_starts_factory_default_at_192() -> Bool {
-  srv3_onboarding_plan.bmc.host == "192.168.0.23"
-    && phase_tag(p: srv3_onboarding_plan.start_phase) == 0
-    && srv3_onboarding_plan.secret_name == Present { value: "bmc-srv3-admin" }
-    && redfish_boot_target_wire(t: BootTargetCd) == "Cd"
-    && redfish_account_role_wire(role: srv3_onboarding_plan.rotated_account_role) == "Administrator"
-    && redfish_account_role_wire(role: AccountRoleAdministrator) == "Administrator"
+  gunbc.bmc.bmc_onboarding.srv3_onboarding_plan.bmc.host == "192.168.0.23"
+    && phase_tag(p: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan.start_phase) == 0
+    && gunbc.bmc.bmc_onboarding.srv3_onboarding_plan.secret_name == std.optional.Present { value: "bmc-srv3-admin" }
+    && extdeps.bmc.types.redfish_boot_target_wire(t: extdeps.bmc.types.BootTargetCd) == "Cd"
+    && extdeps.bmc.types.redfish_account_role_wire(role: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan.rotated_account_role) == "Administrator"
+    && extdeps.bmc.types.redfish_account_role_wire(role: extdeps.bmc.types.AccountRoleAdministrator) == "Administrator"
 }
 
 test fn srv4_plan_targets_195_with_srv4_secret() -> Bool {
-  srv4_onboarding_plan.bmc.host == "192.168.0.24"
-    && !(srv4_onboarding_plan.bmc.host == srv3_onboarding_plan.bmc.host)
-    && phase_tag(p: srv4_onboarding_plan.start_phase) == 0
-    && srv4_onboarding_plan.secret_name == Present { value: "bmc-srv4-admin" }
-    && redfish_account_role_wire(role: srv4_onboarding_plan.rotated_account_role) == "Administrator"
+  gunbc.bmc.bmc_onboarding.srv4_onboarding_plan.bmc.host == "192.168.0.24"
+    && !(gunbc.bmc.bmc_onboarding.srv4_onboarding_plan.bmc.host == gunbc.bmc.bmc_onboarding.srv3_onboarding_plan.bmc.host)
+    && phase_tag(p: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan.start_phase) == 0
+    && gunbc.bmc.bmc_onboarding.srv4_onboarding_plan.secret_name == std.optional.Present { value: "bmc-srv4-admin" }
+    && extdeps.bmc.types.redfish_account_role_wire(role: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan.rotated_account_role) == "Administrator"
 }
 
 test fn srv1_and_srv2_plans_take_their_bmc_from_the_fleet_intent() -> Bool {
-  srv1_onboarding_plan.bmc.host == "192.168.0.16"
-    && srv2_onboarding_plan.bmc.host == "192.168.0.15"
-    && srv1_onboarding_plan.secret_name == Present { value: "bmc-srv1-admin" }
-    && srv2_onboarding_plan.secret_name == Present { value: "bmc-srv2-admin" }
-    && phase_tag(p: srv1_onboarding_plan.start_phase) == 0
-    && redfish_account_role_wire(role: srv2_onboarding_plan.rotated_account_role) == "Administrator"
+  gunbc.bmc.bmc_onboarding.srv1_onboarding_plan.bmc.host == "192.168.0.16"
+    && gunbc.bmc.bmc_onboarding.srv2_onboarding_plan.bmc.host == "192.168.0.15"
+    && gunbc.bmc.bmc_onboarding.srv1_onboarding_plan.secret_name == std.optional.Present { value: "bmc-srv1-admin" }
+    && gunbc.bmc.bmc_onboarding.srv2_onboarding_plan.secret_name == std.optional.Present { value: "bmc-srv2-admin" }
+    && phase_tag(p: gunbc.bmc.bmc_onboarding.srv1_onboarding_plan.start_phase) == 0
+    && extdeps.bmc.types.redfish_account_role_wire(role: gunbc.bmc.bmc_onboarding.srv2_onboarding_plan.rotated_account_role) == "Administrator"
 }
 
 test fn credential_probe_maps_to_correct_phase() -> Bool {
-  match bmc_credential_probe_to_phase(probe: FactoryCredentialActive) {
-    Present { value: FactoryDefault } => true
-    Present { value: _ } => false
-    Absent => false
+  match gunbc.bmc.bmc_onboarding.bmc_credential_probe_to_phase(probe: gunbc.bmc.bmc_onboarding.FactoryCredentialActive) {
+    std.optional.Present { value: gunbc.bmc.bmc_onboarding.FactoryDefault } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }
-    && match bmc_credential_probe_to_phase(probe: RotatedCredentialActive) {
-      Present { value: CredentialsRotated } => true
-      Present { value: _ } => false
-      Absent => false
+    && match gunbc.bmc.bmc_onboarding.bmc_credential_probe_to_phase(probe: gunbc.bmc.bmc_onboarding.RotatedCredentialActive) {
+      std.optional.Present { value: gunbc.bmc.bmc_onboarding.CredentialsRotated } => true
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => false
     }
-    && match bmc_credential_probe_to_phase(
-      probe: CredentialAccessUpsertRequired {
-        plan: GoogleCloudInteractiveAuthenticationRequired {},
-      },
+    && match gunbc.bmc.bmc_onboarding.bmc_credential_probe_to_phase(
+      probe: (gunbc.bmc.bmc_onboarding.CredentialAccessUpsertRequired {
+        plan: (gunbc.auth.access_token_source.GoogleCloudInteractiveAuthenticationRequired {}),
+      }),
     ) {
-      Absent => true
-      Present { value: _ } => false
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match bmc_credential_probe_to_phase(probe: CredentialStateUnknown { reason: "test" }) {
-      Absent => true
-      Present { value: _ } => false
+    && match gunbc.bmc.bmc_onboarding.bmc_credential_probe_to_phase(probe: (gunbc.bmc.bmc_onboarding.CredentialStateUnknown { reason: "test" })) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }
 
-fn plan_controller(plan: BmcOnboardingPlan) -> BmcControllerEndpoint {
-  bmc_controller_of_endpoint(endpoint: plan.bmc)
+fn plan_controller(plan: gunbc.bmc.bmc_onboarding.BmcOnboardingPlan) -> extdeps.bmc.endpoint.BmcControllerEndpoint {
+  extdeps.bmc.endpoint.bmc_controller_of_endpoint(endpoint: plan.bmc)
 }
 
-fn boot_target_refused_at(that: BootDeliverySolution, controller: BmcControllerEndpoint) -> Bool {
+fn boot_target_refused_at(that: gunbc.boot_artifact_delivery.BootDeliverySolution, controller: extdeps.bmc.endpoint.BmcControllerEndpoint) -> Bool {
   match that {
-    BootDeliveryRefused {
-      cause: DeliveryAccessUnbound {
-        standing: AccessContextProfileLookupNotRun { endpoint: named },
+    gunbc.boot_artifact_delivery.BootDeliveryRefused {
+      cause: gunbc.boot_artifact_delivery.DeliveryAccessUnbound {
+        standing: gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: named },
       },
     } => named == controller
-    BootDeliveryPlanned { plan: _ } => false
-    BootDeliveryRefused { cause: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => false
   }
 }
 
 test fn install_boot_target_refuses_alike_for_both_3_22_00_hosts() -> Bool {
-  boot_target_refused_at(that: srv3_boot_delivery_solution, controller: plan_controller(plan: srv3_onboarding_plan))
-    && boot_target_refused_at(that: srv4_boot_delivery_solution, controller: plan_controller(plan: srv4_onboarding_plan))
-    && !(srv3_boot_delivery_solution == srv4_boot_delivery_solution)
-    && !(plan_controller(plan: srv3_onboarding_plan) == plan_controller(plan: srv4_onboarding_plan))
-    && !(boot_target_refused_at(that: srv3_boot_delivery_solution, controller: plan_controller(plan: srv4_onboarding_plan)))
-    && !(boot_target_refused_at(that: srv4_boot_delivery_solution, controller: plan_controller(plan: srv3_onboarding_plan)))
+  boot_target_refused_at(that: gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution, controller: plan_controller(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan))
+    && boot_target_refused_at(that: gunbc.fleet.fleet_boot_delivery_solution.srv4_boot_delivery_solution, controller: plan_controller(plan: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan))
+    && !(gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution == gunbc.fleet.fleet_boot_delivery_solution.srv4_boot_delivery_solution)
+    && !(plan_controller(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan) == plan_controller(plan: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan))
+    && !(boot_target_refused_at(that: gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution, controller: plan_controller(plan: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan)))
+    && !(boot_target_refused_at(that: gunbc.fleet.fleet_boot_delivery_solution.srv4_boot_delivery_solution, controller: plan_controller(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan)))
 }
 
 test fn every_onboarded_host_has_its_own_refused_boot_target() -> Bool {
-  boot_target_refused_at(that: srv1_boot_delivery_solution, controller: plan_controller(plan: srv1_onboarding_plan))
-    && boot_target_refused_at(that: srv2_boot_delivery_solution, controller: plan_controller(plan: srv2_onboarding_plan))
-    && boot_target_refused_at(that: srv3_boot_delivery_solution, controller: plan_controller(plan: srv3_onboarding_plan))
-    && boot_target_refused_at(that: srv4_boot_delivery_solution, controller: plan_controller(plan: srv4_onboarding_plan))
-    && !(plan_controller(plan: srv1_onboarding_plan) == plan_controller(plan: srv2_onboarding_plan))
-    && !(plan_controller(plan: srv1_onboarding_plan) == plan_controller(plan: srv3_onboarding_plan))
-    && !(plan_controller(plan: srv1_onboarding_plan) == plan_controller(plan: srv4_onboarding_plan))
-    && !(plan_controller(plan: srv2_onboarding_plan) == plan_controller(plan: srv3_onboarding_plan))
-    && !(plan_controller(plan: srv2_onboarding_plan) == plan_controller(plan: srv4_onboarding_plan))
-    && !(plan_controller(plan: srv3_onboarding_plan) == plan_controller(plan: srv4_onboarding_plan))
+  boot_target_refused_at(that: gunbc.fleet.fleet_boot_delivery_solution.srv1_boot_delivery_solution, controller: plan_controller(plan: gunbc.bmc.bmc_onboarding.srv1_onboarding_plan))
+    && boot_target_refused_at(that: gunbc.fleet.fleet_boot_delivery_solution.srv2_boot_delivery_solution, controller: plan_controller(plan: gunbc.bmc.bmc_onboarding.srv2_onboarding_plan))
+    && boot_target_refused_at(that: gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution, controller: plan_controller(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan))
+    && boot_target_refused_at(that: gunbc.fleet.fleet_boot_delivery_solution.srv4_boot_delivery_solution, controller: plan_controller(plan: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan))
+    && !(plan_controller(plan: gunbc.bmc.bmc_onboarding.srv1_onboarding_plan) == plan_controller(plan: gunbc.bmc.bmc_onboarding.srv2_onboarding_plan))
+    && !(plan_controller(plan: gunbc.bmc.bmc_onboarding.srv1_onboarding_plan) == plan_controller(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan))
+    && !(plan_controller(plan: gunbc.bmc.bmc_onboarding.srv1_onboarding_plan) == plan_controller(plan: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan))
+    && !(plan_controller(plan: gunbc.bmc.bmc_onboarding.srv2_onboarding_plan) == plan_controller(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan))
+    && !(plan_controller(plan: gunbc.bmc.bmc_onboarding.srv2_onboarding_plan) == plan_controller(plan: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan))
+    && !(plan_controller(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan) == plan_controller(plan: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan))
 }
 
 fn bmc_smoke_workflow_text() -> String {
-  match emit_bmc_token_smoke_workflow_yaml() {
-    EmittedYaml { text: t } => t
-    YamlEmitRefused { path: _, reason: _ } => ""
+  match gunbc.assimilate.bmc_token_federation.emit_bmc_token_smoke_workflow_yaml() {
+    extdeps.languages.yaml.emit.EmittedYaml { text: t } => t
+    extdeps.languages.yaml.emit.YamlEmitRefused { path: _, reason: _ } => ""
   }
 }

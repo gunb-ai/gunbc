@@ -1,23 +1,5 @@
 module product.altra_motherboard.minimal_design
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.algebra { length }
-import std.integer { Int }
-import extdeps.cpu.ampere_altra_package {
-  altra_ddr4_channel_count,
-  altra_declared_contact_count,
-  altra_pcie_gen4_lane_count,
-}
-import extdeps.cpu.ampere_altra_memory_controller {
-  ActiveDdrChannelCount,
-  OneChannel,
-  TwoChannels,
-  FourChannels,
-  SixChannels,
-  EightChannels,
-  active_channel_count,
-  channel_count_is_production_qualified,
-}
 
 type DesignIntent
   = EngineeringBringUp
@@ -77,15 +59,15 @@ type DdrSlotIdentity {
 }
 
 type ActiveDdrTopology {
-  populated_channels: List<DdrChannelIdentity>
-  positions_per_channel: List<DimmSlotPosition>
+  populated_channels: std.types.List<DdrChannelIdentity>
+  positions_per_channel: std.types.List<DimmSlotPosition>
 }
 
 fn topology_channel_count(t: ActiveDdrTopology) -> Int {
-  length(xs: t.populated_channels)
+  std.algebra.length(xs: t.populated_channels)
 }
 
-fn topology_slot_identities(t: ActiveDdrTopology) -> List<DdrSlotIdentity> {
+fn topology_slot_identities(t: ActiveDdrTopology) -> std.types.List<DdrSlotIdentity> {
   fold(t.populated_channels, init: [], f: fn(acc, ch) {
     concat(acc, fold(t.positions_per_channel, init: [], f: fn(inner, pos) {
       concat(inner, [DdrSlotIdentity { channel: ch, position: pos }])
@@ -98,28 +80,28 @@ fn ddr_slot_identity_eq(a: DdrSlotIdentity, b: DdrSlotIdentity) -> Bool {
     && dimm_slot_position_ordinal(p: a.position) == dimm_slot_position_ordinal(p: b.position)
 }
 
-fn admitted_channel_count(n: Int) -> ActiveDdrChannelCount? {
-  fold([OneChannel, TwoChannels, FourChannels, SixChannels, EightChannels], init: none, f: fn(acc, c) {
+fn admitted_channel_count(n: Int) -> extdeps.cpu.ampere_altra_memory_controller.ActiveDdrChannelCount? {
+  fold([extdeps.cpu.ampere_altra_memory_controller.OneChannel, extdeps.cpu.ampere_altra_memory_controller.TwoChannels, extdeps.cpu.ampere_altra_memory_controller.FourChannels, extdeps.cpu.ampere_altra_memory_controller.SixChannels, extdeps.cpu.ampere_altra_memory_controller.EightChannels], init: none, f: fn(acc, c) {
     match acc {
       Present { value: v } => Present { value: v }
-      Absent => if active_channel_count(c: c) == n { Present { value: c } } else { none }
+      Absent => if extdeps.cpu.ampere_altra_memory_controller.active_channel_count(c: c) == n { Present { value: c } } else { none }
     }
   })
 }
 
-fn channel_occurrences(cs: List<DdrChannelIdentity>, c: DdrChannelIdentity) -> Int {
+fn channel_occurrences(cs: std.types.List<DdrChannelIdentity>, c: DdrChannelIdentity) -> Int {
   fold(cs, init: 0, f: fn(acc, q) {
     if ddr_channel_ordinal(c: q) == ddr_channel_ordinal(c: c) { acc + 1 } else { acc }
   })
 }
 
-fn position_occurrences(ps: List<DimmSlotPosition>, p: DimmSlotPosition) -> Int {
+fn position_occurrences(ps: std.types.List<DimmSlotPosition>, p: DimmSlotPosition) -> Int {
   fold(ps, init: 0, f: fn(acc, q) {
     if dimm_slot_position_ordinal(p: q) == dimm_slot_position_ordinal(p: p) { acc + 1 } else { acc }
   })
 }
 
-fn duplicate_position_causes(ps: List<DimmSlotPosition>) -> List<DesignRefusal> {
+fn duplicate_position_causes(ps: std.types.List<DimmSlotPosition>) -> std.types.List<DesignRefusal> {
   fold(ps, init: [], f: fn(acc, p) {
     if position_occurrences(ps: ps, p: p) > 1
       && !fold(acc, init: false, f: fn(seen, r) {
@@ -144,7 +126,7 @@ fn duplicate_position_causes(ps: List<DimmSlotPosition>) -> List<DesignRefusal> 
   })
 }
 
-fn duplicate_channel_causes(cs: List<DdrChannelIdentity>) -> List<DesignRefusal> {
+fn duplicate_channel_causes(cs: std.types.List<DdrChannelIdentity>) -> std.types.List<DesignRefusal> {
   fold(cs, init: [], f: fn(acc, c) {
     if channel_occurrences(cs: cs, c: c) > 1
       && !fold(acc, init: false, f: fn(seen, r) {
@@ -174,7 +156,7 @@ type AltraMinimalMotherboard {
   pcie_lanes_broken_out: Int
 }
 
-fn routed_slot_identities(r: RoutedDdrTopology) -> List<DdrSlotIdentity> {
+fn routed_slot_identities(r: RoutedDdrTopology) -> std.types.List<DdrSlotIdentity> {
   fold(r.routed_channels, init: [], f: fn(acc, ch) {
     concat(acc, fold(r.routed_positions_per_channel, init: [], f: fn(inner, pos) {
       concat(inner, [DdrSlotIdentity { channel: ch, position: pos }])
@@ -182,19 +164,19 @@ fn routed_slot_identities(r: RoutedDdrTopology) -> List<DdrSlotIdentity> {
   })
 }
 
-fn board_slot_identities(d: AltraMinimalMotherboard) -> List<DdrSlotIdentity> {
+fn board_slot_identities(d: AltraMinimalMotherboard) -> std.types.List<DdrSlotIdentity> {
   routed_slot_identities(r: d.design.routed)
 }
 
 fn board_total_dimm_positions(d: AltraMinimalMotherboard) -> Int {
-  length(xs: board_slot_identities(d: d))
+  std.algebra.length(xs: board_slot_identities(d: d))
 }
 
 
 
 type DesignRefusalSet {
   first: DesignRefusal
-  rest: List<DesignRefusal>
+  rest: std.types.List<DesignRefusal>
 }
 
 fn push_design_refusal(acc: DesignRefusalSet?, r: DesignRefusal) -> DesignRefusalSet? {
@@ -211,12 +193,12 @@ fn design_refusal_count(s: DesignRefusalSet) -> Int {
 
 
 type RoutedDdrTopology {
-  routed_channels: List<DdrChannelIdentity>
-  routed_positions_per_channel: List<DimmSlotPosition>
+  routed_channels: std.types.List<DdrChannelIdentity>
+  routed_positions_per_channel: std.types.List<DimmSlotPosition>
 }
 
 fn routed_channel_count(r: RoutedDdrTopology) -> Int {
-  length(xs: r.routed_channels)
+  std.algebra.length(xs: r.routed_channels)
 }
 
 type MemoryPopulationLifecycle
@@ -236,7 +218,7 @@ fn board_governing_intent(d: AltraMinimalMotherboard) -> DesignIntent {
   lifecycle_governing_intent(l: d.design.lifecycle)
 }
 
-fn lifecycle_causes_for_arm(routed: RoutedDdrTopology, p: ActiveDdrTopology, intent: DesignIntent) -> List<DesignRefusal> {
+fn lifecycle_causes_for_arm(routed: RoutedDdrTopology, p: ActiveDdrTopology, intent: DesignIntent) -> std.types.List<DesignRefusal> {
   concat(active_population_causes(populated: p, intent: intent), population_subset_causes(routed: routed, populated: p))
 }
 
@@ -246,15 +228,15 @@ type RevARoutedMemoryDesign {
   lifecycle: MemoryPopulationLifecycle
 }
 
-fn channel_is_in(cs: List<DdrChannelIdentity>, c: DdrChannelIdentity) -> Bool {
+fn channel_is_in(cs: std.types.List<DdrChannelIdentity>, c: DdrChannelIdentity) -> Bool {
   fold(cs, init: false, f: fn(acc, x) { acc || ddr_channel_ordinal(c: x) == ddr_channel_ordinal(c: c) })
 }
 
-fn position_is_in(ps: List<DimmSlotPosition>, p: DimmSlotPosition) -> Bool {
+fn position_is_in(ps: std.types.List<DimmSlotPosition>, p: DimmSlotPosition) -> Bool {
   fold(ps, init: false, f: fn(acc, x) { acc || dimm_slot_position_ordinal(p: x) == dimm_slot_position_ordinal(p: p) })
 }
 
-fn population_subset_causes(routed: RoutedDdrTopology, populated: ActiveDdrTopology) -> List<DesignRefusal> {
+fn population_subset_causes(routed: RoutedDdrTopology, populated: ActiveDdrTopology) -> std.types.List<DesignRefusal> {
   let channel_causes = fold(populated.populated_channels, init: [], f: fn(acc, c) {
     if channel_is_in(cs: routed.routed_channels, c: c) {
       acc
@@ -272,13 +254,13 @@ fn population_subset_causes(routed: RoutedDdrTopology, populated: ActiveDdrTopol
   concat(channel_causes, position_causes)
 }
 
-fn identity_structural_causes(channels: List<DdrChannelIdentity>, positions: List<DimmSlotPosition>) -> List<DesignRefusal> {
-  let count_cause = if length(xs: channels) > altra_ddr4_channel_count {
-    [ChannelCountExceedsControllerPopulation { selected: length(xs: channels), available: altra_ddr4_channel_count }]
+fn identity_structural_causes(channels: std.types.List<DdrChannelIdentity>, positions: std.types.List<DimmSlotPosition>) -> std.types.List<DesignRefusal> {
+  let count_cause = if std.algebra.length(xs: channels) > extdeps.cpu.ampere_altra_package.altra_ddr4_channel_count {
+    [ChannelCountExceedsControllerPopulation { selected: std.algebra.length(xs: channels), available: extdeps.cpu.ampere_altra_package.altra_ddr4_channel_count }]
   } else {
     duplicate_channel_causes(cs: channels)
   }
-  let dimm_cause = if length(xs: positions) < 1 {
+  let dimm_cause = if std.algebra.length(xs: positions) < 1 {
     [ChannelHasNoDimmPositions]
   } else {
     duplicate_position_causes(ps: positions)
@@ -287,12 +269,12 @@ fn identity_structural_causes(channels: List<DdrChannelIdentity>, positions: Lis
 }
 
 fn smallest_production_channel_count() -> Int? {
-  fold([OneChannel, TwoChannels, FourChannels, SixChannels, EightChannels], init: none, f: fn(acc, c) {
-    if channel_count_is_production_qualified(c: c) {
+  fold([extdeps.cpu.ampere_altra_memory_controller.OneChannel, extdeps.cpu.ampere_altra_memory_controller.TwoChannels, extdeps.cpu.ampere_altra_memory_controller.FourChannels, extdeps.cpu.ampere_altra_memory_controller.SixChannels, extdeps.cpu.ampere_altra_memory_controller.EightChannels], init: none, f: fn(acc, c) {
+    if extdeps.cpu.ampere_altra_memory_controller.channel_count_is_production_qualified(c: c) {
       match acc {
-        Absent => Present { value: active_channel_count(c: c) }
+        Absent => Present { value: extdeps.cpu.ampere_altra_memory_controller.active_channel_count(c: c) }
         Present { value: best } =>
-          if active_channel_count(c: c) < best { Present { value: active_channel_count(c: c) } } else { acc }
+          if extdeps.cpu.ampere_altra_memory_controller.active_channel_count(c: c) < best { Present { value: extdeps.cpu.ampere_altra_memory_controller.active_channel_count(c: c) } } else { acc }
       }
     } else {
       acc
@@ -300,7 +282,7 @@ fn smallest_production_channel_count() -> Int? {
   })
 }
 
-fn routed_reachability_causes(routed: RoutedDdrTopology) -> List<DesignRefusal> {
+fn routed_reachability_causes(routed: RoutedDdrTopology) -> std.types.List<DesignRefusal> {
   match smallest_production_channel_count() {
     Absent => [NoProductionQualifiedChannelCountExists]
     Present { value: m } =>
@@ -312,16 +294,16 @@ fn routed_reachability_causes(routed: RoutedDdrTopology) -> List<DesignRefusal> 
   }
 }
 
-fn routed_structural_causes(routed: RoutedDdrTopology, pcie_lanes: Int) -> List<DesignRefusal> {
-  let pcie_cause = if pcie_lanes > altra_pcie_gen4_lane_count {
-    [PcieLanesExceedPackage { requested: pcie_lanes, available: altra_pcie_gen4_lane_count }]
+fn routed_structural_causes(routed: RoutedDdrTopology, pcie_lanes: Int) -> std.types.List<DesignRefusal> {
+  let pcie_cause = if pcie_lanes > extdeps.cpu.ampere_altra_package.altra_pcie_gen4_lane_count {
+    [PcieLanesExceedPackage { requested: pcie_lanes, available: extdeps.cpu.ampere_altra_package.altra_pcie_gen4_lane_count }]
   } else {
     []
   }
   concat(identity_structural_causes(channels: routed.routed_channels, positions: routed.routed_positions_per_channel), pcie_cause)
 }
 
-fn active_population_causes(populated: ActiveDdrTopology, intent: DesignIntent) -> List<DesignRefusal> {
+fn active_population_causes(populated: ActiveDdrTopology, intent: DesignIntent) -> std.types.List<DesignRefusal> {
   let selected = topology_channel_count(t: populated)
   let vendor_causes = match admitted_channel_count(n: selected) {
     Absent => [ChannelPopulationIsNotAnAdmittedCount { populated: selected }]
@@ -329,7 +311,7 @@ fn active_population_causes(populated: ActiveDdrTopology, intent: DesignIntent) 
       match intent {
         EngineeringBringUp => []
         Production =>
-          if channel_count_is_production_qualified(c: c) {
+          if extdeps.cpu.ampere_altra_memory_controller.channel_count_is_production_qualified(c: c) {
             []
           } else {
             [DebugOnlyChannelCountUnderProductionIntent { selected: selected }]
@@ -339,7 +321,7 @@ fn active_population_causes(populated: ActiveDdrTopology, intent: DesignIntent) 
   concat(identity_structural_causes(channels: populated.populated_channels, positions: populated.positions_per_channel), vendor_causes)
 }
 
-fn lifecycle_causes(routed: RoutedDdrTopology, l: MemoryPopulationLifecycle) -> List<DesignRefusal> {
+fn lifecycle_causes(routed: RoutedDdrTopology, l: MemoryPopulationLifecycle) -> std.types.List<DesignRefusal> {
   match l {
     EngineeringFixturePopulation { bringup: b } =>
       lifecycle_causes_for_arm(routed: routed, p: b, intent: EngineeringBringUp)
@@ -361,7 +343,7 @@ fn admit_board(b: AltraMinimalMotherboard) -> RoutedDesignAdmission {
   admit_routed_design(d: b.design, pcie_lanes: b.pcie_lanes_broken_out)
 }
 
-fn reachability_causes_under(d: RevARoutedMemoryDesign) -> List<DesignRefusal> {
+fn reachability_causes_under(d: RevARoutedMemoryDesign) -> std.types.List<DesignRefusal> {
   match lifecycle_governing_intent(l: d.lifecycle) {
     EngineeringBringUp => []
     Production => routed_reachability_causes(routed: d.routed)
@@ -395,7 +377,7 @@ data altra_1p_minimum: AltraMinimalMotherboard = AltraMinimalMotherboard {
   pcie_lanes_broken_out: 4,
 }
 
-fn slot_list_covers(xs: List<DdrSlotIdentity>, ys: List<DdrSlotIdentity>) -> Bool {
+fn slot_list_covers(xs: std.types.List<DdrSlotIdentity>, ys: std.types.List<DdrSlotIdentity>) -> Bool {
   fold(ys, init: true, f: fn(acc, p) {
     acc && fold(xs, init: false, f: fn(seen, q) { seen || ddr_slot_identity_eq(a: p, b: q) })
   })
@@ -404,14 +386,14 @@ fn slot_list_covers(xs: List<DdrSlotIdentity>, ys: List<DdrSlotIdentity>) -> Boo
 fn topologies_eq(a: ActiveDdrTopology, b: ActiveDdrTopology) -> Bool {
   let aslots = topology_slot_identities(t: a)
   let bslots = topology_slot_identities(t: b)
-  length(xs: aslots) == length(xs: bslots)
+  std.algebra.length(xs: aslots) == std.algebra.length(xs: bslots)
     && slot_list_covers(xs: aslots, ys: bslots)
 }
 
 fn routed_topologies_eq(a: RoutedDdrTopology, b: RoutedDdrTopology) -> Bool {
   let aslots = routed_slot_identities(r: a)
   let bslots = routed_slot_identities(r: b)
-  length(xs: aslots) == length(xs: bslots)
+  std.algebra.length(xs: aslots) == std.algebra.length(xs: bslots)
     && slot_list_covers(xs: aslots, ys: bslots)
 }
 

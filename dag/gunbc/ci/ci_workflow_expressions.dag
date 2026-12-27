@@ -1,61 +1,55 @@
 module gunbc.ci.ci_workflow_expressions
 
-import extdeps.github.expressions {
-  Expression, FunctionCall, StringLiteral,
-  ExpressionTemplate, TemplateSegment, LiteralText, Interpolation,
-  HashFiles,
-  serialize_template, runner_os, runner_arch, runner_temp
-}
 
-fn ci_cache_hash_files() -> Expression {
-  FunctionCall {
-    function: HashFiles,
+fn ci_cache_hash_files() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.FunctionCall {
+    function: extdeps.github.expressions.HashFiles,
     args: [
-      StringLiteral { value: "**/Cargo.lock" },
-      StringLiteral { value: "rust-toolchain.toml" }
+      extdeps.github.expressions.StringLiteral { value: "**/Cargo.lock" },
+      extdeps.github.expressions.StringLiteral { value: "rust-toolchain.toml" }
     ]
   }
 }
 
-data ci_setup_rust_home_template: ExpressionTemplate = {
+data ci_setup_rust_home_template: extdeps.github.expressions.ExpressionTemplate = {
   segments: [
-    Interpolation { expression: runner_temp() }
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_temp() }
   ]
 }
 
-data ci_cache_path_template: ExpressionTemplate = {
+data ci_cache_path_template: extdeps.github.expressions.ExpressionTemplate = {
   segments: [
-    Interpolation { expression: runner_temp() },
-    LiteralText { text: "/cargo/registry/index/\n" },
-    Interpolation { expression: runner_temp() },
-    LiteralText { text: "/cargo/registry/cache/\n" },
-    Interpolation { expression: runner_temp() },
-    LiteralText { text: "/cargo/git/db/" }
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_temp() },
+    extdeps.github.expressions.LiteralText { text: "/cargo/registry/index/\n" },
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_temp() },
+    extdeps.github.expressions.LiteralText { text: "/cargo/registry/cache/\n" },
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_temp() },
+    extdeps.github.expressions.LiteralText { text: "/cargo/git/db/" }
   ]
 }
 
-data ci_cache_key_template: ExpressionTemplate = {
+data ci_cache_key_template: extdeps.github.expressions.ExpressionTemplate = {
   segments: [
-    LiteralText { text: "cargo-ci-" },
-    Interpolation { expression: runner_os() },
-    LiteralText { text: "-" },
-    Interpolation { expression: runner_arch() },
-    LiteralText { text: "-" },
-    Interpolation { expression: ci_cache_hash_files() }
+    extdeps.github.expressions.LiteralText { text: "cargo-ci-" },
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_os() },
+    extdeps.github.expressions.LiteralText { text: "-" },
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_arch() },
+    extdeps.github.expressions.LiteralText { text: "-" },
+    extdeps.github.expressions.Interpolation { expression: ci_cache_hash_files() }
   ]
 }
 
-data ci_cache_restore_keys_template: ExpressionTemplate = {
+data ci_cache_restore_keys_template: extdeps.github.expressions.ExpressionTemplate = {
   segments: [
-    LiteralText { text: "cargo-ci-" },
-    Interpolation { expression: runner_os() },
-    LiteralText { text: "-" },
-    Interpolation { expression: runner_arch() },
-    LiteralText { text: "-\n" }
+    extdeps.github.expressions.LiteralText { text: "cargo-ci-" },
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_os() },
+    extdeps.github.expressions.LiteralText { text: "-" },
+    extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_arch() },
+    extdeps.github.expressions.LiteralText { text: "-\n" }
   ]
 }
 
-data ci_workflow_expression_templates: List<ExpressionTemplate> = [
+data ci_workflow_expression_templates: List<extdeps.github.expressions.ExpressionTemplate> = [
   ci_setup_rust_home_template,
   ci_cache_path_template,
   ci_cache_key_template,
@@ -66,7 +60,7 @@ data ci_fleet_job_if: String = "!cancelled() && ((github.ref == 'refs/heads/main
 
 data ci_floor_runs_unless_cancelled_if: String = "!cancelled()"
 
-fn ci_setup_rust_home() -> String { serialize_template(template: ci_setup_rust_home_template) }
-fn ci_cache_path() -> String { serialize_template(template: ci_cache_path_template) }
-fn ci_cache_key() -> String { serialize_template(template: ci_cache_key_template) }
-fn ci_cache_restore_keys() -> String { serialize_template(template: ci_cache_restore_keys_template) }
+fn ci_setup_rust_home() -> String { extdeps.github.expressions.serialize_template(template: ci_setup_rust_home_template) }
+fn ci_cache_path() -> String { extdeps.github.expressions.serialize_template(template: ci_cache_path_template) }
+fn ci_cache_key() -> String { extdeps.github.expressions.serialize_template(template: ci_cache_key_template) }
+fn ci_cache_restore_keys() -> String { extdeps.github.expressions.serialize_template(template: ci_cache_restore_keys_template) }

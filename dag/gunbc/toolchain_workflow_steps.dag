@@ -1,19 +1,12 @@
 module gunbc.toolchain_workflow_steps
 
-import extdeps.github.actions { Step, RunStep }
-import v2.workflow.ci_workflow_run_emit {
-  ci_toolchain_home_isolation_script,
-  ci_pin_rustup_default_script,
-}
-import std.optional { Present }
-import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted }
 
-fn toolchain_home_isolation_step() -> Outcome<Step> {
-  bind_outcome(
-    o: ci_toolchain_home_isolation_script(),
+fn toolchain_home_isolation_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.workflow.ci_workflow_run_emit.ci_toolchain_home_isolation_script(),
     f: fn(script) {
-      outcome_accepted(value: RunStep {
-        name: Present { value: "Isolate toolchain homes" },
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+        name: std.optional.Present { value: "Isolate toolchain homes" },
         id: none,
         run: script,
         shell: none,
@@ -27,12 +20,12 @@ fn toolchain_home_isolation_step() -> Outcome<Step> {
   )
 }
 
-fn toolchain_pin_rustup_default_step() -> Outcome<Step> {
-  bind_outcome(
-    o: ci_pin_rustup_default_script(),
+fn toolchain_pin_rustup_default_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.workflow.ci_workflow_run_emit.ci_pin_rustup_default_script(),
     f: fn(script) {
-      outcome_accepted(value: RunStep {
-        name: Present { value: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)" },
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+        name: std.optional.Present { value: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)" },
         id: none,
         run: script,
         shell: none,

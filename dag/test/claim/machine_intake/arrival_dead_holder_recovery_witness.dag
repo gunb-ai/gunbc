@@ -1,48 +1,43 @@
 module test.claim.machine_intake.arrival_dead_holder_recovery_witness
 
-import std.types { Bool, String }
-import std.optional { Present, Absent }
-import std.durable_exclusive_hold { HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable }
-import extdeps.github.workflow_runs { Completed, InProgress, Queued, Waiting, Requested, Pending }
-import gunbc.machine_intake.arrival_interlock { arrival_liveness_from_status }
 
 test fn only_a_completed_run_is_dead_and_every_other_known_status_is_live() -> Bool {
-  match arrival_liveness_from_status(run_id: "45059586538", observed: Present { value: Completed }) {
-    HolderObservedDead { evidence: _ } => true
+  match gunbc.machine_intake.arrival_interlock.arrival_liveness_from_status(run_id: "45059586538", observed: (std.optional.Present { value: extdeps.github.workflow_runs.Completed })) {
+    std.durable_exclusive_hold.HolderObservedDead { evidence: _ } => true
     _ => false
   }
-    && match arrival_liveness_from_status(run_id: "1", observed: Present { value: InProgress }) {
-         HolderObservedLive { evidence: _ } => true
+    && match gunbc.machine_intake.arrival_interlock.arrival_liveness_from_status(run_id: "1", observed: (std.optional.Present { value: extdeps.github.workflow_runs.InProgress })) {
+         std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => true
          _ => false
        }
-    && match arrival_liveness_from_status(run_id: "2", observed: Present { value: Queued }) {
-         HolderObservedLive { evidence: _ } => true
+    && match gunbc.machine_intake.arrival_interlock.arrival_liveness_from_status(run_id: "2", observed: (std.optional.Present { value: extdeps.github.workflow_runs.Queued })) {
+         std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => true
          _ => false
        }
-    && match arrival_liveness_from_status(run_id: "3", observed: Present { value: Waiting }) {
-         HolderObservedLive { evidence: _ } => true
+    && match gunbc.machine_intake.arrival_interlock.arrival_liveness_from_status(run_id: "3", observed: (std.optional.Present { value: extdeps.github.workflow_runs.Waiting })) {
+         std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => true
          _ => false
        }
-    && match arrival_liveness_from_status(run_id: "4", observed: Present { value: Requested }) {
-         HolderObservedLive { evidence: _ } => true
+    && match gunbc.machine_intake.arrival_interlock.arrival_liveness_from_status(run_id: "4", observed: (std.optional.Present { value: extdeps.github.workflow_runs.Requested })) {
+         std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => true
          _ => false
        }
-    && match arrival_liveness_from_status(run_id: "5", observed: Present { value: Pending }) {
-         HolderObservedLive { evidence: _ } => true
+    && match gunbc.machine_intake.arrival_interlock.arrival_liveness_from_status(run_id: "5", observed: (std.optional.Present { value: extdeps.github.workflow_runs.Pending })) {
+         std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => true
          _ => false
        }
 }
 
 test fn an_unreadable_status_is_unobservable_and_never_dead() -> Bool {
-  match arrival_liveness_from_status(run_id: "45059586538", observed: Absent) {
-    HolderLivenessUnobservable { cause: _ } => true
+  match gunbc.machine_intake.arrival_interlock.arrival_liveness_from_status(run_id: "45059586538", observed: std.optional.Absent) {
+    std.durable_exclusive_hold.HolderLivenessUnobservable { cause: _ } => true
     _ => false
   }
 }
 
 test fn the_evidence_names_the_run_it_proved() -> Bool {
-  match arrival_liveness_from_status(run_id: "45059586538", observed: Present { value: Completed }) {
-    HolderObservedDead { evidence: e } => (e as String) == "workflow run 45059586538 has completed"
+  match gunbc.machine_intake.arrival_interlock.arrival_liveness_from_status(run_id: "45059586538", observed: (std.optional.Present { value: extdeps.github.workflow_runs.Completed })) {
+    std.durable_exclusive_hold.HolderObservedDead { evidence: e } => (e as String) == "workflow run 45059586538 has completed"
     _ => false
   }
 }

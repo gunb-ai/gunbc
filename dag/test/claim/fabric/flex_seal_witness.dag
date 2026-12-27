@@ -1,19 +1,7 @@
 module test.claim.fabric.flex_seal_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  row_count,
-  selector_classes,
-  severity_blocking,
-  cmp_at_least,
-  measure_occurrences
-}
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data forged_mint_instances_source: String = "module probe_flex_mint_instances\nimport product.fabric.flex_vast_shadow { flex_mint_complete_instances, FlexInstancesStanding }\nfn forged() -> FlexInstancesStanding {\n  flex_mint_complete_instances(rows: [], total: 0)\n}\n"
 
@@ -23,38 +11,38 @@ data forged_release_admit_source: String = "module probe_flex_release_admit\nimp
 
 data forged_price_fungible_source: String = "module probe_flex_price_fungible\nimport std.types { NonEmptyStr }\nimport std.measure { MoneyAmountMicro }\nimport extdeps.currency.currency { CurrencyCode }\nimport product.fabric.supply { SupplierOffer }\nimport product.fabric.selection { DispatchInputs }\nimport product.fabric.flex_policy { flex_price_fungible_offer, FlexPolicy, FlexBidAttempt, FlexPricedHorizon }\nfn forged(offer: SupplierOffer<NonEmptyStr>, inputs: DispatchInputs<NonEmptyStr>, policy: FlexPolicy, attempt: FlexBidAttempt<NonEmptyStr>, budget: CurrencyCode, cap: MoneyAmountMicro) -> FlexPricedHorizon {\n  flex_price_fungible_offer(offer: offer, inputs: inputs, policy: policy, attempt: attempt, budget_currency: budget, maximum_buy_order: cap)\n}\n"
 
-test fn w_RED_a_foreign_call_to_the_complete_instance_mint_refuses() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_mint_instances_source)),
-    selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
-    cmp_at_least(),
+test fn w_RED_a_foreign_call_to_the_complete_instance_mint_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_mint_instances_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_RED_a_foreign_call_to_the_complete_charge_mint_refuses() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_mint_charges_source)),
-    selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
-    cmp_at_least(),
+test fn w_RED_a_foreign_call_to_the_complete_charge_mint_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_mint_charges_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_RED_a_foreign_call_to_flex_release_admit_refuses() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_release_admit_source)),
-    selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
-    cmp_at_least(),
+test fn w_RED_a_foreign_call_to_flex_release_admit_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_release_admit_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_RED_a_foreign_call_past_the_fungibility_screen_refuses() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_price_fungible_source)),
-    selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
-    cmp_at_least(),
+test fn w_RED_a_foreign_call_past_the_fungibility_screen_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_price_fungible_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

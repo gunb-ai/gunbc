@@ -1,82 +1,63 @@
 module test.claim.fleet.fleet_host_grant_fixture
 
-import std.types { String, List, NonEmptyStr }
-import gunbc.executor_privileged_operation {
-  executor_privileged_operation_sudoers_command,
-  executor_privileged_operation_sudoers_line,
-}
-import gunbc.runner.runner_host_grants { runner_host_wide_refused_operations }
-import std.optional { Absent, Present }
-import gunbc.fleet.fleet_host_grant_coverage {
-  grant_spec_for_handle,
-  HostGrantObservation,
-  HostGrantDecisionRead,
-  HostGrantPrincipalObserved,
-  HostGrantPrincipalUnobserved,
-  InstalledSudoersText,
-  InstalledSudoersRead,
-  InstalledSudoersUnreadable,
-}
-import gunbc.fleet.fleet_converge_plan { fleet_converge_host_grant_queries, fleet_converge_lease_owner }
-import extdeps.sudo.nopasswd_decision { SudoDecision, SudoDecisionAdmits, SudoDecisionNeedsPassword, SudoDecisionDenied, SudoDecisionUnobserved, SudoVersionObserved }
 
-fn witness_grant_rules(host: NonEmptyStr) -> List<String> {
-  match grant_spec_for_handle(raw: host) {
-    Absent => []
-    Present { value: spec } =>
-      map(runner_host_wide_refused_operations(spec: spec), op => executor_privileged_operation_sudoers_command(op: op) as String)
+fn witness_grant_rules(host: std.types.NonEmptyStr) -> std.types.List<String> {
+  match gunbc.fleet.fleet_host_grant_coverage.grant_spec_for_handle(raw: host) {
+    std.optional.Absent => []
+    std.optional.Present { value: spec } =>
+      map(gunbc.runner.runner_host_grants.runner_host_wide_refused_operations(spec: spec), op => gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_command(op: op) as String)
   }
 }
 
-fn witness_grant_rendered_lines(host: NonEmptyStr) -> List<String> {
-  match grant_spec_for_handle(raw: host) {
-    Absent => []
-    Present { value: spec } =>
-      map(runner_host_wide_refused_operations(spec: spec), op => executor_privileged_operation_sudoers_line(grantee: spec.job_user, op: op) as String)
+fn witness_grant_rendered_lines(host: std.types.NonEmptyStr) -> std.types.List<String> {
+  match gunbc.fleet.fleet_host_grant_coverage.grant_spec_for_handle(raw: host) {
+    std.optional.Absent => []
+    std.optional.Present { value: spec } =>
+      map(gunbc.runner.runner_host_grants.runner_host_wide_refused_operations(spec: spec), op => gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_line(grantee: spec.job_user, op: op) as String)
   }
 }
 
-fn witness_grant_decisions(host: NonEmptyStr, decision: SudoDecision) -> List<HostGrantDecisionRead> {
-  map(fleet_converge_host_grant_queries(host: host), q => HostGrantDecisionRead { query: q, decision: decision })
+fn witness_grant_decisions(host: std.types.NonEmptyStr, decision: extdeps.sudo.nopasswd_decision.SudoDecision) -> std.types.List<gunbc.fleet.fleet_host_grant_coverage.HostGrantDecisionRead> {
+  map(gunbc.fleet.fleet_converge_plan.fleet_converge_host_grant_queries(host: host), q => gunbc.fleet.fleet_host_grant_coverage.HostGrantDecisionRead { query: q, decision: decision })
 }
 
-fn witness_grant_owner() -> NonEmptyStr {
-  fleet_converge_lease_owner()
+fn witness_grant_owner() -> std.types.NonEmptyStr {
+  gunbc.fleet.fleet_converge_plan.fleet_converge_lease_owner()
 }
 
-fn witness_grants_as(host: NonEmptyStr, login: NonEmptyStr, decision: SudoDecision, installed: InstalledSudoersRead) -> HostGrantObservation {
-  HostGrantObservation {
-    principal: HostGrantPrincipalObserved { login: login },
-    sudo_version: SudoVersionObserved { banner: "Sudo version 1.9.16p2" as NonEmptyStr },
+fn witness_grants_as(host: std.types.NonEmptyStr, login: std.types.NonEmptyStr, decision: extdeps.sudo.nopasswd_decision.SudoDecision, installed: gunbc.fleet.fleet_host_grant_coverage.InstalledSudoersRead) -> gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation {
+  gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation {
+    principal: gunbc.fleet.fleet_host_grant_coverage.HostGrantPrincipalObserved { login: login },
+    sudo_version: extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: "Sudo version 1.9.16p2" as std.types.NonEmptyStr },
     decisions: witness_grant_decisions(host: host, decision: decision),
     installed: installed,
   }
 }
 
-fn witness_grants_rendered(host: NonEmptyStr) -> HostGrantObservation {
-  witness_grants_as(host: host, login: witness_grant_owner(), decision: SudoDecisionAdmits, installed: InstalledSudoersText { text: join(witness_grant_rendered_lines(host: host), "\n") })
+fn witness_grants_rendered(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation {
+  witness_grants_as(host: host, login: witness_grant_owner(), decision: extdeps.sudo.nopasswd_decision.SudoDecisionAdmits, installed: gunbc.fleet.fleet_host_grant_coverage.InstalledSudoersText { text: join(witness_grant_rendered_lines(host: host), "\n") })
 }
 
-fn witness_grants_outside_the_model(host: NonEmptyStr) -> HostGrantObservation {
-  witness_grants_as(host: host, login: witness_grant_owner(), decision: SudoDecisionAdmits, installed: InstalledSudoersText { text: "# a drop-in that renders none of this host's rules\n" })
+fn witness_grants_outside_the_model(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation {
+  witness_grants_as(host: host, login: witness_grant_owner(), decision: extdeps.sudo.nopasswd_decision.SudoDecisionAdmits, installed: gunbc.fleet.fleet_host_grant_coverage.InstalledSudoersText { text: "# a drop-in that renders none of this host's rules\n" })
 }
 
-fn witness_grants_listed_installed_unreadable(host: NonEmptyStr) -> HostGrantObservation {
-  witness_grants_as(host: host, login: witness_grant_owner(), decision: SudoDecisionAdmits, installed: InstalledSudoersUnreadable { cause: "Permission denied (root:root 0440)" as NonEmptyStr })
+fn witness_grants_listed_installed_unreadable(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation {
+  witness_grants_as(host: host, login: witness_grant_owner(), decision: extdeps.sudo.nopasswd_decision.SudoDecisionAdmits, installed: gunbc.fleet.fleet_host_grant_coverage.InstalledSudoersUnreadable { cause: "Permission denied (root:root 0440)" as std.types.NonEmptyStr })
 }
 
-fn witness_grants_missing(host: NonEmptyStr) -> HostGrantObservation {
-  witness_grants_as(host: host, login: witness_grant_owner(), decision: SudoDecisionDenied { reason: "Sorry, user may not run sudo" }, installed: InstalledSudoersText { text: "" })
+fn witness_grants_missing(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation {
+  witness_grants_as(host: host, login: witness_grant_owner(), decision: extdeps.sudo.nopasswd_decision.SudoDecisionDenied { reason: "Sorry, user may not run sudo" }, installed: gunbc.fleet.fleet_host_grant_coverage.InstalledSudoersText { text: "" })
 }
 
-fn witness_grants_decision_unobserved() -> HostGrantObservation {
-  witness_grants_as(host: "srv3" as NonEmptyStr, login: witness_grant_owner(), decision: SudoDecisionUnobserved { cause: "sudo -n -l exited 127: sudo not found" as NonEmptyStr }, installed: InstalledSudoersText { text: "" })
+fn witness_grants_decision_unobserved() -> gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation {
+  witness_grants_as(host: "srv3" as std.types.NonEmptyStr, login: witness_grant_owner(), decision: extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: "sudo -n -l exited 127: sudo not found" as std.types.NonEmptyStr }, installed: gunbc.fleet.fleet_host_grant_coverage.InstalledSudoersText { text: "" })
 }
 
-fn witness_grants_other_principal(host: NonEmptyStr) -> HostGrantObservation {
-  witness_grants_as(host: host, login: "someone-else" as NonEmptyStr, decision: SudoDecisionAdmits, installed: InstalledSudoersText { text: join(witness_grant_rendered_lines(host: host), "\n") })
+fn witness_grants_other_principal(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation {
+  witness_grants_as(host: host, login: "someone-else" as std.types.NonEmptyStr, decision: extdeps.sudo.nopasswd_decision.SudoDecisionAdmits, installed: gunbc.fleet.fleet_host_grant_coverage.InstalledSudoersText { text: join(witness_grant_rendered_lines(host: host), "\n") })
 }
 
-fn witness_grants_needs_password(host: NonEmptyStr) -> HostGrantObservation {
-  witness_grants_as(host: host, login: witness_grant_owner(), decision: SudoDecisionNeedsPassword, installed: InstalledSudoersText { text: join(witness_grant_rendered_lines(host: host), "\n") })
+fn witness_grants_needs_password(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation {
+  witness_grants_as(host: host, login: witness_grant_owner(), decision: extdeps.sudo.nopasswd_decision.SudoDecisionNeedsPassword, installed: gunbc.fleet.fleet_host_grant_coverage.InstalledSudoersText { text: join(witness_grant_rendered_lines(host: host), "\n") })
 }

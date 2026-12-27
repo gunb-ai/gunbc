@@ -1,92 +1,77 @@
 module gunbc.host.host_toolchain_components
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.upsert_decision { ObservationVerdict, Converged, Drifted, Conflict, Inaccessible, UnknownRefused }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.rust.rustup { RustupComponent, Rustfmt, Clippy, rustup_component_name, rustup_component_eq }
-import gunbc.readback_independence {
-  ReadBackProbe,
-  ProbeInert,
-  ProbeMayEstablish,
-  readback_evidence_verdict,
-  readback_probe_is_independent,
-}
-import gunbc.host.host_phase_status { observation_verdict_eq, host_phase_verdict_from }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import product.host_identity { HostIdentity }
 
 type ToolchainComponentRequirement {
-  component: RustupComponent
-  required_by: DeclarationRef
+  component: extdeps.rust.rustup.RustupComponent
+  required_by: std.decl_ref.DeclarationRef
 }
 
-data floor_gate_component_requirements: List<ToolchainComponentRequirement> = [
+data floor_gate_component_requirements: std.types.List<ToolchainComponentRequirement> = [
   ToolchainComponentRequirement {
-    component: Rustfmt,
-    required_by: DeclarationRef {
+    component: extdeps.rust.rustup.Rustfmt,
+    required_by: std.decl_ref.DeclarationRef {
       module_path: "gunbc.heal_workflow",
       decl_name: "gunbc_ci_heal_check_target",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     },
   },
 ]
 
 type ResolvedToolchain {
-  principal: NonEmptyStr
-  toolchain: NonEmptyStr
-  components: List<RustupComponent>
+  principal: std.types.NonEmptyStr
+  toolchain: std.types.NonEmptyStr
+  components: std.types.List<extdeps.rust.rustup.RustupComponent>
 }
 
-fn resolved_toolchain_has(t: ResolvedToolchain, c: RustupComponent) -> Bool {
-  fold(t.components, init: false, f: (acc, x) => acc || rustup_component_eq(a: x, b: c))
+fn resolved_toolchain_has(t: ResolvedToolchain, c: extdeps.rust.rustup.RustupComponent) -> Bool {
+  fold(t.components, init: false, f: (acc, x) => acc || extdeps.rust.rustup.rustup_component_eq(a: x, b: c))
 }
 
 fn resolved_toolchain_missing(
   t: ResolvedToolchain,
-  reqs: List<ToolchainComponentRequirement>,
-) -> List<ToolchainComponentRequirement> {
+  reqs: std.types.List<ToolchainComponentRequirement>,
+) -> std.types.List<ToolchainComponentRequirement> {
   filter(reqs, r => !resolved_toolchain_has(t: t, c: r.component))
 }
 
 fn toolchain_completeness_verdict(
-  reqs: List<ToolchainComponentRequirement>,
+  reqs: std.types.List<ToolchainComponentRequirement>,
   resolved: ResolvedToolchain?,
-) -> ObservationVerdict {
+) -> std.upsert_decision.ObservationVerdict {
   match resolved {
-    Absent => UnknownRefused
+    Absent => std.upsert_decision.UnknownRefused
     Present { value: t } =>
       if resolved_toolchain_missing(t: t, reqs: reqs).length() == 0 {
-        Converged
+        std.upsert_decision.Converged
       } else {
         std.upsert_decision.Absent
       }
   }
 }
 
-data rustup_component_list_probe: ReadBackProbe = ReadBackProbe {
+data rustup_component_list_probe: gunbc.readback_independence.ReadBackProbe = gunbc.readback_independence.ReadBackProbe {
   label: "rustup component list --installed, as the job principal, on the active toolchain",
   subject: "the components carried by the toolchain the job principal's shim resolves",
-  effect_on_subject: ProbeInert,
+  effect_on_subject: gunbc.readback_independence.ProbeInert,
 }
 
-data rustup_component_add_on_miss_probe_sketch: ReadBackProbe = ReadBackProbe {
+data rustup_component_add_on_miss_probe_sketch: gunbc.readback_independence.ReadBackProbe = gunbc.readback_independence.ReadBackProbe {
   label: "list components, adding any missing one before reporting",
   subject: "the components carried by the toolchain the job principal's shim resolves",
-  effect_on_subject: ProbeMayEstablish {
+  effect_on_subject: gunbc.readback_independence.ProbeMayEstablish {
     mechanism: "the repair arm installs the component it is checking for, so a Converged result may report the component the probe itself just added — and the deficit can then never be counted",
   },
 }
 
 fn toolchain_completeness_observed_verdict(
-  probe: ReadBackProbe,
-  reqs: List<ToolchainComponentRequirement>,
+  probe: gunbc.readback_independence.ReadBackProbe,
+  reqs: std.types.List<ToolchainComponentRequirement>,
   resolved: ResolvedToolchain?,
-) -> ObservationVerdict {
-  if !readback_probe_is_independent(p: probe) {
-    UnknownRefused
+) -> std.upsert_decision.ObservationVerdict {
+  if !gunbc.readback_independence.readback_probe_is_independent(p: probe) {
+    std.upsert_decision.UnknownRefused
   } else {
-    readback_evidence_verdict(
+    gunbc.readback_independence.readback_evidence_verdict(
       p: probe,
       observed: toolchain_completeness_verdict(reqs: reqs, resolved: resolved),
     )
@@ -102,24 +87,24 @@ data srv2_ghrunner_toolchain_before_fix: ResolvedToolchain = ResolvedToolchain {
 data srv2_ghrunner_toolchain_after_fix: ResolvedToolchain = ResolvedToolchain {
   principal: "ghrunner",
   toolchain: "stable-aarch64-unknown-linux-gnu",
-  components: [Rustfmt],
+  components: [extdeps.rust.rustup.Rustfmt],
 }
 
 data srv2_ghrunner_pinned_toolchain_has_rustfmt: ResolvedToolchain = ResolvedToolchain {
   principal: "ghrunner",
   toolchain: "1.93.0-aarch64-unknown-linux-gnu",
-  components: [Rustfmt],
+  components: [extdeps.rust.rustup.Rustfmt],
 }
 
-fn host_toolchain_completeness_observation(host: HostIdentity) -> ResolvedToolchain? {
-  if (host as String) == (operator_host_srv2 as String) {
+fn host_toolchain_completeness_observation(host: product.host_identity.HostIdentity) -> ResolvedToolchain? {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) {
     Present { value: srv2_ghrunner_toolchain_after_fix }
   } else {
     none
   }
 }
 
-fn host_toolchain_completeness_verdict(host: HostIdentity) -> ObservationVerdict {
+fn host_toolchain_completeness_verdict(host: product.host_identity.HostIdentity) -> std.upsert_decision.ObservationVerdict {
   toolchain_completeness_observed_verdict(
     probe: rustup_component_list_probe,
     reqs: floor_gate_component_requirements,
@@ -127,25 +112,25 @@ fn host_toolchain_completeness_verdict(host: HostIdentity) -> ObservationVerdict
   )
 }
 
-data toolchain_ensure_apply_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data toolchain_ensure_apply_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_toolchain_ensure",
     decl_name: "host_toolchain_ensure_effect",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
 type ComponentSpawnReachability
-  = ReachableOnSpawnPath { path_source: NonEmptyStr }
-  | NotReachableOnSpawnPath { inherited_path: NonEmptyStr }
+  = ReachableOnSpawnPath { path_source: std.types.NonEmptyStr }
+  | NotReachableOnSpawnPath { inherited_path: std.types.NonEmptyStr }
 
 fn gate_finds_component_verdict(
-  completeness: ObservationVerdict,
+  completeness: std.upsert_decision.ObservationVerdict,
   reachability: ComponentSpawnReachability?,
-) -> ObservationVerdict {
+) -> std.upsert_decision.ObservationVerdict {
   match reachability {
-    Absent => UnknownRefused
+    Absent => std.upsert_decision.UnknownRefused
     Present { value: r } =>
       match r {
         NotReachableOnSpawnPath { inherited_path: _ } => std.upsert_decision.Absent
@@ -154,11 +139,11 @@ fn gate_finds_component_verdict(
   }
 }
 
-fn host_toolchain_spawn_reachability(host: HostIdentity) -> ComponentSpawnReachability? {
+fn host_toolchain_spawn_reachability(host: product.host_identity.HostIdentity) -> ComponentSpawnReachability? {
   none
 }
 
-fn host_gate_finds_component_verdict(host: HostIdentity) -> ObservationVerdict {
+fn host_gate_finds_component_verdict(host: product.host_identity.HostIdentity) -> std.upsert_decision.ObservationVerdict {
   gate_finds_component_verdict(
     completeness: host_toolchain_completeness_verdict(host: host),
     reachability: host_toolchain_spawn_reachability(host: host),

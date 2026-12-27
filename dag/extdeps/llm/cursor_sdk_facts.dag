@@ -1,34 +1,26 @@
 module extdeps.llm.cursor_sdk_facts
 
-import std.types { String, NonEmptyStr, Int }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.probes.provider_interface_acquisition {
-  provider_interface_acquisition_cursor_sdk_closure_receipt,
-  provider_interface_acquisition_cursor_sdk_package_name,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cursor.com/docs/sdk/typescript"
   }
 }
 
-data cursor_sdk_probe_receipt_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data cursor_sdk_probe_receipt_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "registry.npmjs.org/@cursor/sdk"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.llm.cursor_sdk_facts",
       decl_name: "CursorSdkPackageClosure",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -38,20 +30,20 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 data cursor_sdk_authority_note: String = "Slice-E modeling only (provider-control-interface-audit §6, §12). Package closure and usage-capability facts without SecretRef so witnesses compile in isolation. Credential binding lives in extdeps.llm.cursor_sdk."
 
 type CursorSdkPackageClosure {
-  package_name: NonEmptyStr
-  exact_version: NonEmptyStr
+  package_name: std.types.NonEmptyStr
+  exact_version: std.types.NonEmptyStr
   lockfile_sha256: String
-  root_integrity: NonEmptyStr
+  root_integrity: std.types.NonEmptyStr
   lock_entry_count: Int
   platform_gated_entry_count: Int
   install_script_count: Int
-  node_toolchain_version: NonEmptyStr
-  npm_toolchain_version: NonEmptyStr
-  module_export: NonEmptyStr
+  node_toolchain_version: std.types.NonEmptyStr
+  npm_toolchain_version: std.types.NonEmptyStr
+  module_export: std.types.NonEmptyStr
 }
 
 fn cursor_sdk_local_package_closure() -> CursorSdkPackageClosure {
-  let receipt = provider_interface_acquisition_cursor_sdk_closure_receipt()
+  let receipt = extdeps.probes.provider_interface_acquisition.provider_interface_acquisition_cursor_sdk_closure_receipt()
   CursorSdkPackageClosure {
     package_name: receipt.package_name,
     exact_version: receipt.exact_version,
@@ -62,36 +54,36 @@ fn cursor_sdk_local_package_closure() -> CursorSdkPackageClosure {
     install_script_count: receipt.install_script_count,
     node_toolchain_version: receipt.node_toolchain_version,
     npm_toolchain_version: receipt.npm_toolchain_version,
-    module_export: provider_interface_acquisition_cursor_sdk_package_name,
+    module_export: extdeps.probes.provider_interface_acquisition.provider_interface_acquisition_cursor_sdk_package_name,
   }
 }
 
 type CursorSdkLocalAccountUsageUnobservable {
-  reason: NonEmptyStr
-  missing_capability: NonEmptyStr
+  reason: std.types.NonEmptyStr
+  missing_capability: std.types.NonEmptyStr
 }
 
-data cursor_sdk_local_usage_missing_capability: NonEmptyStr = "cursor-sdk-local-account-usage-api" as NonEmptyStr
+data cursor_sdk_local_usage_missing_capability: std.types.NonEmptyStr = "cursor-sdk-local-account-usage-api" as std.types.NonEmptyStr
 
-data cursor_sdk_local_limit_standing_reason: NonEmptyStr = "cursor local account-level usage is upstream-unobservable (cursor-sdk-local-account-usage-api)" as NonEmptyStr
+data cursor_sdk_local_limit_standing_reason: std.types.NonEmptyStr = "cursor local account-level usage is upstream-unobservable (cursor-sdk-local-account-usage-api)" as std.types.NonEmptyStr
 
 fn cursor_sdk_local_account_usage_unobservable() -> CursorSdkLocalAccountUsageUnobservable {
   CursorSdkLocalAccountUsageUnobservable {
-    reason: "Cursor SDK local runtime has no account-level remaining-capacity API; usage is per-agent and cloud-only" as NonEmptyStr,
+    reason: "Cursor SDK local runtime has no account-level remaining-capacity API; usage is per-agent and cloud-only" as std.types.NonEmptyStr,
     missing_capability: cursor_sdk_local_usage_missing_capability,
   }
 }
 
 type CursorSdkLocalProvisionGap {
-  reason: NonEmptyStr
-  missing_capability: NonEmptyStr
+  reason: std.types.NonEmptyStr
+  missing_capability: std.types.NonEmptyStr
 }
 
-data cursor_sdk_local_provision_missing_capability: NonEmptyStr = "cursor-sdk-local-package-provisioned" as NonEmptyStr
+data cursor_sdk_local_provision_missing_capability: std.types.NonEmptyStr = "cursor-sdk-local-package-provisioned" as std.types.NonEmptyStr
 
 fn cursor_sdk_local_package_unprovisioned_on_deployed_host() -> CursorSdkLocalProvisionGap {
   CursorSdkLocalProvisionGap {
-    reason: "Provider-interface audit §7: @cursor/sdk 1.0.26 inspected in disposable probe only; not admitted in srv1 runtime dependency closure" as NonEmptyStr,
+    reason: "Provider-interface audit §7: @cursor/sdk 1.0.26 inspected in disposable probe only; not admitted in srv1 runtime dependency closure" as std.types.NonEmptyStr,
     missing_capability: cursor_sdk_local_provision_missing_capability,
   }
 }

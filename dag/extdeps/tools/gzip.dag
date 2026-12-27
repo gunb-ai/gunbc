@@ -1,33 +1,27 @@
 module extdeps.tools.gzip
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
-import std.types { Bool, Int, NonEmptyStr, Unit }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceApt }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/gzip/manual/gzip.html"
   }
 }
 
-fn gzip_program() -> ProgramIdentity = cataloged_program(invocation: "gzip")
+fn gzip_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "gzip")
 
-data gzip_cli_tool: CliTool = CliTool {
+data gzip_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: gzip_program(),
   min_version: none,
-  installable_via: [SourceApt { package: "gzip", bin_dir: "/usr/bin" }],
+  installable_via: [extdeps.tools.SourceApt { package: "gzip", bin_dir: "/usr/bin" }],
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.gzip",
       decl_name: "gzip_cli_tool",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.tools.gzip.extdeps_external_authority_anchor,
@@ -37,7 +31,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 service gzip.Gzip {
   operation DecodeToStdout {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output {
       text: String from "stdout"
       stderr: String from "stderr"
@@ -56,7 +50,7 @@ service gzip.Gzip {
 service gzip.Compress {
   operation BesideKeepBest {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output { success: Bool from "exit_success" }
     transport shell { argv: ["gzip", "--keep", "--best", "--force", "--", "{path}"] }
     exit {

@@ -1,45 +1,32 @@
 module gunbc.machine_intake.pre_os_observer
 
-import gunbc.machine_intake.mtcollins1_netboot_client_observation { firmware_pxe_mac_rendering }
-import extdeps.network.mac { Eui48Address, render_mac_address }
-import std.types { Bool, NonEmptyStr, String }
-import gunbc.machine_intake.terminal_transcript { terminal_transcript_lines }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused, GoalAssessment, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused }
-import gunbc.machine_intake.pre_os_bringup_verdict {
-  FirmwareConsoleReport, NoTerminalStated, UndecodedErrorCodesOnly,
-  FirmwareErrorStatementUnrecognized, TrainingRefusedByFirmware, firmware_console_report,
-}
-import gunbc.host.host_memory_qualification {
-  HostBootOutcome, BootReachedOperatingSystem, BootOutcomeUnobserved, RepeatingFirmwareReset, BootStalledWithoutReset,
-}
-import std.algebra { FreeSemigroup, Empty }
 
 
-data sol_activation_banner: NonEmptyStr = "[SOL Session operational.  Use ~? for help]"
+data sol_activation_banner: std.types.NonEmptyStr = "[SOL Session operational.  Use ~? for help]"
 
 fn pre_os_has_banner(text: String) -> Bool {
-  any(terminal_transcript_lines(text: text), line => line == sol_activation_banner as String)
+  any(gunbc.machine_intake.terminal_transcript.terminal_transcript_lines(text: text), line => line == sol_activation_banner as String)
 }
 
-fn pre_os_terminal_from_console(text: String) -> ObservationAttempt<FirmwareConsoleReport, NonEmptyStr> {
-  if text == "" { ObservationRefused { cause: "zero-byte capture: no console observation, not silence" } }
-  else { match firmware_console_report(lines: terminal_transcript_lines(text: text)) {
-    FirmwareErrorStatementUnrecognized { statement } => ObservationRefused { cause: concat("unrecognized firmware statement: ", statement as String) as NonEmptyStr }
-    UndecodedErrorCodesOnly { err_lines } => ObservationRefused { cause: concat("undecoded firmware error-code lines: ", to_string(err_lines)) as NonEmptyStr }
-    report => ObservationEstablished { observed: report }
+fn pre_os_terminal_from_console(text: String) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.pre_os_bringup_verdict.FirmwareConsoleReport, std.types.NonEmptyStr> {
+  if text == "" { std.goal_assessment.ObservationRefused { cause: "zero-byte capture: no console observation, not silence" } }
+  else { match gunbc.machine_intake.pre_os_bringup_verdict.firmware_console_report(lines: gunbc.machine_intake.terminal_transcript.terminal_transcript_lines(text: text)) {
+    gunbc.machine_intake.pre_os_bringup_verdict.FirmwareErrorStatementUnrecognized { statement } => std.goal_assessment.ObservationRefused { cause: concat("unrecognized firmware statement: ", statement as String) as std.types.NonEmptyStr }
+    gunbc.machine_intake.pre_os_bringup_verdict.UndecodedErrorCodesOnly { err_lines } => std.goal_assessment.ObservationRefused { cause: concat("undecoded firmware error-code lines: ", to_string(err_lines)) as std.types.NonEmptyStr }
+    report => std.goal_assessment.ObservationEstablished { observed: report }
   } }
 }
 
 
 type PreOsMilestones {
-  boot: ObservationAttempt<HostBootOutcome, NonEmptyStr>
-  firmware: ObservationAttempt<FirmwareConsoleReport, NonEmptyStr>
+  boot: std.goal_assessment.ObservationAttempt<gunbc.host.host_memory_qualification.HostBootOutcome, std.types.NonEmptyStr>
+  firmware: std.goal_assessment.ObservationAttempt<gunbc.machine_intake.pre_os_bringup_verdict.FirmwareConsoleReport, std.types.NonEmptyStr>
 }
 
-fn pre_os_milestones(console: ObservationAttempt<String, NonEmptyStr>, os_boot: ObservationAttempt<HostBootOutcome, NonEmptyStr>) -> PreOsMilestones {
+fn pre_os_milestones(console: std.goal_assessment.ObservationAttempt<String, std.types.NonEmptyStr>, os_boot: std.goal_assessment.ObservationAttempt<gunbc.host.host_memory_qualification.HostBootOutcome, std.types.NonEmptyStr>) -> PreOsMilestones {
   let report = match console {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: text } => pre_os_terminal_from_console(text: text)
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: text } => pre_os_terminal_from_console(text: text)
   }
   PreOsMilestones {
     firmware: report,
@@ -47,28 +34,28 @@ fn pre_os_milestones(console: ObservationAttempt<String, NonEmptyStr>, os_boot: 
   }
 }
 
-fn pre_os_boot_assessment(milestones: PreOsMilestones) -> GoalAssessment<NonEmptyStr, NonEmptyStr, NonEmptyStr, NonEmptyStr> {
+fn pre_os_boot_assessment(milestones: PreOsMilestones) -> std.goal_assessment.GoalAssessment<std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr> {
   match milestones.boot {
-    ObservationRefused { cause } => GoalAssessmentRefused { cause: cause }
-    ObservationEstablished { observed: BootReachedOperatingSystem } => GoalSatisfied { evidence: "independent host userspace milestone observed" }
-    ObservationEstablished { observed: BootOutcomeUnobserved } => GoalIndeterminate { known_deviations: [], unknowns: FreeSemigroup { head: "OS boot unestablished", tail: Empty } }
-    ObservationEstablished { observed: RepeatingFirmwareReset { token, cycles } } => GoalDiverged { deviations: FreeSemigroup { head: concat("repeating firmware reset: ", token as String, "; cycles: ", to_string(cycles)) as NonEmptyStr, tail: Empty } }
-    ObservationEstablished { observed: BootStalledWithoutReset } => GoalDiverged { deviations: FreeSemigroup { head: "boot stalled without reset", tail: Empty } }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.GoalAssessmentRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: gunbc.host.host_memory_qualification.BootReachedOperatingSystem } => std.goal_assessment.GoalSatisfied { evidence: "independent host userspace milestone observed" }
+    std.goal_assessment.ObservationEstablished { observed: gunbc.host.host_memory_qualification.BootOutcomeUnobserved } => std.goal_assessment.GoalIndeterminate { known_deviations: [], unknowns: std.algebra.FreeSemigroup { head: "OS boot unestablished", tail: std.algebra.Empty } }
+    std.goal_assessment.ObservationEstablished { observed: gunbc.host.host_memory_qualification.RepeatingFirmwareReset { token, cycles } } => std.goal_assessment.GoalDiverged { deviations: std.algebra.FreeSemigroup { head: concat("repeating firmware reset: ", token as String, "; cycles: ", to_string(cycles)) as std.types.NonEmptyStr, tail: std.algebra.Empty } }
+    std.goal_assessment.ObservationEstablished { observed: gunbc.host.host_memory_qualification.BootStalledWithoutReset } => std.goal_assessment.GoalDiverged { deviations: std.algebra.FreeSemigroup { head: "boot stalled without reset", tail: std.algebra.Empty } }
   }
 }
 
-fn pre_os_training_assessment(milestones: PreOsMilestones) -> GoalAssessment<NonEmptyStr, NonEmptyStr, NonEmptyStr, NonEmptyStr> {
+fn pre_os_training_assessment(milestones: PreOsMilestones) -> std.goal_assessment.GoalAssessment<std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr> {
   match milestones.firmware {
-    ObservationRefused { cause } => GoalAssessmentRefused { cause: cause }
-    ObservationEstablished { observed: TrainingRefusedByFirmware { statement, locus: _ } } => GoalDiverged { deviations: FreeSemigroup { head: statement, tail: Empty } }
-    ObservationEstablished { observed: NoTerminalStated } => GoalIndeterminate { known_deviations: [], unknowns: FreeSemigroup { head: "training completion unestablished", tail: Empty } }
-    ObservationEstablished { observed: FirmwareErrorStatementUnrecognized { statement } } => GoalAssessmentRefused { cause: statement }
-    ObservationEstablished { observed: UndecodedErrorCodesOnly { err_lines } } => GoalAssessmentRefused { cause: concat("undecoded firmware error-code lines: ", to_string(err_lines)) as NonEmptyStr }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.GoalAssessmentRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: gunbc.machine_intake.pre_os_bringup_verdict.TrainingRefusedByFirmware { statement, locus: _ } } => std.goal_assessment.GoalDiverged { deviations: std.algebra.FreeSemigroup { head: statement, tail: std.algebra.Empty } }
+    std.goal_assessment.ObservationEstablished { observed: gunbc.machine_intake.pre_os_bringup_verdict.NoTerminalStated } => std.goal_assessment.GoalIndeterminate { known_deviations: [], unknowns: std.algebra.FreeSemigroup { head: "training completion unestablished", tail: std.algebra.Empty } }
+    std.goal_assessment.ObservationEstablished { observed: gunbc.machine_intake.pre_os_bringup_verdict.FirmwareErrorStatementUnrecognized { statement } } => std.goal_assessment.GoalAssessmentRefused { cause: statement }
+    std.goal_assessment.ObservationEstablished { observed: gunbc.machine_intake.pre_os_bringup_verdict.UndecodedErrorCodesOnly { err_lines } } => std.goal_assessment.GoalAssessmentRefused { cause: concat("undecoded firmware error-code lines: ", to_string(err_lines)) as std.types.NonEmptyStr }
   }
 }
 
-fn pre_os_host_userspace_boot(text: String, host_mac: Eui48Address) -> ObservationAttempt<HostBootOutcome, NonEmptyStr> {
-  let lines = terminal_transcript_lines(text: text)
+fn pre_os_host_userspace_boot(text: String, host_mac: extdeps.network.mac.Eui48Address) -> std.goal_assessment.ObservationAttempt<gunbc.host.host_memory_qualification.HostBootOutcome, std.types.NonEmptyStr> {
+  let lines = gunbc.machine_intake.terminal_transcript.terminal_transcript_lines(text: text)
   let beginning = "\nmarker=gunbc-runner-host-boot\n"
   let ending = "\nmarker-end=gunbc-runner-host-boot\n"
   let blocks = split(s: concat("\n", join(lines, "\n"), "\n"), delimiter: beginning).skip(n: 1)
@@ -82,33 +69,33 @@ fn pre_os_host_userspace_boot(text: String, host_mac: Eui48Address) -> Observati
           let fields = split(s: body, delimiter: "\n")
           any(fields, line => line == "machine=aarch64")
             && any(fields, line => starts_with(s: line, prefix: "kernel=") && line != "kernel=")
-            && any(fields, line => line == concat("iface=eth0 mac=", render_mac_address(addr: host_mac)))
+            && any(fields, line => line == concat("iface=eth0 mac=", extdeps.network.mac.render_mac_address(addr: host_mac)))
         }
       }
     }) {
-    ObservationEstablished { observed: BootReachedOperatingSystem }
+    std.goal_assessment.ObservationEstablished { observed: gunbc.host.host_memory_qualification.BootReachedOperatingSystem }
   } else if text == "" || any(lines, line => starts_with(s: line, prefix: "marker=gunbc-runner-host-boot") || starts_with(s: line, prefix: "marker-end=gunbc-runner-host-boot")) {
-    ObservationRefused { cause: "complete host userspace boot marker, host NIC or kernel evidence missing" }
-  } else { ObservationEstablished { observed: BootOutcomeUnobserved } }
+    std.goal_assessment.ObservationRefused { cause: "complete host userspace boot marker, host NIC or kernel evidence missing" }
+  } else { std.goal_assessment.ObservationEstablished { observed: gunbc.host.host_memory_qualification.BootOutcomeUnobserved } }
 }
 
-fn pre_os_host_population_statement(text: String) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
-  let rows = filter(terminal_transcript_lines(text: text),
+fn pre_os_host_population_statement(text: String) -> std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, std.types.NonEmptyStr> {
+  let rows = filter(gunbc.machine_intake.terminal_transcript.terminal_transcript_lines(text: text),
     line => contains(line, "DMI: Memory slots populated: "))
   match rows.first() {
-    Absent => ObservationRefused { cause: "no host-produced DMI population statement" }
-    Present { value: row } => if count(rows) == 1 { ObservationEstablished { observed: row as NonEmptyStr } }
-      else { ObservationRefused { cause: "multiple DMI population statements require occurrence association" } }
+    Absent => std.goal_assessment.ObservationRefused { cause: "no host-produced DMI population statement" }
+    Present { value: row } => if count(rows) == 1 { std.goal_assessment.ObservationEstablished { observed: row as std.types.NonEmptyStr } }
+      else { std.goal_assessment.ObservationRefused { cause: "multiple DMI population statements require occurrence association" } }
   }
 }
 
-fn pre_os_firmware_boot_selection(text: String, host_mac: Eui48Address) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
-  let lines = map(terminal_transcript_lines(text: text), line =>
+fn pre_os_firmware_boot_selection(text: String, host_mac: extdeps.network.mac.Eui48Address) -> std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, std.types.NonEmptyStr> {
+  let lines = map(gunbc.machine_intake.terminal_transcript.terminal_transcript_lines(text: text), line =>
     if ends_with(s: line, suffix: "^M") { substring(s: line, start: 0, end: line.length() - 2) } else { line })
-  let rendered_host_mac = firmware_pxe_mac_rendering(host_mac: host_mac)
+  let rendered_host_mac = gunbc.machine_intake.mtcollins1_netboot_client_observation.firmware_pxe_mac_rendering(host_mac: host_mac)
   match filter(lines, line => line == concat(">>Start PXE over IPv4 on MAC: ", rendered_host_mac as String, ".")
     || line == concat(">>Start PXE over IPv6 on MAC: ", rendered_host_mac as String, ".")).first() {
-    Present { value: line } => ObservationEstablished { observed: line as NonEmptyStr }
-    Absent => ObservationRefused { cause: "no host-bound firmware PXE selection statement" }
+    Present { value: line } => std.goal_assessment.ObservationEstablished { observed: line as std.types.NonEmptyStr }
+    Absent => std.goal_assessment.ObservationRefused { cause: "no host-bound firmware PXE selection statement" }
   }
 }

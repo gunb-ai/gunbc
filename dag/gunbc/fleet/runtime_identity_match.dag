@@ -1,16 +1,5 @@
 module gunbc.fleet.runtime_identity_match
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, DissolutionStatus, BoundDissolution, DeclarationAppears, dissolution_status }
-import gunbc.machine_intake.subject { UnitKey }
-import extdeps.network.mac {
-  Eui48Address,
-  mac_addresses_are_equal,
-  mac_is_permanent_interface_identity,
-  render_mac_address,
-}
 
 type RuntimeIdentityAxis
   = BoardSerialAxis
@@ -25,54 +14,54 @@ type AxisWeight
 type RuntimeIdentityAxisRow {
   axis: RuntimeIdentityAxis
   weight: AxisWeight
-  reading_authority: DeclarationRef
-  binding_authority: DeclarationRef?
+  reading_authority: std.decl_ref.DeclarationRef
+  binding_authority: std.decl_ref.DeclarationRef?
 }
 
-data runtime_identity_axis_rows: List<RuntimeIdentityAxisRow> = [
+data runtime_identity_axis_rows: std.types.List<RuntimeIdentityAxisRow> = [
   RuntimeIdentityAxisRow {
     axis: BoardSerialAxis,
     weight: DecisiveAxis,
-    reading_authority: decl_ref(module_path: "gunbc.machine_intake.subject", decl_name: "BoardSerialObservation"),
-    binding_authority: decl_ref(module_path: "gunbc.machine_intake.subject", decl_name: "bind_unit_key"),
+    reading_authority: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.subject", decl_name: "BoardSerialObservation"),
+    binding_authority: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.subject", decl_name: "bind_unit_key"),
   },
   RuntimeIdentityAxisRow {
     axis: BiosVersionAxis,
     weight: CorroboratingAxis,
-    reading_authority: decl_ref(
+    reading_authority: std.decl_ref.decl_ref(
       module_path: "gunbc.machine_intake.supermicro_h11ssl_first_contact",
       decl_name: "H11sslBmcReportedIdentity",
     ),
-    binding_authority: Absent,
+    binding_authority: std.optional.Absent,
   },
   RuntimeIdentityAxisRow {
     axis: ModelAxis,
     weight: CorroboratingAxis,
-    reading_authority: decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "FruIdentityFields"),
-    binding_authority: Absent,
+    reading_authority: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "FruIdentityFields"),
+    binding_authority: std.optional.Absent,
   },
   RuntimeIdentityAxisRow {
     axis: NicSetAxis,
     weight: DecisiveAxis,
-    reading_authority: decl_ref(module_path: "extdeps.network.mac", decl_name: "Eui48Address"),
-    binding_authority: decl_ref(module_path: "extdeps.network.mac", decl_name: "mac_is_permanent_interface_identity"),
+    reading_authority: std.decl_ref.decl_ref(module_path: "extdeps.network.mac", decl_name: "Eui48Address"),
+    binding_authority: std.decl_ref.decl_ref(module_path: "extdeps.network.mac", decl_name: "mac_is_permanent_interface_identity"),
   },
 ]
 
 
 type RuntimeIdentityRefusal
-  = QueryUnsupported { detail: NonEmptyStr }
-  | AuthenticationFailed { detail: NonEmptyStr }
-  | ReplyUnreadable { detail: NonEmptyStr }
+  = QueryUnsupported { detail: std.types.NonEmptyStr }
+  | AuthenticationFailed { detail: std.types.NonEmptyStr }
+  | ReplyUnreadable { detail: std.types.NonEmptyStr }
 
 type AxisStanding<T>
   = AxisWasRead { value: T }
-  | AxisStayedSilent { reason: NonEmptyStr }
+  | AxisStayedSilent { reason: std.types.NonEmptyStr }
   | AxisWasRefused { refusal: RuntimeIdentityRefusal }
 
 type AxisExamination
   = AxisCompared { axis: RuntimeIdentityAxis, pair: AxisReadingPair, weight: AxisWeight }
-  | AxisUnanswered { axis: RuntimeIdentityAxis, gaps: List<RuntimeIdentityGap>, weight: AxisWeight }
+  | AxisUnanswered { axis: RuntimeIdentityAxis, gaps: std.types.List<RuntimeIdentityGap>, weight: AxisWeight }
 
 type AxisReport<T>
   = BothAnswered { pre_value: T, post_value: T }
@@ -104,7 +93,7 @@ fn standing_report<T>(pre: AxisStanding<T>, post: AxisStanding<T>) -> AxisReport
   }
 }
 
-fn gaps_of_report<T>(row: RuntimeIdentityAxisRow, report: AxisReport<T>) -> List<RuntimeIdentityGap> {
+fn gaps_of_report<T>(row: RuntimeIdentityAxisRow, report: AxisReport<T>) -> std.types.List<RuntimeIdentityGap> {
   match report {
     BothAnswered { pre_value: _, post_value: _ } => []
     PreQuiet { absence: a } => [RuntimeIdentityGap { axis: row.axis, side: PreBootFirmwareSide, absence: a }]
@@ -143,10 +132,10 @@ fn unanswered<T>(row: RuntimeIdentityAxisRow, report: AxisReport<T>) -> AxisExam
   AxisUnanswered { axis: row.axis, gaps: gaps_of_report(row: row, report: report), weight: row.weight }
 }
 type RuntimeIdentityAbsence
-  = Unread { reason: NonEmptyStr }
+  = Unread { reason: std.types.NonEmptyStr }
   | ControllerRefused { refusal: RuntimeIdentityRefusal }
   | NoEligibleEvidence { reported_count: Int }
-  | ProvenanceUnestablished { unestablished: List<PermanenceNotEstablishedCause> }
+  | ProvenanceUnestablished { unestablished: std.types.List<PermanenceNotEstablishedCause> }
 
 type RuntimeIdentityGap {
   axis: RuntimeIdentityAxis
@@ -164,20 +153,20 @@ type RuntimeIdentityDivergence {
 }
 
 type PreBootIdentityStanding {
-  unit: UnitKey
-  board_serial: AxisStanding<NonEmptyStr>
-  bios_version: AxisStanding<NonEmptyStr>
-  model: AxisStanding<NonEmptyStr>
-  nics: AxisStanding<List<ReportedNetworkAddress>>
+  unit: gunbc.machine_intake.subject.UnitKey
+  board_serial: AxisStanding<std.types.NonEmptyStr>
+  bios_version: AxisStanding<std.types.NonEmptyStr>
+  model: AxisStanding<std.types.NonEmptyStr>
+  nics: AxisStanding<std.types.List<ReportedNetworkAddress>>
 }
 
 type PostBootIdentityReport {
-  unit: UnitKey
+  unit: gunbc.machine_intake.subject.UnitKey
   reported_over: PostBootReportChannel
-  board_serial: AxisStanding<NonEmptyStr>
-  bios_version: AxisStanding<NonEmptyStr>
-  model: AxisStanding<NonEmptyStr>
-  nics: AxisStanding<List<ReportedNetworkAddress>>
+  board_serial: AxisStanding<std.types.NonEmptyStr>
+  bios_version: AxisStanding<std.types.NonEmptyStr>
+  model: AxisStanding<std.types.NonEmptyStr>
+  nics: AxisStanding<std.types.List<ReportedNetworkAddress>>
 }
 
 type PostBootReportChannel
@@ -185,9 +174,9 @@ type PostBootReportChannel
   | SerialConsoleChannel
 
 type RuntimeIdentityVerdict
-  = Match { axes_matched: List<RuntimeIdentityAxis>, pre_unit: UnitKey, post_unit: UnitKey }
-  | Mismatch { diverged: List<RuntimeIdentityDivergence>, pre_unit: UnitKey, post_unit: UnitKey }
-  | Unprovable { why: List<RuntimeIdentityGap>, pre_unit: UnitKey, post_unit: UnitKey }
+  = Match { axes_matched: std.types.List<RuntimeIdentityAxis>, pre_unit: gunbc.machine_intake.subject.UnitKey, post_unit: gunbc.machine_intake.subject.UnitKey }
+  | Mismatch { diverged: std.types.List<RuntimeIdentityDivergence>, pre_unit: gunbc.machine_intake.subject.UnitKey, post_unit: gunbc.machine_intake.subject.UnitKey }
+  | Unprovable { why: std.types.List<RuntimeIdentityGap>, pre_unit: gunbc.machine_intake.subject.UnitKey, post_unit: gunbc.machine_intake.subject.UnitKey }
 
 fn runtime_identity_match(
   pre: PreBootIdentityStanding,
@@ -205,14 +194,14 @@ fn runtime_identity_match(
   }
 }
 
-fn all_divergences(examined: List<AxisExamination>) -> List<RuntimeIdentityDivergence> {
+fn all_divergences(examined: std.types.List<AxisExamination>) -> std.types.List<RuntimeIdentityDivergence> {
   examined.flat_map(e => match e {
     AxisCompared { axis: a, pair: p, weight: _ } => if axes_agree(pair: p) { [] } else { [RuntimeIdentityDivergence { axis: a, readings: p }] }
     AxisUnanswered { axis: _, gaps: _, weight: _ } => []
   })
 }
 
-fn fatal_gaps(examined: List<AxisExamination>) -> List<RuntimeIdentityGap> {
+fn fatal_gaps(examined: std.types.List<AxisExamination>) -> std.types.List<RuntimeIdentityGap> {
   examined.flat_map(e => match e {
     AxisUnanswered { axis: _, gaps: gs, weight: w } => gs.flat_map(g => match w {
       DecisiveAxis => [g]
@@ -222,7 +211,7 @@ fn fatal_gaps(examined: List<AxisExamination>) -> List<RuntimeIdentityGap> {
   })
 }
 
-fn axes_checked_and_passed(examined: List<AxisExamination>) -> List<RuntimeIdentityAxis> {
+fn axes_checked_and_passed(examined: std.types.List<AxisExamination>) -> std.types.List<RuntimeIdentityAxis> {
   examined.flat_map(e => match e {
     AxisCompared { axis: a, pair: _, weight: w } => match w {
       DecisiveAxis => [a]
@@ -232,7 +221,7 @@ fn axes_checked_and_passed(examined: List<AxisExamination>) -> List<RuntimeIdent
   })
 }
 
-fn examinations(pre: PreBootIdentityStanding, post: PostBootIdentityReport) -> List<AxisExamination> {
+fn examinations(pre: PreBootIdentityStanding, post: PostBootIdentityReport) -> std.types.List<AxisExamination> {
   runtime_identity_axis_rows.map(r => match r.axis {
     BoardSerialAxis => examine_axis(
       row: r, pre: pre.board_serial, post: post.board_serial,
@@ -248,8 +237,8 @@ fn examinations(pre: PreBootIdentityStanding, post: PostBootIdentityReport) -> L
 }
 
 type AxisReadingPair
-  = TextPair { pre_text: NonEmptyStr, post_text: NonEmptyStr }
-  | AddressSetPair { pre_addresses: List<Eui48Address>, post_addresses: List<Eui48Address> }
+  = TextPair { pre_text: std.types.NonEmptyStr, post_text: std.types.NonEmptyStr }
+  | AddressSetPair { pre_addresses: std.types.List<extdeps.network.mac.Eui48Address>, post_addresses: std.types.List<extdeps.network.mac.Eui48Address> }
 
 fn axes_agree(pair: AxisReadingPair) -> Bool {
   match pair {
@@ -259,7 +248,7 @@ fn axes_agree(pair: AxisReadingPair) -> Bool {
 }
 
 type ReportedNetworkAddress {
-  address: Eui48Address
+  address: extdeps.network.mac.Eui48Address
   provenance: AddressProvenance
 }
 
@@ -268,18 +257,18 @@ type AddressProvenance
   | PermanenceNotEstablished { cause: PermanenceNotEstablishedCause }
 
 type PermanenceNotEstablishedCause
-  = AddressIsCurrentOnly { detail: NonEmptyStr }
+  = AddressIsCurrentOnly { detail: std.types.NonEmptyStr }
   | AddressSourceUnestablished
 
 type ResolvedNicSide
-  = SideHoldsAddresses { eligible: List<Eui48Address> }
-  | SideCannotAnswer { absences: List<RuntimeIdentityAbsence> }
+  = SideHoldsAddresses { eligible: std.types.List<extdeps.network.mac.Eui48Address> }
+  | SideCannotAnswer { absences: std.types.List<RuntimeIdentityAbsence> }
 
 type NicSideEvidence
   = NicDidNotAnswer { absence: RuntimeIdentityAbsence }
-  | NicAnswered { addresses: List<ReportedNetworkAddress> }
+  | NicAnswered { addresses: std.types.List<ReportedNetworkAddress> }
 
-fn nic_side_evidence(standing: AxisStanding<List<ReportedNetworkAddress>>) -> NicSideEvidence {
+fn nic_side_evidence(standing: AxisStanding<std.types.List<ReportedNetworkAddress>>) -> NicSideEvidence {
   match standing {
     AxisStayedSilent { reason: r } => NicDidNotAnswer { absence: Unread { reason: r } }
     AxisWasRefused { refusal: f } => NicDidNotAnswer { absence: ControllerRefused { refusal: f } }
@@ -287,13 +276,13 @@ fn nic_side_evidence(standing: AxisStanding<List<ReportedNetworkAddress>>) -> Ni
   }
 }
 
-fn usable_addresses(reported: List<ReportedNetworkAddress>) -> List<Eui48Address> {
+fn usable_addresses(reported: std.types.List<ReportedNetworkAddress>) -> std.types.List<extdeps.network.mac.Eui48Address> {
   reported
     .flat_map(r => addresses_from_established_source(entry: r))
-    .filter(a => mac_is_permanent_interface_identity(addr: a))
+    .filter(a => extdeps.network.mac.mac_is_permanent_interface_identity(addr: a))
 }
 
-fn addresses_from_established_source(entry: ReportedNetworkAddress) -> List<Eui48Address> {
+fn addresses_from_established_source(entry: ReportedNetworkAddress) -> std.types.List<extdeps.network.mac.Eui48Address> {
   match entry.provenance {
     PermanenceEstablished => [entry.address]
     PermanenceNotEstablished { cause: _ } => []
@@ -302,8 +291,8 @@ fn addresses_from_established_source(entry: ReportedNetworkAddress) -> List<Eui4
 
 fn nic_examination(
   row: RuntimeIdentityAxisRow,
-  pre: AxisStanding<List<ReportedNetworkAddress>>,
-  post: AxisStanding<List<ReportedNetworkAddress>>,
+  pre: AxisStanding<std.types.List<ReportedNetworkAddress>>,
+  post: AxisStanding<std.types.List<ReportedNetworkAddress>>,
 ) -> AxisExamination {
   let left = resolve_nic_side(standing: pre)
   let right = resolve_nic_side(standing: post)
@@ -326,7 +315,7 @@ fn nic_examination(
   }
 }
 
-fn resolve_nic_side(standing: AxisStanding<List<ReportedNetworkAddress>>) -> ResolvedNicSide {
+fn resolve_nic_side(standing: AxisStanding<std.types.List<ReportedNetworkAddress>>) -> ResolvedNicSide {
   match nic_side_evidence(standing: standing) {
     NicDidNotAnswer { absence: a } => SideCannotAnswer { absences: [a] }
     NicAnswered { addresses: v } => {
@@ -340,7 +329,7 @@ fn resolve_nic_side(standing: AxisStanding<List<ReportedNetworkAddress>>) -> Res
   }
 }
 
-fn unusable_reasons(reported: List<ReportedNetworkAddress>) -> List<RuntimeIdentityAbsence> {
+fn unusable_reasons(reported: std.types.List<ReportedNetworkAddress>) -> std.types.List<RuntimeIdentityAbsence> {
   let unestablished = reported.flat_map(r => match r.provenance {
     PermanenceEstablished => []
     PermanenceNotEstablished { cause: c } => [c]
@@ -359,7 +348,7 @@ fn unusable_reasons(reported: List<ReportedNetworkAddress>) -> List<RuntimeIdent
 }
 
 type UnestablishedRemedy
-  = PointTheProbeAtAPermanentSource { probe_said: NonEmptyStr }
+  = PointTheProbeAtAPermanentSource { probe_said: std.types.NonEmptyStr }
   | RecordTheSourceBeforeTrustingTheAddress
 
 fn remedy_for_unestablished(cause: PermanenceNotEstablishedCause) -> UnestablishedRemedy {
@@ -369,7 +358,7 @@ fn remedy_for_unestablished(cause: PermanenceNotEstablishedCause) -> Unestablish
   }
 }
 
-fn remedies_for_gap(gap: RuntimeIdentityGap) -> List<UnestablishedRemedy> {
+fn remedies_for_gap(gap: RuntimeIdentityGap) -> std.types.List<UnestablishedRemedy> {
   match gap.absence {
     ProvenanceUnestablished { unestablished: cs } =>
       cs.map(c => remedy_for_unestablished(cause: c))
@@ -379,18 +368,18 @@ fn remedies_for_gap(gap: RuntimeIdentityGap) -> List<UnestablishedRemedy> {
   }
 }
 
-fn gaps_on_firmware_side(row: RuntimeIdentityAxisRow, absences: List<RuntimeIdentityAbsence>) -> List<RuntimeIdentityGap> {
+fn gaps_on_firmware_side(row: RuntimeIdentityAxisRow, absences: std.types.List<RuntimeIdentityAbsence>) -> std.types.List<RuntimeIdentityGap> {
   absences.map(a => RuntimeIdentityGap { axis: row.axis, side: PreBootFirmwareSide, absence: a })
 }
 
-fn gaps_on_os_side(row: RuntimeIdentityAxisRow, absences: List<RuntimeIdentityAbsence>) -> List<RuntimeIdentityGap> {
+fn gaps_on_os_side(row: RuntimeIdentityAxisRow, absences: std.types.List<RuntimeIdentityAbsence>) -> std.types.List<RuntimeIdentityGap> {
   absences.map(a => RuntimeIdentityGap { axis: row.axis, side: PostBootOsSide, absence: a })
 }
 
 fn examine_screened_addresses(
   row: RuntimeIdentityAxisRow,
-  pre_eligible: List<Eui48Address>,
-  post_eligible: List<Eui48Address>,
+  pre_eligible: std.types.List<extdeps.network.mac.Eui48Address>,
+  post_eligible: std.types.List<extdeps.network.mac.Eui48Address>,
 ) -> AxisExamination {
   AxisCompared {
     axis: row.axis,
@@ -399,18 +388,18 @@ fn examine_screened_addresses(
   }
 }
 
-fn mac_sets_share_an_address(pre: List<Eui48Address>, post: List<Eui48Address>) -> Bool {
-  pre.any(a => post.any(b => mac_addresses_are_equal(left: a, right: b)))
+fn mac_sets_share_an_address(pre: std.types.List<extdeps.network.mac.Eui48Address>, post: std.types.List<extdeps.network.mac.Eui48Address>) -> Bool {
+  pre.any(a => post.any(b => extdeps.network.mac.mac_addresses_are_equal(left: a, right: b)))
 }
 
-data runtime_identity_match_consumer_frontier: DissolutionCondition = BoundDissolution {
-  trigger: DeclarationAppears { ref: runtime_identity_match_consumer_ref() },
+data runtime_identity_match_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.BoundDissolution {
+  trigger: std.dissolution.DeclarationAppears { ref: runtime_identity_match_consumer_ref() },
 }
 
-fn runtime_identity_match_consumer_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "network_boot_arm_actuator_steps")
+fn runtime_identity_match_consumer_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "network_boot_arm_actuator_steps")
 }
 
-fn runtime_identity_match_frontier_status(present_decls: List<DeclarationRef>) -> DissolutionStatus {
-  dissolution_status(condition: runtime_identity_match_consumer_frontier, present_decls: present_decls)
+fn runtime_identity_match_frontier_status(present_decls: std.types.List<std.decl_ref.DeclarationRef>) -> std.dissolution.DissolutionStatus {
+  std.dissolution.dissolution_status(condition: runtime_identity_match_consumer_frontier, present_decls: present_decls)
 }

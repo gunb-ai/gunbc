@@ -1,26 +1,21 @@
 module extdeps.ampere.scp_diagnostic
 
-import std.types { EpochMs, List, NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef, ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data ampere_smpro_sysfs_abi: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ampere_smpro_sysfs_abi: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/torvalds/linux/blob/995832b2cebe6969d1b42635db698803ee31294d/Documentation/ABI/testing/sysfs-bus-platform-devices-ampere-smpro"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ampere_smpro_sysfs_abi
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = ampere_smpro_sysfs_abi
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ampere.scp_diagnostic",
       decl_name: "AmpereScpConsoleToken",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -33,16 +28,16 @@ type AmpereScpTokenClass
 
 type AmpereScpConsoleToken {
   class: AmpereScpTokenClass
-  number: Nat
+  number: std.nat.Nat
 }
 
 type AmpereDiagnosticMeaning
   = MeaningDecoded {
-      description: NonEmptyStr
-      authority: ExternalAuthority
+      description: std.types.NonEmptyStr
+      authority: extdeps.external_authority.ExternalAuthority
     }
   | MeaningUndecoded {
-      required_codebook: ExternalAuthority?
+      required_codebook: extdeps.external_authority.ExternalAuthority?
     }
 
 type AmpereBootStage
@@ -64,12 +59,12 @@ type AmpereBootStatus
   | Failed
 
 type AmpereStructuredBootProgress {
-  raw: NonEmptyStr
+  raw: std.types.NonEmptyStr
   decoded_stage: AmpereBootStage?
   decoded_status: AmpereBootStatus?
-  decoded_payload: Nat?
-  decode_authority: ExternalAuthority?
-  observed_at: EpochMs
+  decoded_payload: std.nat.Nat?
+  decode_authority: extdeps.external_authority.ExternalAuthority?
+  observed_at: std.types.EpochMs
 }
 
 type DiagnosticReadEffect
@@ -79,7 +74,7 @@ type DiagnosticReadEffect
   | ReadClearsReportedEvent
 
 type AmpereDiagnosticInterface {
-  sysfs_attribute: NonEmptyStr
+  sysfs_attribute: std.types.NonEmptyStr
   read_effect: DiagnosticReadEffect
 }
 
@@ -88,7 +83,7 @@ data ampere_smpro_boot_progress_interface: AmpereDiagnosticInterface = AmpereDia
   read_effect: ReadAcknowledgesBootProgress,
 }
 
-data ampere_smpro_error_queue_interfaces: List<AmpereDiagnosticInterface> = [
+data ampere_smpro_error_queue_interfaces: std.types.List<AmpereDiagnosticInterface> = [
   AmpereDiagnosticInterface { sysfs_attribute: "error_smpro", read_effect: ReadConsumesOldestRecord },
   AmpereDiagnosticInterface { sysfs_attribute: "error_pmpro", read_effect: ReadConsumesOldestRecord },
   AmpereDiagnosticInterface { sysfs_attribute: "warn_smpro", read_effect: ReadConsumesOldestRecord },

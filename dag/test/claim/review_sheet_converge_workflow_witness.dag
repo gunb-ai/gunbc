@@ -1,139 +1,122 @@
 module test.claim.review_sheet_converge_workflow_witness
 
-import std.types { Bool, List, String }
-import std.optional { Present, Absent }
-import extdeps.github.actions { Job, Step, RunStep, UsesStep, Workflow, WorkflowTrigger, Push, Schedule, PullRequest, WorkflowDispatch, WorkflowCall, WorkflowRunTriggered, MergeGroup }
-import extdeps.languages.yaml.types { YamlKeyValue, YamlString, YamlBool }
-import extdeps.google.sheets { sheets_token_env }
-import gunbc.fleet.fleet_converge_workflow {
-  fleet_converge_workflow_of, fleet_converge_review_sheet_converge_job, fleet_converge_review_sheet_writer_token_step,
-  fleet_converge_build_job_if, fleet_converge_dispatch_event_if, ReviewSheetConverge,
-  fleet_converge_review_sheet_event_admitted,
-  fleet_converge_build_job, fleet_converge_plan_revision_job, fleet_converge_build_job_condition, fleet_converge_plan_revision_job_condition,
-  fleet_converge_workflow_mode_wire, MtCollins1Boot, FleetApply, Srv1RootMutation, DashboardDeploy,
-}
-import extdeps.github.expressions {
-  Expression, evaluate_expression, ExpressionValue, ExpressionEvaluationRefused, GithubPathResolution, GithubPathValue, GithubPathUnmodeled,
-  gha_value_is_truthy, serialize_expression,
-}
-import v2.std.diagnostic { outcome_accepted_value }
 
-fn job_if(j: Job) -> String {
-  match j.if_condition { Present { value: v } => v  Absent => "" }
+fn job_if(j: extdeps.github.actions.Job) -> String {
+  match j.if_condition { std.optional.Present { value: v } => v  std.optional.Absent => "" }
 }
 
-fn with_value(fields: List<YamlKeyValue>, key: String) -> String {
+fn with_value(fields: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>, key: String) -> String {
   match filter(fields, f => f.key == key).first() {
-    Present { value: f } => match f.value { YamlString { value: v } => v  _ => "" }
-    Absent => ""
+    std.optional.Present { value: f } => match f.value { extdeps.languages.yaml.types.YamlString { value: v } => v  _ => "" }
+    std.optional.Absent => ""
   }
 }
 
-fn admits_only_a_dispatch(j: Job) -> Bool {
+fn admits_only_a_dispatch(j: extdeps.github.actions.Job) -> Bool {
   let c = job_if(j: j)
-  string_contains(s: c, pattern: fleet_converge_dispatch_event_if)
+  string_contains(s: c, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_event_if)
     || string_contains(s: c, pattern: "github.event.inputs.mode == '")
 }
 
-fn is_a_pack_producer(j: Job) -> Bool {
-  let build_is = match outcome_accepted_value(fleet_converge_build_job()) {
-    Present { value: b } => b.id == j.id
-    Absent => false
+fn is_a_pack_producer(j: extdeps.github.actions.Job) -> Bool {
+  let build_is = match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job()) {
+    std.optional.Present { value: b } => b.id == j.id
+    std.optional.Absent => false
   }
-  let plan_is = match outcome_accepted_value(fleet_converge_plan_revision_job()) {
-    Present { value: p } => p.id == j.id
-    Absent => false
+  let plan_is = match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job()) {
+    std.optional.Present { value: p } => p.id == j.id
+    std.optional.Absent => false
   }
   build_is || plan_is
 }
 
 test fn no_actuating_job_can_start_on_a_schedule_or_push() -> Bool {
-  match outcome_accepted_value(fleet_converge_workflow_of()) {
-    Absent => false
-    Present { value: wf } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_of()) {
+    std.optional.Absent => false
+    std.optional.Present { value: wf } =>
       { let others = filter(wf.jobs, j => !is_a_pack_producer(j: j))
       others.length() > 0 && all(others, j => admits_only_a_dispatch(j: j)) }
   }
 }
 
 test fn a_job_with_no_condition_is_caught() -> Bool {
-  match outcome_accepted_value(fleet_converge_review_sheet_converge_job()) {
-    Absent => false
-    Present { value: zj } =>
-      !admits_only_a_dispatch(j: Job {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_review_sheet_converge_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: zj } =>
+      !admits_only_a_dispatch(j: extdeps.github.actions.Job {
         id: "bare", name: none, runner: zj.runner, environment: none,
         steps: [], needs: [], env: none, outputs: none, if_condition: none, timeout_minutes: none,
         continue_on_error: none, concurrency: none, permissions: none,
       })
-      && starts_with(s: fleet_converge_build_job_if, prefix: fleet_converge_dispatch_event_if)
+      && starts_with(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_if, prefix: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_event_if)
   }
 }
 
-fn path_value(p: List<String>, event_name: String, mode: String) -> GithubPathResolution {
+fn path_value(p: std.types.List<String>, event_name: String, mode: String) -> extdeps.github.expressions.GithubPathResolution {
   let key = join(p, ".")
-  if key == "event_name" { GithubPathValue { value: event_name } }
-  else if key == "event.inputs.mode" { GithubPathValue { value: mode } }
-  else { GithubPathUnmodeled }
+  if key == "event_name" { extdeps.github.expressions.GithubPathValue { value: event_name } }
+  else if key == "event.inputs.mode" { extdeps.github.expressions.GithubPathValue { value: mode } }
+  else { extdeps.github.expressions.GithubPathUnmodeled }
 }
 
-fn on_schedule(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "schedule", mode: "") }
-fn on_push(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "push", mode: "") }
-fn on_apply_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: FleetApply)) }
-fn on_dashboard_deploy_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: Srv1RootMutation(DashboardDeploy))) }
-fn on_review_sheet_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: ReviewSheetConverge)) }
-fn on_boot_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: MtCollins1Boot)) }
+fn on_schedule(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "schedule", mode: "") }
+fn on_push(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "push", mode: "") }
+fn on_apply_dispatch(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.FleetApply)) }
+fn on_dashboard_deploy_dispatch(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy))) }
+fn on_review_sheet_dispatch(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.ReviewSheetConverge)) }
+fn on_boot_dispatch(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.MtCollins1Boot)) }
 
-fn admits(condition: Expression, github: fn(List<String>) -> GithubPathResolution) -> Bool {
-  match evaluate_expression(expression: condition, github_path: github) {
-    ExpressionValue { value: v } => gha_value_is_truthy(s: v)
-    ExpressionEvaluationRefused { cause: _ } => false
+fn admits(condition: extdeps.github.expressions.Expression, github: fn(std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution) -> Bool {
+  match extdeps.github.expressions.evaluate_expression(expression: condition, github_path: github) {
+    extdeps.github.expressions.ExpressionValue { value: v } => extdeps.github.expressions.gha_value_is_truthy(s: v)
+    extdeps.github.expressions.ExpressionEvaluationRefused { cause: _ } => false
   }
 }
 
-fn evaluates(condition: Expression, github: fn(List<String>) -> GithubPathResolution) -> Bool {
-  match evaluate_expression(expression: condition, github_path: github) {
-    ExpressionValue { value: _ } => true
-    ExpressionEvaluationRefused { cause: _ } => false
+fn evaluates(condition: extdeps.github.expressions.Expression, github: fn(std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution) -> Bool {
+  match extdeps.github.expressions.evaluate_expression(expression: condition, github_path: github) {
+    extdeps.github.expressions.ExpressionValue { value: _ } => true
+    extdeps.github.expressions.ExpressionEvaluationRefused { cause: _ } => false
   }
 }
 
 test fn the_schedule_builds_the_pack_and_runs_its_prerequisite() -> Bool {
-  admits(condition: fleet_converge_build_job_condition, github: on_schedule)
-    && admits(condition: fleet_converge_plan_revision_job_condition, github: on_schedule)
+  admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_schedule)
+    && admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job_condition, github: on_schedule)
 }
 
 test fn a_push_builds_nothing() -> Bool {
-  evaluates(condition: fleet_converge_build_job_condition, github: on_push)
-    && !admits(condition: fleet_converge_build_job_condition, github: on_push)
-    && evaluates(condition: fleet_converge_plan_revision_job_condition, github: on_push)
-    && !admits(condition: fleet_converge_plan_revision_job_condition, github: on_push)
+  evaluates(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_push)
+    && !admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_push)
+    && evaluates(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job_condition, github: on_push)
+    && !admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job_condition, github: on_push)
 }
 
 test fn a_dispatch_builds_only_for_a_mode_that_consumes_the_pack() -> Bool {
-  admits(condition: fleet_converge_build_job_condition, github: on_apply_dispatch)
-    && admits(condition: fleet_converge_build_job_condition, github: on_dashboard_deploy_dispatch)
-    && evaluates(condition: fleet_converge_build_job_condition, github: on_boot_dispatch)
-    && !admits(condition: fleet_converge_build_job_condition, github: on_boot_dispatch)
-    && admits(condition: fleet_converge_plan_revision_job_condition, github: on_boot_dispatch)
+  admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_apply_dispatch)
+    && admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_dashboard_deploy_dispatch)
+    && evaluates(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_boot_dispatch)
+    && !admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_boot_dispatch)
+    && admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job_condition, github: on_boot_dispatch)
 }
 
 test fn the_emitted_conditions_are_the_evaluated_values_and_build_needs_only_plan_revision() -> Bool {
-  match outcome_accepted_value(fleet_converge_build_job()) {
-    Absent => false
-    Present { value: bj } => match outcome_accepted_value(fleet_converge_plan_revision_job()) {
-      Absent => false
-      Present { value: pj } =>
-        job_if(j: bj) == serialize_expression(expression: fleet_converge_build_job_condition)
-          && job_if(j: bj) == fleet_converge_build_job_if
-          && job_if(j: pj) == serialize_expression(expression: fleet_converge_plan_revision_job_condition)
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: bj } => match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job()) {
+      std.optional.Absent => false
+      std.optional.Present { value: pj } =>
+        job_if(j: bj) == extdeps.github.expressions.serialize_expression(expression: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition)
+          && job_if(j: bj) == gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_if
+          && job_if(j: pj) == extdeps.github.expressions.serialize_expression(expression: gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job_condition)
           && join(bj.needs, ",") == pj.id
     }
   }
 }
 
 test fn the_review_sheet_converge_starts_only_on_its_own_dispatch() -> Bool {
-  let c = fleet_converge_review_sheet_event_admitted()
-  let zj = outcome_accepted_value(fleet_converge_review_sheet_converge_job())
+  let c = gunbc.fleet.fleet_converge_workflow.fleet_converge_review_sheet_event_admitted()
+  let zj = v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_review_sheet_converge_job())
   evaluates(condition: c, github: on_schedule)
     && !admits(condition: c, github: on_schedule)
     && evaluates(condition: c, github: on_push)
@@ -141,72 +124,72 @@ test fn the_review_sheet_converge_starts_only_on_its_own_dispatch() -> Bool {
     && admits(condition: c, github: on_review_sheet_dispatch)
     && !admits(condition: c, github: on_apply_dispatch)
     && match zj {
-         Present { value: j } => job_if(j: j) == serialize_expression(expression: c) && j.needs == []
-         Absent => false
+         std.optional.Present { value: j } => job_if(j: j) == extdeps.github.expressions.serialize_expression(expression: c) && j.needs == []
+         std.optional.Absent => false
        }
 }
 
-fn is_autonomous_other_than_the_schedule(t: WorkflowTrigger) -> Bool {
+fn is_autonomous_other_than_the_schedule(t: extdeps.github.actions.WorkflowTrigger) -> Bool {
   match t {
-    Push { branches: _, paths: _ } => true
-    PullRequest { branches: _, types: _, paths: _ } => true
-    MergeGroup => true
-    WorkflowCall { inputs: _ } => true
-    WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => true
-    Schedule { cron: _ } => false
-    WorkflowDispatch { inputs: _ } => false
+    extdeps.github.actions.Push { branches: _, paths: _ } => true
+    extdeps.github.actions.PullRequest { branches: _, types: _, paths: _ } => true
+    extdeps.github.actions.MergeGroup => true
+    extdeps.github.actions.WorkflowCall { inputs: _ } => true
+    extdeps.github.actions.WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => true
+    extdeps.github.actions.Schedule { cron: _ } => false
+    extdeps.github.actions.WorkflowDispatch { inputs: _ } => false
   }
 }
 
-fn is_schedule(t: WorkflowTrigger) -> Bool {
+fn is_schedule(t: extdeps.github.actions.WorkflowTrigger) -> Bool {
   match t {
-    Schedule { cron: _ } => true
-    Push { branches: _, paths: _ } => false
-    PullRequest { branches: _, types: _, paths: _ } => false
-    MergeGroup => false
-    WorkflowCall { inputs: _ } => false
-    WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => false
-    WorkflowDispatch { inputs: _ } => false
+    extdeps.github.actions.Schedule { cron: _ } => true
+    extdeps.github.actions.Push { branches: _, paths: _ } => false
+    extdeps.github.actions.PullRequest { branches: _, types: _, paths: _ } => false
+    extdeps.github.actions.MergeGroup => false
+    extdeps.github.actions.WorkflowCall { inputs: _ } => false
+    extdeps.github.actions.WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => false
+    extdeps.github.actions.WorkflowDispatch { inputs: _ } => false
   }
 }
 
 test fn the_daily_schedule_is_the_only_autonomous_trigger() -> Bool {
-  match outcome_accepted_value(fleet_converge_workflow_of()) {
-    Absent => false
-    Present { value: wf } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_of()) {
+    std.optional.Absent => false
+    std.optional.Present { value: wf } =>
       filter(wf.on, t => is_schedule(t: t)).length() == 1
         && !any(wf.on, t => is_autonomous_other_than_the_schedule(t: t))
   }
 }
 
 test fn the_writer_token_is_delegated_and_reaches_only_the_environment() -> Bool {
-  let auth_ok = match fleet_converge_review_sheet_writer_token_step() {
-    UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: coe, timeout_minutes: _ } =>
-      coe == Present { value: true } && match w {
-        Present { value: fields } =>
+  let auth_ok = match gunbc.fleet.fleet_converge_workflow.fleet_converge_review_sheet_writer_token_step() {
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: coe, timeout_minutes: _ } =>
+      coe == std.optional.Present { value: true } && match w {
+        std.optional.Present { value: fields } =>
           with_value(fields: fields, key: "service_account") == "review-sheet-writer@gunbai-sheets.iam.gserviceaccount.com"
             && with_value(fields: fields, key: "delegates") == "review-sheet-converge@gunbai-secrets.iam.gserviceaccount.com"
             && with_value(fields: fields, key: "token_format") == "access_token"
-        Absent => false
+        std.optional.Absent => false
       }
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
   }
-  let runs = match outcome_accepted_value(fleet_converge_review_sheet_converge_job()) {
-    Present { value: zj } => filter(zj.steps, s => match s {
-      RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => true
-      UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+  let runs = match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_review_sheet_converge_job()) {
+    std.optional.Present { value: zj } => filter(zj.steps, s => match s {
+      extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => true
+      extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
     })
-    Absent => []
+    std.optional.Absent => []
   }
   let env_carried = any(runs, s => match s {
-    RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match e { Present { value: kvs } => with_value(fields: kvs, key: sheets_token_env) == "${{ steps.writer_token.outputs.access_token }}"  Absent => false }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match e { std.optional.Present { value: kvs } => with_value(fields: kvs, key: extdeps.google.sheets.sheets_token_env) == "${{ steps.writer_token.outputs.access_token }}"  std.optional.Absent => false }
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
   })
   let never_in_a_script = all(runs, s => match s {
-    RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      !string_contains(s: r, pattern: "writer_token") && !string_contains(s: r, pattern: sheets_token_env)
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => true
+    extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      !string_contains(s: r, pattern: "writer_token") && !string_contains(s: r, pattern: extdeps.google.sheets.sheets_token_env)
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => true
   })
   auth_ok && env_carried && never_in_a_script
 }

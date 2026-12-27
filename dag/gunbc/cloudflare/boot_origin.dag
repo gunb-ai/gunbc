@@ -1,48 +1,9 @@
 module gunbc.cloudflare.boot_origin
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.content_hash { ContentHash, Sha256Hash, Fnv1a64, Sha1Hash, Sha512Hash, Sha256Digest, content_hash_eq_cryptographic }
-import std.human_intervention {
-  DischargedAt,
-  HumanIntervention,
-  HumanInterventionIdentity,
-  FleetOnce,
-}
-import extdeps.external_authority { FactCitation }
-import extdeps.cloudflare.r2 { r2_custom_domain_citation }
-import extdeps.dns.domain_name { HostName, DomainNameParseError, parse_host_name, domain_name_wire, host_name_eq }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, uri_https }
-import gunbc.network_boot_delivery {
-  FleetBootServiceReceipt,
-  BootBundleMember,
-  BootBundleKernel,
-  BootBundleInitrd,
-  BootBundleRoot,
-  BootBundleAvailabilityReceipt,
-  BootBundleAvailabilityStanding,
-  BootBundleAvailable,
-  BootBundleRefused,
-  BootBundleUnobserved,
-  BootBundleObservedRefusal,
-  BootBundleReadBackServedOtherBytes,
-  BootBundleKeyOccupiedByOtherBytes,
-  BootBundleMemberInWrongSlot,
-}
-import gunbc.cloudflare.zone {
-  boot_origin_hostname_binding_verdict, BindingAllocated, BootOriginHostnameBindingVerdict,
-  BootOriginFqdnDecision, FqdnDecided, PendingFqdnRecommendation, boot_origin_fqdn_decision,
-}
-import gunbc.cloudflare.r2_origin {
-  FabricDurableOrigin,
-  FabricBootOrigin,
-  allocated_bucket_name,
-  bucket_purpose_admits_public_read,
-}
 
 type BootBundleObject {
-  member: BootBundleMember
-  digest: Sha256Digest
+  member: gunbc.network_boot_delivery.BootBundleMember
+  digest: std.content_hash.Sha256Digest
 }
 
 type BootPublicationCandidate
@@ -66,40 +27,40 @@ fn admit_boot_publication(candidate: BootPublicationCandidate) -> BootPublicatio
 
 data boot_origin_key_prefix: String = "sha256/"
 
-fn boot_object_key(digest: Sha256Digest) -> NonEmptyStr {
-  join([boot_origin_key_prefix, digest.hex as String], "") as NonEmptyStr
+fn boot_object_key(digest: std.content_hash.Sha256Digest) -> std.types.NonEmptyStr {
+  join([boot_origin_key_prefix, digest.hex as String], "") as std.types.NonEmptyStr
 }
 
 type BootObjectKeyAdmission
-  = BootObjectKeyAdmitted { key: NonEmptyStr }
+  = BootObjectKeyAdmitted { key: std.types.NonEmptyStr }
   | BootObjectKeyRefusedHashFamily {}
 
-fn admit_boot_object_key(hash: ContentHash) -> BootObjectKeyAdmission {
+fn admit_boot_object_key(hash: std.content_hash.ContentHash) -> BootObjectKeyAdmission {
   match hash {
-    Sha256Hash(d) => BootObjectKeyAdmitted { key: boot_object_key(digest: d) }
-    Fnv1a64(_) => BootObjectKeyRefusedHashFamily {}
-    Sha1Hash(_) => BootObjectKeyRefusedHashFamily {}
-    Sha512Hash(_) => BootObjectKeyRefusedHashFamily {}
+    std.content_hash.Sha256Hash(d) => BootObjectKeyAdmitted { key: boot_object_key(digest: d) }
+    std.content_hash.Fnv1a64(_) => BootObjectKeyRefusedHashFamily {}
+    std.content_hash.Sha1Hash(_) => BootObjectKeyRefusedHashFamily {}
+    std.content_hash.Sha512Hash(_) => BootObjectKeyRefusedHashFamily {}
   }
 }
 
 type BootPutAnswer
   = BootPutCreated {}
-  | BootPutKeyOccupied { occupant_digest: Sha256Digest }
-  | BootPutFailed { cause: NonEmptyStr }
+  | BootPutKeyOccupied { occupant_digest: std.content_hash.Sha256Digest }
+  | BootPutFailed { cause: std.types.NonEmptyStr }
 
 type BootPublishVerdict
-  = BootObjectPublished { key: NonEmptyStr }
-  | BootObjectAlreadyIdentical { key: NonEmptyStr }
-  | BootObjectOccupiedByDifferentBytes { key: NonEmptyStr, occupant: Sha256Digest }
-  | BootObjectPublishFailed { key: NonEmptyStr, cause: NonEmptyStr }
+  = BootObjectPublished { key: std.types.NonEmptyStr }
+  | BootObjectAlreadyIdentical { key: std.types.NonEmptyStr }
+  | BootObjectOccupiedByDifferentBytes { key: std.types.NonEmptyStr, occupant: std.content_hash.Sha256Digest }
+  | BootObjectPublishFailed { key: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 fn classify_boot_publish(object: BootBundleObject, answer: BootPutAnswer) -> BootPublishVerdict {
   let key = boot_object_key(digest: object.digest)
   match answer {
     BootPutCreated {} => BootObjectPublished { key: key }
     BootPutKeyOccupied { occupant_digest: o } =>
-      if content_hash_eq_cryptographic(left: o, right: object.digest) {
+      if std.content_hash.content_hash_eq_cryptographic(left: o, right: object.digest) {
         BootObjectAlreadyIdentical { key: key }
       } else {
         BootObjectOccupiedByDifferentBytes { key: key, occupant: o }
@@ -109,29 +70,29 @@ fn classify_boot_publish(object: BootBundleObject, answer: BootPutAnswer) -> Boo
 }
 
 type BootOriginHostnameStanding
-  = BootOriginHostnameAllocated { fqdn: HostName }
-  | BootOriginHostnameUnallocated { intervention: HumanIntervention }
+  = BootOriginHostnameAllocated { fqdn: extdeps.dns.domain_name.HostName }
+  | BootOriginHostnameUnallocated { intervention: std.human_intervention.HumanIntervention }
 
 data boot_origin_hostname_intervention_identity: String = "cloudflare-r2-boot-origin-hostname"
 
 fn boot_origin_hostname_standing() -> BootOriginHostnameStanding {
   boot_origin_hostname_standing_for(
-    verdict: boot_origin_hostname_binding_verdict(),
-    decision: boot_origin_fqdn_decision
+    verdict: gunbc.cloudflare.zone.boot_origin_hostname_binding_verdict(),
+    decision: gunbc.cloudflare.zone.boot_origin_fqdn_decision
   )
 }
 
-fn boot_origin_hostname_standing_for(verdict: BootOriginHostnameBindingVerdict, decision: BootOriginFqdnDecision) -> BootOriginHostnameStanding {
+fn boot_origin_hostname_standing_for(verdict: gunbc.cloudflare.zone.BootOriginHostnameBindingVerdict, decision: gunbc.cloudflare.zone.BootOriginFqdnDecision) -> BootOriginHostnameStanding {
   match verdict {
-    BindingAllocated { binding, observed_at: _ } =>
+    gunbc.cloudflare.zone.BindingAllocated { binding, observed_at: _ } =>
       match decision {
-        FqdnDecided { hostname, decided_by: _, citation: _ } =>
-          if host_name_eq(a: hostname, b: binding.domain) {
+        gunbc.cloudflare.zone.FqdnDecided { hostname, decided_by: _, citation: _ } =>
+          if extdeps.dns.domain_name.host_name_eq(a: hostname, b: binding.domain) {
             BootOriginHostnameAllocated { fqdn: hostname }
           } else {
             boot_origin_hostname_unallocated()
           }
-        PendingFqdnRecommendation { hostname: _, recommended_by: _, at: _ } => boot_origin_hostname_unallocated()
+        gunbc.cloudflare.zone.PendingFqdnRecommendation { hostname: _, recommended_by: _, at: _ } => boot_origin_hostname_unallocated()
       }
     _ => boot_origin_hostname_unallocated()
   }
@@ -139,23 +100,23 @@ fn boot_origin_hostname_standing_for(verdict: BootOriginHostnameBindingVerdict, 
 
 fn boot_origin_hostname_unallocated() -> BootOriginHostnameStanding {
   BootOriginHostnameUnallocated {
-    intervention: HumanIntervention {
-      identity: boot_origin_hostname_intervention_identity as HumanInterventionIdentity,
-      frequency: FleetOnce,
-      subject: "the boot origin's production custom-domain hostname" as NonEmptyStr,
-      instruction: "Choose the Cloudflare zone on the fleet account and the FQDN that will serve the gunbai-fabric-boot bucket. An r2.dev hostname is refused: it is rate-limited and development-only. The FQDN is recorded as the Decided arm of boot_origin_fqdn_decision in gunbc.cloudflare.zone, carried with your identity and a citation to where the decision is recorded — the BootOriginHostnameAllocated arm of boot_origin_hostname_standing is then DERIVED, not written: it also requires the bind to have been dispatched through the authorization pattern and a custom-domain readback that reports itself serving (the verdict's BindingAllocated). Neither may be fabricated; the gates open only on the real response and this recorded decision." as NonEmptyStr,
-      completion_evidence: DischargedAt {
-        evidence: DeclarationRef {
+    intervention: std.human_intervention.HumanIntervention {
+      identity: boot_origin_hostname_intervention_identity as std.human_intervention.HumanInterventionIdentity,
+      frequency: std.human_intervention.FleetOnce,
+      subject: "the boot origin's production custom-domain hostname" as std.types.NonEmptyStr,
+      instruction: "Choose the Cloudflare zone on the fleet account and the FQDN that will serve the gunbai-fabric-boot bucket. An r2.dev hostname is refused: it is rate-limited and development-only. The FQDN is recorded as the Decided arm of boot_origin_fqdn_decision in gunbc.cloudflare.zone, carried with your identity and a citation to where the decision is recorded — the BootOriginHostnameAllocated arm of boot_origin_hostname_standing is then DERIVED, not written: it also requires the bind to have been dispatched through the authorization pattern and a custom-domain readback that reports itself serving (the verdict's BindingAllocated). Neither may be fabricated; the gates open only on the real response and this recorded decision." as std.types.NonEmptyStr,
+      completion_evidence: std.human_intervention.DischargedAt {
+        evidence: std.decl_ref.DeclarationRef {
           module_path: "gunbc.cloudflare.zone",
           decl_name: "boot_origin_fqdn_decision",
-          field: WholeDeclaration
+          field: std.decl_ref.WholeDeclaration
         }
       }
     }
   }
 }
 
-fn host_is_r2_dev(host: HostName) -> Bool {
+fn host_is_r2_dev(host: extdeps.dns.domain_name.HostName) -> Bool {
   let rev = reverse(host.name.labels)
   match rev.first() {
     Absent => false
@@ -168,24 +129,24 @@ fn host_is_r2_dev(host: HostName) -> Bool {
 }
 
 type BootReadbackLocator
-  = BootReadbackAt { url: Uri }
-  | BootReadbackRefusedR2Dev { locator: NonEmptyStr, ground: FactCitation }
+  = BootReadbackAt { url: extdeps.uri.Uri }
+  | BootReadbackRefusedR2Dev { locator: std.types.NonEmptyStr, ground: extdeps.external_authority.FactCitation }
   | BootReadbackRefusedNotHttps {}
-  | BootReadbackRefusedNotAHostName { locator: NonEmptyStr, cause: DomainNameParseError }
+  | BootReadbackRefusedNotAHostName { locator: std.types.NonEmptyStr, cause: extdeps.dns.domain_name.DomainNameParseError }
 
-fn boot_readback_locator(receipt: FleetBootServiceReceipt, key: NonEmptyStr) -> BootReadbackLocator {
+fn boot_readback_locator(receipt: gunbc.network_boot_delivery.FleetBootServiceReceipt, key: std.types.NonEmptyStr) -> BootReadbackLocator {
   let domain = receipt.origin_custom_domain
   if domain.scheme != extdeps.uri.Https {
     BootReadbackRefusedNotHttps {}
   } else {
-    match parse_host_name(raw: domain.locator as String) {
+    match extdeps.dns.domain_name.parse_host_name(raw: domain.locator as String) {
       Err { value: cause } => BootReadbackRefusedNotAHostName { locator: domain.locator, cause: cause }
       Ok { value: host } =>
         if host_is_r2_dev(host: host) {
-          BootReadbackRefusedR2Dev { locator: domain.locator, ground: r2_custom_domain_citation }
+          BootReadbackRefusedR2Dev { locator: domain.locator, ground: extdeps.cloudflare.r2.r2_custom_domain_citation }
         } else {
           BootReadbackAt {
-            url: uri_https(locator: join([domain_name_wire(name: host.name), "/", key as String], "") as NonEmptyStr)
+            url: extdeps.uri.uri_https(locator: join([extdeps.dns.domain_name.domain_name_wire(name: host.name), "/", key as String], "") as std.types.NonEmptyStr)
           }
         }
     }
@@ -193,19 +154,19 @@ fn boot_readback_locator(receipt: FleetBootServiceReceipt, key: NonEmptyStr) -> 
 }
 
 type BootReadbackObservation
-  = BootReadbackServed { served_digest: Sha256Digest, served_from: Uri }
-  | BootReadbackUnserved { cause: NonEmptyStr }
+  = BootReadbackServed { served_digest: std.content_hash.Sha256Digest, served_from: extdeps.uri.Uri }
+  | BootReadbackUnserved { cause: std.types.NonEmptyStr }
 
 type BootReadbackVerdict
-  = BootObjectReadBackConfirmed { key: NonEmptyStr, served_from: Uri }
-  | BootObjectReadBackMismatch { key: NonEmptyStr, served: Sha256Digest }
-  | BootObjectReadBackUnavailable { key: NonEmptyStr, cause: NonEmptyStr }
+  = BootObjectReadBackConfirmed { key: std.types.NonEmptyStr, served_from: extdeps.uri.Uri }
+  | BootObjectReadBackMismatch { key: std.types.NonEmptyStr, served: std.content_hash.Sha256Digest }
+  | BootObjectReadBackUnavailable { key: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 fn classify_boot_readback(object: BootBundleObject, observation: BootReadbackObservation) -> BootReadbackVerdict {
   let key = boot_object_key(digest: object.digest)
   match observation {
     BootReadbackServed { served_digest: s, served_from: origin } =>
-      if content_hash_eq_cryptographic(left: s, right: object.digest) {
+      if std.content_hash.content_hash_eq_cryptographic(left: s, right: object.digest) {
         BootObjectReadBackConfirmed { key: key, served_from: origin }
       } else {
         BootObjectReadBackMismatch { key: key, served: s }
@@ -215,17 +176,17 @@ fn classify_boot_readback(object: BootBundleObject, observation: BootReadbackObs
 }
 
 fn boot_origin_is_separate_from_durable_origin() -> Bool {
-  let names_distinct = match allocated_bucket_name(purpose: FabricBootOrigin {}) {
+  let names_distinct = match gunbc.cloudflare.r2_origin.allocated_bucket_name(purpose: (gunbc.cloudflare.r2_origin.FabricBootOrigin {})) {
     Absent => false
     Present { value: boot } =>
-      match allocated_bucket_name(purpose: FabricDurableOrigin {}) {
+      match gunbc.cloudflare.r2_origin.allocated_bucket_name(purpose: (gunbc.cloudflare.r2_origin.FabricDurableOrigin {})) {
         Absent => true
         Present { value: durable } => (boot as String) != (durable as String)
       }
   }
   names_distinct
-    && bucket_purpose_admits_public_read(purpose: FabricBootOrigin {})
-    && !bucket_purpose_admits_public_read(purpose: FabricDurableOrigin {})
+    && gunbc.cloudflare.r2_origin.bucket_purpose_admits_public_read(purpose: gunbc.cloudflare.r2_origin.FabricBootOrigin {})
+    && !gunbc.cloudflare.r2_origin.bucket_purpose_admits_public_read(purpose: gunbc.cloudflare.r2_origin.FabricDurableOrigin {})
 }
 
 type BootBundleMemberEvidence {
@@ -235,22 +196,22 @@ type BootBundleMemberEvidence {
 }
 
 type BootMemberVerdict
-  = BootMemberHolds { served_from: Uri }
+  = BootMemberHolds { served_from: extdeps.uri.Uri }
   | BootMemberAbsent
-  | BootMemberRefused { member: BootBundleMember, cause: BootBundleObservedRefusal, observation: DeclarationRef }
+  | BootMemberRefused { member: gunbc.network_boot_delivery.BootBundleMember, cause: gunbc.network_boot_delivery.BootBundleObservedRefusal, observation: std.decl_ref.DeclarationRef }
 
 fn classify_boot_member(
   evidence: BootBundleMemberEvidence,
-  slot: BootBundleMember,
-  publication_observation: DeclarationRef,
-  readback_observation: DeclarationRef,
+  slot: gunbc.network_boot_delivery.BootBundleMember,
+  publication_observation: std.decl_ref.DeclarationRef,
+  readback_observation: std.decl_ref.DeclarationRef,
 ) -> BootMemberVerdict {
   if evidence.object.member != slot {
-    BootMemberRefused { member: slot, cause: BootBundleMemberInWrongSlot, observation: publication_observation }
+    BootMemberRefused { member: slot, cause: gunbc.network_boot_delivery.BootBundleMemberInWrongSlot, observation: publication_observation }
   } else {
     match evidence.publish {
       BootObjectOccupiedByDifferentBytes { key: _, occupant: _ } =>
-        BootMemberRefused { member: slot, cause: BootBundleKeyOccupiedByOtherBytes, observation: publication_observation }
+        BootMemberRefused { member: slot, cause: gunbc.network_boot_delivery.BootBundleKeyOccupiedByOtherBytes, observation: publication_observation }
       BootObjectPublishFailed { key: _, cause: _ } => BootMemberAbsent
       BootObjectPublished { key: _ } => classify_boot_member_readback(verdict: evidence.readback, slot: slot, readback_observation: readback_observation)
       BootObjectAlreadyIdentical { key: _ } => classify_boot_member_readback(verdict: evidence.readback, slot: slot, readback_observation: readback_observation)
@@ -258,11 +219,11 @@ fn classify_boot_member(
   }
 }
 
-fn classify_boot_member_readback(verdict: BootReadbackVerdict, slot: BootBundleMember, readback_observation: DeclarationRef) -> BootMemberVerdict {
+fn classify_boot_member_readback(verdict: BootReadbackVerdict, slot: gunbc.network_boot_delivery.BootBundleMember, readback_observation: std.decl_ref.DeclarationRef) -> BootMemberVerdict {
   match verdict {
     BootObjectReadBackConfirmed { key: _, served_from: origin } => BootMemberHolds { served_from: origin }
     BootObjectReadBackMismatch { key: _, served: _ } =>
-      BootMemberRefused { member: slot, cause: BootBundleReadBackServedOtherBytes, observation: readback_observation }
+      BootMemberRefused { member: slot, cause: gunbc.network_boot_delivery.BootBundleReadBackServedOtherBytes, observation: readback_observation }
     BootObjectReadBackUnavailable { key: _, cause: _ } => BootMemberAbsent
   }
 }
@@ -275,7 +236,7 @@ fn boot_member_holds(verdict: BootMemberVerdict) -> Bool {
   }
 }
 
-fn observed_bundle_origin(verdicts: List<BootMemberVerdict>, expected: Uri) -> Uri {
+fn observed_bundle_origin(verdicts: std.types.List<BootMemberVerdict>, expected: extdeps.uri.Uri) -> extdeps.uri.Uri {
   fold(verdicts, init: expected, f: (acc, v) =>
     if acc != expected {
       acc
@@ -288,14 +249,14 @@ fn observed_bundle_origin(verdicts: List<BootMemberVerdict>, expected: Uri) -> U
     })
 }
 
-fn first_boot_member_refusal(verdicts: List<BootMemberVerdict>) -> BootBundleAvailabilityStanding? {
+fn first_boot_member_refusal(verdicts: std.types.List<BootMemberVerdict>) -> gunbc.network_boot_delivery.BootBundleAvailabilityStanding? {
   fold(verdicts, init: none, f: (acc, v) =>
     match acc {
       Present { value: _ } => acc
       Absent =>
         match v {
           BootMemberRefused { member: m, cause: c, observation: o } =>
-            Present { value: BootBundleRefused { member: m, cause: c, observation: o } }
+            Present { value: gunbc.network_boot_delivery.BootBundleRefused { member: m, cause: c, observation: o } }
           BootMemberHolds { served_from: _ } => none
           BootMemberAbsent => none
         }
@@ -303,34 +264,34 @@ fn first_boot_member_refusal(verdicts: List<BootMemberVerdict>) -> BootBundleAva
 }
 
 fn boot_bundle_availability(
-  fleet: FleetBootServiceReceipt,
+  fleet: gunbc.network_boot_delivery.FleetBootServiceReceipt,
   kernel: BootBundleMemberEvidence,
   initrd: BootBundleMemberEvidence,
   root: BootBundleMemberEvidence,
-  publication_observation: DeclarationRef,
-  readback_observation: DeclarationRef,
-) -> BootBundleAvailabilityStanding {
+  publication_observation: std.decl_ref.DeclarationRef,
+  readback_observation: std.decl_ref.DeclarationRef,
+) -> gunbc.network_boot_delivery.BootBundleAvailabilityStanding {
   let verdicts = [
-    classify_boot_member(evidence: kernel, slot: BootBundleKernel, publication_observation: publication_observation, readback_observation: readback_observation),
-    classify_boot_member(evidence: initrd, slot: BootBundleInitrd, publication_observation: publication_observation, readback_observation: readback_observation),
-    classify_boot_member(evidence: root, slot: BootBundleRoot, publication_observation: publication_observation, readback_observation: readback_observation),
+    classify_boot_member(evidence: kernel, slot: gunbc.network_boot_delivery.BootBundleKernel, publication_observation: publication_observation, readback_observation: readback_observation),
+    classify_boot_member(evidence: initrd, slot: gunbc.network_boot_delivery.BootBundleInitrd, publication_observation: publication_observation, readback_observation: readback_observation),
+    classify_boot_member(evidence: root, slot: gunbc.network_boot_delivery.BootBundleRoot, publication_observation: publication_observation, readback_observation: readback_observation),
   ]
   match first_boot_member_refusal(verdicts: verdicts) {
     Present { value: refused } => refused
     Absent =>
       if all(verdicts, v => boot_member_holds(verdict: v)) {
-        BootBundleAvailable {
-          receipt: BootBundleAvailabilityReceipt {
-            kernel_digest: Sha256Hash(kernel.object.digest),
-            initrd_digest: Sha256Hash(initrd.object.digest),
-            root_digest: Sha256Hash(root.object.digest),
+        gunbc.network_boot_delivery.BootBundleAvailable {
+          receipt: gunbc.network_boot_delivery.BootBundleAvailabilityReceipt {
+            kernel_digest: std.content_hash.Sha256Hash(kernel.object.digest),
+            initrd_digest: std.content_hash.Sha256Hash(initrd.object.digest),
+            root_digest: std.content_hash.Sha256Hash(root.object.digest),
             served_from: observed_bundle_origin(verdicts: verdicts, expected: fleet.origin_custom_domain),
             publication_observation: publication_observation,
             readback_observation: readback_observation,
           }
         }
       } else {
-        BootBundleUnobserved
+        gunbc.network_boot_delivery.BootBundleUnobserved
       }
   }
 }

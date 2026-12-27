@@ -1,133 +1,122 @@
 module test.claim.network_mac_witness
 
-import std.types { Int, String, Bool, List, NonEmptyStr }
-import extdeps.network.mac {
-  Eui48Address, mac_address, render_mac_address, parse_mac_address,
-  MacParseResult, MacParsed, MacParseFailed,
-  MacParseError, MacWrongOctetCount, MacOctetNotHex, MacOctetWrongWidth,
-  MacAddressScope, UniversallyAdministered, LocallyAdministered,
-  MacAddressTransmission, IndividualAddress, GroupAddress,
-  mac_address_scope, mac_address_transmission, mac_is_permanent_interface_identity,
-  mac_oui,
-  parse_mac_address_any_case, parse_packed_mac_address, mac_parse_error_text, mac_addresses_are_equal,
-}
 
-fn srv3_burned_in() -> Eui48Address {
-  mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 199, octet6: 29)
+fn srv3_burned_in() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 199, octet6: 29)
 }
 
 fn parsed_or_fail(text: String) -> Bool {
-  match parse_mac_address(text: text) {
-    MacParsed { address: _ } => true
-    MacParseFailed { error: _ } => false
+  match extdeps.network.mac.parse_mac_address(text: text) {
+    extdeps.network.mac.MacParsed { address: _ } => true
+    extdeps.network.mac.MacParseFailed { error: _ } => false
   }
 }
 
-fn error_of(text: String) -> MacParseError {
-  match parse_mac_address(text: text) {
-    MacParseFailed { error: e } => e
-    MacParsed { address: _ } => MacWrongOctetCount { observed_count: 0 - 1 }
+fn error_of(text: String) -> extdeps.network.mac.MacParseError {
+  match extdeps.network.mac.parse_mac_address(text: text) {
+    extdeps.network.mac.MacParseFailed { error: e } => e
+    extdeps.network.mac.MacParsed { address: _ } => extdeps.network.mac.MacWrongOctetCount { observed_count: 0 - 1 }
   }
 }
 
-fn is_wrong_count(e: MacParseError) -> Bool {
+fn is_wrong_count(e: extdeps.network.mac.MacParseError) -> Bool {
   match e {
-    MacWrongOctetCount { observed_count: _ } => true
-    MacOctetNotHex { position: _, raw: _ } => false
-    MacOctetWrongWidth { position: _, raw: _, observed_width: _ } => false
+    extdeps.network.mac.MacWrongOctetCount { observed_count: _ } => true
+    extdeps.network.mac.MacOctetNotHex { position: _, raw: _ } => false
+    extdeps.network.mac.MacOctetWrongWidth { position: _, raw: _, observed_width: _ } => false
   }
 }
 
-fn is_not_hex(e: MacParseError) -> Bool {
+fn is_not_hex(e: extdeps.network.mac.MacParseError) -> Bool {
   match e {
-    MacOctetNotHex { position: _, raw: _ } => true
-    MacWrongOctetCount { observed_count: _ } => false
-    MacOctetWrongWidth { position: _, raw: _, observed_width: _ } => false
+    extdeps.network.mac.MacOctetNotHex { position: _, raw: _ } => true
+    extdeps.network.mac.MacWrongOctetCount { observed_count: _ } => false
+    extdeps.network.mac.MacOctetWrongWidth { position: _, raw: _, observed_width: _ } => false
   }
 }
 
-fn is_wrong_width(e: MacParseError) -> Bool {
+fn is_wrong_width(e: extdeps.network.mac.MacParseError) -> Bool {
   match e {
-    MacOctetWrongWidth { position: _, raw: _, observed_width: _ } => true
-    MacWrongOctetCount { observed_count: _ } => false
-    MacOctetNotHex { position: _, raw: _ } => false
+    extdeps.network.mac.MacOctetWrongWidth { position: _, raw: _, observed_width: _ } => true
+    extdeps.network.mac.MacWrongOctetCount { observed_count: _ } => false
+    extdeps.network.mac.MacOctetNotHex { position: _, raw: _ } => false
   }
 }
 
-fn scope_is_universal(a: Eui48Address) -> Bool {
-  match mac_address_scope(addr: a) {
-    UniversallyAdministered => true
-    LocallyAdministered => false
+fn scope_is_universal(a: extdeps.network.mac.Eui48Address) -> Bool {
+  match extdeps.network.mac.mac_address_scope(addr: a) {
+    extdeps.network.mac.UniversallyAdministered => true
+    extdeps.network.mac.LocallyAdministered => false
   }
 }
 
-fn transmission_is_individual(a: Eui48Address) -> Bool {
-  match mac_address_transmission(addr: a) {
-    IndividualAddress => true
-    GroupAddress => false
+fn transmission_is_individual(a: extdeps.network.mac.Eui48Address) -> Bool {
+  match extdeps.network.mac.mac_address_transmission(addr: a) {
+    extdeps.network.mac.IndividualAddress => true
+    extdeps.network.mac.GroupAddress => false
   }
 }
 
 test fn render_of_an_authored_address_is_canonical_lowercase_colon_form() -> Bool {
-  (render_mac_address(addr: srv3_burned_in()) as String) == "48:21:0b:81:c7:1d"
+  (extdeps.network.mac.render_mac_address(addr: srv3_burned_in()) as String) == "48:21:0b:81:c7:1d"
 }
 
 test fn parse_then_render_recovers_the_authored_octets() -> Bool {
-  match parse_mac_address(text: "48:21:0b:81:c7:1d") {
-    MacParsed { address: a } =>
+  match extdeps.network.mac.parse_mac_address(text: "48:21:0b:81:c7:1d") {
+    extdeps.network.mac.MacParsed { address: a } =>
       a.octet1 == 72 && a.octet2 == 33 && a.octet3 == 11
         && a.octet4 == 129 && a.octet5 == 199 && a.octet6 == 29
-        && (render_mac_address(addr: a) as String) == "48:21:0b:81:c7:1d"
-    MacParseFailed { error: _ } => false
+        && (extdeps.network.mac.render_mac_address(addr: a) as String) == "48:21:0b:81:c7:1d"
+    extdeps.network.mac.MacParseFailed { error: _ } => false
   }
 }
 
 test fn the_leading_zero_octet_survives_the_round_trip() -> Bool {
-  match parse_mac_address(text: "00:00:0b:00:c7:00") {
-    MacParsed { address: a } =>
+  match extdeps.network.mac.parse_mac_address(text: "00:00:0b:00:c7:00") {
+    extdeps.network.mac.MacParsed { address: a } =>
       a.octet1 == 0 && a.octet3 == 11 && a.octet6 == 0
-        && (render_mac_address(addr: a) as String) == "00:00:0b:00:c7:00"
-    MacParseFailed { error: _ } => false
+        && (extdeps.network.mac.render_mac_address(addr: a) as String) == "00:00:0b:00:c7:00"
+    extdeps.network.mac.MacParseFailed { error: _ } => false
   }
 }
 
 test fn every_octet_value_renders_its_two_digit_spelling() -> Bool {
-  (render_mac_address(addr: mac_address(octet1: 255, octet2: 0, octet3: 15, octet4: 16, octet5: 171, octet6: 205)) as String)
+  (extdeps.network.mac.render_mac_address(addr: extdeps.network.mac.mac_address(octet1: 255, octet2: 0, octet3: 15, octet4: 16, octet5: 171, octet6: 205)) as String)
     == "ff:00:0f:10:ab:cd"
 }
 
 test fn the_all_ones_octet_survives_the_round_trip() -> Bool {
-  match parse_mac_address(text: "ff:ff:ff:ff:ff:ff") {
-    MacParsed { address: a } =>
+  match extdeps.network.mac.parse_mac_address(text: "ff:ff:ff:ff:ff:ff") {
+    extdeps.network.mac.MacParsed { address: a } =>
       a.octet1 == 255 && a.octet6 == 255
-        && (render_mac_address(addr: a) as String) == "ff:ff:ff:ff:ff:ff"
-    MacParseFailed { error: _ } => false
+        && (extdeps.network.mac.render_mac_address(addr: a) as String) == "ff:ff:ff:ff:ff:ff"
+    extdeps.network.mac.MacParseFailed { error: _ } => false
   }
 }
 
 test fn a_burned_in_fleet_address_is_universal_and_individual() -> Bool {
   let a = srv3_burned_in()
-  scope_is_universal(a: a) && transmission_is_individual(a: a) && mac_is_permanent_interface_identity(addr: a)
+  scope_is_universal(a: a) && transmission_is_individual(a: a) && extdeps.network.mac.mac_is_permanent_interface_identity(addr: a)
 }
 
 test fn setting_the_u_l_bit_makes_the_address_locally_administered() -> Bool {
-  let a = mac_address(octet1: 74, octet2: 33, octet3: 11, octet4: 129, octet5: 199, octet6: 29)
-  !scope_is_universal(a: a) && transmission_is_individual(a: a) && !mac_is_permanent_interface_identity(addr: a)
+  let a = extdeps.network.mac.mac_address(octet1: 74, octet2: 33, octet3: 11, octet4: 129, octet5: 199, octet6: 29)
+  !scope_is_universal(a: a) && transmission_is_individual(a: a) && !extdeps.network.mac.mac_is_permanent_interface_identity(addr: a)
 }
 
 test fn setting_the_i_g_bit_makes_the_address_a_group_address() -> Bool {
-  let a = mac_address(octet1: 73, octet2: 33, octet3: 11, octet4: 129, octet5: 199, octet6: 29)
-  scope_is_universal(a: a) && !transmission_is_individual(a: a) && !mac_is_permanent_interface_identity(addr: a)
+  let a = extdeps.network.mac.mac_address(octet1: 73, octet2: 33, octet3: 11, octet4: 129, octet5: 199, octet6: 29)
+  scope_is_universal(a: a) && !transmission_is_individual(a: a) && !extdeps.network.mac.mac_is_permanent_interface_identity(addr: a)
 }
 
 test fn the_two_flag_bits_are_read_independently() -> Bool {
-  let both = mac_address(octet1: 75, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 1)
+  let both = extdeps.network.mac.mac_address(octet1: 75, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 1)
   !scope_is_universal(a: both) && !transmission_is_individual(a: both)
-    && !mac_is_permanent_interface_identity(addr: both)
+    && !extdeps.network.mac.mac_is_permanent_interface_identity(addr: both)
 }
 
 test fn the_oui_is_the_first_three_octets() -> Bool {
-  mac_oui(addr: srv3_burned_in()) == [72, 33, 11]
+  extdeps.network.mac.mac_oui(addr: srv3_burned_in()) == [72, 33, 11]
 }
 
 test fn the_hyphen_spelling_refuses_by_octet_count() -> Bool {
@@ -160,51 +149,51 @@ test fn an_over_wide_group_refuses_by_width() -> Bool {
 }
 
 test fn the_either_case_parser_accepts_the_schema_spelling_and_the_canonical_one() -> Bool {
-  match parse_mac_address_any_case(text: "AC:1F:6B:E3:F6:B0") {
-    MacParsed { address: address } => mac_addresses_are_equal(left: address, right: srv3_burned_in()) == false
-      && mac_addresses_are_equal(left: address, right: uppercase_specimen())
-      && render_mac_address(addr: address) == "ac:1f:6b:e3:f6:b0"
-    MacParseFailed { error: error } => false
+  match extdeps.network.mac.parse_mac_address_any_case(text: "AC:1F:6B:E3:F6:B0") {
+    extdeps.network.mac.MacParsed { address: address } => extdeps.network.mac.mac_addresses_are_equal(left: address, right: srv3_burned_in()) == false
+      && extdeps.network.mac.mac_addresses_are_equal(left: address, right: uppercase_specimen())
+      && extdeps.network.mac.render_mac_address(addr: address) == "ac:1f:6b:e3:f6:b0"
+    extdeps.network.mac.MacParseFailed { error: error } => false
   }
 }
 
 test fn the_packed_spelling_is_the_same_address_and_a_wrong_width_refuses() -> Bool {
-  match parse_packed_mac_address(text: "ac1f6be3f6b0") {
-    MacParsed { address: address } => mac_addresses_are_equal(left: address, right: uppercase_specimen())
-      && match parse_packed_mac_address(text: "ac1f6be3f6b") {
-           MacParseFailed { error: MacWrongOctetCount { observed_count: observed_count } } => observed_count == 11
+  match extdeps.network.mac.parse_packed_mac_address(text: "ac1f6be3f6b0") {
+    extdeps.network.mac.MacParsed { address: address } => extdeps.network.mac.mac_addresses_are_equal(left: address, right: uppercase_specimen())
+      && match extdeps.network.mac.parse_packed_mac_address(text: "ac1f6be3f6b") {
+           extdeps.network.mac.MacParseFailed { error: extdeps.network.mac.MacWrongOctetCount { observed_count: observed_count } } => observed_count == 11
            _ => false
          }
-      && match parse_packed_mac_address(text: "zz1f6be3f6b0") {
-           MacParseFailed { error: MacOctetNotHex { position: position, raw: raw } } => position == 0
+      && match extdeps.network.mac.parse_packed_mac_address(text: "zz1f6be3f6b0") {
+           extdeps.network.mac.MacParseFailed { error: extdeps.network.mac.MacOctetNotHex { position: position, raw: raw } } => position == 0
            _ => false
          }
-    MacParseFailed { error: error } => false
+    extdeps.network.mac.MacParseFailed { error: error } => false
   }
 }
 
 test fn the_either_case_parser_keeps_width_and_hexness_apart() -> Bool {
-  match parse_mac_address_any_case(text: "AC:1F:B:E3:F6:B0") {
-    MacParseFailed { error: MacOctetWrongWidth { position: position, raw: raw, observed_width: observed_width } } =>
+  match extdeps.network.mac.parse_mac_address_any_case(text: "AC:1F:B:E3:F6:B0") {
+    extdeps.network.mac.MacParseFailed { error: extdeps.network.mac.MacOctetWrongWidth { position: position, raw: raw, observed_width: observed_width } } =>
       position == 2 && raw == "B" && observed_width == 1
     _ => false
   }
-    && match parse_mac_address_any_case(text: "AC:1F:6B:E3:F6:G0") {
-         MacParseFailed { error: MacOctetNotHex { position: position, raw: raw } } => position == 5 && raw == "G0"
+    && match extdeps.network.mac.parse_mac_address_any_case(text: "AC:1F:6B:E3:F6:G0") {
+         extdeps.network.mac.MacParseFailed { error: extdeps.network.mac.MacOctetNotHex { position: position, raw: raw } } => position == 5 && raw == "G0"
          _ => false
        }
-    && match parse_mac_address_any_case(text: "AC:1F:6B:E3:F6") {
-         MacParseFailed { error: MacWrongOctetCount { observed_count: observed_count } } => observed_count == 5
+    && match extdeps.network.mac.parse_mac_address_any_case(text: "AC:1F:6B:E3:F6") {
+         extdeps.network.mac.MacParseFailed { error: extdeps.network.mac.MacWrongOctetCount { observed_count: observed_count } } => observed_count == 5
          _ => false
        }
 }
 
 test fn each_parse_cause_says_what_arrived() -> Bool {
-  string_contains(s: mac_parse_error_text(error: MacWrongOctetCount { observed_count: 5 }), pattern: "six hex octets")
-    && string_contains(s: mac_parse_error_text(error: MacOctetNotHex { position: 2, raw: "GG" }), pattern: "not two hex digits")
-    && string_contains(s: mac_parse_error_text(error: MacOctetWrongWidth { position: 1, raw: "ABC", observed_width: 3 }), pattern: "not two")
+  string_contains(s: extdeps.network.mac.mac_parse_error_text(error: extdeps.network.mac.MacWrongOctetCount { observed_count: 5 }), pattern: "six hex octets")
+    && string_contains(s: extdeps.network.mac.mac_parse_error_text(error: extdeps.network.mac.MacOctetNotHex { position: 2, raw: "GG" }), pattern: "not two hex digits")
+    && string_contains(s: extdeps.network.mac.mac_parse_error_text(error: extdeps.network.mac.MacOctetWrongWidth { position: 1, raw: "ABC", observed_width: 3 }), pattern: "not two")
 }
 
-fn uppercase_specimen() -> Eui48Address {
-  mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 176)
+fn uppercase_specimen() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 176)
 }

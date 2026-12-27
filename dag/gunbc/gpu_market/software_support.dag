@@ -1,25 +1,15 @@
 module gunbc.gpu_market.software_support
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.gpu.types { GpuBoardCatalogFacts, GpuComputeCapability }
-import extdeps.nvidia.linux_driver_supported_chips {
-  NvidiaDriverBranch, NvidiaSupportedChipsAppendix, CurrentUnifiedDriver, LegacyDriverBranch,
-  nvidia_linux_driver_580_95_05_supported_chips, nvidia_supported_chip_rows_named,
-}
-import extdeps.nvidia.cuda_toolkit_release { CudaToolkitArchitectureFloor, cuda_architecture_floors, cuda_toolkit_targets_capability }
 
 type GpuDriverSupportReading
   = DriverListedUnified
-  | DriverListedLegacyOnly { branches: List<NonEmptyStr> }
+  | DriverListedLegacyOnly { branches: std.types.List<std.types.NonEmptyStr> }
   | DriverNotListed
   | DriverNameUnread
 
 type GpuCudaSupportReading
-  = CudaTargetedBy { toolkit_major: Nat }
-  | CudaDroppedAt { dropped_at: CudaToolkitArchitectureFloor, last_targeted_by: Nat? }
+  = CudaTargetedBy { toolkit_major: std.nat.Nat }
+  | CudaDroppedAt { dropped_at: extdeps.nvidia.cuda_toolkit_release.CudaToolkitArchitectureFloor, last_targeted_by: std.nat.Nat? }
   | CudaCapabilityUnread
 
 type GpuSoftwareSupport {
@@ -27,19 +17,19 @@ type GpuSoftwareSupport {
   cuda: GpuCudaSupportReading
 }
 
-fn driver_branch_is_unified(b: NvidiaDriverBranch) -> Bool {
-  match b { CurrentUnifiedDriver => true  LegacyDriverBranch { branch: _ } => false }
+fn driver_branch_is_unified(b: extdeps.nvidia.linux_driver_supported_chips.NvidiaDriverBranch) -> Bool {
+  match b { extdeps.nvidia.linux_driver_supported_chips.CurrentUnifiedDriver => true  extdeps.nvidia.linux_driver_supported_chips.LegacyDriverBranch { branch: _ } => false }
 }
 
-fn driver_branch_names(branches: List<NvidiaDriverBranch>) -> List<NonEmptyStr> {
-  branches |> flat_map(b => match b { CurrentUnifiedDriver => []  LegacyDriverBranch { branch: n } => [n] })
+fn driver_branch_names(branches: std.types.List<extdeps.nvidia.linux_driver_supported_chips.NvidiaDriverBranch>) -> std.types.List<std.types.NonEmptyStr> {
+  branches |> flat_map(b => match b { extdeps.nvidia.linux_driver_supported_chips.CurrentUnifiedDriver => []  extdeps.nvidia.linux_driver_supported_chips.LegacyDriverBranch { branch: n } => [n] })
 }
 
-fn gpu_driver_support(appendix: NvidiaSupportedChipsAppendix, facts: GpuBoardCatalogFacts) -> GpuDriverSupportReading {
+fn gpu_driver_support(appendix: extdeps.nvidia.linux_driver_supported_chips.NvidiaSupportedChipsAppendix, facts: extdeps.gpu.types.GpuBoardCatalogFacts) -> GpuDriverSupportReading {
   match facts.driver_listed_name {
-    Absent => DriverNameUnread
-    Present { value: name } => {
-      let named = nvidia_supported_chip_rows_named(appendix: appendix, name: name)
+    std.optional.Absent => DriverNameUnread
+    std.optional.Present { value: name } => {
+      let named = extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chip_rows_named(appendix: appendix, name: name)
       let branches = appendix.tables |> flat_map(t => if t.rows |> any(r => (r.name as String) == (name as String)) { [t.branch] } else { [] })
       if count(named) == 0 { DriverNotListed }
       else if branches |> any(b => driver_branch_is_unified(b: b)) { DriverListedUnified }
@@ -48,27 +38,27 @@ fn gpu_driver_support(appendix: NvidiaSupportedChipsAppendix, facts: GpuBoardCat
   }
 }
 
-fn gpu_cuda_support(floors: List<CudaToolkitArchitectureFloor>, cc: GpuComputeCapability?) -> GpuCudaSupportReading {
+fn gpu_cuda_support(floors: std.types.List<extdeps.nvidia.cuda_toolkit_release.CudaToolkitArchitectureFloor>, cc: extdeps.gpu.types.GpuComputeCapability?) -> GpuCudaSupportReading {
   match cc {
-    Absent => CudaCapabilityUnread
-    Present { value: c } => match checked_int_to_nat(n: c.major) {
-      Absent => CudaCapabilityUnread
-      Present { value: major } => match checked_int_to_nat(n: c.minor) {
-        Absent => CudaCapabilityUnread
-        Present { value: minor } => {
-          let targeting = floors |> filter(f => cuda_toolkit_targets_capability(floor: f, major: major, minor: minor))
-          let not_targeting = floors |> filter(f => !cuda_toolkit_targets_capability(floor: f, major: major, minor: minor))
+    std.optional.Absent => CudaCapabilityUnread
+    std.optional.Present { value: c } => match std.checked_arithmetic.checked_int_to_nat(n: c.major) {
+      std.optional.Absent => CudaCapabilityUnread
+      std.optional.Present { value: major } => match std.checked_arithmetic.checked_int_to_nat(n: c.minor) {
+        std.optional.Absent => CudaCapabilityUnread
+        std.optional.Present { value: minor } => {
+          let targeting = floors |> filter(f => extdeps.nvidia.cuda_toolkit_release.cuda_toolkit_targets_capability(floor: f, major: major, minor: minor))
+          let not_targeting = floors |> filter(f => !extdeps.nvidia.cuda_toolkit_release.cuda_toolkit_targets_capability(floor: f, major: major, minor: minor))
           match first(floors) {
-            Absent => CudaCapabilityUnread
-            Present { value: newest } => if cuda_toolkit_targets_capability(floor: newest, major: major, minor: minor) {
+            std.optional.Absent => CudaCapabilityUnread
+            std.optional.Present { value: newest } => if extdeps.nvidia.cuda_toolkit_release.cuda_toolkit_targets_capability(floor: newest, major: major, minor: minor) {
               CudaTargetedBy { toolkit_major: newest.toolkit_major }
             } else {
-              match fold(not_targeting, init: Absent, f: (_acc, f) => Present { value: f }) {
-                Present { value: dropped } => CudaDroppedAt {
+              match fold(not_targeting, init: std.optional.Absent, f: (_acc, f) => (std.optional.Present { value: f })) {
+                std.optional.Present { value: dropped } => CudaDroppedAt {
                   dropped_at: dropped,
-                  last_targeted_by: match first(targeting) { Present { value: t } => Present { value: t.toolkit_major }  Absent => none },
+                  last_targeted_by: match first(targeting) { std.optional.Present { value: t } => std.optional.Present { value: t.toolkit_major }  std.optional.Absent => none },
                 }
-                Absent => CudaCapabilityUnread
+                std.optional.Absent => CudaCapabilityUnread
               }
             }
           }
@@ -78,18 +68,18 @@ fn gpu_cuda_support(floors: List<CudaToolkitArchitectureFloor>, cc: GpuComputeCa
   }
 }
 
-fn gpu_board_software_support(facts: GpuBoardCatalogFacts) -> GpuSoftwareSupport {
+fn gpu_board_software_support(facts: extdeps.gpu.types.GpuBoardCatalogFacts) -> GpuSoftwareSupport {
   GpuSoftwareSupport {
-    driver: gpu_driver_support(appendix: nvidia_linux_driver_580_95_05_supported_chips, facts: facts),
-    cuda: gpu_cuda_support(floors: cuda_architecture_floors, cc: facts.gpu.compute_capability),
+    driver: gpu_driver_support(appendix: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_580_95_05_supported_chips, facts: facts),
+    cuda: gpu_cuda_support(floors: extdeps.nvidia.cuda_toolkit_release.cuda_architecture_floors, cc: facts.gpu.compute_capability),
   }
 }
 
-fn gpu_board_runs_current_software(facts: GpuBoardCatalogFacts) -> Bool {
+fn gpu_board_runs_current_software(facts: extdeps.gpu.types.GpuBoardCatalogFacts) -> Bool {
   let s = gpu_board_software_support(facts: facts)
   (match s.driver { DriverListedUnified => true  _ => false })
     && (match s.cuda {
-      CudaTargetedBy { toolkit_major: m } => match first(cuda_architecture_floors) { Present { value: f } => f.toolkit_major == m  Absent => false }
+      CudaTargetedBy { toolkit_major: m } => match first(extdeps.nvidia.cuda_toolkit_release.cuda_architecture_floors) { std.optional.Present { value: f } => f.toolkit_major == m  std.optional.Absent => false }
       _ => false
     })
 }

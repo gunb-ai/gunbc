@@ -1,80 +1,71 @@
 module test.claim.base64_rfc4648_witness
 
-import std.types { Bool, Int, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import std.bytes { bytes_octets, octets_bytes, utf8_encode_bytes }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.encoding {
-  Base64Variant, Standard, UrlSafe, base64_decode, base64_decode_canonical, base64_encode,
-  base64_octets, utf8_decode_bytes, utf8_decode_octets,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn b64_std_of_utf8(s: String) -> String {
-  base64_encode_or_refused(octets: bytes_octets(b: utf8_encode_bytes(s: s)), variant: Standard)
+  base64_encode_or_refused(octets: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: s)), variant: std.encoding.Standard)
 }
 
-fn base64_encode_or_refused(octets: List<Int>, variant: Base64Variant) -> String {
-  match base64_octets(values: octets) {
-    QualifiedOctetsReady { value: qualified } => base64_encode(octets: qualified, variant: variant)
-    QualifiedOctetsRefused { observed: _ } => "REFUSED"
+fn base64_encode_or_refused(octets: std.types.List<Int>, variant: std.encoding.Base64Variant) -> String {
+  match std.encoding.base64_octets(values: octets) {
+    std.integer.QualifiedOctetsReady { value: qualified } => std.encoding.base64_encode(octets: qualified, variant: variant)
+    std.integer.QualifiedOctetsRefused { observed: _ } => "REFUSED"
   }
 }
 
-data url_witness_octets: List<Int> = [251, 255, 191]
+data url_witness_octets: std.types.List<Int> = [251, 255, 191]
 
 test fn bytes_octets_iso_holds() -> Bool {
-  let b = utf8_encode_bytes(s: "foobar")
-  octets_bytes(o: bytes_octets(b: b)) == b
+  let b = std.bytes.utf8_encode_bytes(s: "foobar")
+  std.bytes.octets_bytes(o: std.bytes.bytes_octets(b: b)) == b
 }
 
 test fn utf8_total_direction_holds() -> Bool {
-  utf8_decode_bytes(payload: utf8_encode_bytes(s: "naïve")) == "naïve"
+  std.encoding.utf8_decode_bytes(payload: std.bytes.utf8_encode_bytes(s: "naïve")) == "naïve"
 }
 
 test fn base64_octet_roundtrip_holds() -> Bool {
-  let o = bytes_octets(b: utf8_encode_bytes(s: "foobar"))
-  match base64_decode(s: base64_encode_or_refused(octets: o, variant: Standard), variant: Standard) {
-    Present { value: d } => d == o
-    Absent => false
+  let o = std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: "foobar"))
+  match std.encoding.base64_decode(s: base64_encode_or_refused(octets: o, variant: std.encoding.Standard), variant: std.encoding.Standard) {
+    std.optional.Present { value: d } => d == o
+    std.optional.Absent => false
   }
 }
 
 test fn base64_decode_rejects_invalid_char_holds() -> Bool {
-  match base64_decode(s: "Zm9*", variant: Standard) {
-    Present { value: _ } => false
-    Absent => true
+  match std.encoding.base64_decode(s: "Zm9*", variant: std.encoding.Standard) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn base64_decode_rejects_cross_variant_char_holds() -> Bool {
-  match base64_decode(s: "Zm9-", variant: Standard) {
-    Present { value: _ } => false
-    Absent => true
+  match std.encoding.base64_decode(s: "Zm9-", variant: std.encoding.Standard) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn base64_decode_rejects_interior_pad_holds() -> Bool {
-  match base64_decode(s: "Zg==Zg==", variant: Standard) {
-    Present { value: _ } => false
-    Absent => true
+  match std.encoding.base64_decode(s: "Zg==Zg==", variant: std.encoding.Standard) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn base64_decode_rejects_lone_sextet_holds() -> Bool {
-  match base64_decode(s: "Zm9vY", variant: Standard) {
-    Present { value: _ } => false
-    Absent => true
+  match std.encoding.base64_decode(s: "Zm9vY", variant: std.encoding.Standard) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn base64_decode_accepts_unpadded_holds() -> Bool {
-  let o = bytes_octets(b: utf8_encode_bytes(s: "foob"))
-  match base64_decode(s: "Zm9vYg", variant: Standard) {
-    Present { value: d } => d == o
-    Absent => false
+  let o = std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: "foob"))
+  match std.encoding.base64_decode(s: "Zm9vYg", variant: std.encoding.Standard) {
+    std.optional.Present { value: d } => d == o
+    std.optional.Absent => false
   }
 }
 
@@ -89,49 +80,49 @@ test fn base64_rfc4648_golden_vectors_holds() -> Bool {
 }
 
 test fn base64url_alphabet_golden_holds() -> Bool {
-  base64_encode_or_refused(octets: url_witness_octets, variant: Standard) == "+/+/"
-    && base64_encode_or_refused(octets: url_witness_octets, variant: UrlSafe) == "-_-_"
+  base64_encode_or_refused(octets: url_witness_octets, variant: std.encoding.Standard) == "+/+/"
+    && base64_encode_or_refused(octets: url_witness_octets, variant: std.encoding.UrlSafe) == "-_-_"
 }
 
 test fn base64url_roundtrip_holds() -> Bool {
-  match base64_decode(s: base64_encode_or_refused(octets: url_witness_octets, variant: UrlSafe), variant: UrlSafe) {
-    Present { value: d } => d == url_witness_octets
-    Absent => false
+  match std.encoding.base64_decode(s: base64_encode_or_refused(octets: url_witness_octets, variant: std.encoding.UrlSafe), variant: std.encoding.UrlSafe) {
+    std.optional.Present { value: d } => d == url_witness_octets
+    std.optional.Absent => false
   }
 }
 
 test fn utf8_decode_octets_refuses_a_negative_octet_holds() -> Bool {
-  match utf8_decode_octets(octets: [0 - 1]) {
-    Absent => true
-    Present { value: _ } => false
+  match std.encoding.utf8_decode_octets(octets: [0 - 1]) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn utf8_decode_octets_still_decodes_ascii_holds() -> Bool {
-  match utf8_decode_octets(octets: [102, 111, 111]) {
-    Present { value: cps } => cps == [102, 111, 111]
-    Absent => false
+  match std.encoding.utf8_decode_octets(octets: [102, 111, 111]) {
+    std.optional.Present { value: cps } => cps == [102, 111, 111]
+    std.optional.Absent => false
   }
 }
 
 test fn utf8_decode_octets_still_refuses_a_bad_lead_holds() -> Bool {
-  match utf8_decode_octets(octets: [255]) {
-    Absent => true
-    Present { value: _ } => false
+  match std.encoding.utf8_decode_octets(octets: [255]) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn utf8_octets_refuse(octets: List<Int>) -> Bool {
-  match utf8_decode_octets(octets: octets) {
-    Absent => true
-    Present { value: _ } => false
+fn utf8_octets_refuse(octets: std.types.List<Int>) -> Bool {
+  match std.encoding.utf8_decode_octets(octets: octets) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn utf8_decode_octets_admits_by_the_octet_count_table_holds() -> Bool {
-  let accepts = match utf8_decode_octets(octets: [194, 176, 226, 130, 172, 244, 143, 191, 191]) {
-    Present { value: cps } => cps == [176, 8364, 1114111]
-    Absent => false
+  let accepts = match std.encoding.utf8_decode_octets(octets: [194, 176, 226, 130, 172, 244, 143, 191, 191]) {
+    std.optional.Present { value: cps } => cps == [176, 8364, 1114111]
+    std.optional.Absent => false
   }
   accepts
     && utf8_octets_refuse(octets: [192, 128])
@@ -141,21 +132,21 @@ test fn utf8_decode_octets_admits_by_the_octet_count_table_holds() -> Bool {
 }
 
 test fn base64_decode_refuses_nonzero_pad_bits_holds() -> Bool {
-  (match base64_decode(s: "Zh==", variant: Standard) { Absent => true  Present { value: _ } => false })
-    && (match base64_decode(s: "Zm9=", variant: Standard) { Absent => true  Present { value: _ } => false })
-    && (match base64_decode(s: "Zh", variant: Standard) { Absent => true  Present { value: _ } => false })
+  (match std.encoding.base64_decode(s: "Zh==", variant: std.encoding.Standard) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match std.encoding.base64_decode(s: "Zm9=", variant: std.encoding.Standard) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match std.encoding.base64_decode(s: "Zh", variant: std.encoding.Standard) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
 }
 
 test fn base64_decode_accepts_canonical_final_groups_holds() -> Bool {
-  (match base64_decode(s: "Zg==", variant: Standard) { Present { value: d } => d == bytes_octets(b: utf8_encode_bytes(s: "f"))  Absent => false })
-    && (match base64_decode(s: "Zm8=", variant: Standard) { Present { value: d } => d == bytes_octets(b: utf8_encode_bytes(s: "fo"))  Absent => false })
-    && (match base64_decode(s: "Zg", variant: Standard) { Present { value: d } => d == bytes_octets(b: utf8_encode_bytes(s: "f"))  Absent => false })
+  (match std.encoding.base64_decode(s: "Zg==", variant: std.encoding.Standard) { std.optional.Present { value: d } => d == std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: "f"))  std.optional.Absent => false })
+    && (match std.encoding.base64_decode(s: "Zm8=", variant: std.encoding.Standard) { std.optional.Present { value: d } => d == std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: "fo"))  std.optional.Absent => false })
+    && (match std.encoding.base64_decode(s: "Zg", variant: std.encoding.Standard) { std.optional.Present { value: d } => d == std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: "f"))  std.optional.Absent => false })
 }
 
 test fn base64_decode_canonical_admits_only_the_encoders_padding_holds() -> Bool {
-  (match base64_decode_canonical(s: "Zg==", variant: Standard) { Present { value: d } => d == bytes_octets(b: utf8_encode_bytes(s: "f"))  Absent => false })
-    && (match base64_decode_canonical(s: "Zm8=", variant: Standard) { Present { value: d } => d == bytes_octets(b: utf8_encode_bytes(s: "fo"))  Absent => false })
-    && (match base64_decode_canonical(s: "Zg", variant: Standard) { Absent => true  Present { value: _ } => false })
-    && (match base64_decode_canonical(s: "Zg=", variant: Standard) { Absent => true  Present { value: _ } => false })
-    && (match base64_decode_canonical(s: "Zm8==", variant: Standard) { Absent => true  Present { value: _ } => false })
+  (match std.encoding.base64_decode_canonical(s: "Zg==", variant: std.encoding.Standard) { std.optional.Present { value: d } => d == std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: "f"))  std.optional.Absent => false })
+    && (match std.encoding.base64_decode_canonical(s: "Zm8=", variant: std.encoding.Standard) { std.optional.Present { value: d } => d == std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: "fo"))  std.optional.Absent => false })
+    && (match std.encoding.base64_decode_canonical(s: "Zg", variant: std.encoding.Standard) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match std.encoding.base64_decode_canonical(s: "Zg=", variant: std.encoding.Standard) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match std.encoding.base64_decode_canonical(s: "Zm8==", variant: std.encoding.Standard) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
 }

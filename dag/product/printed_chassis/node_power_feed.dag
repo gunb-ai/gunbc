@@ -1,103 +1,86 @@
 module product.printed_chassis.node_power_feed
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat, nat_sub, NatSubtraction, NatDifference, NatSubtrahendExceedsMinuend, nat_ceil_div }
-import std.measure {
-  Watt, watt_count, Volt, volt_count, Millivolt, millivolt, millivolt_count,
-  Ampere, ampere_count, Milliampere, milliampere, milliampere_count,
-  Millimeter, millimeter_count, MicroohmPerMetre, microohm_per_metre_count, Percent, percent, percent_count,
-}
-import std.optional { Present, Absent }
-import extdeps.boards.types { PowerInputPopulationStanding, PowerInputPopulationSpecified, PowerInputMinimumOneStated, PowerInputPopulationUnresolved }
-import extdeps.boards.asrock_rack {
-  asrock_altrad8ud_required_input_population, asrock_altrad8ud_atx12v_twelve_volt_pins, asrock_altrad8ud_atx12v_nominal_input,
-  asrock_altrad8ud_system_fan_header_count,
-}
-import extdeps.connector.molex_mini_fit_jr { MiniFitJrTerminalRating }
-import extdeps.standards.awg { awg_copper_resistance }
-import extdeps.standards.atx12v_psdg { DcOutputRegulationBand }
-import extdeps.fans.arctic { PwmSharingChain, PstPassThrough, NoPassThrough }
 
-type DeclaredConnectorDerating sole_constructor { retained: Percent }
-fn declared_connector_derating(retained: Percent) -> DeclaredConnectorDerating { DeclaredConnectorDerating { retained: retained } }
-data one_input: Nat = 1
+type DeclaredConnectorDerating sole_constructor { retained: std.measure.Percent }
+fn declared_connector_derating(retained: std.measure.Percent) -> DeclaredConnectorDerating { DeclaredConnectorDerating { retained: retained } }
+data one_input: std.nat.Nat = 1
 
 type NodeFeedInputs {
-  node_dc_load: Watt
-  connector_rating: MiniFitJrTerminalRating
+  node_dc_load: std.measure.Watt
+  connector_rating: extdeps.connector.molex_mini_fit_jr.MiniFitJrTerminalRating
   derating: DeclaredConnectorDerating
-  branch_gauge_awg: Nat
-  branch_length: Millimeter
-  station_setpoint: Millivolt
-  regulation: DcOutputRegulationBand
+  branch_gauge_awg: std.nat.Nat
+  branch_length: std.measure.Millimeter
+  station_setpoint: std.measure.Millivolt
+  regulation: extdeps.standards.atx12v_psdg.DcOutputRegulationBand
 }
 
 type FeedRefusalCause
-  = LoadExceedsBoardInputs { required_inputs: Nat, available_inputs: Nat, per_input_limit: Milliampere }
+  = LoadExceedsBoardInputs { required_inputs: std.nat.Nat, available_inputs: std.nat.Nat, per_input_limit: std.measure.Milliampere }
   | PopulationRuleUnresolved
-  | BranchGaugeUnknown { gauge: Nat }
-  | ConnectorVoltageBelowBand { at_connector: Millivolt, band_minimum: Millivolt, drop: Millivolt }
-  | SetpointAboveBand { setpoint: Millivolt, band_maximum: Millivolt }
+  | BranchGaugeUnknown { gauge: std.nat.Nat }
+  | ConnectorVoltageBelowBand { at_connector: std.measure.Millivolt, band_minimum: std.measure.Millivolt, drop: std.measure.Millivolt }
+  | SetpointAboveBand { setpoint: std.measure.Millivolt, band_maximum: std.measure.Millivolt }
 
 type NodeFeed {
-  node_current: Milliampere
-  inputs_populated: Nat
-  per_input_limit: Milliampere
-  branch_round_trip_drop: Millivolt
-  at_connector: Millivolt
+  node_current: std.measure.Milliampere
+  inputs_populated: std.nat.Nat
+  per_input_limit: std.measure.Milliampere
+  branch_round_trip_drop: std.measure.Millivolt
+  at_connector: std.measure.Millivolt
 }
 
 type NodeFeedReading
   = NodeFeedScreeningOnly { feed: NodeFeed }
   | NodeFeedRefused { cause: FeedRefusalCause }
 
-fn node_current_ma(load: Watt, nominal: Volt) -> Milliampere {
-  milliampere(count: watt_count(w: load) * 1000000 / (volt_count(v: nominal) * 1000))
+fn node_current_ma(load: std.measure.Watt, nominal: std.measure.Volt) -> std.measure.Milliampere {
+  std.measure.milliampere(count: std.measure.watt_count(w: load) * 1000000 / (std.measure.volt_count(v: nominal) * 1000))
 }
 
-fn per_input_limit_ma(rating: MiniFitJrTerminalRating, derating: DeclaredConnectorDerating) -> Milliampere {
-  let contacts = count(asrock_altrad8ud_atx12v_twelve_volt_pins)
-  milliampere(count: contacts * ampere_count(a: rating.rated_current_per_circuit) * 1000 * percent_count(p: derating.retained) / 100)
+fn per_input_limit_ma(rating: extdeps.connector.molex_mini_fit_jr.MiniFitJrTerminalRating, derating: DeclaredConnectorDerating) -> std.measure.Milliampere {
+  let contacts = count(extdeps.boards.asrock_rack.asrock_altrad8ud_atx12v_twelve_volt_pins)
+  std.measure.milliampere(count: contacts * std.measure.ampere_count(a: rating.rated_current_per_circuit) * 1000 * std.measure.percent_count(p: derating.retained) / 100)
 }
 
-fn ceil_div(a: Nat, b: Nat) -> Nat { match nat_ceil_div(a: a, b: b) { Present { value: v } => v Absent => b } }
+fn ceil_div(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat { match std.nat.nat_ceil_div(a: a, b: b) { std.optional.Present { value: v } => v std.optional.Absent => b } }
 
-fn inputs_required(current: Milliampere, limit: Milliampere, standing: PowerInputPopulationStanding) -> NodeFeedReading? {
-  let needed = ceil_div(a: milliampere_count(i: current), b: milliampere_count(i: limit))
+fn inputs_required(current: std.measure.Milliampere, limit: std.measure.Milliampere, standing: extdeps.boards.types.PowerInputPopulationStanding) -> NodeFeedReading? {
+  let needed = ceil_div(a: std.measure.milliampere_count(i: current), b: std.measure.milliampere_count(i: limit))
   match standing {
-    PowerInputPopulationSpecified { required_inputs: r } => if needed > r { Present { value: NodeFeedRefused { cause: LoadExceedsBoardInputs { required_inputs: needed, available_inputs: r, per_input_limit: limit } } } } else { none }
-    PowerInputMinimumOneStated { available_inputs: a, stated_condition: _ } => if needed > a { Present { value: NodeFeedRefused { cause: LoadExceedsBoardInputs { required_inputs: needed, available_inputs: a, per_input_limit: limit } } } } else { none }
-    PowerInputPopulationUnresolved { available_inputs: _ } => Present { value: NodeFeedRefused { cause: PopulationRuleUnresolved } }
+    extdeps.boards.types.PowerInputPopulationSpecified { required_inputs: r } => if needed > r { std.optional.Present { value: NodeFeedRefused { cause: LoadExceedsBoardInputs { required_inputs: needed, available_inputs: r, per_input_limit: limit } } } } else { none }
+    extdeps.boards.types.PowerInputMinimumOneStated { available_inputs: a, stated_condition: _ } => if needed > a { std.optional.Present { value: NodeFeedRefused { cause: LoadExceedsBoardInputs { required_inputs: needed, available_inputs: a, per_input_limit: limit } } } } else { none }
+    extdeps.boards.types.PowerInputPopulationUnresolved { available_inputs: _ } => std.optional.Present { value: NodeFeedRefused { cause: PopulationRuleUnresolved } }
   }
 }
 
-fn populated_count(current: Milliampere, limit: Milliampere) -> Nat {
-  let needed = ceil_div(a: milliampere_count(i: current), b: milliampere_count(i: limit))
+fn populated_count(current: std.measure.Milliampere, limit: std.measure.Milliampere) -> std.nat.Nat {
+  let needed = ceil_div(a: std.measure.milliampere_count(i: current), b: std.measure.milliampere_count(i: limit))
   if needed < one_input { one_input } else { needed }
 }
 
-fn branch_drop_mv(resistance: MicroohmPerMetre, length: Millimeter, current: Milliampere) -> Millivolt {
-  let round_trip_uohm = 2 * microohm_per_metre_count(r: resistance) * millimeter_count(m: length) / 1000
-  millivolt(count: (round_trip_uohm * milliampere_count(i: current)+999999) / 1000000)
+fn branch_drop_mv(resistance: std.measure.MicroohmPerMetre, length: std.measure.Millimeter, current: std.measure.Milliampere) -> std.measure.Millivolt {
+  let round_trip_uohm = 2 * std.measure.microohm_per_metre_count(r: resistance) * std.measure.millimeter_count(m: length) / 1000
+  std.measure.millivolt(count: (round_trip_uohm * std.measure.milliampere_count(i: current)+999999) / 1000000)
 }
 
 fn node_feed(inputs: NodeFeedInputs) -> NodeFeedReading {
-  if percent_count(p:inputs.derating.retained)==0 || percent_count(p:inputs.derating.retained)>100 || ampere_count(a:inputs.connector_rating.rated_current_per_circuit)==0 {return NodeFeedRefused {cause:PopulationRuleUnresolved}}
-  let floor_mv=millivolt_count(v:inputs.regulation.minimum)
+  if std.measure.percent_count(p:inputs.derating.retained)==0 || std.measure.percent_count(p:inputs.derating.retained)>100 || std.measure.ampere_count(a:inputs.connector_rating.rated_current_per_circuit)==0 {return NodeFeedRefused {cause:PopulationRuleUnresolved}}
+  let floor_mv=std.measure.millivolt_count(v:inputs.regulation.minimum)
   if floor_mv==0 {return NodeFeedRefused {cause:PopulationRuleUnresolved}}
-  let current=milliampere(count:(watt_count(w:inputs.node_dc_load)*1000000+floor_mv-1)/floor_mv)
+  let current=std.measure.milliampere(count:(std.measure.watt_count(w:inputs.node_dc_load)*1000000+floor_mv-1)/floor_mv)
   let limit = per_input_limit_ma(rating: inputs.connector_rating, derating: inputs.derating)
-  match inputs_required(current: current, limit: limit, standing: asrock_altrad8ud_required_input_population) {
-    Present { value: refused } => refused
-    Absent => match awg_copper_resistance(gauge: inputs.branch_gauge_awg) {
-      Absent => NodeFeedRefused { cause: BranchGaugeUnknown { gauge: inputs.branch_gauge_awg } }
-      Present { value: resistance } => {
-        if millivolt_count(v: inputs.station_setpoint) > millivolt_count(v: inputs.regulation.maximum) {
+  match inputs_required(current: current, limit: limit, standing: extdeps.boards.asrock_rack.asrock_altrad8ud_required_input_population) {
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent => match extdeps.standards.awg.awg_copper_resistance(gauge: inputs.branch_gauge_awg) {
+      std.optional.Absent => NodeFeedRefused { cause: BranchGaugeUnknown { gauge: inputs.branch_gauge_awg } }
+      std.optional.Present { value: resistance } => {
+        if std.measure.millivolt_count(v: inputs.station_setpoint) > std.measure.millivolt_count(v: inputs.regulation.maximum) {
           NodeFeedRefused { cause: SetpointAboveBand { setpoint: inputs.station_setpoint, band_maximum: inputs.regulation.maximum } }
         } else {
           let drop = branch_drop_mv(resistance: resistance, length: inputs.branch_length, current: current)
-          let at_connector = match nat_sub(a: millivolt_count(v: inputs.station_setpoint), b: millivolt_count(v: drop)) { NatDifference { value: v } => millivolt(count: v) NatSubtrahendExceedsMinuend => millivolt(count: 0) }
-          if millivolt_count(v: at_connector) < millivolt_count(v: inputs.regulation.minimum) {
+          let at_connector = match std.nat.nat_sub(a: std.measure.millivolt_count(v: inputs.station_setpoint), b: std.measure.millivolt_count(v: drop)) { std.nat.NatDifference { value: v } => std.measure.millivolt(count: v) std.nat.NatSubtrahendExceedsMinuend => std.measure.millivolt(count: 0) }
+          if std.measure.millivolt_count(v: at_connector) < std.measure.millivolt_count(v: inputs.regulation.minimum) {
             NodeFeedRefused { cause: ConnectorVoltageBelowBand { at_connector: at_connector, band_minimum: inputs.regulation.minimum, drop: drop } }
           } else {
             NodeFeedScreeningOnly { feed: NodeFeed { node_current: current, inputs_populated: populated_count(current: current, limit: limit), per_input_limit: limit, branch_round_trip_drop: drop, at_connector: at_connector } }
@@ -109,12 +92,12 @@ fn node_feed(inputs: NodeFeedInputs) -> NodeFeedReading {
 }
 
 type FanHeaderLoad
-  = FanHeaderLoadAgainstUnreadLimit { header_current: Milliampere, fans: Nat }
-  | FanBankNeedsOneHeaderPerFan { fans: Nat, headers_available: Nat }
+  = FanHeaderLoadAgainstUnreadLimit { header_current: std.measure.Milliampere, fans: std.nat.Nat }
+  | FanBankNeedsOneHeaderPerFan { fans: std.nat.Nat, headers_available: std.nat.Nat }
 
-fn fan_bank_header_load(fans: Nat, rated_current: Milliampere, sharing: PwmSharingChain) -> FanHeaderLoad {
+fn fan_bank_header_load(fans: std.nat.Nat, rated_current: std.measure.Milliampere, sharing: extdeps.fans.arctic.PwmSharingChain) -> FanHeaderLoad {
   match sharing {
-    PstPassThrough { max_chained_standing: _ } => FanHeaderLoadAgainstUnreadLimit { header_current: milliampere(count: fans * milliampere_count(i: rated_current)), fans: fans }
-    NoPassThrough => FanBankNeedsOneHeaderPerFan { fans: fans, headers_available: asrock_altrad8ud_system_fan_header_count }
+    extdeps.fans.arctic.PstPassThrough { max_chained_standing: _ } => FanHeaderLoadAgainstUnreadLimit { header_current: std.measure.milliampere(count: fans * std.measure.milliampere_count(i: rated_current)), fans: fans }
+    extdeps.fans.arctic.NoPassThrough => FanBankNeedsOneHeaderPerFan { fans: fans, headers_available: extdeps.boards.asrock_rack.asrock_altrad8ud_system_fan_header_count }
   }
 }

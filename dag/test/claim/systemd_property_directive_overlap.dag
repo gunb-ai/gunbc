@@ -1,83 +1,66 @@
 module test.claim.systemd_property_directive_overlap
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.systemd_property_directive_overlap {
-  systemd_property_writability,
-  systemd_property_is_settable,
-  systemd_unit_property_mixes_writability,
-  settable_property_wires,
-  observation_only_property_wires,
-  systemd_property_consumers,
-  systemd_property_directive_overlap_dissolution,
-}
-import extdeps.systemd {
-  MemoryMax, MemoryCurrent, MemoryPeak, ActiveState, TasksMax,
-  LoadState, UnitFileState, SubState, Result, ExecMainStatus, ExecStartProperty,
-  User, WorkingDirectoryProperty, Unit, NextElapseUSecMonotonic, AccuracyUSec, TimersMonotonic,
-  systemd_unit_property_wire,
-}
-import std.dissolution { dissolution_trigger_ref, DissolutionCondition, BoundDissolution, UnboundDissolution }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn a_settable_knob_and_a_read_only_observation_classify_apart() -> Bool {
-  systemd_property_is_settable(property: MemoryMax)
-    && systemd_property_is_settable(property: TasksMax)
-    && !systemd_property_is_settable(property: MemoryCurrent)
-    && !systemd_property_is_settable(property: MemoryPeak)
-    && !systemd_property_is_settable(property: ActiveState)
+  gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.MemoryMax)
+    && gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.TasksMax)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.MemoryCurrent)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.MemoryPeak)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.ActiveState)
 }
 
 test fn the_live_read_members_preserve_the_writable_boundary() -> Bool {
-  !systemd_property_is_settable(property: LoadState)
-    && !systemd_property_is_settable(property: UnitFileState)
-    && !systemd_property_is_settable(property: SubState)
-    && !systemd_property_is_settable(property: Result)
-    && !systemd_property_is_settable(property: ExecMainStatus)
-    && systemd_property_is_settable(property: ExecStartProperty)
-    && systemd_property_is_settable(property: User)
-    && systemd_property_is_settable(property: WorkingDirectoryProperty)
-    && systemd_property_is_settable(property: Unit)
-    && !systemd_property_is_settable(property: NextElapseUSecMonotonic)
-    && !systemd_property_is_settable(property: AccuracyUSec)
-    && !systemd_property_is_settable(property: TimersMonotonic)
+  !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.LoadState)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.UnitFileState)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.SubState)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.Result)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.ExecMainStatus)
+    && gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.ExecStartProperty)
+    && gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.User)
+    && gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.WorkingDirectoryProperty)
+    && gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.Unit)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.NextElapseUSecMonotonic)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.AccuracyUSec)
+    && !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.TimersMonotonic)
 }
 
 test fn the_show_surface_currently_mixes_writability() -> Bool {
-  systemd_unit_property_mixes_writability()
-    && (settable_property_wires().count() > 0)
-    && (observation_only_property_wires().count() > 0)
+  gunbc.systemd_property_directive_overlap.systemd_unit_property_mixes_writability()
+    && (gunbc.systemd_property_directive_overlap.settable_property_wires().count() > 0)
+    && (gunbc.systemd_property_directive_overlap.observation_only_property_wires().count() > 0)
 }
 
 test fn no_property_is_both_settable_and_observation_only() -> Bool {
-  let settable = settable_property_wires()
+  let settable = gunbc.systemd_property_directive_overlap.settable_property_wires()
   fold(
-    observation_only_property_wires(),
+    gunbc.systemd_property_directive_overlap.observation_only_property_wires(),
     init: true,
     f: (acc, w) => acc && !(settable |> any(s => s == w)),
   )
 }
 
 test fn memory_current_is_the_specimen_that_forbids_reusing_the_show_surface() -> Bool {
-  !systemd_property_is_settable(property: MemoryCurrent)
-    && (systemd_unit_property_wire(property: MemoryCurrent) as String == "MemoryCurrent")
-    && (observation_only_property_wires() |> any(w => w == "MemoryCurrent"))
+  !gunbc.systemd_property_directive_overlap.systemd_property_is_settable(property: extdeps.systemd.MemoryCurrent)
+    && (extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.MemoryCurrent) as String == "MemoryCurrent")
+    && (gunbc.systemd_property_directive_overlap.observation_only_property_wires() |> any(w => w == "MemoryCurrent"))
 }
 
 test fn the_dissolution_retires_the_mixed_coproduct_by_name() -> Bool {
-  match systemd_property_directive_overlap_dissolution {
-    BoundDissolution { trigger: t } => {
-      let r = dissolution_trigger_ref(trigger: t)
+  match gunbc.systemd_property_directive_overlap.systemd_property_directive_overlap_dissolution {
+    std.dissolution.BoundDissolution { trigger: t } => {
+      let r = std.dissolution.dissolution_trigger_ref(trigger: t)
       (r.module_path as String == "extdeps.systemd")
         && (r.decl_name as String == "SystemdUnitProperty")
     }
-    UnboundDissolution { description: _ } => false
+    std.dissolution.UnboundDissolution { description: _ } => false
   }
 }
 
 test fn the_consumer_roster_records_more_than_one_role() -> Bool {
-  let typed = filter(systemd_property_consumers, c => match c.role { ShowArgvTyped => true, _ => false })
-  let stringified = filter(systemd_property_consumers, c => match c.role { ShowArgvTyped => false, _ => true })
+  let typed = filter(gunbc.systemd_property_directive_overlap.systemd_property_consumers, c => match c.role { ShowArgvTyped => true, _ => false })
+  let stringified = filter(gunbc.systemd_property_directive_overlap.systemd_property_consumers, c => match c.role { ShowArgvTyped => false, _ => true })
   (typed.count() > 0) && (stringified.count() > 0)
 }

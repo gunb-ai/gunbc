@@ -1,16 +1,12 @@
 module std.page_fold
 
-import std.types { NonEmptyStr, Int, Bool, List, String }
-import std.integer { PositiveInt, NonNegativeInt }
-import extdeps.uri { Uri, uri_wire }
-import std.algebra { fold_list }
 
 type PageBound {
-  max_pages: PositiveInt
+  max_pages: std.integer.PositiveInt
 }
 
 type PageSize {
-  count: PositiveInt
+  count: std.integer.PositiveInt
 }
 
 type PageSizeAdmission
@@ -26,22 +22,22 @@ fn admit_page_size(requested: PageSize, maximum: PageSize) -> PageSizeAdmission 
 }
 
 type PageCursor
-  = OffsetPage { page: PositiveInt }
-  | OpaqueToken { token: NonEmptyStr }
-  | LinkNext { target: Uri }
+  = OffsetPage { page: std.integer.PositiveInt }
+  | OpaqueToken { token: std.types.NonEmptyStr }
+  | LinkNext { target: extdeps.uri.Uri }
 
-fn page_cursor_shape_key(c: PageCursor) -> NonEmptyStr {
+fn page_cursor_shape_key(c: PageCursor) -> std.types.NonEmptyStr {
   match c {
-    OffsetPage { page: p } => "offset_page" as NonEmptyStr
-    OpaqueToken { token: t } => "opaque_token" as NonEmptyStr
-    LinkNext { target: u } => "link_next" as NonEmptyStr
+    OffsetPage { page: p } => "offset_page" as std.types.NonEmptyStr
+    OpaqueToken { token: t } => "opaque_token" as std.types.NonEmptyStr
+    LinkNext { target: u } => "link_next" as std.types.NonEmptyStr
   }
 }
 
 fn page_cursor_eq(a: PageCursor, b: PageCursor) -> Bool {
   match a {
     LinkNext { target: ua } => match b {
-      LinkNext { target: ub } => uri_wire(uri: ua) == uri_wire(uri: ub)
+      LinkNext { target: ub } => extdeps.uri.uri_wire(uri: ua) == extdeps.uri.uri_wire(uri: ub)
       OffsetPage { page: pb } => false
       OpaqueToken { token: tb } => false
     }
@@ -55,14 +51,14 @@ type PageContinuation
   | ContinuationNext { cursor: PageCursor }
 
 type PageFoldSubject {
-  operation: NonEmptyStr
+  operation: std.types.NonEmptyStr
 }
 
 type PageFoldRefusal
   = PageBudgetExhausted {
       subject: PageFoldSubject
-      max_pages: PositiveInt
-      pages_read: NonNegativeInt
+      max_pages: std.integer.PositiveInt
+      pages_read: std.integer.NonNegativeInt
       stopped_at: PageCursor
     }
   | CursorDidNotAdvance {
@@ -73,17 +69,17 @@ type PageFoldRefusal
   | ContinuationShapeChanged {
       subject: PageFoldSubject
       page_index: Int
-      from_shape: NonEmptyStr
-      to_shape: NonEmptyStr
+      from_shape: std.types.NonEmptyStr
+      to_shape: std.types.NonEmptyStr
     }
   | ContinuationNotObserved {
       subject: PageFoldSubject
-      pages_read: NonNegativeInt
+      pages_read: std.integer.NonNegativeInt
       awaiting: PageCursor
     }
   | PageObservedAfterFoldEnded {
       subject: PageFoldSubject
-      pages_read: NonNegativeInt
+      pages_read: std.integer.NonNegativeInt
     }
 
 fn page_fold_refusal_subject(r: PageFoldRefusal) -> PageFoldSubject {
@@ -96,18 +92,18 @@ fn page_fold_refusal_subject(r: PageFoldRefusal) -> PageFoldSubject {
   }
 }
 
-fn page_fold_refusal_key(r: PageFoldRefusal) -> NonEmptyStr {
+fn page_fold_refusal_key(r: PageFoldRefusal) -> std.types.NonEmptyStr {
   match r {
-    PageBudgetExhausted { subject: s, max_pages: m, pages_read: n, stopped_at: c } => "page_budget_exhausted" as NonEmptyStr
-    CursorDidNotAdvance { subject: s, page_index: i, cursor: c } => "cursor_did_not_advance" as NonEmptyStr
-    ContinuationShapeChanged { subject: s, page_index: i, from_shape: f, to_shape: t } => "continuation_shape_changed" as NonEmptyStr
-    ContinuationNotObserved { subject: s, pages_read: n, awaiting: c } => "continuation_not_observed" as NonEmptyStr
-    PageObservedAfterFoldEnded { subject: s, pages_read: n } => "page_observed_after_fold_ended" as NonEmptyStr
+    PageBudgetExhausted { subject: s, max_pages: m, pages_read: n, stopped_at: c } => "page_budget_exhausted" as std.types.NonEmptyStr
+    CursorDidNotAdvance { subject: s, page_index: i, cursor: c } => "cursor_did_not_advance" as std.types.NonEmptyStr
+    ContinuationShapeChanged { subject: s, page_index: i, from_shape: f, to_shape: t } => "continuation_shape_changed" as std.types.NonEmptyStr
+    ContinuationNotObserved { subject: s, pages_read: n, awaiting: c } => "continuation_not_observed" as std.types.NonEmptyStr
+    PageObservedAfterFoldEnded { subject: s, pages_read: n } => "page_observed_after_fold_ended" as std.types.NonEmptyStr
   }
 }
 
 type PageObservation<I> {
-  items: List<I>
+  items: std.types.List<I>
   continuation: PageContinuation
 }
 
@@ -118,15 +114,15 @@ type PageFoldStatus
 
 type ContinuationShapeSeen
   = ShapeUnset
-  | ShapeSeen { key: NonEmptyStr }
+  | ShapeSeen { key: std.types.NonEmptyStr }
 
 type PageFoldState<I> sole_constructor {
   subject: PageFoldSubject
   bound: PageBound
-  pages_read: NonNegativeInt
-  items: List<I>
+  pages_read: std.integer.NonNegativeInt
+  items: std.types.List<I>
   shape: ContinuationShapeSeen
-  demanded: List<PageCursor>
+  demanded: std.types.List<PageCursor>
   status: PageFoldStatus
 }
 
@@ -156,9 +152,9 @@ fn page_fold_demand<I>(state: PageFoldState<I>) -> PageFoldDemand {
 
 type ContinuationShapeAdmission
   = ShapeAdmitted
-  | ShapeRefused { from_shape: NonEmptyStr }
+  | ShapeRefused { from_shape: std.types.NonEmptyStr }
 
-fn continuation_shape_admission(seen: ContinuationShapeSeen, offered: NonEmptyStr) -> ContinuationShapeAdmission {
+fn continuation_shape_admission(seen: ContinuationShapeSeen, offered: std.types.NonEmptyStr) -> ContinuationShapeAdmission {
   match seen {
     ShapeUnset => ShapeAdmitted
     ShapeSeen { key: k } => if k == offered { ShapeAdmitted } else { ShapeRefused { from_shape: k } }
@@ -262,8 +258,8 @@ fn page_fold_observe<I>(state: PageFoldState<I>, page: PageObservation<I>) -> Pa
 type PageFoldOutcome<I>
   = PagesClosed {
       subject: PageFoldSubject
-      pages_read: NonNegativeInt
-      items: List<I>
+      pages_read: std.integer.NonNegativeInt
+      items: std.types.List<I>
     }
   | PagesRefused { refusal: PageFoldRefusal }
 
@@ -289,10 +285,10 @@ fn page_fold_run<I>(
   subject: PageFoldSubject,
   bound: PageBound,
   first: PageCursor,
-  pages: List<PageObservation<I>>
+  pages: std.types.List<PageObservation<I>>
 ) -> PageFoldOutcome<I> {
   page_fold_finish(
-    state: fold_list(
+    state: std.algebra.fold_list(
       xs: pages,
       empty: page_fold_begin(subject: subject, bound: bound, first: first),
       cons: fn(st, p) { page_fold_observe(state: st, page: p) }

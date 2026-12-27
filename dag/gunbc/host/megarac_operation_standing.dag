@@ -1,15 +1,5 @@
 module gunbc.host.megarac_operation_standing
 
-import extdeps.board_authority { board_identity_authority, board_authority_ref_eq }
-import gunbc.board_authority_binding { observed_board_authority }
-import std.types { Bool, EpochMs, List, NonEmptyStr, String }
-import std.content_hash { ContentHash }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.optional { Present, Absent }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_eq }
-import extdeps.bmc.access_profile { BmcObservedIdentity }
-import gunbc.machine_intake.receipt { EvidenceRef }
 
 type MegaRacOperation
   = MegaRacVirtualMediaAttach
@@ -24,120 +14,120 @@ fn megarac_operation_eq(a: MegaRacOperation, b: MegaRacOperation) -> Bool {
   }
 }
 
-fn megarac_board_identity_eq(a: BmcObservedIdentity, b: BmcObservedIdentity) -> Bool {
-  match board_identity_authority(lookup: observed_board_authority(observation: a.board)) {
-    Present { value: x } =>
-      match board_identity_authority(lookup: observed_board_authority(observation: b.board)) {
-        Present { value: y } => board_authority_ref_eq(a: x, b: y)
-        Absent => false
+fn megarac_board_identity_eq(a: extdeps.bmc.access_profile.BmcObservedIdentity, b: extdeps.bmc.access_profile.BmcObservedIdentity) -> Bool {
+  match extdeps.board_authority.board_identity_authority(lookup: gunbc.board_authority_binding.observed_board_authority(observation: a.board)) {
+    std.optional.Present { value: x } =>
+      match extdeps.board_authority.board_identity_authority(lookup: gunbc.board_authority_binding.observed_board_authority(observation: b.board)) {
+        std.optional.Present { value: y } => extdeps.board_authority.board_authority_ref_eq(a: x, b: y)
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn megarac_identity_eq(a: BmcObservedIdentity, b: BmcObservedIdentity) -> Bool {
-  megarac_board_identity_eq(a: a, b: b) && bmc_firmware_release_identity_eq(a: a.firmware, b: b.firmware)
+fn megarac_identity_eq(a: extdeps.bmc.access_profile.BmcObservedIdentity, b: extdeps.bmc.access_profile.BmcObservedIdentity) -> Bool {
+  megarac_board_identity_eq(a: a, b: b) && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: a.firmware, b: b.firmware)
 }
 
 type MegaRacBuildReading sole_constructor {
-  endpoint: BmcControllerEndpoint
-  identity: BmcObservedIdentity
-  evidence: EvidenceRef
-  observed_at: EpochMs
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  identity: extdeps.bmc.access_profile.BmcObservedIdentity
+  evidence: gunbc.machine_intake.receipt.EvidenceRef
+  observed_at: std.types.EpochMs
 }
 
 type MegaRacOperationReceipt sole_constructor {
   operation: MegaRacOperation
-  endpoint: BmcControllerEndpoint
-  receipt: EvidenceRef
-  executed_at: EpochMs
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  receipt: gunbc.machine_intake.receipt.EvidenceRef
+  executed_at: std.types.EpochMs
 }
 
 type MegaRacFirmwareTransition sole_constructor {
-  endpoint: BmcControllerEndpoint
-  from: BmcFirmwareReleaseIdentity
-  to: BmcFirmwareReleaseIdentity
-  not_before: EpochMs
-  not_after: EpochMs
-  record: DeclarationRef
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  from: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+  to: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+  not_before: std.types.EpochMs
+  not_after: std.types.EpochMs
+  record: std.decl_ref.DeclarationRef
 }
 
 type MegaRacOperationEvidence sole_constructor {
-  readings: List<MegaRacBuildReading>
-  receipts: List<MegaRacOperationReceipt>
-  transitions: List<MegaRacFirmwareTransition>
+  readings: std.types.List<MegaRacBuildReading>
+  receipts: std.types.List<MegaRacOperationReceipt>
+  transitions: std.types.List<MegaRacFirmwareTransition>
 }
 
 fn megarac_operation_evidence_of(
-  readings: List<MegaRacBuildReading>,
-  receipts: List<MegaRacOperationReceipt>,
-  transitions: List<MegaRacFirmwareTransition>,
+  readings: std.types.List<MegaRacBuildReading>,
+  receipts: std.types.List<MegaRacOperationReceipt>,
+  transitions: std.types.List<MegaRacFirmwareTransition>,
 ) -> MegaRacOperationEvidence
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "mtcollins1_megarac_operation_evidence"),
-    decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_across_a_reflash_grounds_no_build"),
-    decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_beside_a_reading_of_its_build_is_grounded_there"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_historical_observation_beside_a_known_later_build_mints_no_carrier"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_boot_reaches_attach_with_the_screen_and_sensor_operations_ungrounded"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_for"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_none"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "mtcollins1_megarac_operation_evidence"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_across_a_reflash_grounds_no_build"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_beside_a_reading_of_its_build_is_grounded_there"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_historical_observation_beside_a_known_later_build_mints_no_carrier"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_boot_reaches_attach_with_the_screen_and_sensor_operations_ungrounded"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_for"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_none"),
   ]
 {
   MegaRacOperationEvidence { readings: readings, receipts: receipts, transitions: transitions }
 }
 
-fn megarac_build_reading(endpoint: BmcControllerEndpoint, identity: BmcObservedIdentity, evidence: EvidenceRef, observed_at: EpochMs) -> MegaRacBuildReading
+fn megarac_build_reading(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, identity: extdeps.bmc.access_profile.BmcObservedIdentity, evidence: gunbc.machine_intake.receipt.EvidenceRef, observed_at: std.types.EpochMs) -> MegaRacBuildReading
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "mtcollins1_megarac_operation_evidence"),
-    decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_across_a_reflash_grounds_no_build"),
-    decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_beside_a_reading_of_its_build_is_grounded_there"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_historical_observation_beside_a_known_later_build_mints_no_carrier"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_for"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_none"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "mtcollins1_megarac_operation_evidence"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_across_a_reflash_grounds_no_build"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_beside_a_reading_of_its_build_is_grounded_there"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_historical_observation_beside_a_known_later_build_mints_no_carrier"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_for"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "megarac_operation_evidence_fixture_none"),
   ]
 {
   MegaRacBuildReading { endpoint: endpoint, identity: identity, evidence: evidence, observed_at: observed_at }
 }
 
-fn megarac_operation_receipt(operation: MegaRacOperation, endpoint: BmcControllerEndpoint, receipt: EvidenceRef, executed_at: EpochMs) -> MegaRacOperationReceipt
+fn megarac_operation_receipt(operation: MegaRacOperation, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, receipt: gunbc.machine_intake.receipt.EvidenceRef, executed_at: std.types.EpochMs) -> MegaRacOperationReceipt
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "mtcollins1_megarac_operation_evidence"),
-    decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_across_a_reflash_grounds_no_build"),
-    decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_beside_a_reading_of_its_build_is_grounded_there"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "mtcollins1_megarac_operation_evidence"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_across_a_reflash_grounds_no_build"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_beside_a_reading_of_its_build_is_grounded_there"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate"),
   ]
 {
   MegaRacOperationReceipt { operation: operation, endpoint: endpoint, receipt: receipt, executed_at: executed_at }
 }
 
-fn megarac_firmware_transition(endpoint: BmcControllerEndpoint, from: BmcFirmwareReleaseIdentity, to: BmcFirmwareReleaseIdentity, not_before: EpochMs, not_after: EpochMs, record: DeclarationRef) -> MegaRacFirmwareTransition
+fn megarac_firmware_transition(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, from: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, to: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, not_before: std.types.EpochMs, not_after: std.types.EpochMs, record: std.decl_ref.DeclarationRef) -> MegaRacFirmwareTransition
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "mtcollins1_megarac_operation_evidence"),
-    decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_across_a_reflash_grounds_no_build"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_historical_observation_beside_a_known_later_build_mints_no_carrier"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_operation_evidence", decl_name: "mtcollins1_megarac_operation_evidence"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_operation_standing_witness", decl_name: "w_a_receipt_across_a_reflash_grounds_no_build"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_historical_observation_beside_a_known_later_build_mints_no_carrier"),
   ]
 {
   MegaRacFirmwareTransition { endpoint: endpoint, from: from, to: to, not_before: not_before, not_after: not_after, record: record }
 }
 
-fn same_controller(a: BmcControllerEndpoint, b: BmcControllerEndpoint) -> Bool {
+fn same_controller(a: extdeps.bmc.endpoint.BmcControllerEndpoint, b: extdeps.bmc.endpoint.BmcControllerEndpoint) -> Bool {
   (a.host as String) == (b.host as String)
 }
 
-fn earlier(a: EpochMs, b: EpochMs) -> EpochMs { if a < b { a } else { b } }
+fn earlier(a: std.types.EpochMs, b: std.types.EpochMs) -> std.types.EpochMs { if a < b { a } else { b } }
 
-fn later(a: EpochMs, b: EpochMs) -> EpochMs { if a < b { b } else { a } }
+fn later(a: std.types.EpochMs, b: std.types.EpochMs) -> std.types.EpochMs { if a < b { b } else { a } }
 
-fn transition_between(t: MegaRacFirmwareTransition, endpoint: BmcControllerEndpoint, a: EpochMs, b: EpochMs) -> Bool {
+fn transition_between(t: MegaRacFirmwareTransition, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, a: std.types.EpochMs, b: std.types.EpochMs) -> Bool {
   same_controller(a: t.endpoint, b: endpoint) && t.not_before <= later(a: a, b: b) && t.not_after >= earlier(a: a, b: b)
 }
 
-fn other_build_read_between(readings: List<MegaRacBuildReading>, reading: MegaRacBuildReading, at: EpochMs) -> Bool {
+fn other_build_read_between(readings: std.types.List<MegaRacBuildReading>, reading: MegaRacBuildReading, at: std.types.EpochMs) -> Bool {
   any(readings, r =>
     same_controller(a: r.endpoint, b: reading.endpoint)
-      && !bmc_firmware_release_identity_eq(a: r.identity.firmware, b: reading.identity.firmware)
+      && !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: r.identity.firmware, b: reading.identity.firmware)
       && r.observed_at > earlier(a: at, b: reading.observed_at)
       && r.observed_at < later(a: at, b: reading.observed_at))
 }
@@ -153,25 +143,25 @@ type MegaRacOperationGrounding
 
 type MegaRacOperationStanding sole_constructor {
   operation: MegaRacOperation
-  identity: BmcObservedIdentity
+  identity: extdeps.bmc.access_profile.BmcObservedIdentity
   grounding: MegaRacOperationGrounding
 }
 
-fn megarac_operation_standings(evidence: MegaRacOperationEvidence) -> List<MegaRacOperationStanding> {
+fn megarac_operation_standings(evidence: MegaRacOperationEvidence) -> std.types.List<MegaRacOperationStanding> {
   flat_map(evidence.receipts, rc =>
     flat_map(filter(evidence.readings, rd => receipt_joins_reading(evidence: evidence, receipt: rc, reading: rd)), rd =>
       [MegaRacOperationStanding { operation: rc.operation, identity: rd.identity, grounding: OperationExecutedAtBuild { receipt: rc, build: rd } }]))
 }
 
-fn standing_grounds(standing: MegaRacOperationStanding, operation: MegaRacOperation, identity: BmcObservedIdentity) -> Bool {
+fn standing_grounds(standing: MegaRacOperationStanding, operation: MegaRacOperation, identity: extdeps.bmc.access_profile.BmcObservedIdentity) -> Bool {
   megarac_operation_eq(a: standing.operation, b: operation) && megarac_identity_eq(a: standing.identity, b: identity)
 }
 
-fn standings_ground(standings: List<MegaRacOperationStanding>, operation: MegaRacOperation, identity: BmcObservedIdentity) -> Bool {
+fn standings_ground(standings: std.types.List<MegaRacOperationStanding>, operation: MegaRacOperation, identity: extdeps.bmc.access_profile.BmcObservedIdentity) -> Bool {
   count(filter(standings, st => standing_grounds(standing: st, operation: operation, identity: identity))) > 0
 }
 
-fn megarac_operation_executed_at(evidence: MegaRacOperationEvidence, operation: MegaRacOperation, identity: BmcObservedIdentity) -> Bool {
+fn megarac_operation_executed_at(evidence: MegaRacOperationEvidence, operation: MegaRacOperation, identity: extdeps.bmc.access_profile.BmcObservedIdentity) -> Bool {
   standings_ground(standings: megarac_operation_standings(evidence: evidence), operation: operation, identity: identity)
 }
 
@@ -180,33 +170,33 @@ type MegaRacCurrentBuild
   | CurrentBuildKnownUnread { transition: MegaRacFirmwareTransition }
   | CurrentBuildUnobserved
 
-fn latest_of_readings(rs: List<MegaRacBuildReading>) -> MegaRacBuildReading? {
+fn latest_of_readings(rs: std.types.List<MegaRacBuildReading>) -> MegaRacBuildReading? {
   filter(rs, r => !any(rs, o => o.observed_at > r.observed_at)).first()
 }
 
-fn latest_reading(readings: List<MegaRacBuildReading>, endpoint: BmcControllerEndpoint) -> MegaRacBuildReading? {
+fn latest_reading(readings: std.types.List<MegaRacBuildReading>, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint) -> MegaRacBuildReading? {
   latest_of_readings(rs: filter(readings, r => same_controller(a: r.endpoint, b: endpoint)))
 }
 
-fn latest_of_transitions(ts: List<MegaRacFirmwareTransition>) -> MegaRacFirmwareTransition? {
+fn latest_of_transitions(ts: std.types.List<MegaRacFirmwareTransition>) -> MegaRacFirmwareTransition? {
   filter(ts, t => !any(ts, o => o.not_after > t.not_after)).first()
 }
 
-fn latest_transition_after(transitions: List<MegaRacFirmwareTransition>, endpoint: BmcControllerEndpoint, after: EpochMs) -> MegaRacFirmwareTransition? {
+fn latest_transition_after(transitions: std.types.List<MegaRacFirmwareTransition>, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, after: std.types.EpochMs) -> MegaRacFirmwareTransition? {
   latest_of_transitions(ts: filter(transitions, t => same_controller(a: t.endpoint, b: endpoint) && t.not_after > after))
 }
 
-fn megarac_current_build(evidence: MegaRacOperationEvidence, endpoint: BmcControllerEndpoint) -> MegaRacCurrentBuild {
+fn megarac_current_build(evidence: MegaRacOperationEvidence, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint) -> MegaRacCurrentBuild {
   match latest_reading(readings: evidence.readings, endpoint: endpoint) {
-    Absent =>
+    std.optional.Absent =>
       match latest_transition_after(transitions: evidence.transitions, endpoint: endpoint, after: 0) {
-        Present { value: t } => CurrentBuildKnownUnread { transition: t }
-        Absent => CurrentBuildUnobserved
+        std.optional.Present { value: t } => CurrentBuildKnownUnread { transition: t }
+        std.optional.Absent => CurrentBuildUnobserved
       }
-    Present { value: r } =>
+    std.optional.Present { value: r } =>
       match latest_transition_after(transitions: evidence.transitions, endpoint: endpoint, after: r.observed_at) {
-        Present { value: t } => CurrentBuildKnownUnread { transition: t }
-        Absent => CurrentBuildRead { reading: r }
+        std.optional.Present { value: t } => CurrentBuildKnownUnread { transition: t }
+        std.optional.Absent => CurrentBuildRead { reading: r }
       }
   }
 }

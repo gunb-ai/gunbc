@@ -1,29 +1,21 @@
 module gunbc.serving.session_store
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.measure { TokenCount }
-import std.optional { Present, Absent }
-import std.content_hash { identity_frame }
-import gunbc.serving.turn_admission {
-  ServingTurnReuse, TurnReuseRead, TurnReuseUnread, ServingSessionRecord, NoSessionRecord, SessionRecord,
-}
 
 type ServingPrefixIdentity {
-  length: Nat
-  identity: NonEmptyStr
+  length: std.nat.Nat
+  identity: std.types.NonEmptyStr
 }
 
 type ServingSessionEntry {
-  owner_launch: NonEmptyStr
+  owner_launch: std.types.NonEmptyStr
   prefix: ServingPrefixIdentity
-  last_turn: ServingTurnReuse
+  last_turn: gunbc.serving.turn_admission.ServingTurnReuse
 }
 
-fn serving_prefix_identity(inputs: List<String>) -> ServingPrefixIdentity {
+fn serving_prefix_identity(inputs: std.types.List<String>) -> ServingPrefixIdentity {
   ServingPrefixIdentity {
     length: count(inputs),
-    identity: fold(inputs, init: identity_frame(label: "gunbc.serving.session-prefix", value: to_string(count(inputs))), f: (acc, part) => concat(acc, identity_frame(label: "input", value: part))),
+    identity: fold(inputs, init: std.content_hash.identity_frame(label: "gunbc.serving.session-prefix", value: to_string(count(inputs))), f: (acc, part) => concat(acc, std.content_hash.identity_frame(label: "input", value: part))),
   }
 }
 
@@ -42,34 +34,34 @@ type CachedTokensUnobservedCause
   | CachedTokensNotAnInteger
 
 type ServingCachedTokensReading
-  = CachedTokensObserved { cached_tokens: TokenCount }
+  = CachedTokensObserved { cached_tokens: std.measure.TokenCount }
   | CachedTokensUnobserved { cause: CachedTokensUnobservedCause }
 
-fn cached_tokens_unobserved_obligation(cause: CachedTokensUnobservedCause) -> NonEmptyStr {
+fn cached_tokens_unobserved_obligation(cause: CachedTokensUnobservedCause) -> std.types.NonEmptyStr {
   match cause {
-    ResponseBodyNotAnObject => "the response body is not a JSON object, so reuse at this turn was not observed" as NonEmptyStr
-    UsageObjectAbsent => "response carries no usage object, so reuse at this turn was not observed" as NonEmptyStr
-    UsageObjectDuplicated => "response carries the usage object more than once, so reuse at this turn was not observed" as NonEmptyStr
-    UsageNotAnObject => "usage is not an object, so reuse at this turn was not observed" as NonEmptyStr
-    PromptTokensDetailsAbsent => "usage carries no prompt_tokens_details, so reuse at this turn was not observed" as NonEmptyStr
-    PromptTokensDetailsDuplicated => "usage carries prompt_tokens_details more than once, so reuse at this turn was not observed" as NonEmptyStr
-    PromptTokensDetailsNotAnObject => "usage.prompt_tokens_details is not an object, so reuse at this turn was not observed" as NonEmptyStr
-    CachedTokensMemberAbsent => "usage.prompt_tokens_details carries no cached_tokens, so reuse at this turn was not observed" as NonEmptyStr
-    CachedTokensMemberDuplicated => "usage.prompt_tokens_details carries cached_tokens more than once, so reuse at this turn was not observed" as NonEmptyStr
-    CachedTokensNegative => "usage.prompt_tokens_details.cached_tokens is negative, so reuse at this turn was not observed" as NonEmptyStr
-    CachedTokensNotANumber => "usage.prompt_tokens_details.cached_tokens is not a number (null when the server was not launched with --enable-prompt-tokens-details), so reuse at this turn was not observed" as NonEmptyStr
-    CachedTokensNotAnInteger => "usage.prompt_tokens_details.cached_tokens is not an integer, so reuse at this turn was not observed" as NonEmptyStr
+    ResponseBodyNotAnObject => "the response body is not a JSON object, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    UsageObjectAbsent => "response carries no usage object, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    UsageObjectDuplicated => "response carries the usage object more than once, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    UsageNotAnObject => "usage is not an object, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    PromptTokensDetailsAbsent => "usage carries no prompt_tokens_details, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    PromptTokensDetailsDuplicated => "usage carries prompt_tokens_details more than once, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    PromptTokensDetailsNotAnObject => "usage.prompt_tokens_details is not an object, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    CachedTokensMemberAbsent => "usage.prompt_tokens_details carries no cached_tokens, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    CachedTokensMemberDuplicated => "usage.prompt_tokens_details carries cached_tokens more than once, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    CachedTokensNegative => "usage.prompt_tokens_details.cached_tokens is negative, so reuse at this turn was not observed" as std.types.NonEmptyStr
+    CachedTokensNotANumber => "usage.prompt_tokens_details.cached_tokens is not a number (null when the server was not launched with --enable-prompt-tokens-details), so reuse at this turn was not observed" as std.types.NonEmptyStr
+    CachedTokensNotAnInteger => "usage.prompt_tokens_details.cached_tokens is not an integer, so reuse at this turn was not observed" as std.types.NonEmptyStr
   }
 }
 
-fn serving_turn_reuse_of_usage(reading: ServingCachedTokensReading, launch: NonEmptyStr, turn: NonEmptyStr) -> ServingTurnReuse {
+fn serving_turn_reuse_of_usage(reading: ServingCachedTokensReading, launch: std.types.NonEmptyStr, turn: std.types.NonEmptyStr) -> gunbc.serving.turn_admission.ServingTurnReuse {
   match reading {
-    CachedTokensObserved { cached_tokens: n } => TurnReuseRead { cached_tokens: n, launch: launch, turn: turn }
-    CachedTokensUnobserved { cause: c } => TurnReuseUnread { obligation: cached_tokens_unobserved_obligation(cause: c) }
+    CachedTokensObserved { cached_tokens: n } => gunbc.serving.turn_admission.TurnReuseRead { cached_tokens: n, launch: launch, turn: turn }
+    CachedTokensUnobserved { cause: c } => gunbc.serving.turn_admission.TurnReuseUnread { obligation: cached_tokens_unobserved_obligation(cause: c) }
   }
 }
 
-fn serving_session_entry_after_request(launch: NonEmptyStr, turn: NonEmptyStr, reading: ServingCachedTokensReading, inputs_and_reply: List<String>) -> ServingSessionEntry {
+fn serving_session_entry_after_request(launch: std.types.NonEmptyStr, turn: std.types.NonEmptyStr, reading: ServingCachedTokensReading, inputs_and_reply: std.types.List<String>) -> ServingSessionEntry {
   ServingSessionEntry {
     owner_launch: launch,
     prefix: serving_prefix_identity(inputs: inputs_and_reply),
@@ -77,14 +69,14 @@ fn serving_session_entry_after_request(launch: NonEmptyStr, turn: NonEmptyStr, r
   }
 }
 
-fn serving_inputs_extend_prefix(prefix: ServingPrefixIdentity, next_inputs: List<String>) -> Bool {
+fn serving_inputs_extend_prefix(prefix: ServingPrefixIdentity, next_inputs: std.types.List<String>) -> Bool {
   count(next_inputs) >= prefix.length && serving_prefix_identity(inputs: take(next_inputs, n: prefix.length)).identity == prefix.identity
 }
 
-fn serving_session_record_for_request(entry: ServingSessionEntry?, next_inputs: List<String>) -> ServingSessionRecord {
+fn serving_session_record_for_request(entry: ServingSessionEntry?, next_inputs: std.types.List<String>) -> gunbc.serving.turn_admission.ServingSessionRecord {
   match entry {
-    Absent => NoSessionRecord
-    Present { value: e } =>
-      SessionRecord { owner_launch: e.owner_launch, prefix_intact: serving_inputs_extend_prefix(prefix: e.prefix, next_inputs: next_inputs), last_turn: e.last_turn }
+    std.optional.Absent => gunbc.serving.turn_admission.NoSessionRecord
+    std.optional.Present { value: e } =>
+      gunbc.serving.turn_admission.SessionRecord { owner_launch: e.owner_launch, prefix_intact: serving_inputs_extend_prefix(prefix: e.prefix, next_inputs: next_inputs), last_turn: e.last_turn }
   }
 }

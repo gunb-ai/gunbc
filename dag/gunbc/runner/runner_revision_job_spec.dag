@@ -1,17 +1,7 @@
 module gunbc.runner.runner_revision_job_spec
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { FreeSemigroup, Cons, Empty }
-import extdeps.bazel.label { Label, LabelParse, LabelParsed, LabelRefused, parse_label, render_label }
-import extdeps.git.object_store { GitObjectId, git_sha1_object_id }
-import extdeps.languages.json.emit { JsonValue, JsonArray, JsonString }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_field, json_field_string, FieldAbsent, FieldRead, FieldMalformed,
-}
 
-data revision_job_admitted_repositories: List<String> = ["https://github.com/gunb-ai/gunbc"]
+data revision_job_admitted_repositories: std.types.List<String> = ["https://github.com/gunb-ai/gunbc"]
 
 type RevisionJobProvenance {
   ref_name: String
@@ -21,10 +11,10 @@ type RevisionJobProvenance {
 }
 
 type RevisionJobSpec {
-  repository: NonEmptyStr
-  commit: GitObjectId
-  tree: GitObjectId
-  claims: FreeSemigroup<Label>
+  repository: std.types.NonEmptyStr
+  commit: extdeps.git.object_store.GitObjectId
+  tree: extdeps.git.object_store.GitObjectId
+  claims: std.algebra.FreeSemigroup<extdeps.bazel.label.Label>
   provenance: RevisionJobProvenance?
 }
 
@@ -42,11 +32,11 @@ type RevisionJobSpecDecode
   = RevisionJobSpecDecoded { spec: RevisionJobSpec }
   | RevisionJobSpecRefused { refusal: RevisionJobSpecRefusal }
 
-fn spec_string(obj: JsonValue, key: String) -> RevisionJobSpecString {
-  match json_field_string(obj: obj, key: key) {
-    FieldAbsent => SpecStringRefused { refusal: SpecMemberMissing { member: key } }
-    FieldMalformed { cause: c } => SpecStringRefused { refusal: SpecMemberMalformed { member: key, detail: c } }
-    FieldRead { value: v } => if v == "" { SpecStringRefused { refusal: SpecMemberMalformed { member: key, detail: "empty" } } } else { SpecStringRead { value: v } }
+fn spec_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> RevisionJobSpecString {
+  match extdeps.languages.json.parse.json_field_string(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => SpecStringRefused { refusal: SpecMemberMissing { member: key } }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => SpecStringRefused { refusal: SpecMemberMalformed { member: key, detail: c } }
+    extdeps.languages.json.parse.FieldRead { value: v } => if v == "" { SpecStringRefused { refusal: SpecMemberMalformed { member: key, detail: "empty" } } } else { SpecStringRead { value: v } }
   }
 }
 
@@ -54,55 +44,55 @@ type RevisionJobSpecString
   = SpecStringRead { value: String }
   | SpecStringRefused { refusal: RevisionJobSpecRefusal }
 
-fn spec_object_id(obj: JsonValue, key: String) -> RevisionJobSpecObjectId {
+fn spec_object_id(obj: extdeps.languages.json.emit.JsonValue, key: String) -> RevisionJobSpecObjectId {
   match spec_string(obj: obj, key: key) {
     SpecStringRefused { refusal: r } => SpecObjectIdRefused { refusal: r }
-    SpecStringRead { value: v } => match git_sha1_object_id(hex: v) {
-      Absent => SpecObjectIdRefused { refusal: SpecObjectIdInvalid { member: key, value: v } }
-      Present { value: oid } => SpecObjectIdRead { oid: oid }
+    SpecStringRead { value: v } => match extdeps.git.object_store.git_sha1_object_id(hex: v) {
+      std.optional.Absent => SpecObjectIdRefused { refusal: SpecObjectIdInvalid { member: key, value: v } }
+      std.optional.Present { value: oid } => SpecObjectIdRead { oid: oid }
     }
   }
 }
 
 type RevisionJobSpecObjectId
-  = SpecObjectIdRead { oid: GitObjectId }
+  = SpecObjectIdRead { oid: extdeps.git.object_store.GitObjectId }
   | SpecObjectIdRefused { refusal: RevisionJobSpecRefusal }
 
 type ClaimLabelsFold {
   index: Int
-  labels: List<Label>
-  rendered: List<String>
+  labels: std.types.List<extdeps.bazel.label.Label>
+  rendered: std.types.List<String>
   refusal: RevisionJobSpecRefusal?
 }
 
-fn spec_claims(obj: JsonValue) -> RevisionJobSpecClaims {
-  match json_field(obj: obj, key: "claims") {
-    FieldAbsent => SpecClaimsRefused { refusal: SpecMemberMissing { member: "claims" } }
-    FieldMalformed { cause: c } => SpecClaimsRefused { refusal: SpecMemberMalformed { member: "claims", detail: c } }
-    FieldRead { value: v } => match v {
-      JsonArray { elements: els } => {
+fn spec_claims(obj: extdeps.languages.json.emit.JsonValue) -> RevisionJobSpecClaims {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: "claims") {
+    extdeps.languages.json.parse.FieldAbsent => SpecClaimsRefused { refusal: SpecMemberMissing { member: "claims" } }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => SpecClaimsRefused { refusal: SpecMemberMalformed { member: "claims", detail: c } }
+    extdeps.languages.json.parse.FieldRead { value: v } => match v {
+      extdeps.languages.json.emit.JsonArray { elements: els } => {
         let folded = fold(els, init: ClaimLabelsFold { index: 0, labels: [], rendered: [], refusal: none }, f: (acc, e) => match acc.refusal {
-          Present { value: _ } => acc
-          Absent => match e {
-            JsonString { value: text } => match parse_label(text: text) {
-              LabelRefused { cause: _ } => ClaimLabelsFold { index: acc.index + 1, labels: acc.labels, rendered: acc.rendered, refusal: Present { value: SpecClaimNotALabel { index: acc.index, text: text } } }
-              LabelParsed { label: l } => {
-                let r = render_label(l: l)
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => match e {
+            extdeps.languages.json.emit.JsonString { value: text } => match extdeps.bazel.label.parse_label(text: text) {
+              extdeps.bazel.label.LabelRefused { cause: _ } => ClaimLabelsFold { index: acc.index + 1, labels: acc.labels, rendered: acc.rendered, refusal: std.optional.Present { value: SpecClaimNotALabel { index: acc.index, text: text } } }
+              extdeps.bazel.label.LabelParsed { label: l } => {
+                let r = extdeps.bazel.label.render_label(l: l)
                 if count(filter(acc.rendered, x => x == r)) > 0 {
-                  ClaimLabelsFold { index: acc.index + 1, labels: acc.labels, rendered: acc.rendered, refusal: Present { value: SpecClaimDuplicated { label: r } } }
+                  ClaimLabelsFold { index: acc.index + 1, labels: acc.labels, rendered: acc.rendered, refusal: std.optional.Present { value: SpecClaimDuplicated { label: r } } }
                 } else {
                   ClaimLabelsFold { index: acc.index + 1, labels: acc.labels + [l], rendered: acc.rendered + [r], refusal: none }
                 }
               }
             }
-            _ => ClaimLabelsFold { index: acc.index + 1, labels: acc.labels, rendered: acc.rendered, refusal: Present { value: SpecClaimNotALabel { index: acc.index, text: "(not a string)" } } }
+            _ => ClaimLabelsFold { index: acc.index + 1, labels: acc.labels, rendered: acc.rendered, refusal: std.optional.Present { value: SpecClaimNotALabel { index: acc.index, text: "(not a string)" } } }
           }
         })
         match folded.refusal {
-          Present { value: r } => SpecClaimsRefused { refusal: r }
-          Absent => match folded.labels {
-            Empty {} => SpecClaimsRefused { refusal: SpecClaimsEmpty }
-            Cons { head: h, tail: t } => SpecClaimsRead { claims: FreeSemigroup { head: h, tail: t } }
+          std.optional.Present { value: r } => SpecClaimsRefused { refusal: r }
+          std.optional.Absent => match folded.labels {
+            std.algebra.Empty {} => SpecClaimsRefused { refusal: SpecClaimsEmpty }
+            std.algebra.Cons { head: h, tail: t } => SpecClaimsRead { claims: std.algebra.FreeSemigroup { head: h, tail: t } }
           }
         }
       }
@@ -112,14 +102,14 @@ fn spec_claims(obj: JsonValue) -> RevisionJobSpecClaims {
 }
 
 type RevisionJobSpecClaims
-  = SpecClaimsRead { claims: FreeSemigroup<Label> }
+  = SpecClaimsRead { claims: std.algebra.FreeSemigroup<extdeps.bazel.label.Label> }
   | SpecClaimsRefused { refusal: RevisionJobSpecRefusal }
 
-fn spec_provenance(obj: JsonValue) -> RevisionJobSpecProvenance {
-  match json_field(obj: obj, key: "provenance") {
-    FieldAbsent => SpecProvenanceRead { provenance: none }
-    FieldMalformed { cause: c } => SpecProvenanceRefused { refusal: SpecMemberMalformed { member: "provenance", detail: c } }
-    FieldRead { value: p } => match spec_string(obj: p, key: "ref") {
+fn spec_provenance(obj: extdeps.languages.json.emit.JsonValue) -> RevisionJobSpecProvenance {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: "provenance") {
+    extdeps.languages.json.parse.FieldAbsent => SpecProvenanceRead { provenance: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => SpecProvenanceRefused { refusal: SpecMemberMalformed { member: "provenance", detail: c } }
+    extdeps.languages.json.parse.FieldRead { value: p } => match spec_string(obj: p, key: "ref") {
       SpecStringRefused { refusal: r } => SpecProvenanceRefused { refusal: r }
       SpecStringRead { value: ref_name } => match spec_string(obj: p, key: "resolved_commit") {
         SpecStringRefused { refusal: r } => SpecProvenanceRefused { refusal: r }
@@ -127,7 +117,7 @@ fn spec_provenance(obj: JsonValue) -> RevisionJobSpecProvenance {
           SpecStringRefused { refusal: r } => SpecProvenanceRefused { refusal: r }
           SpecStringRead { value: at } => match spec_string(obj: p, key: "observer") {
             SpecStringRefused { refusal: r } => SpecProvenanceRefused { refusal: r }
-            SpecStringRead { value: who } => SpecProvenanceRead { provenance: Present { value: RevisionJobProvenance {
+            SpecStringRead { value: who } => SpecProvenanceRead { provenance: std.optional.Present { value: RevisionJobProvenance {
               ref_name: ref_name, resolved_commit: resolved, observed_at: at, observer: who,
             } } }
           }
@@ -142,9 +132,9 @@ type RevisionJobSpecProvenance
   | SpecProvenanceRefused { refusal: RevisionJobSpecRefusal }
 
 fn decode_revision_job_spec(text: String) -> RevisionJobSpecDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } => RevisionJobSpecRefused { refusal: SpecUnreadable { detail: json_document_gap_text(gap: g) } }
-    JsonDocumentParsed { value: doc } => match spec_string(obj: doc, key: "repository") {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => RevisionJobSpecRefused { refusal: SpecUnreadable { detail: extdeps.languages.json.parse.json_document_gap_text(gap: g) } }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match spec_string(obj: doc, key: "repository") {
       SpecStringRefused { refusal: r } => RevisionJobSpecRefused { refusal: r }
       SpecStringRead { value: repo } => if !any(revision_job_admitted_repositories, a => a == repo) {
         RevisionJobSpecRefused { refusal: SpecRepositoryNotAdmitted { repository: repo } }
@@ -157,7 +147,7 @@ fn decode_revision_job_spec(text: String) -> RevisionJobSpecDecode {
             SpecClaimsRead { claims: claims } => match spec_provenance(obj: doc) {
               SpecProvenanceRefused { refusal: r } => RevisionJobSpecRefused { refusal: r }
               SpecProvenanceRead { provenance: p } => RevisionJobSpecDecoded { spec: RevisionJobSpec {
-                repository: repo as NonEmptyStr, commit: commit, tree: tree, claims: claims, provenance: p,
+                repository: repo as std.types.NonEmptyStr, commit: commit, tree: tree, claims: claims, provenance: p,
               } }
             }
           }

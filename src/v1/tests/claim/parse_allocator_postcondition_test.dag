@@ -1,63 +1,49 @@
 module v1.tests.claim.parse_allocator_postcondition_test
 
-import extdeps.languages.dag.syntax { dag_parse_environment }
-import std.types { String, List, Int, Bool, NonEmptyStr }
-import std.algebra { FreeMonoid, Empty, Cons }
-import std.content_hash { content_hash_atom, content_hash_combine_structural }
-import std.occurrence_identity {
-  OccurrenceId,
-  OccurrenceIndexEntry,
-  DeclarationOccurrence,
-  ReferenceOccurrence,
-  OccurrenceCategory,
-}
-import v1.compiler.tokenize { tokenize_module }
-import v1.compiler.parse { parse_with_table, ParseWithTableResult }
-import v1.std.core { build_newline_index, empty_intern_table }
 
 data postcondition_fixture_file: String = "zqxalloc_fixture.dag"
 
-fn parse_chain_source(source: String) -> ParseWithTableResult {
-  parse_with_table(
-    input: tokenize_module(source: source, file: postcondition_fixture_file, env: dag_parse_environment),
-    source_indices: map_insert(empty_map(), postcondition_fixture_file, build_newline_index(file: postcondition_fixture_file, source: source)),
-    intern_table: empty_intern_table(),
+fn parse_chain_source(source: String) -> v1.compiler.parse.ParseWithTableResult {
+  v1.compiler.parse.parse_with_table(
+    input: v1.compiler.tokenize.tokenize_module(source: source, file: postcondition_fixture_file, env: extdeps.languages.dag.syntax.dag_parse_environment),
+    source_indices: map_insert(empty_map(), postcondition_fixture_file, v1.std.core.build_newline_index(file: postcondition_fixture_file, source: source)),
+    intern_table: v1.std.core.empty_intern_table(),
   )
 }
 
-fn parsed_ok(parsed: ParseWithTableResult) -> Bool {
+fn parsed_ok(parsed: v1.compiler.parse.ParseWithTableResult) -> Bool {
   match parsed.result.error {
     Present { value: _ } => false
     Absent => true
   }
 }
 
-fn published_ids(parsed: ParseWithTableResult) -> List<Int> {
+fn published_ids(parsed: v1.compiler.parse.ParseWithTableResult) -> std.types.List<Int> {
   parsed.occurrence_transport.index.entries |> map(e => e.projection.occurrence.value)
 }
 
-fn sorted_ascending(xs: List<Int>) -> Bool {
+fn sorted_ascending(xs: std.types.List<Int>) -> Bool {
   match xs {
-    Empty => true
-    Cons { head: h, tail: t } => match t {
-      Empty => true
-      Cons { head: h2, tail: _ } => h < h2 && sorted_ascending(xs: t)
+    std.algebra.Empty => true
+    std.algebra.Cons { head: h, tail: t } => match t {
+      std.algebra.Empty => true
+      std.algebra.Cons { head: h2, tail: _ } => h < h2 && sorted_ascending(xs: t)
     }
   }
 }
 
-fn postcondition_holds(parsed: ParseWithTableResult) -> Bool {
+fn postcondition_holds(parsed: v1.compiler.parse.ParseWithTableResult) -> Bool {
   let ids = published_ids(parsed: parsed) |> sort_by(x => x)
   parsed_ok(parsed: parsed)
     && (ids |> all(id => id >= 0 && id < parsed.occurrence_allocator.next_id))
     && sorted_ascending(xs: ids)
 }
 
-fn chain_terms(upto: Int) -> List<Int> {
+fn chain_terms(upto: Int) -> std.types.List<Int> {
   chain_terms_loop(acc: [], next: 1, upto: upto)
 }
 
-fn chain_terms_loop(acc: List<Int>, next: Int, upto: Int) -> List<Int> {
+fn chain_terms_loop(acc: std.types.List<Int>, next: Int, upto: Int) -> std.types.List<Int> {
   if next > upto { acc } else { chain_terms_loop(acc: concat(acc, [next]), next: next + 1, upto: upto) }
 }
 
@@ -79,14 +65,14 @@ test fn parameters_arguments_statements_postcondition() -> Bool {
   postcondition_holds(parsed: parse_chain_source(source: fold_fixture_source))
 }
 
-fn sum_of(xs: List<Int>) -> Int { xs |> fold(init: 0, f: (n, k) => n + k) }
-fn sum_of_squares(xs: List<Int>) -> Int { xs |> fold(init: 0, f: (n, k) => n + k * k) }
-fn count_of(xs: List<Int>) -> Int { xs |> fold(init: 0, f: (n, _) => n + 1) }
-fn min_of(xs: List<Int>) -> Int { xs |> fold(init: 4611686018427387904, f: (m, k) => if k < m { k } else { m }) }
-fn max_of(xs: List<Int>) -> Int { xs |> fold(init: -1, f: (m, k) => if k > m { k } else { m }) }
+fn sum_of(xs: std.types.List<Int>) -> Int { xs |> fold(init: 0, f: (n, k) => n + k) }
+fn sum_of_squares(xs: std.types.List<Int>) -> Int { xs |> fold(init: 0, f: (n, k) => n + k * k) }
+fn count_of(xs: std.types.List<Int>) -> Int { xs |> fold(init: 0, f: (n, _) => n + 1) }
+fn min_of(xs: std.types.List<Int>) -> Int { xs |> fold(init: 4611686018427387904, f: (m, k) => if k < m { k } else { m }) }
+fn max_of(xs: std.types.List<Int>) -> Int { xs |> fold(init: -1, f: (m, k) => if k > m { k } else { m }) }
 
 fn transport_matches_golden(
-  parsed: ParseWithTableResult,
+  parsed: v1.compiler.parse.ParseWithTableResult,
   golden_next_id: Int,
   golden_entries: Int,
   golden_count: Int,
@@ -130,7 +116,7 @@ test fn folds_transport_identity_matches_predeletion_golden() -> Bool {
   )
 }
 
-fn category_string(c: OccurrenceCategory) -> String {
+fn category_string(c: std.occurrence_identity.OccurrenceCategory) -> String {
   match c {
     LexicalValueOccurrence => "lexical_value"
     TypeOccurrence => "type"
@@ -142,14 +128,14 @@ fn category_string(c: OccurrenceCategory) -> String {
   }
 }
 
-fn ancestors_string(xs: FreeMonoid<OccurrenceId>) -> String {
+fn ancestors_string(xs: std.algebra.FreeMonoid<std.occurrence_identity.OccurrenceId>) -> String {
   match xs {
-    Empty => ""
-    Cons { head: h, tail: t } => concat(concat(";", to_string(h.value)), ancestors_string(xs: t))
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: h, tail: t } => concat(concat(";", to_string(h.value)), ancestors_string(xs: t))
   }
 }
 
-fn index_content_row(e: OccurrenceIndexEntry) -> String {
+fn index_content_row(e: std.occurrence_identity.OccurrenceIndexEntry) -> String {
   concat(
     concat(
       concat(to_string(e.projection.occurrence.value), ";", e.projection.authored_name),
@@ -165,7 +151,7 @@ fn index_content_row(e: OccurrenceIndexEntry) -> String {
   )
 }
 
-fn declaration_content_row(e: DeclarationOccurrence) -> String {
+fn declaration_content_row(e: std.occurrence_identity.DeclarationOccurrence) -> String {
   concat(
     concat(
       concat(to_string(e.occurrence.value), ";", category_string(c: e.category)),
@@ -181,7 +167,7 @@ fn declaration_content_row(e: DeclarationOccurrence) -> String {
   )
 }
 
-fn reference_content_row(e: ReferenceOccurrence) -> String {
+fn reference_content_row(e: std.occurrence_identity.ReferenceOccurrence) -> String {
   concat(
     concat(
       concat(to_string(e.occurrence.value), ";", category_string(c: e.category)),
@@ -197,16 +183,16 @@ fn reference_content_row(e: ReferenceOccurrence) -> String {
   )
 }
 
-fn digest_rows(seed: String, rows: List<String>) -> String {
-  let seed_hash = content_hash_atom(value: concat("P13|", seed, "|SEED") as NonEmptyStr)
+fn digest_rows(seed: String, rows: std.types.List<String>) -> String {
+  let seed_hash = std.content_hash.content_hash_atom(value: concat("P13|", seed, "|SEED") as std.types.NonEmptyStr)
   let combined = rows |> fold(
     init: seed_hash,
-    f: (acc, r) => content_hash_combine_structural(left: acc, right: content_hash_atom(value: concat(concat("P13|", seed, "|"), r) as NonEmptyStr)),
+    f: (acc, r) => std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: concat(concat("P13|", seed, "|"), r) as std.types.NonEmptyStr)),
   )
   combined.digest as String
 }
 
-fn content_matches_golden(parsed: ParseWithTableResult, label: String, golden_idx: String, golden_decl: String, golden_ref: String) -> Bool {
+fn content_matches_golden(parsed: v1.compiler.parse.ParseWithTableResult, label: String, golden_idx: String, golden_decl: String, golden_ref: String) -> Bool {
   digest_rows(seed: concat(label, "/idx"), rows: parsed.occurrence_transport.index.entries |> map(index_content_row)) == golden_idx
     && digest_rows(seed: concat(label, "/decl"), rows: parsed.occurrence_transport.declarations |> map(declaration_content_row)) == golden_decl
     && digest_rows(seed: concat(label, "/ref"), rows: parsed.occurrence_transport.references |> map(reference_content_row)) == golden_ref

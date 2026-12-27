@@ -1,45 +1,34 @@
 module gunbc.host.host_reset_return
 
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity }
-import std.types { Bool, EpochMs, Int, List, Milliseconds, NonEmptyStr, String }
-import std.algebra { trim, length }
-import std.observation { Measured, MeasuredValue, MeasuredUnavailable }
-import std.content_hash {
-  ContentHash,
-  ContentHashCrossFamilyIncomparable,
-  ContentHashDifferent,
-  ContentHashEqual,
-  compare_content_hash,
-}
 
 type ResetObserverPairing sole_constructor {
-  observer: NonEmptyStr
-  subject: NonEmptyStr
+  observer: std.types.NonEmptyStr
+  subject: std.types.NonEmptyStr
 }
 
 type ResetObserverRefusalCause
-  = ObserverIsSubject { host: NonEmptyStr }
-  | SubjectNotRostered { subject: NonEmptyStr }
-  | ObserverNotRostered { observer: NonEmptyStr }
-  | NoPeerAvailable { subject: NonEmptyStr }
+  = ObserverIsSubject { host: std.types.NonEmptyStr }
+  | SubjectNotRostered { subject: std.types.NonEmptyStr }
+  | ObserverNotRostered { observer: std.types.NonEmptyStr }
+  | NoPeerAvailable { subject: std.types.NonEmptyStr }
 
 type ResetObserverSelection
   = ObserverSelected { pairing: ResetObserverPairing }
   | ObserverSelectionRefused { cause: ResetObserverRefusalCause }
 
-fn host_name_equal(left: NonEmptyStr, right: NonEmptyStr) -> Bool {
+fn host_name_equal(left: std.types.NonEmptyStr, right: std.types.NonEmptyStr) -> Bool {
   (left as String) == (right as String)
 }
 
-fn host_roster_contains(roster: List<NonEmptyStr>, host: NonEmptyStr) -> Bool {
+fn host_roster_contains(roster: std.types.List<std.types.NonEmptyStr>, host: std.types.NonEmptyStr) -> Bool {
   fold(roster, init: false, f: (seen, h) => seen || host_name_equal(left: h, right: host))
 }
 
 fn select_reset_observer(
-  subject_roster: List<NonEmptyStr>,
-  peer_roster: List<NonEmptyStr>,
-  subject: NonEmptyStr,
-  observer: NonEmptyStr,
+  subject_roster: std.types.List<std.types.NonEmptyStr>,
+  peer_roster: std.types.List<std.types.NonEmptyStr>,
+  subject: std.types.NonEmptyStr,
+  observer: std.types.NonEmptyStr,
 ) -> ResetObserverSelection {
   if host_roster_contains(roster: subject_roster, host: subject) == false {
     ObserverSelectionRefused { cause: SubjectNotRostered { subject: subject } }
@@ -55,15 +44,15 @@ fn select_reset_observer(
 }
 
 type ResetDispatchAssignment
-  = DispatchAssignment { pairings: List<ResetObserverPairing> }
+  = DispatchAssignment { pairings: std.types.List<ResetObserverPairing> }
   | DispatchAssignmentRefused { cause: ResetDispatchAssignmentRefusalCause }
 
 type ResetDispatchAssignmentRefusalCause
-  = ObserverAssignedToTwoSubjects { observer: NonEmptyStr, first_subject: NonEmptyStr, second_subject: NonEmptyStr }
+  = ObserverAssignedToTwoSubjects { observer: std.types.NonEmptyStr, first_subject: std.types.NonEmptyStr, second_subject: std.types.NonEmptyStr }
   | AssignmentPairingRefused { cause: ResetObserverRefusalCause }
   | NoResetSubjectRostered
 
-fn assignment_conflict(pairings: List<ResetObserverPairing>, candidate: ResetObserverPairing) -> ResetDispatchAssignmentRefusalCause? {
+fn assignment_conflict(pairings: std.types.List<ResetObserverPairing>, candidate: ResetObserverPairing) -> ResetDispatchAssignmentRefusalCause? {
   fold(
     pairings,
     init: none,
@@ -102,7 +91,7 @@ fn reset_dispatch_assignment_step(acc: ResetDispatchAssignment, selection: Reset
   }
 }
 
-fn reset_dispatch_assignment(selections: List<ResetObserverSelection>) -> ResetDispatchAssignment {
+fn reset_dispatch_assignment(selections: std.types.List<ResetObserverSelection>) -> ResetDispatchAssignment {
   fold(
     selections,
     init: DispatchAssignment { pairings: [] },
@@ -111,11 +100,11 @@ fn reset_dispatch_assignment(selections: List<ResetObserverSelection>) -> ResetD
 }
 
 fn reset_observer_selections_for(
-  subject: NonEmptyStr,
-  subject_roster: List<NonEmptyStr>,
-  peer_roster: List<NonEmptyStr>,
-) -> List<ResetObserverSelection> {
-  if length(peer_roster) == 0 {
+  subject: std.types.NonEmptyStr,
+  subject_roster: std.types.List<std.types.NonEmptyStr>,
+  peer_roster: std.types.List<std.types.NonEmptyStr>,
+) -> std.types.List<ResetObserverSelection> {
+  if std.algebra.length(peer_roster) == 0 {
     [ObserverSelectionRefused { cause: NoPeerAvailable { subject: subject } }]
   } else {
     map(
@@ -130,7 +119,7 @@ fn reset_observer_selections_for(
   }
 }
 
-fn reset_observer_selections(subject_roster: List<NonEmptyStr>, peer_roster: List<NonEmptyStr>) -> List<ResetObserverSelection> {
+fn reset_observer_selections(subject_roster: std.types.List<std.types.NonEmptyStr>, peer_roster: std.types.List<std.types.NonEmptyStr>) -> std.types.List<ResetObserverSelection> {
   fold(
     subject_roster,
     init: [],
@@ -139,8 +128,8 @@ fn reset_observer_selections(subject_roster: List<NonEmptyStr>, peer_roster: Lis
   )
 }
 
-fn reset_dispatch_pairings(subject_roster: List<NonEmptyStr>, peer_roster: List<NonEmptyStr>) -> ResetDispatchAssignment {
-  if length(subject_roster) == 0 {
+fn reset_dispatch_pairings(subject_roster: std.types.List<std.types.NonEmptyStr>, peer_roster: std.types.List<std.types.NonEmptyStr>) -> ResetDispatchAssignment {
+  if std.algebra.length(subject_roster) == 0 {
     DispatchAssignmentRefused { cause: NoResetSubjectRostered }
   } else {
     reset_dispatch_assignment(
@@ -149,11 +138,11 @@ fn reset_dispatch_pairings(subject_roster: List<NonEmptyStr>, peer_roster: List<
   }
 }
 
-fn reset_dispatch_observer_labels(pairings: List<ResetObserverPairing>) -> List<String> {
+fn reset_dispatch_observer_labels(pairings: std.types.List<ResetObserverPairing>) -> std.types.List<String> {
   map(pairings, p => p.observer as String)
 }
 
-fn subject_for_observer(assignment: ResetDispatchAssignment, observer: NonEmptyStr) -> NonEmptyStr? {
+fn subject_for_observer(assignment: ResetDispatchAssignment, observer: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
   match assignment {
     DispatchAssignmentRefused { cause: _ } => none
     DispatchAssignment { pairings: ps } =>
@@ -169,15 +158,15 @@ fn subject_for_observer(assignment: ResetDispatchAssignment, observer: NonEmptyS
 }
 
 type ObserverSelfIdentity
-  = ObserverDistinctFromSubject { observer_machine_id: NonEmptyStr, subject_machine_id: NonEmptyStr }
-  | ObserverIsTheSubjectMachine { machine_id: NonEmptyStr }
-  | ObserverHostnameNotConverged { observed: NonEmptyStr, allocated: NonEmptyStr }
-  | ObserverSelfIdentityUnreadable { cause: NonEmptyStr }
+  = ObserverDistinctFromSubject { observer_machine_id: std.types.NonEmptyStr, subject_machine_id: std.types.NonEmptyStr }
+  | ObserverIsTheSubjectMachine { machine_id: std.types.NonEmptyStr }
+  | ObserverHostnameNotConverged { observed: std.types.NonEmptyStr, allocated: std.types.NonEmptyStr }
+  | ObserverSelfIdentityUnreadable { cause: std.types.NonEmptyStr }
 
 fn observer_self_identity(
-  observer_machine_id: NonEmptyStr,
-  observer_allocated_hostname: NonEmptyStr,
-  subject_machine_id: NonEmptyStr,
+  observer_machine_id: std.types.NonEmptyStr,
+  observer_allocated_hostname: std.types.NonEmptyStr,
+  subject_machine_id: std.types.NonEmptyStr,
 ) -> ObserverSelfIdentity {
   if host_name_equal(left: observer_machine_id, right: subject_machine_id) {
     ObserverIsTheSubjectMachine { machine_id: observer_machine_id }
@@ -217,20 +206,20 @@ fn reset_issuance_block(
 }
 
 type ResetIssuanceRoute
-  = IssuedThroughConverge { workflow: NonEmptyStr, mode: NonEmptyStr, run_id: NonEmptyStr }
-  | IssuedByHandOutOfBand { what: NonEmptyStr }
+  = IssuedThroughConverge { workflow: std.types.NonEmptyStr, mode: std.types.NonEmptyStr, run_id: std.types.NonEmptyStr }
+  | IssuedByHandOutOfBand { what: std.types.NonEmptyStr }
 
 type ResetDispatchAdmission
-  = ResetDispatchAdmitted { mode: NonEmptyStr }
-  | ResetDispatchNotThisMode { mode: NonEmptyStr }
-  | ResetDispatchObserverUnnamed { mode: NonEmptyStr }
+  = ResetDispatchAdmitted { mode: std.types.NonEmptyStr }
+  | ResetDispatchNotThisMode { mode: std.types.NonEmptyStr }
+  | ResetDispatchObserverUnnamed { mode: std.types.NonEmptyStr }
 
 fn admit_reset_dispatch(mode: String, reset_observer: String) -> ResetDispatchAdmission {
   let wire = host_reset_return_mode_wire as String
-  if trim(s: mode) != wire {
-    ResetDispatchNotThisMode { mode: "not-host-reset-return" as NonEmptyStr }
+  if std.algebra.trim(s: mode) != wire {
+    ResetDispatchNotThisMode { mode: "not-host-reset-return" as std.types.NonEmptyStr }
   } else {
-    if trim(s: reset_observer) == "" {
+    if std.algebra.trim(s: reset_observer) == "" {
       ResetDispatchObserverUnnamed { mode: host_reset_return_mode_wire }
     } else {
       ResetDispatchAdmitted { mode: host_reset_return_mode_wire }
@@ -238,19 +227,19 @@ fn admit_reset_dispatch(mode: String, reset_observer: String) -> ResetDispatchAd
   }
 }
 
-data host_reset_return_mode_wire: NonEmptyStr = "host_reset_return"
+data host_reset_return_mode_wire: std.types.NonEmptyStr = "host_reset_return"
 
-data reset_dispatch_observer_unnamed_diagnostic: NonEmptyStr = "ResetObserverUnnamed: mode=host_reset_return was dispatched with an empty reset_observer. The reset job's runs-on interpolates that label, so an empty value asks for a runner carrying no label and the job would queue until its backstop with no receipt. The subject is DERIVED from the observer through reset_dispatch_pairings, so an unnamed observer names no subject and there is nothing to reset. Re-dispatch naming one of the rostered observers the form offers." as NonEmptyStr
+data reset_dispatch_observer_unnamed_diagnostic: std.types.NonEmptyStr = "ResetObserverUnnamed: mode=host_reset_return was dispatched with an empty reset_observer. The reset job's runs-on interpolates that label, so an empty value asks for a runner carrying no label and the job would queue until its backstop with no receipt. The subject is DERIVED from the observer through reset_dispatch_pairings, so an unnamed observer names no subject and there is nothing to reset. Re-dispatch naming one of the rostered observers the form offers." as std.types.NonEmptyStr
 
 type ResetPreflightRefusal
-  = BmcCredentialPathUnset { variable: NonEmptyStr }
-  | ObserverLabelUnset { variable: NonEmptyStr }
-  | IssuingRunUnidentified { variable: NonEmptyStr, detail: NonEmptyStr }
-  | ObserverNotAssigned { observer: NonEmptyStr }
-  | SubjectHasNoRosterRow { subject: NonEmptyStr }
-  | UnitHoldStoreNotOnObserver { subject: NonEmptyStr, observer: NonEmptyStr, store_host: NonEmptyStr }
-  | UnitHeldForMaintenance { subject: NonEmptyStr, reason: NonEmptyStr }
-  | SubjectHoldUndecided { subject: NonEmptyStr }
+  = BmcCredentialPathUnset { variable: std.types.NonEmptyStr }
+  | ObserverLabelUnset { variable: std.types.NonEmptyStr }
+  | IssuingRunUnidentified { variable: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
+  | ObserverNotAssigned { observer: std.types.NonEmptyStr }
+  | SubjectHasNoRosterRow { subject: std.types.NonEmptyStr }
+  | UnitHoldStoreNotOnObserver { subject: std.types.NonEmptyStr, observer: std.types.NonEmptyStr, store_host: std.types.NonEmptyStr }
+  | UnitHeldForMaintenance { subject: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | SubjectHoldUndecided { subject: std.types.NonEmptyStr }
 
 fn reset_preflight_refusal_wire(refusal: ResetPreflightRefusal) -> String {
   match refusal {
@@ -275,27 +264,27 @@ fn reset_preflight_refusal_wire(refusal: ResetPreflightRefusal) -> String {
 
 type ResetIssuanceRouteRead
   = RouteEstablished { route: ResetIssuanceRoute }
-  | RouteUnidentified { variable: NonEmptyStr, detail: NonEmptyStr }
+  | RouteUnidentified { variable: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
 
 type ResetCommandAcknowledgement
-  = ResetAccepted { controller_response: NonEmptyStr, issued_at: EpochMs }
-  | ResetRefusedByController { diagnostic: NonEmptyStr }
-  | ResetNotAttempted { cause: NonEmptyStr }
+  = ResetAccepted { controller_response: std.types.NonEmptyStr, issued_at: std.types.EpochMs }
+  | ResetRefusedByController { diagnostic: std.types.NonEmptyStr }
+  | ResetNotAttempted { cause: std.types.NonEmptyStr }
 
 type HostReturnObservation
   = HostObservedDownThenBack {
-      probe: NonEmptyStr
-      down_first_seen_at: EpochMs
-      back_first_seen_at: EpochMs
+      probe: std.types.NonEmptyStr
+      down_first_seen_at: std.types.EpochMs
+      back_first_seen_at: std.types.EpochMs
       down_samples: Int
       back_samples: Int
     }
-  | HostNeverObservedDown { probe: NonEmptyStr, samples: Int, watched_until: EpochMs }
-  | HostObservedDownAndNotBack { probe: NonEmptyStr, down_first_seen_at: EpochMs, waited_until: EpochMs }
-  | HostReturnUnobserved { cause: NonEmptyStr }
-  | SubjectNotUpBeforeIssuance { probe: NonEmptyStr, checked_at: EpochMs }
+  | HostNeverObservedDown { probe: std.types.NonEmptyStr, samples: Int, watched_until: std.types.EpochMs }
+  | HostObservedDownAndNotBack { probe: std.types.NonEmptyStr, down_first_seen_at: std.types.EpochMs, waited_until: std.types.EpochMs }
+  | HostReturnUnobserved { cause: std.types.NonEmptyStr }
+  | SubjectNotUpBeforeIssuance { probe: std.types.NonEmptyStr, checked_at: std.types.EpochMs }
 
-fn reset_downtime(observation: HostReturnObservation) -> Measured<Milliseconds> {
+fn reset_downtime(observation: HostReturnObservation) -> std.observation.Measured<std.types.Milliseconds> {
   match observation {
     HostObservedDownThenBack {
       probe: _,
@@ -305,43 +294,43 @@ fn reset_downtime(observation: HostReturnObservation) -> Measured<Milliseconds> 
       back_samples: _,
     } =>
       if back > down {
-        MeasuredValue { value: back - down }
+        std.observation.MeasuredValue { value: back - down }
       } else {
-        MeasuredUnavailable {
+        std.observation.MeasuredUnavailable {
           cause: "the host was observed back at or before it was observed down; the reading is incoherent and no interval is derivable from it",
         }
       }
     HostNeverObservedDown { probe: _, samples: _, watched_until: _ } =>
-      MeasuredUnavailable {
+      std.observation.MeasuredUnavailable {
         cause: "the host was never observed down, so there is no interval to measure; the controller acknowledging a reset is not the host having taken one",
       }
     HostObservedDownAndNotBack { probe: _, down_first_seen_at: _, waited_until: _ } =>
-      MeasuredUnavailable {
+      std.observation.MeasuredUnavailable {
         cause: "the host was observed down and was not observed back within the window; the interval has no end",
       }
     HostReturnUnobserved { cause: c } =>
-      MeasuredUnavailable { cause: c }
+      std.observation.MeasuredUnavailable { cause: c }
     SubjectNotUpBeforeIssuance { probe: _, checked_at: _ } =>
-      MeasuredUnavailable {
+      std.observation.MeasuredUnavailable {
         cause: "the subject was already unreachable when the reset was issued, so a down reading establishes nothing about this reset",
       }
   }
 }
 
 type ResetAttemptObservation sole_constructor {
-  attempt: NonEmptyStr
+  attempt: std.types.NonEmptyStr
   route: ResetIssuanceRoute
   pairing: ResetObserverPairing
   self_identity: ObserverSelfIdentity
   acknowledgement: ResetCommandAcknowledgement
   observation: HostReturnObservation
-  admitted: BmcFirmwareReleaseIdentity?
+  admitted: extdeps.bmc.capability.BmcFirmwareReleaseIdentity?
 }
 
 type ResetAttemptReceipt sole_constructor {
   attempt_observation: ResetAttemptObservation
-  evidence_path: NonEmptyStr
-  evidence_digest: ContentHash
+  evidence_path: std.types.NonEmptyStr
+  evidence_digest: std.content_hash.ContentHash
 }
 
 type ResetAttemptMint
@@ -350,12 +339,12 @@ type ResetAttemptMint
 
 fn mint_reset_attempt_receipt(
   selection: ResetObserverSelection,
-  attempt: NonEmptyStr,
+  attempt: std.types.NonEmptyStr,
   route: ResetIssuanceRoute,
   self_identity: ObserverSelfIdentity,
   acknowledgement: ResetCommandAcknowledgement,
   observation: HostReturnObservation,
-  admitted: BmcFirmwareReleaseIdentity?,
+  admitted: extdeps.bmc.capability.BmcFirmwareReleaseIdentity?,
 ) -> ResetAttemptMint {
   match selection {
     ObserverSelectionRefused { cause: c } => AttemptReceiptPairingRefused { cause: c }
@@ -380,8 +369,8 @@ type ResetReceiptCommit
 
 fn commit_reset_attempt_receipt(
   mint: ResetAttemptMint,
-  evidence_path: NonEmptyStr,
-  evidence_digest: ContentHash,
+  evidence_path: std.types.NonEmptyStr,
+  evidence_digest: std.content_hash.ContentHash,
 ) -> ResetReceiptCommit {
   match mint {
     AttemptReceiptPairingRefused { cause: c } => ReceiptCommitRefused { cause: c }
@@ -398,18 +387,18 @@ fn commit_reset_attempt_receipt(
 
 type ResetReturnRefusalCause
   = PairingNotMinted { cause: ResetObserverRefusalCause }
-  | IssuanceWasOutOfBand { what: NonEmptyStr }
-  | ObserverWasTheSubjectMachine { machine_id: NonEmptyStr }
-  | ObserverIdentityUnreadable { cause: NonEmptyStr }
-  | ObserverHostnameUnconverged { observed: NonEmptyStr, allocated: NonEmptyStr }
-  | ControllerDidNotAccept { diagnostic: NonEmptyStr }
-  | ResetWasNotAttempted { cause: NonEmptyStr }
-  | HostReturnNotMeasured { cause: NonEmptyStr }
-  | DownObservedBeforeIssuance { issued_at: EpochMs, down_first_seen_at: EpochMs }
+  | IssuanceWasOutOfBand { what: std.types.NonEmptyStr }
+  | ObserverWasTheSubjectMachine { machine_id: std.types.NonEmptyStr }
+  | ObserverIdentityUnreadable { cause: std.types.NonEmptyStr }
+  | ObserverHostnameUnconverged { observed: std.types.NonEmptyStr, allocated: std.types.NonEmptyStr }
+  | ControllerDidNotAccept { diagnostic: std.types.NonEmptyStr }
+  | ResetWasNotAttempted { cause: std.types.NonEmptyStr }
+  | HostReturnNotMeasured { cause: std.types.NonEmptyStr }
+  | DownObservedBeforeIssuance { issued_at: std.types.EpochMs, down_first_seen_at: std.types.EpochMs }
   | SubjectWasNotUpBeforeIssuance
 
 type ResetReturnVerdict
-  = HostDrivenBackToKnownState { downtime: Milliseconds }
+  = HostDrivenBackToKnownState { downtime: std.types.Milliseconds }
   | ResetReturnRefused { cause: ResetReturnRefusalCause }
 
 fn observation_issuance_block(observation: HostReturnObservation) -> ResetReturnRefusalCause? {
@@ -449,7 +438,7 @@ fn reset_return_verdict(observed: ResetAttemptObservation) -> ResetReturnVerdict
 
 fn reset_return_verdict_after_issuance(
   observation: HostReturnObservation,
-  issued_at: EpochMs,
+  issued_at: std.types.EpochMs,
 ) -> ResetReturnVerdict {
   match observation {
     HostObservedDownThenBack {
@@ -473,8 +462,8 @@ fn reset_return_verdict_after_issuance(
             back_samples: bs,
           }
         ) {
-          MeasuredValue { value: ms } => HostDrivenBackToKnownState { downtime: ms }
-          MeasuredUnavailable { cause: c } => ResetReturnRefused { cause: HostReturnNotMeasured { cause: c } }
+          std.observation.MeasuredValue { value: ms } => HostDrivenBackToKnownState { downtime: ms }
+          std.observation.MeasuredUnavailable { cause: c } => ResetReturnRefused { cause: HostReturnNotMeasured { cause: c } }
         }
       }
     HostNeverObservedDown { probe: _, samples: _, watched_until: _ } =>
@@ -534,21 +523,21 @@ fn reset_return_refusal_cause_wire(cause: ResetReturnRefusalCause) -> String {
 
 type SecondAttemptRefusalCause
   = AttemptPairingNotMinted { cause: ResetObserverRefusalCause }
-  | AttemptIdentitiesNotDistinct { attempt: NonEmptyStr }
-  | SubjectsDiffer { first: NonEmptyStr, second: NonEmptyStr }
-  | EvidenceArtifactShared { path: NonEmptyStr }
-  | EvidenceDigestsIdentical { path: NonEmptyStr }
+  | AttemptIdentitiesNotDistinct { attempt: std.types.NonEmptyStr }
+  | SubjectsDiffer { first: std.types.NonEmptyStr, second: std.types.NonEmptyStr }
+  | EvidenceArtifactShared { path: std.types.NonEmptyStr }
+  | EvidenceDigestsIdentical { path: std.types.NonEmptyStr }
   | EvidenceDigestsIncomparable
   | FirstAttemptRefused { cause: ResetReturnRefusalCause }
   | SecondAttemptRefusedCause { cause: ResetReturnRefusalCause }
-  | SecondIssuedBeforeFirstReturned { first_back_at: EpochMs, second_issued_at: EpochMs }
-  | AttemptTimingUnavailable { cause: NonEmptyStr }
+  | SecondIssuedBeforeFirstReturned { first_back_at: std.types.EpochMs, second_issued_at: std.types.EpochMs }
+  | AttemptTimingUnavailable { cause: std.types.NonEmptyStr }
 
 type SecondAttemptProperty
-  = SecondAttemptStartedCleanly { first_downtime: Milliseconds, second_downtime: Milliseconds }
+  = SecondAttemptStartedCleanly { first_downtime: std.types.Milliseconds, second_downtime: std.types.Milliseconds }
   | SecondAttemptRefused { cause: SecondAttemptRefusalCause }
 
-fn attempt_back_at(receipt: ResetAttemptReceipt) -> Measured<EpochMs> {
+fn attempt_back_at(receipt: ResetAttemptReceipt) -> std.observation.Measured<std.types.EpochMs> {
   match receipt.attempt_observation.observation {
     HostObservedDownThenBack {
       probe: _,
@@ -556,23 +545,23 @@ fn attempt_back_at(receipt: ResetAttemptReceipt) -> Measured<EpochMs> {
       back_first_seen_at: back,
       down_samples: _,
       back_samples: _,
-    } => MeasuredValue { value: back }
+    } => std.observation.MeasuredValue { value: back }
     HostNeverObservedDown { probe: _, samples: _, watched_until: _ } =>
-      MeasuredUnavailable { cause: "the first attempt never observed the host down, so it names no instant at which the host returned" }
+      std.observation.MeasuredUnavailable { cause: "the first attempt never observed the host down, so it names no instant at which the host returned" }
     HostObservedDownAndNotBack { probe: _, down_first_seen_at: _, waited_until: _ } =>
-      MeasuredUnavailable { cause: "the first attempt did not observe the host return, so it names no instant at which the host returned" }
-    HostReturnUnobserved { cause: c } => MeasuredUnavailable { cause: c }
+      std.observation.MeasuredUnavailable { cause: "the first attempt did not observe the host return, so it names no instant at which the host returned" }
+    HostReturnUnobserved { cause: c } => std.observation.MeasuredUnavailable { cause: c }
     SubjectNotUpBeforeIssuance { probe: _, checked_at: _ } =>
-      MeasuredUnavailable { cause: "the first attempt's subject was already down when its reset was issued, so it names no instant at which the host returned" }
+      std.observation.MeasuredUnavailable { cause: "the first attempt's subject was already down when its reset was issued, so it names no instant at which the host returned" }
   }
 }
 
-fn attempt_issued_at(receipt: ResetAttemptReceipt) -> Measured<EpochMs> {
+fn attempt_issued_at(receipt: ResetAttemptReceipt) -> std.observation.Measured<std.types.EpochMs> {
   match receipt.attempt_observation.acknowledgement {
-    ResetAccepted { controller_response: _, issued_at: issued } => MeasuredValue { value: issued }
+    ResetAccepted { controller_response: _, issued_at: issued } => std.observation.MeasuredValue { value: issued }
     ResetRefusedByController { diagnostic: d } =>
-      MeasuredUnavailable { cause: d }
-    ResetNotAttempted { cause: c } => MeasuredUnavailable { cause: c }
+      std.observation.MeasuredUnavailable { cause: d }
+    ResetNotAttempted { cause: c } => std.observation.MeasuredUnavailable { cause: c }
   }
 }
 
@@ -583,10 +572,10 @@ fn evidence_distinctness_refusal(
   if host_name_equal(left: first.evidence_path, right: second.evidence_path) {
     Present { value: EvidenceArtifactShared { path: first.evidence_path } }
   } else {
-    match compare_content_hash(left: first.evidence_digest, right: second.evidence_digest) {
-      ContentHashEqual => Present { value: EvidenceDigestsIdentical { path: first.evidence_path } }
-      ContentHashCrossFamilyIncomparable => Present { value: EvidenceDigestsIncomparable }
-      ContentHashDifferent => Absent
+    match std.content_hash.compare_content_hash(left: first.evidence_digest, right: second.evidence_digest) {
+      std.content_hash.ContentHashEqual => Present { value: EvidenceDigestsIdentical { path: first.evidence_path } }
+      std.content_hash.ContentHashCrossFamilyIncomparable => Present { value: EvidenceDigestsIncomparable }
+      std.content_hash.ContentHashDifferent => Absent
     }
   }
 }
@@ -594,17 +583,17 @@ fn evidence_distinctness_refusal(
 fn second_attempt_ordering(
   first: ResetAttemptReceipt,
   second: ResetAttemptReceipt,
-  first_downtime: Milliseconds,
-  second_downtime: Milliseconds,
+  first_downtime: std.types.Milliseconds,
+  second_downtime: std.types.Milliseconds,
 ) -> SecondAttemptProperty {
   match attempt_back_at(receipt: first) {
-    MeasuredUnavailable { cause: c } =>
+    std.observation.MeasuredUnavailable { cause: c } =>
       SecondAttemptRefused { cause: AttemptTimingUnavailable { cause: c } }
-    MeasuredValue { value: first_back } =>
+    std.observation.MeasuredValue { value: first_back } =>
       match attempt_issued_at(receipt: second) {
-        MeasuredUnavailable { cause: c } =>
+        std.observation.MeasuredUnavailable { cause: c } =>
           SecondAttemptRefused { cause: AttemptTimingUnavailable { cause: c } }
-        MeasuredValue { value: second_issued } =>
+        std.observation.MeasuredValue { value: second_issued } =>
           if second_issued < first_back {
             SecondAttemptRefused {
               cause: SecondIssuedBeforeFirstReturned {
@@ -655,11 +644,11 @@ fn second_attempt_property(
   }
 }
 
-data host_reset_observer_label_env: NonEmptyStr = "GUNBC_HOST_RESET_OBSERVER"
+data host_reset_observer_label_env: std.types.NonEmptyStr = "GUNBC_HOST_RESET_OBSERVER"
 
-data host_reset_return_receipt_path: NonEmptyStr = "target/host-reset-return.txt"
+data host_reset_return_receipt_path: std.types.NonEmptyStr = "target/host-reset-return.txt"
 
-fn consumed_release_of_mint(mint: ResetAttemptMint) -> BmcFirmwareReleaseIdentity? {
+fn consumed_release_of_mint(mint: ResetAttemptMint) -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity? {
   match mint {
     AttemptReceiptMinted { observed: o } => o.admitted
     AttemptReceiptPairingRefused { cause: _ } => none

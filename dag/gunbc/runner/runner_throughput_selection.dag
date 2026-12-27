@@ -1,83 +1,66 @@
 module gunbc.runner.runner_throughput_selection
 
-import std.types { NonEmptyStr }
-import product.host_identity { HostIdentity }
-import std.rational { NonzeroNatFraction }
-import product.fabric.work { ExecutionRequirements }
-import product.fabric.supply { SupplierOffer }
-import gunbc.runner.runner_slot_allocation { gunbc_floor_minimum_viable_armed_budget, gunbc_runner_cores_per_slot }
-import gunbc.runner.runner_slot_desired { RunnerSlotDesired, RunnerSlotCpuQuota, CpuQuotaResolved, SlotCpuQuotaUnbounded }
-import gunbc.fleet.fleet_host_budget {
-  FleetHostPlan, FleetHostPlanDerived, FleetHostPlanUnsound,
-  HostAllocationVerdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable,
-  HostAllocationAdmittedUnderDeclaredOvercommit,
-}
-import gunbc.fabric.fabric_executor_class { ExecutorSanction }
-import gunbc.runner.runner_throughput_qualification {
-  SelectedRunnerQualification, SelectedSlot, SelectedHostAllocation, HostAllocationAdmitted, HostAllocationRefused,
-  SlotQuotaThreads, FloorWorkloadPin, SelectedRunnerRuntime, WorkspaceBacking, SamplingPolicy,
-}
 
 type RunnerQualificationInputs<P> {
-  executor_sanction: ExecutorSanction
-  selection: SelectedRunnerQualification<P>
+  executor_sanction: gunbc.fabric.fabric_executor_class.ExecutorSanction
+  selection: gunbc.runner.runner_throughput_qualification.SelectedRunnerQualification<P>
 }
 
-fn slot_quota_threads(quota: RunnerSlotCpuQuota) -> SlotQuotaThreads {
+fn slot_quota_threads(quota: gunbc.runner.runner_slot_desired.RunnerSlotCpuQuota) -> gunbc.runner.runner_throughput_qualification.SlotQuotaThreads {
   match quota {
-    SlotCpuQuotaUnbounded => none
-    CpuQuotaResolved { threads: t } => Present { value: t }
+    gunbc.runner.runner_slot_desired.SlotCpuQuotaUnbounded => none
+    gunbc.runner.runner_slot_desired.CpuQuotaResolved { threads: t } => Present { value: t }
   }
 }
 
-fn selected_slot(desired: RunnerSlotDesired, unit: NonEmptyStr) -> SelectedSlot {
-  SelectedSlot {
+fn selected_slot(desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired, unit: std.types.NonEmptyStr) -> gunbc.runner.runner_throughput_qualification.SelectedSlot {
+  gunbc.runner.runner_throughput_qualification.SelectedSlot {
     unit: unit,
     memory_max: desired.memory_max,
     memory_high: desired.memory_high,
     tasks_max: desired.tasks_max,
     cpu_quota_threads: slot_quota_threads(quota: desired.cpu_quota),
-    floor_minimum_armed_budget: gunbc_floor_minimum_viable_armed_budget,
+    floor_minimum_armed_budget: gunbc.runner.runner_slot_allocation.gunbc_floor_minimum_viable_armed_budget,
   }
 }
 
-fn selected_host_allocation(plan: FleetHostPlan, allocation: HostAllocationVerdict) -> SelectedHostAllocation {
+fn selected_host_allocation(plan: gunbc.fleet.fleet_host_budget.FleetHostPlan, allocation: gunbc.fleet.fleet_host_budget.HostAllocationVerdict) -> gunbc.runner.runner_throughput_qualification.SelectedHostAllocation {
   match allocation {
-    HostAllocationOversubscribed =>
-      HostAllocationRefused { cause: "the selected host allocation is oversubscribed" as NonEmptyStr }
-    HostAllocationUnchargeable { cause: c } =>
-      HostAllocationRefused { cause: concat("the selected host allocation is unchargeable: ", c) as NonEmptyStr }
-    HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } =>
-      HostAllocationRefused { cause: concat("the selected host allocation conserves only under the declared overcommit ", d.decl_name as String) as NonEmptyStr }
-    HostAllocationConserves =>
+    gunbc.fleet.fleet_host_budget.HostAllocationOversubscribed =>
+      gunbc.runner.runner_throughput_qualification.HostAllocationRefused { cause: "the selected host allocation is oversubscribed" as std.types.NonEmptyStr }
+    gunbc.fleet.fleet_host_budget.HostAllocationUnchargeable { cause: c } =>
+      gunbc.runner.runner_throughput_qualification.HostAllocationRefused { cause: concat("the selected host allocation is unchargeable: ", c) as std.types.NonEmptyStr }
+    gunbc.fleet.fleet_host_budget.HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } =>
+      gunbc.runner.runner_throughput_qualification.HostAllocationRefused { cause: concat("the selected host allocation conserves only under the declared overcommit ", d.decl_name as String) as std.types.NonEmptyStr }
+    gunbc.fleet.fleet_host_budget.HostAllocationConserves =>
       match plan {
-        FleetHostPlanUnsound { reason: r } => HostAllocationRefused { cause: r as NonEmptyStr }
-        FleetHostPlanDerived {
+        gunbc.fleet.fleet_host_budget.FleetHostPlanUnsound { reason: r } => gunbc.runner.runner_throughput_qualification.HostAllocationRefused { cause: r as std.types.NonEmptyStr }
+        gunbc.fleet.fleet_host_budget.FleetHostPlanDerived {
           name: _, tree: _, runner_slice_cap: slice,
           effective_runner_cpu_cap: cap,
-        } => HostAllocationAdmitted { runner_slice_cap: slice, effective_runner_cpu_cap: cap }
+        } => gunbc.runner.runner_throughput_qualification.HostAllocationAdmitted { runner_slice_cap: slice, effective_runner_cpu_cap: cap }
       }
   }
 }
 
 fn select_runner_qualification<P>(
-  offer: SupplierOffer<P>,
-  host: HostIdentity,
-  executor_sanction: ExecutorSanction,
-  requirements: ExecutionRequirements,
-  workload: FloorWorkloadPin,
-  runtime: SelectedRunnerRuntime,
-  plan: FleetHostPlan,
-  allocation: HostAllocationVerdict,
-  slot: RunnerSlotDesired,
-  unit: NonEmptyStr,
-  workspace: WorkspaceBacking,
-  sampling: SamplingPolicy,
-  wall_allowance: NonzeroNatFraction,
+  offer: product.fabric.supply.SupplierOffer<P>,
+  host: product.host_identity.HostIdentity,
+  executor_sanction: gunbc.fabric.fabric_executor_class.ExecutorSanction,
+  requirements: product.fabric.work.ExecutionRequirements,
+  workload: gunbc.runner.runner_throughput_qualification.FloorWorkloadPin,
+  runtime: gunbc.runner.runner_throughput_qualification.SelectedRunnerRuntime,
+  plan: gunbc.fleet.fleet_host_budget.FleetHostPlan,
+  allocation: gunbc.fleet.fleet_host_budget.HostAllocationVerdict,
+  slot: gunbc.runner.runner_slot_desired.RunnerSlotDesired,
+  unit: std.types.NonEmptyStr,
+  workspace: gunbc.runner.runner_throughput_qualification.WorkspaceBacking,
+  sampling: gunbc.runner.runner_throughput_qualification.SamplingPolicy,
+  wall_allowance: std.rational.NonzeroNatFraction,
 ) -> RunnerQualificationInputs<P> {
   RunnerQualificationInputs {
     executor_sanction: executor_sanction,
-    selection: SelectedRunnerQualification {
+    selection: gunbc.runner.runner_throughput_qualification.SelectedRunnerQualification {
       offer: offer,
       host: host,
       requirements: requirements,
@@ -86,7 +69,7 @@ fn select_runner_qualification<P>(
       host_allocation: selected_host_allocation(plan: plan, allocation: allocation),
       slot: selected_slot(desired: slot, unit: unit),
       workspace: workspace,
-      cores_per_slot: gunbc_runner_cores_per_slot(),
+      cores_per_slot: gunbc.runner.runner_slot_allocation.gunbc_runner_cores_per_slot(),
       sampling: sampling,
       wall_allowance: wall_allowance,
     },

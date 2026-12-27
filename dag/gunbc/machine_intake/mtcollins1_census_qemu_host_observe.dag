@@ -1,43 +1,32 @@
 module gunbc.machine_intake.mtcollins1_census_qemu_host_observe
 
-import std.types { NonEmptyStr, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import gunbc.command_runner { run_shell_commands, LocalExec }
-import gunbc.hostname_read { hostname_short_read }
-import gunbc.host.host_effect { LocalShell }
-import gunbc.runner.runner_microvm_host_ready { executor_home_wet }
-import gunbc.runner.runner_qemu_toolchain { qemu_toolchain_location }
-import gunbc.runner.runner_qemu_host_standing { QemuHostStanding, observe_qemu_host_standing_wet, qemu_host_standing_text, qemu_host_ready }
 
-data census_qemu_install_dir: NonEmptyStr = "gunbc-census-qemu"
+data census_qemu_install_dir: std.types.NonEmptyStr = "gunbc-census-qemu"
 
 data census_qemu_host_observe_receipt_dir: String = "target"
 
 data census_qemu_host_observe_receipt_path: String = "target/mtcollins1-census-qemu-host.txt"
 
-fn mtcollins1_census_qemu_host_observe_wet() -> ProcessExit {
-  match executor_home_wet() {
-    Absent => exit_failure(reason: "mtcollins1_census_qemu_host_observe: HOME is unset, so the job user's install root cannot be named")
-    Present { value: home } => census_qemu_host_verdict_wet(
+fn mtcollins1_census_qemu_host_observe_wet() -> std.process.ProcessExit {
+  match gunbc.runner.runner_microvm_host_ready.executor_home_wet() {
+    std.optional.Absent => std.process.exit_failure(reason: "mtcollins1_census_qemu_host_observe: HOME is unset, so the job user's install root cannot be named")
+    std.optional.Present { value: home } => census_qemu_host_verdict_wet(
       entry: "mtcollins1_census_qemu_host_observe",
       preamble: "",
-      standing: observe_qemu_host_standing_wet(host: hostname_short_read(transport: LocalShell), root: qemu_toolchain_location(home: home, install_dir: census_qemu_install_dir).root as String),
+      standing: gunbc.runner.runner_qemu_host_standing.observe_qemu_host_standing_wet(host: gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell), root: gunbc.runner.runner_qemu_toolchain.qemu_toolchain_location(home: home, install_dir: census_qemu_install_dir).root as String),
     )
   }
 }
 
-fn census_qemu_host_verdict_wet(entry: String, preamble: String, standing: QemuHostStanding) -> ProcessExit {
-  let text = concat(preamble, qemu_host_standing_text(s: standing))
-  let _ = run_shell_commands(commands: [mkdir_parents_command(path: census_qemu_host_observe_receipt_dir)], transport: LocalExec)
-  let w = Filesystem.Write(path: census_qemu_host_observe_receipt_path, content: concat(text, "\n"))
+fn census_qemu_host_verdict_wet(entry: String, preamble: String, standing: gunbc.runner.runner_qemu_host_standing.QemuHostStanding) -> std.process.ProcessExit {
+  let text = concat(preamble, gunbc.runner.runner_qemu_host_standing.qemu_host_standing_text(s: standing))
+  let _ = gunbc.command_runner.run_shell_commands(commands: [extdeps.tools.mkdir.mkdir_parents_command(path: census_qemu_host_observe_receipt_dir)], transport: extdeps.exec.command.LocalExec)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: census_qemu_host_observe_receipt_path, content: concat(text, "\n"))
   if !w.success {
-    exit_failure(reason: join([entry, ": receipt write refused: ", w.error, "\n", text], ""))
-  } else if qemu_host_ready(s: standing) {
-    ExitSuccess
+    std.process.exit_failure(reason: join([entry, ": receipt write refused: ", w.error, "\n", text], ""))
+  } else if gunbc.runner.runner_qemu_host_standing.qemu_host_ready(s: standing) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: join([entry, ": this host cannot yet boot the census image under QEMU --\n", text], ""))
+    std.process.exit_failure(reason: join([entry, ": this host cannot yet boot the census image under QEMU --\n", text], ""))
   }
 }

@@ -1,54 +1,44 @@
 module product.fs_box_published_claims
 
-import std.types { Bool, List, NonEmptyStr }
-import extdeps.transceiver.sff_8636 {
-  TransceiverIdentifier, QsfpPlus, Qsfp28, QsfpDd, IdentifierUnmodelled,
-}
-import extdeps.instrument.fs_box_v4 {
-  fs_box_v4_data_sheet, fs_box_v4_data_sheet_lists_form_factor,
-}
-import extdeps.instrument.fs_box_v3_v4_v5_faq {
-  fs_box_v3_v4_v5_faq, fs_box_faq_lists_box_pro_field,
-}
 
 fn qsfp56_named_on_v4_data_sheet() -> Bool {
-  fs_box_v4_data_sheet_lists_form_factor(name: "QSFP56" as NonEmptyStr)
+  extdeps.instrument.fs_box_v4.fs_box_v4_data_sheet_lists_form_factor(name: "QSFP56" as std.types.NonEmptyStr)
 }
 
-fn sff_identifier_named_on_v4_data_sheet(id: TransceiverIdentifier) -> Bool {
+fn sff_identifier_named_on_v4_data_sheet(id: extdeps.transceiver.sff_8636.TransceiverIdentifier) -> Bool {
   match id {
-    QsfpPlus => fs_box_v4_data_sheet_lists_form_factor(name: "QSFP+" as NonEmptyStr)
-    Qsfp28 => fs_box_v4_data_sheet_lists_form_factor(name: "QSFP28" as NonEmptyStr)
-    QsfpDd => fs_box_v4_data_sheet_lists_form_factor(name: "QSFP-DD" as NonEmptyStr)
-    IdentifierUnmodelled { code: c } => false
+    extdeps.transceiver.sff_8636.QsfpPlus => extdeps.instrument.fs_box_v4.fs_box_v4_data_sheet_lists_form_factor(name: "QSFP+" as std.types.NonEmptyStr)
+    extdeps.transceiver.sff_8636.Qsfp28 => extdeps.instrument.fs_box_v4.fs_box_v4_data_sheet_lists_form_factor(name: "QSFP28" as std.types.NonEmptyStr)
+    extdeps.transceiver.sff_8636.QsfpDd => extdeps.instrument.fs_box_v4.fs_box_v4_data_sheet_lists_form_factor(name: "QSFP-DD" as std.types.NonEmptyStr)
+    extdeps.transceiver.sff_8636.IdentifierUnmodelled { code: c } => false
   }
 }
 
-fn browsers_name_firefox(browsers: List<NonEmptyStr>) -> Bool {
+fn browsers_name_firefox(browsers: std.types.List<std.types.NonEmptyStr>) -> Bool {
   any(browsers, b => (b as String) == ("Firefox" as String))
 }
 
 fn faq_lists_firefox() -> Bool {
-  browsers_name_firefox(browsers: fs_box_v3_v4_v5_faq.browsers)
+  browsers_name_firefox(browsers: extdeps.instrument.fs_box_v3_v4_v5_faq.fs_box_v3_v4_v5_faq.browsers)
 }
 
 fn datasheet_lists_firefox() -> Bool {
-  browsers_name_firefox(browsers: fs_box_v4_data_sheet.browsers)
+  browsers_name_firefox(browsers: extdeps.instrument.fs_box_v4.fs_box_v4_data_sheet.browsers)
 }
 
 fn faq_attests_extended_compliance_rewrite() -> Bool {
-  fs_box_faq_lists_box_pro_field(name: "extended compliance" as NonEmptyStr)
-    || fs_box_faq_lists_box_pro_field(name: "byte 192" as NonEmptyStr)
+  extdeps.instrument.fs_box_v3_v4_v5_faq.fs_box_faq_lists_box_pro_field(name: "extended compliance" as std.types.NonEmptyStr)
+    || extdeps.instrument.fs_box_v3_v4_v5_faq.fs_box_faq_lists_box_pro_field(name: "byte 192" as std.types.NonEmptyStr)
 }
 
-fn fs_box_internet_constraint_instruction(works_offline: Bool) -> NonEmptyStr {
+fn fs_box_internet_constraint_instruction(works_offline: Bool) -> std.types.NonEmptyStr {
   if works_offline {
-    "The FS BOX may be used offline. " as NonEmptyStr
+    "The FS BOX may be used offline. " as std.types.NonEmptyStr
   } else {
-    "Keep a stable internet connection: the FS BOX V3/V4/V5 FAQ states the tool does not work offline. " as NonEmptyStr
+    "Keep a stable internet connection: the FS BOX V3/V4/V5 FAQ states the tool does not work offline. " as std.types.NonEmptyStr
   }
 }
 
-fn current_fs_box_internet_constraint_instruction() -> NonEmptyStr {
-  fs_box_internet_constraint_instruction(works_offline: fs_box_v3_v4_v5_faq.works_offline)
+fn current_fs_box_internet_constraint_instruction() -> std.types.NonEmptyStr {
+  fs_box_internet_constraint_instruction(works_offline: extdeps.instrument.fs_box_v3_v4_v5_faq.fs_box_v3_v4_v5_faq.works_offline)
 }

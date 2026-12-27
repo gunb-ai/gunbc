@@ -1,12 +1,11 @@
 module test.claim.srv3.srv3_subsumption_witness
 
-import std.algebra { length }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn srv3_reach_is_single_hop_proxy_jump() -> Bool {
   match srv3_reach {
-    ProxyJump { jumps: js, target: _ } => length(xs: js) == 1
+    ProxyJump { jumps: js, target: _ } => std.algebra.length(xs: js) == 1
     DirectLan { host: _ } => false
     FabricTunnel { target: _ } => false
   }
@@ -165,24 +164,24 @@ fn reach_pair_agrees(kind: HostToolchainKind, host: HostIdentity) -> Bool {
 }
 
 test fn reach_access_host_is_the_target_host() -> Bool {
-  reach_pair_agrees(kind: BuildCache, host: operator_host_srv1)
-    && reach_pair_agrees(kind: BuildCache, host: operator_host_srv2)
-    && reach_pair_agrees(kind: BuildCache, host: operator_host_srv3)
-    && reach_pair_agrees(kind: BuildCache, host: operator_host_srv4)
-    && reach_pair_agrees(kind: OsInstallActuator, host: operator_host_srv3)
+  reach_pair_agrees(kind: BuildCache, host: operator_host_dc8318)
+    && reach_pair_agrees(kind: BuildCache, host: operator_host_c7e1f9)
+    && reach_pair_agrees(kind: BuildCache, host: operator_host_74c35a)
+    && reach_pair_agrees(kind: BuildCache, host: operator_host_ab7230)
+    && reach_pair_agrees(kind: OsInstallActuator, host: operator_host_74c35a)
 }
 
 test fn reach_build_cache_on_srv3_targets_srv3_not_the_actuator() -> Bool {
-  match reach_or_absent(kind: BuildCache, host: operator_host_srv3) {
+  match reach_or_absent(kind: BuildCache, host: operator_host_74c35a) {
     Present { value: reach } =>
-      reach.target.identity == operator_host_srv3
-        && reach.access.host.identity == operator_host_srv3
+      reach.target.identity == operator_host_74c35a
+        && reach.access.host.identity == operator_host_74c35a
     Absent => false
   }
 }
 
 test fn reach_os_install_actuator_on_srv3_runs_from_the_actuator_host() -> Bool {
-  match reach_or_absent(kind: OsInstallActuator, host: operator_host_srv3) {
+  match reach_or_absent(kind: OsInstallActuator, host: operator_host_74c35a) {
     Present { value: reach } =>
       match srv3_os_install_actuator_selection {
         ActuatorSelected { host: actuator } =>
@@ -204,7 +203,7 @@ test fn reach_wrong_machine_pairing_is_unwritable() -> Bool {
     access: host_identity_srv1_access,
   }
   let old_disagrees = reach_pair_agrees_for(reach: old_shape) == false
-  let honest_agrees = match reach_or_absent(kind: BuildCache, host: operator_host_srv3) {
+  let honest_agrees = match reach_or_absent(kind: BuildCache, host: operator_host_74c35a) {
     Present { value: reach } => reach_pair_agrees_for(reach: reach)
     Absent => false
   }
@@ -221,8 +220,8 @@ test fn host_toolchain_srv1_access_rows_are_one_concept() -> Bool {
 }
 
 test fn direct_access_covers_every_modeled_fleet_host() -> Bool {
-  match host_toolchain_direct_access(host: operator_host_srv3) {
-    Present { value: a } => a.host.identity == operator_host_srv3
+  match host_toolchain_direct_access(host: operator_host_74c35a) {
+    Present { value: a } => a.host.identity == operator_host_74c35a
     Absent => false
   }
 }

@@ -1,192 +1,182 @@
 module gunbc.serving.serving_reservation
 
-import std.types { List, String, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Optional, Present, Absent }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.measure { ByteSize, byte_size, measure_add, HardwareThreadCount, hardware_thread_count }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_e2d4b7 }
-import gunbc.serving.serving_host_memory { ServingEngineMemory, ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, ken_strata_engine_memory }
-import gunbc.serving.serving_layout { ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, srv3_layout, srv4_layout }
-import extdeps.systemd.systemctl { UnitFileState, UnitEnabled, UnitDisabled }
 
 type CpuRange {
-  first: Nat
-  width: HardwareThreadCount
+  first: std.nat.Nat
+  width: std.measure.HardwareThreadCount
 }
 
 type CpuSet
   = NoCpuSet
-  | CpuRanges { ranges: List<CpuRange> }
+  | CpuRanges { ranges: std.types.List<CpuRange> }
 
 type CpuReservation
   = CpuAffinity { set: CpuSet }
   | CpuExclusive { set: CpuSet }
 
-fn cpu_range_width(r: CpuRange) -> HardwareThreadCount {
+fn cpu_range_width(r: CpuRange) -> std.measure.HardwareThreadCount {
   r.width
 }
 
-fn cpu_set_width(set: CpuSet) -> HardwareThreadCount {
+fn cpu_set_width(set: CpuSet) -> std.measure.HardwareThreadCount {
   match set {
-    NoCpuSet => hardware_thread_count(count: 0)
-    CpuRanges { ranges: rs } => fold(rs, init: hardware_thread_count(count: 0), f: (acc, r) => measure_add(acc, cpu_range_width(r)))
+    NoCpuSet => std.measure.hardware_thread_count(count: 0)
+    CpuRanges { ranges: rs } => fold(rs, init: std.measure.hardware_thread_count(count: 0), f: (acc, r) => std.measure.measure_add(acc, cpu_range_width(r)))
   }
 }
 
-fn cpu_reservation_excluded_cores(r: CpuReservation) -> HardwareThreadCount {
+fn cpu_reservation_excluded_cores(r: CpuReservation) -> std.measure.HardwareThreadCount {
   match r {
-    CpuAffinity { set: _ } => hardware_thread_count(count: 0)
+    CpuAffinity { set: _ } => std.measure.hardware_thread_count(count: 0)
     CpuExclusive { set: s } => cpu_set_width(s)
   }
 }
 
-fn memory_reservation_bytes(m: ServingMemoryReading) -> Optional<ByteSize> {
+fn memory_reservation_bytes(m: gunbc.serving.serving_host_memory.ServingMemoryReading) -> std.optional.Optional<std.measure.ByteSize> {
   match m {
-    ServingMemoryRead { bytes: b, provenance: _ } => Present { value: b }
-    ServingMemoryAssumed { bytes: _, reason: _ } => Absent
-    ServingMemoryUnread { reason: _ } => Absent
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: b, provenance: _ } => std.optional.Present { value: b }
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: _, reason: _ } => std.optional.Absent
+    gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => std.optional.Absent
   }
 }
 
 type ReplicaReservation {
-  cpu: Optional<CpuReservation>
-  memory: ServingMemoryReading
+  cpu: std.optional.Optional<CpuReservation>
+  memory: gunbc.serving.serving_host_memory.ServingMemoryReading
 }
 
 type ServingHostReservation {
-  host: HostIdentity
-  replicas: List<ReplicaReservation>
+  host: product.host_identity.HostIdentity
+  replicas: std.types.List<ReplicaReservation>
 }
 
-fn layout_replica_reservations(layout: ServingLayoutResult) -> List<ReplicaReservation> {
+fn layout_replica_reservations(layout: gunbc.serving.serving_layout.ServingLayoutResult) -> std.types.List<ReplicaReservation> {
   match layout {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
       map(rs, c => ReplicaReservation {
-        cpu: Absent,
-        memory: ServingMemoryRead { bytes: c.memory_max, provenance: "derived by gunbc.serving.serving_layout serving_layout_derive for this replica group" as NonEmptyStr },
+        cpu: std.optional.Absent,
+        memory: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: c.memory_max, provenance: "derived by gunbc.serving.serving_layout serving_layout_derive for this replica group" as std.types.NonEmptyStr },
       })
-    ServingLayoutRefused { refusal: _ } => [ReplicaReservation {
-      cpu: Absent,
-      memory: ServingMemoryUnread { reason: "the host's serving layout is refused, so no replica's memory_max can be reserved" as NonEmptyStr },
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => [ReplicaReservation {
+      cpu: std.optional.Absent,
+      memory: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the host's serving layout is refused, so no replica's memory_max can be reserved" as std.types.NonEmptyStr },
     }]
   }
 }
 
-data serving_host_reservations: List<ServingHostReservation> = [
+data serving_host_reservations: std.types.List<ServingHostReservation> = [
   ServingHostReservation {
-    host: operator_host_srv3,
-    replicas: layout_replica_reservations(layout: srv3_layout),
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    replicas: layout_replica_reservations(layout: gunbc.serving.serving_layout.srv3_layout),
   },
   ServingHostReservation {
-    host: operator_host_srv4,
-    replicas: layout_replica_reservations(layout: srv4_layout),
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    replicas: layout_replica_reservations(layout: gunbc.serving.serving_layout.srv4_layout),
   },
 
   ServingHostReservation {
-    host: operator_host_e2d4b7,
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     replicas: [
       ReplicaReservation {
-        cpu: Absent,
-        memory: ken_strata_engine_memory.memory_max,
+        cpu: std.optional.Absent,
+        memory: gunbc.serving.serving_host_memory.ken_strata_engine_memory.memory_max,
       },
     ],
   },
 ]
 
-data srv14_serving_deferred_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "Delete when each butch (srv14) fact below is modelled TOGETHER with the production consumer that reads it -- port and bind with the router/deploy that reads the replica's listen address (0.0.0.0 on ports 18081/18082); the Strata release with the deploy that reproduces the byte-exact engine from an artifact digest; the GPU cards and 35 W power cap with the runner GPU-width consumer that stops counting a serving card as free; the API-key reference with the router key-state consumer that forwards it; and the hand-installed memory-cap drop-in 60-memory-cap.conf (as srv3's and srv4's are) with the future Strata engine unit renderer that renders MemoryMax/MemoryHigh/MemorySwapMax from it. Until then they are facts with no consumer over an executing route and must not be staged here." as NonEmptyStr
+data srv14_serving_deferred_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "Delete when each butch (srv14) fact below is modelled TOGETHER with the production consumer that reads it -- port and bind with the router/deploy that reads the replica's listen address (0.0.0.0 on ports 18081/18082); the Strata release with the deploy that reproduces the byte-exact engine from an artifact digest; the GPU cards and 35 W power cap with the runner GPU-width consumer that stops counting a serving card as free; the API-key reference with the router key-state consumer that forwards it; and the hand-installed memory-cap drop-in 60-memory-cap.conf (as srv3's and srv4's are) with the future Strata engine unit renderer that renders MemoryMax/MemoryHigh/MemorySwapMax from it. Until then they are facts with no consumer over an executing route and must not be staged here." as std.types.NonEmptyStr
 )
 
 type ServingUnitRetirementRead {
-  reader: NonEmptyStr
-  read_on: NonEmptyStr
-  prior_unit_file_state: UnitFileState?
+  reader: std.types.NonEmptyStr
+  read_on: std.types.NonEmptyStr
+  prior_unit_file_state: extdeps.systemd.systemctl.UnitFileState?
 }
 
 type ServingUnitBootState {
-  host: HostIdentity
-  unit: NonEmptyStr
-  unit_file_state: UnitFileState
+  host: product.host_identity.HostIdentity
+  unit: std.types.NonEmptyStr
+  unit_file_state: extdeps.systemd.systemctl.UnitFileState
   read: ServingUnitRetirementRead
 }
 
-data srv14_serving_unit_boot_states: List<ServingUnitBootState> = [
+data srv14_serving_unit_boot_states: std.types.List<ServingUnitBootState> = [
   ServingUnitBootState {
-    host: operator_host_3598aa,
-    unit: "strata-pool@a.service" as NonEmptyStr,
-    unit_file_state: UnitDisabled,
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    unit: "strata-pool@a.service" as std.types.NonEmptyStr,
+    unit_file_state: extdeps.systemd.systemctl.UnitDisabled,
     read: ServingUnitRetirementRead {
-      reader: "operator" as NonEmptyStr,
-      read_on: "2026-11-21" as NonEmptyStr,
-      prior_unit_file_state: Present { value: UnitEnabled },
+      reader: "operator" as std.types.NonEmptyStr,
+      read_on: "2026-11-21" as std.types.NonEmptyStr,
+      prior_unit_file_state: std.optional.Present { value: extdeps.systemd.systemctl.UnitEnabled },
     },
   },
   ServingUnitBootState {
-    host: operator_host_3598aa,
-    unit: "strata-pool@b.service" as NonEmptyStr,
-    unit_file_state: UnitDisabled,
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    unit: "strata-pool@b.service" as std.types.NonEmptyStr,
+    unit_file_state: extdeps.systemd.systemctl.UnitDisabled,
     read: ServingUnitRetirementRead {
-      reader: "operator" as NonEmptyStr,
-      read_on: "2026-11-21" as NonEmptyStr,
-      prior_unit_file_state: Present { value: UnitEnabled },
+      reader: "operator" as std.types.NonEmptyStr,
+      read_on: "2026-11-21" as std.types.NonEmptyStr,
+      prior_unit_file_state: std.optional.Present { value: extdeps.systemd.systemctl.UnitEnabled },
     },
   },
   ServingUnitBootState {
-    host: operator_host_3598aa,
-    unit: "strata-expert-lock.service" as NonEmptyStr,
-    unit_file_state: UnitDisabled,
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    unit: "strata-expert-lock.service" as std.types.NonEmptyStr,
+    unit_file_state: extdeps.systemd.systemctl.UnitDisabled,
     read: ServingUnitRetirementRead {
-      reader: "operator" as NonEmptyStr,
-      read_on: "2026-11-21" as NonEmptyStr,
-      prior_unit_file_state: Absent,
+      reader: "operator" as std.types.NonEmptyStr,
+      read_on: "2026-11-21" as std.types.NonEmptyStr,
+      prior_unit_file_state: std.optional.Absent,
     },
   },
 ]
 
-fn serving_unit_boot_states_on(host: HostIdentity) -> List<ServingUnitBootState> {
-  filter(srv14_serving_unit_boot_states, u => host_identity_eq(a: u.host, b: host))
+fn serving_unit_boot_states_on(host: product.host_identity.HostIdentity) -> std.types.List<ServingUnitBootState> {
+  filter(srv14_serving_unit_boot_states, u => product.host_identity.host_identity_eq(a: u.host, b: host))
 }
 
-fn host_reservations_for(host: HostIdentity) -> Optional<ServingHostReservation> {
-  match filter(serving_host_reservations, r => host_identity_eq(r.host, host)) |> first() {
-    Present { value: r } => Present { value: r }
-    Absent => Absent
+fn host_reservations_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<ServingHostReservation> {
+  match filter(serving_host_reservations, r => product.host_identity.host_identity_eq(r.host, host)) |> first() {
+    std.optional.Present { value: r } => std.optional.Present { value: r }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn cores_withheld_from_replicas(replicas: List<ReplicaReservation>) -> HardwareThreadCount {
-  fold(replicas, init: hardware_thread_count(count: 0), f: (acc, c) => match c.cpu {
-    Present { value: cpu } => measure_add(acc, cpu_reservation_excluded_cores(cpu))
-    Absent => acc
+fn cores_withheld_from_replicas(replicas: std.types.List<ReplicaReservation>) -> std.measure.HardwareThreadCount {
+  fold(replicas, init: std.measure.hardware_thread_count(count: 0), f: (acc, c) => match c.cpu {
+    std.optional.Present { value: cpu } => std.measure.measure_add(acc, cpu_reservation_excluded_cores(cpu))
+    std.optional.Absent => acc
   })
 }
 
-fn host_cores_withheld_from_runner(host: HostIdentity) -> HardwareThreadCount {
+fn host_cores_withheld_from_runner(host: product.host_identity.HostIdentity) -> std.measure.HardwareThreadCount {
   match host_reservations_for(host) {
-    Present { value: r } => cores_withheld_from_replicas(replicas: r.replicas)
-    Absent => hardware_thread_count(count: 0)
+    std.optional.Present { value: r } => cores_withheld_from_replicas(replicas: r.replicas)
+    std.optional.Absent => std.measure.hardware_thread_count(count: 0)
   }
 }
 
-fn memory_reserved_by_replicas(replicas: List<ReplicaReservation>) -> Optional<ByteSize> {
+fn memory_reserved_by_replicas(replicas: std.types.List<ReplicaReservation>) -> std.optional.Optional<std.measure.ByteSize> {
   fold(
     map(replicas, c => memory_reservation_bytes(c.memory)),
-    init: Present { value: byte_size(count: 0) },
+    init: std.optional.Present { value: std.measure.byte_size(count: 0) },
     f: (acc, charge) => match acc {
-      Absent => Absent
-      Present { value: a } => match charge {
-        Absent => Absent
-        Present { value: b } => Present { value: measure_add(a, b) }
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: a } => match charge {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: b } => std.optional.Present { value: std.measure.measure_add(a, b) }
       }
     }
   )
 }
 
-fn host_memory_reserved(host: HostIdentity) -> Optional<ByteSize> {
+fn host_memory_reserved(host: product.host_identity.HostIdentity) -> std.optional.Optional<std.measure.ByteSize> {
   match host_reservations_for(host) {
-    Absent => Present { value: byte_size(count: 0) }
-    Present { value: r } => memory_reserved_by_replicas(replicas: r.replicas)
+    std.optional.Absent => std.optional.Present { value: std.measure.byte_size(count: 0) }
+    std.optional.Present { value: r } => memory_reserved_by_replicas(replicas: r.replicas)
   }
 }

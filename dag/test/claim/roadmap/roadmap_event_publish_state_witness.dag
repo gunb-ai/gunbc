@@ -1,21 +1,15 @@
 module test.claim.roadmap.roadmap_event_publish_state_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import std.algebra { string_contains }
-import gunbc.roadmap.roadmap_event_carrier {
-  EventPublishState, Unpublished, Published, PublishedCoordinateUnread,
-  EventPublication, roadmap_event_publish_state_report,
-}
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 test fn publish_state_reports_each_arm_as_its_own_fact() -> Bool {
-  let unpub = roadmap_event_publish_state_report(state: Unpublished)
-  let pub = roadmap_event_publish_state_report(state: Published { publication: EventPublication { remote: "origin" as NonEmptyStr, ref_name: "refs/heads/roadmap-events" as NonEmptyStr, commit: "abc123def456" as NonEmptyStr } })
-  let unread = roadmap_event_publish_state_report(state: PublishedCoordinateUnread { exit_code: 128, stderr: "fatal: ambiguous argument 'HEAD'" })
+  let unpub = gunbc.roadmap.roadmap_event_carrier.roadmap_event_publish_state_report(state: gunbc.roadmap.roadmap_event_carrier.Unpublished)
+  let pub = gunbc.roadmap.roadmap_event_carrier.roadmap_event_publish_state_report(state: gunbc.roadmap.roadmap_event_carrier.Published { publication: gunbc.roadmap.roadmap_event_carrier.EventPublication { remote: "origin" as std.types.NonEmptyStr, ref_name: "refs/heads/roadmap-events" as std.types.NonEmptyStr, commit: "abc123def456" as std.types.NonEmptyStr } })
+  let unread = gunbc.roadmap.roadmap_event_carrier.roadmap_event_publish_state_report(state: gunbc.roadmap.roadmap_event_carrier.PublishedCoordinateUnread { exit_code: 128, stderr: "fatal: ambiguous argument 'HEAD'" })
   claim("the unpublished state reports its own word", unpub == "unpublished")
     && claim("the published state names the commit, the ref and the remote", pub == "published abc123def456 to refs/heads/roadmap-events on origin")
-    && claim("the rev-parse-fail state is its OWN arm, not the unpublished silence", unread != unpub && string_contains(s: unread, pattern: "published-but-unread"))
-    && claim("the rev-parse-fail state carries the failed readback's exit code", string_contains(s: unread, pattern: "exit 128"))
-    && claim("the rev-parse-fail state carries the failed readback's stderr", string_contains(s: unread, pattern: "ambiguous argument"))
+    && claim("the rev-parse-fail state is its OWN arm, not the unpublished silence", unread != unpub && std.algebra.string_contains(s: unread, pattern: "published-but-unread"))
+    && claim("the rev-parse-fail state carries the failed readback's exit code", std.algebra.string_contains(s: unread, pattern: "exit 128"))
+    && claim("the rev-parse-fail state carries the failed readback's stderr", std.algebra.string_contains(s: unread, pattern: "ambiguous argument"))
 }

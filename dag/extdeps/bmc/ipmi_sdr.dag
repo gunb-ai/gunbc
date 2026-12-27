@@ -1,25 +1,19 @@
 module extdeps.bmc.ipmi_sdr
 
-import std.algebra { list_find_first, string_contains, trim }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { Celsius, Percent, RevolutionsPerMinute, celsius, percent, rpm }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "linux.die.net/man/1/ipmitool"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmi_sdr",
       decl_name: "SdrTypeLine",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,11 +21,11 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type SdrTypeLine {
-  name: NonEmptyStr
-  sensor_number: NonEmptyStr
-  status: NonEmptyStr
-  entity_id: NonEmptyStr
-  reading_text: NonEmptyStr
+  name: std.types.NonEmptyStr
+  sensor_number: std.types.NonEmptyStr
+  status: std.types.NonEmptyStr
+  entity_id: std.types.NonEmptyStr
+  reading_text: std.types.NonEmptyStr
 }
 
 fn sdr_type_line_text(line: SdrTypeLine) -> String {
@@ -55,15 +49,15 @@ fn sdr_decode_line(text: String) -> SdrLineResult {
 }
 
 type SdrRowCells {
-  name: NonEmptyStr
-  sensor_number: NonEmptyStr
-  status: NonEmptyStr
-  entity_id: NonEmptyStr
-  reading_text: NonEmptyStr?
+  name: std.types.NonEmptyStr
+  sensor_number: std.types.NonEmptyStr
+  status: std.types.NonEmptyStr
+  entity_id: std.types.NonEmptyStr
+  reading_text: std.types.NonEmptyStr?
 }
 
 fn sdr_row_cells(text: String) -> SdrRowCells? {
-  let fields = split(s: text, delimiter: "|") |> map(f => trim(f))
+  let fields = split(s: text, delimiter: "|") |> map(f => std.algebra.trim(f))
   if fields.length() != 5 {
     none
   } else {
@@ -83,16 +77,16 @@ fn sdr_row_cells(text: String) -> SdrRowCells? {
   }
 }
 
-fn sdr_field_at(fields: List<String>, index: Int) -> NonEmptyStr? {
+fn sdr_field_at(fields: std.types.List<String>, index: Int) -> std.types.NonEmptyStr? {
   match fields.skip(n: index).first() {
     Absent => Absent
-    Present { value: f } => if trim(f) == "" { none } else { Present { value: f as NonEmptyStr } }
+    Present { value: f } => if std.algebra.trim(f) == "" { none } else { Present { value: f as std.types.NonEmptyStr } }
   }
 }
 
 type SdrEmptyReadingRow {
-  name: NonEmptyStr
-  status: NonEmptyStr
+  name: std.types.NonEmptyStr
+  status: std.types.NonEmptyStr
   text: String
 }
 
@@ -106,28 +100,28 @@ fn sdr_empty_reading_row(text: String) -> SdrEmptyReadingRow? {
   }
 }
 
-fn sdr_decode_lines(stdout: String) -> List<SdrLineResult> {
+fn sdr_decode_lines(stdout: String) -> std.types.List<SdrLineResult> {
   split(s: stdout, delimiter: "\n")
-    |> filter(l => trim(l) != "")
+    |> filter(l => std.algebra.trim(l) != "")
     |> map(l => sdr_decode_line(text: l))
 }
 
 type SdrFanReading
-  = SdrFanRpm { speed: RevolutionsPerMinute }
-  | SdrFanDuty { duty: Percent }
+  = SdrFanRpm { speed: std.measure.RevolutionsPerMinute }
+  | SdrFanDuty { duty: std.measure.Percent }
   | SdrFanNoReading
   | SdrFanReadingUnrecognised { text: String }
 
-fn sdr_reading_words(reading_text: NonEmptyStr) -> List<String> {
-  split(s: trim(reading_text as String), delimiter: " ") |> filter(w => trim(w) != "")
+fn sdr_reading_words(reading_text: std.types.NonEmptyStr) -> std.types.List<String> {
+  split(s: std.algebra.trim(reading_text as String), delimiter: " ") |> filter(w => std.algebra.trim(w) != "")
 }
 
-fn sdr_reading_is_absent_sentinel(reading_text: NonEmptyStr) -> Bool {
-  let t = trim(reading_text as String)
+fn sdr_reading_is_absent_sentinel(reading_text: std.types.NonEmptyStr) -> Bool {
+  let t = std.algebra.trim(reading_text as String)
   t == "No Reading" || t == "Disabled" || t == "ns"
 }
 
-fn sdr_fan_reading(reading_text: NonEmptyStr) -> SdrFanReading {
+fn sdr_fan_reading(reading_text: std.types.NonEmptyStr) -> SdrFanReading {
   let words = sdr_reading_words(reading_text: reading_text)
   if sdr_reading_is_absent_sentinel(reading_text: reading_text) {
     SdrFanNoReading
@@ -138,14 +132,14 @@ fn sdr_fan_reading(reading_text: NonEmptyStr) -> SdrFanReading {
       Absent => SdrFanReadingUnrecognised { text: reading_text as String }
       Present { value: magnitude } => match sdr_field_at(fields: words, index: 1) {
         Absent => SdrFanReadingUnrecognised { text: reading_text as String }
-        Present { value: unit } => match parse_int(s: trim(magnitude)) {
+        Present { value: unit } => match parse_int(s: std.algebra.trim(magnitude)) {
           Absent => SdrFanReadingUnrecognised { text: reading_text as String }
           Present { value: n } => if n < 0 {
             SdrFanReadingUnrecognised { text: reading_text as String }
           } else if unit == "RPM" {
-            SdrFanRpm { speed: rpm(n) }
+            SdrFanRpm { speed: std.measure.rpm(n) }
           } else if unit == "percent" {
-            SdrFanDuty { duty: percent(n) }
+            SdrFanDuty { duty: std.measure.percent(n) }
           } else {
             SdrFanReadingUnrecognised { text: reading_text as String }
           }
@@ -156,11 +150,11 @@ fn sdr_fan_reading(reading_text: NonEmptyStr) -> SdrFanReading {
 }
 
 type SdrTemperatureReading
-  = SdrTemperatureDegreesC { degrees: Celsius }
+  = SdrTemperatureDegreesC { degrees: std.measure.Celsius }
   | SdrTemperatureNoReading
   | SdrTemperatureUnrecognised { text: String }
 
-fn sdr_temperature_reading(reading_text: NonEmptyStr) -> SdrTemperatureReading {
+fn sdr_temperature_reading(reading_text: std.types.NonEmptyStr) -> SdrTemperatureReading {
   let words = sdr_reading_words(reading_text: reading_text)
   if sdr_reading_is_absent_sentinel(reading_text: reading_text) {
     SdrTemperatureNoReading
@@ -169,12 +163,12 @@ fn sdr_temperature_reading(reading_text: NonEmptyStr) -> SdrTemperatureReading {
   } else {
     match words.first() {
       Absent => SdrTemperatureUnrecognised { text: reading_text as String }
-      Present { value: magnitude } => match parse_int(s: trim(magnitude)) {
+      Present { value: magnitude } => match parse_int(s: std.algebra.trim(magnitude)) {
         Absent => SdrTemperatureUnrecognised { text: reading_text as String }
         Present { value: n } => match sdr_field_at(fields: words, index: 1) {
           Absent => SdrTemperatureUnrecognised { text: reading_text as String }
           Present { value: unit } => if unit == "degrees" {
-            SdrTemperatureDegreesC { degrees: celsius(n) }
+            SdrTemperatureDegreesC { degrees: std.measure.celsius(n) }
           } else {
             SdrTemperatureUnrecognised { text: reading_text as String }
           }
@@ -184,21 +178,21 @@ fn sdr_temperature_reading(reading_text: NonEmptyStr) -> SdrTemperatureReading {
   }
 }
 
-fn sdr_decoded_lines(results: List<SdrLineResult>) -> List<SdrTypeLine> {
+fn sdr_decoded_lines(results: std.types.List<SdrLineResult>) -> std.types.List<SdrTypeLine> {
   fold(results, init: [], f: (acc, r) => match r {
     SdrLineDecoded { line: l } => acc.append(l)
     SdrLineUnstructured { text: _ } => acc
   })
 }
 
-fn sdr_unstructured_texts(results: List<SdrLineResult>) -> List<String> {
+fn sdr_unstructured_texts(results: std.types.List<SdrLineResult>) -> std.types.List<String> {
   flat_map(results, r => match r {
     SdrLineDecoded { line: _ } => []
     SdrLineUnstructured { text: t } => [t]
   })
 }
 
-fn sdr_unrecognised_temperature_texts(results: List<SdrLineResult>) -> List<String> {
+fn sdr_unrecognised_temperature_texts(results: std.types.List<SdrLineResult>) -> std.types.List<String> {
   flat_map(results, r => match r {
     SdrLineUnstructured { text: _ } => []
     SdrLineDecoded { line: l } => match sdr_temperature_reading(reading_text: l.reading_text) {
@@ -215,7 +209,7 @@ type SdrTemperaturePublication
   | TemperatureUndecodable
   | TemperatureNoSensorRows
 
-fn sdr_temperature_publication(results: List<SdrLineResult>) -> SdrTemperaturePublication {
+fn sdr_temperature_publication(results: std.types.List<SdrLineResult>) -> SdrTemperaturePublication {
   if results.length() == 0 {
     TemperatureNoSensorRows
   } else {
@@ -243,11 +237,11 @@ fn sdr_temperature_publication(results: List<SdrLineResult>) -> SdrTemperaturePu
 type SdrVerboseRecord {
   name: String
   number_hex: String
-  detail_lines: List<String>
+  detail_lines: std.types.List<String>
 }
 
 type SdrVerboseReadout
-  = SdrVerboseRead { records: List<SdrVerboseRecord> }
+  = SdrVerboseRead { records: std.types.List<SdrVerboseRecord> }
   | SdrVerboseEmptyRepository
   | SdrVerboseUnreadable
 
@@ -257,9 +251,9 @@ type SdrBlockTyping
   | SdrBlockTypingAmbiguous
   | SdrBlockUntyped
 
-data ipmitool_sdr_threshold_test_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ipmitool_sdr_threshold_test_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ipmitool/ipmitool/blob/be11d948/include/ipmitool/ipmi_sdr.h#L427"
   }
 }
@@ -267,21 +261,21 @@ data ipmitool_sdr_threshold_test_authority: ExternalAuthority = ExternalAuthorit
 fn sdr_detail_line_begins_with_typing_label(line: String) -> Bool {
   match sdr_field_at(fields: split(s: line, delimiter: "("), index: 0) {
     Absent => false
-    Present { value: head } => trim(head) == "Sensor Type"
+    Present { value: head } => std.algebra.trim(head) == "Sensor Type"
   }
 }
 
 fn sdr_typing_line_is_threshold(line: String) -> Bool {
   match sdr_field_at(fields: split(s: line, delimiter: ": "), index: 0) {
     Absent => false
-    Present { value: head } => trim(head) == "Sensor Type (Threshold)"
+    Present { value: head } => std.algebra.trim(head) == "Sensor Type (Threshold)"
   }
 }
 
 fn sdr_typing_line_is_discrete(line: String) -> Bool {
   match sdr_field_at(fields: split(s: line, delimiter: ": "), index: 0) {
     Absent => false
-    Present { value: head } => trim(head) == "Sensor Type (Discrete)"
+    Present { value: head } => std.algebra.trim(head) == "Sensor Type (Discrete)"
   }
 }
 
@@ -306,7 +300,7 @@ type SdrBlockId {
 }
 
 fn sdr_block_id(value: String) -> SdrBlockId? {
-  let opened = split(s: value, delimiter: " (") |> map(p => trim(p))
+  let opened = split(s: value, delimiter: " (") |> map(p => std.algebra.trim(p))
   if opened.length() != 2 {
     none
   } else {
@@ -315,13 +309,13 @@ fn sdr_block_id(value: String) -> SdrBlockId? {
       Present { value: nm } => match sdr_field_at(fields: opened, index: 1) {
         Absent => none
         Present { value: closed } => {
-          let hexes = split(s: closed, delimiter: ")") |> map(h => trim(h))
+          let hexes = split(s: closed, delimiter: ")") |> map(h => std.algebra.trim(h))
           if hexes.length() != 2 {
             none
           } else {
             match sdr_field_at(fields: hexes, index: 0) {
               Absent => none
-              Present { value: hx } => if string_contains(s: hx, pattern: "0x") {
+              Present { value: hx } => if std.algebra.string_contains(s: hx, pattern: "0x") {
                 Present { value: SdrBlockId { name: nm, number_hex: hx } }
               } else {
                 none
@@ -335,7 +329,7 @@ fn sdr_block_id(value: String) -> SdrBlockId? {
 }
 
 fn sdr_block_open(text: String) -> SdrVerboseRecord? {
-  let parts = split(s: trim(text), delimiter: " : ") |> map(p => trim(p))
+  let parts = split(s: std.algebra.trim(text), delimiter: " : ") |> map(p => std.algebra.trim(p))
   if parts.length() != 2 {
     none
   } else {
@@ -356,7 +350,7 @@ fn sdr_block_open(text: String) -> SdrVerboseRecord? {
   }
 }
 
-fn sdr_verbose_group(lines: List<String>, current: SdrVerboseRecord?, acc: List<SdrVerboseRecord>) -> List<SdrVerboseRecord> {
+fn sdr_verbose_group(lines: std.types.List<String>, current: SdrVerboseRecord?, acc: std.types.List<SdrVerboseRecord>) -> std.types.List<SdrVerboseRecord> {
   match lines {
     Empty => match current {
       Present { value: r } => acc.concat([r])
@@ -368,7 +362,7 @@ fn sdr_verbose_group(lines: List<String>, current: SdrVerboseRecord?, acc: List<
         Absent => sdr_verbose_group(lines: rest, current: opened, acc: acc)
       }
       Absent => match current {
-        Present { value: r } => if trim(line) == "" {
+        Present { value: r } => if std.algebra.trim(line) == "" {
           sdr_verbose_group(lines: rest, current: current, acc: acc)
         } else {
           sdr_verbose_group(lines: rest, current: SdrVerboseRecord { name: r.name, number_hex: r.number_hex, detail_lines: r.detail_lines.concat([line]) }, acc: acc)

@@ -1,17 +1,5 @@
 module gunbc.runner.runner_user_session_receipt
 
-import std.types { String, Bool, Int, List, Timestamp }
-import std.algebra { trim }
-import std.list { sole_where, SoleMatchNone, SoleMatchRepeated, SoleMatchOne }
-import std.measure { Second, second, second_count }
-import std.optional { Optional, Present, Absent }
-import product.host_identity { HostIdentity }
-import extdeps.systemd.loginctl { LoginctlLingerReading, LoginctlLingerEnabled, LoginctlLingerDisabled, LoginctlLingerUnread }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_wire_text }
-import extdeps.tools.gh { gh_run_download_argv, gh_run_download_command }
-import extdeps.exec.command { ArgvCommand }
-import gunbc.repository { gunbc_repository }
-import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
 
 type UserSessionLingerEnable
   = UserSessionLingerEnableOk
@@ -25,7 +13,7 @@ fn user_session_answer_of(exit_code: Int, stderr: String) -> UserSessionAnswer {
   if exit_code == 0 {
     UserSessionAnswered
   } else {
-    UserSessionNotAnswered { cause: join(["systemctl --user show-environment exit ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+    UserSessionNotAnswered { cause: join(["systemctl --user show-environment exit ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") }
   }
 }
 
@@ -38,9 +26,9 @@ fn user_session_answer_text(a: UserSessionAnswer) -> String {
 
 type RunnerUserSessionConvergeReceipt {
   host: String,
-  probed_at: Timestamp,
+  probed_at: std.types.Timestamp,
   enable_linger: UserSessionLingerEnable,
-  linger: LoginctlLingerReading,
+  linger: extdeps.systemd.loginctl.LoginctlLingerReading,
   bus: UserSessionAnswer,
 }
 
@@ -49,24 +37,24 @@ data runner_user_session_converge_mode_wire: String = "runner_user_session_conve
 data runner_user_session_converge_receipt_path: String = "target/runner-user-session-converge-receipt.txt"
 
 fn runner_user_session_converge_receipt_file_name() -> String {
-  match runner_user_session_converge_receipt_path.split(delimiter: "/").last() { Present { value: n } => n  Absent => runner_user_session_converge_receipt_path }
+  match runner_user_session_converge_receipt_path.split(delimiter: "/").last() { std.optional.Present { value: n } => n  std.optional.Absent => runner_user_session_converge_receipt_path }
 }
 
 data runner_user_session_converge_receipt_artifact_name: String = "runner-user-session-converge-receipt"
 
-fn runner_user_session_converge_receipt_read_argv(run: GitHubWorkflowRunId, into: String) -> List<String> {
-  gh_run_download_argv(
-    run_id: github_workflow_run_id_wire_text(id: run),
-    repo: gunbc_repository.full_name,
+fn runner_user_session_converge_receipt_read_argv(run: extdeps.github.workflow_runs.GitHubWorkflowRunId, into: String) -> std.types.List<String> {
+  extdeps.tools.gh.gh_run_download_argv(
+    run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run),
+    repo: gunbc.repository.gunbc_repository.full_name,
     artifact: runner_user_session_converge_receipt_artifact_name,
     dir: into,
   )
 }
 
-fn runner_user_session_converge_receipt_read_command(run: GitHubWorkflowRunId, into: String) -> ArgvCommand {
-  gh_run_download_command(
-    run_id: github_workflow_run_id_wire_text(id: run),
-    repo: gunbc_repository.full_name,
+fn runner_user_session_converge_receipt_read_command(run: extdeps.github.workflow_runs.GitHubWorkflowRunId, into: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gh.gh_run_download_command(
+    run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run),
+    repo: gunbc.repository.gunbc_repository.full_name,
     artifact: runner_user_session_converge_receipt_artifact_name,
     dir: into,
   )
@@ -86,7 +74,7 @@ data runner_user_session_receipt_bus_prefix: String = "user_manager="
 data runner_user_session_receipt_answer_answered: String = "answered"
 data runner_user_session_receipt_answer_not_answered: String = "not-answered cause="
 
-fn runner_user_session_receipt_header_line(host: String, job_user: String, probed_at: Timestamp) -> String {
+fn runner_user_session_receipt_header_line(host: String, job_user: String, probed_at: std.types.Timestamp) -> String {
   join(
     [
       runner_user_session_receipt_header_prefix,
@@ -108,11 +96,11 @@ fn runner_user_session_receipt_enable_linger_line(enable: UserSessionLingerEnabl
   }
 }
 
-fn runner_user_session_receipt_linger_line(reading: LoginctlLingerReading) -> String {
+fn runner_user_session_receipt_linger_line(reading: extdeps.systemd.loginctl.LoginctlLingerReading) -> String {
   match reading {
-    LoginctlLingerEnabled => concat(runner_user_session_receipt_linger_prefix, runner_user_session_receipt_linger_yes)
-    LoginctlLingerDisabled => concat(runner_user_session_receipt_linger_prefix, runner_user_session_receipt_linger_no)
-    LoginctlLingerUnread { cause: c } => join([runner_user_session_receipt_linger_prefix, runner_user_session_receipt_linger_unread, c], "")
+    extdeps.systemd.loginctl.LoginctlLingerEnabled => concat(runner_user_session_receipt_linger_prefix, runner_user_session_receipt_linger_yes)
+    extdeps.systemd.loginctl.LoginctlLingerDisabled => concat(runner_user_session_receipt_linger_prefix, runner_user_session_receipt_linger_no)
+    extdeps.systemd.loginctl.LoginctlLingerUnread { cause: c } => join([runner_user_session_receipt_linger_prefix, runner_user_session_receipt_linger_unread, c], "")
   }
 }
 
@@ -132,11 +120,11 @@ fn runner_user_session_converge_receipt_document_text(receipt: RunnerUserSession
   )
 }
 
-fn receipt_sole(xs: List<String>, prefix: String) -> Optional<String> {
-  match sole_where(xs: xs, keep: l => starts_with(s: l, prefix: prefix)) {
-    SoleMatchOne { value: l } => Present { value: l }
-    SoleMatchNone => Absent
-    SoleMatchRepeated { occurrences: _ } => Absent
+fn receipt_sole(xs: std.types.List<String>, prefix: String) -> std.optional.Optional<String> {
+  match std.list.sole_where(xs: xs, keep: l => starts_with(s: l, prefix: prefix)) {
+    std.list.SoleMatchOne { value: l } => std.optional.Present { value: l }
+    std.list.SoleMatchNone => std.optional.Absent
+    std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
   }
 }
 
@@ -148,38 +136,38 @@ fn receipt_after(line: String, prefix: String) -> String {
   }
 }
 
-fn parse_runner_user_session_converge_receipt(text: String) -> Optional<RunnerUserSessionConvergeReceipt> {
+fn parse_runner_user_session_converge_receipt(text: String) -> std.optional.Optional<RunnerUserSessionConvergeReceipt> {
   let lines = split(s: text, delimiter: "\n")
   let header = receipt_sole(xs: lines, prefix: runner_user_session_receipt_header_prefix)
   let enable_line = receipt_sole(xs: lines, prefix: runner_user_session_receipt_enable_linger_prefix)
   let linger_line = receipt_sole(xs: lines, prefix: runner_user_session_receipt_linger_prefix)
   let bus_line = receipt_sole(xs: lines, prefix: runner_user_session_receipt_bus_prefix)
   match header {
-    Absent => Absent
-    Present { value: h } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: h } =>
       match enable_line {
-        Absent => Absent
-        Present { value: e } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: e } =>
           match linger_line {
-            Absent => Absent
-            Present { value: g } =>
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: g } =>
               match bus_line {
-                Absent => Absent
-                Present { value: b } =>
+                std.optional.Absent => std.optional.Absent
+                std.optional.Present { value: b } =>
                   let after = receipt_after(line: h, prefix: runner_user_session_receipt_header_prefix)
                   let words = split(s: after, delimiter: " ")
                   match words.first() {
-                    Absent => Absent
-                    Present { value: w } =>
+                    std.optional.Absent => std.optional.Absent
+                    std.optional.Present { value: w } =>
                       match receipt_sole(xs: words, prefix: runner_user_session_receipt_probed_at_prefix) {
-                        Absent => Absent
-                        Present { value: t } =>
-                          if string_length(s: trim(s: w)) == 0 {
-                            Absent
+                        std.optional.Absent => std.optional.Absent
+                        std.optional.Present { value: t } =>
+                          if string_length(s: std.algebra.trim(s: w)) == 0 {
+                            std.optional.Absent
                           } else {
-                            Present {
+                            std.optional.Present {
                               value: RunnerUserSessionConvergeReceipt {
-                                host: trim(s: w),
+                                host: std.algebra.trim(s: w),
                                 probed_at: receipt_after(line: t, prefix: runner_user_session_receipt_probed_at_prefix),
                                 enable_linger: parse_user_session_linger_enable(rest: receipt_after(line: e, prefix: runner_user_session_receipt_enable_linger_prefix)),
                                 linger: parse_loginctl_linger_reading(rest: receipt_after(line: g, prefix: runner_user_session_receipt_linger_prefix)),
@@ -196,25 +184,25 @@ fn parse_runner_user_session_converge_receipt(text: String) -> Optional<RunnerUs
 }
 
 fn parse_user_session_linger_enable(rest: String) -> UserSessionLingerEnable {
-  let v = trim(s: rest)
+  let v = std.algebra.trim(s: rest)
   if v == runner_user_session_receipt_enable_linger_ok { UserSessionLingerEnableOk } else { UserSessionLingerEnableFailed { cause: v } }
 }
 
-fn parse_loginctl_linger_reading(rest: String) -> LoginctlLingerReading {
-  let v = trim(s: rest)
+fn parse_loginctl_linger_reading(rest: String) -> extdeps.systemd.loginctl.LoginctlLingerReading {
+  let v = std.algebra.trim(s: rest)
   if v == runner_user_session_receipt_linger_yes {
-    LoginctlLingerEnabled
+    extdeps.systemd.loginctl.LoginctlLingerEnabled
   } else if v == runner_user_session_receipt_linger_no {
-    LoginctlLingerDisabled
+    extdeps.systemd.loginctl.LoginctlLingerDisabled
   } else if starts_with(s: v, prefix: runner_user_session_receipt_linger_unread) {
-    LoginctlLingerUnread { cause: receipt_after(line: v, prefix: runner_user_session_receipt_linger_unread) }
+    extdeps.systemd.loginctl.LoginctlLingerUnread { cause: receipt_after(line: v, prefix: runner_user_session_receipt_linger_unread) }
   } else {
-    LoginctlLingerUnread { cause: v }
+    extdeps.systemd.loginctl.LoginctlLingerUnread { cause: v }
   }
 }
 
 fn parse_user_session_answer(rest: String) -> UserSessionAnswer {
-  let v = trim(s: rest)
+  let v = std.algebra.trim(s: rest)
   if v == runner_user_session_receipt_answer_answered {
     UserSessionAnswered
   } else if starts_with(s: v, prefix: runner_user_session_receipt_answer_not_answered) {
@@ -225,54 +213,54 @@ fn parse_user_session_answer(rest: String) -> UserSessionAnswer {
 }
 
 type RunnerUserSessionReceiptInput
-  = ReceiptSupplied { value: RunnerUserSessionConvergeReceipt, read_at: Timestamp }
+  = ReceiptSupplied { value: RunnerUserSessionConvergeReceipt, read_at: std.types.Timestamp }
   | ReceiptUnreadable { why: String }
   | ReceiptAbsent
 
-fn runner_user_session_receipt_input_of_text(text: String, read_at: Timestamp) -> RunnerUserSessionReceiptInput {
+fn runner_user_session_receipt_input_of_text(text: String, read_at: std.types.Timestamp) -> RunnerUserSessionReceiptInput {
   match parse_runner_user_session_converge_receipt(text: text) {
-    Present { value: r } => ReceiptSupplied { value: r, read_at: read_at }
-    Absent => ReceiptUnreadable { why: "the bytes read from the converge receipt artifact did not parse: the document must carry a 'runner_user_session_converge host=' header with its probed_at= word and the enable_linger=, linger= and user_manager= reading lines" }
+    std.optional.Present { value: r } => ReceiptSupplied { value: r, read_at: read_at }
+    std.optional.Absent => ReceiptUnreadable { why: "the bytes read from the converge receipt artifact did not parse: the document must carry a 'runner_user_session_converge host=' header with its probed_at= word and the enable_linger=, linger= and user_manager= reading lines" }
   }
 }
 
-fn runner_user_session_converge_receipt_failure(receipt: RunnerUserSessionConvergeReceipt) -> Optional<String> {
+fn runner_user_session_converge_receipt_failure(receipt: RunnerUserSessionConvergeReceipt) -> std.optional.Optional<String> {
   match receipt.enable_linger {
     UserSessionLingerEnableOk =>
       match receipt.linger {
-        LoginctlLingerEnabled =>
+        extdeps.systemd.loginctl.LoginctlLingerEnabled =>
           match receipt.bus {
-            UserSessionAnswered => Absent
-            UserSessionNotAnswered { cause: c } => Present { value: join(["the user manager did not answer over /run/user/<uid>/bus: ", c], "") }
+            UserSessionAnswered => std.optional.Absent
+            UserSessionNotAnswered { cause: c } => std.optional.Present { value: join(["the user manager did not answer over /run/user/<uid>/bus: ", c], "") }
           }
-        LoginctlLingerDisabled => Present { value: "logind reported Linger != yes for the job account" }
-        LoginctlLingerUnread { cause: c } => Present { value: join(["the Linger reading was unreadable: ", c], "") }
+        extdeps.systemd.loginctl.LoginctlLingerDisabled => std.optional.Present { value: "logind reported Linger != yes for the job account" }
+        extdeps.systemd.loginctl.LoginctlLingerUnread { cause: c } => std.optional.Present { value: join(["the Linger reading was unreadable: ", c], "") }
       }
-    UserSessionLingerEnableFailed { cause: c } => Present { value: join(["loginctl enable-linger failed: ", c], "") }
+    UserSessionLingerEnableFailed { cause: c } => std.optional.Present { value: join(["loginctl enable-linger failed: ", c], "") }
   }
 }
 
-fn runner_user_session_converge_receipt_names_host(receipt: RunnerUserSessionConvergeReceipt, host: HostIdentity) -> Bool {
+fn runner_user_session_converge_receipt_names_host(receipt: RunnerUserSessionConvergeReceipt, host: product.host_identity.HostIdentity) -> Bool {
   receipt.host == (host as String)
 }
 
-data runner_user_session_converge_receipt_max_age: Second = second(count: 259200)
+data runner_user_session_converge_receipt_max_age: std.measure.Second = std.measure.second(count: 259200)
 
-fn runner_user_session_converge_receipt_staleness(receipt: RunnerUserSessionConvergeReceipt, read_at: Timestamp) -> Optional<String> {
-  if !utc_instant_is_canonical(t: receipt.probed_at) {
-    Present { value: join(["the converge receipt's probed_at is not a canonical UTC instant, so the receipt cannot be aged: ", receipt.probed_at], "") }
-  } else if !utc_instant_is_canonical(t: read_at) {
-    Present { value: join(["the instant the converge receipt was read at is not a canonical UTC instant, so the receipt cannot be aged: ", read_at], "") }
+fn runner_user_session_converge_receipt_staleness(receipt: RunnerUserSessionConvergeReceipt, read_at: std.types.Timestamp) -> std.optional.Optional<String> {
+  if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: receipt.probed_at) {
+    std.optional.Present { value: join(["the converge receipt's probed_at is not a canonical UTC instant, so the receipt cannot be aged: ", receipt.probed_at], "") }
+  } else if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: read_at) {
+    std.optional.Present { value: join(["the instant the converge receipt was read at is not a canonical UTC instant, so the receipt cannot be aged: ", read_at], "") }
   } else {
-    let age = utc_instant_seconds_after(later: read_at, earlier: receipt.probed_at)
+    let age = gunbc.auth.approval_capability.utc_instant_seconds_after(later: read_at, earlier: receipt.probed_at)
     if age < 0 {
-      Present { value: "the converge receipt was probed after the instant it was read, so one of the two clocks is wrong" }
-    } else if age > second_count(s: runner_user_session_converge_receipt_max_age) {
-      Present {
+      std.optional.Present { value: "the converge receipt was probed after the instant it was read, so one of the two clocks is wrong" }
+    } else if age > std.measure.second_count(s: runner_user_session_converge_receipt_max_age) {
+      std.optional.Present {
         value: join(
           [
             "the converge receipt is older than the declared freshness bound of ",
-            to_string(value: second_count(s: runner_user_session_converge_receipt_max_age)),
+            to_string(value: std.measure.second_count(s: runner_user_session_converge_receipt_max_age)),
             " seconds (probed at ",
             receipt.probed_at,
             "); the converge leg has not re-checked this host recently enough for the document to be evidence",
@@ -281,7 +269,7 @@ fn runner_user_session_converge_receipt_staleness(receipt: RunnerUserSessionConv
         )
       }
     } else {
-      Absent
+      std.optional.Absent
     }
   }
 }

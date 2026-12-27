@@ -1,10 +1,5 @@
 module std.decimal
 
-import std.types { String, Int, Bool, range }
-import std.error_primitives { pure_dag_seam_unreachable_int }
-import std.render_repeat_string_bootstrap { repeat_string }
-import std.host_text { concat_separated }
-import std.checked_arithmetic { CheckedInt, CheckedIntReady, CheckedIntOverflow, IntegerOverflow, checked_int_multiply, checked_int_subtract }
 
 fn decimal_pow10(exponent: Int) -> Int {
   if exponent <= 0 {
@@ -19,7 +14,7 @@ fn zero_pad_left(digits: String, width: Int) -> String {
   if have >= width {
     digits
   } else {
-    concat_separated(fields: [repeat_string(s: "0", n: width - have), digits], separator: "")
+    std.host_text.concat_separated(fields: [std.render_repeat_string_bootstrap.repeat_string(s: "0", n: width - have), digits], separator: "")
   }
 }
 
@@ -30,7 +25,7 @@ fn fixed_point_wire(value: Int, decimals: Int) -> String {
   if frac == 0 {
     to_string(whole)
   } else {
-    concat_separated(fields: [to_string(whole), ".", zero_pad_left(digits: to_string(frac), width: decimals)], separator: "")
+    std.host_text.concat_separated(fields: [to_string(whole), ".", zero_pad_left(digits: to_string(frac), width: decimals)], separator: "")
   }
 }
 
@@ -67,7 +62,7 @@ fn admit_exact_decimal(units: Int, fraction_digits: Int) -> ExactDecimalAdmissio
 
 fn canonical_exact_decimal(d: ExactDecimal) -> ExactDecimal {
   if d.fraction_digits < 0 {
-    ExactDecimal { units: pure_dag_seam_unreachable_int(), fraction_digits: 0 }
+    ExactDecimal { units: std.error_primitives.pure_dag_seam_unreachable_int(), fraction_digits: 0 }
   } else if d.fraction_digits == 0 {
     ExactDecimal { units: d.units, fraction_digits: 0 }
   } else if d.units - ((d.units / 10) * 10) == 0 {
@@ -85,24 +80,24 @@ fn exact_decimal_equal(a: ExactDecimal, b: ExactDecimal) -> Bool {
 
 type ExactDecimalDifference
   = ExactDifference { value: ExactDecimal }
-  | ExactDifferenceUnrepresentable { cause: IntegerOverflow }
+  | ExactDifferenceUnrepresentable { cause: std.checked_arithmetic.IntegerOverflow }
   | ExactDifferenceOperandScaleRefused { observed_fraction_digits: Int }
 
-fn checked_decimal_pow10(exponent: Int) -> CheckedInt {
+fn checked_decimal_pow10(exponent: Int) -> std.checked_arithmetic.CheckedInt {
   if exponent <= 0 {
-    CheckedIntReady { value: 1 }
+    std.checked_arithmetic.CheckedIntReady { value: 1 }
   } else {
     match checked_decimal_pow10(exponent: exponent - 1) {
-      CheckedIntReady { value: p } => checked_int_multiply(a: p, b: 10)
-      CheckedIntOverflow { cause: c } => CheckedIntOverflow { cause: c }
+      std.checked_arithmetic.CheckedIntReady { value: p } => std.checked_arithmetic.checked_int_multiply(a: p, b: 10)
+      std.checked_arithmetic.CheckedIntOverflow { cause: c } => std.checked_arithmetic.CheckedIntOverflow { cause: c }
     }
   }
 }
 
-fn checked_decimal_rescale(units: Int, by: Int) -> CheckedInt {
+fn checked_decimal_rescale(units: Int, by: Int) -> std.checked_arithmetic.CheckedInt {
   match checked_decimal_pow10(exponent: by) {
-    CheckedIntReady { value: p } => checked_int_multiply(a: units, b: p)
-    CheckedIntOverflow { cause: c } => CheckedIntOverflow { cause: c }
+    std.checked_arithmetic.CheckedIntReady { value: p } => std.checked_arithmetic.checked_int_multiply(a: units, b: p)
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => std.checked_arithmetic.CheckedIntOverflow { cause: c }
   }
 }
 
@@ -119,14 +114,14 @@ fn exact_decimal_sub(a: ExactDecimal, b: ExactDecimal) -> ExactDecimalDifference
 fn exact_decimal_sub_admitted(a: ExactDecimal, b: ExactDecimal) -> ExactDecimalDifference {
   let digits = if a.fraction_digits > b.fraction_digits { a.fraction_digits } else { b.fraction_digits }
   match checked_decimal_rescale(units: a.units, by: digits - a.fraction_digits) {
-    CheckedIntOverflow { cause: c } => ExactDifferenceUnrepresentable { cause: c }
-    CheckedIntReady { value: au } =>
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => ExactDifferenceUnrepresentable { cause: c }
+    std.checked_arithmetic.CheckedIntReady { value: au } =>
       match checked_decimal_rescale(units: b.units, by: digits - b.fraction_digits) {
-        CheckedIntOverflow { cause: c } => ExactDifferenceUnrepresentable { cause: c }
-        CheckedIntReady { value: bu } =>
-          match checked_int_subtract(a: au, b: bu) {
-            CheckedIntOverflow { cause: c } => ExactDifferenceUnrepresentable { cause: c }
-            CheckedIntReady { value: d } => ExactDifference { value: canonical_exact_decimal(d: ExactDecimal { units: d, fraction_digits: digits }) }
+        std.checked_arithmetic.CheckedIntOverflow { cause: c } => ExactDifferenceUnrepresentable { cause: c }
+        std.checked_arithmetic.CheckedIntReady { value: bu } =>
+          match std.checked_arithmetic.checked_int_subtract(a: au, b: bu) {
+            std.checked_arithmetic.CheckedIntOverflow { cause: c } => ExactDifferenceUnrepresentable { cause: c }
+            std.checked_arithmetic.CheckedIntReady { value: d } => ExactDifference { value: canonical_exact_decimal(d: ExactDecimal { units: d, fraction_digits: digits }) }
           }
       }
   }
@@ -135,7 +130,7 @@ fn exact_decimal_sub_admitted(a: ExactDecimal, b: ExactDecimal) -> ExactDecimalD
 fn exact_decimal_wire(d: ExactDecimal) -> String {
   let c = canonical_exact_decimal(d: d)
   if c.units < 0 {
-    concat_separated(fields: ["-", fixed_point_wire(value: 0 - c.units, decimals: c.fraction_digits)], separator: "")
+    std.host_text.concat_separated(fields: ["-", fixed_point_wire(value: 0 - c.units, decimals: c.fraction_digits)], separator: "")
   } else {
     fixed_point_wire(value: c.units, decimals: c.fraction_digits)
   }

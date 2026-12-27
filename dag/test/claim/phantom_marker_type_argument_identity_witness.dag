@@ -1,42 +1,31 @@
 module test.claim.phantom_marker_type_argument_identity_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.types { NonEmptyStr, brand }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  rows_all,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_distinct_phantom_markers_remain_distinct() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module phantom_marker_identity\n\ntype Quantity = Time | Memory\n\ntype Measure<Q> {\n  count: Int\n}\n\ntype DistinctMeasures {\n  time: Measure<Time>\n  memory: Measure<Memory>\n}\n"))
+fn w_distinct_phantom_markers_remain_distinct() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_identity\n\ntype Quantity = Time | Memory\n\ntype Measure<Q> {\n  count: Int\n}\n\ntype DistinctMeasures {\n  time: Measure<Time>\n  memory: Measure<Memory>\n}\n"))
 }
 
-test data distinct_phantom_markers_do_not_render_identically: CompileFixtureRow =
-  row_with_emitted_text(w_distinct_phantom_markers_remain_distinct(), "src/phantom_marker_identity.rs", ["Measure<Time>", "Measure<Memory>"], ["Measure<()>"])
+test data distinct_phantom_markers_do_not_render_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_distinct_phantom_markers_remain_distinct(), "src/phantom_marker_identity.rs", ["Measure<Time>", "Measure<Memory>"], ["Measure<()>"])
 
-fn w_outer_positions_share_marker_identity() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module phantom_marker_outer_positions\n\ntype Quantity = Time | Memory\n\ntype Measure<Q> { count: Int }\n\ntype AliasPosition = Measure<Time>\n\ntype FieldPosition { field: Measure<Time> }\n\nfn parameter_position(value: Measure<Time>) -> Int { value.count }\n\nfn return_position() -> Measure<Time> { Measure { count: 0 } }\n\ndata data_position: Measure<Time> = Measure { count: 0 }\n"))
+fn w_outer_positions_share_marker_identity() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_outer_positions\n\ntype Quantity = Time | Memory\n\ntype Measure<Q> { count: Int }\n\ntype AliasPosition = Measure<Time>\n\ntype FieldPosition { field: Measure<Time> }\n\nfn parameter_position(value: Measure<Time>) -> Int { value.count }\n\nfn return_position() -> Measure<Time> { Measure { count: 0 } }\n\ndata data_position: Measure<Time> = Measure { count: 0 }\n"))
 }
 
-test data every_outer_renderer_preserves_the_same_marker_argument: CompileFixtureRow =
-  row_with_emitted_text(w_outer_positions_share_marker_identity(), "src/phantom_marker_outer_positions.rs", ["AliasPosition", "FieldPosition", "parameter_position", "return_position", "data_position", "Measure<Time>"], ["Measure<()>"])
+test data every_outer_renderer_preserves_the_same_marker_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_outer_positions_share_marker_identity(), "src/phantom_marker_outer_positions.rs", ["AliasPosition", "FieldPosition", "parameter_position", "return_position", "data_position", "Measure<Time>"], ["Measure<()>"])
 
-fn w_non_applied_variant_keeps_value_import() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module phantom_marker_non_applied\n\nimport std.measure { Time }\n\ntype NonApplied {\n  value: Time\n}\n"))
+fn w_non_applied_variant_keeps_value_import() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_non_applied\n\nimport std.measure { Time }\n\ntype NonApplied {\n  value: Time\n}\n"))
 }
 
-test data non_applied_unit_variant_does_not_become_marker_import: CompileFixtureRow =
-  row_with_emitted_text(w_non_applied_variant_keeps_value_import(), "src/phantom_marker_non_applied.rs", ["std_measure::Quantity"], [])
+test data non_applied_unit_variant_does_not_become_marker_import: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_non_applied_variant_keeps_value_import(), "src/phantom_marker_non_applied.rs", ["std_measure::Quantity"], [])
 
-fn w_marker_module_uses_its_own_type_environment() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module phantom_marker_module_context
+fn w_marker_module_uses_its_own_type_environment() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_module_context
 
 import test.fixture.phantom_marker_identity.marker_consumer { MarkerConsumer }
 import test.fixture.phantom_marker_identity.plain_consumer { PlainConsumer }
@@ -45,8 +34,8 @@ type Both { marker: MarkerConsumer, plain: PlainConsumer }
 "))
 }
 
-fn w_plain_module_uses_its_own_type_environment() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module phantom_marker_module_context
+fn w_plain_module_uses_its_own_type_environment() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_module_context
 
 import test.fixture.phantom_marker_identity.marker_consumer { MarkerConsumer }
 import test.fixture.phantom_marker_identity.plain_consumer { PlainConsumer }
@@ -55,23 +44,23 @@ type Both { marker: MarkerConsumer, plain: PlainConsumer }
 "))
 }
 
-test data module_context_not_global_context_decides_marker_identity: CompileFixtureRow =
-  rows_all([
-    row_with_emitted_text(w_marker_module_uses_its_own_type_environment(), "src/test_fixture_phantom_marker_identity_marker_consumer.rs", ["Measure<Time"], ["Quantity::\\\{Time}"]),
-    row_with_emitted_text(w_plain_module_uses_its_own_type_environment(), "src/test_fixture_phantom_marker_identity_plain_consumer.rs", ["PlainBox<Time>"], ["std_measure::Quantity"])
+test data module_context_not_global_context_decides_marker_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_marker_module_uses_its_own_type_environment(), "src/test_fixture_phantom_marker_identity_marker_consumer.rs", ["Measure<Time"], ["Quantity::\\\{Time}"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_plain_module_uses_its_own_type_environment(), "src/test_fixture_phantom_marker_identity_plain_consumer.rs", ["PlainBox<Time>"], ["std_measure::Quantity"])
   ])
 
-test data declaration_identity_wins_over_same_leaf_spelling: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module phantom_marker_identity_over_spelling\n\nimport test.fixture.phantom_marker_identity.marker_consumer { MarkerConsumer }\nimport test.fixture.phantom_marker_identity.plain_provider { PlainBox, Time }\n\ntype Subject { marker: MarkerConsumer, plain: PlainBox<Time> }\n")), "src/phantom_marker_identity_over_spelling.rs", ["PlainBox<Time>"], ["std_measure::Time"])
+test data declaration_identity_wins_over_same_leaf_spelling: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_identity_over_spelling\n\nimport test.fixture.phantom_marker_identity.marker_consumer { MarkerConsumer }\nimport test.fixture.phantom_marker_identity.plain_provider { PlainBox, Time }\n\ntype Subject { marker: MarkerConsumer, plain: PlainBox<Time> }\n")), "src/phantom_marker_identity_over_spelling.rs", ["PlainBox<Time>"], ["std_measure::Time"])
 
-test data nested_applied_argument_keeps_inner_marker_identity: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module phantom_marker_nested\n\ntype Quantity = Time | Memory\n\ntype Inner<Q> { value: Int }\n\ntype Outer<T> { value: Int }\n\ntype Nested { value: Outer<Inner<Time>> }\n")), "src/phantom_marker_nested.rs", ["Inner<Time>"], ["Inner<()>"])
+test data nested_applied_argument_keeps_inner_marker_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_nested\n\ntype Quantity = Time | Memory\n\ntype Inner<Q> { value: Int }\n\ntype Outer<T> { value: Int }\n\ntype Nested { value: Outer<Inner<Time>> }\n")), "src/phantom_marker_nested.rs", ["Inner<Time>"], ["Inner<()>"])
 
-test data alias_root_does_not_borrow_applied_child_marker_identity: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module phantom_marker_alias_position\n\ntype Quantity = Time | Memory\n\ntype Box<Q> { value: Int }\n\ntype AppliedAlias = Box<Time>\ntype BareAlias = Time\n\nfn bare_alias_as_parent(value: BareAlias) -> Quantity { value }\n")), "src/phantom_marker_alias_position.rs", ["pub type AppliedAlias = Rc<Box<Time>>", "pub type BareAlias =", "-> Quantity"], ["pub type AppliedAlias = Rc<Box<()>>", "pub type BareAlias = Time", "pub type BareAlias = Memory"])
+test data alias_root_does_not_borrow_applied_child_marker_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_alias_position\n\ntype Quantity = Time | Memory\n\ntype Box<Q> { value: Int }\n\ntype AppliedAlias = Box<Time>\ntype BareAlias = Time\n\nfn bare_alias_as_parent(value: BareAlias) -> Quantity { value }\n")), "src/phantom_marker_alias_position.rs", ["pub type AppliedAlias = Rc<Box<Time>>", "pub type BareAlias =", "-> Quantity"], ["pub type AppliedAlias = Rc<Box<()>>", "pub type BareAlias = Time", "pub type BareAlias = Memory"])
 
-test data non_applied_unit_variant_keeps_its_modeled_parent_relation_visible: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module phantom_marker_non_applied_parent_honesty\n\nimport test.fixture.phantom_marker_identity.non_applied_consumer { NonAppliedMarkerField, non_applied_field_as_parent }\n\ntype Subject { value: NonAppliedMarkerField }\n")), "src/test_fixture_phantom_marker_identity_non_applied_consumer.rs", ["pub value: Time", "-> Quantity", "Quantity::\{Time}"], ["pub use crate::std_measure::\{Time}"])
+test data non_applied_unit_variant_keeps_its_modeled_parent_relation_visible: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_non_applied_parent_honesty\n\nimport test.fixture.phantom_marker_identity.non_applied_consumer { NonAppliedMarkerField, non_applied_field_as_parent }\n\ntype Subject { value: NonAppliedMarkerField }\n")), "src/test_fixture_phantom_marker_identity_non_applied_consumer.rs", ["pub value: Time", "-> Quantity", "Quantity::\{Time}"], ["pub use crate::std_measure::\{Time}"])
 
 type PhantomMarkerMeaningDiscriminatorEnrollmentStanding
   = MeaningDiscriminatorExecutedNotEnrolled
@@ -81,18 +70,18 @@ type PhantomMarkerMeaningDiscriminatorEnrolledBoundary
   = SourceToEmittedTextHonestyOnly
   | EmittedCrateMeaningDiscriminator
 
-type PhantomMarkerMeaningDiscriminatorRouteOwner = NonEmptyStr where brand("PhantomMarkerMeaningDiscriminatorRouteOwner")
+type PhantomMarkerMeaningDiscriminatorRouteOwner = std.types.NonEmptyStr where brand("PhantomMarkerMeaningDiscriminatorRouteOwner")
 
 type PhantomMarkerMeaningDiscriminatorCeiling {
   standing: PhantomMarkerMeaningDiscriminatorEnrollmentStanding
   enrolled_boundary: PhantomMarkerMeaningDiscriminatorEnrolledBoundary
-  next_rung_trigger: DissolutionCondition
+  next_rung_trigger: std.dissolution.DissolutionCondition
   route_owner: PhantomMarkerMeaningDiscriminatorRouteOwner
 }
 
 data non_applied_marker_meaning_discriminator_ceiling: PhantomMarkerMeaningDiscriminatorCeiling = PhantomMarkerMeaningDiscriminatorCeiling {
   standing: MeaningDiscriminatorExecutedNotEnrolled,
   enrolled_boundary: SourceToEmittedTextHonestyOnly,
-  next_rung_trigger: unbound_dissolution(description: "dissolve-on: a fixture-callable emitted-crate compilation route runs unconditionally on an acceptance path, executes this meaning discriminator's two arms to rustc termination over their synthetic emitted closure, and compares the reported diagnostics. A callable route or ignored test alone does not fire this trigger."),
+  next_rung_trigger: std.dissolution.unbound_dissolution(description: "dissolve-on: a fixture-callable emitted-crate compilation route runs unconditionally on an acceptance path, executes this meaning discriminator's two arms to rustc termination over their synthetic emitted closure, and compares the reported diagnostics. A callable route or ignored test alone does not fire this trigger."),
   route_owner: "gunbc.emitted_closure_compile_seed_growth emitted_closure_compile_seed_growth_justification" as PhantomMarkerMeaningDiscriminatorRouteOwner,
 }

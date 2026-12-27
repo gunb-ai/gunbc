@@ -1,41 +1,27 @@
 module gunbc.host.pxe_boot_selection
 
-import std.types { String }
-import extdeps.toolchain.types { Architecture, architecture_diagnostic_name }
-import extdeps.bmc.ipmi_boot_selection { IpmiBootSelection, IpmiBootPxe, uefi_once_boot_selection }
-import extdeps.board_soc { BoardSocArchitectureStanding }
-import extdeps.bmc.access_profile { BmcAccessObservationStanding }
-import extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow, CapabilityBootSourceOverride, release_row_has_capability }
-import gunbc.network_boot_delivery { architecture_admitted_for_delivery }
-import gunbc.host.board_platform_facts { host_board_architecture }
-import gunbc.host.host_capability_row {
-  host_capability_row, HostCapabilityRowResolved, HostCapabilityRowUnobserved,
-  HostCapabilityRowNoCurrentRelease,
-}
-import gunbc.host.megarac_operation_standing { MegaRacOperationEvidence }
-import gunbc.host.bmc_release_capability_catalog { MegaRacReleaseCapabilityKnown }
 
 type PxeBootSelectionRefusal
   = PxeArchitectureUnestablished
-  | PxeArchitectureNotAdmitted { architecture: Architecture }
+  | PxeArchitectureNotAdmitted { architecture: extdeps.toolchain.types.Architecture }
   | PxeBootSourceOverrideUnestablished
 
 type PxeBootSelectionOutcome
-  = PxeBootSelectionAdmitted { selection: IpmiBootSelection, capability_row: BmcFirmwareReleaseCapabilityRow }
+  = PxeBootSelectionAdmitted { selection: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection, capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow }
   | PxeBootSelectionRefused { cause: PxeBootSelectionRefusal }
 
 fn pxe_boot_selection(
-  arch: BoardSocArchitectureStanding,
-  capability_row: BmcFirmwareReleaseCapabilityRow?,
+  arch: extdeps.board_soc.BoardSocArchitectureStanding,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow?,
 ) -> PxeBootSelectionOutcome {
   match arch {
     Unestablished => PxeBootSelectionRefused { cause: PxeArchitectureUnestablished }
     Established { architecture: a } =>
-      if architecture_admitted_for_delivery(arch: a) {
+      if gunbc.network_boot_delivery.architecture_admitted_for_delivery(arch: a) {
         match capability_row {
           Present { value: row } =>
-            if release_row_has_capability(row: row, cap: CapabilityBootSourceOverride) {
-              PxeBootSelectionAdmitted { selection: uefi_once_boot_selection(device: IpmiBootPxe), capability_row: row }
+            if extdeps.bmc.capability.release_row_has_capability(row: row, cap: extdeps.bmc.capability.CapabilityBootSourceOverride) {
+              PxeBootSelectionAdmitted { selection: extdeps.bmc.ipmi_boot_selection.uefi_once_boot_selection(device: extdeps.bmc.ipmi_boot_selection.IpmiBootPxe), capability_row: row }
             } else {
               PxeBootSelectionRefused { cause: PxeBootSourceOverrideUnestablished }
             }
@@ -50,21 +36,21 @@ fn pxe_boot_selection(
 fn pxe_boot_selection_refusal_text(cause: PxeBootSelectionRefusal) -> String {
   match cause {
     PxeArchitectureUnestablished => "its board establishes no firmware architecture"
-    PxeArchitectureNotAdmitted { architecture: a } => concat("its board establishes ", concat(architecture_diagnostic_name(arch: a) as String, ", which the UEFI PXE delivery does not admit"))
+    PxeArchitectureNotAdmitted { architecture: a } => concat("its board establishes ", concat(extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String, ", which the UEFI PXE delivery does not admit"))
     PxeBootSourceOverrideUnestablished => "its controller row does not establish the boot-source override the PXE device is selected through"
   }
 }
 
 fn decide_pxe_boot_selection(
-  evidence: MegaRacOperationEvidence,
-  access: BmcAccessObservationStanding,
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding,
 ) -> PxeBootSelectionOutcome {
   let row =
-    match host_capability_row(evidence: evidence, access: access) {
-      HostCapabilityRowResolved { lookup: MegaRacReleaseCapabilityKnown { row: r } } => Present { value: r }
-      HostCapabilityRowResolved { lookup: _ } => none
-      HostCapabilityRowUnobserved { endpoint: _ } => none
-      HostCapabilityRowNoCurrentRelease { endpoint: _ } => none
+    match gunbc.host.host_capability_row.host_capability_row(evidence: evidence, access: access) {
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: r } } => Present { value: r }
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: _ } => none
+      gunbc.host.host_capability_row.HostCapabilityRowUnobserved { endpoint: _ } => none
+      gunbc.host.host_capability_row.HostCapabilityRowNoCurrentRelease { endpoint: _ } => none
     }
-  pxe_boot_selection(arch: host_board_architecture(access: access), capability_row: row)
+  pxe_boot_selection(arch: gunbc.host.board_platform_facts.host_board_architecture(access: access), capability_row: row)
 }

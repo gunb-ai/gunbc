@@ -1,79 +1,65 @@
 module v2.test.claim.anonymous_tuple_element_inhabitance
 
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Symbol }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn tuple_witness(src: String, path: String, cu: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: cu, file_path: path },
+fn tuple_witness(src: String, path: String, cu: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: cu, file_path: path },
     compilation_unit: cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn tuple_program(body: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn tuple_program(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: tuple_witness(
         src: "module pa\n\ntype Seq<T> = Nil | More { head: T, tail: Seq<T> }\n\ntype Pair<A, B> { first: A, second: B }\n\nfn produce_b() -> Seq<Bool> { More { head: true, tail: Nil } }\n\nfn produce_i() -> Seq<Int> { More { head: 1, tail: Nil } }\n\nfn enumerate1<T>(xs: Seq<T>) -> Seq<Pair<Int, T>> { match xs { Nil => Nil  More { head: h, tail: _ } => More { head: Pair { first: 0, second: h }, tail: Nil } } }\n\nfn want_bools(xs: Seq<Bool>) -> Int { 0 }\n\nfn same_element<T>(xs: Seq<T>, probe: T) -> Int { 0 }\n",
         path: "src/v2/pa.dag",
         cu: ^anonymous_tuple_element_pa_cu
       ),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: tuple_witness(
           src: concat("module pb\n\nimport pa { More, Nil, Pair, Seq, enumerate1, produce_b, produce_i, same_element, want_bools }\n\nfn g() -> Int { ", concat(body, " }\n")),
           path: "src/v2/pb.dag",
           cu: ^anonymous_tuple_element_pb_cu
         ),
-        tail: Empty
+        tail: std.algebra.Empty
       }
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^pb, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^pb, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
 fn tuple_infers(body: String) -> Bool {
   match tuple_program(body: body) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_and_discharge(tree: resolved) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
 
-fn tuple_refuses_at_infer_with(body: String, reason: Symbol) -> Bool {
+fn tuple_refuses_at_infer_with(body: String, reason: v2.std.node.Symbol) -> Bool {
   match tuple_program(body: body) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_and_discharge(tree: resolved) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
       }
   }
 }
 
-fn tuple_refuses_before_infer_with(body: String, reason: Symbol) -> Bool {
+fn tuple_refuses_before_infer_with(body: String, reason: v2.std.node.Symbol) -> Bool {
   match tuple_program(body: body) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 

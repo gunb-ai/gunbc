@@ -1,64 +1,42 @@
 module extdeps.ebay.browse
-import std.resources { Network }
 
-import std.types { NonEmptyStr, String, Int, Bool, List, Bearer }
-import std.measure { MoneyAmountMicro, money_amount_micro_count }
-import std.decimal { fixed_point_wire }
-import std.algebra { fold_list }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.coverage { CoverageClosureEntry, CoverageClosureFact }
-import extdeps.currency.currency { CurrencyCode, currency_alphabetic_code }
-import extdeps.ebay.ebay { production_api_base, MarketplaceEnum }
-import extdeps.ebay.errors { EbayErrorShape }
-import extdeps.ebay.inventory {
-  ConditionEnum, New, LikeNew, NewOther, NewWithDefects, ManufacturerRefurbished,
-  CertifiedRefurbished, ExcellentRefurbished, VeryGoodRefurbished, GoodRefurbished,
-  SellerRefurbished, UsedExcellent, UsedVeryGood, UsedGood, UsedAcceptable,
-  ForPartsOrNotWorking, PreOwnedExcellent, PreOwnedFair,
-  FormatTypeEnum, format_type_wire_label, condition_wire_label
-}
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.ebay.com/api-docs/buy/browse/resources/methods"
   }
 }
 
-data browse_api_contract_version: NonEmptyStr = "1.20.4"
+data browse_api_contract_version: std.types.NonEmptyStr = "1.20.4"
 
-data browse_buy_requirements_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data browse_buy_requirements_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.ebay.com/api-docs/buy/static/buy-requirements.html"
   }
 }
 
-data browse_condition_id_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data browse_condition_id_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.ebay.com/api-docs/sell/static/metadata/condition-id-values.html"
   }
 }
 
-data browse_field_filters_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data browse_field_filters_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.ebay.com/api-docs/buy/static/ref-buy-browse-filters.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ebay.browse",
       decl_name: "browse_api_contract_version",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -66,10 +44,10 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type BrowseProductionAccess {
-  application_route: NonEmptyStr
+  application_route: std.types.NonEmptyStr
   approval_guaranteed: Bool
   sandbox_open_to_any_developer_account: Bool
-  authority: ExternalAuthority
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 data browse_production_access: BrowseProductionAccess = BrowseProductionAccess {
@@ -79,25 +57,25 @@ data browse_production_access: BrowseProductionAccess = BrowseProductionAccess {
   authority: browse_buy_requirements_citation
 }
 
-data ebay_browse_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.ebay.browse", decl_name: "browse_production_access"),
+data ebay_browse_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.ebay.browse", decl_name: "browse_production_access"),
     reason: "the production-access fact has no executing reader in the public closure; its reader is a buyer pipeline's access standing, which may not be named from this tree",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when an executing gunbc entry derives whether a Browse read may be attempted from browse_production_access, refusing while the Partner Network application is not approved; a witness that the row exists does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.ebay.browse", decl_name: "BrowseItem"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.ebay.browse", decl_name: "BrowseItem"),
     reason: "getItem is not performed by any executing entry: production Browse access is not granted, and no response body has been observed",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when an executing gunbc entry performs ebay.Browse.GetItem with approved production access and folds an OBSERVED response body into a consumer; approval alone, or a fixture body authored here, does not fire this"
     )
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.ebay.browse", decl_name: "BrowseSearchPagedCollection"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.ebay.browse", decl_name: "BrowseSearchPagedCollection"),
     reason: "search is not performed by any executing entry, for the same reason as getItem",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "dissolves when an executing gunbc entry performs ebay.Browse.SearchItemSummaries under browse_search_page_admission with approved production access and folds an OBSERVED response body; approval alone, or a fixture body, does not fire this"
     )
   ),
@@ -129,9 +107,9 @@ fn browse_search_page_admission(limit: Int, offset: Int) -> BrowseSearchPageAdmi
 
 type BrowseConvertedAmount {
   value: String
-  currency: CurrencyCode
+  currency: extdeps.currency.currency.CurrencyCode
   convertedFromValue: String?
-  convertedFromCurrency: CurrencyCode?
+  convertedFromCurrency: extdeps.currency.currency.CurrencyCode?
 }
 
 type BrowseImage {
@@ -149,8 +127,8 @@ type BrowseTypedNameValue {
 type BrowseProduct {
   title: String?
   brand: String?
-  mpns: List<String>?
-  gtins: List<String>?
+  mpns: std.types.List<String>?
+  gtins: std.types.List<String>?
 }
 
 type BrowseSeller {
@@ -195,21 +173,21 @@ type BrowseItemLocation {
 }
 
 type BrowseItemSummary {
-  itemId: NonEmptyStr
+  itemId: std.types.NonEmptyStr
   legacyItemId: String?
   title: String?
   itemWebUrl: String?
   price: BrowseConvertedAmount?
   condition: String?
   conditionId: String?
-  buyingOptions: List<String>?
+  buyingOptions: std.types.List<String>?
   seller: BrowseSeller?
-  shippingOptions: List<BrowseShippingOption>?
+  shippingOptions: std.types.List<BrowseShippingOption>?
   itemLocation: BrowseItemLocation?
   image: BrowseImage?
 }
 
-data structural_coverage_gap_item_summary_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_item_summary_residual: std.types.List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "BrowseItemSummary" },
@@ -251,7 +229,7 @@ data structural_coverage_gap_item_summary_residual: List<CoverageClosureEntry> =
 ]
 
 type BrowseSearchPagedCollection {
-  itemSummaries: List<BrowseItemSummary>?
+  itemSummaries: std.types.List<BrowseItemSummary>?
   total: Int?
   limit: Int?
   offset: Int?
@@ -259,7 +237,7 @@ type BrowseSearchPagedCollection {
   href: String?
 }
 
-data structural_coverage_gap_search_collection_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_search_collection_residual: std.types.List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "BrowseSearchPagedCollection" },
@@ -273,7 +251,7 @@ data structural_coverage_gap_search_collection_residual: List<CoverageClosureEnt
 ]
 
 type BrowseItem {
-  itemId: NonEmptyStr
+  itemId: std.types.NonEmptyStr
   legacyItemId: String?
   title: String?
   subtitle: String?
@@ -282,25 +260,25 @@ type BrowseItem {
   condition: String?
   conditionId: String?
   conditionDescription: String?
-  buyingOptions: List<String>?
+  buyingOptions: std.types.List<String>?
   brand: String?
   mpn: String?
   gtin: String?
   product: BrowseProduct?
-  localizedAspects: List<BrowseTypedNameValue>?
+  localizedAspects: std.types.List<BrowseTypedNameValue>?
   image: BrowseImage?
-  additionalImages: List<BrowseImage>?
+  additionalImages: std.types.List<BrowseImage>?
   lotSize: Int?
   quantityLimitPerBuyer: Int?
-  estimatedAvailabilities: List<BrowseEstimatedAvailability>?
-  shippingOptions: List<BrowseShippingOption>?
+  estimatedAvailabilities: std.types.List<BrowseEstimatedAvailability>?
+  shippingOptions: std.types.List<BrowseShippingOption>?
   returnTerms: BrowseReturnTerms?
   seller: BrowseSeller?
   itemLocation: BrowseItemLocation?
   itemEndDate: String?
 }
 
-data structural_coverage_gap_item_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_item_residual: std.types.List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "BrowseItem" },
@@ -369,71 +347,71 @@ data structural_coverage_gap_item_residual: List<CoverageClosureEntry> = [
 
 type BrowseConditionIdRow {
   condition_id: Int
-  condition: ConditionEnum
+  condition: extdeps.ebay.inventory.ConditionEnum
 }
 
-data browse_condition_id_rows: List<BrowseConditionIdRow> = [
-  BrowseConditionIdRow { condition_id: 1000, condition: New },
-  BrowseConditionIdRow { condition_id: 1500, condition: NewOther },
-  BrowseConditionIdRow { condition_id: 1750, condition: NewWithDefects },
-  BrowseConditionIdRow { condition_id: 2000, condition: CertifiedRefurbished },
-  BrowseConditionIdRow { condition_id: 2010, condition: ExcellentRefurbished },
-  BrowseConditionIdRow { condition_id: 2020, condition: VeryGoodRefurbished },
-  BrowseConditionIdRow { condition_id: 2030, condition: GoodRefurbished },
-  BrowseConditionIdRow { condition_id: 2500, condition: SellerRefurbished },
-  BrowseConditionIdRow { condition_id: 2750, condition: LikeNew },
-  BrowseConditionIdRow { condition_id: 2990, condition: PreOwnedExcellent },
-  BrowseConditionIdRow { condition_id: 3000, condition: UsedExcellent },
-  BrowseConditionIdRow { condition_id: 3010, condition: PreOwnedFair },
-  BrowseConditionIdRow { condition_id: 4000, condition: UsedVeryGood },
-  BrowseConditionIdRow { condition_id: 5000, condition: UsedGood },
-  BrowseConditionIdRow { condition_id: 6000, condition: UsedAcceptable },
-  BrowseConditionIdRow { condition_id: 7000, condition: ForPartsOrNotWorking }
+data browse_condition_id_rows: std.types.List<BrowseConditionIdRow> = [
+  BrowseConditionIdRow { condition_id: 1000, condition: extdeps.ebay.inventory.New },
+  BrowseConditionIdRow { condition_id: 1500, condition: extdeps.ebay.inventory.NewOther },
+  BrowseConditionIdRow { condition_id: 1750, condition: extdeps.ebay.inventory.NewWithDefects },
+  BrowseConditionIdRow { condition_id: 2000, condition: extdeps.ebay.inventory.CertifiedRefurbished },
+  BrowseConditionIdRow { condition_id: 2010, condition: extdeps.ebay.inventory.ExcellentRefurbished },
+  BrowseConditionIdRow { condition_id: 2020, condition: extdeps.ebay.inventory.VeryGoodRefurbished },
+  BrowseConditionIdRow { condition_id: 2030, condition: extdeps.ebay.inventory.GoodRefurbished },
+  BrowseConditionIdRow { condition_id: 2500, condition: extdeps.ebay.inventory.SellerRefurbished },
+  BrowseConditionIdRow { condition_id: 2750, condition: extdeps.ebay.inventory.LikeNew },
+  BrowseConditionIdRow { condition_id: 2990, condition: extdeps.ebay.inventory.PreOwnedExcellent },
+  BrowseConditionIdRow { condition_id: 3000, condition: extdeps.ebay.inventory.UsedExcellent },
+  BrowseConditionIdRow { condition_id: 3010, condition: extdeps.ebay.inventory.PreOwnedFair },
+  BrowseConditionIdRow { condition_id: 4000, condition: extdeps.ebay.inventory.UsedVeryGood },
+  BrowseConditionIdRow { condition_id: 5000, condition: extdeps.ebay.inventory.UsedGood },
+  BrowseConditionIdRow { condition_id: 6000, condition: extdeps.ebay.inventory.UsedAcceptable },
+  BrowseConditionIdRow { condition_id: 7000, condition: extdeps.ebay.inventory.ForPartsOrNotWorking }
 ]
 
-fn browse_condition_from_id(raw: String) -> ConditionEnum? {
+fn browse_condition_from_id(raw: String) -> extdeps.ebay.inventory.ConditionEnum? {
   match filter(xs: browse_condition_id_rows, predicate: fn(r) { to_string(r.condition_id) == raw }).first() {
     Present { value: row } => Present { value: row.condition }
     Absent => none
   }
 }
 
-fn browse_condition_id(c: ConditionEnum) -> Int? {
-  match filter(xs: browse_condition_id_rows, predicate: fn(r) { condition_wire_label(c: r.condition) == condition_wire_label(c: c) }).first() {
+fn browse_condition_id(c: extdeps.ebay.inventory.ConditionEnum) -> Int? {
+  match filter(xs: browse_condition_id_rows, predicate: fn(r) { extdeps.ebay.inventory.condition_wire_label(c: r.condition) == extdeps.ebay.inventory.condition_wire_label(c: c) }).first() {
     Present { value: row } => Present { value: row.condition_id }
     Absent => none
   }
 }
 
 type BrowseSearchFilter
-  = BrowsePriceAtMost { max: MoneyAmountMicro, currency: CurrencyCode }
-  | BrowseBuyingOptionsAnyOf { formats: List<FormatTypeEnum> }
-  | BrowseConditionAnyOf { conditions: List<ConditionEnum> }
-  | BrowseDeliveryCountry { country: NonEmptyStr }
+  = BrowsePriceAtMost { max: std.measure.MoneyAmountMicro, currency: extdeps.currency.currency.CurrencyCode }
+  | BrowseBuyingOptionsAnyOf { formats: std.types.List<extdeps.ebay.inventory.FormatTypeEnum> }
+  | BrowseConditionAnyOf { conditions: std.types.List<extdeps.ebay.inventory.ConditionEnum> }
+  | BrowseDeliveryCountry { country: std.types.NonEmptyStr }
 
 type BrowseFilterRender
   = BrowseFilterRendered { param: String }
-  | BrowseFilterEmptyValueSet { field: NonEmptyStr }
-  | BrowseFilterConditionHasNoId { condition: ConditionEnum }
+  | BrowseFilterEmptyValueSet { field: std.types.NonEmptyStr }
+  | BrowseFilterConditionHasNoId { condition: extdeps.ebay.inventory.ConditionEnum }
 
-fn browse_filter_value_set(values: List<String>) -> String {
+fn browse_filter_value_set(values: std.types.List<String>) -> String {
   join(["{", join(values, "|"), "}"], "")
 }
 
 fn browse_render_filter(f: BrowseSearchFilter) -> BrowseFilterRender {
   match f {
     BrowsePriceAtMost { max: m, currency: c } => BrowseFilterRendered {
-      param: join(["price:[..", fixed_point_wire(value: money_amount_micro_count(m: m), decimals: 6), "],priceCurrency:", currency_alphabetic_code(c: c)], "")
+      param: join(["price:[..", std.decimal.fixed_point_wire(value: std.measure.money_amount_micro_count(m: m), decimals: 6), "],priceCurrency:", extdeps.currency.currency.currency_alphabetic_code(c: c)], "")
     }
     BrowseBuyingOptionsAnyOf { formats: fs } => if length(fs) == 0 {
       BrowseFilterEmptyValueSet { field: "buyingOptions" }
     } else {
-      BrowseFilterRendered { param: join(["buyingOptions:", browse_filter_value_set(values: map(fs, x => format_type_wire_label(f: x)))], "") }
+      BrowseFilterRendered { param: join(["buyingOptions:", browse_filter_value_set(values: map(fs, x => extdeps.ebay.inventory.format_type_wire_label(f: x)))], "") }
     }
     BrowseConditionAnyOf { conditions: cs } => if length(cs) == 0 {
       BrowseFilterEmptyValueSet { field: "conditionIds" }
     } else {
-      browse_wrap_condition_ids(r: fold_list(
+      browse_wrap_condition_ids(r: std.algebra.fold_list(
         xs: cs,
         empty: BrowseFilterRendered { param: "" },
         cons: fn(acc, c) {
@@ -462,8 +440,8 @@ fn browse_wrap_condition_ids(r: BrowseFilterRender) -> BrowseFilterRender {
   }
 }
 
-fn browse_render_filters(filters: List<BrowseSearchFilter>) -> BrowseFilterRender {
-  fold_list(
+fn browse_render_filters(filters: std.types.List<BrowseSearchFilter>) -> BrowseFilterRender {
+  std.algebra.fold_list(
     xs: filters,
     empty: BrowseFilterRendered { param: "" },
     cons: fn(acc, f) {
@@ -481,24 +459,24 @@ fn browse_render_filters(filters: List<BrowseSearchFilter>) -> BrowseFilterRende
   )
 }
 
-fn browse_contextual_location_header(country: NonEmptyStr, postal_code: NonEmptyStr) -> String {
+fn browse_contextual_location_header(country: std.types.NonEmptyStr, postal_code: std.types.NonEmptyStr) -> String {
   join(["contextualLocation=country%3D", country as String, "%2Czip%3D", postal_code as String], "")
 }
 
 service ebay.Browse {
   config {
-    endpoint: production_api_base
-    auth: Bearer
+    endpoint: extdeps.ebay.ebay.production_api_base
+    auth: std.types.Bearer
     auth_input: access_token
   }
 
   operation SearchItemSummaries {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      marketplace_id: MarketplaceEnum
+      marketplace_id: extdeps.ebay.ebay.MarketplaceEnum
       end_user_ctx: String
-      q: NonEmptyStr
+      q: std.types.NonEmptyStr
       filter: String
       limit: Int = browse_search_limit_default
       offset: Int = 0
@@ -515,22 +493,22 @@ service ebay.Browse {
     }
     response {
       200 => BrowseSearchPagedCollection
-      400 => EbayErrorShape
-      409 => EbayErrorShape
-      5xx => EbayErrorShape
+      400 => extdeps.ebay.errors.EbayErrorShape
+      409 => extdeps.ebay.errors.EbayErrorShape
+      5xx => extdeps.ebay.errors.EbayErrorShape
     }
   }
 
   operation GetItem {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      marketplace_id: MarketplaceEnum
+      marketplace_id: extdeps.ebay.ebay.MarketplaceEnum
       end_user_ctx: String
-      item_id: NonEmptyStr
+      item_id: std.types.NonEmptyStr
     }
     output {
-      item_id: NonEmptyStr from "itemId"
+      item_id: std.types.NonEmptyStr from "itemId"
     }
     readonly
     transport rest {
@@ -540,10 +518,10 @@ service ebay.Browse {
     }
     response {
       200 => BrowseItem
-      400 => EbayErrorShape
-      404 => EbayErrorShape
-      409 => EbayErrorShape
-      5xx => EbayErrorShape
+      400 => extdeps.ebay.errors.EbayErrorShape
+      404 => extdeps.ebay.errors.EbayErrorShape
+      409 => extdeps.ebay.errors.EbayErrorShape
+      5xx => extdeps.ebay.errors.EbayErrorShape
     }
   }
 }

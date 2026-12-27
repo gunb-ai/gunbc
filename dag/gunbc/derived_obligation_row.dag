@@ -1,44 +1,38 @@
 module gunbc.derived_obligation_row
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import gunbc.witness.witness_deferral_freeze { frozen_path_deferral_covers }
-import gunbc.ci.ci_layer_roots { WitnessExclusionRow, witness_exclusion_frontier }
-import v2.workflow.required_floor { required_gate_admits }
 
 type WitnessSubject {
-  entry: NonEmptyStr
-  function: NonEmptyStr
-  module_path: NonEmptyStr
+  entry: std.types.NonEmptyStr
+  function: std.types.NonEmptyStr
+  module_path: std.types.NonEmptyStr
 }
 
 type PathExecution
-  = ExecutedOnPath { instrument: NonEmptyStr }
-  | ExecutedPendingVerification { instrument: NonEmptyStr, unverified_premises: List<DeclarationRef> }
-  | DeclinedOutsideGateClosure { gate: DeclarationRef }
-  | RouteOffTheMergePath { drop: DeclarationRef }
-  | ExcludedFromDiscovery { frontier: DeclarationRef }
-  | FrozenPathDeferred { roster: DeclarationRef }
-  | RouteGapHeld { stall: DeclarationRef }
-  | NoWitnessNamesIt { note: NonEmptyStr }
+  = ExecutedOnPath { instrument: std.types.NonEmptyStr }
+  | ExecutedPendingVerification { instrument: std.types.NonEmptyStr, unverified_premises: std.types.List<std.decl_ref.DeclarationRef> }
+  | DeclinedOutsideGateClosure { gate: std.decl_ref.DeclarationRef }
+  | RouteOffTheMergePath { drop: std.decl_ref.DeclarationRef }
+  | ExcludedFromDiscovery { frontier: std.decl_ref.DeclarationRef }
+  | FrozenPathDeferred { roster: std.decl_ref.DeclarationRef }
+  | RouteGapHeld { stall: std.decl_ref.DeclarationRef }
+  | NoWitnessNamesIt { note: std.types.NonEmptyStr }
 
 type Home
-  = HomeAuthority { authority: DeclarationRef }
-  | NoHomeExists { nearest: DeclarationRef, why_it_is_not_the_home: NonEmptyStr }
+  = HomeAuthority { authority: std.decl_ref.DeclarationRef }
+  | NoHomeExists { nearest: std.decl_ref.DeclarationRef, why_it_is_not_the_home: std.types.NonEmptyStr }
 
-data frozen_roster_authority: DeclarationRef = decl_ref(
+data frozen_roster_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.witness.witness_deferral_freeze",
   decl_name: "frozen_path_deferrals"
 )
 
-data exclusion_frontier_authority: DeclarationRef = decl_ref(
+data exclusion_frontier_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.ci.ci_layer_roots",
   decl_name: "witness_exclusion_frontier"
 )
 
 
-fn witness_subject_is_excluded_in(rows: List<WitnessExclusionRow>, w: WitnessSubject) -> Bool {
+fn witness_subject_is_excluded_in(rows: std.types.List<gunbc.ci.ci_layer_roots.WitnessExclusionRow>, w: WitnessSubject) -> Bool {
   fold(
     rows,
     init: false,
@@ -47,20 +41,20 @@ fn witness_subject_is_excluded_in(rows: List<WitnessExclusionRow>, w: WitnessSub
 }
 
 fn witness_subject_is_excluded(w: WitnessSubject) -> Bool {
-  witness_subject_is_excluded_in(rows: witness_exclusion_frontier, w: w)
+  witness_subject_is_excluded_in(rows: gunbc.ci.ci_layer_roots.witness_exclusion_frontier, w: w)
 }
 
 fn witness_subject_is_frozen(w: WitnessSubject) -> Bool {
-  frozen_path_deferral_covers(entry: w.entry, function: w.function)
+  gunbc.witness.witness_deferral_freeze.frozen_path_deferral_covers(entry: w.entry, function: w.function)
 }
 
-data required_gate_authority: DeclarationRef = decl_ref(
+data required_gate_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "v2.workflow.required_floor",
   decl_name: "required_gate_admits"
 )
 
 fn witness_subject_is_inside_gate_closure(w: WitnessSubject) -> Bool {
-  required_gate_admits(module_path: w.module_path)
+  v2.workflow.required_floor.required_gate_admits(module_path: w.module_path)
 }
 
 fn witness_subject_survives_every_subtraction(w: WitnessSubject) -> Bool {
@@ -69,27 +63,27 @@ fn witness_subject_survives_every_subtraction(w: WitnessSubject) -> Bool {
     && witness_subject_is_inside_gate_closure(w: w)
 }
 
-fn any_witness_survives_every_subtraction(ws: List<WitnessSubject>) -> Bool {
+fn any_witness_survives_every_subtraction(ws: std.types.List<WitnessSubject>) -> Bool {
   fold(ws, init: false, f: fn(found, w) { found || witness_subject_survives_every_subtraction(w: w) })
 }
 
-fn all_witnesses_frozen(ws: List<WitnessSubject>) -> Bool {
+fn all_witnesses_frozen(ws: std.types.List<WitnessSubject>) -> Bool {
   fold(ws, init: true, f: fn(ok, w) { ok && witness_subject_is_frozen(w: w) })
 }
 
-fn all_witnesses_outside_gate_closure(ws: List<WitnessSubject>) -> Bool {
+fn all_witnesses_outside_gate_closure(ws: std.types.List<WitnessSubject>) -> Bool {
   fold(ws, init: true, f: fn(ok, w) { ok && !witness_subject_is_inside_gate_closure(w: w) })
 }
 
-fn interpreted_standing_of(ws: List<WitnessSubject>, unverified_premise: DeclarationRef) -> PathExecution {
-  if length(xs: ws) == 0 {
+fn interpreted_standing_of(ws: std.types.List<WitnessSubject>, unverified_premise: std.decl_ref.DeclarationRef) -> PathExecution {
+  if std.algebra.length(xs: ws) == 0 {
     NoWitnessNamesIt {
-      note: "no witness in the corpus names this obligation" as NonEmptyStr
+      note: "no witness in the corpus names this obligation" as std.types.NonEmptyStr
     }
   } else {
     if any_witness_survives_every_subtraction(ws: ws) {
       ExecutedPendingVerification {
-        instrument: "claim_executor --required-ci --source-root dag --source-root src/v2: the discovery walk reaches this entry, no exclusion row and no freeze row subtracts it, and its module reads as inside the required floor's gate closure" as NonEmptyStr,
+        instrument: "claim_executor --required-ci --source-root dag --source-root src/v2: the discovery walk reaches this entry, no exclusion row and no freeze row subtracts it, and its module reads as inside the required floor's gate closure" as std.types.NonEmptyStr,
         unverified_premises: [unverified_premise]
       }
     } else {
@@ -108,9 +102,9 @@ fn interpreted_standing_of(ws: List<WitnessSubject>, unverified_premise: Declara
 
 fn witness_subject(entry: String, function: String, module_path: String) -> WitnessSubject {
   WitnessSubject {
-    entry: entry as NonEmptyStr,
-    function: function as NonEmptyStr,
-    module_path: module_path as NonEmptyStr
+    entry: entry as std.types.NonEmptyStr,
+    function: function as std.types.NonEmptyStr,
+    module_path: module_path as std.types.NonEmptyStr
   }
 }
 
@@ -127,10 +121,10 @@ fn path_execution_is_executing(p: PathExecution) -> Bool {
   }
 }
 
-fn standing_carries_premise(p: PathExecution, premise: DeclarationRef) -> Bool {
+fn standing_carries_premise(p: PathExecution, premise: std.decl_ref.DeclarationRef) -> Bool {
   match p {
     ExecutedPendingVerification { instrument: _, unverified_premises: ps } =>
-      fold(ps, init: false, f: fn(found, r) { found || declaration_ref_eq(a: r, b: premise) })
+      fold(ps, init: false, f: fn(found, r) { found || std.decl_ref.declaration_ref_eq(a: r, b: premise) })
     ExecutedOnPath { instrument: _ } => false
     DeclinedOutsideGateClosure { gate: _ } => false
     RouteOffTheMergePath { drop: _ } => false

@@ -1,221 +1,151 @@
 module v2.test.claim.workflow.floor_terminal_ledger_wire
 
-import std.content_hash { structural_content_hash }
-import v2.workflow.floor2_prepared_subject { WitnessIdentity, witness_identity_qualified_name }
-import v2.workflow.floor_route_gap {
-  FloorRouteGapGround, UnpublishedMockCase, NoMockResponse, FilesystemRemoval
-}
-import v2.workflow.floor_terminal_ledger {
-  RepositorySnapshot,
-  UnpublishedWorkingTree,
-  ledger_is_candidate_bound,
-  ClaimTerminalRow,
-  ExpectedRed,
-  ExpectedToHold,
-  LedgerBinding,
-  BudgetRefused,
-  HostToolUnresolved,
-  ObservationUnrepresentable,
-  ObservedVerdict,
-  Returned,
-  KnownRedHeld,
-  NotAttempted,
-  NotAttemptedAfterAbort,
-  Panicked,
-  PanickedBeforeVerdict,
-  Failed,
-  Passed,
-  RouteGap,
-  RuntimeErrored,
-  claim_disposition
-}
-import v2.workflow.floor_terminal_ledger_wire {
-  SnapshotAdmitted,
-  SnapshotWireUnrecognized,
-  admit_repository_snapshot_wire,
-  LedgerRead,
-  LedgerReadbackRow,
-  LedgerRendered,
-  LedgerUnreadable,
-  LedgerUnrenderable,
-  parse_ledger,
-  readback_digest_agrees,
-  readback_disposition,
-  RouteGapBeforeVerdict,
-  readback_footer_count_agrees,
-  SeedLedgerRow,
-  parse_readback_row,
-  render_disposition,
-  render_ledger,
-  render_ledger_from_seed,
-  render_ledger_from_outcomes,
-  derive_outcome_row,
-  OutcomeRow,
-  OutcomeRowDerived,
-  OutcomeRowRefused,
-  parse_outcome_kind,
-  OutcomeKind,
-  render_row,
-  render_terminal_detail,
-  render_terminal_tag,
-  render_expectation,
-  parse_preemption_reach
-}
-import v2.workflow.required_floor {
-  CompletedPastSafetyLimit,
-  CompletedWithinSafetyLimits,
-  OpaqueHostCallUnbounded,
-  CooperativelyPollable,
-  ReachabilityUnobserved,
-  claim_preemption_admission,
-  SafetyInterrupted
-}
 
-fn fixture_snapshot(hex: String) -> RepositorySnapshot {
-  match admit_repository_snapshot_wire(wire: hex) {
-    SnapshotAdmitted { snapshot: s } => s
-    SnapshotWireUnrecognized { offending: _ } => UnpublishedWorkingTree
+fn fixture_snapshot(hex: String) -> v2.workflow.floor_terminal_ledger.RepositorySnapshot {
+  match v2.workflow.floor_terminal_ledger_wire.admit_repository_snapshot_wire(wire: hex) {
+    v2.workflow.floor_terminal_ledger_wire.SnapshotAdmitted { snapshot: s } => s
+    v2.workflow.floor_terminal_ledger_wire.SnapshotWireUnrecognized { offending: _ } => v2.workflow.floor_terminal_ledger.UnpublishedWorkingTree
   }
 }
 
-fn ident(f: String) -> WitnessIdentity {
-  WitnessIdentity { module_path: "test.claim.example", function: f }
+fn ident(f: String) -> v2.workflow.floor2_prepared_subject.WitnessIdentity {
+  v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: "test.claim.example", function: f }
 }
 
-fn binding() -> LedgerBinding {
-  LedgerBinding {
+fn binding() -> v2.workflow.floor_terminal_ledger.LedgerBinding {
+  v2.workflow.floor_terminal_ledger.LedgerBinding {
     repository_snapshot: fixture_snapshot(hex: "1234567890abcdef1234567890abcdef12345678"),
-    prepared_subject: structural_content_hash(digest: "0000000000000002")
+    prepared_subject: std.content_hash.structural_content_hash(digest: "0000000000000002")
   }
 }
 
-fn passing_row(f: String) -> ClaimTerminalRow {
-  ClaimTerminalRow {
+fn passing_row(f: String) -> v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
+  v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
     identity: ident(f: f),
-    expectation: ExpectedToHold,
-    terminal: Returned { observation: ObservedVerdict { holds: true } }
+    expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+    terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: true } }
   }
 }
 
-fn rendered_text(rows: List<ClaimTerminalRow>) -> String {
-  match render_ledger(binding: binding(), rows: rows) {
-    LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => ""
-    LedgerRendered { text: t } => t
+fn rendered_text(rows: List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow>) -> String {
+  match v2.workflow.floor_terminal_ledger_wire.render_ledger(binding: binding(), rows: rows) {
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => ""
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: t } => t
   }
 }
 
-fn every_shape() -> List<ClaimTerminalRow> {
+fn every_shape() -> List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow> {
   [
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "pass"),
-      expectation: ExpectedToHold,
-      terminal: Returned { observation: ObservedVerdict { holds: true } }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: true } }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "fail"),
-      expectation: ExpectedToHold,
-      terminal: Returned { observation: ObservedVerdict { holds: false } }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: false } }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "known_red_held"),
-      expectation: ExpectedRed,
-      terminal: Returned { observation: ObservedVerdict { holds: false } }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedRed,
+      terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: false } }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "known_red_now_passing"),
-      expectation: ExpectedRed,
-      terminal: Returned { observation: ObservedVerdict { holds: true } }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedRed,
+      terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: true } }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "unreadable"),
-      expectation: ExpectedToHold,
-      terminal: Returned { observation: ObservationUnrepresentable { reason: "not-a-bool" } }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservationUnrepresentable { reason: "not-a-bool" } }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "runtime_errored"),
-      expectation: ExpectedToHold,
-      terminal: RuntimeErrored { message: "boom" }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.RuntimeErrored { message: "boom" }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "budget_refused"),
-      expectation: ExpectedToHold,
-      terminal: BudgetRefused {
-        safety: SafetyInterrupted {
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.BudgetRefused {
+        safety: v2.workflow.floor_terminal_ledger.SafetyInterrupted {
           raised_by: "wall",
           elapsed_cpu_at_least: 0,
           elapsed_wall_at_least: 0
         }
       }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "passed_over_budget"),
-      expectation: ExpectedToHold,
-      terminal: BudgetRefused {
-        safety: CompletedPastSafetyLimit {
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.BudgetRefused {
+        safety: v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
           observed_cpu: 57193,
           observed_wall: 57337,
-          preemption: OpaqueHostCallUnbounded { operation: "compile_dag_diagnostic_census" }
+          preemption: v2.workflow.floor_terminal_ledger.OpaqueHostCallUnbounded { operation: "compile_dag_diagnostic_census" }
         }
       }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "known_red_passed_over_budget"),
-      expectation: ExpectedRed,
-      terminal: BudgetRefused {
-        safety: CompletedPastSafetyLimit {
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedRed,
+      terminal: v2.workflow.floor_terminal_ledger.BudgetRefused {
+        safety: v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
           observed_cpu: 57193,
           observed_wall: 57337,
-          preemption: OpaqueHostCallUnbounded { operation: "compile_dag_diagnostic_census" }
+          preemption: v2.workflow.floor_terminal_ledger.OpaqueHostCallUnbounded { operation: "compile_dag_diagnostic_census" }
         }
       }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "budget_terminal_without_safety_cause"),
-      expectation: ExpectedToHold,
-      terminal: BudgetRefused { safety: CompletedWithinSafetyLimits }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.BudgetRefused { safety: v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "host_tool_unresolved"),
-      expectation: ExpectedToHold,
-      terminal: HostToolUnresolved { name: "rustfmt", probed: [] }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.HostToolUnresolved { name: "rustfmt", probed: [] }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "route_gap"),
-      expectation: ExpectedToHold,
-      terminal: RouteGap { operation: "Write", ground: NoMockResponse {} }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.RouteGap { operation: "Write", ground: v2.workflow.floor_route_gap.NoMockResponse {} }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "route_gap_unpublished_mock_case"),
-      expectation: ExpectedToHold,
-      terminal: RouteGap { operation: "Dir", ground: UnpublishedMockCase {} }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.RouteGap { operation: "Dir", ground: v2.workflow.floor_route_gap.UnpublishedMockCase {} }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "route_gap_filesystem_removal"),
-      expectation: ExpectedToHold,
-      terminal: RouteGap { operation: "Remove", ground: FilesystemRemoval {} }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.RouteGap { operation: "Remove", ground: v2.workflow.floor_route_gap.FilesystemRemoval {} }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "panicked"),
-      expectation: ExpectedToHold,
-      terminal: Panicked { payload: "index out of bounds: the len is 0 but the index is 0" }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.Panicked { payload: "index out of bounds: the len is 0 but the index is 0" }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "panicked_while_enrolled_expected_red"),
-      expectation: ExpectedRed,
-      terminal: Panicked { payload: "called `Option::unwrap()` on a `None` value" }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedRed,
+      terminal: v2.workflow.floor_terminal_ledger.Panicked { payload: "called `Option::unwrap()` on a `None` value" }
     },
-    ClaimTerminalRow {
+    v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: ident(f: "not_attempted_after_the_abort"),
-      expectation: ExpectedToHold,
-      terminal: NotAttempted { halted_by: "example.unwound" }
+      expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+      terminal: v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: "example.unwound" }
     }
   ]
 }
 
-fn readback_rows_of(text: String) -> List<LedgerReadbackRow> {
-  match parse_ledger(text: text) {
-    LedgerUnreadable { reason: _, at: _ } => []
-    LedgerRead {
+fn readback_rows_of(text: String) -> List<v2.workflow.floor_terminal_ledger_wire.LedgerReadbackRow> {
+  match v2.workflow.floor_terminal_ledger_wire.parse_ledger(text: text) {
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnreadable { reason: _, at: _ } => []
+    v2.workflow.floor_terminal_ledger_wire.LedgerRead {
       repository_snapshot: _,
       prepared_subject: _,
       roster_identity: _,
@@ -226,13 +156,13 @@ fn readback_rows_of(text: String) -> List<LedgerReadbackRow> {
   }
 }
 
-fn disposition_survives(row: ClaimTerminalRow) -> Bool {
-  match parse_readback_row(line: render_row(row: row)) {
+fn disposition_survives(row: v2.workflow.floor_terminal_ledger.ClaimTerminalRow) -> Bool {
+  match v2.workflow.floor_terminal_ledger_wire.parse_readback_row(line: v2.workflow.floor_terminal_ledger_wire.render_row(row: row)) {
     Absent => false
     Present { value: parsed } =>
-      match readback_disposition(row: parsed) {
+      match v2.workflow.floor_terminal_ledger_wire.readback_disposition(row: parsed) {
         Absent => false
-        Present { value: d } => d == claim_disposition(row: row)
+        Present { value: d } => d == v2.workflow.floor_terminal_ledger.claim_disposition(row: row)
       }
   }
 }
@@ -246,96 +176,96 @@ test fn the_disposition_survives_the_round_trip_for_every_terminal_shape() -> Bo
 }
 
 test fn a_panicked_claim_is_neither_a_pass_nor_a_held_red() -> Bool {
-  let unenrolled = ClaimTerminalRow {
+  let unenrolled = v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
     identity: ident(f: "unwound"),
-    expectation: ExpectedToHold,
-    terminal: Panicked { payload: "attempt to subtract with overflow" }
+    expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+    terminal: v2.workflow.floor_terminal_ledger.Panicked { payload: "attempt to subtract with overflow" }
   }
-  let enrolled = ClaimTerminalRow {
+  let enrolled = v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
     identity: ident(f: "unwound_while_enrolled"),
-    expectation: ExpectedRed,
-    terminal: Panicked { payload: "attempt to subtract with overflow" }
+    expectation: v2.workflow.floor_terminal_ledger.ExpectedRed,
+    terminal: v2.workflow.floor_terminal_ledger.Panicked { payload: "attempt to subtract with overflow" }
   }
-  claim_disposition(row: unenrolled) == PanickedBeforeVerdict
-    && claim_disposition(row: enrolled) == PanickedBeforeVerdict
-    && claim_disposition(row: unenrolled) != Passed
-    && claim_disposition(row: enrolled) != KnownRedHeld
+  v2.workflow.floor_terminal_ledger.claim_disposition(row: unenrolled) == v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict
+    && v2.workflow.floor_terminal_ledger.claim_disposition(row: enrolled) == v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict
+    && v2.workflow.floor_terminal_ledger.claim_disposition(row: unenrolled) != v2.workflow.floor_terminal_ledger.Passed
+    && v2.workflow.floor_terminal_ledger.claim_disposition(row: enrolled) != v2.workflow.floor_terminal_ledger.KnownRedHeld
 }
 
 test fn a_claim_the_abort_never_reached_names_what_stopped_the_line() -> Bool {
-  let row = ClaimTerminalRow {
+  let row = v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
     identity: ident(f: "behind_the_unwind"),
-    expectation: ExpectedToHold,
-    terminal: NotAttempted { halted_by: "example.unwound" }
+    expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+    terminal: v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: "example.unwound" }
   }
-  claim_disposition(row: row) == NotAttemptedAfterAbort
-    && claim_disposition(row: row) != Passed
-    && render_terminal_tag(terminal: NotAttempted { halted_by: "example.unwound" }) == "not-attempted"
-    && render_terminal_detail(terminal: NotAttempted { halted_by: "example.unwound" })
+  v2.workflow.floor_terminal_ledger.claim_disposition(row: row) == v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort
+    && v2.workflow.floor_terminal_ledger.claim_disposition(row: row) != v2.workflow.floor_terminal_ledger.Passed
+    && v2.workflow.floor_terminal_ledger_wire.render_terminal_tag(terminal: v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: "example.unwound" }) == "not-attempted"
+    && v2.workflow.floor_terminal_ledger_wire.render_terminal_detail(terminal: v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: "example.unwound" })
       == "example.unwound"
 }
 
 test fn a_panic_renders_as_its_own_tag_carrying_the_payload_as_detail() -> Bool {
-  let terminal = Panicked { payload: "index out of bounds: the len is 0 but the index is 0" }
-  render_terminal_tag(terminal: terminal) == "panicked"
-    && render_terminal_detail(terminal: terminal)
+  let terminal = v2.workflow.floor_terminal_ledger.Panicked { payload: "index out of bounds: the len is 0 but the index is 0" }
+  v2.workflow.floor_terminal_ledger_wire.render_terminal_tag(terminal: terminal) == "panicked"
+    && v2.workflow.floor_terminal_ledger_wire.render_terminal_detail(terminal: terminal)
       == "index out of bounds: the len is 0 but the index is 0"
-    && render_disposition(disposition: PanickedBeforeVerdict) == "panicked-before-verdict"
+    && v2.workflow.floor_terminal_ledger_wire.render_disposition(disposition: v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict) == "panicked-before-verdict"
 }
 
 test fn the_digest_catches_an_edited_row_while_the_count_stays_equal() -> Bool {
   let honest = rendered_text(rows: [passing_row(f: "a"), passing_row(f: "b")])
   let tampered = honest.replace(pattern: "example.b", replacement: "example.z")
   honest.split(delimiter: "\n").length() == tampered.split(delimiter: "\n").length()
-    && readback_digest_agrees(readback: parse_ledger(text: honest))
-    && !readback_digest_agrees(readback: parse_ledger(text: tampered))
+    && v2.workflow.floor_terminal_ledger_wire.readback_digest_agrees(readback: v2.workflow.floor_terminal_ledger_wire.parse_ledger(text: honest))
+    && !v2.workflow.floor_terminal_ledger_wire.readback_digest_agrees(readback: v2.workflow.floor_terminal_ledger_wire.parse_ledger(text: tampered))
 }
 
 test fn a_truncated_ledger_with_a_consistent_footer_still_fails_the_planned_count() -> Bool {
   let three = [passing_row(f: "a"), passing_row(f: "b"), passing_row(f: "c")]
   let short = rendered_text(rows: [passing_row(f: "a"), passing_row(f: "b")])
-  readback_footer_count_agrees(readback: parse_ledger(text: short), planned_rows: 2)
-    && !readback_footer_count_agrees(readback: parse_ledger(text: short), planned_rows: three.length())
+  v2.workflow.floor_terminal_ledger_wire.readback_footer_count_agrees(readback: v2.workflow.floor_terminal_ledger_wire.parse_ledger(text: short), planned_rows: 2)
+    && !v2.workflow.floor_terminal_ledger_wire.readback_footer_count_agrees(readback: v2.workflow.floor_terminal_ledger_wire.parse_ledger(text: short), planned_rows: three.length())
 }
 
 fn route_gap_tag_reads_back(tag: String) -> Bool {
-  match readback_disposition(row: LedgerReadbackRow {
+  match v2.workflow.floor_terminal_ledger_wire.readback_disposition(row: (v2.workflow.floor_terminal_ledger_wire.LedgerReadbackRow {
     qualified: "test.claim.x.y",
-    expectation: ExpectedToHold,
+    expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
     terminal_tag: tag,
     terminal_detail: "Dir"
-  }) {
+  })) {
     Absent => false
     Present { value: d } =>
-      match d { RouteGapBeforeVerdict => true  _ => false }
+      match d { v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict => true  _ => false }
   }
 }
 
 test fn the_three_route_gap_grounds_render_apart_and_read_back_to_one_disposition() -> Bool {
-  let unpublished = RouteGap { operation: "Dir", ground: UnpublishedMockCase {} }
-  let no_response = RouteGap { operation: "Dir", ground: NoMockResponse {} }
-  let removal = RouteGap { operation: "Dir", ground: FilesystemRemoval {} }
-  let t_unpublished = render_terminal_tag(terminal: unpublished)
-  let t_no_response = render_terminal_tag(terminal: no_response)
-  let t_removal = render_terminal_tag(terminal: removal)
+  let unpublished = v2.workflow.floor_terminal_ledger.RouteGap { operation: "Dir", ground: v2.workflow.floor_route_gap.UnpublishedMockCase {} }
+  let no_response = v2.workflow.floor_terminal_ledger.RouteGap { operation: "Dir", ground: v2.workflow.floor_route_gap.NoMockResponse {} }
+  let removal = v2.workflow.floor_terminal_ledger.RouteGap { operation: "Dir", ground: v2.workflow.floor_route_gap.FilesystemRemoval {} }
+  let t_unpublished = v2.workflow.floor_terminal_ledger_wire.render_terminal_tag(terminal: unpublished)
+  let t_no_response = v2.workflow.floor_terminal_ledger_wire.render_terminal_tag(terminal: no_response)
+  let t_removal = v2.workflow.floor_terminal_ledger_wire.render_terminal_tag(terminal: removal)
   t_unpublished != t_no_response
     && t_no_response != t_removal
     && t_unpublished != t_removal
     && route_gap_tag_reads_back(tag: t_unpublished)
     && route_gap_tag_reads_back(tag: t_no_response)
     && route_gap_tag_reads_back(tag: t_removal)
-    && render_terminal_detail(terminal: no_response) == "Dir"
+    && v2.workflow.floor_terminal_ledger_wire.render_terminal_detail(terminal: no_response) == "Dir"
 }
 
 test fn a_field_carrying_the_separator_makes_the_ledger_unrenderable() -> Bool {
-  let poisoned = ClaimTerminalRow {
+  let poisoned = v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
     identity: ident(f: "a"),
-    expectation: ExpectedToHold,
-    terminal: RouteGap { operation: "shell\tinjected", ground: NoMockResponse {} }
+    expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
+    terminal: v2.workflow.floor_terminal_ledger.RouteGap { operation: "shell\tinjected", ground: v2.workflow.floor_route_gap.NoMockResponse {} }
   }
-  match render_ledger(binding: binding(), rows: [poisoned]) {
-    LedgerRendered { text: _ } => false
-    LedgerUnrenderable { reason: r, offending: _, diagnosis: _ } => r == "field-carries-separator"
+  match v2.workflow.floor_terminal_ledger_wire.render_ledger(binding: binding(), rows: [poisoned]) {
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: r, offending: _, diagnosis: _ } => r == "field-carries-separator"
   }
 }
 
@@ -343,8 +273,8 @@ test fn one_unparseable_line_refuses_the_whole_file() -> Bool {
   let honest = rendered_text(rows: [passing_row(f: "a"), passing_row(f: "b")])
   let damaged = honest.replace(pattern: "example.b\texpect-hold", replacement: "example.b")
   readback_rows_of(text: honest).length() == 2
-    && match parse_ledger(text: damaged) {
-         LedgerRead {
+    && match v2.workflow.floor_terminal_ledger_wire.parse_ledger(text: damaged) {
+         v2.workflow.floor_terminal_ledger_wire.LedgerRead {
            repository_snapshot: _,
            prepared_subject: _,
            roster_identity: _,
@@ -352,13 +282,13 @@ test fn one_unparseable_line_refuses_the_whole_file() -> Bool {
            footer_row_count_wire: _,
            footer_digest: _
          } => false
-         LedgerUnreadable { reason: r, at: _ } => r == "ledger-row-unparseable"
+         v2.workflow.floor_terminal_ledger_wire.LedgerUnreadable { reason: r, at: _ } => r == "ledger-row-unparseable"
        }
 }
 
 test fn a_ledger_in_an_unrecognized_format_is_unreadable_not_empty() -> Bool {
-  match parse_ledger(text: "some-other-thing/9\ta\tb\tc\n#end\t0\t0000000000000000") {
-    LedgerRead {
+  match v2.workflow.floor_terminal_ledger_wire.parse_ledger(text: "some-other-thing/9\ta\tb\tc\n#end\t0\t0000000000000000") {
+    v2.workflow.floor_terminal_ledger_wire.LedgerRead {
       repository_snapshot: _,
       prepared_subject: _,
       roster_identity: _,
@@ -366,28 +296,28 @@ test fn a_ledger_in_an_unrecognized_format_is_unreadable_not_empty() -> Bool {
       footer_row_count_wire: _,
       footer_digest: _
     } => false
-    LedgerUnreadable { reason: r, at: _ } => r == "ledger-format-unrecognized"
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnreadable { reason: r, at: _ } => r == "ledger-format-unrecognized"
   }
 }
 
-fn seed_row_of(row: ClaimTerminalRow) -> SeedLedgerRow {
-  SeedLedgerRow {
-    qualified: witness_identity_qualified_name(identity: row.identity),
-    expectation_wire: render_expectation(expectation: row.expectation),
-    terminal_tag: render_terminal_tag(terminal: row.terminal),
-    terminal_detail: render_terminal_detail(terminal: row.terminal),
-    seed_disposition_wire: render_disposition(disposition: claim_disposition(row: row))
+fn seed_row_of(row: v2.workflow.floor_terminal_ledger.ClaimTerminalRow) -> v2.workflow.floor_terminal_ledger_wire.SeedLedgerRow {
+  v2.workflow.floor_terminal_ledger_wire.SeedLedgerRow {
+    qualified: v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity),
+    expectation_wire: v2.workflow.floor_terminal_ledger_wire.render_expectation(expectation: row.expectation),
+    terminal_tag: v2.workflow.floor_terminal_ledger_wire.render_terminal_tag(terminal: row.terminal),
+    terminal_detail: v2.workflow.floor_terminal_ledger_wire.render_terminal_detail(terminal: row.terminal),
+    seed_disposition_wire: v2.workflow.floor_terminal_ledger_wire.render_disposition(disposition: v2.workflow.floor_terminal_ledger.claim_disposition(row: row))
   }
 }
 
-fn seed_rendered_text(rows: List<ClaimTerminalRow>) -> String {
-  match render_ledger_from_seed(
+fn seed_rendered_text(rows: List<v2.workflow.floor_terminal_ledger.ClaimTerminalRow>) -> String {
+  match v2.workflow.floor_terminal_ledger_wire.render_ledger_from_seed(
     repository_snapshot: "1234567890abcdef1234567890abcdef12345678",
     prepared_subject: "0000000000000002",
     rows: map(rows, r => seed_row_of(row: r))
   ) {
-    LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => ""
-    LedgerRendered { text: t } => t
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => ""
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: t } => t
   }
 }
 
@@ -399,60 +329,60 @@ test fn the_seed_facing_renderer_produces_the_same_bytes_as_the_typed_one() -> B
 
 test fn a_seed_row_whose_disposition_disagrees_with_its_tag_refuses() -> Bool {
   let honest = seed_row_of(row: passing_row(f: "a"))
-  let lying = SeedLedgerRow {
+  let lying = v2.workflow.floor_terminal_ledger_wire.SeedLedgerRow {
     qualified: honest.qualified,
     expectation_wire: honest.expectation_wire,
     terminal_tag: honest.terminal_tag,
     terminal_detail: honest.terminal_detail,
     seed_disposition_wire: "failed"
   }
-  match render_ledger_from_seed(
+  match v2.workflow.floor_terminal_ledger_wire.render_ledger_from_seed(
     repository_snapshot: "1234567890abcdef1234567890abcdef12345678",
     prepared_subject: "0000000000000002",
     rows: [honest, lying]
   ) {
-    LedgerRendered { text: _ } => false
-    LedgerUnrenderable { reason: r, offending: o, diagnosis: _ } =>
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: r, offending: o, diagnosis: _ } =>
       r == "seed-disposition-disagrees" && o == honest.qualified
   }
 }
 
 test fn a_seed_row_with_an_unknown_terminal_tag_refuses() -> Bool {
   let honest = seed_row_of(row: passing_row(f: "a"))
-  let futuristic = SeedLedgerRow {
+  let futuristic = v2.workflow.floor_terminal_ledger_wire.SeedLedgerRow {
     qualified: honest.qualified,
     expectation_wire: honest.expectation_wire,
     terminal_tag: "returned-superposed",
     terminal_detail: "",
     seed_disposition_wire: "passed"
   }
-  match render_ledger_from_seed(
+  match v2.workflow.floor_terminal_ledger_wire.render_ledger_from_seed(
     repository_snapshot: "1234567890abcdef1234567890abcdef12345678",
     prepared_subject: "0000000000000002",
     rows: [futuristic]
   ) {
-    LedgerRendered { text: _ } => false
-    LedgerUnrenderable { reason: r, offending: _, diagnosis: _ } => r == "seed-terminal-tag-unrecognized"
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: r, offending: _, diagnosis: _ } => r == "seed-terminal-tag-unrecognized"
   }
 }
 
 test fn an_exit_failure_tag_reads_back_to_the_fail_dispositions() -> Bool {
-  let held = LedgerReadbackRow {
+  let held = v2.workflow.floor_terminal_ledger_wire.LedgerReadbackRow {
     qualified: "test.claim.example.gate",
-    expectation: ExpectedToHold,
+    expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold,
     terminal_tag: "exit-failure",
     terminal_detail: "emit-host smoke verdicts: rust=pass python=pass go=FAIL ts=FAIL node_http=pass c=pass"
   }
-  let enrolled = LedgerReadbackRow {
+  let enrolled = v2.workflow.floor_terminal_ledger_wire.LedgerReadbackRow {
     qualified: "test.claim.example.gate",
-    expectation: ExpectedRed,
+    expectation: v2.workflow.floor_terminal_ledger.ExpectedRed,
     terminal_tag: "exit-failure",
     terminal_detail: "emit-host smoke verdicts: rust=FAIL"
   }
-  match readback_disposition(row: held) {
+  match v2.workflow.floor_terminal_ledger_wire.readback_disposition(row: held) {
     Present { value: d } =>
-      match readback_disposition(row: enrolled) {
-        Present { value: e } => d == Failed && e == KnownRedHeld
+      match v2.workflow.floor_terminal_ledger_wire.readback_disposition(row: enrolled) {
+        Present { value: e } => d == v2.workflow.floor_terminal_ledger.Failed && e == v2.workflow.floor_terminal_ledger.KnownRedHeld
         Absent => false
       }
     Absent => false
@@ -460,42 +390,42 @@ test fn an_exit_failure_tag_reads_back_to_the_fail_dispositions() -> Bool {
 }
 
 test fn an_exit_failure_seed_row_renders_with_its_reason_as_detail() -> Bool {
-  let gate_refusal = SeedLedgerRow {
+  let gate_refusal = v2.workflow.floor_terminal_ledger_wire.SeedLedgerRow {
     qualified: "test.claim.example.gate",
-    expectation_wire: render_expectation(expectation: ExpectedToHold),
+    expectation_wire: v2.workflow.floor_terminal_ledger_wire.render_expectation(expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold),
     terminal_tag: "exit-failure",
     terminal_detail: "emit-host smoke verdicts: rust=pass python=pass go=FAIL ts=FAIL node_http=pass c=pass",
-    seed_disposition_wire: render_disposition(disposition: Failed)
+    seed_disposition_wire: v2.workflow.floor_terminal_ledger_wire.render_disposition(disposition: v2.workflow.floor_terminal_ledger.Failed)
   }
-  match render_ledger_from_seed(
+  match v2.workflow.floor_terminal_ledger_wire.render_ledger_from_seed(
     repository_snapshot: "1234567890abcdef1234567890abcdef12345678",
     prepared_subject: "0000000000000002",
     rows: [gate_refusal]
   ) {
-    LedgerRendered { text: t } =>
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: t } =>
       t.split(delimiter: "exit-failure").length() == 2
         && t.split(delimiter: "go=FAIL").length() == 2
-    LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => false
   }
 }
 
 test fn a_refused_ledger_keeps_every_row_as_a_diagnosis_that_cannot_parse_as_a_ledger() -> Bool {
   let honest = seed_row_of(row: passing_row(f: "a"))
   let other = seed_row_of(row: passing_row(f: "b"))
-  let lying = SeedLedgerRow {
+  let lying = v2.workflow.floor_terminal_ledger_wire.SeedLedgerRow {
     qualified: "test.claim.example.c",
     expectation_wire: honest.expectation_wire,
     terminal_tag: honest.terminal_tag,
     terminal_detail: honest.terminal_detail,
     seed_disposition_wire: "failed"
   }
-  match render_ledger_from_seed(
+  match v2.workflow.floor_terminal_ledger_wire.render_ledger_from_seed(
     repository_snapshot: "1234567890abcdef1234567890abcdef12345678",
     prepared_subject: "0000000000000002",
     rows: [honest, other, lying]
   ) {
-    LedgerRendered { text: _ } => false
-    LedgerUnrenderable { reason: r, offending: o, diagnosis: d } =>
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: r, offending: o, diagnosis: d } =>
       r == "seed-disposition-disagrees"
         && o == "test.claim.example.c"
         && d.split(delimiter: "\n").length() == 5
@@ -503,8 +433,8 @@ test fn a_refused_ledger_keeps_every_row_as_a_diagnosis_that_cannot_parse_as_a_l
         && d.split(delimiter: "test.claim.example.a").length() == 2
         && d.split(delimiter: "test.claim.example.b").length() == 2
         && d.split(delimiter: "test.claim.example.c").length() == 3
-        && match parse_ledger(text: d) {
-             LedgerRead {
+        && match v2.workflow.floor_terminal_ledger_wire.parse_ledger(text: d) {
+             v2.workflow.floor_terminal_ledger_wire.LedgerRead {
                repository_snapshot: _,
                prepared_subject: _,
                roster_identity: _,
@@ -512,27 +442,27 @@ test fn a_refused_ledger_keeps_every_row_as_a_diagnosis_that_cannot_parse_as_a_l
                footer_row_count_wire: _,
                footer_digest: _
              } => false
-             LedgerUnreadable { reason: pr, at: _ } => pr == "ledger-format-unrecognized"
+             v2.workflow.floor_terminal_ledger_wire.LedgerUnreadable { reason: pr, at: _ } => pr == "ledger-format-unrecognized"
            }
   }
 }
 
 test fn a_row_carrying_a_newline_is_detectable_against_the_stated_row_count() -> Bool {
   let honest = seed_row_of(row: passing_row(f: "a"))
-  let forger = SeedLedgerRow {
+  let forger = v2.workflow.floor_terminal_ledger_wire.SeedLedgerRow {
     qualified: "test.claim.example.c",
     expectation_wire: honest.expectation_wire,
     terminal_tag: honest.terminal_tag,
     terminal_detail: "innocent\n#refused\tfabricated-reason\ttest.claim.example.a\t1",
     seed_disposition_wire: "failed"
   }
-  match render_ledger_from_seed(
+  match v2.workflow.floor_terminal_ledger_wire.render_ledger_from_seed(
     repository_snapshot: "1234567890abcdef1234567890abcdef12345678",
     prepared_subject: "0000000000000002",
     rows: [honest, forger]
   ) {
-    LedgerRendered { text: _ } => false
-    LedgerUnrenderable { reason: _, offending: _, diagnosis: d } =>
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: _, offending: _, diagnosis: d } =>
       d.split(delimiter: "\t2").length() == 2
       && d.split(delimiter: "\n").length() == 5
       && d.split(delimiter: "\n").length() != 4
@@ -541,33 +471,33 @@ test fn a_row_carrying_a_newline_is_detectable_against_the_stated_row_count() ->
 
 test fn an_unpublished_run_is_a_shape_and_an_unrecognized_snapshot_refuses() -> Bool {
   let rows = [seed_row_of(row: passing_row(f: "a"))]
-  let unpublished = match render_ledger_from_seed(
+  let unpublished = match v2.workflow.floor_terminal_ledger_wire.render_ledger_from_seed(
     repository_snapshot: "unpublished",
     prepared_subject: "0000000000000002",
     rows: rows
   ) {
-    LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => false
-    LedgerRendered { text: t } => t.split(delimiter: "unpublished").length() == 2
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: t } => t.split(delimiter: "unpublished").length() == 2
   }
-  let garbage = match render_ledger_from_seed(
+  let garbage = match v2.workflow.floor_terminal_ledger_wire.render_ledger_from_seed(
     repository_snapshot: "not-a-commit",
     prepared_subject: "0000000000000002",
     rows: rows
   ) {
-    LedgerRendered { text: _ } => false
-    LedgerUnrenderable { reason: r, offending: o, diagnosis: _ } =>
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: r, offending: o, diagnosis: _ } =>
       r == "seed-repository-snapshot-unrecognized" && o == "not-a-commit"
   }
   unpublished && garbage
-    && ledger_is_candidate_bound(binding: binding())
-    && !ledger_is_candidate_bound(binding: LedgerBinding {
-         repository_snapshot: UnpublishedWorkingTree,
-         prepared_subject: structural_content_hash(digest: "0000000000000002")
+    && v2.workflow.floor_terminal_ledger.ledger_is_candidate_bound(binding: binding())
+    && !v2.workflow.floor_terminal_ledger.ledger_is_candidate_bound(binding: v2.workflow.floor_terminal_ledger.LedgerBinding {
+         repository_snapshot: v2.workflow.floor_terminal_ledger.UnpublishedWorkingTree,
+         prepared_subject: std.content_hash.structural_content_hash(digest: "0000000000000002")
        })
 }
 
-fn outcome_fields(kind: String, code: String, ground: String) -> OutcomeRow {
-  OutcomeRow {
+fn outcome_fields(kind: String, code: String, ground: String) -> v2.workflow.floor_terminal_ledger_wire.OutcomeRow {
+  v2.workflow.floor_terminal_ledger_wire.OutcomeRow {
     qualified: "a.b.c.f",
     expectation_wire: "expect-hold",
     kind: kind,
@@ -581,8 +511,8 @@ fn outcome_fields(kind: String, code: String, ground: String) -> OutcomeRow {
   }
 }
 
-fn outcome_with_reach(reach: String, operations: String) -> OutcomeRow {
-  OutcomeRow {
+fn outcome_with_reach(reach: String, operations: String) -> v2.workflow.floor_terminal_ledger_wire.OutcomeRow {
+  v2.workflow.floor_terminal_ledger_wire.OutcomeRow {
     qualified: "a.b.c.f",
     expectation_wire: "expect-hold",
     kind: "CompletedOverBudget",
@@ -596,26 +526,26 @@ fn outcome_with_reach(reach: String, operations: String) -> OutcomeRow {
   }
 }
 
-fn outcome_tag_of(fields: OutcomeRow) -> String {
-  match derive_outcome_row(row: fields) {
-    OutcomeRowDerived { row: r } => r.terminal_tag
-    OutcomeRowRefused { reason: r, offending: _ } => r as String
+fn outcome_tag_of(fields: v2.workflow.floor_terminal_ledger_wire.OutcomeRow) -> String {
+  match v2.workflow.floor_terminal_ledger_wire.derive_outcome_row(row: fields) {
+    v2.workflow.floor_terminal_ledger_wire.OutcomeRowDerived { row: r } => r.terminal_tag
+    v2.workflow.floor_terminal_ledger_wire.OutcomeRowRefused { reason: r, offending: _ } => r as String
   }
 }
 
 test fn every_outcome_kind_the_seed_names_derives_a_row() -> Bool {
   all(["Pass", "Fail", "NotBool", "RuntimeError", "BudgetInterrupted", "CompletedOverBudget",
        "HostToolUnresolved", "HostEffectRefused", "Panicked", "NotAttempted", "ExitFailure"], k =>
-    match derive_outcome_row(row: outcome_fields(kind: k, code: "1", ground: "NoMockResponse")) {
-      OutcomeRowDerived { row: _ } => true
-      OutcomeRowRefused { reason: _, offending: _ } => false
+    match v2.workflow.floor_terminal_ledger_wire.derive_outcome_row(row: outcome_fields(kind: k, code: "1", ground: "NoMockResponse")) {
+      v2.workflow.floor_terminal_ledger_wire.OutcomeRowDerived { row: _ } => true
+      v2.workflow.floor_terminal_ledger_wire.OutcomeRowRefused { reason: _, offending: _ } => false
     })
 }
 
 test fn an_unrecognised_outcome_kind_refuses_located_at_the_kind() -> Bool {
-  match derive_outcome_row(row: outcome_fields(kind: "Superposed", code: "", ground: "")) {
-    OutcomeRowDerived { row: _ } => false
-    OutcomeRowRefused { reason: r, offending: o } => r == "outcome-kind-unrecognized" && o == "Superposed"
+  match v2.workflow.floor_terminal_ledger_wire.derive_outcome_row(row: outcome_fields(kind: "Superposed", code: "", ground: "")) {
+    v2.workflow.floor_terminal_ledger_wire.OutcomeRowDerived { row: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.OutcomeRowRefused { reason: r, offending: o } => r == "outcome-kind-unrecognized" && o == "Superposed"
   }
 }
 
@@ -624,13 +554,13 @@ test fn an_unrecognised_ground_refuses() -> Bool {
 }
 
 test fn a_ledger_over_no_rows_refuses_instead_of_rendering_empty() -> Bool {
-  match render_ledger_from_outcomes(
+  match v2.workflow.floor_terminal_ledger_wire.render_ledger_from_outcomes(
     repository_snapshot: "1234567890abcdef1234567890abcdef12345678",
     prepared_subject: "0000000000000002",
     rows: []
   ) {
-    LedgerRendered { text: _ } => false
-    LedgerUnrenderable { reason: r, offending: o, diagnosis: _ } => r == "outcome-rows-empty" && o == "0000000000000002"
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: r, offending: o, diagnosis: _ } => r == "outcome-rows-empty" && o == "0000000000000002"
   }
 }
 
@@ -641,17 +571,17 @@ test fn exit_failure_codes_map_to_the_sum_or_refuse() -> Bool {
 }
 
 test fn an_unobserved_reachability_lands_in_its_own_arm_and_is_not_admitted() -> Bool {
-  let unobserved = BudgetRefused { safety: CompletedPastSafetyLimit {
-    observed_cpu: 7, observed_wall: 9, preemption: ReachabilityUnobserved } }
-  let observed = BudgetRefused { safety: CompletedPastSafetyLimit {
-    observed_cpu: 7, observed_wall: 9, preemption: CooperativelyPollable } }
-  match parse_preemption_reach(name: "unobserved", operations: "") {
+  let unobserved = v2.workflow.floor_terminal_ledger.BudgetRefused { safety: v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
+    observed_cpu: 7, observed_wall: 9, preemption: v2.workflow.floor_terminal_ledger.ReachabilityUnobserved } }
+  let observed = v2.workflow.floor_terminal_ledger.BudgetRefused { safety: v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
+    observed_cpu: 7, observed_wall: 9, preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable } }
+  match v2.workflow.floor_terminal_ledger_wire.parse_preemption_reach(name: "unobserved", operations: "") {
     Absent => false
     Present { value: p } =>
-      claim_preemption_admission(preemption: p) == false
-        && claim_preemption_admission(preemption: CooperativelyPollable) == true
-        && render_terminal_tag(terminal: unobserved) == "passed-over-budget"
-        && render_terminal_tag(terminal: observed) == "passed-over-budget"
+      v2.workflow.required_floor.claim_preemption_admission(preemption: p) == false
+        && v2.workflow.required_floor.claim_preemption_admission(preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable) == true
+        && v2.workflow.floor_terminal_ledger_wire.render_terminal_tag(terminal: unobserved) == "passed-over-budget"
+        && v2.workflow.floor_terminal_ledger_wire.render_terminal_tag(terminal: observed) == "passed-over-budget"
   }
     && outcome_tag_of(fields: outcome_with_reach(reach: "unobserved", operations: "")) == "passed-over-budget"
     && outcome_tag_of(fields: outcome_with_reach(reach: "cooperatively-pollable", operations: "")) == "passed-over-budget"
@@ -659,12 +589,12 @@ test fn an_unobserved_reachability_lands_in_its_own_arm_and_is_not_admitted() ->
 }
 
 test fn the_reach_names_parse_to_the_declared_sum() -> Bool {
-  (match parse_preemption_reach(name: "opaque-host-call-unbounded", operations: "a,b") {
-    Present { value: OpaqueHostCallUnbounded { operation: o } } => o == "a,b"
+  (match v2.workflow.floor_terminal_ledger_wire.parse_preemption_reach(name: "opaque-host-call-unbounded", operations: "a,b") {
+    Present { value: v2.workflow.floor_terminal_ledger.OpaqueHostCallUnbounded { operation: o } } => o == "a,b"
     _ => false
   })
-    && (match parse_preemption_reach(name: "cooperatively-pollable", operations: "") {
-      Present { value: CooperativelyPollable } => true
+    && (match v2.workflow.floor_terminal_ledger_wire.parse_preemption_reach(name: "cooperatively-pollable", operations: "") {
+      Present { value: v2.workflow.floor_terminal_ledger.CooperativelyPollable } => true
       _ => false
     })
 }
@@ -675,22 +605,22 @@ test fn a_held_and_a_failed_outcome_keep_their_tags() -> Bool {
 }
 
 test fn the_outcome_surface_renders_a_ledger_and_refuses_on_an_unknown_kind() -> Bool {
-  let good = render_ledger_from_outcomes(
+  let good = v2.workflow.floor_terminal_ledger_wire.render_ledger_from_outcomes(
     repository_snapshot: "1234567890abcdef1234567890abcdef12345678",
     prepared_subject: "0000000000000002",
     rows: [outcome_fields(kind: "Pass", code: "", ground: ""), outcome_fields(kind: "ExitFailure", code: "2", ground: "")]
   )
-  let bad = render_ledger_from_outcomes(
+  let bad = v2.workflow.floor_terminal_ledger_wire.render_ledger_from_outcomes(
     repository_snapshot: "1234567890abcdef1234567890abcdef12345678",
     prepared_subject: "0000000000000002",
     rows: [outcome_fields(kind: "Pass", code: "", ground: ""), outcome_fields(kind: "Superposed", code: "", ground: "")]
   )
   match good {
-    LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => false
-    LedgerRendered { text: _ } =>
+    v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: _, offending: _, diagnosis: _ } => false
+    v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: _ } =>
       match bad {
-        LedgerRendered { text: _ } => false
-        LedgerUnrenderable { reason: r, offending: _, diagnosis: _ } => r == "outcome-kind-unrecognized"
+        v2.workflow.floor_terminal_ledger_wire.LedgerRendered { text: _ } => false
+        v2.workflow.floor_terminal_ledger_wire.LedgerUnrenderable { reason: r, offending: _, diagnosis: _ } => r == "outcome-kind-unrecognized"
       }
   }
 }

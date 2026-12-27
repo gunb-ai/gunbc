@@ -1,59 +1,39 @@
 module test.claim.provenance_calibration_report_real_execution
 
-import std.types { String, FilePath, List }
-import std.algebra { length }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.reference_binding_provenance_calibration {
-  ProvenanceCell,
-  calibration_body_of,
-  CalibrationObservationKind,
-  CalibrationResolutionArm,
-  CalibrationDemonstrated,
-  ProvenanceDistinguished,
-  calibration_cells,
-  calibration_observation_kinds,
-  calibration_resolution_arms,
-  declared_cell_population,
-  cell_key,
-  provenance_calibration_report_over,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn with_temp_dir(scenario: fn(FilePath) -> Bool) -> Bool {
-  let dir = shell.Mktemp.Dir()
+fn with_temp_dir(scenario: fn(std.types.FilePath) -> Bool) -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let observed = scenario(dir.path)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && observed && cleaned.success
 }
 
-fn report_path(dir: FilePath) -> String {
+fn report_path(dir: std.types.FilePath) -> String {
   concat(dir as String, "/provenance-calibration-matrix.txt")
 }
 
-fn sound_cell(kind: CalibrationObservationKind, arm: CalibrationResolutionArm) -> ProvenanceCell {
-  let skeleton = ProvenanceCell {
+fn sound_cell(kind: gunbc.instruments.reference_binding_provenance_calibration.CalibrationObservationKind, arm: gunbc.instruments.reference_binding_provenance_calibration.CalibrationResolutionArm) -> gunbc.instruments.reference_binding_provenance_calibration.ProvenanceCell {
+  let skeleton = gunbc.instruments.reference_binding_provenance_calibration.ProvenanceCell {
     kind: kind,
     arm: arm,
-    consumer_standing: CalibrationDemonstrated { conditions: "" },
-    distinguishability: ProvenanceDistinguished { admission: "" },
-    production_standing: CalibrationDemonstrated { conditions: "" },
+    consumer_standing: gunbc.instruments.reference_binding_provenance_calibration.CalibrationDemonstrated { conditions: "" },
+    distinguishability: gunbc.instruments.reference_binding_provenance_calibration.ProvenanceDistinguished { admission: "" },
+    production_standing: gunbc.instruments.reference_binding_provenance_calibration.CalibrationDemonstrated { conditions: "" },
   }
-  ProvenanceCell {
+  gunbc.instruments.reference_binding_provenance_calibration.ProvenanceCell {
     kind: kind,
     arm: arm,
-    consumer_standing: CalibrationDemonstrated { conditions: "wet witness synthetic sound cell" },
-    distinguishability: ProvenanceDistinguished { admission: cell_key(c: skeleton) },
-    production_standing: CalibrationDemonstrated { conditions: "wet witness synthetic sound cell" },
+    consumer_standing: gunbc.instruments.reference_binding_provenance_calibration.CalibrationDemonstrated { conditions: "wet witness synthetic sound cell" },
+    distinguishability: gunbc.instruments.reference_binding_provenance_calibration.ProvenanceDistinguished { admission: gunbc.instruments.reference_binding_provenance_calibration.cell_key(c: skeleton) },
+    production_standing: gunbc.instruments.reference_binding_provenance_calibration.CalibrationDemonstrated { conditions: "wet witness synthetic sound cell" },
   }
 }
 
-fn fully_sound_matrix() -> List<ProvenanceCell> {
-  fold(calibration_observation_kinds, init: [], f: fn(acc, kind) {
-    fold(calibration_resolution_arms, init: acc, f: fn(inner, arm) {
+fn fully_sound_matrix() -> std.types.List<gunbc.instruments.reference_binding_provenance_calibration.ProvenanceCell> {
+  fold(gunbc.instruments.reference_binding_provenance_calibration.calibration_observation_kinds, init: [], f: fn(acc, kind) {
+    fold(gunbc.instruments.reference_binding_provenance_calibration.calibration_resolution_arms, init: acc, f: fn(inner, arm) {
       concat(inner, [sound_cell(kind: kind, arm: arm)])
     })
   })
@@ -61,19 +41,19 @@ fn fully_sound_matrix() -> List<ProvenanceCell> {
 
 test fn the_real_report_refuses_on_the_measured_matrix_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
-    match provenance_calibration_report_over(cells: calibration_cells(), out: report_path(dir: dir)) {
-      ExitSuccess => false
-      ExitFailure { code: _, reason: _ } => true
+    match gunbc.instruments.reference_binding_provenance_calibration.provenance_calibration_report_over(cells: gunbc.instruments.reference_binding_provenance_calibration.calibration_cells(), out: report_path(dir: dir)) {
+      std.process.ExitSuccess => false
+      std.process.ExitFailure { code: _, reason: _ } => true
     }
   })
 }
 
 test fn the_real_report_succeeds_on_a_sound_matrix_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
-    length(xs: fully_sound_matrix()) == declared_cell_population()
-      && match provenance_calibration_report_over(cells: fully_sound_matrix(), out: report_path(dir: dir)) {
-        ExitSuccess => true
-        ExitFailure { code: _, reason: _ } => false
+    std.algebra.length(xs: fully_sound_matrix()) == gunbc.instruments.reference_binding_provenance_calibration.declared_cell_population()
+      && match gunbc.instruments.reference_binding_provenance_calibration.provenance_calibration_report_over(cells: fully_sound_matrix(), out: report_path(dir: dir)) {
+        std.process.ExitSuccess => true
+        std.process.ExitFailure { code: _, reason: _ } => false
       }
   })
 }
@@ -81,15 +61,15 @@ test fn the_real_report_succeeds_on_a_sound_matrix_by_real_execution() -> Bool {
 test fn the_refusing_report_still_wrote_the_matrix_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
     let path = report_path(dir: dir)
-    let cells = calibration_cells()
-    let refused = match provenance_calibration_report_over(cells: cells, out: path) {
-      ExitSuccess => false
-      ExitFailure { code: _, reason: _ } => true
+    let cells = gunbc.instruments.reference_binding_provenance_calibration.calibration_cells()
+    let refused = match gunbc.instruments.reference_binding_provenance_calibration.provenance_calibration_report_over(cells: cells, out: path) {
+      std.process.ExitSuccess => false
+      std.process.ExitFailure { code: _, reason: _ } => true
     }
-    let read_back = Filesystem.Read(path: path as FilePath)
+    let read_back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as std.types.FilePath)
     refused
       && read_back.success
-      && read_back.content == calibration_body_of(cells: cells)
+      && read_back.content == gunbc.instruments.reference_binding_provenance_calibration.calibration_body_of(cells: cells)
       && read_back.content != ""
   })
 }
@@ -97,15 +77,15 @@ test fn the_refusing_report_still_wrote_the_matrix_by_real_execution() -> Bool {
 test fn the_written_payload_is_the_measured_matrix_and_not_another_one() -> Bool {
   with_temp_dir(scenario: dir => {
     let path = report_path(dir: dir)
-    let measured = calibration_cells()
-    let refused = match provenance_calibration_report_over(cells: measured, out: path) {
-      ExitSuccess => false
-      ExitFailure { code: _, reason: _ } => true
+    let measured = gunbc.instruments.reference_binding_provenance_calibration.calibration_cells()
+    let refused = match gunbc.instruments.reference_binding_provenance_calibration.provenance_calibration_report_over(cells: measured, out: path) {
+      std.process.ExitSuccess => false
+      std.process.ExitFailure { code: _, reason: _ } => true
     }
-    let read_back = Filesystem.Read(path: path as FilePath)
+    let read_back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as std.types.FilePath)
     refused
-      && read_back.content == calibration_body_of(cells: measured)
-      && read_back.content != calibration_body_of(cells: fully_sound_matrix())
-      && calibration_body_of(cells: measured) != calibration_body_of(cells: fully_sound_matrix())
+      && read_back.content == gunbc.instruments.reference_binding_provenance_calibration.calibration_body_of(cells: measured)
+      && read_back.content != gunbc.instruments.reference_binding_provenance_calibration.calibration_body_of(cells: fully_sound_matrix())
+      && gunbc.instruments.reference_binding_provenance_calibration.calibration_body_of(cells: measured) != gunbc.instruments.reference_binding_provenance_calibration.calibration_body_of(cells: fully_sound_matrix())
   })
 }

@@ -1,55 +1,52 @@
 module v2.test.claim.emit.fold_call_closure_fixture
 
-import v2.std.arrow_signature { declared_signature }
-import v2.std.node { Symbol, ArrowBodyEdge, core_edge, Authored, NotADeclaration, Node, Edge, Positional, TypeNode, Atom, Arrow, Transform, ComputationNode, node_synthetic }
-import v2.std.node_query { binder_edge }
 
-fn fold_fixture_atom(id: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: [])
+fn fold_fixture_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [])
 }
 
-fn fold_fixture_positional(target: Node) -> Edge {
-  Edge { label: Positional, target: target, declaration: NotADeclaration }
+fn fold_fixture_positional(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn fold_fixture_named_edge(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn fold_fixture_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn fold_fixture_param_domain_params() -> List<Edge> {
+fn fold_fixture_param_domain_params() -> List<v2.std.node.Edge> {
   [
-    binder_edge(
+    v2.std.node_query.binder_edge(
       name: ^dag_binding_mvp1_fold_xs,
       type_node: fold_fixture_atom(id: ^dag_binding_type_int)
     ),
-    binder_edge(
+    v2.std.node_query.binder_edge(
       name: ^dag_binding_mvp1_fold_z,
       type_node: fold_fixture_atom(id: ^dag_binding_type_int)
     )
   ]
 }
 
-fn fold_fixture_empty_domain_params() -> List<Edge> {
+fn fold_fixture_empty_domain_params() -> List<v2.std.node.Edge> {
   []
 }
 
-fn fold_fixture_closure_arrow(left_operand: Symbol, right_operand: Symbol) -> Node {
-  let signature = declared_signature(
+fn fold_fixture_closure_arrow(left_operand: v2.std.node.Symbol, right_operand: v2.std.node.Symbol) -> v2.std.node.Node {
+  let signature = v2.std.arrow_signature.declared_signature(
     params: [
-      binder_edge(name: ^dag_binding_mvp1_fold_acc, type_node: fold_fixture_atom(id: ^dag_binding_type_int)),
-      binder_edge(name: ^dag_binding_mvp1_fold_h, type_node: fold_fixture_atom(id: ^dag_binding_type_int))
+      v2.std.node_query.binder_edge(name: ^dag_binding_mvp1_fold_acc, type_node: fold_fixture_atom(id: ^dag_binding_type_int)),
+      v2.std.node_query.binder_edge(name: ^dag_binding_mvp1_fold_h, type_node: fold_fixture_atom(id: ^dag_binding_type_int))
     ],
     source: fold_fixture_atom(id: ^dag_binding_type_int)
   )
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
       fold_fixture_positional(target: fold_fixture_atom(id: ^dag_binding_type_int)),
       signature.order,
-      core_edge(marker: ArrowBodyEdge,
-        target: node_synthetic(
-          kind: ComputationNode { behavior: Transform },
+      v2.std.node.core_edge(marker: v2.std.node.ArrowBodyEdge,
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
           children: [
             fold_fixture_positional(target: fold_fixture_atom(id: ^dag_token_plus)),
             fold_fixture_positional(target: fold_fixture_atom(id: left_operand)),
@@ -61,23 +58,23 @@ fn fold_fixture_closure_arrow(left_operand: Symbol, right_operand: Symbol) -> No
   )
 }
 
-fn fold_fixture_closure_arrow_sub(left_operand: Symbol, right_operand: Symbol) -> Node {
-  let signature = declared_signature(
+fn fold_fixture_closure_arrow_sub(left_operand: v2.std.node.Symbol, right_operand: v2.std.node.Symbol) -> v2.std.node.Node {
+  let signature = v2.std.arrow_signature.declared_signature(
     params: [
-      binder_edge(name: ^dag_binding_mvp1_fold_acc, type_node: fold_fixture_atom(id: ^dag_binding_type_int)),
-      binder_edge(name: ^dag_binding_mvp1_fold_h, type_node: fold_fixture_atom(id: ^dag_binding_type_int))
+      v2.std.node_query.binder_edge(name: ^dag_binding_mvp1_fold_acc, type_node: fold_fixture_atom(id: ^dag_binding_type_int)),
+      v2.std.node_query.binder_edge(name: ^dag_binding_mvp1_fold_h, type_node: fold_fixture_atom(id: ^dag_binding_type_int))
     ],
     source: fold_fixture_atom(id: ^dag_binding_type_int)
   )
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
       fold_fixture_positional(target: fold_fixture_atom(id: ^dag_binding_type_int)),
       signature.order,
-      core_edge(marker: ArrowBodyEdge,
-        target: node_synthetic(
-          kind: ComputationNode { behavior: Transform },
+      v2.std.node.core_edge(marker: v2.std.node.ArrowBodyEdge,
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
           children: [
             fold_fixture_positional(target: fold_fixture_atom(id: ^dag_token_minus)),
             fold_fixture_positional(target: fold_fixture_atom(id: left_operand)),
@@ -89,9 +86,9 @@ fn fold_fixture_closure_arrow_sub(left_operand: Symbol, right_operand: Symbol) -
   )
 }
 
-fn fold_fixture_call_body(xs: Node, z: Node, closure: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn fold_fixture_call_body(xs: v2.std.node.Node, z: v2.std.node.Node, closure: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
       fold_fixture_positional(target: fold_fixture_atom(id: ^dag_binding_mvp1_fold_callee)),
       fold_fixture_positional(target: xs),
@@ -101,21 +98,21 @@ fn fold_fixture_call_body(xs: Node, z: Node, closure: Node) -> Node {
   )
 }
 
-fn fold_fixture_arrow_with_body(params: List<Edge>, body: Node) -> Node {
-  let signature = declared_signature(params: params, source: body)
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
+fn fold_fixture_arrow_with_body(params: List<v2.std.node.Edge>, body: v2.std.node.Node) -> v2.std.node.Node {
+  let signature = v2.std.arrow_signature.declared_signature(params: params, source: body)
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
       fold_fixture_positional(target: fold_fixture_atom(id: ^dag_binding_type_int)),
       fold_fixture_positional(target: fold_fixture_atom(id: ^dag_binding_type_int)),
       signature.order,
-      core_edge(marker: ArrowBodyEdge, target: body)
+      v2.std.node.core_edge(marker: v2.std.node.ArrowBodyEdge, target: body)
     ]
   )
 }
 
-fn fold_fixture_param_arrow_with_closure(left_operand: Symbol, right_operand: Symbol) -> Node {
+fn fold_fixture_param_arrow_with_closure(left_operand: v2.std.node.Symbol, right_operand: v2.std.node.Symbol) -> v2.std.node.Node {
   fold_fixture_arrow_with_body(
     params: fold_fixture_param_domain_params(),
     body: fold_fixture_call_body(
@@ -126,7 +123,7 @@ fn fold_fixture_param_arrow_with_closure(left_operand: Symbol, right_operand: Sy
   )
 }
 
-fn fold_fixture_host_arrow_with_closure(left_operand: Symbol, right_operand: Symbol) -> Node {
+fn fold_fixture_host_arrow_with_closure(left_operand: v2.std.node.Symbol, right_operand: v2.std.node.Symbol) -> v2.std.node.Node {
   fold_fixture_arrow_with_body(
     params: fold_fixture_empty_domain_params(),
     body: fold_fixture_call_body(
@@ -137,7 +134,7 @@ fn fold_fixture_host_arrow_with_closure(left_operand: Symbol, right_operand: Sym
   )
 }
 
-fn fold_fixture_host_arrow_with_closure_sub() -> Node {
+fn fold_fixture_host_arrow_with_closure_sub() -> v2.std.node.Node {
   fold_fixture_arrow_with_body(
     params: fold_fixture_empty_domain_params(),
     body: fold_fixture_call_body(
@@ -151,17 +148,17 @@ fn fold_fixture_host_arrow_with_closure_sub() -> Node {
   )
 }
 
-data fold_fixture_param_canonical_arrow: Node = fold_fixture_param_arrow_with_closure(
+data fold_fixture_param_canonical_arrow: v2.std.node.Node = fold_fixture_param_arrow_with_closure(
   left_operand: ^dag_binding_mvp1_fold_acc,
   right_operand: ^dag_binding_mvp1_fold_h
 )
 
-data fold_fixture_param_swapped_arrow: Node = fold_fixture_param_arrow_with_closure(
+data fold_fixture_param_swapped_arrow: v2.std.node.Node = fold_fixture_param_arrow_with_closure(
   left_operand: ^dag_binding_mvp1_fold_h,
   right_operand: ^dag_binding_mvp1_fold_acc
 )
 
-data fold_fixture_param_call_body: Node = fold_fixture_call_body(
+data fold_fixture_param_call_body: v2.std.node.Node = fold_fixture_call_body(
   xs: fold_fixture_atom(id: ^dag_binding_mvp1_fold_xs),
   z: fold_fixture_atom(id: ^dag_binding_mvp1_fold_z),
   closure: fold_fixture_closure_arrow(
@@ -170,7 +167,7 @@ data fold_fixture_param_call_body: Node = fold_fixture_call_body(
   )
 )
 
-data fold_fixture_param_wrong_arrow: Node = fold_fixture_arrow_with_body(
+data fold_fixture_param_wrong_arrow: v2.std.node.Node = fold_fixture_arrow_with_body(
   params: fold_fixture_param_domain_params(),
   body: fold_fixture_call_body(
     xs: fold_fixture_atom(id: ^dag_binding_mvp1_fold_xs),
@@ -182,14 +179,14 @@ data fold_fixture_param_wrong_arrow: Node = fold_fixture_arrow_with_body(
   )
 )
 
-data fold_fixture_host_canonical_arrow: Node = fold_fixture_host_arrow_with_closure(
+data fold_fixture_host_canonical_arrow: v2.std.node.Node = fold_fixture_host_arrow_with_closure(
   left_operand: ^dag_binding_mvp1_fold_acc,
   right_operand: ^dag_binding_mvp1_fold_h
 )
 
-data fold_fixture_host_wrong_arrow: Node = fold_fixture_host_arrow_with_closure_sub()
+data fold_fixture_host_wrong_arrow: v2.std.node.Node = fold_fixture_host_arrow_with_closure_sub()
 
-data fold_fixture_host_call_body: Node = fold_fixture_call_body(
+data fold_fixture_host_call_body: v2.std.node.Node = fold_fixture_call_body(
   xs: fold_fixture_atom(id: ^dag_binding_mvp1_fold_lit_three),
   z: fold_fixture_atom(id: ^dag_binding_mvp1_fold_lit_four),
   closure: fold_fixture_closure_arrow(

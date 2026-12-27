@@ -1,88 +1,11 @@
 module v2.test.claim.effect_plan_bash_materialize
 
 
-import v2.std.effect_plan {
-  Call,
-  Do,
-  EffectPlan,
-  For,
-  If,
-  Let,
-  Retry,
-  While
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.operation_argv {
-  ArgvExpressionUnsupported,
-  BoundOperationInvocation,
-  DeclaredInputUnbound,
-  DuplicateInputBinding,
-  OperationInputBinding,
-  OperationNotFound,
-  OperationRef,
-  UndeclaredInputBound,
-  bind_operation_invocation,
-  operation_argv_bind_text,
-  operation_argv_bind_text_list
-}
-import std.optional { Absent, Optional, Present }
-import v2.std.orchestration {
-  And,
-  Continue,
-  ExitZero,
-  ExprCmdSubst,
-  ExprLit,
-  ExprVarRef,
-  FailFast,
-  IntNe,
-  LogMatches,
-  ModeledList,
-  Not,
-  Or,
-  Run,
-  StrEmpty,
-  StrEq,
-  StrNonempty
-}
-import v2.workflow.effect_plan_bash_materialize {
-  effect_plan_bash_decimal_digits_ok,
-  effect_plan_bash_decimal_integer_ok,
-  ArgumentContainsNul,
-  BashPlanEffect,
-  CallCalleeEmpty,
-  EffectPlanBashEncoded,
-  EffectPlanBashEncodingAccepted,
-  EffectPlanBashMaterialization,
-  EffectPlanBashMaterializationRefused,
-  EffectPlanBashMaterialized,
-  EffectPlanBashRefusalCause,
-  ElseBranch,
-  ExitZeroRunPredicate,
-  IfBranchEmpty,
-  IntNeOperandNotDecimalInteger,
-  LogMatchesPredicate,
-  NestedBranchRefused,
-  OperationArgvRefused,
-  PredicateOperandCarriesShellSpelling,
-  ShellNameInvalid,
-  ThenBranch,
-  UnsupportedEffectPlanStep,
-  UnsupportedFailurePolicy,
-  UnsupportedFor,
-  UnsupportedPredicate,
-  UnsupportedRetry,
-  UnsupportedWhile,
-  bash_bind_operation_invocation,
-  bash_bind_operation_invocation_host_env_executable,
-  effect_plan_bash_encode,
-  effect_plan_bash_materialize,
-  effect_plan_bash_refusal_label
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn operation_ref(path: String, service: String, operation: String) -> OperationRef {
-  OperationRef {
+fn operation_ref(path: String, service: String, operation: String) -> std.operation_argv.OperationRef {
+  std.operation_argv.OperationRef {
     path: path,
     service: service,
     operation: operation
@@ -93,15 +16,15 @@ fn invocation(
   path: String,
   service: String,
   operation: String,
-  bindings: List<OperationInputBinding>
-) -> BashPlanEffect {
-  bash_bind_operation_invocation(
+  bindings: List<std.operation_argv.OperationInputBinding>
+) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
+  v2.workflow.effect_plan_bash_materialize.bash_bind_operation_invocation(
     at: operation_ref(path: path, service: service, operation: operation),
     bindings: bindings
   )
 }
 
-fn id_invocation(operation: String) -> BashPlanEffect {
+fn id_invocation(operation: String) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
   invocation(
     path: "dag/extdeps/tools/id.dag",
     service: "os.Id",
@@ -110,16 +33,16 @@ fn id_invocation(operation: String) -> BashPlanEffect {
   )
 }
 
-fn test_path_invocation(operation: String, path: String) -> BashPlanEffect {
+fn test_path_invocation(operation: String, path: String) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
   invocation(
     path: "dag/extdeps/shell.dag",
     service: "shell.Test",
     operation: operation,
-    bindings: [operation_argv_bind_text(name: "path", text: path)]
+    bindings: [std.operation_argv.operation_argv_bind_text(name: "path", text: path)]
   )
 }
 
-fn show_property_invocation(bindings: List<OperationInputBinding>) -> BashPlanEffect {
+fn show_property_invocation(bindings: List<std.operation_argv.OperationInputBinding>) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
   invocation(
     path: "dag/extdeps/systemd/systemctl.dag",
     service: "systemd.Systemctl",
@@ -128,62 +51,62 @@ fn show_property_invocation(bindings: List<OperationInputBinding>) -> BashPlanEf
   )
 }
 
-fn fail_fast_plan(steps: List<v2.std.effect_plan.EffectPlanStep<BashPlanEffect>>) -> EffectPlan<BashPlanEffect> {
-  EffectPlan { steps: steps, on_failure: FailFast }
+fn fail_fast_plan(steps: List<v2.std.effect_plan.EffectPlanStep<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>>) -> v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect> {
+  v2.std.effect_plan.EffectPlan { steps: steps, on_failure: v2.std.orchestration.FailFast }
 }
 
-fn one_step_plan(inv: BashPlanEffect) -> EffectPlan<BashPlanEffect> {
-  fail_fast_plan(steps: [Do { effect: inv }])
+fn one_step_plan(inv: v2.workflow.effect_plan_bash_materialize.BashPlanEffect) -> v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect> {
+  fail_fast_plan(steps: [v2.std.effect_plan.Do { effect: inv }])
 }
 
 fn emitted_source_is(
-  plan: EffectPlan<BashPlanEffect>,
+  plan: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>,
   expected: String
 ) -> Bool {
-  match effect_plan_bash_materialize(plan: plan) {
-    EffectPlanBashMaterialized { source: source } => source == expected
-    EffectPlanBashMaterializationRefused { refusal: _ } => false
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: plan) {
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterialized { source: source } => source == expected
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: _ } => false
   }
 }
 
 fn emitted_sources_differ(
-  left: EffectPlan<BashPlanEffect>,
-  right: EffectPlan<BashPlanEffect>
+  left: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>,
+  right: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>
 ) -> Bool {
-  match effect_plan_bash_materialize(plan: left) {
-    EffectPlanBashMaterialized { source: left_source } =>
-      match effect_plan_bash_materialize(plan: right) {
-        EffectPlanBashMaterialized { source: right_source } =>
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: left) {
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterialized { source: left_source } =>
+      match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: right) {
+        v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterialized { source: right_source } =>
           left_source != right_source
-        EffectPlanBashMaterializationRefused { refusal: _ } => false
+        v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: _ } => false
       }
-    EffectPlanBashMaterializationRefused { refusal: _ } => false
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: _ } => false
   }
 }
 
 fn operation_locus_is(
-  locus: Optional<OperationRef>,
+  locus: std.optional.Optional<std.operation_argv.OperationRef>,
   path: String,
   service: String,
   operation: String
 ) -> Bool {
   match locus {
-    Present { value: at } =>
+    std.optional.Present { value: at } =>
       at.path == path && at.service == service && at.operation == operation
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn effect_plan_bash_two_declared_operations_encode_and_emit_through_carrier() -> Bool {
   let plan = fail_fast_plan(
     steps: [
-      Do { effect: test_path_invocation(operation: "IsExecutable", path: "/bin/sh") },
-      Do { effect: id_invocation(operation: "Uid") }
+      v2.std.effect_plan.Do { effect: test_path_invocation(operation: "IsExecutable", path: "/bin/sh") },
+      v2.std.effect_plan.Do { effect: id_invocation(operation: "Uid") }
     ]
   )
-  let encoded = match effect_plan_bash_encode(plan: plan) {
-    EffectPlanBashEncodingAccepted {
-      encoding: EffectPlanBashEncoded { statement: _ }
+  let encoded = match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_encode(plan: plan) {
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashEncodingAccepted {
+      encoding: v2.workflow.effect_plan_bash_materialize.EffectPlanBashEncoded { statement: _ }
     } => true
     _ => false
   }
@@ -195,14 +118,14 @@ test fn effect_plan_bash_two_declared_operations_encode_and_emit_through_carrier
 
 test fn effect_plan_bash_host_env_executable_replaces_declaration_literal_argv0() -> Bool {
   let plan = one_step_plan(
-    inv: bash_bind_operation_invocation_host_env_executable(
+    inv: v2.workflow.effect_plan_bash_materialize.bash_bind_operation_invocation_host_env_executable(
       at: operation_ref(
         path: "dag/extdeps/rust/cargo_build.dag",
         service: "cargo.Build",
         operation: "Check"
       ),
       bindings: [
-        operation_argv_bind_text_list(
+        std.operation_argv.operation_argv_bind_text_list(
           name: "extra_args",
           items: ["-p", "v1-compiler-tests", "--tests"]
         )
@@ -221,12 +144,12 @@ test fn effect_plan_bash_operation_and_input_perturbations_change_emitted_bytes(
   let gid = one_step_plan(inv: id_invocation(operation: "Gid"))
   let different_ref = one_step_plan(inv: test_path_invocation(operation: "IsExecutable", path: "/bin/sh"))
   let active = one_step_plan(inv: show_property_invocation(bindings: [
-    operation_argv_bind_text(name: "unit", text: "gunbc.service"),
-    operation_argv_bind_text(name: "property", text: "ActiveState")
+    std.operation_argv.operation_argv_bind_text(name: "unit", text: "gunbc.service"),
+    std.operation_argv.operation_argv_bind_text(name: "property", text: "ActiveState")
   ]))
   let sub = one_step_plan(inv: show_property_invocation(bindings: [
-    operation_argv_bind_text(name: "unit", text: "gunbc.service"),
-    operation_argv_bind_text(name: "property", text: "SubState")
+    std.operation_argv.operation_argv_bind_text(name: "unit", text: "gunbc.service"),
+    std.operation_argv.operation_argv_bind_text(name: "property", text: "SubState")
   ]))
   emitted_source_is(plan: uid, expected: "'id' '-u'")
     && emitted_source_is(plan: gid, expected: "'id' '-g'")
@@ -264,18 +187,18 @@ test fn effect_plan_bash_metacharacters_and_newline_remain_one_quoted_word() -> 
 
 test fn effect_plan_bash_RED_nul_is_located_and_refused() -> Bool {
   let nul = "\u{0}"
-  let third_argument = effect_plan_bash_materialize(plan: one_step_plan(inv: test_path_invocation(
+  let third_argument = v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: one_step_plan(inv: test_path_invocation(
     operation: "IsFile",
     path: concat("/tmp/a", concat(nul, "b"))
   )))
-  let second_argument = effect_plan_bash_materialize(plan: one_step_plan(inv: invocation(
+  let second_argument = v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: one_step_plan(inv: invocation(
     path: "dag/extdeps/tools/id.dag",
     service: "os.Id",
     operation: "Lookup",
-    bindings: [operation_argv_bind_text(name: "user", text: concat("a", concat(nul, "b")))]
+    bindings: [std.operation_argv.operation_argv_bind_text(name: "user", text: concat("a", concat(nul, "b")))]
   )))
   let third_holds = match third_argument {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == 0
         && operation_locus_is(
           locus: refusal.operation,
@@ -284,13 +207,13 @@ test fn effect_plan_bash_RED_nul_is_located_and_refused() -> Bool {
           operation: "IsFile"
         )
         && match refusal.cause {
-          ArgumentContainsNul { argument_index: index } => index == 2
+          v2.workflow.effect_plan_bash_materialize.ArgumentContainsNul { argument_index: index } => index == 2
           _ => false
         }
     _ => false
   }
   let second_holds = match second_argument {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == 0
         && operation_locus_is(
           locus: refusal.operation,
@@ -299,31 +222,31 @@ test fn effect_plan_bash_RED_nul_is_located_and_refused() -> Bool {
           operation: "Lookup"
         )
         && match refusal.cause {
-          ArgumentContainsNul { argument_index: index } => index == 1
+          v2.workflow.effect_plan_bash_materialize.ArgumentContainsNul { argument_index: index } => index == 1
           _ => false
         }
     _ => false
   }
-  let literal_escape_text_is_not_nul = match effect_plan_bash_materialize(
+  let literal_escape_text_is_not_nul = match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(
     plan: one_step_plan(inv: test_path_invocation(
       operation: "IsFile",
       path: "/tmp/a\\u{0000}b"
     ))
   ) {
-    EffectPlanBashMaterialized { source: _ } => true
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterialized { source: _ } => true
     _ => false
   }
   third_holds && second_holds && literal_escape_text_is_not_nul
 }
 
 test fn effect_plan_bash_RED_missing_operation_is_typed_and_located() -> Bool {
-  match effect_plan_bash_materialize(plan: one_step_plan(inv: invocation(
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: one_step_plan(inv: invocation(
     path: "dag/extdeps/tools/id.dag",
     service: "os.Id",
     operation: "Missing",
     bindings: []
   ))) {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == 0
         && operation_locus_is(
           locus: refusal.operation,
@@ -332,7 +255,7 @@ test fn effect_plan_bash_RED_missing_operation_is_typed_and_located() -> Bool {
           operation: "Missing"
         )
         && match refusal.cause {
-          OperationArgvRefused { cause: OperationNotFound } => true
+          v2.workflow.effect_plan_bash_materialize.OperationArgvRefused { cause: std.operation_argv.OperationNotFound } => true
           _ => false
         }
     _ => false
@@ -340,13 +263,13 @@ test fn effect_plan_bash_RED_missing_operation_is_typed_and_located() -> Bool {
 }
 
 test fn effect_plan_bash_RED_reference_perturbation_refuses_instead_of_falling_back() -> Bool {
-  match effect_plan_bash_materialize(plan: one_step_plan(inv: invocation(
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: one_step_plan(inv: invocation(
     path: "dag/extdeps/tools/id.dag",
     service: "os.WrongId",
     operation: "Uid",
     bindings: []
   ))) {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == 0
         && operation_locus_is(
           locus: refusal.operation,
@@ -355,7 +278,7 @@ test fn effect_plan_bash_RED_reference_perturbation_refuses_instead_of_falling_b
           operation: "Uid"
         )
         && match refusal.cause {
-          OperationArgvRefused { cause: OperationNotFound } => true
+          v2.workflow.effect_plan_bash_materialize.OperationArgvRefused { cause: std.operation_argv.OperationNotFound } => true
           _ => false
         }
     _ => false
@@ -363,21 +286,21 @@ test fn effect_plan_bash_RED_reference_perturbation_refuses_instead_of_falling_b
 }
 
 test fn effect_plan_bash_RED_undeclared_duplicate_and_unbound_inputs_discriminate() -> Bool {
-  let undeclared = effect_plan_bash_materialize(plan: one_step_plan(inv: show_property_invocation(bindings: [
-    operation_argv_bind_text(name: "unit", text: "gunbc.service"),
-    operation_argv_bind_text(name: "property", text: "ActiveState"),
-    operation_argv_bind_text(name: "bin", text: "sh")
+  let undeclared = v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: one_step_plan(inv: show_property_invocation(bindings: [
+    std.operation_argv.operation_argv_bind_text(name: "unit", text: "gunbc.service"),
+    std.operation_argv.operation_argv_bind_text(name: "property", text: "ActiveState"),
+    std.operation_argv.operation_argv_bind_text(name: "bin", text: "sh")
   ])))
-  let duplicate = effect_plan_bash_materialize(plan: one_step_plan(inv: show_property_invocation(bindings: [
-    operation_argv_bind_text(name: "unit", text: "gunbc.service"),
-    operation_argv_bind_text(name: "unit", text: "other.service"),
-    operation_argv_bind_text(name: "property", text: "ActiveState")
+  let duplicate = v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: one_step_plan(inv: show_property_invocation(bindings: [
+    std.operation_argv.operation_argv_bind_text(name: "unit", text: "gunbc.service"),
+    std.operation_argv.operation_argv_bind_text(name: "unit", text: "other.service"),
+    std.operation_argv.operation_argv_bind_text(name: "property", text: "ActiveState")
   ])))
-  let unbound = effect_plan_bash_materialize(plan: one_step_plan(inv: show_property_invocation(bindings: [
-    operation_argv_bind_text(name: "unit", text: "gunbc.service")
+  let unbound = v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: one_step_plan(inv: show_property_invocation(bindings: [
+    std.operation_argv.operation_argv_bind_text(name: "unit", text: "gunbc.service")
   ])))
   let undeclared_holds = match undeclared {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == 0
         && operation_locus_is(
           locus: refusal.operation,
@@ -386,13 +309,13 @@ test fn effect_plan_bash_RED_undeclared_duplicate_and_unbound_inputs_discriminat
           operation: "ShowProperty"
         )
         && match refusal.cause {
-          OperationArgvRefused { cause: UndeclaredInputBound { name: name } } => name == "bin"
+          v2.workflow.effect_plan_bash_materialize.OperationArgvRefused { cause: std.operation_argv.UndeclaredInputBound { name: name } } => name == "bin"
           _ => false
         }
     _ => false
   }
   let duplicate_holds = match duplicate {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == 0
         && operation_locus_is(
           locus: refusal.operation,
@@ -401,13 +324,13 @@ test fn effect_plan_bash_RED_undeclared_duplicate_and_unbound_inputs_discriminat
           operation: "ShowProperty"
         )
         && match refusal.cause {
-          OperationArgvRefused { cause: DuplicateInputBinding { name: name } } => name == "unit"
+          v2.workflow.effect_plan_bash_materialize.OperationArgvRefused { cause: std.operation_argv.DuplicateInputBinding { name: name } } => name == "unit"
           _ => false
         }
     _ => false
   }
   let unbound_holds = match unbound {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == 0
         && operation_locus_is(
           locus: refusal.operation,
@@ -416,7 +339,7 @@ test fn effect_plan_bash_RED_undeclared_duplicate_and_unbound_inputs_discriminat
           operation: "ShowProperty"
         )
         && match refusal.cause {
-          OperationArgvRefused { cause: DeclaredInputUnbound { name: name } } => name == "property"
+          v2.workflow.effect_plan_bash_materialize.OperationArgvRefused { cause: std.operation_argv.DeclaredInputUnbound { name: name } } => name == "property"
           _ => false
         }
     _ => false
@@ -430,13 +353,13 @@ test fn effect_plan_bash_RED_unsupported_argv_expression_preserves_operation_loc
     service: "git.Core",
     operation: "DiffUnified0",
     bindings: [
-      operation_argv_bind_text(name: "base", text: "origin/main"),
-      operation_argv_bind_text(name: "head", text: "HEAD"),
-      operation_argv_bind_text(name: "range", text: "MergeBase")
+      std.operation_argv.operation_argv_bind_text(name: "base", text: "origin/main"),
+      std.operation_argv.operation_argv_bind_text(name: "head", text: "HEAD"),
+      std.operation_argv.operation_argv_bind_text(name: "range", text: "MergeBase")
     ]
   ))
-  match effect_plan_bash_materialize(plan: plan) {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: plan) {
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == 0
         && operation_locus_is(
           locus: refusal.operation,
@@ -445,8 +368,8 @@ test fn effect_plan_bash_RED_unsupported_argv_expression_preserves_operation_loc
           operation: "DiffUnified0"
         )
         && match refusal.cause {
-          OperationArgvRefused {
-            cause: ArgvExpressionUnsupported { detail: _ }
+          v2.workflow.effect_plan_bash_materialize.OperationArgvRefused {
+            cause: std.operation_argv.ArgvExpressionUnsupported { detail: _ }
           } => true
           _ => false
         }
@@ -455,35 +378,35 @@ test fn effect_plan_bash_RED_unsupported_argv_expression_preserves_operation_loc
 }
 
 test fn effect_plan_bash_RED_continue_policy_is_typed_before_any_step() -> Bool {
-  match effect_plan_bash_materialize(plan: EffectPlan {
-    steps: [Do { effect: id_invocation(operation: "Uid") }],
-    on_failure: Continue
-  }) {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: (v2.std.effect_plan.EffectPlan {
+    steps: [(v2.std.effect_plan.Do { effect: id_invocation(operation: "Uid") })],
+    on_failure: v2.std.orchestration.Continue
+  })) {
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == -1
-        && refusal.operation == Absent
+        && refusal.operation == std.optional.Absent
         && match refusal.cause {
-          UnsupportedFailurePolicy { policy: Continue } => true
+          v2.workflow.effect_plan_bash_materialize.UnsupportedFailurePolicy { policy: v2.std.orchestration.Continue } => true
           _ => false
         }
     _ => false
   }
 }
 
-fn empty_plan() -> EffectPlan<BashPlanEffect> {
+fn empty_plan() -> v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect> {
   fail_fast_plan(steps: [])
 }
 
 fn unsupported_step_refuses(
-  step: v2.std.effect_plan.EffectPlanStep<BashPlanEffect>,
+  step: v2.std.effect_plan.EffectPlanStep<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>,
   expected: v2.workflow.effect_plan_bash_materialize.EffectPlanBashUnsupportedStep
 ) -> Bool {
-  match effect_plan_bash_materialize(plan: fail_fast_plan(steps: [step])) {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: fail_fast_plan(steps: [step])) {
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == 0
-        && refusal.operation == Absent
+        && refusal.operation == std.optional.Absent
         && match refusal.cause {
-          UnsupportedEffectPlanStep { kind: actual } => actual == expected
+          v2.workflow.effect_plan_bash_materialize.UnsupportedEffectPlanStep { kind: actual } => actual == expected
           _ => false
         }
     _ => false
@@ -491,59 +414,59 @@ fn unsupported_step_refuses(
 }
 
 test fn effect_plan_bash_RED_for_while_retry_still_refuse_with_unchanged_causes() -> Bool {
-  let predicate = StrEq { lhs: "a", rhs: "a" }
+  let predicate = v2.std.orchestration.StrEq { lhs: "a", rhs: "a" }
   unsupported_step_refuses(
-    step: For { binder: ^item, over: ModeledList { items: Empty }, body: empty_plan() },
-    expected: UnsupportedFor
+    step: v2.std.effect_plan.For { binder: ^item, over: v2.std.orchestration.ModeledList { items: Empty }, body: empty_plan() },
+    expected: v2.workflow.effect_plan_bash_materialize.UnsupportedFor
   )
     && unsupported_step_refuses(
-      step: While { cond: predicate, body: empty_plan() },
-      expected: UnsupportedWhile
+      step: v2.std.effect_plan.While { cond: predicate, body: empty_plan() },
+      expected: v2.workflow.effect_plan_bash_materialize.UnsupportedWhile
     )
     && unsupported_step_refuses(
-      step: Retry { body: empty_plan(), escalations: Empty, on_exhausted: empty_plan() },
-      expected: UnsupportedRetry
+      step: v2.std.effect_plan.Retry { body: empty_plan(), escalations: Empty, on_exhausted: empty_plan() },
+      expected: v2.workflow.effect_plan_bash_materialize.UnsupportedRetry
     )
 }
 
 fn step_materializes(
-  step: v2.std.effect_plan.EffectPlanStep<BashPlanEffect>
+  step: v2.std.effect_plan.EffectPlanStep<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>
 ) -> Bool {
-  match effect_plan_bash_materialize(plan: fail_fast_plan(steps: [step])) {
-    EffectPlanBashMaterialized { source: source } => source != ""
-    EffectPlanBashMaterializationRefused { refusal: _ } => false
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: fail_fast_plan(steps: [step])) {
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterialized { source: source } => source != ""
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: _ } => false
   }
 }
 
-fn call_step(callee: String, args: List<String>) -> v2.std.effect_plan.EffectPlanStep<BashPlanEffect> {
-  Call { callee: callee, args: args }
+fn call_step(callee: String, args: List<String>) -> v2.std.effect_plan.EffectPlanStep<v2.workflow.effect_plan_bash_materialize.BashPlanEffect> {
+  v2.std.effect_plan.Call { callee: callee, args: args }
 }
 
-fn call_plan(callee: String, args: List<String>) -> EffectPlan<BashPlanEffect> {
+fn call_plan(callee: String, args: List<String>) -> v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect> {
   fail_fast_plan(steps: [call_step(callee: callee, args: args)])
 }
 
 test fn effect_plan_bash_if_let_call_no_longer_refuse_as_unsupported() -> Bool {
   step_materializes(
-    step: If {
-      cond: StrEq { lhs: "a", rhs: "a" },
+    step: v2.std.effect_plan.If {
+      cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "a" },
       then_: call_plan(callee: "true", args: []),
-      else_: Absent
+      else_: std.optional.Absent
     }
   )
-    && step_materializes(step: Let { name: "x", value: ExprLit { spelling: "x" } })
+    && step_materializes(step: v2.std.effect_plan.Let { name: "x", value: v2.std.orchestration.ExprLit { spelling: "x" } })
     && step_materializes(step: call_step(callee: "x", args: []))
 }
 
 fn refuses_at_step_with(
-  plan: EffectPlan<BashPlanEffect>,
+  plan: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>,
   step_index: Int,
-  matches: fn(EffectPlanBashRefusalCause) -> Bool
+  matches: fn(v2.workflow.effect_plan_bash_materialize.EffectPlanBashRefusalCause) -> Bool
 ) -> Bool {
-  match effect_plan_bash_materialize(plan: plan) {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: plan) {
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       refusal.step_index == step_index
-        && refusal.operation == Absent
+        && refusal.operation == std.optional.Absent
         && matches(refusal.cause)
     _ => false
   }
@@ -552,9 +475,9 @@ fn refuses_at_step_with(
 test fn effect_plan_bash_let_lit_var_and_cmdsubst_emit_through_the_assign_rows() -> Bool {
   emitted_source_is(
     plan: fail_fast_plan(steps: [
-      Let { name: "TOOL", value: ExprLit { spelling: "id" } },
-      Let { name: "ALIAS", value: ExprVarRef { name: "TOOL" } },
-      Let { name: "FOUND", value: ExprCmdSubst { callee: "printf", args: ["%s", "id"] } }
+      v2.std.effect_plan.Let { name: "TOOL", value: v2.std.orchestration.ExprLit { spelling: "id" } },
+      v2.std.effect_plan.Let { name: "ALIAS", value: v2.std.orchestration.ExprVarRef { name: "TOOL" } },
+      v2.std.effect_plan.Let { name: "FOUND", value: v2.std.orchestration.ExprCmdSubst { callee: "printf", args: ["%s", "id"] } }
     ]),
     expected: "TOOL='id' && ALIAS=\"$TOOL\" && FOUND=$('printf' '%s' 'id')"
   )
@@ -563,7 +486,7 @@ test fn effect_plan_bash_let_lit_var_and_cmdsubst_emit_through_the_assign_rows()
 test fn effect_plan_bash_let_value_with_shell_metacharacters_round_trips_quoted() -> Bool {
   emitted_source_is(
     plan: fail_fast_plan(steps: [
-      Let { name: "V", value: ExprLit { spelling: "a'b; $(id) `id` \"x\" \\" } }
+      v2.std.effect_plan.Let { name: "V", value: v2.std.orchestration.ExprLit { spelling: "a'b; $(id) `id` \"x\" \\" } }
     ]),
     expected: "V='a'\\''b; $(id) `id` \"x\" \\'"
   )
@@ -572,36 +495,36 @@ test fn effect_plan_bash_let_value_with_shell_metacharacters_round_trips_quoted(
 test fn effect_plan_bash_RED_let_name_that_is_not_a_shell_name_refuses() -> Bool {
   refuses_at_step_with(
     plan: fail_fast_plan(steps: [
-      Let { name: "X; id", value: ExprLit { spelling: "v" } }
+      v2.std.effect_plan.Let { name: "X; id", value: v2.std.orchestration.ExprLit { spelling: "v" } }
     ]),
     step_index: 0,
     matches: fn(cause) {
       match cause {
-        ShellNameInvalid { name: "X; id" } => true
+        v2.workflow.effect_plan_bash_materialize.ShellNameInvalid { name: "X; id" } => true
         _ => false
       }
     }
   )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        Let { name: "OK", value: ExprVarRef { name: "$(id)" } }
+        v2.std.effect_plan.Let { name: "OK", value: v2.std.orchestration.ExprVarRef { name: "$(id)" } }
       ]),
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          ShellNameInvalid { name: "$(id)" } => true
+          v2.workflow.effect_plan_bash_materialize.ShellNameInvalid { name: "$(id)" } => true
           _ => false
         }
       }
     )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        Let { name: "1X", value: ExprLit { spelling: "v" } }
+        v2.std.effect_plan.Let { name: "1X", value: v2.std.orchestration.ExprLit { spelling: "v" } }
       ]),
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          ShellNameInvalid { name: "1X" } => true
+          v2.workflow.effect_plan_bash_materialize.ShellNameInvalid { name: "1X" } => true
           _ => false
         }
       }
@@ -611,25 +534,25 @@ test fn effect_plan_bash_RED_let_name_that_is_not_a_shell_name_refuses() -> Bool
 test fn effect_plan_bash_RED_let_value_with_nul_refuses_typed() -> Bool {
   refuses_at_step_with(
     plan: fail_fast_plan(steps: [
-      Do { effect: id_invocation(operation: "Uid") },
-      Let { name: "V", value: ExprLit { spelling: "a\u{0000}b" } }
+      v2.std.effect_plan.Do { effect: id_invocation(operation: "Uid") },
+      v2.std.effect_plan.Let { name: "V", value: v2.std.orchestration.ExprLit { spelling: "a\u{0000}b" } }
     ]),
     step_index: 1,
     matches: fn(cause) {
       match cause {
-        ArgumentContainsNul { argument_index: 0 } => true
+        v2.workflow.effect_plan_bash_materialize.ArgumentContainsNul { argument_index: 0 } => true
         _ => false
       }
     }
   )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        Let { name: "V", value: ExprCmdSubst { callee: "printf", args: ["%s", "a\u{0000}b"] } }
+        v2.std.effect_plan.Let { name: "V", value: v2.std.orchestration.ExprCmdSubst { callee: "printf", args: ["%s", "a\u{0000}b"] } }
       ]),
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          ArgumentContainsNul { argument_index: 2 } => true
+          v2.workflow.effect_plan_bash_materialize.ArgumentContainsNul { argument_index: 2 } => true
           _ => false
         }
       }
@@ -660,7 +583,7 @@ test fn effect_plan_bash_RED_call_callee_is_a_name_never_a_command_line() -> Boo
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          CallCalleeEmpty => true
+          v2.workflow.effect_plan_bash_materialize.CallCalleeEmpty => true
           _ => false
         }
       }
@@ -670,43 +593,43 @@ test fn effect_plan_bash_RED_call_callee_is_a_name_never_a_command_line() -> Boo
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          ArgumentContainsNul { argument_index: 2 } => true
+          v2.workflow.effect_plan_bash_materialize.ArgumentContainsNul { argument_index: 2 } => true
           _ => false
         }
       }
     )
 }
 
-fn then_plan() -> EffectPlan<BashPlanEffect> {
+fn then_plan() -> v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect> {
   call_plan(callee: "printf", args: ["then"])
 }
 
-fn else_plan() -> EffectPlan<BashPlanEffect> {
+fn else_plan() -> v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect> {
   call_plan(callee: "printf", args: ["else"])
 }
 
 test fn effect_plan_bash_if_comparison_predicates_emit_through_the_test_bracket_and_if_rows() -> Bool {
   emitted_source_is(
     plan: fail_fast_plan(steps: [
-      If { cond: StrEq { lhs: "a", rhs: "b" }, then_: then_plan(), else_: Absent }
+      v2.std.effect_plan.If { cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "b" }, then_: then_plan(), else_: std.optional.Absent }
     ]),
     expected: "if '[' 'a' '=' 'b' ']'; then 'printf' 'then'; fi"
   )
     && emitted_source_is(
       plan: fail_fast_plan(steps: [
-        If { cond: StrEmpty { operand: "" }, then_: then_plan(), else_: Present { value: else_plan() } }
+        v2.std.effect_plan.If { cond: v2.std.orchestration.StrEmpty { operand: "" }, then_: then_plan(), else_: std.optional.Present { value: else_plan() } }
       ]),
       expected: "if '[' '-z' '' ']'; then 'printf' 'then'; else 'printf' 'else'; fi"
     )
     && emitted_source_is(
       plan: fail_fast_plan(steps: [
-        If { cond: StrNonempty { operand: "x" }, then_: then_plan(), else_: Absent }
+        v2.std.effect_plan.If { cond: v2.std.orchestration.StrNonempty { operand: "x" }, then_: then_plan(), else_: std.optional.Absent }
       ]),
       expected: "if '[' '-n' 'x' ']'; then 'printf' 'then'; fi"
     )
     && emitted_source_is(
       plan: fail_fast_plan(steps: [
-        If { cond: IntNe { lhs: "1", rhs: "-2" }, then_: then_plan(), else_: Absent }
+        v2.std.effect_plan.If { cond: v2.std.orchestration.IntNe { lhs: "1", rhs: "-2" }, then_: then_plan(), else_: std.optional.Absent }
       ]),
       expected: "if '[' '1' '-ne' '-2' ']'; then 'printf' 'then'; fi"
     )
@@ -715,30 +638,30 @@ test fn effect_plan_bash_if_comparison_predicates_emit_through_the_test_bracket_
 test fn effect_plan_bash_if_not_and_or_compose_through_the_grammar_operators() -> Bool {
   emitted_source_is(
     plan: fail_fast_plan(steps: [
-      If {
-        cond: Not { inner: StrEq { lhs: "a", rhs: "b" } },
+      v2.std.effect_plan.If {
+        cond: v2.std.orchestration.Not { inner: v2.std.orchestration.StrEq { lhs: "a", rhs: "b" } },
         then_: then_plan(),
-        else_: Absent
+        else_: std.optional.Absent
       }
     ]),
     expected: "if ! '[' 'a' '=' 'b' ']'; then 'printf' 'then'; fi"
   )
     && emitted_source_is(
       plan: fail_fast_plan(steps: [
-        If {
-          cond: And { lhs: StrNonempty { operand: "x" }, rhs: StrEq { lhs: "a", rhs: "a" } },
+        v2.std.effect_plan.If {
+          cond: v2.std.orchestration.And { lhs: v2.std.orchestration.StrNonempty { operand: "x" }, rhs: v2.std.orchestration.StrEq { lhs: "a", rhs: "a" } },
           then_: then_plan(),
-          else_: Absent
+          else_: std.optional.Absent
         }
       ]),
       expected: "if '[' '-n' 'x' ']' && '[' 'a' '=' 'a' ']'; then 'printf' 'then'; fi"
     )
     && emitted_source_is(
       plan: fail_fast_plan(steps: [
-        If {
-          cond: Or { lhs: StrEmpty { operand: "x" }, rhs: StrEq { lhs: "a", rhs: "a" } },
+        v2.std.effect_plan.If {
+          cond: v2.std.orchestration.Or { lhs: v2.std.orchestration.StrEmpty { operand: "x" }, rhs: v2.std.orchestration.StrEq { lhs: "a", rhs: "a" } },
           then_: then_plan(),
-          else_: Absent
+          else_: std.optional.Absent
         }
       ]),
       expected: "if '[' '-z' 'x' ']' || '[' 'a' '=' 'a' ']'; then 'printf' 'then'; fi"
@@ -748,16 +671,16 @@ test fn effect_plan_bash_if_not_and_or_compose_through_the_grammar_operators() -
 test fn effect_plan_bash_if_branch_is_the_same_fail_fast_fold_and_sequences_with_neighbours() -> Bool {
   emitted_source_is(
     plan: fail_fast_plan(steps: [
-      Let { name: "X", value: ExprLit { spelling: "1" } },
-      If {
-        cond: StrEq { lhs: "a", rhs: "a" },
+      v2.std.effect_plan.Let { name: "X", value: v2.std.orchestration.ExprLit { spelling: "1" } },
+      v2.std.effect_plan.If {
+        cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "a" },
         then_: fail_fast_plan(steps: [
           call_step(callee: "printf", args: ["one"]),
           call_step(callee: "printf", args: ["two"])
         ]),
-        else_: Absent
+        else_: std.optional.Absent
       },
-      Do { effect: id_invocation(operation: "Uid") }
+      v2.std.effect_plan.Do { effect: id_invocation(operation: "Uid") }
     ]),
     expected: "X='1' && if '[' 'a' '=' 'a' ']'; then 'printf' 'one' && 'printf' 'two'; fi && 'id' '-u'"
   )
@@ -766,10 +689,10 @@ test fn effect_plan_bash_if_branch_is_the_same_fail_fast_fold_and_sequences_with
 test fn effect_plan_bash_if_operand_with_metacharacters_is_one_quoted_word() -> Bool {
   emitted_source_is(
     plan: fail_fast_plan(steps: [
-      If {
-        cond: StrEq { lhs: "a; printf PWN", rhs: "a; printf PWN" },
+      v2.std.effect_plan.If {
+        cond: v2.std.orchestration.StrEq { lhs: "a; printf PWN", rhs: "a; printf PWN" },
         then_: then_plan(),
-        else_: Absent
+        else_: std.optional.Absent
       }
     ]),
     expected: "if '[' 'a; printf PWN' '=' 'a; printf PWN' ']'; then 'printf' 'then'; fi"
@@ -780,49 +703,49 @@ test fn effect_plan_bash_RED_if_operand_carrying_shell_spelling_refuses_not_quot
   let then_ = then_plan()
   refuses_at_step_with(
     plan: fail_fast_plan(steps: [
-      If { cond: StrEq { lhs: "\"$X\"", rhs: "abc" }, then_: then_, else_: Absent }
+      v2.std.effect_plan.If { cond: v2.std.orchestration.StrEq { lhs: "\"$X\"", rhs: "abc" }, then_: then_, else_: std.optional.Absent }
     ]),
     step_index: 0,
     matches: fn(cause) {
       match cause {
-        PredicateOperandCarriesShellSpelling { operand: "\"$X\"" } => true
+        v2.workflow.effect_plan_bash_materialize.PredicateOperandCarriesShellSpelling { operand: "\"$X\"" } => true
         _ => false
       }
     }
   )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        Do { effect: id_invocation(operation: "Uid") },
-        If { cond: StrNonempty { operand: "`id`" }, then_: then_, else_: Absent }
+        v2.std.effect_plan.Do { effect: id_invocation(operation: "Uid") },
+        v2.std.effect_plan.If { cond: v2.std.orchestration.StrNonempty { operand: "`id`" }, then_: then_, else_: std.optional.Absent }
       ]),
       step_index: 1,
       matches: fn(cause) {
         match cause {
-          PredicateOperandCarriesShellSpelling { operand: "`id`" } => true
+          v2.workflow.effect_plan_bash_materialize.PredicateOperandCarriesShellSpelling { operand: "`id`" } => true
           _ => false
         }
       }
     )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        If { cond: StrEq { lhs: "it's", rhs: "x" }, then_: then_, else_: Absent }
+        v2.std.effect_plan.If { cond: v2.std.orchestration.StrEq { lhs: "it's", rhs: "x" }, then_: then_, else_: std.optional.Absent }
       ]),
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          PredicateOperandCarriesShellSpelling { operand: "it's" } => true
+          v2.workflow.effect_plan_bash_materialize.PredicateOperandCarriesShellSpelling { operand: "it's" } => true
           _ => false
         }
       }
     )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        If { cond: Not { inner: StrEq { lhs: "a", rhs: "b\\c" } }, then_: then_, else_: Absent }
+        v2.std.effect_plan.If { cond: v2.std.orchestration.Not { inner: v2.std.orchestration.StrEq { lhs: "a", rhs: "b\\c" } }, then_: then_, else_: std.optional.Absent }
       ]),
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          PredicateOperandCarriesShellSpelling { operand: "b\\c" } => true
+          v2.workflow.effect_plan_bash_materialize.PredicateOperandCarriesShellSpelling { operand: "b\\c" } => true
           _ => false
         }
       }
@@ -832,24 +755,24 @@ test fn effect_plan_bash_RED_if_operand_carrying_shell_spelling_refuses_not_quot
 test fn effect_plan_bash_RED_int_ne_non_integer_literal_refuses() -> Bool {
   refuses_at_step_with(
     plan: fail_fast_plan(steps: [
-      If { cond: IntNe { lhs: "a", rhs: "1" }, then_: then_plan(), else_: Absent }
+      v2.std.effect_plan.If { cond: v2.std.orchestration.IntNe { lhs: "a", rhs: "1" }, then_: then_plan(), else_: std.optional.Absent }
     ]),
     step_index: 0,
     matches: fn(cause) {
       match cause {
-        IntNeOperandNotDecimalInteger { operand: "a" } => true
+        v2.workflow.effect_plan_bash_materialize.IntNeOperandNotDecimalInteger { operand: "a" } => true
         _ => false
       }
     }
   )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        If { cond: IntNe { lhs: "1", rhs: "-" }, then_: then_plan(), else_: Absent }
+        v2.std.effect_plan.If { cond: v2.std.orchestration.IntNe { lhs: "1", rhs: "-" }, then_: then_plan(), else_: std.optional.Absent }
       ]),
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          IntNeOperandNotDecimalInteger { operand: "-" } => true
+          v2.workflow.effect_plan_bash_materialize.IntNeOperandNotDecimalInteger { operand: "-" } => true
           _ => false
         }
       }
@@ -859,32 +782,32 @@ test fn effect_plan_bash_RED_int_ne_non_integer_literal_refuses() -> Bool {
 test fn effect_plan_bash_RED_exit_zero_and_log_matches_predicates_refuse_typed() -> Bool {
   refuses_at_step_with(
     plan: fail_fast_plan(steps: [
-      If {
-        cond: ExitZero { run: Run { command: "true", env: Empty, redirect: Absent, capture: Absent } },
+      v2.std.effect_plan.If {
+        cond: v2.std.orchestration.ExitZero { run: v2.std.orchestration.Run { command: "true", env: Empty, redirect: std.optional.Absent, capture: std.optional.Absent } },
         then_: then_plan(),
-        else_: Absent
+        else_: std.optional.Absent
       }
     ]),
     step_index: 0,
     matches: fn(cause) {
       match cause {
-        UnsupportedPredicate { kind: ExitZeroRunPredicate } => true
+        v2.workflow.effect_plan_bash_materialize.UnsupportedPredicate { kind: v2.workflow.effect_plan_bash_materialize.ExitZeroRunPredicate } => true
         _ => false
       }
     }
   )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        If {
-          cond: LogMatches { source: "log", pattern: "x" },
+        v2.std.effect_plan.If {
+          cond: v2.std.orchestration.LogMatches { source: "log", pattern: "x" },
           then_: then_plan(),
-          else_: Absent
+          else_: std.optional.Absent
         }
       ]),
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          UnsupportedPredicate { kind: LogMatchesPredicate } => true
+          v2.workflow.effect_plan_bash_materialize.UnsupportedPredicate { kind: v2.workflow.effect_plan_bash_materialize.LogMatchesPredicate } => true
           _ => false
         }
       }
@@ -894,47 +817,47 @@ test fn effect_plan_bash_RED_exit_zero_and_log_matches_predicates_refuse_typed()
 test fn effect_plan_bash_RED_if_branches_refuse_when_empty_or_refused_inside() -> Bool {
   refuses_at_step_with(
     plan: fail_fast_plan(steps: [
-      If { cond: StrEq { lhs: "a", rhs: "a" }, then_: empty_plan(), else_: Absent }
+      v2.std.effect_plan.If { cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "a" }, then_: empty_plan(), else_: std.optional.Absent }
     ]),
     step_index: 0,
     matches: fn(cause) {
       match cause {
-        IfBranchEmpty { branch: ThenBranch } => true
+        v2.workflow.effect_plan_bash_materialize.IfBranchEmpty { branch: v2.workflow.effect_plan_bash_materialize.ThenBranch } => true
         _ => false
       }
     }
   )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        If { cond: StrEq { lhs: "a", rhs: "a" }, then_: then_plan(), else_: Present { value: empty_plan() } }
+        v2.std.effect_plan.If { cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "a" }, then_: then_plan(), else_: std.optional.Present { value: empty_plan() } }
       ]),
       step_index: 0,
       matches: fn(cause) {
         match cause {
-          IfBranchEmpty { branch: ElseBranch } => true
+          v2.workflow.effect_plan_bash_materialize.IfBranchEmpty { branch: v2.workflow.effect_plan_bash_materialize.ElseBranch } => true
           _ => false
         }
       }
     )
     && refuses_at_step_with(
       plan: fail_fast_plan(steps: [
-        Do { effect: id_invocation(operation: "Uid") },
-        If {
-          cond: StrEq { lhs: "a", rhs: "a" },
+        v2.std.effect_plan.Do { effect: id_invocation(operation: "Uid") },
+        v2.std.effect_plan.If {
+          cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "a" },
           then_: fail_fast_plan(steps: [
             call_step(callee: "true", args: []),
-            For { binder: ^item, over: ModeledList { items: Empty }, body: empty_plan() }
+            v2.std.effect_plan.For { binder: ^item, over: v2.std.orchestration.ModeledList { items: Empty }, body: empty_plan() }
           ]),
-          else_: Absent
+          else_: std.optional.Absent
         }
       ]),
       step_index: 1,
       matches: fn(cause) {
         match cause {
-          NestedBranchRefused { branch: ThenBranch, refusal: inner } =>
+          v2.workflow.effect_plan_bash_materialize.NestedBranchRefused { branch: v2.workflow.effect_plan_bash_materialize.ThenBranch, refusal: inner } =>
             inner.step_index == 1
               && match inner.cause {
-                UnsupportedEffectPlanStep { kind: UnsupportedFor } => true
+                v2.workflow.effect_plan_bash_materialize.UnsupportedEffectPlanStep { kind: v2.workflow.effect_plan_bash_materialize.UnsupportedFor } => true
                 _ => false
               }
           _ => false
@@ -944,18 +867,18 @@ test fn effect_plan_bash_RED_if_branches_refuse_when_empty_or_refused_inside() -
 }
 
 test fn effect_plan_bash_new_refusal_arms_render_totally() -> Bool {
-  match effect_plan_bash_materialize(plan: fail_fast_plan(steps: [
-    If {
-      cond: StrEq { lhs: "a", rhs: "a" },
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: fail_fast_plan(steps: [
+    (v2.std.effect_plan.If {
+      cond: (v2.std.orchestration.StrEq { lhs: "a", rhs: "a" }),
       then_: fail_fast_plan(steps: [
-        Let { name: "X", value: ExprLit { spelling: "1" } },
-        If { cond: StrEq { lhs: "$Y", rhs: "a" }, then_: then_plan(), else_: Absent }
+        (v2.std.effect_plan.Let { name: "X", value: (v2.std.orchestration.ExprLit { spelling: "1" }) }),
+        (v2.std.effect_plan.If { cond: (v2.std.orchestration.StrEq { lhs: "$Y", rhs: "a" }), then_: then_plan(), else_: std.optional.Absent })
       ]),
-      else_: Absent
-    }
+      else_: std.optional.Absent
+    })
   ])) {
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
-      effect_plan_bash_refusal_label(refusal: refusal)
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
+      v2.workflow.effect_plan_bash_materialize.effect_plan_bash_refusal_label(refusal: refusal)
         == "step 0: NestedBranchRefused:Then:step 1: PredicateOperandCarriesShellSpelling:$Y"
     _ => false
   }
@@ -966,23 +889,23 @@ test fn effect_plan_bash_empty_fail_fast_plan_is_total() -> Bool {
 }
 
 test fn effect_plan_bash_decimal_digits_contract_holds() -> Bool {
-  effect_plan_bash_decimal_digits_ok(s: "0")
-    && effect_plan_bash_decimal_digits_ok(s: "007")
-    && effect_plan_bash_decimal_digits_ok(s: "1234567890")
-    && !effect_plan_bash_decimal_digits_ok(s: "")
-    && !effect_plan_bash_decimal_digits_ok(s: "12a")
-    && !effect_plan_bash_decimal_digits_ok(s: "-5")
+  v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_digits_ok(s: "0")
+    && v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_digits_ok(s: "007")
+    && v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_digits_ok(s: "1234567890")
+    && !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_digits_ok(s: "")
+    && !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_digits_ok(s: "12a")
+    && !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_digits_ok(s: "-5")
 }
 
 test fn effect_plan_bash_decimal_integer_contract_holds() -> Bool {
-  effect_plan_bash_decimal_integer_ok(s: "0")
-    && effect_plan_bash_decimal_integer_ok(s: "007")
-    && effect_plan_bash_decimal_integer_ok(s: "-5")
-    && effect_plan_bash_decimal_integer_ok(s: "-007")
-    && !effect_plan_bash_decimal_integer_ok(s: "")
-    && !effect_plan_bash_decimal_integer_ok(s: "-")
-    && !effect_plan_bash_decimal_integer_ok(s: "12a")
-    && !effect_plan_bash_decimal_integer_ok(s: "-5x")
-    && !effect_plan_bash_decimal_integer_ok(s: "--5")
-    && !effect_plan_bash_decimal_integer_ok(s: "+5")
+  v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "0")
+    && v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "007")
+    && v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "-5")
+    && v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "-007")
+    && !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "")
+    && !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "-")
+    && !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "12a")
+    && !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "-5x")
+    && !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "--5")
+    && !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "+5")
 }

@@ -1,67 +1,59 @@
 module v2.test.claim.parse.parse_test_brace_and_lambda_head_route
 
-import v2.compiler.parse { PreparedModeled, PreparedVoidGrammar, parse_production_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
 
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Optional, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data bhr_empty_literal_source: String = "{}"
 data bhr_empty_arm_source: String = "t => {}"
 data bhr_lambda_source: String = "(a, b) => a"
 data bhr_group_source: String = "(a)"
 
-fn bhr_parse(text: String, file: Symbol, production: Symbol) -> Optional<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: prepared, diagnostics: _ } =>
+fn bhr_parse(text: String, file: v2.std.node.Symbol, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match prepared {
-        PreparedVoidGrammar => Absent
-        PreparedModeled { modeled: modeled } =>
-          match tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex()) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: token_stream, diagnostics: _ } =>
-              match parse_production_prepared(
+        v2.compiler.parse.PreparedVoidGrammar => std.optional.Absent
+        v2.compiler.parse.PreparedModeled { modeled: modeled } =>
+          match v2.compiler.tokenize.tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: token_stream, diagnostics: _ } =>
+              match v2.compiler.parse.parse_production_prepared(
                 tokens: token_stream.all,
                 validated: modeled.validated,
                 analysis: modeled.analysis,
                 production_name: production
               ) {
-                Rejected { diagnostics: _ } => Absent
-                Accepted { value: artifact, diagnostics: _ } => Present { value: artifact.tree }
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.Present { value: artifact.tree }
               }
           }
       }
   }
 }
 
-fn bhr_count(root: Node, emitted: Symbol) -> Int {
-  let here = match parse_production_emitted_identity_optional(node: root) {
-    Present { value: id } => if id == emitted { 1 } else { 0 }
-    Absent => 0
+fn bhr_count(root: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Int {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: id } => if id == emitted { 1 } else { 0 }
+    std.optional.Absent => 0
   }
   fold(root.children, init: here, f: fn(acc, e) { acc + bhr_count(root: e.target, emitted: emitted) })
 }
 
-fn bhr_route(text: String, file: Symbol, production: Symbol, emitted: Symbol, times: Int) -> Bool {
+fn bhr_route(text: String, file: v2.std.node.Symbol, production: v2.std.node.Symbol, emitted: v2.std.node.Symbol, times: Int) -> Bool {
   match bhr_parse(text: text, file: file, production: production) {
-    Present { value: tree } => bhr_count(root: tree, emitted: emitted) == times
-    Absent => false
+    std.optional.Present { value: tree } => bhr_count(root: tree, emitted: emitted) == times
+    std.optional.Absent => false
   }
 }
 
 fn bhr_brace_literal(text: String) -> Bool {
   match bhr_parse(text: text, file: ^bhr_lit, production: ^dag_production_expr) {
-    Present { value: tree } =>
+    std.optional.Present { value: tree } =>
       bhr_count(root: tree, emitted: ^dag_surface_block_expr) == 0
         && bhr_count(root: tree, emitted: ^dag_surface_empty_block_body) == 0
-    Absent => false
+    std.optional.Absent => false
   }
 }
 

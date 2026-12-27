@@ -1,25 +1,18 @@
 module test.claim.base64_tool_real_execution_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import v2.std.integer { Int }
-import std.algebra { length }
-import v2.std.text { string_all_chars_in }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_stdin_digest_via_shell }
-import extdeps.tools.base64 { Base64FileEncoded, Base64FileUnreadable, base64_encode_file_via_shell }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data committed_image_path: NonEmptyStr = "artifacts/ipxe/snponly-arm64.efi" as NonEmptyStr
+data committed_image_path: std.types.NonEmptyStr = "artifacts/ipxe/snponly-arm64.efi" as std.types.NonEmptyStr
 
 data base64_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
 
 data committed_image_encoded_length: Int = 450560
 
 test fn the_committed_chainloader_encodes_to_one_unwrapped_line_of_the_exact_length() -> Bool {
-  match base64_encode_file_via_shell(path: committed_image_path) {
-    Base64FileEncoded { text: t } => string_all_chars_in(s: t, alphabet: base64_alphabet) && length(t) == committed_image_encoded_length
-    Base64FileUnreadable { stderr: _ } => false
+  match extdeps.tools.base64.base64_encode_file_via_shell(path: committed_image_path) {
+    extdeps.tools.base64.Base64FileEncoded { text: t } => v2.std.text.string_all_chars_in(s: t, alphabet: base64_alphabet) && std.algebra.length(t) == committed_image_encoded_length
+    extdeps.tools.base64.Base64FileUnreadable { stderr: _ } => false
     _ => false
   }
 }
@@ -27,20 +20,20 @@ test fn the_committed_chainloader_encodes_to_one_unwrapped_line_of_the_exact_len
 data committed_image_encoding_sha256: String = "0010d0eef7a5a7ffa463edbb957008d4470c4c77912dfee9370ea03f655a2d7a"
 
 test fn the_committed_chainloader_encoding_digests_to_the_value_derived_from_the_image() -> Bool {
-  match base64_encode_file_via_shell(path: committed_image_path) {
-    Base64FileEncoded { text: t } =>
-      match sha256sum_stdin_digest_via_shell(content: t) {
-        Sha256FileDigest { digest: d } => d.hex as String == committed_image_encoding_sha256
-        Sha256FileDigestUnavailable { path: _, reason: _ } => false
+  match extdeps.tools.base64.base64_encode_file_via_shell(path: committed_image_path) {
+    extdeps.tools.base64.Base64FileEncoded { text: t } =>
+      match extdeps.tools.sha256sum.sha256sum_stdin_digest_via_shell(content: t) {
+        extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => d.hex as String == committed_image_encoding_sha256
+        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => false
       }
-    Base64FileUnreadable { stderr: _ } => false
+    extdeps.tools.base64.Base64FileUnreadable { stderr: _ } => false
     _ => false
   }
 }
 
 test fn a_missing_file_is_the_real_unreadable_arm() -> Bool {
-  match base64_encode_file_via_shell(path: "artifacts/ipxe/does-not-exist.efi" as NonEmptyStr) {
-    Base64FileUnreadable { stderr: _ } => true
+  match extdeps.tools.base64.base64_encode_file_via_shell(path: "artifacts/ipxe/does-not-exist.efi" as std.types.NonEmptyStr) {
+    extdeps.tools.base64.Base64FileUnreadable { stderr: _ } => true
     _ => false
   }
 }

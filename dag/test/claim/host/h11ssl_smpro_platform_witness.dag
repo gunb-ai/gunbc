@@ -1,40 +1,28 @@
 module test.claim.host.h11ssl_smpro_platform_witness
 
-import std.types { Bool }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.boards.supermicro_h11ssl { supermicro_h11ssl_board_authority }
-import extdeps.board_soc { board_soc_architecture, Established }
-import extdeps.cpu.amd { amd_epyc_7001_soc_family, amd_epyc_7002_soc_family }
-import extdeps.cpu.types { soc_family_eq }
-import extdeps.toolchain.types { X86_64 }
-import gunbc.host.board_platform_facts { board_soc_edges_for }
-import gunbc.host.smpro_platform_capability {
-  smpro_facility_of_families, SmproFacilityNotCarried, SmproFacilityCarried, SmproFacilityUnestablished,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_h11ssl_smpro_is_not_carried_from_the_cited_edge() -> Bool {
-  match board_soc_edges_for(authority: supermicro_h11ssl_board_authority) {
-    Absent => false
-    Present { value: edge } => match smpro_facility_of_families(families: edge.soc_families) {
-      SmproFacilityNotCarried { family: _ } => true
-      SmproFacilityCarried { family: _ } => false
-      SmproFacilityUnestablished { cause: _ } => false
+  match gunbc.host.board_platform_facts.board_soc_edges_for(authority: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_board_authority) {
+    std.optional.Absent => false
+    std.optional.Present { value: edge } => match gunbc.host.smpro_platform_capability.smpro_facility_of_families(families: edge.soc_families) {
+      gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => true
+      gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+      gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => false
     }
   }
 }
 
 test fn w_h11ssl_edge_names_both_cited_epyc_families_and_establishes_x86() -> Bool {
-  match board_soc_edges_for(authority: supermicro_h11ssl_board_authority) {
-    Absent => false
-    Present { value: edge } => {
+  match gunbc.host.board_platform_facts.board_soc_edges_for(authority: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_board_authority) {
+    std.optional.Absent => false
+    std.optional.Present { value: edge } => {
       let roster = edge.soc_families
-      let names_both = soc_family_eq(a: roster.head, b: amd_epyc_7001_soc_family)
-        && any(roster.tail, f => soc_family_eq(a: f, b: amd_epyc_7002_soc_family))
-      let x86 = match board_soc_architecture(edge: edge) {
-        Established { architecture: a } => a == X86_64
+      let names_both = extdeps.cpu.types.soc_family_eq(a: roster.head, b: extdeps.cpu.amd.amd_epyc_7001_soc_family)
+        && any(roster.tail, f => extdeps.cpu.types.soc_family_eq(a: f, b: extdeps.cpu.amd.amd_epyc_7002_soc_family))
+      let x86 = match extdeps.board_soc.board_soc_architecture(edge: edge) {
+        extdeps.board_soc.Established { architecture: a } => a == extdeps.toolchain.types.X86_64
         _ => false
       }
       names_both && x86

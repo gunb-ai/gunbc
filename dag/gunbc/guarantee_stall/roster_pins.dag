@@ -1,24 +1,18 @@
 module gunbc.guarantee_stall.roster_pins
 
-import std.types { List, Bool }
-import std.algebra { fold_list }
-import gunbc.guarantee_stall { GuaranteeStall }
-import gunbc.guarantee_stall.external_model_scope_live_cover_stall { external_model_scope_live_cover_stall }
-import gunbc.guarantee_stall.observation_heartbeat_lockstep_stall { observation_heartbeat_lockstep_stall }
-import gunbc.guarantee_stall.operation_argv_binding_wall_stall { operation_argv_binding_wall_stall }
 
-data restored_stalls: List<GuaranteeStall> = [
-  external_model_scope_live_cover_stall,
-  observation_heartbeat_lockstep_stall,
-  operation_argv_binding_wall_stall,
+data restored_stalls: std.types.List<gunbc.guarantee_stall.GuaranteeStall> = [
+  gunbc.guarantee_stall.external_model_scope_live_cover_stall.external_model_scope_live_cover_stall,
+  gunbc.guarantee_stall.observation_heartbeat_lockstep_stall.observation_heartbeat_lockstep_stall,
+  gunbc.guarantee_stall.operation_argv_binding_wall_stall.operation_argv_binding_wall_stall,
 ]
 
-fn every_restored_stall_is_rostered_once(ss: List<GuaranteeStall>) -> Bool {
-  fold_list(
+fn every_restored_stall_is_rostered_once(ss: std.types.List<gunbc.guarantee_stall.GuaranteeStall>) -> Bool {
+  std.algebra.fold_list(
     xs: restored_stalls,
     empty: true,
     cons: fn(acc, want) {
-      acc && fold_list(
+      acc && std.algebra.fold_list(
         xs: ss,
         empty: 0,
         cons: fn(n, s) { if s.subject == want.subject { n + 1 } else { n } },

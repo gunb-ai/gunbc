@@ -1,83 +1,71 @@
 module gunbc.host.memory_observation
 
-import std.types { Bool, Seconds, List, NonEmptyStr, String }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.integer { UInt8 }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.sha256sum
-import extdeps.crypto.hash { sha256sum_line_digest }
-import gunbc.output_policy { OutcomeIsData }
-import gunbc.host.memory_configuration { MemoryConfiguration, MemoryPosition }
-import gunbc.host.host_memory_qualification { HostMemoryStanding, PlatformTrainingFailure }
 
 type MemoryPrintedPartBinding {
-  part: DeclarationRef
-  printed: NonEmptyStr
-  required_descriptors: List<NonEmptyStr>
+  part: std.decl_ref.DeclarationRef
+  printed: std.types.NonEmptyStr
+  required_descriptors: std.types.List<std.types.NonEmptyStr>
 }
 
 type MemoryPrintedPositionBinding {
-  position: MemoryPosition
-  printed: NonEmptyStr
+  position: gunbc.host.memory_configuration.MemoryPosition
+  printed: std.types.NonEmptyStr
 }
 
 type MemoryCaptureCoverage
-  = MemoryCaptureInterval { required_start: Seconds, required_end: Seconds, collector_start: Seconds, collector_end: Seconds }
-  | MemoryCaptureCycles { required_cycles: Nat, start_token: NonEmptyStr, completion_token: NonEmptyStr }
+  = MemoryCaptureInterval { required_start: std.types.Seconds, required_end: std.types.Seconds, collector_start: std.types.Seconds, collector_end: std.types.Seconds }
+  | MemoryCaptureCycles { required_cycles: std.nat.Nat, start_token: std.types.NonEmptyStr, completion_token: std.types.NonEmptyStr }
 
 type MemoryCollectorReceipt {
-  source: DeclarationRef
-  printed_parts: List<MemoryPrintedPartBinding>
-  printed_positions: List<MemoryPrintedPositionBinding>
-  expected_payload_token: NonEmptyStr
-  session: NonEmptyStr
-  expected_stimulus: NonEmptyStr
-  observed_stimulus: NonEmptyStr?
+  source: std.decl_ref.DeclarationRef
+  printed_parts: std.types.List<MemoryPrintedPartBinding>
+  printed_positions: std.types.List<MemoryPrintedPositionBinding>
+  expected_payload_token: std.types.NonEmptyStr
+  session: std.types.NonEmptyStr
+  expected_stimulus: std.types.NonEmptyStr
+  observed_stimulus: std.types.NonEmptyStr?
   coverage: MemoryCaptureCoverage
-  process_exit: ProcessExit
+  process_exit: std.process.ProcessExit
   payload: String
-  capture_digest: NonEmptyStr
-  previous_capture_digest: NonEmptyStr?
+  capture_digest: std.types.NonEmptyStr
+  previous_capture_digest: std.types.NonEmptyStr?
 }
 
-fn memory_capture_coverage_refusal(c: MemoryCollectorReceipt) -> NonEmptyStr? {
+fn memory_capture_coverage_refusal(c: MemoryCollectorReceipt) -> std.types.NonEmptyStr? {
   memory_cycle_coverage_refusal(coverage: c.coverage, payload: c.payload)
 }
 
-fn memory_cycle_coverage_refusal(coverage: MemoryCaptureCoverage, payload: String) -> NonEmptyStr? {
+fn memory_cycle_coverage_refusal(coverage: MemoryCaptureCoverage, payload: String) -> std.types.NonEmptyStr? {
   match coverage {
     MemoryCaptureInterval { required_start, required_end, collector_start, collector_end } =>
       if required_end <= required_start || collector_start > required_start || collector_end < required_end {
-        Present { value: "collector did not cover the required stimulus interval" as NonEmptyStr }
+        Present { value: "collector did not cover the required stimulus interval" as std.types.NonEmptyStr }
       } else { none }
     MemoryCaptureCycles { required_cycles, start_token, completion_token } => {
       let cycles = split(s: payload, delimiter: start_token as String).skip(n: 1)
       if required_cycles == 0 || count(cycles) < required_cycles
         || !all(cycles, cycle => contains(cycle, completion_token as String)) {
-        Present { value: "collector did not capture the required complete stimulus cycles" as NonEmptyStr }
+        Present { value: "collector did not capture the required complete stimulus cycles" as std.types.NonEmptyStr }
       } else { none }
     }
   }
 }
 
-fn memory_collector_refusal(c: MemoryCollectorReceipt) -> NonEmptyStr? {
+fn memory_collector_refusal(c: MemoryCollectorReceipt) -> std.types.NonEmptyStr? {
   let process_refusal = match c.process_exit {
-    ExitSuccess => none
-    ExitFailure { code, reason } => Present { value: concat("collector process failed (", to_string(code), "): ", reason) as NonEmptyStr }
+    std.process.ExitSuccess => none
+    std.process.ExitFailure { code, reason } => Present { value: concat("collector process failed (", to_string(code), "): ", reason) as std.types.NonEmptyStr }
   }
   let refusal = if match process_refusal { Present { value: _ } => true Absent => false } { process_refusal }
 
   else { match memory_capture_coverage_refusal(c: c) {
-    Present { value: cause } => Present { value: cause as NonEmptyStr }
+    Present { value: cause } => Present { value: cause as std.types.NonEmptyStr }
     Absent => match c.observed_stimulus {
-      Absent => Present { value: "expected stimulus was not observed in this session" as NonEmptyStr }
+      Absent => Present { value: "expected stimulus was not observed in this session" as std.types.NonEmptyStr }
       Present { value: stimulus } =>
-        if stimulus != c.expected_stimulus { Present { value: "observed stimulus belongs to another attempt" as NonEmptyStr } }
+        if stimulus != c.expected_stimulus { Present { value: "observed stimulus belongs to another attempt" as std.types.NonEmptyStr } }
         else if !contains(c.payload, c.expected_payload_token as String) {
-          Present { value: "no positive host memory payload; session banner is not host observation" as NonEmptyStr }
+          Present { value: "no positive host memory payload; session banner is not host observation" as std.types.NonEmptyStr }
         } else { none }
     }
   } }
@@ -85,7 +73,7 @@ fn memory_collector_refusal(c: MemoryCollectorReceipt) -> NonEmptyStr? {
     Absent => none
     Present { value: cause } =>
       if memory_capture_repetition_suspected(c: c) {
-        Present { value: concat("repeated capture digest; independent collector failure: ", cause as String) as NonEmptyStr }
+        Present { value: concat("repeated capture digest; independent collector failure: ", cause as String) as std.types.NonEmptyStr }
       } else { refusal }
   }
 }
@@ -97,30 +85,30 @@ fn memory_capture_repetition_suspected(c: MemoryCollectorReceipt) -> Bool {
   }
 }
 
-fn memory_payload_covers_population(configuration: MemoryConfiguration, collector: MemoryCollectorReceipt, payload: String) -> Bool {
+fn memory_payload_covers_population(configuration: gunbc.host.memory_configuration.MemoryConfiguration, collector: MemoryCollectorReceipt, payload: String) -> Bool {
   memory_inventory_in_payload(configuration: configuration, printed_parts: collector.printed_parts,
     printed_positions: collector.printed_positions, expected_payload_token: collector.expected_payload_token, payload: payload)
 }
 
-fn memory_inventory_in_payload(configuration: MemoryConfiguration, printed_parts: List<MemoryPrintedPartBinding>, printed_positions: List<MemoryPrintedPositionBinding>, expected_payload_token: NonEmptyStr, payload: String) -> Bool {
+fn memory_inventory_in_payload(configuration: gunbc.host.memory_configuration.MemoryConfiguration, printed_parts: std.types.List<MemoryPrintedPartBinding>, printed_positions: std.types.List<MemoryPrintedPositionBinding>, expected_payload_token: std.types.NonEmptyStr, payload: String) -> Bool {
   let lines = split(s: payload, delimiter: "\n")
   count(configuration.population) > 0 && contains(payload, expected_payload_token as String)
     && fold(configuration.population, init: true, f: (covered, dimm) => {
       let coordinates = filter(printed_positions, binding => binding.position == dimm.position)
-      let bindings = filter(printed_parts, binding => declaration_ref_eq(a: binding.part, b: dimm.part))
+      let bindings = filter(printed_parts, binding => std.decl_ref.declaration_ref_eq(a: binding.part, b: dimm.part))
       covered && count(coordinates) == 1 && count(bindings) == 1 && any(coordinates, coordinate => any(bindings, binding =>
         any(lines, line => contains(line, coordinate.printed as String) && contains(line, binding.printed as String)
           && all(binding.required_descriptors, descriptor => contains(line, descriptor as String)))))
     })
 }
 
-fn memory_capture_covers_population(configuration: MemoryConfiguration, collector: MemoryCollectorReceipt) -> Bool {
+fn memory_capture_covers_population(configuration: gunbc.host.memory_configuration.MemoryConfiguration, collector: MemoryCollectorReceipt) -> Bool {
   memory_inventory_in_capture(configuration: configuration, printed_parts: collector.printed_parts,
     printed_positions: collector.printed_positions, expected_payload_token: collector.expected_payload_token,
     coverage: collector.coverage, payload: collector.payload)
 }
 
-fn memory_inventory_in_capture(configuration: MemoryConfiguration, printed_parts: List<MemoryPrintedPartBinding>, printed_positions: List<MemoryPrintedPositionBinding>, expected_payload_token: NonEmptyStr, coverage: MemoryCaptureCoverage, payload: String) -> Bool {
+fn memory_inventory_in_capture(configuration: gunbc.host.memory_configuration.MemoryConfiguration, printed_parts: std.types.List<MemoryPrintedPartBinding>, printed_positions: std.types.List<MemoryPrintedPositionBinding>, expected_payload_token: std.types.NonEmptyStr, coverage: MemoryCaptureCoverage, payload: String) -> Bool {
   match coverage {
     MemoryCaptureInterval { required_start: _, required_end: _, collector_start: _, collector_end: _ } =>
       memory_inventory_in_payload(configuration: configuration, printed_parts: printed_parts, printed_positions: printed_positions, expected_payload_token: expected_payload_token, payload: payload)
@@ -133,41 +121,41 @@ fn memory_inventory_in_capture(configuration: MemoryConfiguration, printed_parts
 }
 
 type MemoryMixtureFinding {
-  attempt: NonEmptyStr
-  configuration: MemoryConfiguration
+  attempt: std.types.NonEmptyStr
+  configuration: gunbc.host.memory_configuration.MemoryConfiguration
   collector: MemoryCollectorReceipt
-  comparison_socket: Nat
-  mismatch_position: MemoryPosition
-  expected_byte: UInt8
-  actual_byte: UInt8
+  comparison_socket: std.nat.Nat
+  mismatch_position: gunbc.host.memory_configuration.MemoryPosition
+  expected_byte: std.integer.UInt8
+  actual_byte: std.integer.UInt8
 }
 
 type ConfigurationQualificationReceipt {
-  configuration: MemoryConfiguration
+  configuration: gunbc.host.memory_configuration.MemoryConfiguration
   collector: MemoryCollectorReceipt
-  standings: List<HostMemoryStanding>
+  standings: std.types.List<gunbc.host.host_memory_qualification.HostMemoryStanding>
 }
 
 type MemoryEvaluationEvidence {
-  revision: NonEmptyStr
-  mixtures: List<ObservationAttempt<MemoryMixtureFinding, NonEmptyStr>>
-  qualifications: List<ConfigurationQualificationReceipt>
-  training_failures: List<PlatformTrainingFailure>
+  revision: std.types.NonEmptyStr
+  mixtures: std.types.List<std.goal_assessment.ObservationAttempt<MemoryMixtureFinding, std.types.NonEmptyStr>>
+  qualifications: std.types.List<ConfigurationQualificationReceipt>
+  training_failures: std.types.List<gunbc.host.host_memory_qualification.PlatformTrainingFailure>
 }
 
-fn read_verified_memory_capture(path: NonEmptyStr, expected_sha256: NonEmptyStr) -> ObservationAttempt<String, NonEmptyStr> {
-  let read = Filesystem.Read(path: path as String)
+fn read_verified_memory_capture(path: std.types.NonEmptyStr, expected_sha256: std.types.NonEmptyStr) -> std.goal_assessment.ObservationAttempt<String, std.types.NonEmptyStr> {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
   if read.success { verify_memory_capture_content(content: read.content, expected_sha256: expected_sha256) }
-  else { ObservationRefused { cause: concat("capture could not be read: ", path as String) as NonEmptyStr } }
+  else { std.goal_assessment.ObservationRefused { cause: concat("capture could not be read: ", path as String) as std.types.NonEmptyStr } }
 }
 
-fn verify_memory_capture_content(content: String, expected_sha256: NonEmptyStr) -> ObservationAttempt<String, NonEmptyStr> {
-  let hash = sha256sum.Sha256.DigestStdin(content: content, expect: OutcomeIsData)
-  if !hash.success { ObservationRefused { cause: "capture digest process failed" } }
-  else { match sha256sum_line_digest(line: hash.line) {
-    Absent => ObservationRefused { cause: "capture digest process returned no digest" }
+fn verify_memory_capture_content(content: String, expected_sha256: std.types.NonEmptyStr) -> std.goal_assessment.ObservationAttempt<String, std.types.NonEmptyStr> {
+  let hash = extdeps.tools.sha256sum.sha256sum.Sha256.DigestStdin(content: content, expect: gunbc.output_policy.OutcomeIsData)
+  if !hash.success { std.goal_assessment.ObservationRefused { cause: "capture digest process failed" } }
+  else { match extdeps.crypto.hash.sha256sum_line_digest(line: hash.line) {
+    Absent => std.goal_assessment.ObservationRefused { cause: "capture digest process returned no digest" }
     Present { value: digest } =>
-      if digest.hex == expected_sha256 { ObservationEstablished { observed: content } }
-      else { ObservationRefused { cause: "consumed capture bytes differ from committed digest" } }
+      if digest.hex == expected_sha256 { std.goal_assessment.ObservationEstablished { observed: content } }
+      else { std.goal_assessment.ObservationRefused { cause: "consumed capture bytes differ from committed digest" } }
   } }
 }

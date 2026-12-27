@@ -1,229 +1,204 @@
 module test.claim.roadmap.roadmap_schedule_from_now_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model { AtPath, LeafPath, Pathless }
-import gunbc.roadmap.roadmap_decomposition {
-  Expansion, WorkDecomposition, decomposition, expand_decomposition, leaf,
-}
-import gunbc.roadmap.roadmap_event_log {
-  Claimed, EventPrincipal, EventPrincipalAuthenticated, InFlightHistoryUnordered, Released, RoadmapEvent,
-  RoadmapEventEnvelope, RoadmapEventId, roadmap_event_envelope, roadmap_event_wire_text,
-}
-import gunbc.roadmap.roadmap_schedule {
-  Schedule, ScheduleAnswer, ScheduledLeaf, critical_path_keys, path_key, scheduled_at, scheduled_leaf_count,
-  schedule,
-}
-import gunbc.roadmap.roadmap_schedule_calendar { date_text, days_between }
-import gunbc.roadmap.roadmap_schedule_from_now {
-  BlockedOccurrence, FromNowAnswer, FromNowRead, FromNowRefused, FromNowScheduled, InFlightReadRefused, ItemLog,
-  PinRefusal, PinRow, ScheduleRefused, blocked_text, counted_line, from_now_cause_text, from_now_diff, from_now_head,
-  from_now_output, over_capacity_pins, pin_row_output, refused_leaf, schedule_from_now,
-}
 
-fn d(year: Int, month: Int, day: Int) -> Iso8601CivilDate { Iso8601CivilDate { year: year, month: month, day: day } }
+fn d(year: Int, month: Int, day: Int) -> extdeps.units.iso8601_calendar.Iso8601CivilDate { extdeps.units.iso8601_calendar.Iso8601CivilDate { year: year, month: month, day: day } }
 
-fn lanes(count: Int) -> BeltCapacity { BeltCapacity { max_concurrent: count } }
+fn lanes(count: Int) -> gunbc.roadmap.roadmap_belt.BeltCapacity { gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: count } }
 
-fn author() -> EventPrincipal {
-  EventPrincipalAuthenticated {
-    ref: PrincipalRef {
-      authority: "google-oidc" as NonEmptyStr,
-      namespace: "accounts" as NonEmptyStr,
-      subject: "briansrls" as NonEmptyStr,
+fn author() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated {
+    ref: gunbc.principal_projection.PrincipalRef {
+      authority: "google-oidc" as std.types.NonEmptyStr,
+      namespace: "accounts" as std.types.NonEmptyStr,
+      subject: "briansrls" as std.types.NonEmptyStr,
     }
   }
 }
 
-fn claim_env(identity: MintedIdentity, path: LeafPath?, stamp: String, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
-  let grain = match path { Absent => Pathless  Present { value: p } => AtPath { path: p } }
-  roadmap_event_envelope(e: RoadmapEvent {
+fn claim_env(identity: gunbc.planning.piece.MintedIdentity, path: gunbc.roadmap.roadmap_model.LeafPath?, stamp: String, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  let grain = match path { std.optional.Absent => gunbc.roadmap.roadmap_model.Pathless  std.optional.Present { value: p } => gunbc.roadmap.roadmap_model.AtPath { path: p } }
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: identity, author: author(), parent: parent,
-    kind: Claimed { assignee: author(), return_to: author(), grain: grain },
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: author(), return_to: author(), grain: grain },
     recorded_at: stamp,
   })
 }
 
-fn release_env(identity: MintedIdentity, parent: RoadmapEventId?) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent {
-    identity: identity, author: author(), parent: parent, kind: Released, recorded_at: "2026-11-18T09:00:00Z",
+fn release_env(identity: gunbc.planning.piece.MintedIdentity, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: identity, author: author(), parent: parent, kind: gunbc.roadmap.roadmap_event_log.Released, recorded_at: "2026-11-18T09:00:00Z",
   })
 }
 
-fn wire(envs: List<RoadmapEventEnvelope>) -> List<String> { map(envs, e => roadmap_event_wire_text(env: e)) }
+fn wire(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> { map(envs, e => gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: e)) }
 
-fn slice_item() -> MintedIdentity { "rn_FIXTURE_GANTT_SLICE" as MintedIdentity }
+fn slice_item() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_GANTT_SLICE" as gunbc.planning.piece.MintedIdentity }
 
-fn slice_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.slice", identity: slice_item(), waits_on: [], stages: [
-    [leaf(label: "first claimed", days: 5)],
-    [leaf(label: "second claimed", days: 4)],
-    [leaf(label: "third", days: 2), leaf(label: "fourth", days: 3)],
-    [leaf(label: "fifth", days: 1), leaf(label: "sixth", days: 2)],
+fn slice_carrier() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: "gantt.slice", identity: slice_item(), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first claimed", days: 5)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "second claimed", days: 4)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "third", days: 2), gunbc.roadmap.roadmap_decomposition.leaf(label: "fourth", days: 3)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "fifth", days: 1), gunbc.roadmap.roadmap_decomposition.leaf(label: "sixth", days: 2)],
   ])
 }
 
-fn slice_expansion() -> Expansion { expand_decomposition(d: slice_carrier(), findings_count: 1) }
+fn slice_expansion() -> gunbc.roadmap.roadmap_decomposition.Expansion { gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: slice_carrier(), findings_count: 1) }
 
-fn slice_leaf(stage: Int, piece: Int) -> LeafPath {
-  LeafPath { identity: slice_item(), stage: stage, piece: piece, member: 0 }
+fn slice_leaf(stage: Int, piece: Int) -> gunbc.roadmap.roadmap_model.LeafPath {
+  gunbc.roadmap.roadmap_model.LeafPath { identity: slice_item(), stage: stage, piece: piece, member: 0 }
 }
 
-fn slice_log() -> List<String> {
-  let first = claim_env(identity: slice_item(), path: Present { value: slice_leaf(stage: 0, piece: 0) },
+fn slice_log() -> std.types.List<String> {
+  let first = claim_env(identity: slice_item(), path: std.optional.Present { value: slice_leaf(stage: 0, piece: 0) },
     stamp: "2026-11-17T09:00:00Z", parent: none)
-  let second = claim_env(identity: slice_item(), path: Present { value: slice_leaf(stage: 1, piece: 0) },
-    stamp: "2026-11-19T09:00:00Z", parent: Present { value: first.id })
+  let second = claim_env(identity: slice_item(), path: std.optional.Present { value: slice_leaf(stage: 1, piece: 0) },
+    stamp: "2026-11-19T09:00:00Z", parent: std.optional.Present { value: first.id })
   wire([first, second])
 }
 
-fn slice_read() -> FromNowRead {
-  schedule_from_now(d: slice_carrier(), e: slice_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { identity: slice_item(), lines: slice_log() }])
+fn slice_read() -> gunbc.roadmap.roadmap_schedule_from_now.FromNowRead {
+  gunbc.roadmap.roadmap_schedule_from_now.schedule_from_now(d: slice_carrier(), e: slice_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
+    logs: [gunbc.roadmap.roadmap_schedule_from_now.ItemLog { identity: slice_item(), lines: slice_log() }])
 }
 
-fn pin_item() -> MintedIdentity { "rn_FIXTURE_GANTT_PIN" as MintedIdentity }
+fn pin_item() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_GANTT_PIN" as gunbc.planning.piece.MintedIdentity }
 
-fn pin_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.pin", identity: pin_item(), waits_on: [], stages: [
-    [leaf(label: "in flight", days: 5)],
-    [leaf(label: "waiting", days: 3)],
+fn pin_carrier() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: "gantt.pin", identity: pin_item(), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "in flight", days: 5)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "waiting", days: 3)],
   ])
 }
 
-fn pin_expansion() -> Expansion { expand_decomposition(d: pin_carrier(), findings_count: 1) }
+fn pin_expansion() -> gunbc.roadmap.roadmap_decomposition.Expansion { gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: pin_carrier(), findings_count: 1) }
 
-fn pin_leaf(stage: Int) -> LeafPath { LeafPath { identity: pin_item(), stage: stage, piece: 0, member: 0 } }
+fn pin_leaf(stage: Int) -> gunbc.roadmap.roadmap_model.LeafPath { gunbc.roadmap.roadmap_model.LeafPath { identity: pin_item(), stage: stage, piece: 0, member: 0 } }
 
-fn pin_log(stamp: String) -> List<String> {
-  wire([claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: stamp, parent: none)])
+fn pin_log(stamp: String) -> std.types.List<String> {
+  wire([claim_env(identity: pin_item(), path: std.optional.Present { value: pin_leaf(stage: 0) }, stamp: stamp, parent: none)])
 }
 
-fn pin_read(lines: List<String>) -> FromNowRead {
-  schedule_from_now(d: pin_carrier(), e: pin_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { identity: pin_item(), lines: lines }])
+fn pin_read(lines: std.types.List<String>) -> gunbc.roadmap.roadmap_schedule_from_now.FromNowRead {
+  gunbc.roadmap.roadmap_schedule_from_now.schedule_from_now(d: pin_carrier(), e: pin_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
+    logs: [gunbc.roadmap.roadmap_schedule_from_now.ItemLog { identity: pin_item(), lines: lines }])
 }
 
-fn late_item() -> MintedIdentity { "rn_FIXTURE_GANTT_LATE" as MintedIdentity }
+fn late_item() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_GANTT_LATE" as gunbc.planning.piece.MintedIdentity }
 
-fn late_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.late", identity: late_item(), waits_on: [], stages: [
-    [leaf(label: "overdue in flight", days: 5), leaf(label: "independent", days: 1)],
-    [leaf(label: "behind it", days: 3)],
-    [leaf(label: "behind that", days: 2)],
+fn late_carrier() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: "gantt.late", identity: late_item(), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "overdue in flight", days: 5), gunbc.roadmap.roadmap_decomposition.leaf(label: "independent", days: 1)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "behind it", days: 3)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "behind that", days: 2)],
   ])
 }
 
-fn late_expansion() -> Expansion { expand_decomposition(d: late_carrier(), findings_count: 1) }
+fn late_expansion() -> gunbc.roadmap.roadmap_decomposition.Expansion { gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: late_carrier(), findings_count: 1) }
 
-fn late_leaf(stage: Int, piece: Int) -> LeafPath {
-  LeafPath { identity: late_item(), stage: stage, piece: piece, member: 0 }
+fn late_leaf(stage: Int, piece: Int) -> gunbc.roadmap.roadmap_model.LeafPath {
+  gunbc.roadmap.roadmap_model.LeafPath { identity: late_item(), stage: stage, piece: piece, member: 0 }
 }
 
-fn late_log(stamp: String) -> List<String> {
-  wire([claim_env(identity: late_item(), path: Present { value: late_leaf(stage: 0, piece: 0) }, stamp: stamp, parent: none)])
+fn late_log(stamp: String) -> std.types.List<String> {
+  wire([claim_env(identity: late_item(), path: std.optional.Present { value: late_leaf(stage: 0, piece: 0) }, stamp: stamp, parent: none)])
 }
 
-fn late_read(stamp: String) -> FromNowRead {
-  schedule_from_now(d: late_carrier(), e: late_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { identity: late_item(), lines: late_log(stamp: stamp) }])
+fn late_read(stamp: String) -> gunbc.roadmap.roadmap_schedule_from_now.FromNowRead {
+  gunbc.roadmap.roadmap_schedule_from_now.schedule_from_now(d: late_carrier(), e: late_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
+    logs: [gunbc.roadmap.roadmap_schedule_from_now.ItemLog { identity: late_item(), lines: late_log(stamp: stamp) }])
 }
 
-fn cap_item() -> MintedIdentity { "rn_FIXTURE_GANTT_CAP" as MintedIdentity }
+fn cap_item() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_GANTT_CAP" as gunbc.planning.piece.MintedIdentity }
 
-fn cap_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.cap", identity: cap_item(), waits_on: [], stages: [
-    [leaf(label: "held one", days: 4), leaf(label: "held two", days: 4), leaf(label: "held three", days: 4),
-      leaf(label: "unclaimed", days: 1)],
-    [leaf(label: "later", days: 1)],
+fn cap_carrier() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: "gantt.cap", identity: cap_item(), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "held one", days: 4), gunbc.roadmap.roadmap_decomposition.leaf(label: "held two", days: 4), gunbc.roadmap.roadmap_decomposition.leaf(label: "held three", days: 4),
+      gunbc.roadmap.roadmap_decomposition.leaf(label: "unclaimed", days: 1)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "later", days: 1)],
   ])
 }
 
-fn cap_expansion() -> Expansion { expand_decomposition(d: cap_carrier(), findings_count: 1) }
+fn cap_expansion() -> gunbc.roadmap.roadmap_decomposition.Expansion { gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: cap_carrier(), findings_count: 1) }
 
-fn cap_leaf(stage: Int, piece: Int) -> LeafPath {
-  LeafPath { identity: cap_item(), stage: stage, piece: piece, member: 0 }
+fn cap_leaf(stage: Int, piece: Int) -> gunbc.roadmap.roadmap_model.LeafPath {
+  gunbc.roadmap.roadmap_model.LeafPath { identity: cap_item(), stage: stage, piece: piece, member: 0 }
 }
 
-fn cap_log() -> List<String> {
-  let a = claim_env(identity: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 0) }, stamp: "2026-11-18T09:00:00Z",
+fn cap_log() -> std.types.List<String> {
+  let a = claim_env(identity: cap_item(), path: std.optional.Present { value: cap_leaf(stage: 0, piece: 0) }, stamp: "2026-11-18T09:00:00Z",
     parent: none)
-  let b = claim_env(identity: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 1) }, stamp: "2026-11-19T09:00:00Z",
-    parent: Present { value: a.id })
-  let c = claim_env(identity: cap_item(), path: Present { value: cap_leaf(stage: 0, piece: 2) }, stamp: "2026-11-20T09:00:00Z",
-    parent: Present { value: b.id })
+  let b = claim_env(identity: cap_item(), path: std.optional.Present { value: cap_leaf(stage: 0, piece: 1) }, stamp: "2026-11-19T09:00:00Z",
+    parent: std.optional.Present { value: a.id })
+  let c = claim_env(identity: cap_item(), path: std.optional.Present { value: cap_leaf(stage: 0, piece: 2) }, stamp: "2026-11-20T09:00:00Z",
+    parent: std.optional.Present { value: b.id })
   wire([a, b, c])
 }
 
-fn cap_read() -> FromNowRead {
-  schedule_from_now(d: cap_carrier(), e: cap_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { identity: cap_item(), lines: cap_log() }])
+fn cap_read() -> gunbc.roadmap.roadmap_schedule_from_now.FromNowRead {
+  gunbc.roadmap.roadmap_schedule_from_now.schedule_from_now(d: cap_carrier(), e: cap_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
+    logs: [gunbc.roadmap.roadmap_schedule_from_now.ItemLog { identity: cap_item(), lines: cap_log() }])
 }
 
-fn belt_item() -> MintedIdentity { "rn_FIXTURE_GANTT_BELT" as MintedIdentity }
+fn belt_item() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_GANTT_BELT" as gunbc.planning.piece.MintedIdentity }
 
-fn belt_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.belt", identity: belt_item(), waits_on: [], stages: [
-    [leaf(label: "held one", days: 5), leaf(label: "held two", days: 4), leaf(label: "held three", days: 6),
-      leaf(label: "free one", days: 2), leaf(label: "free two", days: 2)],
+fn belt_carrier() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: "gantt.belt", identity: belt_item(), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "held one", days: 5), gunbc.roadmap.roadmap_decomposition.leaf(label: "held two", days: 4), gunbc.roadmap.roadmap_decomposition.leaf(label: "held three", days: 6),
+      gunbc.roadmap.roadmap_decomposition.leaf(label: "free one", days: 2), gunbc.roadmap.roadmap_decomposition.leaf(label: "free two", days: 2)],
   ])
 }
 
-fn belt_expansion() -> Expansion { expand_decomposition(d: belt_carrier(), findings_count: 1) }
+fn belt_expansion() -> gunbc.roadmap.roadmap_decomposition.Expansion { gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: belt_carrier(), findings_count: 1) }
 
-fn belt_leaf(piece: Int) -> LeafPath { LeafPath { identity: belt_item(), stage: 0, piece: piece, member: 0 } }
+fn belt_leaf(piece: Int) -> gunbc.roadmap.roadmap_model.LeafPath { gunbc.roadmap.roadmap_model.LeafPath { identity: belt_item(), stage: 0, piece: piece, member: 0 } }
 
-fn belt_log() -> List<String> {
-  let a = claim_env(identity: belt_item(), path: Present { value: belt_leaf(piece: 0) }, stamp: "2026-11-17T09:00:00Z",
+fn belt_log() -> std.types.List<String> {
+  let a = claim_env(identity: belt_item(), path: std.optional.Present { value: belt_leaf(piece: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: none)
-  let b = claim_env(identity: belt_item(), path: Present { value: belt_leaf(piece: 1) }, stamp: "2026-11-20T09:00:00Z",
-    parent: Present { value: a.id })
-  let c = claim_env(identity: belt_item(), path: Present { value: belt_leaf(piece: 2) }, stamp: "2026-11-20T09:00:00Z",
-    parent: Present { value: b.id })
+  let b = claim_env(identity: belt_item(), path: std.optional.Present { value: belt_leaf(piece: 1) }, stamp: "2026-11-20T09:00:00Z",
+    parent: std.optional.Present { value: a.id })
+  let c = claim_env(identity: belt_item(), path: std.optional.Present { value: belt_leaf(piece: 2) }, stamp: "2026-11-20T09:00:00Z",
+    parent: std.optional.Present { value: b.id })
   wire([a, b, c])
 }
 
-fn belt_read() -> FromNowRead {
-  schedule_from_now(d: belt_carrier(), e: belt_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { identity: belt_item(), lines: belt_log() }])
+fn belt_read() -> gunbc.roadmap.roadmap_schedule_from_now.FromNowRead {
+  gunbc.roadmap.roadmap_schedule_from_now.schedule_from_now(d: belt_carrier(), e: belt_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
+    logs: [gunbc.roadmap.roadmap_schedule_from_now.ItemLog { identity: belt_item(), lines: belt_log() }])
 }
 
-fn week_item() -> MintedIdentity { "rn_FIXTURE_GANTT_WEEK" as MintedIdentity }
+fn week_item() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_GANTT_WEEK" as gunbc.planning.piece.MintedIdentity }
 
-fn week_carrier() -> WorkDecomposition {
-  decomposition(node: "gantt.week", identity: week_item(), waits_on: [], stages: [
-    [leaf(label: "held across the weekend", days: 8)],
-    [leaf(label: "waiting", days: 2)],
+fn week_carrier() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: "gantt.week", identity: week_item(), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "held across the weekend", days: 8)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "waiting", days: 2)],
   ])
 }
 
-fn week_expansion() -> Expansion { expand_decomposition(d: week_carrier(), findings_count: 1) }
+fn week_expansion() -> gunbc.roadmap.roadmap_decomposition.Expansion { gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: week_carrier(), findings_count: 1) }
 
-fn week_leaf(stage: Int) -> LeafPath { LeafPath { identity: week_item(), stage: stage, piece: 0, member: 0 } }
+fn week_leaf(stage: Int) -> gunbc.roadmap.roadmap_model.LeafPath { gunbc.roadmap.roadmap_model.LeafPath { identity: week_item(), stage: stage, piece: 0, member: 0 } }
 
 test fn two_in_flight_and_four_unclaimed_are_pinned_and_scheduled_around_each_other() -> Bool {
   match slice_read() {
-    FromNowScheduled { answer: a } => {
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } => {
       let first_pin = first_pin_for(a: a, path: slice_leaf(stage: 0, piece: 0))
       let second_pin = first_pin_for(a: a, path: slice_leaf(stage: 1, piece: 0))
       count(a.pins) == 2
-        && date_text(date: first_pin.claimed_on) == "2026-11-17" && first_pin.prior == 5 && first_pin.elapsed == 3
+        && gunbc.roadmap.roadmap_schedule_calendar.date_text(date: first_pin.claimed_on) == "2026-11-17" && first_pin.prior == 5 && first_pin.elapsed == 3
         && first_pin.remaining == 2 && first_pin.lane == 0
-        && date_text(date: second_pin.claimed_on) == "2026-11-19" && second_pin.prior == 4
+        && gunbc.roadmap.roadmap_schedule_calendar.date_text(date: second_pin.claimed_on) == "2026-11-19" && second_pin.prior == 4
         && second_pin.elapsed == 1 && second_pin.remaining == 3 && second_pin.lane == 1
         && a.pins_over_capacity == 0
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: slice_leaf(stage: 2, piece: 0)), start: 3)
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: slice_leaf(stage: 2, piece: 1)), start: 3)
-        && row_finishes_at(placed: scheduled_at(a: a.schedule, path: slice_leaf(stage: 2, piece: 1)), finish: 6)
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: slice_leaf(stage: 3, piece: 0)), start: 6)
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: slice_leaf(stage: 3, piece: 1)), start: 6)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: slice_leaf(stage: 2, piece: 0)), start: 3)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: slice_leaf(stage: 2, piece: 1)), start: 3)
+        && row_finishes_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: slice_leaf(stage: 2, piece: 1)), finish: 6)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: slice_leaf(stage: 3, piece: 0)), start: 6)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: slice_leaf(stage: 3, piece: 1)), start: 6)
         && count(a.refused_pins) == 0 && count(a.blocked) == 0
-        && scheduled_leaf_count(a.schedule) == 6 && a.schedule.horizon == 8
+        && gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a.schedule) == 6 && a.schedule.horizon == 8
     }
     _ => false
   }
@@ -231,11 +206,11 @@ test fn two_in_flight_and_four_unclaimed_are_pinned_and_scheduled_around_each_ot
 
 test fn a_leaf_claimed_three_working_days_ago_with_a_five_day_prior_finishes_at_day_two_of_the_read() -> Bool {
   match pin_read(lines: pin_log(stamp: "2026-11-17T09:00:00Z")) {
-    FromNowScheduled { answer: a } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       let pin = first_pin_for(a: a, path: pin_leaf(stage: 0))
       count(a.pins) == 1 && pin.prior == 5 && pin.elapsed == 3 && pin.remaining == 2
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), start: 0)
-        && row_finishes_at(placed: scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), finish: 2)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), start: 0)
+        && row_finishes_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), finish: 2)
         && count(a.refused_pins) == 0
     _ => false
   }
@@ -243,39 +218,39 @@ test fn a_leaf_claimed_three_working_days_ago_with_a_five_day_prior_finishes_at_
 
 test fn an_unclaimed_leaf_waiting_on_a_pin_starts_when_the_pin_finishes() -> Bool {
   match pin_read(lines: pin_log(stamp: "2026-11-17T09:00:00Z")) {
-    FromNowScheduled { answer: a } =>
-      row_starts_at(placed: scheduled_at(a: a.schedule, path: pin_leaf(stage: 1)), start: 2)
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), start: 0)
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
+      row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: pin_leaf(stage: 1)), start: 2)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), start: 0)
     _ => false
   }
 }
 
 test fn a_pin_whose_prior_the_elapsed_days_already_exhausted_refuses_by_name_and_is_never_pinned_at_zero() -> Bool {
   match late_read(stamp: "2026-11-13T09:00:00Z") {
-    FromNowScheduled { answer: a } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       let refusal = refusal_for(refusals: a.refused_pins, path: late_leaf(stage: 0, piece: 0))
       count(a.pins) == 0
         && match refusal {
-             Present { value: OverduePriorExhausted { leaf: leaf, claimed_on: claimed_on, prior: prior,
+             std.optional.Present { value: OverduePriorExhausted { leaf: leaf, claimed_on: claimed_on, prior: prior,
                elapsed: elapsed } } =>
-               path_key(p: leaf) == path_key(p: late_leaf(stage: 0, piece: 0))
-                 && date_text(date: claimed_on) == "2026-11-13" && prior == 5 && elapsed == 5
+               gunbc.roadmap.roadmap_schedule.path_key(p: leaf) == gunbc.roadmap.roadmap_schedule.path_key(p: late_leaf(stage: 0, piece: 0))
+                 && gunbc.roadmap.roadmap_schedule_calendar.date_text(date: claimed_on) == "2026-11-13" && prior == 5 && elapsed == 5
              _ => false
            }
         && !is_placed(a: a.schedule, path: late_leaf(stage: 0, piece: 0))
-        && scheduled_leaf_count(a.schedule) == 1
+        && gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a.schedule) == 1
     _ => false
   }
 }
 
 test fn a_claim_stamp_that_is_not_the_instant_its_producers_write_refuses_that_pin_by_name() -> Bool {
   match late_read(stamp: "t3") {
-    FromNowScheduled { answer: a } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       let refusal = refusal_for(refusals: a.refused_pins, path: late_leaf(stage: 0, piece: 0))
       count(a.pins) == 0
         && match refusal {
-             Present { value: ClaimStampUnreadable { leaf: leaf, claim: claim, recorded_at: recorded_at } } =>
-               path_key(p: leaf) == path_key(p: late_leaf(stage: 0, piece: 0))
+             std.optional.Present { value: ClaimStampUnreadable { leaf: leaf, claim: claim, recorded_at: recorded_at } } =>
+               gunbc.roadmap.roadmap_schedule.path_key(p: leaf) == gunbc.roadmap.roadmap_schedule.path_key(p: late_leaf(stage: 0, piece: 0))
                  && count(claim) > 0 && recorded_at == "t3"
              _ => false
            }
@@ -285,13 +260,13 @@ test fn a_claim_stamp_that_is_not_the_instant_its_producers_write_refuses_that_p
 
 test fn a_claim_recorded_after_the_read_day_refuses_that_pin_by_name() -> Bool {
   match late_read(stamp: "2026-11-23T09:00:00Z") {
-    FromNowScheduled { answer: a } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       let refusal = refusal_for(refusals: a.refused_pins, path: late_leaf(stage: 0, piece: 0))
       count(a.pins) == 0
         && match refusal {
-             Present { value: ClaimDayAfterRead { leaf: leaf, claimed_on: claimed_on, read_on: read_on } } =>
-               path_key(p: leaf) == path_key(p: late_leaf(stage: 0, piece: 0))
-                 && date_text(date: claimed_on) == "2026-11-23" && date_text(date: read_on) == "2026-11-20"
+             std.optional.Present { value: ClaimDayAfterRead { leaf: leaf, claimed_on: claimed_on, read_on: read_on } } =>
+               gunbc.roadmap.roadmap_schedule.path_key(p: leaf) == gunbc.roadmap.roadmap_schedule.path_key(p: late_leaf(stage: 0, piece: 0))
+                 && gunbc.roadmap.roadmap_schedule_calendar.date_text(date: claimed_on) == "2026-11-23" && gunbc.roadmap.roadmap_schedule_calendar.date_text(date: read_on) == "2026-11-20"
              _ => false
            }
     _ => false
@@ -300,7 +275,7 @@ test fn a_claim_recorded_after_the_read_day_refuses_that_pin_by_name() -> Bool {
 
 test fn everything_behind_a_refused_pin_is_listed_as_blocked_and_independent_leaves_still_schedule() -> Bool {
   match late_read(stamp: "2026-11-13T09:00:00Z") {
-    FromNowScheduled { answer: a } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       count(a.blocked) == 2
         && is_blocked_behind(blocked: a.blocked, leaf: late_leaf(stage: 1, piece: 0),
              behind: late_leaf(stage: 0, piece: 0))
@@ -308,92 +283,92 @@ test fn everything_behind_a_refused_pin_is_listed_as_blocked_and_independent_lea
              behind: late_leaf(stage: 0, piece: 0))
         && !is_placed(a: a.schedule, path: late_leaf(stage: 1, piece: 0))
         && !is_placed(a: a.schedule, path: late_leaf(stage: 2, piece: 0))
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: late_leaf(stage: 0, piece: 1)), start: 0)
-        && scheduled_leaf_count(a.schedule) == 1
-        && match first_where(xs: a.blocked, keep: b =>
-             path_key(p: b.leaf) == path_key(p: late_leaf(stage: 2, piece: 0))) {
-             Present { value: b } => blocked_text(blocked: b) == join([
-               "not scheduled, behind a refused pin ", path_key(p: late_leaf(stage: 2, piece: 0)),
-               " waits on ", path_key(p: late_leaf(stage: 0, piece: 0))], "")
-             Absent => false
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: late_leaf(stage: 0, piece: 1)), start: 0)
+        && gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a.schedule) == 1
+        && match std.list.first_where(xs: a.blocked, keep: b =>
+             gunbc.roadmap.roadmap_schedule.path_key(p: b.leaf) == gunbc.roadmap.roadmap_schedule.path_key(p: late_leaf(stage: 2, piece: 0))) {
+             std.optional.Present { value: b } => gunbc.roadmap.roadmap_schedule_from_now.blocked_text(blocked: b) == join([
+               "not scheduled, behind a refused pin ", gunbc.roadmap.roadmap_schedule.path_key(p: late_leaf(stage: 2, piece: 0)),
+               " waits on ", gunbc.roadmap.roadmap_schedule.path_key(p: late_leaf(stage: 0, piece: 0))], "")
+             std.optional.Absent => false
            }
     _ => false
   }
 }
 
 test fn a_pin_naming_a_leaf_this_expansion_never_emitted_refuses_by_name() -> Bool {
-  let ghost = LeafPath { identity: slice_item(), stage: 9, piece: 0, member: 0 }
-  let log = wire([claim_env(identity: slice_item(), path: Present { value: ghost }, stamp: "2026-11-17T09:00:00Z", parent: none)])
-  match schedule_from_now(d: slice_carrier(), e: slice_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
-    logs: [ItemLog { identity: slice_item(), lines: log }]) {
-    FromNowScheduled { answer: a } =>
+  let ghost = gunbc.roadmap.roadmap_model.LeafPath { identity: slice_item(), stage: 9, piece: 0, member: 0 }
+  let log = wire([claim_env(identity: slice_item(), path: std.optional.Present { value: ghost }, stamp: "2026-11-17T09:00:00Z", parent: none)])
+  match gunbc.roadmap.roadmap_schedule_from_now.schedule_from_now(d: slice_carrier(), e: slice_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
+    logs: [(gunbc.roadmap.roadmap_schedule_from_now.ItemLog { identity: slice_item(), lines: log })]) {
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       count(a.pins) == 0 && count(a.refused_pins) == 1
         && match refusal_for(refusals: a.refused_pins, path: ghost) {
-             Present { value: ClaimedLeafNotInExpansion { leaf: leaf } } =>
-               path_key(p: leaf) == path_key(p: ghost)
+             std.optional.Present { value: ClaimedLeafNotInExpansion { leaf: leaf } } =>
+               gunbc.roadmap.roadmap_schedule.path_key(p: leaf) == gunbc.roadmap.roadmap_schedule.path_key(p: ghost)
              _ => false
            }
-        && scheduled_leaf_count(a.schedule) == 6
+        && gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a.schedule) == 6
     _ => false
   }
 }
 
 test fn three_pins_under_two_workers_all_hold_lanes_the_excess_is_named_and_nothing_starts_while_the_belt_is_full() -> Bool {
   match cap_read() {
-    FromNowScheduled { answer: a } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       count(a.pins) == 3 && a.pins_over_capacity == 1
-        && over_capacity_pins(pins: a.pins, workers: lanes(2)) == 1
+        && gunbc.roadmap.roadmap_schedule_from_now.over_capacity_pins(pins: a.pins, workers: lanes(2)) == 1
         && pin_lane(a: a, piece: 0) == 0 && pin_lane(a: a, piece: 1) == 1 && pin_lane(a: a, piece: 2) == 2
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: cap_leaf(stage: 0, piece: 3)), start: 3)
-        && row_finishes_at(placed: scheduled_at(a: a.schedule, path: cap_leaf(stage: 0, piece: 3)), finish: 4)
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: cap_leaf(stage: 1, piece: 0)), start: 4)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: cap_leaf(stage: 0, piece: 3)), start: 3)
+        && row_finishes_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: cap_leaf(stage: 0, piece: 3)), finish: 4)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: cap_leaf(stage: 1, piece: 0)), start: 4)
     _ => false
   }
 }
 
 test fn pins_past_the_cap_never_let_the_belt_launch_a_leaf_on_top_of_them() -> Bool {
   match belt_read() {
-    FromNowScheduled { answer: a } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       count(a.pins) == 3 && a.pins_over_capacity == 1
         && pin_remaining(a: a, piece: 0) == 2 && pin_remaining(a: a, piece: 1) == 4 && pin_remaining(a: a, piece: 2) == 6
         && a.schedule.in_flight_per_day == [3, 3, 2, 2, 2, 2, 1, 1]
         && count(filter(a.schedule.in_flight_per_day, c => c > 2)) == 2
         && a.schedule.horizon == 8
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: belt_leaf(piece: 3)), start: 4)
-        && row_finishes_at(placed: scheduled_at(a: a.schedule, path: belt_leaf(piece: 3)), finish: 6)
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: belt_leaf(piece: 4)), start: 6)
-        && row_finishes_at(placed: scheduled_at(a: a.schedule, path: belt_leaf(piece: 4)), finish: 8)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: belt_leaf(piece: 3)), start: 4)
+        && row_finishes_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: belt_leaf(piece: 3)), finish: 6)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: belt_leaf(piece: 4)), start: 6)
+        && row_finishes_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: belt_leaf(piece: 4)), finish: 8)
     _ => false
   }
 }
 
 test fn the_elapsed_count_is_the_weekends_working_days_not_the_calendars_ten() -> Bool {
-  let log = wire([claim_env(identity: week_item(), path: Present { value: week_leaf(stage: 0) }, stamp: "2026-11-13T09:00:00Z",
+  let log = wire([claim_env(identity: week_item(), path: std.optional.Present { value: week_leaf(stage: 0) }, stamp: "2026-11-13T09:00:00Z",
     parent: none)])
-  match schedule_from_now(d: week_carrier(), e: week_expansion(), workers: lanes(2), read_on: d(2026, 11, 23),
-    logs: [ItemLog { identity: week_item(), lines: log }]) {
-    FromNowScheduled { answer: a } =>
+  match gunbc.roadmap.roadmap_schedule_from_now.schedule_from_now(d: week_carrier(), e: week_expansion(), workers: lanes(2), read_on: d(2026, 11, 23),
+    logs: [(gunbc.roadmap.roadmap_schedule_from_now.ItemLog { identity: week_item(), lines: log })]) {
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       let pin = first_pin_for(a: a, path: week_leaf(stage: 0))
       count(a.pins) == 1 && pin.prior == 8 && pin.elapsed == 6 && pin.remaining == 2
-        && days_between(from: d(2026, 11, 13), to: d(2026, 11, 23)) == 10
-        && row_finishes_at(placed: scheduled_at(a: a.schedule, path: week_leaf(stage: 0)), finish: 2)
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: week_leaf(stage: 1)), start: 2)
+        && gunbc.roadmap.roadmap_schedule_calendar.days_between(from: d(2026, 11, 13), to: d(2026, 11, 23)) == 10
+        && row_finishes_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: week_leaf(stage: 0)), finish: 2)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: week_leaf(stage: 1)), start: 2)
     _ => false
   }
 }
 
 test fn a_released_hold_closes_and_a_reclaim_anchors_the_pin_at_the_newest_hold() -> Bool {
-  let first = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
+  let first = claim_env(identity: pin_item(), path: std.optional.Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: none)
-  let released = release_env(identity: pin_item(), parent: Present { value: first.id })
-  let again = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-19T09:00:00Z",
-    parent: Present { value: released.id })
+  let released = release_env(identity: pin_item(), parent: std.optional.Present { value: first.id })
+  let again = claim_env(identity: pin_item(), path: std.optional.Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-19T09:00:00Z",
+    parent: std.optional.Present { value: released.id })
   match pin_read(lines: wire([first, released, again])) {
-    FromNowScheduled { answer: a } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       let pin = first_pin_for(a: a, path: pin_leaf(stage: 0))
-      count(a.pins) == 1 && date_text(date: pin.claimed_on) == "2026-11-19"
+      count(a.pins) == 1 && gunbc.roadmap.roadmap_schedule_calendar.date_text(date: pin.claimed_on) == "2026-11-19"
         && pin.elapsed == 1 && pin.remaining == 4 && a.closed_holds == 1
-        && row_finishes_at(placed: scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), finish: 4)
+        && row_finishes_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), finish: 4)
     _ => false
   }
 }
@@ -401,56 +376,56 @@ test fn a_released_hold_closes_and_a_reclaim_anchors_the_pin_at_the_newest_hold(
 test fn a_pathless_claim_pins_nothing_and_is_counted_visibly() -> Bool {
   let log = wire([claim_env(identity: pin_item(), path: none, stamp: "2026-11-17T09:00:00Z", parent: none)])
   match pin_read(lines: log) {
-    FromNowScheduled { answer: a } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
       count(a.pins) == 0 && a.pathless_claims == 1 && count(a.refused_pins) == 0
-        && row_starts_at(placed: scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), start: 0)
-        && row_finishes_at(placed: scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), finish: 5)
+        && row_starts_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), start: 0)
+        && row_finishes_at(placed: gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: pin_leaf(stage: 0)), finish: 5)
     _ => false
   }
 }
 
 test fn a_log_that_will_not_order_itself_refuses_the_whole_read() -> Bool {
-  let root = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-16T09:00:00Z",
+  let root = claim_env(identity: pin_item(), path: std.optional.Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-16T09:00:00Z",
     parent: none)
-  let left = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
-    parent: Present { value: root.id })
-  let right = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 1) }, stamp: "2026-11-18T09:00:00Z",
-    parent: Present { value: root.id })
+  let left = claim_env(identity: pin_item(), path: std.optional.Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
+    parent: std.optional.Present { value: root.id })
+  let right = claim_env(identity: pin_item(), path: std.optional.Present { value: pin_leaf(stage: 1) }, stamp: "2026-11-18T09:00:00Z",
+    parent: std.optional.Present { value: root.id })
   let read = pin_read(lines: wire([root, left, right]))
   match read {
-    FromNowScheduled { answer: _ } => false
-    FromNowRefused { cause: cause } => match cause {
-      InFlightReadRefused { item: item, cause: inner } =>
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: _ } => false
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowRefused { cause: cause } => match cause {
+      gunbc.roadmap.roadmap_schedule_from_now.InFlightReadRefused { item: item, cause: inner } =>
         item == (pin_item() as String)
-          && match inner { InFlightHistoryUnordered {} => true  _ => false }
-          && from_now_output(read: read)
-               == join(["from-now read refused: ", from_now_cause_text(cause: cause)], "")
-          && contains_text(text: from_now_output(read: read), needle: "the log is not a single causal chain")
-      ScheduleRefused { refusal: refusal } => false
+          && match inner { gunbc.roadmap.roadmap_event_log.InFlightHistoryUnordered {} => true  _ => false }
+          && gunbc.roadmap.roadmap_schedule_from_now.from_now_output(read: read)
+               == join(["from-now read refused: ", gunbc.roadmap.roadmap_schedule_from_now.from_now_cause_text(cause: cause)], "")
+          && contains_text(text: gunbc.roadmap.roadmap_schedule_from_now.from_now_output(read: read), needle: "the log is not a single causal chain")
+      gunbc.roadmap.roadmap_schedule_from_now.ScheduleRefused { refusal: refusal } => false
     }
   }
 }
 
 test fn a_second_read_of_the_same_lines_answers_alike_and_one_more_line_changes_the_answer() -> Bool {
-  let first = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
+  let first = claim_env(identity: pin_item(), path: std.optional.Present { value: pin_leaf(stage: 0) }, stamp: "2026-11-17T09:00:00Z",
     parent: none)
-  let second = claim_env(identity: pin_item(), path: Present { value: pin_leaf(stage: 1) }, stamp: "2026-11-19T09:00:00Z",
-    parent: Present { value: first.id })
+  let second = claim_env(identity: pin_item(), path: std.optional.Present { value: pin_leaf(stage: 1) }, stamp: "2026-11-19T09:00:00Z",
+    parent: std.optional.Present { value: first.id })
   let one = pin_read(lines: wire([first]))
   let again = pin_read(lines: wire([first]))
   let deeper = pin_read(lines: wire([first, second]))
-  from_now_output(read: one) == from_now_output(read: again)
-    && from_now_output(read: one) != from_now_output(read: deeper)
-    && match one { FromNowScheduled { answer: a } => count(a.pins) == 1  _ => false }
-    && match deeper { FromNowScheduled { answer: a } => count(a.pins) == 2 && a.schedule.horizon == 2
+  gunbc.roadmap.roadmap_schedule_from_now.from_now_output(read: one) == gunbc.roadmap.roadmap_schedule_from_now.from_now_output(read: again)
+    && gunbc.roadmap.roadmap_schedule_from_now.from_now_output(read: one) != gunbc.roadmap.roadmap_schedule_from_now.from_now_output(read: deeper)
+    && match one { gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } => count(a.pins) == 1  _ => false }
+    && match deeper { gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } => count(a.pins) == 2 && a.schedule.horizon == 2
          && all(a.pins, p => p.remaining == 2)  _ => false }
 }
 
 test fn with_nothing_in_flight_the_read_answers_exactly_what_the_one_scheduler_answers() -> Bool {
-  match schedule_from_now(d: slice_carrier(), e: slice_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
+  match gunbc.roadmap.roadmap_schedule_from_now.schedule_from_now(d: slice_carrier(), e: slice_expansion(), workers: lanes(2), read_on: d(2026, 11, 20),
     logs: []) {
-    FromNowScheduled { answer: a } =>
-      count(a.pins) == 0 && answers_like(a: a, plain: schedule(d: slice_carrier(), e: slice_expansion(),
+    gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
+      count(a.pins) == 0 && answers_like(a: a, plain: gunbc.roadmap.roadmap_schedule.schedule(d: slice_carrier(), e: slice_expansion(),
         workers: lanes(2)))
     _ => false
   }
@@ -461,98 +436,98 @@ test fn the_handback_names_the_pinned_rows_the_day_two_control_and_the_diff() ->
   let late = late_read(stamp: "2026-11-13T09:00:00Z")
   is_scheduled(read: read) && is_scheduled(read: late)
     && match read {
-         FromNowScheduled { answer: a } =>
+         gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: a } =>
            let pin = first_pin_for(a: a, path: pin_leaf(stage: 0))
-           pin_row_output(pin: pin) == join([
-             "pinned ", path_key(p: pin_leaf(stage: 0)), " claimed 2026-11-17: prior 5, elapsed 3, remaining 2",
+           gunbc.roadmap.roadmap_schedule_from_now.pin_row_output(pin: pin) == join([
+             "pinned ", gunbc.roadmap.roadmap_schedule.path_key(p: pin_leaf(stage: 0)), " claimed 2026-11-17: prior 5, elapsed 3, remaining 2",
              " working days, holding lane 0"], "")
-             && from_now_output(read: read) == join([
-               from_now_head(a: a),
-               pin_row_output(pin: pin),
+             && gunbc.roadmap.roadmap_schedule_from_now.from_now_output(read: read) == join([
+               gunbc.roadmap.roadmap_schedule_from_now.from_now_head(a: a),
+               gunbc.roadmap.roadmap_schedule_from_now.pin_row_output(pin: pin),
                leaf_rows_of(a: a),
                join(["critical path ", to_string(a.schedule.critical_length), " working days; horizon ",
                  to_string(a.schedule.horizon), " working days"], ""),
                "", "",
-               counted_line(a: a)],
+               gunbc.roadmap.roadmap_schedule_from_now.counted_line(a: a)],
                "\n")
-               && contains_text(text: from_now_diff(d: pin_carrier(), e: pin_expansion(), workers: lanes(2),
+               && contains_text(text: gunbc.roadmap.roadmap_schedule_from_now.from_now_diff(d: pin_carrier(), e: pin_expansion(), workers: lanes(2),
                    read: read),
-                 needle: join([path_key(p: pin_leaf(stage: 0)), " 5 -> 2 working days (pinned: claimed 2026-11-17,",
+                 needle: join([gunbc.roadmap.roadmap_schedule.path_key(p: pin_leaf(stage: 0)), " 5 -> 2 working days (pinned: claimed 2026-11-17,",
                    " elapsed 3, remaining 2)"], ""))
          _ => false
        }
-    && contains_text(text: from_now_diff(d: late_carrier(), e: late_expansion(), workers: lanes(2), read: late),
-        needle: join([path_key(p: late_leaf(stage: 1, piece: 0)), " 3 -> not scheduled: a refused pin stands in",
+    && contains_text(text: gunbc.roadmap.roadmap_schedule_from_now.from_now_diff(d: late_carrier(), e: late_expansion(), workers: lanes(2), read: late),
+        needle: join([gunbc.roadmap.roadmap_schedule.path_key(p: late_leaf(stage: 1, piece: 0)), " 3 -> not scheduled: a refused pin stands in",
           " front of it"], ""))
 }
 
-fn is_scheduled(read: FromNowRead) -> Bool {
-  match read { FromNowScheduled { answer: _ } => true  _ => false }
+fn is_scheduled(read: gunbc.roadmap.roadmap_schedule_from_now.FromNowRead) -> Bool {
+  match read { gunbc.roadmap.roadmap_schedule_from_now.FromNowScheduled { answer: _ } => true  _ => false }
 }
 
-fn pin_for(pins: List<PinRow>, path: LeafPath) -> PinRow? {
-  first_where(xs: pins, keep: p => path_key(p: p.leaf) == path_key(p: path))
+fn pin_for(pins: std.types.List<gunbc.roadmap.roadmap_schedule_from_now.PinRow>, path: gunbc.roadmap.roadmap_model.LeafPath) -> gunbc.roadmap.roadmap_schedule_from_now.PinRow? {
+  std.list.first_where(xs: pins, keep: p => gunbc.roadmap.roadmap_schedule.path_key(p: p.leaf) == gunbc.roadmap.roadmap_schedule.path_key(p: path))
 }
 
-fn first_pin_for(a: FromNowAnswer, path: LeafPath) -> PinRow {
+fn first_pin_for(a: gunbc.roadmap.roadmap_schedule_from_now.FromNowAnswer, path: gunbc.roadmap.roadmap_model.LeafPath) -> gunbc.roadmap.roadmap_schedule_from_now.PinRow {
   match pin_for(pins: a.pins, path: path) {
-    Present { value: p } => p
-    Absent => PinRow { leaf: path, claimed_on: d(1970, 1, 1), prior: -1, elapsed: -1, remaining: -1, lane: -1 }
+    std.optional.Present { value: p } => p
+    std.optional.Absent => gunbc.roadmap.roadmap_schedule_from_now.PinRow { leaf: path, claimed_on: d(1970, 1, 1), prior: -1, elapsed: -1, remaining: -1, lane: -1 }
   }
 }
 
-fn refusal_for(refusals: List<PinRefusal>, path: LeafPath) -> PinRefusal? {
-  first_where(xs: refusals, keep: r => path_key(p: refused_leaf(refusal: r)) == path_key(p: path))
+fn refusal_for(refusals: std.types.List<gunbc.roadmap.roadmap_schedule_from_now.PinRefusal>, path: gunbc.roadmap.roadmap_model.LeafPath) -> gunbc.roadmap.roadmap_schedule_from_now.PinRefusal? {
+  std.list.first_where(xs: refusals, keep: r => gunbc.roadmap.roadmap_schedule.path_key(p: gunbc.roadmap.roadmap_schedule_from_now.refused_leaf(refusal: r)) == gunbc.roadmap.roadmap_schedule.path_key(p: path))
 }
 
-fn pin_lane(a: FromNowAnswer, piece: Int) -> Int {
+fn pin_lane(a: gunbc.roadmap.roadmap_schedule_from_now.FromNowAnswer, piece: Int) -> Int {
   match pin_for(pins: a.pins, path: cap_leaf(stage: 0, piece: piece)) {
-    Present { value: p } => p.lane
-    Absent => -1
+    std.optional.Present { value: p } => p.lane
+    std.optional.Absent => -1
   }
 }
 
-fn pin_remaining(a: FromNowAnswer, piece: Int) -> Int {
+fn pin_remaining(a: gunbc.roadmap.roadmap_schedule_from_now.FromNowAnswer, piece: Int) -> Int {
   match pin_for(pins: a.pins, path: belt_leaf(piece: piece)) {
-    Present { value: p } => p.remaining
-    Absent => -1
+    std.optional.Present { value: p } => p.remaining
+    std.optional.Absent => -1
   }
 }
 
-fn row_starts_at(placed: ScheduledLeaf?, start: Int) -> Bool {
-  match placed { Present { value: l } => l.start_day == start  Absent => false }
+fn row_starts_at(placed: gunbc.roadmap.roadmap_schedule.ScheduledLeaf?, start: Int) -> Bool {
+  match placed { std.optional.Present { value: l } => l.start_day == start  std.optional.Absent => false }
 }
 
-fn row_finishes_at(placed: ScheduledLeaf?, finish: Int) -> Bool {
-  match placed { Present { value: l } => l.finish_day == finish  Absent => false }
+fn row_finishes_at(placed: gunbc.roadmap.roadmap_schedule.ScheduledLeaf?, finish: Int) -> Bool {
+  match placed { std.optional.Present { value: l } => l.finish_day == finish  std.optional.Absent => false }
 }
 
-fn is_placed(a: ScheduleAnswer, path: LeafPath) -> Bool {
-  match scheduled_at(a: a, path: path) { Present { value: _ } => true  Absent => false }
+fn is_placed(a: gunbc.roadmap.roadmap_schedule.ScheduleAnswer, path: gunbc.roadmap.roadmap_model.LeafPath) -> Bool {
+  match gunbc.roadmap.roadmap_schedule.scheduled_at(a: a, path: path) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
 }
 
-fn is_blocked_behind(blocked: List<BlockedOccurrence>, leaf: LeafPath, behind: LeafPath) -> Bool {
-  any(blocked, b => path_key(p: b.leaf) == path_key(p: leaf) && path_key(p: b.behind) == path_key(p: behind))
+fn is_blocked_behind(blocked: std.types.List<gunbc.roadmap.roadmap_schedule_from_now.BlockedOccurrence>, leaf: gunbc.roadmap.roadmap_model.LeafPath, behind: gunbc.roadmap.roadmap_model.LeafPath) -> Bool {
+  any(blocked, b => gunbc.roadmap.roadmap_schedule.path_key(p: b.leaf) == gunbc.roadmap.roadmap_schedule.path_key(p: leaf) && gunbc.roadmap.roadmap_schedule.path_key(p: b.behind) == gunbc.roadmap.roadmap_schedule.path_key(p: behind))
 }
 
-fn answers_like(a: FromNowAnswer, plain: Schedule) -> Bool {
+fn answers_like(a: gunbc.roadmap.roadmap_schedule_from_now.FromNowAnswer, plain: gunbc.roadmap.roadmap_schedule.Schedule) -> Bool {
   match plain {
     Scheduled { answer: before } =>
-      scheduled_leaf_count(a.schedule) == scheduled_leaf_count(before)
+      gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a.schedule) == gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(before)
         && a.schedule.horizon == before.horizon
         && a.schedule.critical_length == before.critical_length
-        && critical_path_keys(a: a.schedule) == critical_path_keys(a: before)
-        && all(before.leaves, b => match scheduled_at(a: a.schedule, path: b.path) {
-             Present { value: now } => now.start_day == b.start_day && now.finish_day == b.finish_day
+        && gunbc.roadmap.roadmap_schedule.critical_path_keys(a: a.schedule) == gunbc.roadmap.roadmap_schedule.critical_path_keys(a: before)
+        && all(before.leaves, b => match gunbc.roadmap.roadmap_schedule.scheduled_at(a: a.schedule, path: b.path) {
+             std.optional.Present { value: now } => now.start_day == b.start_day && now.finish_day == b.finish_day
                && now.lane == b.lane
-             Absent => false
+             std.optional.Absent => false
            })
     _ => false
   }
 }
 
-fn leaf_rows_of(a: FromNowAnswer) -> String {
-  join(map(a.schedule.leaves, l => join([path_key(p: l.path), " days ", to_string(l.start_day), " -> ",
+fn leaf_rows_of(a: gunbc.roadmap.roadmap_schedule_from_now.FromNowAnswer) -> String {
+  join(map(a.schedule.leaves, l => join([gunbc.roadmap.roadmap_schedule.path_key(p: l.path), " days ", to_string(l.start_day), " -> ",
     to_string(l.finish_day), " on lane ", to_string(l.lane)], "")), "\n")
 }
 

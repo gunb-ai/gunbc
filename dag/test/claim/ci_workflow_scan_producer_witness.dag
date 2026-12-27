@@ -1,51 +1,8 @@
 module test.claim.ci_workflow_scan_producer_witness
 
-import std.types { NonEmptyStr, String, Int, Bool, List }
-import extdeps.transports.rest { RestExchangeRefusal, RestExchangeUnreached }
-import extdeps.github.code_search {
-  CodeSearchPage,
-  CodeSearchHit,
-  CodeSearchRepository,
-  retrievable_result_ceiling,
-  CodeSearchPageSizeAdmitted,
-  CodeSearchPageSizeRefused,
-  admit_code_search_page_size,
-  deepest_retrievable_page,
-}
-import gunbc.ci_workflow_source_read {
-  CodeSearchPageRead,
-  CodeSearchPageRefused,
-  classify_code_search_page,
-}
-import gunbc.github_observation_record {
-  ObservationComplete,
-  ObservationTruncatedUpstream,
-  ObservationMorePagesRemain,
-  ObservationRefused,
-}
-import gunbc.ci_workflow_scan_producer {
-  ScanWalkState,
-  ScanStop,
-  StoppedExhausted,
-  StoppedTruncated,
-  StoppedRefused,
-  StoppedAtBound,
-  PartitionEnumerability,
-  PartitionFullyEnumerable,
-  PartitionSaturated,
-  PartitionSizeUnobserved,
-  ScanReceipt,
-  initial_walk_state,
-  partition_enumerability,
-  fold_page_into_state,
-  page_completeness,
-  exhausted_if_short,
-  scan_is_a_declared_population,
-  walk_stop_or_bound,
-}
 
-fn w_repo() -> CodeSearchRepository {
-  CodeSearchRepository {
+fn w_repo() -> extdeps.github.code_search.CodeSearchRepository {
+  extdeps.github.code_search.CodeSearchRepository {
     id: 1,
     name: "fixture",
     full_name: "fixture-org/fixture",
@@ -54,13 +11,13 @@ fn w_repo() -> CodeSearchRepository {
   }
 }
 
-fn w_refusal() -> RestExchangeRefusal {
-  RestExchangeUnreached { cause: "fixture: the endpoint was never reached" as NonEmptyStr }
+fn w_refusal() -> extdeps.transports.rest.RestExchangeRefusal {
+  extdeps.transports.rest.RestExchangeUnreached { cause: "fixture: the endpoint was never reached" as std.types.NonEmptyStr }
 }
 
-fn w_receipt(stop: ScanStop, enumerability: PartitionEnumerability) -> ScanReceipt {
-  ScanReceipt {
-    query: "fixture-query" as NonEmptyStr,
+fn w_receipt(stop: gunbc.ci_workflow_scan_producer.ScanStop, enumerability: gunbc.ci_workflow_scan_producer.PartitionEnumerability) -> gunbc.ci_workflow_scan_producer.ScanReceipt {
+  gunbc.ci_workflow_scan_producer.ScanReceipt {
+    query: "fixture-query" as std.types.NonEmptyStr,
     per_page: 100,
     page_bound: 10,
     pages_read: 0,
@@ -71,8 +28,8 @@ fn w_receipt(stop: ScanStop, enumerability: PartitionEnumerability) -> ScanRecei
   }
 }
 
-fn w_hit() -> CodeSearchHit {
-  CodeSearchHit {
+fn w_hit() -> extdeps.github.code_search.CodeSearchHit {
+  extdeps.github.code_search.CodeSearchHit {
     name: "ci.yml",
     path: ".github/workflows/ci.yml",
     sha: "0123456789abcdef0123456789abcdef01234567",
@@ -80,161 +37,161 @@ fn w_hit() -> CodeSearchHit {
   }
 }
 
-fn w_hits(n: Int) -> List<CodeSearchHit> {
+fn w_hits(n: Int) -> std.types.List<extdeps.github.code_search.CodeSearchHit> {
   if n <= 0 { [] } else { concat([w_hit()], w_hits(n: n - 1)) }
 }
 
-fn w_page(total: Int, hits: Int, incomplete: Bool) -> CodeSearchPage {
-  CodeSearchPage { total_count: total, incomplete_results: incomplete, items: w_hits(n: hits) }
+fn w_page(total: Int, hits: Int, incomplete: Bool) -> extdeps.github.code_search.CodeSearchPage {
+  extdeps.github.code_search.CodeSearchPage { total_count: total, incomplete_results: incomplete, items: w_hits(n: hits) }
 }
 
-fn w_state_after(read: CodeSearchPageRead, page: Int) -> ScanWalkState {
-  fold_page_into_state(
-    state: initial_walk_state(),
+fn w_state_after(read: gunbc.ci_workflow_source_read.CodeSearchPageRead, page: Int) -> gunbc.ci_workflow_scan_producer.ScanWalkState {
+  gunbc.ci_workflow_scan_producer.fold_page_into_state(
+    state: gunbc.ci_workflow_scan_producer.initial_walk_state(),
     read: read,
-    query: "fixture-query" as NonEmptyStr,
+    query: "fixture-query" as std.types.NonEmptyStr,
     per_page: 100,
     page: page,
-    observed_at: "2026-09-18T00:00:00Z" as NonEmptyStr,
-    api_version: "2026-03-10" as NonEmptyStr,
+    observed_at: "2026-09-18T00:00:00Z" as std.types.NonEmptyStr,
+    api_version: "2026-03-10" as std.types.NonEmptyStr,
   )
 }
 
 test fn a_short_page_exhausts_the_walk() -> Bool {
-  match exhausted_if_short(read_count: 42, per_page: 100, pages_read: 1) {
-    Present { value: StoppedExhausted { pages_read: n } } => n == 1
-    Present { value: StoppedTruncated { cause: _, pages_read: _ } } => false
-    Present { value: StoppedRefused { cause: _, pages_read: _ } } => false
-    Present { value: StoppedAtBound { pages_read: _ } } => false
+  match gunbc.ci_workflow_scan_producer.exhausted_if_short(read_count: 42, per_page: 100, pages_read: 1) {
+    Present { value: gunbc.ci_workflow_scan_producer.StoppedExhausted { pages_read: n } } => n == 1
+    Present { value: gunbc.ci_workflow_scan_producer.StoppedTruncated { cause: _, pages_read: _ } } => false
+    Present { value: gunbc.ci_workflow_scan_producer.StoppedRefused { cause: _, pages_read: _ } } => false
+    Present { value: gunbc.ci_workflow_scan_producer.StoppedAtBound { pages_read: _ } } => false
     Absent => false
   }
 }
 
 test fn a_full_page_does_not_exhaust_the_walk() -> Bool {
-  match exhausted_if_short(read_count: 100, per_page: 100, pages_read: 1) {
+  match gunbc.ci_workflow_scan_producer.exhausted_if_short(read_count: 100, per_page: 100, pages_read: 1) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn a_truncated_page_stops_the_walk() -> Bool {
-  let state = w_state_after(read: classify_code_search_page(page: w_page(total: 500, hits: 100, incomplete: true)), page: 1)
+  let state = w_state_after(read: gunbc.ci_workflow_source_read.classify_code_search_page(page: w_page(total: 500, hits: 100, incomplete: true)), page: 1)
   match state.stop {
-    Present { value: StoppedTruncated { cause: _, pages_read: n } } => n == 1
+    Present { value: gunbc.ci_workflow_scan_producer.StoppedTruncated { cause: _, pages_read: n } } => n == 1
     Present { value: _ } => false
     Absent => false
   }
 }
 
 test fn a_refused_page_stops_the_walk_and_adds_no_hits() -> Bool {
-  let state = w_state_after(read: CodeSearchPageRefused { performance: w_refusal() }, page: 1)
+  let state = w_state_after(read: gunbc.ci_workflow_source_read.CodeSearchPageRefused { performance: w_refusal() }, page: 1)
   match state.stop {
-    Present { value: StoppedRefused { cause: _, pages_read: _ } } => count(state.hits) == 0
+    Present { value: gunbc.ci_workflow_scan_producer.StoppedRefused { cause: _, pages_read: _ } } => count(state.hits) == 0
     Present { value: _ } => false
     Absent => false
   }
 }
 
 test fn a_query_above_the_ceiling_is_saturated() -> Bool {
-  match partition_enumerability(total_count_seen: retrievable_result_ceiling + 1, pages_read: 10) {
-    PartitionSaturated { total_count: t, ceiling: c, cause: _ } =>
-      t == retrievable_result_ceiling + 1 && c == retrievable_result_ceiling
-    PartitionFullyEnumerable { total_count: _ } => false
-    PartitionSizeUnobserved => false
+  match gunbc.ci_workflow_scan_producer.partition_enumerability(total_count_seen: extdeps.github.code_search.retrievable_result_ceiling + 1, pages_read: 10) {
+    gunbc.ci_workflow_scan_producer.PartitionSaturated { total_count: t, ceiling: c, cause: _ } =>
+      t == extdeps.github.code_search.retrievable_result_ceiling + 1 && c == extdeps.github.code_search.retrievable_result_ceiling
+    gunbc.ci_workflow_scan_producer.PartitionFullyEnumerable { total_count: _ } => false
+    gunbc.ci_workflow_scan_producer.PartitionSizeUnobserved => false
   }
 }
 
 test fn a_query_at_the_ceiling_is_enumerable() -> Bool {
-  match partition_enumerability(total_count_seen: retrievable_result_ceiling, pages_read: 10) {
-    PartitionFullyEnumerable { total_count: t } => t == retrievable_result_ceiling
-    PartitionSaturated { total_count: _, ceiling: _, cause: _ } => false
-    PartitionSizeUnobserved => false
+  match gunbc.ci_workflow_scan_producer.partition_enumerability(total_count_seen: extdeps.github.code_search.retrievable_result_ceiling, pages_read: 10) {
+    gunbc.ci_workflow_scan_producer.PartitionFullyEnumerable { total_count: t } => t == extdeps.github.code_search.retrievable_result_ceiling
+    gunbc.ci_workflow_scan_producer.PartitionSaturated { total_count: _, ceiling: _, cause: _ } => false
+    gunbc.ci_workflow_scan_producer.PartitionSizeUnobserved => false
   }
 }
 
 test fn no_pages_read_leaves_the_size_unobserved() -> Bool {
-  match partition_enumerability(total_count_seen: 0, pages_read: 0) {
-    PartitionSizeUnobserved => true
-    PartitionFullyEnumerable { total_count: _ } => false
-    PartitionSaturated { total_count: _, ceiling: _, cause: _ } => false
+  match gunbc.ci_workflow_scan_producer.partition_enumerability(total_count_seen: 0, pages_read: 0) {
+    gunbc.ci_workflow_scan_producer.PartitionSizeUnobserved => true
+    gunbc.ci_workflow_scan_producer.PartitionFullyEnumerable { total_count: _ } => false
+    gunbc.ci_workflow_scan_producer.PartitionSaturated { total_count: _, ceiling: _, cause: _ } => false
   }
 }
 
 test fn an_exhausted_walk_over_an_enumerable_query_is_a_population() -> Bool {
-  scan_is_a_declared_population(receipt: w_receipt(
-    stop: StoppedExhausted { pages_read: 3 },
-    enumerability: PartitionFullyEnumerable { total_count: 250 },
+  gunbc.ci_workflow_scan_producer.scan_is_a_declared_population(receipt: w_receipt(
+    stop: gunbc.ci_workflow_scan_producer.StoppedExhausted { pages_read: 3 },
+    enumerability: gunbc.ci_workflow_scan_producer.PartitionFullyEnumerable { total_count: 250 },
   ))
 }
 
 test fn a_walk_that_hit_its_bound_is_not_a_population() -> Bool {
-  scan_is_a_declared_population(receipt: w_receipt(
-    stop: StoppedAtBound { pages_read: 10 },
-    enumerability: PartitionFullyEnumerable { total_count: 250 },
+  gunbc.ci_workflow_scan_producer.scan_is_a_declared_population(receipt: w_receipt(
+    stop: gunbc.ci_workflow_scan_producer.StoppedAtBound { pages_read: 10 },
+    enumerability: gunbc.ci_workflow_scan_producer.PartitionFullyEnumerable { total_count: 250 },
   )) == false
 }
 
 test fn an_exhausted_walk_over_a_saturated_query_is_not_a_population() -> Bool {
-  scan_is_a_declared_population(receipt: w_receipt(
-    stop: StoppedExhausted { pages_read: 10 },
-    enumerability: PartitionSaturated {
+  gunbc.ci_workflow_scan_producer.scan_is_a_declared_population(receipt: w_receipt(
+    stop: gunbc.ci_workflow_scan_producer.StoppedExhausted { pages_read: 10 },
+    enumerability: gunbc.ci_workflow_scan_producer.PartitionSaturated {
       total_count: 5000,
-      ceiling: retrievable_result_ceiling,
-      cause: "fixture" as NonEmptyStr,
+      ceiling: extdeps.github.code_search.retrievable_result_ceiling,
+      cause: "fixture" as std.types.NonEmptyStr,
     },
   )) == false
 }
 
 test fn the_page_bound_comes_from_the_ceiling() -> Bool {
-  match admit_code_search_page_size(observed: 100) {
-    CodeSearchPageSizeAdmitted { page_size: hundred } =>
-      deepest_retrievable_page(page_size: hundred) == 10
-        && match admit_code_search_page_size(observed: 50) {
-          CodeSearchPageSizeAdmitted { page_size: fifty } => deepest_retrievable_page(page_size: fifty) == 20
-          CodeSearchPageSizeRefused { observed: _, cause: _ } => false
+  match extdeps.github.code_search.admit_code_search_page_size(observed: 100) {
+    extdeps.github.code_search.CodeSearchPageSizeAdmitted { page_size: hundred } =>
+      extdeps.github.code_search.deepest_retrievable_page(page_size: hundred) == 10
+        && match extdeps.github.code_search.admit_code_search_page_size(observed: 50) {
+          extdeps.github.code_search.CodeSearchPageSizeAdmitted { page_size: fifty } => extdeps.github.code_search.deepest_retrievable_page(page_size: fifty) == 20
+          extdeps.github.code_search.CodeSearchPageSizeRefused { observed: _, cause: _ } => false
         }
-    CodeSearchPageSizeRefused { observed: _, cause: _ } => false
+    extdeps.github.code_search.CodeSearchPageSizeRefused { observed: _, cause: _ } => false
   }
 }
 
 test fn a_walk_with_no_stop_reason_stopped_at_its_bound() -> Bool {
-  match walk_stop_or_bound(state: initial_walk_state()) {
-    StoppedAtBound { pages_read: n } => n == 0
-    StoppedExhausted { pages_read: _ } => false
-    StoppedTruncated { cause: _, pages_read: _ } => false
-    StoppedRefused { cause: _, pages_read: _ } => false
+  match gunbc.ci_workflow_scan_producer.walk_stop_or_bound(state: gunbc.ci_workflow_scan_producer.initial_walk_state()) {
+    gunbc.ci_workflow_scan_producer.StoppedAtBound { pages_read: n } => n == 0
+    gunbc.ci_workflow_scan_producer.StoppedExhausted { pages_read: _ } => false
+    gunbc.ci_workflow_scan_producer.StoppedTruncated { cause: _, pages_read: _ } => false
+    gunbc.ci_workflow_scan_producer.StoppedRefused { cause: _, pages_read: _ } => false
   }
 }
 
 test fn a_full_page_record_names_the_next_page() -> Bool {
-  match page_completeness(read_count: 100, per_page: 100, page: 4) {
-    ObservationMorePagesRemain { next_page: n } => n == 5
-    ObservationComplete => false
-    ObservationTruncatedUpstream { cause: _ } => false
-    ObservationRefused { cause: _ } => false
+  match gunbc.ci_workflow_scan_producer.page_completeness(read_count: 100, per_page: 100, page: 4) {
+    gunbc.github_observation_record.ObservationMorePagesRemain { next_page: n } => n == 5
+    gunbc.github_observation_record.ObservationComplete => false
+    gunbc.github_observation_record.ObservationTruncatedUpstream { cause: _ } => false
+    gunbc.github_observation_record.ObservationRefused { cause: _ } => false
   }
 }
 
 
 test fn a_page_size_above_the_endpoint_maximum_is_refused() -> Bool {
-  match admit_code_search_page_size(observed: 1000) {
-    CodeSearchPageSizeRefused { observed: o, cause: c } =>
+  match extdeps.github.code_search.admit_code_search_page_size(observed: 1000) {
+    extdeps.github.code_search.CodeSearchPageSizeRefused { observed: o, cause: c } =>
       o == 1000 && string_contains(s: c as String, pattern: "at most")
-    CodeSearchPageSizeAdmitted { page_size: _ } => false
+    extdeps.github.code_search.CodeSearchPageSizeAdmitted { page_size: _ } => false
   }
 }
 
 test fn a_page_size_below_one_is_refused() -> Bool {
-  match admit_code_search_page_size(observed: 0) {
-    CodeSearchPageSizeRefused { observed: o, cause: _ } => o == 0
-    CodeSearchPageSizeAdmitted { page_size: _ } => false
+  match extdeps.github.code_search.admit_code_search_page_size(observed: 0) {
+    extdeps.github.code_search.CodeSearchPageSizeRefused { observed: o, cause: _ } => o == 0
+    extdeps.github.code_search.CodeSearchPageSizeAdmitted { page_size: _ } => false
   }
 }
 
 test fn the_endpoint_maximum_itself_is_admitted_and_bounds_the_walk() -> Bool {
-  match admit_code_search_page_size(observed: 100) {
-    CodeSearchPageSizeAdmitted { page_size: ps } =>
-      ps.size == 100 && deepest_retrievable_page(page_size: ps) == (retrievable_result_ceiling / 100)
-    CodeSearchPageSizeRefused { observed: _, cause: _ } => false
+  match extdeps.github.code_search.admit_code_search_page_size(observed: 100) {
+    extdeps.github.code_search.CodeSearchPageSizeAdmitted { page_size: ps } =>
+      ps.size == 100 && extdeps.github.code_search.deepest_retrievable_page(page_size: ps) == (extdeps.github.code_search.retrievable_result_ceiling / 100)
+    extdeps.github.code_search.CodeSearchPageSizeRefused { observed: _, cause: _ } => false
   }
 }

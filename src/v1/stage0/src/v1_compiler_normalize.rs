@@ -4,18 +4,9 @@
 pub use crate::v1_compiler_resolve::{ModuleGraph, ResolvedModule};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CompilerDiagnostic::{ArityMismatch, ContainerSpellingUnrecognized};
-use crate::v1_std_core::Connective::NoConnective;
-use crate::v1_std_core::ContainerSpellingVerdict::{
-    ContainerSpellingDeclared, ContainerSpellingUnknown, NotAContainerSpelling,
-};
-use crate::v1_std_core::ExprData::NoExprData;
-use crate::v1_std_core::InferredNode::Resolved;
-pub use crate::v1_std_core::{
-    authored_container_spelling_verdict, authored_name_at, make_error_node, module_items,
-    CompilerDiagnostic, Connective, ContainerSpellingVerdict, ErrorNode, ExprData, InferredNode,
-    NewlineIndex, Node,
-};
+use crate::v1_std_core::CompilerDiagnostic::*;
+use crate::v1_std_core::Connective::*;
+pub use crate::v1_std_core::{CompilerDiagnostic, Connective, ErrorNode, NewlineIndex, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -23,8 +14,8 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NormalizeResult {
-    pub graph: Rc<ModuleGraph>,
-    pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
+    pub graph: Rc<crate::v1_compiler_resolve::ModuleGraph>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
 
 pub fn container_diagnostics_at(

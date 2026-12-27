@@ -1,16 +1,10 @@
 module v2.test.claim.long.door_real_module_probe
 
-import v2.extdeps.languages.dag { dag_surface_edge }
 
-import v2.compiler.normalized_tree { NormalizedTree, admit_unmarked_normalized_roots }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import v2.compiler.name_resolve { resolve_with_admission_policy }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol, Authored, NotADeclaration }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn quad_qn_node(seg: Symbol) -> Node {
+fn quad_qn_node(seg: v2.std.node.Symbol) -> Node {
   fold_list_node(
     xs: Cons { head: seg, tail: Empty },
     item_node: fn(sym) {
@@ -23,24 +17,24 @@ fn quad_qn_node(seg: Symbol) -> Node {
   )
 }
 
-fn quad_module_root(seg: Symbol, export_sym: Symbol, export_atom: Symbol) -> Node {
+fn quad_module_root(seg: v2.std.node.Symbol, export_sym: v2.std.node.Symbol, export_atom: v2.std.node.Symbol) -> Node {
   Node {
     kind: TypeNode { connective: Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
         target: dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: quad_qn_node(seg: seg)
       ),
       Edge {
-        label: Authored { name: export_sym },
+        label: v2.std.node.Authored { name: export_sym },
         target: Node {
           kind: TypeNode { connective: Atom { identity: export_atom } },
           children: [],
           occurrence_id: OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
     occurrence_id: OccurrenceSynthetic
@@ -51,28 +45,28 @@ fn quad_subject_with_import_use() -> Node {
   Node {
     kind: TypeNode { connective: Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
         target: dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: quad_qn_node(seg: ^quadmod)
       ),
       Edge {
-        label: Authored { name: ^list_append },
+        label: v2.std.node.Authored { name: ^list_append },
         target: Node {
           kind: TypeNode { connective: Atom { identity: ^dag_token_ident } },
           children: [],
           occurrence_id: OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
     occurrence_id: OccurrenceSynthetic
   }
 }
 
-fn quad_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
-  admit_unmarked_normalized_roots(
+fn quad_roots() -> v2.std.diagnostic.Outcome<FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.normalized_tree.admit_unmarked_normalized_roots(
     roots: Cons {
     head: quad_subject_with_import_use(),
     tail: Cons {
@@ -84,7 +78,7 @@ fn quad_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
       tail: Empty
     }
   },
-    diagnostics: None
+    diagnostics: v2.std.diagnostic.None
   )
 }
 
@@ -105,9 +99,9 @@ fn quad_admission() -> Admission {
 
 test fn quad_namespace_only_resolve_accepts_holds() -> Bool {
   match quad_roots() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: admitted, diagnostics: _ } =>
-    match resolve_with_admission_policy(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ } =>
+    match v2.compiler.name_resolve.resolve_with_admission_policy(
       lm: dag_language_model(),
       roots: admitted,
       admission: quad_admission(),
@@ -115,17 +109,17 @@ test fn quad_namespace_only_resolve_accepts_holds() -> Bool {
       active_roots: Empty,
       policy: NamespaceOnlyY
     ) {
-      Accepted { value: _, diagnostics: _ } => true
-      Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
   }
 }
 
 test fn quad_import_scoped_admission_reds_ambiguous_export_holds() -> Bool {
   match quad_roots() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: admitted, diagnostics: _ } =>
-    match resolve_with_admission_policy(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ } =>
+    match v2.compiler.name_resolve.resolve_with_admission_policy(
       lm: dag_language_model(),
       roots: admitted,
       admission: quad_admission(),
@@ -133,8 +127,8 @@ test fn quad_import_scoped_admission_reds_ambiguous_export_holds() -> Bool {
       active_roots: Empty,
       policy: ImportScoped
     ) {
-      Accepted { value: _, diagnostics: _ } => false
-      Rejected { diagnostics: d } => d.head.reason == ^resolve_ambiguous_export
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^resolve_ambiguous_export
     }
   }
 }

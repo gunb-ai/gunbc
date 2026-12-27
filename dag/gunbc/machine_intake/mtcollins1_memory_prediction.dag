@@ -1,24 +1,10 @@
 module gunbc.machine_intake.mtcollins1_memory_prediction
 
-import std.types { Bool, List, Milliseconds, NonEmptyStr }
-import std.nat { Nat }
-import std.claim_evidence { Claim, ClaimId, RecordedFact, RecordedFactId }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.cli_wire { CliWireResponse }
-import gunbc.machine_intake.predictive_review_render { predictive_review_cli }
-import std.predictive_claim {
-  AdversarialTestingObligation, Prediction, PredictionRestriction,
-  PredictionWindowNotRecorded, ConfoundedMechanisms,
-  PredictiveModelResult, PredictiveModelAccepted, PredictiveModelRefused,
-  PredictiveStanding, predictive_standing,
-  PredictiveNextObligation, predictive_next_obligation,
-  begin_predictive_model, record_conversation_prediction_test,
-}
 
 type MemoryPredictionConsumerFrontier {
-  pending_change: NonEmptyStr
-  intended_attachment: NonEmptyStr
-  trigger: NonEmptyStr
+  pending_change: std.types.NonEmptyStr
+  intended_attachment: std.types.NonEmptyStr
+  trigger: std.types.NonEmptyStr
 }
 
 data memory_prediction_census_frontier: MemoryPredictionConsumerFrontier = MemoryPredictionConsumerFrontier {
@@ -28,9 +14,9 @@ data memory_prediction_census_frontier: MemoryPredictionConsumerFrontier = Memor
 }
 
 type MemoryTestConfiguration {
-  populated_dimms: Nat
-  channel_count: Nat
-  minimum_simultaneous_violations: Nat
+  populated_dimms: std.nat.Nat
+  channel_count: std.nat.Nat
+  minimum_simultaneous_violations: std.nat.Nat
 }
 
 type MemoryTrainingObservation
@@ -39,10 +25,10 @@ type MemoryTrainingObservation
   | TrainingObservationUnavailable
 
 type MemoryExperimentConversationReport {
-  message_id: NonEmptyStr
+  message_id: std.types.NonEmptyStr
   prediction_reported_before_outcome: Bool
-  restart_after_power_on: Milliseconds
-  oem_payload_quotation: NonEmptyStr
+  restart_after_power_on: std.types.Milliseconds
+  oem_payload_quotation: std.types.NonEmptyStr
 }
 
 data memory_experiment_conversation_report: MemoryExperimentConversationReport = MemoryExperimentConversationReport {
@@ -58,8 +44,8 @@ data memory_experiment_configuration: MemoryTestConfiguration = MemoryTestConfig
   minimum_simultaneous_violations: 7,
 }
 
-data memory_prediction_testing_obligation: AdversarialTestingObligation = AdversarialTestingObligation {
-  owner: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_memory_prediction", decl_name: "memory_prediction_review"),
+data memory_prediction_testing_obligation: std.predictive_claim.AdversarialTestingObligation = std.predictive_claim.AdversarialTestingObligation {
+  owner: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_memory_prediction", decl_name: "memory_prediction_review"),
   next_discriminator: "Before the operator touches the next population, commit its exact configuration, predicted observation, falsifier, observation window and confound assessment. Retain an independent receipt that publication preceded power-up. A full-population training receipt falsifies the unconditional failure prediction; a restart alone cannot attribute a cause. Continue testing edges after every surviving test and every narrowed revision.",
 }
 
@@ -68,39 +54,39 @@ fn memory_configuration_in_prediction(configuration: MemoryTestConfiguration) ->
     && configuration.minimum_simultaneous_violations >= 7
 }
 
-fn memory_training_prediction() -> Prediction<MemoryTestConfiguration, MemoryTrainingObservation> {
-  Prediction {
-    claim: Claim {
-      id: "mtcollins1-same-channel-mixing-training-v1" as ClaimId,
-      subject: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_access_observation", decl_name: "mtcollins1_identity"),
-      target: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_memory_prediction", decl_name: "MemoryTrainingObservation"),
+fn memory_training_prediction() -> std.predictive_claim.Prediction<MemoryTestConfiguration, MemoryTrainingObservation> {
+  std.predictive_claim.Prediction {
+    claim: std.claim_evidence.Claim {
+      id: "mtcollins1-same-channel-mixing-training-v1" as std.claim_evidence.ClaimId,
+      subject: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_access_observation", decl_name: "mtcollins1_identity"),
+      target: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_memory_prediction", decl_name: "MemoryTrainingObservation"),
       proposition: RestartWithoutTrainingReceipt,
-      scope: [PredictionRestriction {
+      scope: [std.predictive_claim.PredictionRestriction {
         reason: "Reported fully populated specimen with simultaneous same-channel violations; this is a derived prediction, not what Table 3 asserts.",
         admits: memory_configuration_in_prediction,
       }],
-      bound: PredictionWindowNotRecorded,
+      bound: std.predictive_claim.PredictionWindowNotRecorded,
     },
     statement: "The reported 32-DIMM population will fail to train. A restart without a training receipt is only a weak proxy for that claim; NotSupported itself states qualification, not physical impossibility.",
-    factual_basis: decl_ref(module_path: "extdeps.ocp.mt_jade.memory_mixing", decl_name: "mt_jade_same_channel_mixing_row"),
+    factual_basis: std.decl_ref.decl_ref(module_path: "extdeps.ocp.mt_jade.memory_mixing", decl_name: "mt_jade_same_channel_mixing_row"),
     further_factual_basis: [],
     falsifier: FullPopulationTrainingObserved,
     obligation: memory_prediction_testing_obligation,
   }
 }
 
-fn memory_experiment_model() -> PredictiveModelResult<MemoryTestConfiguration, MemoryTrainingObservation> {
-  match begin_predictive_model(prediction: memory_training_prediction()) {
-    PredictiveModelRefused { cause: cause } => PredictiveModelRefused { cause: cause }
-    PredictiveModelAccepted { model: model } => record_conversation_prediction_test(
+fn memory_experiment_model() -> std.predictive_claim.PredictiveModelResult<MemoryTestConfiguration, MemoryTrainingObservation> {
+  match std.predictive_claim.begin_predictive_model(prediction: memory_training_prediction()) {
+    std.predictive_claim.PredictiveModelRefused { cause: cause } => std.predictive_claim.PredictiveModelRefused { cause: cause }
+    std.predictive_claim.PredictiveModelAccepted { model: model } => std.predictive_claim.record_conversation_prediction_test(
       model: model,
       configuration: memory_experiment_configuration,
-      observation: RecordedFact {
-        id: "msg_4ec94836-32-dimm-restart" as RecordedFactId,
+      observation: std.claim_evidence.RecordedFact {
+        id: "msg_4ec94836-32-dimm-restart" as std.claim_evidence.RecordedFactId,
         value: RestartWithoutTrainingReceipt,
       },
-      report: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_memory_prediction", decl_name: "memory_experiment_conversation_report"),
-      discrimination: ConfoundedMechanisms {
+      report: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_memory_prediction", decl_name: "memory_experiment_conversation_report"),
+      discrimination: std.predictive_claim.ConfoundedMechanisms {
         first_confound: "At least seven simultaneous same-channel violations; the restart does not identify which caused it.",
         further_confounds: [
           "Rank, width and density are not isolated from one another.",
@@ -114,30 +100,30 @@ fn memory_experiment_model() -> PredictiveModelResult<MemoryTestConfiguration, M
 
 type MemoryPredictionReview
   = MemoryPredictionReported {
-      model: PredictiveModelResult<MemoryTestConfiguration, MemoryTrainingObservation>,
-      standing: PredictiveStanding,
-      next_obligation: PredictiveNextObligation,
+      model: std.predictive_claim.PredictiveModelResult<MemoryTestConfiguration, MemoryTrainingObservation>,
+      standing: std.predictive_claim.PredictiveStanding,
+      next_obligation: std.predictive_claim.PredictiveNextObligation,
       report: MemoryExperimentConversationReport,
       census_frontier: MemoryPredictionConsumerFrontier,
     }
-  | MemoryPredictionReviewRefused { result: PredictiveModelResult<MemoryTestConfiguration, MemoryTrainingObservation> }
+  | MemoryPredictionReviewRefused { result: std.predictive_claim.PredictiveModelResult<MemoryTestConfiguration, MemoryTrainingObservation> }
 
 fn memory_prediction_review() -> MemoryPredictionReview {
   let result = memory_experiment_model()
   match result {
-    PredictiveModelAccepted { model: model } => MemoryPredictionReported {
-      model: result, standing: predictive_standing(model: model),
-      next_obligation: predictive_next_obligation(model: model),
+    std.predictive_claim.PredictiveModelAccepted { model: model } => MemoryPredictionReported {
+      model: result, standing: std.predictive_claim.predictive_standing(model: model),
+      next_obligation: std.predictive_claim.predictive_next_obligation(model: model),
       report: memory_experiment_conversation_report,
       census_frontier: memory_prediction_census_frontier,
     }
-    PredictiveModelRefused { cause: _ } => MemoryPredictionReviewRefused { result: result }
+    std.predictive_claim.PredictiveModelRefused { cause: _ } => MemoryPredictionReviewRefused { result: result }
   }
 }
 
-fn memory_prediction_cli() -> CliWireResponse {
+fn memory_prediction_cli() -> gunbc.cli_wire.CliWireResponse {
   let report = memory_experiment_conversation_report
-  predictive_review_cli(result: memory_experiment_model(), context: [
+  gunbc.machine_intake.predictive_review_render.predictive_review_cli(result: memory_experiment_model(), context: [
     concat("Reported experiment: ", report.message_id),
     concat("Restart after power-on (ms): ", to_string(report.restart_after_power_on)),
     concat("OEM payload quotation: ", report.oem_payload_quotation),

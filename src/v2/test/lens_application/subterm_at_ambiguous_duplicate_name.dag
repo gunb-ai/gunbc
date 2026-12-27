@@ -1,45 +1,41 @@
 module v2.test.lens_application.subterm_at_ambiguous_duplicate_name
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.application { subterm_at }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Atom, Conj, Edge, Authored, Node, Path, Symbol, TypeNode, NotADeclaration }
 
-data ambiguous_leaf_a: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^ambiguous_leaf_a_symbol } },
+data ambiguous_leaf_a: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ambiguous_leaf_a_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data ambiguous_leaf_b: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^ambiguous_leaf_b_symbol } },
+data ambiguous_leaf_b: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ambiguous_leaf_b_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data ambiguous_duplicate_name_root: Node = Node {
-  kind: TypeNode { connective: Conj },
+data ambiguous_duplicate_name_root: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^ambiguous_dup_step },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^ambiguous_dup_step },
       target: ambiguous_leaf_a,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     },
-    Edge {
-      label: Authored { name: ^ambiguous_dup_step },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^ambiguous_dup_step },
       target: ambiguous_leaf_b,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 test fn subterm_at_ambiguous_duplicate_name_claim_holds() -> Bool {
-  match subterm_at(
+  match v2.lens.application.subterm_at(
     root: ambiguous_duplicate_name_root,
-    path: Path { steps: [Authored { name: ^ambiguous_dup_step }] }
+    path: (v2.std.node.Path { steps: [(v2.std.node.Authored { name: ^ambiguous_dup_step })] })
   ) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }

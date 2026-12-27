@@ -1,16 +1,9 @@
 module product.capacity.cohort_observation
 
-import std.types { Bool, Int, List, Map, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { ObservationInstant, InstantOrder, InstantBefore, InstantSame, InstantAfter, InstantIncomparable, compare_instants }
-import std.interval { OrderedClosedInterval, IntervalReady, IntervalRefused, closed_interval, interval_low, interval_high }
-import std.list { first_duplicate_by_key }
-import std.observation { AttemptOccurrenceId }
-import std.algebra { empty_map, map_insert, map_lookup }
 
 type SeatSettled
   = SeatSucceeded
-  | SeatFailed { cause: NonEmptyStr }
+  | SeatFailed { cause: std.types.NonEmptyStr }
 
 type SeatSettlement
   = SeatSettledAs { settled: SeatSettled }
@@ -18,37 +11,37 @@ type SeatSettlement
 
 type CohortSeatReading<K> {
   seat: K
-  source: AttemptOccurrenceId
-  ready_at: ObservationInstant
-  started_at: ObservationInstant
-  ended_at: ObservationInstant
+  source: std.observation.AttemptOccurrenceId
+  ready_at: std.measure.ObservationInstant
+  started_at: std.measure.ObservationInstant
+  ended_at: std.measure.ObservationInstant
   settlement: SeatSettlement
 }
 
 type CohortReading<K> {
-  roster: List<K>
-  barrier_released_at: ObservationInstant
-  host_window_from: ObservationInstant
-  host_window_to: ObservationInstant
-  host_source: AttemptOccurrenceId
-  seats: List<CohortSeatReading<K>>
+  roster: std.types.List<K>
+  barrier_released_at: std.measure.ObservationInstant
+  host_window_from: std.measure.ObservationInstant
+  host_window_to: std.measure.ObservationInstant
+  host_source: std.observation.AttemptOccurrenceId
+  seats: std.types.List<CohortSeatReading<K>>
 }
 
 type CohortSeatWindow<K> {
   seat: K
-  source: AttemptOccurrenceId
-  active: OrderedClosedInterval<ObservationInstant>
+  source: std.observation.AttemptOccurrenceId
+  active: std.interval.OrderedClosedInterval<std.measure.ObservationInstant>
   settled: SeatSettled
 }
 
 type SealedCohortObservation<K> sole_constructor {
-  population: Nat
-  roster: List<K>
-  barrier_released_at: ObservationInstant
-  host_window: OrderedClosedInterval<ObservationInstant>
-  host_source: AttemptOccurrenceId
-  seats: List<CohortSeatWindow<K>>
-  all_active: OrderedClosedInterval<ObservationInstant>
+  population: std.nat.Nat
+  roster: std.types.List<K>
+  barrier_released_at: std.measure.ObservationInstant
+  host_window: std.interval.OrderedClosedInterval<std.measure.ObservationInstant>
+  host_source: std.observation.AttemptOccurrenceId
+  seats: std.types.List<CohortSeatWindow<K>>
+  all_active: std.interval.OrderedClosedInterval<std.measure.ObservationInstant>
 }
 
 type CohortRefusal<K>
@@ -71,21 +64,21 @@ type CohortSeal<K>
   = CohortSealed { cohort: SealedCohortObservation<K> }
   | CohortRefused { refusal: CohortRefusal<K> }
 
-fn instants_comparable(a: ObservationInstant, b: ObservationInstant) -> Bool {
-  match compare_instants(a: a, b: b) {
-    InstantIncomparable { left: _, right: _ } => false
-    InstantBefore => true
-    InstantSame => true
-    InstantAfter => true
+fn instants_comparable(a: std.measure.ObservationInstant, b: std.measure.ObservationInstant) -> Bool {
+  match std.measure.compare_instants(a: a, b: b) {
+    std.measure.InstantIncomparable { left: _, right: _ } => false
+    std.measure.InstantBefore => true
+    std.measure.InstantSame => true
+    std.measure.InstantAfter => true
   }
 }
 
-fn instant_le(a: ObservationInstant, b: ObservationInstant) -> Bool {
-  match compare_instants(a: a, b: b) {
-    InstantBefore => true
-    InstantSame => true
-    InstantAfter => false
-    InstantIncomparable { left: _, right: _ } => false
+fn instant_le(a: std.measure.ObservationInstant, b: std.measure.ObservationInstant) -> Bool {
+  match std.measure.compare_instants(a: a, b: b) {
+    std.measure.InstantBefore => true
+    std.measure.InstantSame => true
+    std.measure.InstantAfter => false
+    std.measure.InstantIncomparable { left: _, right: _ } => false
   }
 }
 
@@ -95,24 +88,24 @@ type SeatCheck<K>
 
 fn check_seat<K>(
   reading: CohortSeatReading<K>,
-  barrier: ObservationInstant,
-  host: OrderedClosedInterval<ObservationInstant>,
+  barrier: std.measure.ObservationInstant,
+  host: std.interval.OrderedClosedInterval<std.measure.ObservationInstant>,
 ) -> SeatCheck<K> {
   let s = reading.seat
   if !(instants_comparable(a: reading.ready_at, b: barrier)
       && instants_comparable(a: reading.started_at, b: barrier)
       && instants_comparable(a: reading.ended_at, b: barrier)
-      && instants_comparable(a: reading.started_at, b: interval_low(interval: host))) {
+      && instants_comparable(a: reading.started_at, b: std.interval.interval_low(interval: host))) {
     SeatRefused { refusal: CohortSeatInstantsIncomparable { seat: s } }
   } else if !instant_le(a: reading.ready_at, b: barrier) {
     SeatRefused { refusal: CohortSeatNotReadyAtBarrier { seat: s } }
   } else if !instant_le(a: barrier, b: reading.started_at) {
     SeatRefused { refusal: CohortSeatStartedBeforeBarrier { seat: s } }
   } else {
-    match closed_interval(low: reading.started_at, high: reading.ended_at, le: instant_le) {
-      IntervalRefused { reason: _ } => SeatRefused { refusal: CohortSeatWindowReversed { seat: s } }
-      IntervalReady { interval: w } =>
-        if !(instant_le(a: interval_low(interval: host), b: interval_low(interval: w)) && instant_le(a: interval_high(interval: w), b: interval_high(interval: host))) {
+    match std.interval.closed_interval(low: reading.started_at, high: reading.ended_at, le: instant_le) {
+      std.interval.IntervalRefused { reason: _ } => SeatRefused { refusal: CohortSeatWindowReversed { seat: s } }
+      std.interval.IntervalReady { interval: w } =>
+        if !(instant_le(a: std.interval.interval_low(interval: host), b: std.interval.interval_low(interval: w)) && instant_le(a: std.interval.interval_high(interval: w), b: std.interval.interval_high(interval: host))) {
           SeatRefused { refusal: CohortSeatOutsideHostWindow { seat: s } }
         } else {
           match reading.settlement {
@@ -128,30 +121,30 @@ type RosterJoin<K>
   = RosterJoined
   | RosterJoinRefused { refusal: CohortRefusal<K> }
 
-fn key_set<T>(xs: List<T>, key: fn(T) -> String) -> Map<String, Bool> {
-  fold(xs, init: empty_map(), f: fn(m, x) { map_insert(m: m, key: key(x), value: true) })
+fn key_set<T>(xs: std.types.List<T>, key: fn(T) -> String) -> std.types.Map<String, Bool> {
+  fold(xs, init: std.algebra.empty_map(), f: fn(m, x) { std.algebra.map_insert(m: m, key: key(x), value: true) })
 }
 
-fn keyed(keys: Map<String, Bool>, k: String) -> Bool {
-  match map_lookup(m: keys, key: k) { Present { value: _ } => true Absent => false }
+fn keyed(keys: std.types.Map<String, Bool>, k: String) -> Bool {
+  match std.algebra.map_lookup(m: keys, key: k) { Present { value: _ } => true Absent => false }
 }
 
 type SeatScan<K>
-  = SeatScanning { seen: Map<String, Bool> }
+  = SeatScanning { seen: std.types.Map<String, Bool> }
   | SeatScanRefused { refusal: CohortRefusal<K> }
 
-fn join_roster<K>(roster: List<K>, seats: List<CohortSeatReading<K>>, seat_key: fn(K) -> String) -> RosterJoin<K> {
-  match first_duplicate_by_key(xs: roster, key: seat_key) {
+fn join_roster<K>(roster: std.types.List<K>, seats: std.types.List<CohortSeatReading<K>>, seat_key: fn(K) -> String) -> RosterJoin<K> {
+  match std.list.first_duplicate_by_key(xs: roster, key: seat_key) {
     Present { value: d } => RosterJoinRefused { refusal: CohortRosterSeatDuplicated { seat: d } }
     Absent => {
       let on_roster = key_set(xs: roster, key: seat_key)
-      let scan = fold(seats, init: SeatScanning { seen: empty_map() }, f: (acc, r) =>
+      let scan = fold(seats, init: SeatScanning { seen: std.algebra.empty_map() }, f: (acc, r) =>
         match acc {
           SeatScanRefused { refusal: _ } => acc
           SeatScanning { seen: seen } =>
             if keyed(keys: seen, k: seat_key(r.seat)) { SeatScanRefused { refusal: CohortSeatReadingDuplicated { seat: r.seat } } }
             else if !keyed(keys: on_roster, k: seat_key(r.seat)) { SeatScanRefused { refusal: CohortSeatOffRoster { seat: r.seat } } }
-            else { SeatScanning { seen: map_insert(m: seen, key: seat_key(r.seat), value: true) } }
+            else { SeatScanning { seen: std.algebra.map_insert(m: seen, key: seat_key(r.seat), value: true) } }
         })
       match scan {
         SeatScanRefused { refusal: x } => RosterJoinRefused { refusal: x }
@@ -167,7 +160,7 @@ fn join_roster<K>(roster: List<K>, seats: List<CohortSeatReading<K>>, seat_key: 
 }
 
 type WindowScan<K>
-  = WindowsHold { windows_reversed: List<CohortSeatWindow<K>> }
+  = WindowsHold { windows_reversed: std.types.List<CohortSeatWindow<K>> }
   | WindowsRefused { refusal: CohortRefusal<K> }
 
 type OverlapScan<K>
@@ -179,20 +172,20 @@ fn overlap_step<K>(acc: OverlapScan<K>, w: CohortSeatWindow<K>) -> OverlapScan<K
     NoSeatScanned => Overlapping { last_to_start: w, first_to_end: w }
     Overlapping { last_to_start: ls, first_to_end: fe } =>
       Overlapping {
-        last_to_start: if instant_le(a: interval_low(interval: w.active), b: interval_low(interval: ls.active)) { ls } else { w },
-        first_to_end: if instant_le(a: interval_high(interval: fe.active), b: interval_high(interval: w.active)) { fe } else { w },
+        last_to_start: if instant_le(a: std.interval.interval_low(interval: w.active), b: std.interval.interval_low(interval: ls.active)) { ls } else { w },
+        first_to_end: if instant_le(a: std.interval.interval_high(interval: fe.active), b: std.interval.interval_high(interval: w.active)) { fe } else { w },
       }
   }
 }
 
-fn seal_windows<K>(reading: CohortReading<K>, host: OrderedClosedInterval<ObservationInstant>, windows: List<CohortSeatWindow<K>>) -> CohortSeal<K> {
+fn seal_windows<K>(reading: CohortReading<K>, host: std.interval.OrderedClosedInterval<std.measure.ObservationInstant>, windows: std.types.List<CohortSeatWindow<K>>) -> CohortSeal<K> {
   match fold(windows, init: NoSeatScanned, f: (acc, w) => overlap_step(acc: acc, w: w)) {
     NoSeatScanned => CohortRefused { refusal: CohortRosterEmpty }
     Overlapping { last_to_start: ls, first_to_end: fe } =>
-      match closed_interval(low: interval_low(interval: ls.active), high: interval_high(interval: fe.active), le: instant_le) {
-        IntervalRefused { reason: _ } =>
+      match std.interval.closed_interval(low: std.interval.interval_low(interval: ls.active), high: std.interval.interval_high(interval: fe.active), le: instant_le) {
+        std.interval.IntervalRefused { reason: _ } =>
           CohortRefused { refusal: CohortNeverAllActive { last_to_start: ls.seat, first_to_end: fe.seat } }
-        IntervalReady { interval: all } =>
+        std.interval.IntervalReady { interval: all } =>
           CohortSealed {
             cohort: SealedCohortObservation {
               population: length(windows),
@@ -219,9 +212,9 @@ fn seal_cohort<K>(reading: CohortReading<K>, seat_key: fn(K) -> String) -> Cohor
             && instants_comparable(a: reading.host_window_from, b: reading.barrier_released_at)) {
           CohortRefused { refusal: CohortHostInstantsIncomparable }
         } else {
-          match closed_interval(low: reading.host_window_from, high: reading.host_window_to, le: instant_le) {
-            IntervalRefused { reason: _ } => CohortRefused { refusal: CohortHostWindowReversed }
-            IntervalReady { interval: host } => {
+          match std.interval.closed_interval(low: reading.host_window_from, high: reading.host_window_to, le: instant_le) {
+            std.interval.IntervalRefused { reason: _ } => CohortRefused { refusal: CohortHostWindowReversed }
+            std.interval.IntervalReady { interval: host } => {
               let scan = fold(reading.seats, init: WindowsHold { windows_reversed: [] }, f: (acc, r) =>
                 match acc {
                   WindowsRefused { refusal: _ } => acc

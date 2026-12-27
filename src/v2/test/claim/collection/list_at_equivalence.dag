@@ -1,24 +1,20 @@
 module v2.test.claim.collection.list_at_equivalence
 
-import std.types { List }
-import std.algebra { list_at_optional, list_at_reference }
-import std.optional { Absent, Optional, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data list_at_fixture: List<Int> = [10, 20, 30]
+data list_at_fixture: std.types.List<Int> = [10, 20, 30]
 
-fn list_at_value(answer: Optional<Int>) -> Int {
+fn list_at_value(answer: std.optional.Optional<Int>) -> Int {
   match answer {
-    Present { value: v } => v
-    Absent => -1
+    std.optional.Present { value: v } => v
+    std.optional.Absent => -1
   }
 }
 
 fn list_at_row_holds(index: Int, expected: Int) -> Bool {
-  list_at_value(answer: list_at_optional(xs: list_at_fixture, index: index)) == expected
-    && list_at_value(answer: list_at_reference(xs: list_at_fixture, index: index)) == expected
+  list_at_value(answer: std.algebra.list_at_optional(xs: list_at_fixture, index: index)) == expected
+    && list_at_value(answer: std.algebra.list_at_reference(xs: list_at_fixture, index: index)) == expected
 }
 
 test fn list_at_reads_every_in_range_index_on_both_routes() -> Bool {
@@ -34,6 +30,6 @@ test fn list_at_answers_absent_outside_the_list_on_both_routes() -> Bool {
 }
 
 test fn list_at_on_the_empty_list_is_absent_on_both_routes() -> Bool {
-  list_at_value(answer: list_at_optional(xs: [], index: 0)) == -1
-    && list_at_value(answer: list_at_reference(xs: [], index: 0)) == -1
+  list_at_value(answer: std.algebra.list_at_optional(xs: [], index: 0)) == -1
+    && list_at_value(answer: std.algebra.list_at_reference(xs: [], index: 0)) == -1
 }

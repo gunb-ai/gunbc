@@ -1,55 +1,19 @@
 module test.claim.live_deploy.deployed_tree_observation_witness
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.git {
-  git_in_trusted_repository_head_revision_command,
-  git_in_trusted_repository_read_tree_command,
-  git_in_trusted_repository_status_command,
-  git_in_trusted_repository_ls_files_ignored_command,
-}
-import extdeps.exec.command { argv_words }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_eq }
-import gunbc.fleet.fleet_known_hosts_anchor { portable_remote_words }
-import gunbc.live_deploy.deployed_tree_observation {
-  deployed_tree_temp_index_name,
-  DeployedTreeContentState,
-  DeployedScopeMatchesCommit,
-  DeployedScopeDiverged,
-  DeployedTreeContentReading,
-  ContentRead,
-  ContentUnreadable,
-  deployed_tree_content_reading,
-  DeployedTreeObservation,
-  DeployedTreeObserved,
-  DeployedTreeUnobservable,
-  TreeLegNotAttempted,
-  TreeCommandFailed,
-  TreeRevisionUndecodable,
-  TreeStatusUnreadable,
-  deployed_tree_unobservable_text,
-  DeployedTreeStanding,
-  DeployedTreeConverged,
-  DeployedTreeRevisionDrifted,
-  DeployedTreeModifiedAtRevision,
-  DeployedTreeStandingUnobserved,
-  deployed_tree_standing,
-  deployed_tree_standing_is_converged,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn probe_repo() -> std.types.NonEmptyStr {
+  "/opt/gunbc" as std.types.NonEmptyStr
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn probe_repo() -> NonEmptyStr {
-  "/opt/gunbc" as NonEmptyStr
-}
-
-fn probe_revision_words() -> List<String> {
+fn probe_revision_words() -> std.types.List<String> {
   ["git", "-c", join(["safe.directory=", probe_repo() as String], ""), "-C", probe_repo() as String, "rev-parse", "HEAD"]
 }
 
 data probe_index_path: String = "/tmp/gunbc-deployed-tree-index-probe-attempt"
 
-fn probe_status_words() -> List<String> {
+fn probe_status_words() -> std.types.List<String> {
   [
     "env", "GIT_INDEX_FILE=/tmp/gunbc-deployed-tree-index-probe-attempt",
     "git", "-c", join(["safe.directory=", probe_repo() as String], ""), "-C", probe_repo() as String, "--no-optional-locks",
@@ -57,7 +21,7 @@ fn probe_status_words() -> List<String> {
   ]
 }
 
-fn probe_ignored_words() -> List<String> {
+fn probe_ignored_words() -> std.types.List<String> {
   [
     "env", "GIT_INDEX_FILE=/tmp/gunbc-deployed-tree-index-probe-attempt",
     "git", "-c", join(["safe.directory=", probe_repo() as String], ""), "-C", probe_repo() as String,
@@ -65,7 +29,7 @@ fn probe_ignored_words() -> List<String> {
   ]
 }
 
-fn probe_read_tree_words() -> List<String> {
+fn probe_read_tree_words() -> std.types.List<String> {
   [
     "env", "GIT_INDEX_FILE=/tmp/gunbc-deployed-tree-index-probe-attempt",
     "git", "-c", join(["safe.directory=", probe_repo() as String], ""), "-C", probe_repo() as String, "read-tree", "--no-sparse-checkout",
@@ -74,41 +38,41 @@ fn probe_read_tree_words() -> List<String> {
 }
 
 test fn witness_revision_argv_is_admitted_by_the_portability_wall() -> Bool {
-  match portable_remote_words(raws: probe_revision_words()) {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: probe_revision_words()) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
 test fn witness_status_argv_is_admitted_by_the_portability_wall() -> Bool {
-  match portable_remote_words(raws: probe_status_words()) {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: probe_status_words()) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
 test fn witness_the_portability_wall_refuses_a_pipeline() -> Bool {
-  match portable_remote_words(raws: ["git", "status", "|", "sha256sum"]) {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["git", "status", "|", "sha256sum"]) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn witness_the_comparison_is_bound_to_the_materialized_index() -> Bool {
-  any(argv_words(command: git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)),
+  any(extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)),
       w => w == join(["GIT_INDEX_FILE=", probe_index_path], ""))
-    && any(argv_words(command: git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)), w => w == "env")
-    && any(argv_words(command: git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)), w => w == "status")
+    && any(extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)), w => w == "env")
+    && any(extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)), w => w == "status")
 }
 
 test fn witness_the_observation_cannot_write_the_hosts_index() -> Bool {
-  any(argv_words(command: git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)),
+  any(extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)),
       w => w == "--no-optional-locks")
 }
 
 test fn witness_the_index_is_materialized_from_the_revision_into_a_named_file() -> Bool {
-  let argv = argv_words(
-    command: git_in_trusted_repository_read_tree_command(
+  let argv = extdeps.exec.command.argv_words(
+    command: extdeps.git.git_in_trusted_repository_read_tree_command(
       repo: probe_repo(),
       index_path: probe_index_path,
       revision_hex: "8a472fff9e9000600e33cc3559ecfad4ba55e3a3",
@@ -122,8 +86,8 @@ test fn witness_the_index_is_materialized_from_the_revision_into_a_named_file() 
 }
 
 test fn witness_the_temp_index_is_owned_by_the_run() -> Bool {
-  let a = deployed_tree_temp_index_name(attempt: "probe-attempt" as NonEmptyStr, run_nonce: "nonce-a")
-  let b = deployed_tree_temp_index_name(attempt: "probe-attempt" as NonEmptyStr, run_nonce: "nonce-b")
+  let a = gunbc.live_deploy.deployed_tree_observation.deployed_tree_temp_index_name(attempt: "probe-attempt" as std.types.NonEmptyStr, run_nonce: "nonce-a")
+  let b = gunbc.live_deploy.deployed_tree_observation.deployed_tree_temp_index_name(attempt: "probe-attempt" as std.types.NonEmptyStr, run_nonce: "nonce-b")
   a != b
     && string_contains(s: a, pattern: "probe-attempt")
     && string_contains(s: a, pattern: "nonce-a")
@@ -131,15 +95,15 @@ test fn witness_the_temp_index_is_owned_by_the_run() -> Bool {
 }
 
 test fn witness_revision_argv_asks_for_head_in_the_deployed_repo() -> Bool {
-  argv_words(command: git_in_trusted_repository_head_revision_command(repo: probe_repo())) == probe_revision_words()
+  extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_revision_command(repo: probe_repo())) == probe_revision_words()
 }
 
 test fn witness_status_argv_targets_the_deployed_repo() -> Bool {
-  argv_words(command: git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)) == probe_status_words()
+  extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_status_command(repo: probe_repo(), index_path: probe_index_path)) == probe_status_words()
 }
 
 test fn witness_read_tree_argv_is_admitted_by_the_portability_wall() -> Bool {
-  match portable_remote_words(raws: probe_read_tree_words()) {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: probe_read_tree_words()) {
     Present { value: _ } => true
     Absent => false
   }
@@ -149,110 +113,110 @@ fn nul() -> String {
   "\u{0}"
 }
 
-fn nul_join(fields: List<String>) -> String {
+fn nul_join(fields: std.types.List<String>) -> String {
   fold(fields, init: "", f: (acc, f) => join([acc, f, nul()], ""))
 }
 
 test fn witness_an_empty_status_and_no_ignored_paths_read_as_matching_the_commit() -> Bool {
-  match deployed_tree_content_reading(entries_nul: "", ignored_nul: "") {
-    ContentUnreadable { detail: _ } => false
-    ContentRead { state: s } =>
+  match gunbc.live_deploy.deployed_tree_observation.deployed_tree_content_reading(entries_nul: "", ignored_nul: "") {
+    gunbc.live_deploy.deployed_tree_observation.ContentUnreadable { detail: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.ContentRead { state: s } =>
       match s {
-        DeployedScopeMatchesCommit => true
-        DeployedScopeDiverged { changed_paths: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit => true
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: _ } => false
       }
   }
 }
 
 test fn witness_a_modified_tracked_path_reads_as_diverged_and_carries_what_was_seen() -> Bool {
-  match deployed_tree_content_reading(
+  match gunbc.live_deploy.deployed_tree_observation.deployed_tree_content_reading(
     entries_nul: nul_join([" M dag/gunbc/ci/ci_spec.dag"]),
     ignored_nul: "",
   ) {
-    ContentUnreadable { detail: _ } => false
-    ContentRead { state: s } =>
+    gunbc.live_deploy.deployed_tree_observation.ContentUnreadable { detail: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.ContentRead { state: s } =>
       match s {
-        DeployedScopeMatchesCommit => false
-        DeployedScopeDiverged { changed_paths: body } => body as String == "dag/gunbc/ci/ci_spec.dag"
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: body } => body as String == "dag/gunbc/ci/ci_spec.dag"
       }
   }
 }
 
 test fn witness_a_deleted_tracked_path_reads_as_diverged() -> Bool {
-  match deployed_tree_content_reading(entries_nul: nul_join([" D dag/gunbc/ci/ci_spec.dag"]), ignored_nul: "") {
-    ContentUnreadable { detail: _ } => false
-    ContentRead { state: s } =>
+  match gunbc.live_deploy.deployed_tree_observation.deployed_tree_content_reading(entries_nul: nul_join([" D dag/gunbc/ci/ci_spec.dag"]), ignored_nul: "") {
+    gunbc.live_deploy.deployed_tree_observation.ContentUnreadable { detail: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.ContentRead { state: s } =>
       match s {
-        DeployedScopeMatchesCommit => false
-        DeployedScopeDiverged { changed_paths: _ } => true
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: _ } => true
       }
   }
 }
 
 test fn witness_an_untracked_deployed_path_is_not_converged() -> Bool {
-  match deployed_tree_content_reading(entries_nul: nul_join(["?? dag/gunbc/stowaway.dag"]), ignored_nul: "") {
-    ContentUnreadable { detail: _ } => false
-    ContentRead { state: s } =>
+  match gunbc.live_deploy.deployed_tree_observation.deployed_tree_content_reading(entries_nul: nul_join(["?? dag/gunbc/stowaway.dag"]), ignored_nul: "") {
+    gunbc.live_deploy.deployed_tree_observation.ContentUnreadable { detail: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.ContentRead { state: s } =>
       match s {
-        DeployedScopeMatchesCommit => false
-        DeployedScopeDiverged { changed_paths: body } => body as String == "dag/gunbc/stowaway.dag"
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: body } => body as String == "dag/gunbc/stowaway.dag"
       }
   }
 }
 
 test fn witness_an_ignored_deployed_path_is_not_converged() -> Bool {
-  match deployed_tree_content_reading(entries_nul: "", ignored_nul: nul_join([".env"])) {
-    ContentUnreadable { detail: _ } => false
-    ContentRead { state: s } =>
+  match gunbc.live_deploy.deployed_tree_observation.deployed_tree_content_reading(entries_nul: "", ignored_nul: nul_join([".env"])) {
+    gunbc.live_deploy.deployed_tree_observation.ContentUnreadable { detail: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.ContentRead { state: s } =>
       match s {
-        DeployedScopeMatchesCommit => false
-        DeployedScopeDiverged { changed_paths: body } => body as String == ".env"
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: body } => body as String == ".env"
       }
   }
 }
 
 test fn witness_an_untracked_path_outside_the_deployed_scope_stays_converged() -> Bool {
-  match deployed_tree_content_reading(
+  match gunbc.live_deploy.deployed_tree_observation.deployed_tree_content_reading(
     entries_nul: nul_join(["?? target/release/gunbc"]),
     ignored_nul: nul_join(["target/debug/x"]),
   ) {
-    ContentUnreadable { detail: _ } => false
-    ContentRead { state: s } =>
+    gunbc.live_deploy.deployed_tree_observation.ContentUnreadable { detail: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.ContentRead { state: s } =>
       match s {
-        DeployedScopeMatchesCommit => true
-        DeployedScopeDiverged { changed_paths: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit => true
+        gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: _ } => false
       }
   }
 }
 
 test fn witness_a_malformed_status_field_refuses_rather_than_reading_clean() -> Bool {
-  match deployed_tree_content_reading(entries_nul: nul_join(["xy"]), ignored_nul: "") {
-    ContentRead { state: _ } => false
-    ContentUnreadable { detail: _ } => true
+  match gunbc.live_deploy.deployed_tree_observation.deployed_tree_content_reading(entries_nul: nul_join(["xy"]), ignored_nul: "") {
+    gunbc.live_deploy.deployed_tree_observation.ContentRead { state: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.ContentUnreadable { detail: _ } => true
   }
 }
 
 test fn witness_a_truncated_rename_record_refuses_rather_than_reading_clean() -> Bool {
-  match deployed_tree_content_reading(entries_nul: nul_join(["R  dag/b.dag"]), ignored_nul: "") {
-    ContentRead { state: _ } => false
-    ContentUnreadable { detail: _ } => true
+  match gunbc.live_deploy.deployed_tree_observation.deployed_tree_content_reading(entries_nul: nul_join(["R  dag/b.dag"]), ignored_nul: "") {
+    gunbc.live_deploy.deployed_tree_observation.ContentRead { state: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.ContentUnreadable { detail: _ } => true
   }
 }
 
 test fn witness_the_ignored_leg_argv_is_portable_and_names_the_temp_index() -> Bool {
-  argv_words(command: git_in_trusted_repository_ls_files_ignored_command(repo: probe_repo(), index_path: probe_index_path)) == probe_ignored_words()
-    && match portable_remote_words(raws: probe_ignored_words()) {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_ls_files_ignored_command(repo: probe_repo(), index_path: probe_index_path)) == probe_ignored_words()
+    && match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: probe_ignored_words()) {
       Present { value: _ } => true
       Absent => false
     }
 }
 
-fn oid_a() -> GitObjectId? {
-  git_object_id_from_untagged_hex(hex: "8a472fff9e9000600e33cc3559ecfad4ba55e3a3")
+fn oid_a() -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "8a472fff9e9000600e33cc3559ecfad4ba55e3a3")
 }
 
-fn oid_b() -> GitObjectId? {
-  git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111")
+fn oid_b() -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111")
 }
 
 test fn witness_the_two_probe_revisions_decode_and_differ() -> Bool {
@@ -261,23 +225,23 @@ test fn witness_the_two_probe_revisions_decode_and_differ() -> Bool {
     Present { value: a } =>
       match oid_b() {
         Absent => false
-        Present { value: b } => !git_object_id_eq(left: a, right: b)
+        Present { value: b } => !extdeps.git.object_store.git_object_id_eq(left: a, right: b)
       }
   }
 }
 
-fn standing_for(desired: GitObjectId, obs: DeployedTreeObservation) -> DeployedTreeStanding {
-  deployed_tree_standing(desired: desired, observation: obs)
+fn standing_for(desired: extdeps.git.object_store.GitObjectId, obs: gunbc.live_deploy.deployed_tree_observation.DeployedTreeObservation) -> gunbc.live_deploy.deployed_tree_observation.DeployedTreeStanding {
+  gunbc.live_deploy.deployed_tree_observation.deployed_tree_standing(desired: desired, observation: obs)
 }
 
 test fn witness_matching_revision_and_clean_tree_is_the_only_converged_arm() -> Bool {
   match oid_a() {
     Absent => false
     Present { value: a } =>
-      deployed_tree_standing_is_converged(
+      gunbc.live_deploy.deployed_tree_observation.deployed_tree_standing_is_converged(
         standing: standing_for(
           desired: a,
-          obs: DeployedTreeObserved { revision: a, tree: a, content: DeployedScopeMatchesCommit },
+          obs: gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: a, tree: a, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit },
         ),
       )
   }
@@ -289,17 +253,17 @@ test fn witness_right_revision_with_modifications_is_not_converged_and_not_drift
     Present { value: a } =>
       match standing_for(
         desired: a,
-        obs: DeployedTreeObserved {
+        obs: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved {
           revision: a,
           tree: a,
-          content: DeployedScopeDiverged { changed_paths: "dag/gunbc/ci/ci_spec.dag" as NonEmptyStr },
-        },
+          content: (gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: "dag/gunbc/ci/ci_spec.dag" as std.types.NonEmptyStr }),
+        }),
       ) {
-        DeployedTreeModifiedAtRevision { revision: _, changed_paths: body } =>
+        gunbc.live_deploy.deployed_tree_observation.DeployedTreeModifiedAtRevision { revision: _, changed_paths: body } =>
           body as String == "dag/gunbc/ci/ci_spec.dag"
-        DeployedTreeConverged { revision: _ } => false
-        DeployedTreeRevisionDrifted { desired: _, local: _ } => false
-        DeployedTreeStandingUnobserved { cause: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedTreeConverged { revision: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedTreeRevisionDrifted { desired: _, local: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedTreeStandingUnobserved { cause: _ } => false
       }
   }
 }
@@ -313,13 +277,13 @@ test fn witness_a_different_revision_reports_drift_carrying_both_sides() -> Bool
         Present { value: b } =>
           match standing_for(
             desired: a,
-            obs: DeployedTreeObserved { revision: b, tree: b, content: DeployedScopeMatchesCommit },
+            obs: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: b, tree: b, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit }),
           ) {
-            DeployedTreeRevisionDrifted { desired: d, local: l } =>
-              git_object_id_eq(left: d, right: a) && git_object_id_eq(left: l, right: b)
-            DeployedTreeConverged { revision: _ } => false
-            DeployedTreeModifiedAtRevision { revision: _, changed_paths: _ } => false
-            DeployedTreeStandingUnobserved { cause: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.DeployedTreeRevisionDrifted { desired: d, local: l } =>
+              extdeps.git.object_store.git_object_id_eq(left: d, right: a) && extdeps.git.object_store.git_object_id_eq(left: l, right: b)
+            gunbc.live_deploy.deployed_tree_observation.DeployedTreeConverged { revision: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.DeployedTreeModifiedAtRevision { revision: _, changed_paths: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.DeployedTreeStandingUnobserved { cause: _ } => false
           }
       }
   }
@@ -334,16 +298,16 @@ test fn witness_drift_dominates_modification() -> Bool {
         Present { value: b } =>
           match standing_for(
             desired: a,
-            obs: DeployedTreeObserved {
+            obs: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved {
               revision: b,
               tree: b,
-              content: DeployedScopeDiverged { changed_paths: "x" as NonEmptyStr },
-            },
+              content: (gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: "x" as std.types.NonEmptyStr }),
+            }),
           ) {
-            DeployedTreeRevisionDrifted { desired: _, local: _ } => true
-            DeployedTreeConverged { revision: _ } => false
-            DeployedTreeModifiedAtRevision { revision: _, changed_paths: _ } => false
-            DeployedTreeStandingUnobserved { cause: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.DeployedTreeRevisionDrifted { desired: _, local: _ } => true
+            gunbc.live_deploy.deployed_tree_observation.DeployedTreeConverged { revision: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.DeployedTreeModifiedAtRevision { revision: _, changed_paths: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.DeployedTreeStandingUnobserved { cause: _ } => false
           }
       }
   }
@@ -353,42 +317,42 @@ test fn witness_unobservable_is_not_converged_and_keeps_its_cause() -> Bool {
   match oid_a() {
     Absent => false
     Present { value: a } =>
-      match standing_for(desired: a, obs: DeployedTreeUnobservable { cause: TreeLegNotAttempted { leg: "revision", reason: "ssh refused" } }) {
-        DeployedTreeStandingUnobserved { cause: c } =>
+      match standing_for(desired: a, obs: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeUnobservable { cause: (gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: "revision", reason: "ssh refused" }) })) {
+        gunbc.live_deploy.deployed_tree_observation.DeployedTreeStandingUnobserved { cause: c } =>
           match c {
-            TreeLegNotAttempted { leg: _, reason: why } => why == "ssh refused"
-            TreeCommandFailed { leg: _, exit_code: _, stderr: _ } => false
-            TreeRevisionUndecodable { text: _ } => false
-            TreeStatusUnreadable { detail: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: _, reason: why } => why == "ssh refused"
+            gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: _, exit_code: _, stderr: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.TreeRevisionUndecodable { text: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.TreeStatusUnreadable { detail: _ } => false
           }
-            && !deployed_tree_standing_is_converged(
-              standing: standing_for(desired: a, obs: DeployedTreeUnobservable { cause: TreeLegNotAttempted { leg: "revision", reason: "ssh refused" } }),
+            && !gunbc.live_deploy.deployed_tree_observation.deployed_tree_standing_is_converged(
+              standing: standing_for(desired: a, obs: gunbc.live_deploy.deployed_tree_observation.DeployedTreeUnobservable { cause: gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: "revision", reason: "ssh refused" } }),
             )
-        DeployedTreeConverged { revision: _ } => false
-        DeployedTreeRevisionDrifted { desired: _, local: _ } => false
-        DeployedTreeModifiedAtRevision { revision: _, changed_paths: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedTreeConverged { revision: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedTreeRevisionDrifted { desired: _, local: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.DeployedTreeModifiedAtRevision { revision: _, changed_paths: _ } => false
       }
   }
 }
 
 test fn witness_never_attempted_and_ran_and_failed_are_different_arms() -> Bool {
-  match TreeLegNotAttempted { leg: "revision", reason: "no credential" } {
-    TreeLegNotAttempted { leg: _, reason: _ } =>
-      match TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "not a git repository" } {
-        TreeCommandFailed { leg: _, exit_code: code, stderr: _ } => code == 128
-        TreeLegNotAttempted { leg: _, reason: _ } => false
-        TreeRevisionUndecodable { text: _ } => false
-        TreeStatusUnreadable { detail: _ } => false
+  match (gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: "revision", reason: "no credential" }) {
+    gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: _, reason: _ } =>
+      match (gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "not a git repository" }) {
+        gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: _, exit_code: code, stderr: _ } => code == 128
+        gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: _, reason: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.TreeRevisionUndecodable { text: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.TreeStatusUnreadable { detail: _ } => false
       }
-    TreeCommandFailed { leg: _, exit_code: _, stderr: _ } => false
-    TreeRevisionUndecodable { text: _ } => false
-    TreeStatusUnreadable { detail: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: _, exit_code: _, stderr: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.TreeRevisionUndecodable { text: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.TreeStatusUnreadable { detail: _ } => false
   }
 }
 
 test fn witness_the_failure_rendering_carries_the_hosts_own_words() -> Bool {
-  let text = deployed_tree_unobservable_text(
-    cause: TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "fatal: not a git repository" },
+  let text = gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(
+    cause: gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "fatal: not a git repository" },
   )
   string_contains(s: text, pattern: "fatal: not a git repository")
     && string_contains(s: text, pattern: "128")
@@ -396,8 +360,8 @@ test fn witness_the_failure_rendering_carries_the_hosts_own_words() -> Bool {
 }
 
 test fn witness_a_never_attempted_leg_does_not_read_as_a_host_failure() -> Bool {
-  let text = deployed_tree_unobservable_text(
-    cause: TreeLegNotAttempted { leg: "revision", reason: "no credential" },
+  let text = gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(
+    cause: gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: "revision", reason: "no credential" },
   )
   string_contains(s: text, pattern: "never attempted")
     && string_contains(s: text, pattern: "no credential")
@@ -405,13 +369,13 @@ test fn witness_a_never_attempted_leg_does_not_read_as_a_host_failure() -> Bool 
 }
 
 test fn witness_every_leg_trusts_exactly_the_repository_it_names() -> Bool {
-  let other = "/srv/another-checkout" as NonEmptyStr
+  let other = "/srv/another-checkout" as std.types.NonEmptyStr
   let trust = join(["safe.directory=", other as String], "")
   let legs = [
-    argv_words(command: git_in_trusted_repository_head_revision_command(repo: other)),
-    argv_words(command: git_in_trusted_repository_read_tree_command(repo: other, index_path: probe_index_path, revision_hex: "abc")),
-    argv_words(command: git_in_trusted_repository_status_command(repo: other, index_path: probe_index_path)),
-    argv_words(command: git_in_trusted_repository_ls_files_ignored_command(repo: other, index_path: probe_index_path)),
+    extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_revision_command(repo: other)),
+    extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_read_tree_command(repo: other, index_path: probe_index_path, revision_hex: "abc")),
+    extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_status_command(repo: other, index_path: probe_index_path)),
+    extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_ls_files_ignored_command(repo: other, index_path: probe_index_path)),
   ]
   all(legs, argv => any(argv, w => w == trust) && !any(argv, w => w == "safe.directory=*") && !any(argv, w => w == join(["safe.directory=", probe_repo() as String], "")))
 }

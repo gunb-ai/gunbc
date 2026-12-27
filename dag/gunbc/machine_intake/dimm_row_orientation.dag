@@ -1,48 +1,27 @@
 module gunbc.machine_intake.dimm_row_orientation
 
-import std.types { Bool, NonEmptyStr, String, List }
-import std.algebra { length }
-import std.nat { Nat }
-import extdeps.publication { SpecificationDocumentDate }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, ObservedByReceipt, TranscribedUncited }
-import extdeps.ampere.mt_collins_product_brief.memory_population {
-  MtCollinsChannelConnectorPair, MtCollinsDimmPopulationRow,
-}
-import extdeps.ampere.mt_collins_getting_started_guide.dimm_layout {
-  MtCollinsDimmFigure, MtCollinsDimmFigureBank, chassis_orientation_figure,
-}
-import gunbc.mt_collins_dimm_physical_identity {
-  MtCollinsDimmPopulationIdentity, MtCollinsPhysicalIdentificationGap,
-  ConnectorSilkscreenNotEstablished, PhysicalColourRoleNotEstablished,
-  DimmDiagramIdentityResolved, DimmDiagramIdentityRefused,
-  PopulationDiagramResolved, PopulationDiagramRefused, PopulationCountDisagrees, PopulationConnectorRepeated,
-  resolve_dimm_diagram_identity, population_diagram_identity,
-}
-import gunbc.host.baseboard_dimm_figure {
-  BaseboardDimmFigure, MtCollinsGettingStartedGuideFigures, figure_chassis_orientation,
-}
 
 type DimmPhysicalFactStanding
-  = VendorFigureFact { figure: MtCollinsDimmFigure, standing: CitedFigureStanding }
-  | OperatorByEyeReport { observed_on: SpecificationDocumentDate, relay: NonEmptyStr, method: NonEmptyStr }
-  | FirmwareTrainedFact { run_id: Nat, artifact: NonEmptyStr, roster_lines: List<NonEmptyStr> }
+  = VendorFigureFact { figure: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigure, standing: extdeps.external_authority.CitedFigureStanding }
+  | OperatorByEyeReport { observed_on: extdeps.publication.SpecificationDocumentDate, relay: std.types.NonEmptyStr, method: std.types.NonEmptyStr }
+  | FirmwareTrainedFact { run_id: std.nat.Nat, artifact: std.types.NonEmptyStr, roster_lines: std.types.List<std.types.NonEmptyStr> }
 
 type ChassisEnd = FrontEnd | RearEnd
 
 type ChassisViewpoint
   = ViewpointReported { end: ChassisEnd, report: DimmPhysicalFactStanding }
-  | ViewpointNotYetReported { asked: NonEmptyStr }
+  | ViewpointNotYetReported { asked: std.types.NonEmptyStr }
 
 type DimmTrainedSlot {
-  socket: Nat
-  controller: Nat
-  slot: Nat
+  socket: std.nat.Nat
+  controller: std.nat.Nat
+  slot: std.nat.Nat
 }
 
 type DimmIntendedPlacement
-  = IntendedAsDescribed { description: NonEmptyStr }
-  | IntendedAtDrawingLabels { labels: List<Nat> }
-  | IntendedAtPhysicalConnectors { connectors: List<Nat> }
+  = IntendedAsDescribed { description: std.types.NonEmptyStr }
+  | IntendedAtDrawingLabels { labels: std.types.List<std.nat.Nat> }
+  | IntendedAtPhysicalConnectors { connectors: std.types.List<std.nat.Nat> }
 
 data dimm_canonical_end: ChassisEnd = FrontEnd
 
@@ -51,13 +30,13 @@ type DimmViewHypothesis
   | FullMirror
   | SocketHalvesSwapped
 
-data dimm_view_hypotheses: List<DimmViewHypothesis> = [FigureOrder, FullMirror, SocketHalvesSwapped]
+data dimm_view_hypotheses: std.types.List<DimmViewHypothesis> = [FigureOrder, FullMirror, SocketHalvesSwapped]
 
-fn banks_connectors(banks: List<MtCollinsDimmFigureBank>) -> List<Nat> {
+fn banks_connectors(banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>) -> std.types.List<std.nat.Nat> {
   fold(banks, init: [], f: (acc, bank) => concat(acc, bank.connectors_left_to_right))
 }
 
-fn view_order(hypothesis: DimmViewHypothesis, banks: List<MtCollinsDimmFigureBank>) -> List<Nat> {
+fn view_order(hypothesis: DimmViewHypothesis, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>) -> std.types.List<std.nat.Nat> {
   let figure = banks_connectors(banks: banks)
   match hypothesis {
     FigureOrder => figure
@@ -69,27 +48,27 @@ fn view_order(hypothesis: DimmViewHypothesis, banks: List<MtCollinsDimmFigureBan
 }
 
 type DimmRowPosition {
-  from_left: Nat
-  connector: Nat
+  from_left: std.nat.Nat
+  connector: std.nat.Nat
 }
 
-fn positions(order: List<Nat>) -> List<DimmRowPosition> {
-  fold(order, init: [], f: (acc, c) => concat(acc, [DimmRowPosition { from_left: length(xs: acc), connector: c }]))
+fn positions(order: std.types.List<std.nat.Nat>) -> std.types.List<DimmRowPosition> {
+  fold(order, init: [], f: (acc, c) => concat(acc, [DimmRowPosition { from_left: std.algebra.length(xs: acc), connector: c }]))
 }
 
-fn connector_at(order: List<Nat>, from_left: Nat) -> Nat? {
+fn connector_at(order: std.types.List<std.nat.Nat>, from_left: std.nat.Nat) -> std.nat.Nat? {
   let hits = filter(positions(order: order), p => p.from_left == from_left)
-  let unique = if length(xs: hits) == 1 { hits } else { [] }
+  let unique = if std.algebra.length(xs: hits) == 1 { hits } else { [] }
   map(unique, p => p.connector).first()
 }
 
-fn index_of(order: List<Nat>, connector: Nat) -> Nat? {
+fn index_of(order: std.types.List<std.nat.Nat>, connector: std.nat.Nat) -> std.nat.Nat? {
   let hits = filter(positions(order: order), p => p.connector == connector)
-  let unique = if length(xs: hits) == 1 { hits } else { [] }
+  let unique = if std.algebra.length(xs: hits) == 1 { hits } else { [] }
   map(unique, p => p.from_left).first()
 }
 
-fn nat_member(xs: List<Nat>, x: Nat) -> Bool {
+fn nat_member(xs: std.types.List<std.nat.Nat>, x: std.nat.Nat) -> Bool {
   fold(xs, init: false, f: (acc, y) => acc || y == x)
 }
 
@@ -97,12 +76,12 @@ fn trained_slot_eq(a: DimmTrainedSlot, b: DimmTrainedSlot) -> Bool {
   a.socket == b.socket && a.controller == b.controller && a.slot == b.slot
 }
 
-fn trained_slot_member(xs: List<DimmTrainedSlot>, x: DimmTrainedSlot) -> Bool {
+fn trained_slot_member(xs: std.types.List<DimmTrainedSlot>, x: DimmTrainedSlot) -> Bool {
   fold(xs, init: false, f: (acc, y) => acc || trained_slot_eq(a: y, b: x))
 }
 
-fn trained_sets_equal(a: List<DimmTrainedSlot>, b: List<DimmTrainedSlot>) -> Bool {
-  length(xs: a) == length(xs: b)
+fn trained_sets_equal(a: std.types.List<DimmTrainedSlot>, b: std.types.List<DimmTrainedSlot>) -> Bool {
+  std.algebra.length(xs: a) == std.algebra.length(xs: b)
     && fold(a, init: true, f: (acc, x) => acc && trained_slot_member(xs: b, x: x))
     && fold(b, init: true, f: (acc, x) => acc && trained_slot_member(xs: a, x: x))
 }
@@ -110,12 +89,12 @@ fn trained_sets_equal(a: List<DimmTrainedSlot>, b: List<DimmTrainedSlot>) -> Boo
 type DimmPlacementAnchor {
   evidence: DimmPhysicalFactStanding
   frame: ChassisViewpoint
-  placed_at_drawing_labels: List<Nat>
-  trained: List<DimmTrainedSlot>
-  live_sockets: List<Nat>
+  placed_at_drawing_labels: std.types.List<std.nat.Nat>
+  trained: std.types.List<DimmTrainedSlot>
+  live_sockets: std.types.List<std.nat.Nat>
 }
 
-fn drawing_labels(intended: DimmIntendedPlacement) -> List<Nat> {
+fn drawing_labels(intended: DimmIntendedPlacement) -> std.types.List<std.nat.Nat> {
   match intended {
     IntendedAtDrawingLabels { labels: ls } => ls
     IntendedAsDescribed { description: _ } => []
@@ -125,19 +104,19 @@ fn drawing_labels(intended: DimmIntendedPlacement) -> List<Nat> {
 
 type DimmAnchorVerdict
   = AnchorConsistent
-  | AnchorContradicted { predicted: List<DimmTrainedSlot> }
-  | AnchorUnevaluable { unresolved_key: Nat }
+  | AnchorContradicted { predicted: std.types.List<DimmTrainedSlot> }
+  | AnchorUnevaluable { unresolved_key: std.nat.Nat }
   | AnchorFrameUnreported
 
 type DimmReadbackPrediction {
-  predicted: List<DimmTrainedSlot>
-  unresolved: List<Nat>
+  predicted: std.types.List<DimmTrainedSlot>
+  unresolved: std.types.List<std.nat.Nat>
 }
 
-fn expected_firmware_readback(connectors: List<Nat>, live_sockets: List<Nat>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmReadbackPrediction {
-  fold(connectors, init: DimmReadbackPrediction { predicted: [], unresolved: [] }, f: (acc, c) => match resolve_dimm_diagram_identity(connector: c, banks: banks, pairs: pairs) {
-    DimmDiagramIdentityRefused { connector: _, cause: _ } => DimmReadbackPrediction { predicted: acc.predicted, unresolved: concat(acc.unresolved, [c]) }
-    DimmDiagramIdentityResolved { identity: i } =>
+fn expected_firmware_readback(connectors: std.types.List<std.nat.Nat>, live_sockets: std.types.List<std.nat.Nat>, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> DimmReadbackPrediction {
+  fold(connectors, init: DimmReadbackPrediction { predicted: [], unresolved: [] }, f: (acc, c) => match gunbc.mt_collins_dimm_physical_identity.resolve_dimm_diagram_identity(connector: c, banks: banks, pairs: pairs) {
+    gunbc.mt_collins_dimm_physical_identity.DimmDiagramIdentityRefused { connector: _, cause: _ } => DimmReadbackPrediction { predicted: acc.predicted, unresolved: concat(acc.unresolved, [c]) }
+    gunbc.mt_collins_dimm_physical_identity.DimmDiagramIdentityResolved { identity: i } =>
       if nat_member(xs: live_sockets, x: i.channel.processor_socket) {
         DimmReadbackPrediction {
           predicted: concat(acc.predicted, [DimmTrainedSlot { socket: i.channel.processor_socket, controller: i.channel.memory_controller, slot: i.legend.slot_number }]),
@@ -154,18 +133,18 @@ fn frame_end(frame: ChassisViewpoint) -> ChassisEnd? {
   }
 }
 
-fn row_seen_from(end: ChassisEnd, canonical: List<Nat>) -> List<Nat> {
+fn row_seen_from(end: ChassisEnd, canonical: std.types.List<std.nat.Nat>) -> std.types.List<std.nat.Nat> {
   if end == dimm_canonical_end { canonical } else { reverse(canonical) }
 }
 
-fn predict_trained(anchor: DimmPlacementAnchor, anchor_end: ChassisEnd, hypothesis: DimmViewHypothesis, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmReadbackPrediction {
+fn predict_trained(anchor: DimmPlacementAnchor, anchor_end: ChassisEnd, hypothesis: DimmViewHypothesis, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> DimmReadbackPrediction {
   let drawing = view_order(hypothesis: FigureOrder, banks: banks)
   let view = row_seen_from(end: anchor_end, canonical: view_order(hypothesis: hypothesis, banks: banks))
   let unlocated = filter(anchor.placed_at_drawing_labels, label => match index_of(order: drawing, connector: label) {
     Present { value: i } => match connector_at(order: view, from_left: i) { Present { value: _ } => false  Absent => true }
     Absent => true
   })
-  if length(xs: unlocated) > 0 {
+  if std.algebra.length(xs: unlocated) > 0 {
     DimmReadbackPrediction { predicted: [], unresolved: unlocated }
   } else {
     let connectors = fold(anchor.placed_at_drawing_labels, init: [], f: (acc, label) => match index_of(order: drawing, connector: label) {
@@ -176,7 +155,7 @@ fn predict_trained(anchor: DimmPlacementAnchor, anchor_end: ChassisEnd, hypothes
   }
 }
 
-fn anchor_verdict(anchor: DimmPlacementAnchor, hypothesis: DimmViewHypothesis, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmAnchorVerdict {
+fn anchor_verdict(anchor: DimmPlacementAnchor, hypothesis: DimmViewHypothesis, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> DimmAnchorVerdict {
   match frame_end(frame: anchor.frame) {
     Absent => AnchorFrameUnreported
     Present { value: e } => {
@@ -190,18 +169,18 @@ fn anchor_verdict(anchor: DimmPlacementAnchor, hypothesis: DimmViewHypothesis, b
 }
 
 type DimmOrientationOutcome
-  = OrientationResolved { hypothesis: DimmViewHypothesis, order: List<Nat> }
-  | OrientationAmbiguous { surviving: List<DimmViewHypothesis> }
+  = OrientationResolved { hypothesis: DimmViewHypothesis, order: std.types.List<std.nat.Nat> }
+  | OrientationAmbiguous { surviving: std.types.List<DimmViewHypothesis> }
   | OrientationContradicted
-  | OrientationUnevaluable { hypothesis: DimmViewHypothesis, unresolved_key: Nat }
-  | OrientationAnchorFrameUnreported { run_id: Nat }
-  | OrientationAnchorFramesDisagree { run_ids: List<Nat> }
+  | OrientationUnevaluable { hypothesis: DimmViewHypothesis, unresolved_key: std.nat.Nat }
+  | OrientationAnchorFrameUnreported { run_id: std.nat.Nat }
+  | OrientationAnchorFramesDisagree { run_ids: std.types.List<std.nat.Nat> }
 
-fn hypothesis_survives(anchors: List<DimmPlacementAnchor>, hypothesis: DimmViewHypothesis, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> Bool {
+fn hypothesis_survives(anchors: std.types.List<DimmPlacementAnchor>, hypothesis: DimmViewHypothesis, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> Bool {
   fold(anchors, init: true, f: (acc, a) => acc && anchor_verdict(anchor: a, hypothesis: hypothesis, banks: banks, pairs: pairs) == AnchorConsistent)
 }
 
-fn first_unevaluable(anchors: List<DimmPlacementAnchor>, hypotheses: List<DimmViewHypothesis>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmOrientationOutcome? {
+fn first_unevaluable(anchors: std.types.List<DimmPlacementAnchor>, hypotheses: std.types.List<DimmViewHypothesis>, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> DimmOrientationOutcome? {
   fold(hypotheses, init: Absent, f: (acc, h) => match acc {
     Present { value: _ } => acc
     Absent => fold(anchors, init: Absent, f: (inner, a) => match inner {
@@ -216,7 +195,7 @@ fn first_unevaluable(anchors: List<DimmPlacementAnchor>, hypotheses: List<DimmVi
   })
 }
 
-fn anchor_run_id(anchor: DimmPlacementAnchor) -> Nat {
+fn anchor_run_id(anchor: DimmPlacementAnchor) -> std.nat.Nat {
   match anchor.evidence {
     FirmwareTrainedFact { run_id: r, artifact: _, roster_lines: _ } => r
     VendorFigureFact { figure: _, standing: _ } => 0
@@ -224,7 +203,7 @@ fn anchor_run_id(anchor: DimmPlacementAnchor) -> Nat {
   }
 }
 
-fn resolve_orientation(anchors: List<DimmPlacementAnchor>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmOrientationOutcome {
+fn resolve_orientation(anchors: std.types.List<DimmPlacementAnchor>, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> DimmOrientationOutcome {
   match filter(anchors, a => match frame_end(frame: a.frame) { Present { value: _ } => false  Absent => true }).first() {
     Present { value: unframed } => OrientationAnchorFrameUnreported { run_id: anchor_run_id(anchor: unframed) }
     Absent => {
@@ -232,7 +211,7 @@ fn resolve_orientation(anchors: List<DimmPlacementAnchor>, banks: List<MtCollins
         Present { value: e } => if fold(acc, init: false, f: (seen, x) => seen || x == e) { acc } else { concat(acc, [e]) }
         Absent => acc
       })
-      if length(xs: ends) > 1 {
+      if std.algebra.length(xs: ends) > 1 {
         OrientationAnchorFramesDisagree { run_ids: map(anchors, a => anchor_run_id(anchor: a)) }
       } else {
         resolve_framed_orientation(anchors: anchors, banks: banks, pairs: pairs)
@@ -241,7 +220,7 @@ fn resolve_orientation(anchors: List<DimmPlacementAnchor>, banks: List<MtCollins
   }
 }
 
-fn resolve_framed_orientation(anchors: List<DimmPlacementAnchor>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmOrientationOutcome {
+fn resolve_framed_orientation(anchors: std.types.List<DimmPlacementAnchor>, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> DimmOrientationOutcome {
   match first_unevaluable(anchors: anchors, hypotheses: dimm_view_hypotheses, banks: banks, pairs: pairs) {
     Present { value: refusal } => refusal
     Absent => {
@@ -249,7 +228,7 @@ fn resolve_framed_orientation(anchors: List<DimmPlacementAnchor>, banks: List<Mt
       match surviving.first() {
         Absent => OrientationContradicted
         Present { value: only } =>
-          if length(xs: surviving) == 1 {
+          if std.algebra.length(xs: surviving) == 1 {
             OrientationResolved { hypothesis: only, order: view_order(hypothesis: only, banks: banks) }
           } else {
             OrientationAmbiguous { surviving: surviving }
@@ -262,42 +241,42 @@ fn resolve_framed_orientation(anchors: List<DimmPlacementAnchor>, banks: List<Mt
 type DimmRowEdge = OperatorLeftEdge | OperatorRightEdge
 
 type DimmSupersessionCause
-  = LabelReadFromUnanchoredDrawing { basis: NonEmptyStr }
+  = LabelReadFromUnanchoredDrawing { basis: std.types.NonEmptyStr }
 
 type DimmSupersededDamageReport {
-  quote: NonEmptyStr
-  stated_label: Nat
-  location: NonEmptyStr?
+  quote: std.types.NonEmptyStr
+  stated_label: std.nat.Nat
+  location: std.types.NonEmptyStr?
   cause: DimmSupersessionCause
 }
 
 type DimmDamagedConnectorReport {
   frame: ChassisViewpoint
   counted_from: DimmRowEdge
-  ordinal: Nat
-  damage: NonEmptyStr
+  ordinal: std.nat.Nat
+  damage: std.types.NonEmptyStr
   report: DimmPhysicalFactStanding
   supersedes: DimmSupersededDamageReport
 }
 
-fn connector_counted_from(order: List<Nat>, edge: DimmRowEdge, ordinal: Nat) -> Nat? {
+fn connector_counted_from(order: std.types.List<std.nat.Nat>, edge: DimmRowEdge, ordinal: std.nat.Nat) -> std.nat.Nat? {
   let row = match edge { OperatorLeftEdge => order  OperatorRightEdge => reverse(order) }
   map(filter(positions(order: row), p => p.from_left + 1 == ordinal), p => p.connector).first()
 }
 
 type DimmDamagedCandidates
-  = DamagedCandidates { connectors: List<Nat>, hypotheses: List<DimmViewHypothesis> }
+  = DamagedCandidates { connectors: std.types.List<std.nat.Nat>, hypotheses: std.types.List<DimmViewHypothesis> }
   | DamagedCandidatesRefused { orientation: DimmOrientationOutcome }
   | DamageFrameUnreported
 
-fn damaged_connector_candidates(report: DimmDamagedConnectorReport, orientation: DimmOrientationOutcome, banks: List<MtCollinsDimmFigureBank>) -> DimmDamagedCandidates {
+fn damaged_connector_candidates(report: DimmDamagedConnectorReport, orientation: DimmOrientationOutcome, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>) -> DimmDamagedCandidates {
   match frame_end(frame: report.frame) {
     Absent => DamageFrameUnreported
     Present { value: report_end } => damaged_candidates_in_frame(report: report, orientation: orientation, report_end: report_end, banks: banks)
   }
 }
 
-fn damaged_candidates_in_frame(report: DimmDamagedConnectorReport, orientation: DimmOrientationOutcome, report_end: ChassisEnd, banks: List<MtCollinsDimmFigureBank>) -> DimmDamagedCandidates {
+fn damaged_candidates_in_frame(report: DimmDamagedConnectorReport, orientation: DimmOrientationOutcome, report_end: ChassisEnd, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>) -> DimmDamagedCandidates {
   let surviving = match orientation {
     OrientationResolved { hypothesis: h, order: _ } => [h]
     OrientationAmbiguous { surviving: s } => s
@@ -310,7 +289,7 @@ fn damaged_candidates_in_frame(report: DimmDamagedConnectorReport, orientation: 
     Present { value: c } => if nat_member(xs: acc, x: c) { acc } else { concat(acc, [c]) }
     Absent => acc
   })
-  if length(xs: surviving) == 0 || length(xs: located) == 0 {
+  if std.algebra.length(xs: surviving) == 0 || std.algebra.length(xs: located) == 0 {
     DamagedCandidatesRefused { orientation: orientation }
   } else {
     DamagedCandidates { connectors: located, hypotheses: surviving }
@@ -318,33 +297,33 @@ fn damaged_candidates_in_frame(report: DimmDamagedConnectorReport, orientation: 
 }
 
 type DimmPopulationDamageStanding
-  = PopulationAvoidsDamage { population: MtCollinsDimmPopulationRow }
-  | PopulationUsesDamaged { population: MtCollinsDimmPopulationRow, connectors: List<Nat> }
+  = PopulationAvoidsDamage { population: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow }
+  | PopulationUsesDamaged { population: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow, connectors: std.types.List<std.nat.Nat> }
   | PopulationDamageUndetermined { candidates: DimmDamagedCandidates }
 
-fn population_damage_standing(population: MtCollinsDimmPopulationRow, candidates: DimmDamagedCandidates) -> DimmPopulationDamageStanding {
+fn population_damage_standing(population: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow, candidates: DimmDamagedCandidates) -> DimmPopulationDamageStanding {
   match candidates {
     DamagedCandidatesRefused { orientation: _ } => PopulationDamageUndetermined { candidates: candidates }
     DamageFrameUnreported => PopulationDamageUndetermined { candidates: candidates }
     DamagedCandidates { connectors: cs, hypotheses: _ } => {
       let hit = filter(population.connectors, c => nat_member(xs: cs, x: c))
-      if length(xs: hit) == 0 { PopulationAvoidsDamage { population: population } } else { PopulationUsesDamaged { population: population, connectors: hit } }
+      if std.algebra.length(xs: hit) == 0 { PopulationAvoidsDamage { population: population } } else { PopulationUsesDamaged { population: population, connectors: hit } }
     }
   }
 }
 
-fn chassis_end_landmark(end: ChassisEnd, figure: BaseboardDimmFigure) -> NonEmptyStr {
+fn chassis_end_landmark(end: ChassisEnd, figure: gunbc.host.baseboard_dimm_figure.BaseboardDimmFigure) -> std.types.NonEmptyStr {
   match end {
-    FrontEnd => figure_chassis_orientation(figure: figure).top_landmark
-    RearEnd => figure_chassis_orientation(figure: figure).bottom_landmark
+    FrontEnd => gunbc.host.baseboard_dimm_figure.figure_chassis_orientation(figure: figure).top_landmark
+    RearEnd => gunbc.host.baseboard_dimm_figure.figure_chassis_orientation(figure: figure).bottom_landmark
   }
 }
 
-fn figure_viewpoint_bet(figure: BaseboardDimmFigure) -> DimmPhysicalFactStanding {
+fn figure_viewpoint_bet(figure: gunbc.host.baseboard_dimm_figure.BaseboardDimmFigure) -> DimmPhysicalFactStanding {
   match figure {
-    MtCollinsGettingStartedGuideFigures { guide: _ } => VendorFigureFact {
-      figure: chassis_orientation_figure,
-      standing: TranscribedUncited {
+    gunbc.host.baseboard_dimm_figure.MtCollinsGettingStartedGuideFigures { guide: _ } => VendorFigureFact {
+      figure: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.chassis_orientation_figure,
+      standing: extdeps.external_authority.TranscribedUncited {
         read_obligation: "Collins GSG Issue 1.05 does not state that Figure 9 (page 11) is drawn from Figure 10's (page 13) top-down, front-at-top viewpoint. A firmware anchor on a reported viewpoint, or a vendor statement, grounds it.",
       },
     }
@@ -355,13 +334,13 @@ type DimmViewpointAgreement
   = ViewpointAgreesWithFigureBet { bet: DimmPhysicalFactStanding }
   | ViewpointDisagreesWithFigureBet { expected: DimmViewHypothesis, bet: DimmPhysicalFactStanding }
 
-fn figure_bet_agreement(hypothesis: DimmViewHypothesis, figure: BaseboardDimmFigure) -> DimmViewpointAgreement {
+fn figure_bet_agreement(hypothesis: DimmViewHypothesis, figure: gunbc.host.baseboard_dimm_figure.BaseboardDimmFigure) -> DimmViewpointAgreement {
   let expected = match dimm_canonical_end { RearEnd => FigureOrder  FrontEnd => FullMirror }
   let bet = figure_viewpoint_bet(figure: figure)
   if expected == hypothesis { ViewpointAgreesWithFigureBet { bet: bet } } else { ViewpointDisagreesWithFigureBet { expected: expected, bet: bet } }
 }
 
-fn placement_physical_population(intended: DimmIntendedPlacement, frame: ChassisViewpoint, orientation: DimmOrientationOutcome, banks: List<MtCollinsDimmFigureBank>) -> List<Nat>? {
+fn placement_physical_population(intended: DimmIntendedPlacement, frame: ChassisViewpoint, orientation: DimmOrientationOutcome, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>) -> std.types.List<std.nat.Nat>? {
   match intended {
     IntendedAtPhysicalConnectors { connectors: cs } => Present { value: cs }
     IntendedAsDescribed { description: _ } => drawing_physical_population(intended: intended, frame: frame, orientation: orientation, banks: banks)
@@ -369,7 +348,7 @@ fn placement_physical_population(intended: DimmIntendedPlacement, frame: Chassis
   }
 }
 
-fn drawing_physical_population(intended: DimmIntendedPlacement, frame: ChassisViewpoint, orientation: DimmOrientationOutcome, banks: List<MtCollinsDimmFigureBank>) -> List<Nat>? {
+fn drawing_physical_population(intended: DimmIntendedPlacement, frame: ChassisViewpoint, orientation: DimmOrientationOutcome, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>) -> std.types.List<std.nat.Nat>? {
   let labels = drawing_labels(intended: intended)
   let canonical = match orientation {
     OrientationResolved { hypothesis: _, order: o } => o
@@ -385,57 +364,57 @@ fn drawing_physical_population(intended: DimmIntendedPlacement, frame: ChassisVi
     Present { value: i } => match connector_at(order: order, from_left: i) { Present { value: c } => concat(acc, [c])  Absent => acc }
     Absent => acc
   })
-  let complete = length(xs: labels) > 0 && length(xs: connectors) == length(xs: labels)
+  let complete = std.algebra.length(xs: labels) > 0 && std.algebra.length(xs: connectors) == std.algebra.length(xs: labels)
   filter([connectors], _ => complete).first()
 }
 
 type DimmPlacementReadback
-  = PlacementReadbackMatches { run_id: Nat }
-  | PlacementReadbackDiffers { run_id: Nat, expected: List<DimmTrainedSlot> }
-  | PlacementReadbackUnevaluable { run_id: Nat }
+  = PlacementReadbackMatches { run_id: std.nat.Nat }
+  | PlacementReadbackDiffers { run_id: std.nat.Nat, expected: std.types.List<DimmTrainedSlot> }
+  | PlacementReadbackUnevaluable { run_id: std.nat.Nat }
 
-fn placement_readback(run_id: Nat, intended: DimmIntendedPlacement, trained: List<DimmTrainedSlot>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> DimmPlacementReadback? {
+fn placement_readback(run_id: std.nat.Nat, intended: DimmIntendedPlacement, trained: std.types.List<DimmTrainedSlot>, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> DimmPlacementReadback? {
   match intended {
     IntendedAtPhysicalConnectors { connectors: cs } => {
       let e = expected_firmware_readback(connectors: cs, live_sockets: board_sockets(banks: banks), banks: banks, pairs: pairs)
-      Present { value: if length(xs: e.unresolved) > 0 { PlacementReadbackUnevaluable { run_id: run_id } } else { if trained_sets_equal(a: e.predicted, b: trained) { PlacementReadbackMatches { run_id: run_id } } else { PlacementReadbackDiffers { run_id: run_id, expected: e.predicted } } } }
+      Present { value: if std.algebra.length(xs: e.unresolved) > 0 { PlacementReadbackUnevaluable { run_id: run_id } } else { if trained_sets_equal(a: e.predicted, b: trained) { PlacementReadbackMatches { run_id: run_id } } else { PlacementReadbackDiffers { run_id: run_id, expected: e.predicted } } } }
     }
     IntendedAsDescribed { description: _ } => Absent
     IntendedAtDrawingLabels { labels: _ } => Absent
   }
 }
 
-fn board_sockets(banks: List<MtCollinsDimmFigureBank>) -> List<Nat> {
+fn board_sockets(banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>) -> std.types.List<std.nat.Nat> {
   fold(banks, init: [], f: (acc, b) => if nat_member(xs: acc, x: b.processor_socket) { acc } else { concat(acc, [b.processor_socket]) })
 }
 
 type DimmSlotState = SlotPopulated | SlotEmpty | SlotDamaged
 
 type DimmSlotMapLine {
-  from_left: Nat
-  colour: NonEmptyStr
-  connector: Nat
-  socket: Nat
-  controller: Nat
+  from_left: std.nat.Nat
+  colour: std.types.NonEmptyStr
+  connector: std.nat.Nat
+  socket: std.nat.Nat
+  controller: std.nat.Nat
   state: DimmSlotState
 }
 
 type DimmSlotMapRefusal
   = SlotMapOrientationUnresolved { orientation: DimmOrientationOutcome }
   | SlotMapDamageUnresolved { candidates: DimmDamagedCandidates }
-  | SlotMapPopulationUsesDamaged { connectors: List<Nat> }
-  | SlotMapPopulationUnresolved { identity: MtCollinsDimmPopulationIdentity }
-  | SlotMapConnectorUnresolved { connector: Nat }
+  | SlotMapPopulationUsesDamaged { connectors: std.types.List<std.nat.Nat> }
+  | SlotMapPopulationUnresolved { identity: gunbc.mt_collins_dimm_physical_identity.MtCollinsDimmPopulationIdentity }
+  | SlotMapConnectorUnresolved { connector: std.nat.Nat }
 
 type DimmSlotMap
-  = SlotMapRendered { end: ChassisEnd, readback: List<DimmTrainedSlot>, lines: List<DimmSlotMapLine>, damage: DimmPopulationDamageStanding, agreement: DimmViewpointAgreement, text: String }
+  = SlotMapRendered { end: ChassisEnd, readback: std.types.List<DimmTrainedSlot>, lines: std.types.List<DimmSlotMapLine>, damage: DimmPopulationDamageStanding, agreement: DimmViewpointAgreement, text: String }
   | SlotMapRefused { refusal: DimmSlotMapRefusal }
 
-fn figure_population_identity(figure: BaseboardDimmFigure, population: MtCollinsDimmPopulationRow) -> MtCollinsDimmPopulationIdentity {
-  match figure { MtCollinsGettingStartedGuideFigures { guide: _ } => population_diagram_identity(population: population) }
+fn figure_population_identity(figure: gunbc.host.baseboard_dimm_figure.BaseboardDimmFigure, population: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow) -> gunbc.mt_collins_dimm_physical_identity.MtCollinsDimmPopulationIdentity {
+  match figure { gunbc.host.baseboard_dimm_figure.MtCollinsGettingStartedGuideFigures { guide: _ } => gunbc.mt_collins_dimm_physical_identity.population_diagram_identity(population: population) }
 }
 
-fn slot_colour(blue_connectors: List<Nat>, connector: Nat) -> NonEmptyStr {
+fn slot_colour(blue_connectors: std.types.List<std.nat.Nat>, connector: std.nat.Nat) -> std.types.NonEmptyStr {
   if nat_member(xs: blue_connectors, x: connector) { "blue" } else { "not blue" }
 }
 
@@ -453,9 +432,9 @@ fn agreement_text(agreement: DimmViewpointAgreement) -> String {
 fn bet_obligation(bet: DimmPhysicalFactStanding) -> String {
   match bet {
     VendorFigureFact { figure: _, standing: st } => match st {
-      TranscribedUncited { read_obligation: o } => o
-      CitedToAuthority { authority: _ } => "cited."
-      ObservedByReceipt { observed: _ } => "observed."
+      extdeps.external_authority.TranscribedUncited { read_obligation: o } => o
+      extdeps.external_authority.CitedToAuthority { authority: _ } => "cited."
+      extdeps.external_authority.ObservedByReceipt { observed: _ } => "observed."
     }
     OperatorByEyeReport { observed_on: _, relay: _, method: _ } => "not a vendor figure."
     FirmwareTrainedFact { run_id: _, artifact: _, roster_lines: _ } => "not a vendor figure."
@@ -484,13 +463,13 @@ fn damage_standing_text(standing: DimmPopulationDamageStanding) -> String {
   }
 }
 
-fn gap_text(gap: MtCollinsPhysicalIdentificationGap) -> String {
+fn gap_text(gap: gunbc.mt_collins_dimm_physical_identity.MtCollinsPhysicalIdentificationGap) -> String {
   match gap {
-    ConnectorSilkscreenNotEstablished { basis: _ } => "J numbers are derived, not read from board silkscreen."
-    PhysicalColourRoleNotEstablished { basis: _ } => "Colours are the operator's report for this unit, not a vendor legend."
+    gunbc.mt_collins_dimm_physical_identity.ConnectorSilkscreenNotEstablished { basis: _ } => "J numbers are derived, not read from board silkscreen."
+    gunbc.mt_collins_dimm_physical_identity.PhysicalColourRoleNotEstablished { basis: _ } => "Colours are the operator's report for this unit, not a vendor legend."
   }
 }
 
-fn readback_unresolved(population: MtCollinsDimmPopulationRow, live_sockets: List<Nat>, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> List<Nat> {
+fn readback_unresolved(population: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow, live_sockets: std.types.List<std.nat.Nat>, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> std.types.List<std.nat.Nat> {
   expected_firmware_readback(connectors: population.connectors, live_sockets: live_sockets, banks: banks, pairs: pairs).unresolved
 }

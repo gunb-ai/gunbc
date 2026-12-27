@@ -1,37 +1,35 @@
 module v2.test.claim.self_host_contract.program_partition_emitted_contract
 
-import v2.compiler.program_partition { partition_user_semantic_types_from_root, PartitionUserSemanticType }
-import v2.std.node { Node, Edge, Authored, Positional, TypeNode, ComputationNode, Conj, Disj, Value, node_synthetic, NotADeclaration }
 
-fn ppc_type_node_disj() -> Node {
-  node_synthetic(kind: TypeNode { connective: Disj }, children: [])
+fn ppc_type_node_disj() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Disj }, children: [])
 }
 
-fn ppc_type_node_conj() -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: [])
+fn ppc_type_node_conj() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
 }
 
-fn ppc_value_node() -> Node {
-  node_synthetic(kind: ComputationNode { behavior: Value }, children: [])
+fn ppc_value_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: [])
 }
 
-fn ppc_module_root() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn ppc_module_root() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^Shape }, target: ppc_type_node_disj(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^value_decl }, target: ppc_value_node(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^Shape }, target: ppc_type_node_conj(), declaration: NotADeclaration },
-      Edge { label: Positional, target: ppc_type_node_disj(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^Pair }, target: ppc_type_node_conj(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Shape }, target: ppc_type_node_disj(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^value_decl }, target: ppc_value_node(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Shape }, target: ppc_type_node_conj(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: ppc_type_node_disj(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Pair }, target: ppc_type_node_conj(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn ppc_is_disj(n: Node) -> Bool {
+fn ppc_is_disj(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: c } => match c {
-      Disj => true
+    v2.std.node.TypeNode { connective: c } => match c {
+      v2.std.node.Disj => true
       _ => false
     }
     _ => false
@@ -39,7 +37,7 @@ fn ppc_is_disj(n: Node) -> Bool {
 }
 
 fn program_partition_emitted_contract_holds(inject_fault: Bool) -> Bool {
-  let collected = partition_user_semantic_types_from_root(root: ppc_module_root())
+  let collected = v2.compiler.program_partition.partition_user_semantic_types_from_root(root: ppc_module_root())
   let names = collected |> map(t => t.name)
   let expected = if inject_fault { [^Shape, ^value_decl, ^Pair] } else { [^Shape, ^Pair] }
   names == expected

@@ -1,33 +1,27 @@
 module gunbc.fabric.fabric_storage_binding
 
-import std.types { String, NonEmptyStr }
-import gunbc.fabric.fabric_storage_address { fabric_storage_state_suffix, fabric_storage_route_prefix }
-import gunbc.fabric.fabric_storage_placement { fabric_storage_placement_under, FabricStoragePlacement, FabricStoragePlaced, FabricStoragePlacementRefused, FabricStorageUnplaced }
-import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization, prod_role_realization_refusal_detail }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageBindingUnplaced, FabricStorageBindingRefused, FabricStorageDoorSocket, FabricStorageServed }
 
-fn fabric_storage_placement() -> FabricStoragePlacement {
-  fabric_storage_placement_under(realization: prod_role_realization())
+fn fabric_storage_placement() -> gunbc.fabric.fabric_storage_placement.FabricStoragePlacement {
+  gunbc.fabric.fabric_storage_placement.fabric_storage_placement_under(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization())
 }
 
-fn fabric_storage_binding_for(placement: FabricStoragePlacement, executor: HostIdentity) -> FabricStorageBinding {
+fn fabric_storage_binding_for(placement: gunbc.fabric.fabric_storage_placement.FabricStoragePlacement, executor: product.host_identity.HostIdentity) -> gunbc.fabric.fabric_storage_client.FabricStorageBinding {
   match placement {
-    FabricStorageUnplaced => FabricStorageBindingUnplaced
-    FabricStoragePlacementRefused { cause: c } => FabricStorageBindingRefused { detail: join(["fabric storage placement refused: ", prod_role_realization_refusal_detail(cause: c)], "") as NonEmptyStr }
-    FabricStoragePlaced { host: h, instance: _, endpoint: e, door_socket: s } =>
-      if host_identity_eq(a: h, b: executor) {
-        FabricStorageDoorSocket { socket: s, route_prefix: fabric_storage_route_prefix as NonEmptyStr }
-      } else { FabricStorageServed { endpoint: e } }
+    gunbc.fabric.fabric_storage_placement.FabricStorageUnplaced => gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced
+    gunbc.fabric.fabric_storage_placement.FabricStoragePlacementRefused { cause: c } => gunbc.fabric.fabric_storage_client.FabricStorageBindingRefused { detail: join(["fabric storage placement refused: ", gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: c)], "") as std.types.NonEmptyStr }
+    gunbc.fabric.fabric_storage_placement.FabricStoragePlaced { host: h, instance: _, endpoint: e, door_socket: s } =>
+      if product.host_identity.host_identity_eq(a: h, b: executor) {
+        gunbc.fabric.fabric_storage_client.FabricStorageDoorSocket { socket: s, route_prefix: gunbc.fabric.fabric_storage_address.fabric_storage_route_prefix as std.types.NonEmptyStr }
+      } else { gunbc.fabric.fabric_storage_client.FabricStorageServed { endpoint: e } }
   }
 }
 
-fn fabric_state_storage_binding() -> FabricStorageBinding {
+fn fabric_state_storage_binding() -> gunbc.fabric.fabric_storage_client.FabricStorageBinding {
   match fabric_storage_placement() {
-    FabricStorageUnplaced => FabricStorageBindingUnplaced
-    FabricStoragePlacementRefused { cause: c } => FabricStorageBindingRefused { detail: join(["fabric storage placement refused: ", prod_role_realization_refusal_detail(cause: c)], "") as NonEmptyStr }
-    FabricStoragePlaced { host: _, instance: _, endpoint, door_socket: _ } => FabricStorageServed {
-      endpoint: concat(endpoint as String, fabric_storage_state_suffix) as NonEmptyStr,
+    gunbc.fabric.fabric_storage_placement.FabricStorageUnplaced => gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced
+    gunbc.fabric.fabric_storage_placement.FabricStoragePlacementRefused { cause: c } => gunbc.fabric.fabric_storage_client.FabricStorageBindingRefused { detail: join(["fabric storage placement refused: ", gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: c)], "") as std.types.NonEmptyStr }
+    gunbc.fabric.fabric_storage_placement.FabricStoragePlaced { host: _, instance: _, endpoint, door_socket: _ } => gunbc.fabric.fabric_storage_client.FabricStorageServed {
+      endpoint: concat(endpoint as String, gunbc.fabric.fabric_storage_address.fabric_storage_state_suffix) as std.types.NonEmptyStr,
     }
   }
 }

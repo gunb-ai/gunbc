@@ -1,36 +1,7 @@
 module test.claim.cargo_build_native_route_witness
 
-import std.types { Bool, List, String }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.compiler_entry {
-  CompilerEntryDriver,
-  NativeCliDriver,
-  NativeEffectClass,
-  NativeEffectDeclaration,
-  NativeEffectDenominator,
-  NativeAdmitOnly,
-  NativeAdmitAllExcept,
-  NativeOutgoingHttp,
-  native_compiler_route_denominator
-}
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.rust.cargo_build { cargo_program }
-import extdeps.rust.cargo_build_service {
-  CargoProgramWordResolved,
-  CargoProgramWordRefused,
-  cargo_build_program,
-  cargo_build_program_word,
-  cargo_program_word_text
-}
-import extdeps.tools.gnu_coreutils { cat_program }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture, inline_fixture_module_at,
-  row_count, selector_filtered, class_is, subject_contains, severity_either, cmp_at_least, measure_rows,
-}
-import test.claim.native_effect_realization_admission_witness { fx_run, refused_naming, admitted }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fx_spawn_service_source: String = "module nefx.spawn\nservice Spawner {\n  operation Run {\n    requires opaque\n    input { name: String }\n    output { out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", name] }\n    exit {\n      0 => Unit\n      nonzero => Unit\n    }\n  }\n}\n"
 
@@ -51,94 +22,94 @@ data fx_claim_docker_source: String = "module nefx.claim\nimport nefx.entry_driv
 data fx_declared_set_ruling_marker: String =
   "is outside the NativeCompilerRoute denominator (ruling: gunbc.design_ruling native_compiler_route_admits_the_declared_cargo_build)"
 
-fn admitted_declarations() -> List<String> {
-  match native_compiler_route_denominator.scope {
-    NativeAdmitOnly { admitted: rows } =>
+fn admitted_declarations() -> std.types.List<String> {
+  match std.compiler_entry.native_compiler_route_denominator.scope {
+    std.compiler_entry.NativeAdmitOnly { admitted: rows } =>
       rows |> map(r =>
         match r {
-          NativeEffectDeclaration { declaration: d } => concat(d.module_path, " ", d.decl_name)
-          NativeOutgoingHttp => "outgoing-http"
+          std.compiler_entry.NativeEffectDeclaration { declaration: d } => concat(d.module_path, " ", d.decl_name)
+          std.compiler_entry.NativeOutgoingHttp => "outgoing-http"
         })
-    NativeAdmitAllExcept { excluded: rows } =>
+    std.compiler_entry.NativeAdmitAllExcept { excluded: rows } =>
       rows |> map(r =>
         match r {
-          NativeEffectDeclaration { declaration: d } => concat("EXCLUDED ", d.module_path, " ", d.decl_name)
-          NativeOutgoingHttp => "EXCLUDED outgoing-http"
+          std.compiler_entry.NativeEffectDeclaration { declaration: d } => concat("EXCLUDED ", d.module_path, " ", d.decl_name)
+          std.compiler_entry.NativeOutgoingHttp => "EXCLUDED outgoing-http"
         })
   }
 }
 
 test fn the_compiler_route_declares_exactly_one_effect_and_not_yet_the_build() -> Bool {
   let rows = admitted_declarations()
-  match native_compiler_route_denominator.scope {
-    NativeAdmitOnly { admitted: _ } =>
+  match std.compiler_entry.native_compiler_route_denominator.scope {
+    std.compiler_entry.NativeAdmitOnly { admitted: _ } =>
       (rows |> count) == 1
       && (rows |> any(r => r == "extdeps.filesystem.filesystem_io Filesystem"))
       && !(rows |> any(r => r == "extdeps.rust.cargo_build_service CargoBuild"))
       && !(rows |> any(r => r == "outgoing-http"))
-    NativeAdmitAllExcept { excluded: _ } => false
+    std.compiler_entry.NativeAdmitAllExcept { excluded: _ } => false
   }
 }
 
 test fn the_declared_set_names_no_generic_exec_and_no_clock() -> Bool {
   let rows = admitted_declarations()
   (rows |> count) == 1
-  && !(rows |> any(r => string_contains(s: r, pattern: "shell.exec")))
-  && !(rows |> any(r => string_contains(s: r, pattern: "clock")))
+  && !(rows |> any(r => std.algebra.string_contains(s: r, pattern: "shell.exec")))
+  && !(rows |> any(r => std.algebra.string_contains(s: r, pattern: "clock")))
 }
 
 test fn the_program_word_resolves_the_declared_cargo_and_refuses_a_foreign_identity() -> Bool {
   let declared =
-    match cargo_build_program_word(program: cargo_build_program()) {
-      CargoProgramWordResolved { word: word } => cargo_program_word_text(word: word) == cargo_build_program().invocation
-      CargoProgramWordRefused { program: program, cause: cause } => false
+    match extdeps.rust.cargo_build_service.cargo_build_program_word(program: extdeps.rust.cargo_build_service.cargo_build_program()) {
+      extdeps.rust.cargo_build_service.CargoProgramWordResolved { word: word } => extdeps.rust.cargo_build_service.cargo_program_word_text(word: word) == extdeps.rust.cargo_build_service.cargo_build_program().invocation
+      extdeps.rust.cargo_build_service.CargoProgramWordRefused { program: program, cause: cause } => false
     }
   let foreign =
-    match cargo_build_program_word(program: cat_program()) {
-      CargoProgramWordResolved { word: word } => false
-      CargoProgramWordRefused { program: program, cause: cause } =>
-        program.invocation == cat_program().invocation
-        && string_contains(s: cause, pattern: "extdeps.rust.cargo_build_service cargo_build_program")
+    match extdeps.rust.cargo_build_service.cargo_build_program_word(program: extdeps.tools.gnu_coreutils.cat_program()) {
+      extdeps.rust.cargo_build_service.CargoProgramWordResolved { word: word } => false
+      extdeps.rust.cargo_build_service.CargoProgramWordRefused { program: program, cause: cause } =>
+        program.invocation == extdeps.tools.gnu_coreutils.cat_program().invocation
+        && std.algebra.string_contains(s: cause, pattern: "extdeps.rust.cargo_build_service cargo_build_program")
     }
   declared && foreign
 }
 
 test fn the_argv_module_and_the_service_read_one_cargo_identity() -> Bool {
-  cargo_program().invocation == cargo_build_program().invocation
+  extdeps.rust.cargo_build.cargo_program().invocation == extdeps.rust.cargo_build_service.cargo_build_program().invocation
 }
 
-test fn a_compiler_route_entry_reaching_an_unlisted_shell_service_refuses() -> CompileFixtureRow {
-  refused_naming(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_spawn_source, peers: [inline_fixture_module_at(path: "nefx/spawn.dag", content: fx_spawn_service_source)]),
+test fn a_compiler_route_entry_reaching_an_unlisted_shell_service_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.native_effect_realization_admission_witness.refused_naming(fixture: test.claim.native_effect_realization_admission_witness.fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_spawn_source, peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nefx/spawn.dag", content: fx_spawn_service_source)]),
     subject: concat("service nefx.spawn Spawner ", fx_declared_set_ruling_marker))
 }
 
-test data the_real_cargo_build_service_is_refused_on_the_compiler_route_until_its_binding_lands: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: fx_cli_real_cargo_source)),
-    selector: selector_filtered(class_filter: class_is("NativeEffectRealizationRefused"), subject_filter: subject_contains(subject_substring: "cargo_build_service CargoBuild"), severity: severity_either()),
-    cmp: cmp_at_least(),
+test data the_real_cargo_build_service_is_refused_on_the_compiler_route_until_its_binding_lands: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: fx_cli_real_cargo_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("NativeEffectRealizationRefused"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "cargo_build_service CargoBuild"), severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_rows(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows(),
   )
 
 
-test data the_census_path_observes_a_real_excluded_service: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: fx_cli_real_clock_source)),
-    selector: selector_filtered(class_filter: class_is("NativeEffectRealizationRefused"), subject_filter: subject_contains(subject_substring: "extdeps.clock Clock"), severity: severity_either()),
-    cmp: cmp_at_least(),
+test data the_census_path_observes_a_real_excluded_service: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: fx_cli_real_clock_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("NativeEffectRealizationRefused"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "extdeps.clock Clock"), severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_rows(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows(),
   )
 
 
-test fn a_compiler_route_entry_reaching_a_homonym_of_the_admitted_service_refuses() -> CompileFixtureRow {
-  refused_naming(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_homonym_cargo_build_source,
-    peers: [inline_fixture_module_at(path: "nefx/other.dag", content: fx_homonym_cargo_build_source)]),
+test fn a_compiler_route_entry_reaching_a_homonym_of_the_admitted_service_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.native_effect_realization_admission_witness.refused_naming(fixture: test.claim.native_effect_realization_admission_witness.fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_homonym_cargo_build_source,
+    peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nefx/other.dag", content: fx_homonym_cargo_build_source)]),
     subject: concat("service nefx.other CargoBuild ", fx_declared_set_ruling_marker))
 }
 
-test fn the_claim_route_still_admits_the_docker_cli_sibling() -> CompileFixtureRow {
-  admitted(fixture: fx_run(entry_path: "nefx/claim.dag", entry_source: fx_claim_docker_source,
-    peers: [inline_fixture_module_at(path: "extdeps/docker/cli_service.dag", content: fx_docker_cli_service_source)]))
+test fn the_claim_route_still_admits_the_docker_cli_sibling() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.native_effect_realization_admission_witness.admitted(fixture: test.claim.native_effect_realization_admission_witness.fx_run(entry_path: "nefx/claim.dag", entry_source: fx_claim_docker_source,
+    peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/docker/cli_service.dag", content: fx_docker_cli_service_source)]))
 }

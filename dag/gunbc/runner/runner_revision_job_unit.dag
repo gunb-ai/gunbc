@@ -1,88 +1,72 @@
 module gunbc.runner.runner_revision_job_unit
 
-import std.types { String, NonEmptyStr, List }
-import gunbc.runner.release_images_location { release_images_dir }
-import std.nat { nat_to_decimal_string }
-import std.measure { HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
-import gunbc.workspace_allocation { workspace_profile_vcpus, LargeWorkspace }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, Description, ServiceType, ExecMode, ServiceUser, ServiceSlice, WorkingDirectory,
-  Environment, ExecStart, Restart, TimeoutStopSec, NotInstallable, systemd_instance_name_specifier,
-}
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
-import gunbc.runner.runner_slot_allocation { revision_job_slots }
-import gunbc.runner.runner_microvm_slot_unit {
-  microvm_controller_owner, microvm_controller_slice_unit_name, microvm_locus_execstart, microvm_slot_lifecycle_intent,
-  microvm_slot_unit_timeout_stop_sec,
-}
-import gunbc.runner.runner_unit_file { runner_unit_teardown_directives }
 
-data revision_job_image_pinned_sha256: NonEmptyStr = "5c658ba6294668ab47319a3da20c896958e6977ab5155063ed1e8b362f24cf92" as NonEmptyStr
+data revision_job_image_pinned_sha256: std.types.NonEmptyStr = "5c658ba6294668ab47319a3da20c896958e6977ab5155063ed1e8b362f24cf92" as std.types.NonEmptyStr
 
 data revision_job_image_staging_root: String = "target/revision-job-image-artifact"
 
-fn revision_job_installed_image_root(release_dir: String) -> NonEmptyStr {
-  join([release_images_dir(release_dir: release_dir), "/revision-job/", revision_job_image_pinned_sha256 as String], "") as NonEmptyStr
+fn revision_job_installed_image_root(release_dir: String) -> std.types.NonEmptyStr {
+  join([gunbc.runner.release_images_location.release_images_dir(release_dir: release_dir), "/revision-job/", revision_job_image_pinned_sha256 as String], "") as std.types.NonEmptyStr
 }
 
 fn revision_job_installed_kernel(release_dir: String) -> String { concat(revision_job_installed_image_root(release_dir: release_dir), "/vmlinux") }
 fn revision_job_installed_rootfs(release_dir: String) -> String { concat(revision_job_installed_image_root(release_dir: release_dir), "/rootfs.ext4") }
 fn revision_job_installed_toolchain(release_dir: String) -> String { concat(revision_job_installed_image_root(release_dir: release_dir), "/toolchain") }
 
-data revision_job_state_root: NonEmptyStr = "/var/lib/gunbc/revision-job" as NonEmptyStr
-data revision_job_spec_dir: NonEmptyStr = "/var/lib/gunbc/revision-job/spec" as NonEmptyStr
-data revision_job_receipt_store: NonEmptyStr = "/var/lib/gunbc/revision-job/receipts" as NonEmptyStr
+data revision_job_state_root: std.types.NonEmptyStr = "/var/lib/gunbc/revision-job" as std.types.NonEmptyStr
+data revision_job_spec_dir: std.types.NonEmptyStr = "/var/lib/gunbc/revision-job/spec" as std.types.NonEmptyStr
+data revision_job_receipt_store: std.types.NonEmptyStr = "/var/lib/gunbc/revision-job/receipts" as std.types.NonEmptyStr
 
-fn revision_job_instance_dir(instance: String) -> NonEmptyStr { join([revision_job_state_root, "/", instance], "") as NonEmptyStr }
-fn revision_job_cache_dir(instance: String) -> NonEmptyStr { concat(revision_job_instance_dir(instance: instance), "/cache") as NonEmptyStr }
-fn revision_job_work_dir(instance: String) -> NonEmptyStr { concat(revision_job_instance_dir(instance: instance), "/work") as NonEmptyStr }
+fn revision_job_instance_dir(instance: String) -> std.types.NonEmptyStr { join([revision_job_state_root, "/", instance], "") as std.types.NonEmptyStr }
+fn revision_job_cache_dir(instance: String) -> std.types.NonEmptyStr { concat(revision_job_instance_dir(instance: instance), "/cache") as std.types.NonEmptyStr }
+fn revision_job_work_dir(instance: String) -> std.types.NonEmptyStr { concat(revision_job_instance_dir(instance: instance), "/work") as std.types.NonEmptyStr }
 fn revision_job_spec_path(instance: String) -> String { join([revision_job_spec_dir, "/", instance, ".env"], "") }
 
-data revision_job_runner_unit_template_name: NonEmptyStr = "gunbc-revision-job-runner@.service" as NonEmptyStr
+data revision_job_runner_unit_template_name: std.types.NonEmptyStr = "gunbc-revision-job-runner@.service" as std.types.NonEmptyStr
 
-fn revision_job_runner_unit_path() -> NonEmptyStr {
-  concat("/etc/systemd/system/", revision_job_runner_unit_template_name as String) as NonEmptyStr
+fn revision_job_runner_unit_path() -> std.types.NonEmptyStr {
+  concat("/etc/systemd/system/", revision_job_runner_unit_template_name as String) as std.types.NonEmptyStr
 }
 
-fn revision_job_runner_unit_instance_name(slot_instance: String) -> NonEmptyStr {
-  join(["gunbc-revision-job-runner@", slot_instance, ".service"], "") as NonEmptyStr
+fn revision_job_runner_unit_instance_name(slot_instance: String) -> std.types.NonEmptyStr {
+  join(["gunbc-revision-job-runner@", slot_instance, ".service"], "") as std.types.NonEmptyStr
 }
 
 data revision_job_entry_file: String = "dag/gunbc/runner/runner_revision_job_main.dag"
 data revision_job_entry_function: String = "revision_job_main"
 
-fn revision_job_vcpus() -> HardwareThreadCount {
-  hardware_thread_count(count: workspace_profile_vcpus(profile: LargeWorkspace))
+fn revision_job_vcpus() -> std.measure.HardwareThreadCount {
+  std.measure.hardware_thread_count(count: gunbc.workspace_allocation.workspace_profile_vcpus(profile: gunbc.workspace_allocation.LargeWorkspace))
 }
 
-fn revision_job_runner_unit_file(release_dir: String) -> SystemdUnitFile {
-  let instance = systemd_instance_name_specifier
-  ServiceUnitFile {
-    unit: [Description { text: join(["gunbc hermetic revision job (", instance, ")"], "") as NonEmptyStr }],
+fn revision_job_runner_unit_file(release_dir: String) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  let instance = extdeps.systemd.unit_file.systemd_instance_name_specifier
+  extdeps.systemd.unit_file.ServiceUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: join(["gunbc hermetic revision job (", instance, ")"], "") as std.types.NonEmptyStr }],
     service: concat([
-      ServiceType { mode: ExecMode },
-      ServiceUser { name: microvm_controller_owner },
-      ServiceSlice { name: microvm_controller_slice_unit_name },
-      WorkingDirectory { path: release_dir as NonEmptyStr },
-      Environment { assignment: join(["GUNBC_REVISION_JOB_SLOT=", instance], "") as NonEmptyStr },
-      Environment { assignment: concat("GUNBC_REVISION_JOB_SPEC=", revision_job_spec_path(instance: instance)) as NonEmptyStr },
-      Environment { assignment: join(["GUNBC_REVISION_JOB_RELEASE_DIR=", release_dir], "") as NonEmptyStr },
-      Environment { assignment: join(["GUNBC_REVISION_JOB_IMAGE_DIR=", revision_job_installed_image_root(release_dir: release_dir)], "") as NonEmptyStr },
-      Environment { assignment: join(["GUNBC_REVISION_JOB_IMAGE_SHA256=", revision_job_image_pinned_sha256 as String], "") as NonEmptyStr },
-      Environment { assignment: concat("GUNBC_REVISION_JOB_CACHE_DIR=", revision_job_cache_dir(instance: instance)) as NonEmptyStr },
-      Environment { assignment: concat("GUNBC_REVISION_JOB_WORK_DIR=", revision_job_work_dir(instance: instance)) as NonEmptyStr },
-      Environment { assignment: join(["GUNBC_REVISION_JOB_STORE_ROOT=", revision_job_receipt_store], "") as NonEmptyStr },
-      Environment { assignment: join(["GUNBC_REVISION_JOB_VCPUS=", nat_to_decimal_string(value: hardware_thread_count_value(t: revision_job_vcpus()))], "") as NonEmptyStr },
-      ExecStart { command: microvm_locus_execstart(release_dir: release_dir, entry: revision_job_entry_file, function: revision_job_entry_function) },
-      Restart { policy: "no" as NonEmptyStr },
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.ExecMode },
+      extdeps.systemd.unit_file.ServiceUser { name: gunbc.runner.runner_microvm_slot_unit.microvm_controller_owner },
+      extdeps.systemd.unit_file.ServiceSlice { name: gunbc.runner.runner_microvm_slot_unit.microvm_controller_slice_unit_name },
+      extdeps.systemd.unit_file.WorkingDirectory { path: release_dir as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join(["GUNBC_REVISION_JOB_SLOT=", instance], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: concat("GUNBC_REVISION_JOB_SPEC=", revision_job_spec_path(instance: instance)) as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join(["GUNBC_REVISION_JOB_RELEASE_DIR=", release_dir], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join(["GUNBC_REVISION_JOB_IMAGE_DIR=", revision_job_installed_image_root(release_dir: release_dir)], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join(["GUNBC_REVISION_JOB_IMAGE_SHA256=", revision_job_image_pinned_sha256 as String], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: concat("GUNBC_REVISION_JOB_CACHE_DIR=", revision_job_cache_dir(instance: instance)) as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: concat("GUNBC_REVISION_JOB_WORK_DIR=", revision_job_work_dir(instance: instance)) as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join(["GUNBC_REVISION_JOB_STORE_ROOT=", revision_job_receipt_store], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join(["GUNBC_REVISION_JOB_VCPUS=", std.nat.nat_to_decimal_string(value: std.measure.hardware_thread_count_value(t: revision_job_vcpus()))], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.ExecStart { command: gunbc.runner.runner_microvm_slot_unit.microvm_locus_execstart(release_dir: release_dir, entry: revision_job_entry_file, function: revision_job_entry_function) },
+      extdeps.systemd.unit_file.Restart { policy: "no" as std.types.NonEmptyStr },
     ], concat(
-      runner_unit_teardown_directives(intent: microvm_slot_lifecycle_intent()),
-      [TimeoutStopSec { duration: microvm_slot_unit_timeout_stop_sec() as NonEmptyStr }],
+      gunbc.runner.runner_unit_file.runner_unit_teardown_directives(intent: gunbc.runner.runner_microvm_slot_unit.microvm_slot_lifecycle_intent()),
+      [extdeps.systemd.unit_file.TimeoutStopSec { duration: gunbc.runner.runner_microvm_slot_unit.microvm_slot_unit_timeout_stop_sec() as std.types.NonEmptyStr }],
     )),
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn revision_job_host_instances(host: String) -> List<String> {
-  map(filter(revision_job_slots, s => (s.host as String) == host), s => runner_slot_instance_name(slot: s))
+fn revision_job_host_instances(host: String) -> std.types.List<String> {
+  map(filter(gunbc.runner.runner_slot_allocation.revision_job_slots, s => (s.host as String) == host), s => gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: s))
 }

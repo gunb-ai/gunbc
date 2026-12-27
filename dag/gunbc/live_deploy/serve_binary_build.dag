@@ -1,9 +1,5 @@
 module gunbc.live_deploy.serve_binary_build
 
-import std.types { List, String, Int, Bool }
-import std.content_hash { lower_hex_64 }
-import std.algebra { trim, list_append }
-import std.measure { ByteSize, byte_size, byte_size_count, second, second_count }
 
 type BuildSourceIdentity
   = BuildFromGitCheckout
@@ -22,18 +18,18 @@ fn serve_binary_build_target_dir_under(instance_root: String) -> String {
   join([instance_root, "/serve-build-target"], "")
 }
 
-fn serve_binary_identity_env(build: ServeBinaryBuild) -> List<String> {
+fn serve_binary_identity_env(build: ServeBinaryBuild) -> std.types.List<String> {
   match build.source_identity {
     BuildFromGitCheckout => []
     BuildFromMaterializedTree { tree_sha1 } => [join(["GUNBC_MATERIALIZED_TREE_IDENTITY=tree:sha1:", tree_sha1], "")]
   }
 }
 
-data serve_binary_build_memory_max: ByteSize = byte_size(17179869184)
-data serve_binary_build_memory_swap_max: ByteSize = byte_size(0)
+data serve_binary_build_memory_max: std.measure.ByteSize = std.measure.byte_size(17179869184)
+data serve_binary_build_memory_swap_max: std.measure.ByteSize = std.measure.byte_size(0)
 
 fn serve_binary_work_runtime_max_seconds(programs: Int) -> String {
-  to_string(second_count(s: second(count: 1800 * programs)))
+  to_string(std.measure.second_count(s: std.measure.second(count: 1800 * programs)))
 }
 
 fn serve_binary_built_path(build: ServeBinaryBuild) -> String {
@@ -48,22 +44,22 @@ fn serve_binary_previous_path(build: ServeBinaryBuild) -> String {
   join([build.install_path, ".prev"], "")
 }
 
-fn serve_binary_head_argv(build: ServeBinaryBuild) -> List<String> {
+fn serve_binary_head_argv(build: ServeBinaryBuild) -> std.types.List<String> {
   ["-C", build.repo_root, "rev-parse", "HEAD"]
 }
 
-fn serve_binary_work_scope_argv(programs: Int) -> List<String> {
+fn serve_binary_work_scope_argv(programs: Int) -> std.types.List<String> {
   [
     "--user", "--scope", "--quiet",
-    join(["-p", "MemoryMax=", to_string(byte_size_count(b: serve_binary_build_memory_max))], ""),
-    join(["-p", "MemorySwapMax=", to_string(byte_size_count(b: serve_binary_build_memory_swap_max))], ""),
+    join(["-p", "MemoryMax=", to_string(std.measure.byte_size_count(b: serve_binary_build_memory_max))], ""),
+    join(["-p", "MemorySwapMax=", to_string(std.measure.byte_size_count(b: serve_binary_build_memory_swap_max))], ""),
     join(["-p", "RuntimeMaxSec=", serve_binary_work_runtime_max_seconds(programs: programs)], ""),
   ]
 }
 
-fn serve_binary_build_argv(build: ServeBinaryBuild) -> List<String> {
-  list_append(
-    list_append(
+fn serve_binary_build_argv(build: ServeBinaryBuild) -> std.types.List<String> {
+  std.algebra.list_append(
+    std.algebra.list_append(
       concat(serve_binary_work_scope_argv(programs: 1), ["env", join(["CARGO_TARGET_DIR=", build.target_dir], "")]),
       serve_binary_identity_env(build: build),
     ),
@@ -74,15 +70,15 @@ fn serve_binary_build_argv(build: ServeBinaryBuild) -> List<String> {
   )
 }
 
-fn serve_binary_stage_argv(build: ServeBinaryBuild) -> List<String> {
+fn serve_binary_stage_argv(build: ServeBinaryBuild) -> std.types.List<String> {
   [serve_binary_built_path(build: build), serve_binary_staged_path(build: build)]
 }
 
-fn serve_binary_keep_previous_argv(build: ServeBinaryBuild) -> List<String> {
+fn serve_binary_keep_previous_argv(build: ServeBinaryBuild) -> std.types.List<String> {
   ["-f", build.install_path, serve_binary_previous_path(build: build)]
 }
 
-fn serve_binary_rename_argv(build: ServeBinaryBuild) -> List<String> {
+fn serve_binary_rename_argv(build: ServeBinaryBuild) -> std.types.List<String> {
   ["-f", serve_binary_staged_path(build: build), build.install_path]
 }
 
@@ -98,18 +94,18 @@ type ServeBinaryBuildVerdict
   | ServeBinaryRefusedReceiptSwap { detail: String }
 
 fn serve_binary_stderr_tail(stderr: String) -> String {
-  let t = trim(s: stderr)
+  let t = std.algebra.trim(s: stderr)
   let n = length(t)
   if n <= 2000 { t } else { substring(s: t, start: n - 2000, end: n) }
 }
 
 fn serve_binary_pre_install_verdict(build: ServeBinaryBuild, head_before: String, build_succeeded: Bool, build_stderr: String, head_after: String) -> ServeBinaryBuildVerdict {
-  if trim(s: head_before) != build.revision {
-    ServeBinaryRefusedHeadDriftBefore { found: trim(s: head_before) }
+  if std.algebra.trim(s: head_before) != build.revision {
+    ServeBinaryRefusedHeadDriftBefore { found: std.algebra.trim(s: head_before) }
   } else if !build_succeeded {
     ServeBinaryRefusedBuildFailed { stderr_tail: serve_binary_stderr_tail(stderr: build_stderr) }
-  } else if trim(s: head_after) != build.revision {
-    ServeBinaryRefusedHeadDriftAfter { found: trim(s: head_after) }
+  } else if std.algebra.trim(s: head_after) != build.revision {
+    ServeBinaryRefusedHeadDriftAfter { found: std.algebra.trim(s: head_after) }
   } else {
     ServeBinaryReadyToInstall
   }
@@ -124,9 +120,9 @@ type ServeBinaryDigestCheck
   | ServeBinaryDigestFaulted { fault: ServeBinaryDigestFault }
 
 fn serve_binary_digest_check(built_sha256: String, installed_sha256: String) -> ServeBinaryDigestCheck {
-  if trim(s: built_sha256) == "" || trim(s: installed_sha256) == "" {
+  if std.algebra.trim(s: built_sha256) == "" || std.algebra.trim(s: installed_sha256) == "" {
     ServeBinaryDigestFaulted { fault: ServeBinaryDigestUnread }
-  } else if trim(s: built_sha256) != trim(s: installed_sha256) {
+  } else if std.algebra.trim(s: built_sha256) != std.algebra.trim(s: installed_sha256) {
     ServeBinaryDigestFaulted { fault: ServeBinaryDigestsDiffer }
   } else {
     ServeBinaryDigestsAgree
@@ -140,14 +136,14 @@ fn serve_binary_digest_refusal(fault: ServeBinaryDigestFault) -> ServeBinaryBuil
   }
 }
 
-fn serve_binary_compiler_argv(repo_root: String, rustc: String) -> List<String> {
+fn serve_binary_compiler_argv(repo_root: String, rustc: String) -> std.types.List<String> {
   ["stage0", "verify-compiler", repo_root, rustc]
 }
 
 fn serve_binary_compiler_verified(success: Bool, stdout: String) -> Bool {
-  let stamp = trim(s: stdout)
+  let stamp = std.algebra.trim(s: stdout)
   success && starts_with(s: stamp, prefix: "sha256:") && string_length(s: stamp) == 71
-    && lower_hex_64(value: substring(s: stamp, start: 7, end: 71))
+    && std.content_hash.lower_hex_64(value: substring(s: stamp, start: 7, end: 71))
 }
 
 fn serve_binary_post_install_verdict(build: ServeBinaryBuild, built_sha256: String, installed_sha256: String, compiler_verified: Bool) -> ServeBinaryBuildVerdict {

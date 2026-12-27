@@ -1,23 +1,20 @@
 module gunbc.runner.runner_service_slot_release_admission
 
-import std.types { String, NonEmptyStr }
-import std.optional { Present, Absent }
-import gunbc.live_deploy.release_locus { ReleaseTreeReceiptRead, TreeReceiptUnreadable, TreeReceiptMalformed, TreeReceiptObserved }
 
 data service_slot_accepted_revision_env_name: String = "GUNBC_SERVICE_SLOT_ACCEPTED_REVISION"
 
 type ServiceSlotReleaseStanding
-  = ServiceSlotReleaseAccepted { revision: NonEmptyStr }
+  = ServiceSlotReleaseAccepted { revision: std.types.NonEmptyStr }
   | ServiceSlotReleaseRefused { cause: String }
 
-fn service_slot_release_admission(receipt: ReleaseTreeReceiptRead, accepted: String?) -> ServiceSlotReleaseStanding {
+fn service_slot_release_admission(receipt: gunbc.live_deploy.release_locus.ReleaseTreeReceiptRead, accepted: String?) -> ServiceSlotReleaseStanding {
   match accepted {
-    Absent => ServiceSlotReleaseRefused { cause: join([service_slot_accepted_revision_env_name, " is not set, so no accepted revision is known to compare the baked release against"], "") }
-    Present { value: a } =>
+    std.optional.Absent => ServiceSlotReleaseRefused { cause: join([service_slot_accepted_revision_env_name, " is not set, so no accepted revision is known to compare the baked release against"], "") }
+    std.optional.Present { value: a } =>
       match receipt {
-        TreeReceiptUnreadable { detail: d } => ServiceSlotReleaseRefused { cause: concat("the baked release's tree receipt is unreadable: ", d as String) }
-        TreeReceiptMalformed { detail: d } => ServiceSlotReleaseRefused { cause: concat("the baked release's tree receipt is malformed: ", d as String) }
-        TreeReceiptObserved { revision: r, installed_digest: _ } =>
+        gunbc.live_deploy.release_locus.TreeReceiptUnreadable { detail: d } => ServiceSlotReleaseRefused { cause: concat("the baked release's tree receipt is unreadable: ", d as String) }
+        gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail: d } => ServiceSlotReleaseRefused { cause: concat("the baked release's tree receipt is malformed: ", d as String) }
+        gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: _ } =>
           if (r as String) == a {
             ServiceSlotReleaseAccepted { revision: r }
           } else {

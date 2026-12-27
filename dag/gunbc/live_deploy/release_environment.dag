@@ -1,16 +1,13 @@
 module gunbc.live_deploy.release_environment
 
-import std.types { String, NonEmptyStr }
-import extdeps.systemd.unit_file { SystemdUnitFile, ServiceUnitFile, SystemdServiceDirective, Environment }
-import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
 
-fn installed_release_environment(release_dir: String) -> SystemdServiceDirective {
-  Environment { assignment: join([gunbc_workspace_root_env_name, "=", release_dir], "") as NonEmptyStr }
+fn installed_release_environment(release_dir: String) -> extdeps.systemd.unit_file.SystemdServiceDirective {
+  extdeps.systemd.unit_file.Environment { assignment: join([gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name, "=", release_dir], "") as std.types.NonEmptyStr }
 }
 
-fn installed_release_unit(file: SystemdUnitFile, release_dir: String) -> SystemdUnitFile {
+fn installed_release_unit(file: extdeps.systemd.unit_file.SystemdUnitFile, release_dir: String) -> extdeps.systemd.unit_file.SystemdUnitFile {
   match file {
-    ServiceUnitFile { unit, service, install } => ServiceUnitFile {
+    extdeps.systemd.unit_file.ServiceUnitFile { unit, service, install } => extdeps.systemd.unit_file.ServiceUnitFile {
       unit: unit, service: [installed_release_environment(release_dir: release_dir)] + service, install: install,
     }
     other => other

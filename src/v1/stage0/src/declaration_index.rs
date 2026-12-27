@@ -278,6 +278,8 @@ pub fn import_surface_has(record: &ModuleDeclarationRecord, name: &str) -> bool 
 pub enum DeclarationIntegrityKind {
     /// `import m { X }` and `m` declares, re-exports and varies no `X`.
     ImportMemberAbsent,
+    /// Authored imports have been removed from the governed source roots.
+    AuthoredImport,
     /// An authored `DeclarationRef` whose module path names no module in the corpus.
     CitedModuleAbsent,
     /// An authored `DeclarationRef` whose module exists and declares no such symbol.
@@ -301,6 +303,7 @@ pub enum DeclarationIntegrityKind {
 pub fn integrity_kind_label(kind: &DeclarationIntegrityKind) -> &'static str {
     match kind {
         DeclarationIntegrityKind::ImportMemberAbsent => "IMPORT-MEMBER-ABSENT",
+        DeclarationIntegrityKind::AuthoredImport => "AUTHORED-IMPORT",
         DeclarationIntegrityKind::CitedModuleAbsent => "CITED-MODULE-ABSENT",
         DeclarationIntegrityKind::CitedDeclarationAbsent => "CITED-DECLARATION-ABSENT",
         DeclarationIntegrityKind::CitedFieldAbsent => "CITED-FIELD-ABSENT",
@@ -439,7 +442,11 @@ fn bound_value(node: &Rc<Node>) -> Option<&Rc<Node>> {
 /// `citation_sites` and `resolvable_citations` are reported separately so a green names both
 /// denominators.
 fn citation_from_record_literal(node: &Rc<Node>, in_declaration: &str) -> Option<CitedSymbol> {
-    if node.name != DECLARATION_REF_TYPE || !is_record_literal(node) {
+    if !matches!(
+        node.name.as_str(),
+        DECLARATION_REF_TYPE | "std.decl_ref.DeclarationRef"
+    ) || !is_record_literal(node)
+    {
         return None;
     }
     let mut module_path = None;
@@ -465,7 +472,10 @@ fn citation_from_record_literal(node: &Rc<Node>, in_declaration: &str) -> Option
 
 /// `NamedField { field_name: "x" }` -> `Some("x")`; `WholeDeclaration` -> `None`.
 fn named_field_name(value: &Rc<Node>) -> Option<String> {
-    if value.name != "NamedField" {
+    if !matches!(
+        value.name.as_str(),
+        "NamedField" | "std.decl_ref.NamedField"
+    ) {
         return None;
     }
     value
@@ -478,20 +488,37 @@ fn named_field_name(value: &Rc<Node>) -> Option<String> {
 
 /// `decl_ref(m, n)` / `decl_field_ref(m, n, f)` — the constructors `std.decl_ref` owns.
 /// Arguments are read positionally OR by name, because both spellings are authored.
-fn citation_from_constructor_call(node: &Rc<Node>, in_declaration: &str) -> Option<CitedSymbol> {
-    if !is_call(node) {
-        return None;
-    }
+fn citation_from_constructor_call(
+    node: &Rc<Node>,
+    in_declaration: &str,
+    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<CitedSymbol> {
     let with_field = match node.name.as_str() {
         DECL_REF_FN => false,
         DECL_FIELD_REF_FN => true,
         _ => return None,
     };
+    // A qualified call has the module as child zero. Strip that child
+    // only for the actual declaration-reference constructors.
+    let offset = match &*node.expr_data {
+        ExprData::ExprCall { .. } => 0,
+        ExprData::ExprMethodCall { .. }
+            if dotted_chain(node.children.first()?, source_indices)?.as_str() == "std.decl_ref" =>
+        {
+            1
+        }
+        _ => return None,
+    };
     let arg = |index: usize, name: &str| -> Option<String> {
         node.children
             .iter()
+            .skip(offset)
             .find(|a| a.name == name)
-            .or_else(|| node.children.get(index).filter(|a| a.name.is_empty()))
+            .or_else(|| {
+                node.children
+                    .get(index + offset)
+                    .filter(|a| a.name.is_empty())
+            })
             .and_then(bound_value)
             .and_then(|v| expr_literal_string_optional(v.clone()))
     };
@@ -957,7 +984,7 @@ pub fn record_from_module(
         let in_declaration = authored_name_at(source_indices.clone(), item.clone());
         for_each_node(item, &mut |node| {
             if let Some(c) = citation_from_record_literal(node, &in_declaration)
-                .or_else(|| citation_from_constructor_call(node, &in_declaration))
+                .or_else(|| citation_from_constructor_call(node, &in_declaration, source_indices))
             {
                 cited.push(c);
             }
@@ -1667,6 +1694,30 @@ pub fn duplicate_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityF
         .collect()
 }
 
+/// These tests use the import itself as data. Removing an import-only edge,
+/// a re-export hop or the distinction between two arm lists erases the test.
+/// Ordinary claims and fixtures use the same policy as their subjects.
+pub fn import_syntax_specimen(path: &str) -> bool {
+    matches!(
+        path,
+        "dag/test/fixture/import_admission_pool_carrier.dag"
+            | "dag/test/fixture/import_view_union/wrapper.dag"
+            | "dag/test/fixture/imported_arms/relay_plain_fn.dag"
+            | "dag/test/fixture/imported_arms/relay_with_arms.dag"
+            | "dag/test/fixture/imported_arms/relay_without_arms.dag"
+            | "dag/test/fixture/reexport_owner_probe/b.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_both.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_import_only.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_type_imported.dag"
+            | "dag/test/fixture/unit_variant_binding/marker_relay.dag"
+            | "fixtures/native_emission_controls_optional_importer.dag"
+    ) || path.starts_with("test/fixture_roots/dependency_capture_import_spellings/")
+        || path.starts_with("test/fixture_roots/review_closure_import_spellings/")
+        || path.starts_with("test/fixture_roots/text_string_importer_census/")
+        || path.starts_with("test/fixture_roots/text_string_importer_census_literals/")
+        || path.starts_with("fixtures/free_call_pool_binding/")
+}
+
 /// Every finding, ordered so the report is stable across runs.
 /// Every finding DERIVABLE FROM THE INDEX ITSELF — the four arms whose subject is the tree
 /// that was swept, whatever tree that is.
@@ -1721,6 +1772,24 @@ pub fn index_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFindi
 pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
     let mut out = duplicate_findings(index);
     out.extend(import_member_findings(index));
+    // Source policy for the live corpus. Dedicated grammar fixtures and
+    // historical inputs still use the parser and its import-member checks.
+    for record in index.modules.values() {
+        if import_syntax_specimen(&record.rel_path) {
+            continue;
+        }
+        for import in &record.imports {
+            out.push(DeclarationIntegrityFinding {
+                kind: DeclarationIntegrityKind::AuthoredImport,
+                rel_path: record.rel_path.clone(),
+                offset: span_offset_in(&import.location, &record.rel_path),
+                message: format!(
+                    "qualify references to declarations in `{}` instead of importing the module",
+                    import.target
+                ),
+            });
+        }
+    }
     out.extend(cited_symbol_findings_against(
         index,
         &[
@@ -2257,8 +2326,9 @@ mod import_binding_authority_tests {
     #[test]
     fn declared_candidate_rivals_the_builtin_discriminates_by_row_fidelity() {
         use crate::v1_compiler_infer_lookup::declared_candidate_rivals_the_builtin;
+        use crate::v1_compiler_infer_sigs::CallableCandidate;
         use crate::v1_compiler_infer_sigs::CallableIdentity::{BuiltinCallable, DeclaredCallable};
-        use crate::v1_compiler_infer_sigs::{CallableCandidate, DeclaredCallableIdentity};
+        use crate::v1_std_core::DeclaredCallableIdentity;
 
         let candidate_for = |owner: &str, decl: &str| {
             Rc::new(CallableCandidate {

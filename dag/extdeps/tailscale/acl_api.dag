@@ -1,48 +1,43 @@
 module extdeps.tailscale.acl_api
 
-import std.types { Secret, NonEmptyStr, String, Bool, HttpStatus }
-import std.optional { Absent, Present }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "tailscale.com/api"
   }
 }
 
-data tailscale_api_openapi_document: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data tailscale_api_openapi_document: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "api.tailscale.com/api/v2?outputOpenapiSchema=true"
   }
 }
 
-data tailscale_go_client_acl_source: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data tailscale_go_client_acl_source: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/tailscale/tailscale/blob/main/client/tailscale/acl.go"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tailscale.acl_api",
       decl_name: "tailscale_policy_file_url",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [tailscale_api_openapi_document, tailscale_go_client_acl_source]
 }
 
-data tailscale_api_default_tailnet: NonEmptyStr = "-"
+data tailscale_api_default_tailnet: std.types.NonEmptyStr = "-"
 
-fn tailscale_policy_file_url(tailnet: NonEmptyStr) -> NonEmptyStr {
-  join(["https://api.tailscale.com/api/v2/tailnet/", tailnet as String, "/acl"], "") as NonEmptyStr
+fn tailscale_policy_file_url(tailnet: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["https://api.tailscale.com/api/v2/tailnet/", tailnet as String, "/acl"], "") as std.types.NonEmptyStr
 }
 
 fn tailscale_api_authorization_header_line(token: Secret) -> String {
@@ -53,7 +48,7 @@ fn tailscale_policy_file_get_headers(token: Secret) -> String {
   concat(tailscale_api_authorization_header_line(token: token), "Accept: application/json\n")
 }
 
-fn tailscale_policy_file_post_headers(token: Secret, etag: NonEmptyStr) -> String {
+fn tailscale_policy_file_post_headers(token: Secret, etag: std.types.NonEmptyStr) -> String {
   join([tailscale_api_authorization_header_line(token: token), "Accept: application/json\n", "If-Match: ", etag as String, "\n"], "")
 }
 
@@ -61,13 +56,13 @@ type TailscalePolicyFileAnswer
   = TailscalePolicyFileOk
   | TailscalePolicyFileInvalid
   | TailscalePolicyFilePreconditionFailed
-  | TailscalePolicyFileOtherStatus { status: HttpStatus }
+  | TailscalePolicyFileOtherStatus { status: std.types.HttpStatus }
   | TailscalePolicyFileNoStatus
 
-fn tailscale_policy_file_answer(status: HttpStatus?) -> TailscalePolicyFileAnswer {
+fn tailscale_policy_file_answer(status: std.types.HttpStatus?) -> TailscalePolicyFileAnswer {
   match status {
-    Absent => TailscalePolicyFileNoStatus
-    Present { value: s } =>
+    std.optional.Absent => TailscalePolicyFileNoStatus
+    std.optional.Present { value: s } =>
       if (s as Int) == 200 { TailscalePolicyFileOk }
       else if (s as Int) == 400 { TailscalePolicyFileInvalid }
       else if (s as Int) == 412 { TailscalePolicyFilePreconditionFailed }

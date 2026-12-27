@@ -1,19 +1,15 @@
 module v2.workflow.source_locus
 
-import std.types { String, Int, List }
-import std.algebra { fold_list, list_snoc_item }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.integer { int_to_decimal_string }
 
 type LineScan {
   next: Int
-  starts: List<Int>
+  starts: std.types.List<Int>
 }
 
-fn line_starts(text: String) -> List<Int> {
-  fold_list(xs: bytes_octets(b: utf8_encode_bytes(s: text)), empty: LineScan { next: 0, starts: [0] }, cons: fn(acc, o) {
+fn line_starts(text: String) -> std.types.List<Int> {
+  std.algebra.fold_list(xs: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text)), empty: LineScan { next: 0, starts: [0] }, cons: fn(acc, o) {
     if o == 10 {
-      LineScan { next: acc.next + 1, starts: list_snoc_item(xs: acc.starts, item: acc.next + 1) }
+      LineScan { next: acc.next + 1, starts: std.algebra.list_snoc_item(xs: acc.starts, item: acc.next + 1) }
     } else {
       LineScan { next: acc.next + 1, starts: acc.starts }
     }
@@ -25,11 +21,11 @@ type LocusScan {
   last_start: Int
 }
 
-fn locus_at(starts: List<Int>, offset: Int) -> String {
-  match fold_list(xs: starts, empty: LocusScan { lines: 0, last_start: 0 - 1 }, cons: fn(acc, st) {
+fn locus_at(starts: std.types.List<Int>, offset: Int) -> String {
+  match std.algebra.fold_list(xs: starts, empty: LocusScan { lines: 0, last_start: 0 - 1 }, cons: fn(acc, st) {
     if st <= offset { LocusScan { lines: acc.lines + 1, last_start: st } } else { acc }
   }) {
     LocusScan { lines: 0, last_start: _ } => "-"
-    LocusScan { lines: k, last_start: s } => int_to_decimal_string(value: k) + ":" + int_to_decimal_string(value: offset - s + 1)
+    LocusScan { lines: k, last_start: s } => std.integer.int_to_decimal_string(value: k) + ":" + std.integer.int_to_decimal_string(value: offset - s + 1)
   }
 }

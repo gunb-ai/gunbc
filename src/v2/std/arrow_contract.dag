@@ -1,126 +1,100 @@
 module v2.std.arrow_contract
 
-import std.effects { EffectClaim, ReadonlyClaim, IdempotentClaim }
-import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
-import std.types { List }
-import v2.std.node {
-  Atom,
-  Conj,
-  ComputationNode,
-  Edge,
-  Found,
-  Ambiguous,
-  NotFound,
-  Authored,
-  ArrowEffectClaimsEdge,
-  ArrowExecutionModeClaimEdge,
-  ArrowResourceRequirementsEdge,
-  Node,
-  Positional,
-  StructuralLabel,
-  Symbol,
-  TypeNode,
-  all_names_distinct,
-  core_edge_target_lookup,
-  symbol_intern_lexeme
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.algebra { count_roster_signature }
 
-fn effect_claim_label(claim: EffectClaim) -> Symbol {
+fn effect_claim_label(claim: std.effects.EffectClaim) -> v2.std.node.Symbol {
   match claim {
-    ReadonlyClaim => symbol_intern_lexeme(lexeme: "readonly")
-    IdempotentClaim => symbol_intern_lexeme(lexeme: "idempotent")
+    std.effects.ReadonlyClaim => v2.std.node.symbol_intern_lexeme(lexeme: "readonly")
+    std.effects.IdempotentClaim => v2.std.node.symbol_intern_lexeme(lexeme: "idempotent")
   }
 }
 
-fn hermetic_claim_label() -> Symbol {
-  symbol_intern_lexeme(lexeme: "hermetic")
+fn hermetic_claim_label() -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: "hermetic")
 }
 
-fn execution_mode_claims_label(mode: ExecutionMode, label: Symbol) -> Bool {
+fn execution_mode_claims_label(mode: std.execution_mode.ExecutionMode, label: v2.std.node.Symbol) -> Bool {
   match mode {
-    Hermetic => label == hermetic_claim_label()
-    Wet => false
-    Record => false
+    std.execution_mode.Hermetic => label == hermetic_claim_label()
+    std.execution_mode.Wet => false
+    std.execution_mode.Record => false
   }
 }
 
-fn effect_claim_label_is_admitted(label: Symbol) -> Bool {
-  (label == effect_claim_label(claim: ReadonlyClaim)) || (label == effect_claim_label(claim: IdempotentClaim))
+fn effect_claim_label_is_admitted(label: v2.std.node.Symbol) -> Bool {
+  (label == effect_claim_label(claim: std.effects.ReadonlyClaim)) || (label == effect_claim_label(claim: std.effects.IdempotentClaim))
 }
 
-fn execution_mode_claim_label_is_admitted(label: Symbol) -> Bool {
-  execution_mode_claims_label(mode: Hermetic, label: label)
+fn execution_mode_claim_label_is_admitted(label: v2.std.node.Symbol) -> Bool {
+  execution_mode_claims_label(mode: std.execution_mode.Hermetic, label: label)
 }
 
-fn arrow_contract_atom_is_self_named(label: Symbol, target: Node) -> Bool {
+fn arrow_contract_atom_is_self_named(label: v2.std.node.Symbol, target: v2.std.node.Node) -> Bool {
   match target.kind {
-    TypeNode { connective: Atom { identity: id } } => (id == label) && (count(target.children) == 0)
-    TypeNode { connective: _ } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => (id == label) && (count(target.children) == 0)
+    v2.std.node.TypeNode { connective: _ } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn arrow_effect_claim_edge_conforms(e: Edge) -> Bool {
+fn arrow_effect_claim_edge_conforms(e: v2.std.node.Edge) -> Bool {
   match e.label {
-    Positional => false
-    StructuralLabel { label: _ } => false
-    Authored { name: sym } => effect_claim_label_is_admitted(label: sym) && arrow_contract_atom_is_self_named(label: sym, target: e.target)
+    v2.std.node.Positional => false
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Authored { name: sym } => effect_claim_label_is_admitted(label: sym) && arrow_contract_atom_is_self_named(label: sym, target: e.target)
   }
 }
 
-fn arrow_effect_claims_target_conforms(claims: Node) -> Bool {
+fn arrow_effect_claims_target_conforms(claims: v2.std.node.Node) -> Bool {
   match claims.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       (count(claims.children) > 0)
-        && all_names_distinct(children: claims.children)
+        && v2.std.node.all_names_distinct(children: claims.children)
         && fold(claims.children, init: true, f: fn(acc, c) { acc && arrow_effect_claim_edge_conforms(e: c) })
-    TypeNode { connective: _ } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: _ } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn arrow_execution_mode_claim_target_conforms(mode: Node) -> Bool {
+fn arrow_execution_mode_claim_target_conforms(mode: v2.std.node.Node) -> Bool {
   match mode.kind {
-    TypeNode { connective: Atom { identity: id } } => execution_mode_claim_label_is_admitted(label: id) && (count(mode.children) == 0)
-    TypeNode { connective: _ } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => execution_mode_claim_label_is_admitted(label: id) && (count(mode.children) == 0)
+    v2.std.node.TypeNode { connective: _ } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn arrow_contract_conforms(children: List<Edge>) -> Bool {
+fn arrow_contract_conforms(children: std.types.List<v2.std.node.Edge>) -> Bool {
   arrow_effect_claims_edge_target_reads(children: children)
     && arrow_execution_mode_edge_target_reads(children: children)
     && arrow_resource_requirements_edge_target_reads(children: children)
 }
 
-fn arrow_resource_requirements_edge_target_reads(children: List<Edge>) -> Bool {
-  match core_edge_target_lookup(children: children, marker: ArrowResourceRequirementsEdge) {
-    Found { target: requirements } =>
+fn arrow_resource_requirements_edge_target_reads(children: std.types.List<v2.std.node.Edge>) -> Bool {
+  match v2.std.node.core_edge_target_lookup(children: children, marker: v2.std.node.ArrowResourceRequirementsEdge) {
+    v2.std.node.Found { target: requirements } =>
       match requirements.kind {
-        TypeNode { connective: Conj } => count(requirements.children) > 0
-        TypeNode { connective: Atom { identity: id } } =>
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } => count(requirements.children) > 0
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
           ((id == ^requirements_declared_none) || (id == ^requirements_opaque)) && (count(requirements.children) == 0)
         _ => false
       }
-    NotFound => true
-    Ambiguous => false
+    v2.std.node.NotFound => true
+    v2.std.node.Ambiguous => false
   }
 }
 
-fn arrow_effect_claims_edge_target_reads(children: List<Edge>) -> Bool {
-  match core_edge_target_lookup(children: children, marker: ArrowEffectClaimsEdge) {
-    Found { target: claims } => arrow_effect_claims_target_conforms(claims: claims)
-    NotFound => true
-    Ambiguous => false
+fn arrow_effect_claims_edge_target_reads(children: std.types.List<v2.std.node.Edge>) -> Bool {
+  match v2.std.node.core_edge_target_lookup(children: children, marker: v2.std.node.ArrowEffectClaimsEdge) {
+    v2.std.node.Found { target: claims } => arrow_effect_claims_target_conforms(claims: claims)
+    v2.std.node.NotFound => true
+    v2.std.node.Ambiguous => false
   }
 }
 
-fn arrow_execution_mode_edge_target_reads(children: List<Edge>) -> Bool {
-  match core_edge_target_lookup(children: children, marker: ArrowExecutionModeClaimEdge) {
-    Found { target: mode } => arrow_execution_mode_claim_target_conforms(mode: mode)
-    NotFound => true
-    Ambiguous => false
+fn arrow_execution_mode_edge_target_reads(children: std.types.List<v2.std.node.Edge>) -> Bool {
+  match v2.std.node.core_edge_target_lookup(children: children, marker: v2.std.node.ArrowExecutionModeClaimEdge) {
+    v2.std.node.Found { target: mode } => arrow_execution_mode_claim_target_conforms(mode: mode)
+    v2.std.node.NotFound => true
+    v2.std.node.Ambiguous => false
   }
 }

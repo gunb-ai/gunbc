@@ -1,26 +1,19 @@
 module v2.test.claim.parse.record_field_pun
 
-import v2.compiler.reference_conservation_admission { conservation_subject_of_text }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal }
-import v2.test.claim.type_param_binder_frame { tpb_assemble }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Hash, content_hash, symbol_lexeme }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn normalized_hash(tag: String, text: String) -> Optional<Hash> {
-  match conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).normalized {
-    Accepted { value: tree, diagnostics: _ } => Present { value: content_hash(n: tree.root) }
-    Rejected { diagnostics: _ } => Absent
+fn normalized_hash(tag: String, text: String) -> std.optional.Optional<v2.std.node.Hash> {
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).normalized {
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.Present { value: v2.std.node.content_hash(n: tree.root) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
 fn parse_refusal_reason_of(tag: String, text: String) -> String {
-  match conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).parsed {
-    Accepted { value: _, diagnostics: _ } => "ACCEPTED"
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal(d: d).reason)
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).parsed {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal(d: d).reason)
   }
 }
 
@@ -28,13 +21,13 @@ fn parsed_ok(tag: String, text: String) -> Bool {
   parse_refusal_reason_of(tag: tag, text: text) == "ACCEPTED"
 }
 
-fn same_tree(a: Optional<Hash>, b: Optional<Hash>) -> Bool {
+fn same_tree(a: std.optional.Optional<v2.std.node.Hash>, b: std.optional.Optional<v2.std.node.Hash>) -> Bool {
   match a {
-    Absent => false
-    Present { value: x } =>
+    std.optional.Absent => false
+    std.optional.Present { value: x } =>
       match b {
-        Absent => false
-        Present { value: y } => x == y
+        std.optional.Absent => false
+        std.optional.Present { value: y } => x == y
       }
   }
 }
@@ -135,9 +128,9 @@ fn assembly_source(body: String) -> String {
 }
 
 fn assembles(body: String) -> Bool {
-  match tpb_assemble(src: assembly_source(body: body)) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: assembly_source(body: body)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

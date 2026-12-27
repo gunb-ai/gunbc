@@ -1,144 +1,107 @@
 module gunbc.runner.runner_host_withdraw
 
-import std.types { String, NonEmptyStr, List, Bool, Int, EpochMs }
-import std.optional { Absent, Present }
-import std.measure { Second, second, second_count }
-import std.algebra { trim, list_flat_map }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_expected_host_env_name }
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextPreparation, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetSshExecutionContext, SshTarget }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_slot_actuation {
-  read_slot_over, SlotReadOutcome, SlotRead, SlotReadRefused, slot_is_masked, slot_state_active,
-  slot_actuation_settled, slot_actuation_outcome_wire, SlotActuationOutcome,
-}
-import gunbc.runner.runner_host_file_converge {
-  runner_host_file_subject_for_handle, RunnerHostFileSubjectAdmission, RunnerHostFileSubjectAdmitted, RunnerHostFileSubjectRefused,
-  RunnerHostFileSubject, runner_host_file_converge_attempt_raw, runner_slot_release_intakes_over,
-}
-import gunbc.runner.runner_host_cap_bracket {
-  bracket_start_over, BracketStartAt, BracketStartRefused,
-  acquire_bracket_over, BracketAcquisition, BracketAcquired, BracketNotAcquired,
-  drain_until_quiescent_over, BracketWaitStep, BracketDrained, BracketWaiting, BracketAdmissionNotClosed, BracketBoundExceeded,
-  release_owned_slots_over,
-  stop_admitted_listener_over, ListenerRestart, ListenerStopRefused, listener_restart_unit, listener_restart_refusal,
-  runner_host_cap_drain_policy, host_cap_drain_ticks, runner_host_cap_step_budget_env_name,
-  bracket_refusal_wire, HostCapBracketRefusal,
-  CertifiedListener,
-}
-import gunbc.runner.runner_host_withdraw_record {
-  WithdrawnRecord, WithdrawnCertification, WithdrawnRecordReading,
-  WithdrawnRecordAbsent, WithdrawnRecordUnreadable, WithdrawnRecordForeign, WithdrawnRecordOurs,
-  read_withdrawn_record, write_withdrawn_record, clear_withdrawn_record,
-  host_slots_all_masked_and_inactive_over,
-  runner_host_withdraw_identity, host_is_withdrawn, runner_host_withdraw_record_observe_line,
-}
-import gunbc.fleet.fleet_converge_executor_subject_split { fleet_converge_split_precheck, fleet_converge_split_read, SplitPrecheck, SplitOk, SplitRefused, SplitRefusalReason, fleet_converge_split_refusal_line }
 
-type WithdrawalRefusal = WithdrawalRefusalSubject { cause: String } | WithdrawalRefusalSplit { reason: String } | WithdrawalRefusalBudget { cause: String } | WithdrawalRefusalUnrecordable { cause: String } | WithdrawalRefusalHeldRecord { cause: String } | WithdrawalRefusalOwnershipUnproven { cause: String } | WithdrawalRefusalDrainNotClosed { listeners: List<NonEmptyStr>, causes: List<String> } | WithdrawalRefusalDrainBound { busy: List<NonEmptyStr>, unproven: List<NonEmptyStr>, waited: Second, stop_causes: List<String> } | WithdrawalRefusalMaskNotHeld { units: List<NonEmptyStr> } | WithdrawalRefusalStopRefused { units: List<NonEmptyStr>, causes: List<String> }
+type WithdrawalRefusal = WithdrawalRefusalSubject { cause: String } | WithdrawalRefusalSplit { reason: String } | WithdrawalRefusalBudget { cause: String } | WithdrawalRefusalUnrecordable { cause: String } | WithdrawalRefusalHeldRecord { cause: String } | WithdrawalRefusalOwnershipUnproven { cause: String } | WithdrawalRefusalDrainNotClosed { listeners: std.types.List<std.types.NonEmptyStr>, causes: std.types.List<String> } | WithdrawalRefusalDrainBound { busy: std.types.List<std.types.NonEmptyStr>, unproven: std.types.List<std.types.NonEmptyStr>, waited: std.measure.Second, stop_causes: std.types.List<String> } | WithdrawalRefusalMaskNotHeld { units: std.types.List<std.types.NonEmptyStr> } | WithdrawalRefusalStopRefused { units: std.types.List<std.types.NonEmptyStr>, causes: std.types.List<String> }
 
 type HostLeftAfterRefusal = HostLeftReadAdmitting | HostLeftAsRead { detail: String }
 
-type WithdrawalOutcome = Withdrawn { units: List<NonEmptyStr>, certified: List<WithdrawnCertification>, record_written: Bool } | WithdrawalRefused { refusal: WithdrawalRefusal, left: HostLeftAfterRefusal }
+type WithdrawalOutcome = Withdrawn { units: std.types.List<std.types.NonEmptyStr>, certified: std.types.List<gunbc.runner.runner_host_withdraw_record.WithdrawnCertification>, record_written: Bool } | WithdrawalRefused { refusal: WithdrawalRefusal, left: HostLeftAfterRefusal }
 
-type RestorationRefusal = RestorationRefusalSubject { cause: String } | RestorationRefusalSplit { reason: String } | RestorationRefusalNotWithheld { cause: String } | RestorationRefusalRecordForeign { key: String } | RestorationRefusalNotActive { units: List<NonEmptyStr>, detail: String } | RestorationRefusalRecordNotCleared { cause: String }
+type RestorationRefusal = RestorationRefusalSubject { cause: String } | RestorationRefusalSplit { reason: String } | RestorationRefusalNotWithheld { cause: String } | RestorationRefusalRecordForeign { key: String } | RestorationRefusalNotActive { units: std.types.List<std.types.NonEmptyStr>, detail: String } | RestorationRefusalRecordNotCleared { cause: String }
 
-type RestorationOutcome = Restored { units: List<NonEmptyStr>, record_cleared: Bool } | RestorationRefused { refusal: RestorationRefusal }
+type RestorationOutcome = Restored { units: std.types.List<std.types.NonEmptyStr>, record_cleared: Bool } | RestorationRefused { refusal: RestorationRefusal }
 
-fn slot_reads_admitting_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> Bool {
-  match read_slot_over(target: target, context: context, unit: unit) {
-    SlotRead { reading: r } => !slot_is_masked(r: r) && slot_state_active(active: r.active)
-    SlotReadRefused { reason: _ } => false
+fn slot_reads_admitting_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> Bool {
+  match gunbc.runner.runner_slot_actuation.read_slot_over(target: target, context: context, unit: unit) {
+    gunbc.runner.runner_slot_actuation.SlotRead { reading: r } => !gunbc.runner.runner_slot_actuation.slot_is_masked(r: r) && gunbc.runner.runner_slot_actuation.slot_state_active(active: r.active)
+    gunbc.runner.runner_slot_actuation.SlotReadRefused { reason: _ } => false
   }
 }
 
-fn withdraw_host_over(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, host: String, units: List<NonEmptyStr>, executor_runner_name: String?) -> WithdrawalOutcome {
+fn withdraw_host_over(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, units: std.types.List<std.types.NonEmptyStr>, executor_runner_name: String?) -> WithdrawalOutcome {
   let target = subject.target
-  match fleet_converge_split_precheck(executor_runner_name: executor_runner_name, subject_host: Present { value: host }) {
-    SplitRefused { reason: why } => WithdrawalRefused { refusal: WithdrawalRefusalSplit { reason: fleet_converge_split_refusal_line(reason: why) }, left: HostLeftAsRead { detail: "nothing was masked: the split precondition refused before the first leg" } }
-    SplitOk { executor_runner_name: _, subject_host: _ } => withdraw_host_split_ok(subject: subject, context: context, host: host, units: units)
+  match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_precheck(executor_runner_name: executor_runner_name, subject_host: (std.optional.Present { value: host })) {
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: why } => WithdrawalRefused { refusal: WithdrawalRefusalSplit { reason: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_refusal_line(reason: why) }, left: HostLeftAsRead { detail: "nothing was masked: the split precondition refused before the first leg" } }
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: _, subject_host: _ } => withdraw_host_split_ok(subject: subject, context: context, host: host, units: units)
   }
 }
 
-fn withdraw_host_split_ok(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, host: String, units: List<NonEmptyStr>) -> WithdrawalOutcome {
+fn withdraw_host_split_ok(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, units: std.types.List<std.types.NonEmptyStr>) -> WithdrawalOutcome {
   let target = subject.target
   match step_budget_seconds() {
-    Absent => WithdrawalRefused { refusal: WithdrawalRefusalBudget { cause: join(["the enclosing step did not declare its budget (the declared budget variable ", runner_host_cap_step_budget_env_name, " is unset or is not an integer)"], "") }, left: HostLeftAsRead { detail: "nothing was masked: the budget was unreadable before the first leg" } }
-    Present { value: seconds } =>
-      match bracket_start_over(policy: runner_host_cap_drain_policy, given: second(count: seconds)) {
-        BracketStartRefused { refusal: rf } =>
-          WithdrawalRefused { refusal: WithdrawalRefusalBudget { cause: bracket_refusal_wire(r: rf) }, left: HostLeftAsRead { detail: "nothing was masked: the budget verdict refused before the first leg" } }
-        BracketStartAt { started: started } =>
-          match read_withdrawn_record(host: host, expected_key: runner_host_withdraw_identity(host: host)) {
-            WithdrawnRecordForeign { key: held } =>
+    std.optional.Absent => WithdrawalRefused { refusal: WithdrawalRefusalBudget { cause: join(["the enclosing step did not declare its budget (the declared budget variable ", gunbc.runner.runner_host_cap_bracket.runner_host_cap_step_budget_env_name, " is unset or is not an integer)"], "") }, left: HostLeftAsRead { detail: "nothing was masked: the budget was unreadable before the first leg" } }
+    std.optional.Present { value: seconds } =>
+      match gunbc.runner.runner_host_cap_bracket.bracket_start_over(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy, given: std.measure.second(count: seconds)) {
+        gunbc.runner.runner_host_cap_bracket.BracketStartRefused { refusal: rf } =>
+          WithdrawalRefused { refusal: WithdrawalRefusalBudget { cause: gunbc.runner.runner_host_cap_bracket.bracket_refusal_wire(r: rf) }, left: HostLeftAsRead { detail: "nothing was masked: the budget verdict refused before the first leg" } }
+        gunbc.runner.runner_host_cap_bracket.BracketStartAt { started: started } =>
+          match gunbc.runner.runner_host_withdraw_record.read_withdrawn_record(host: host, expected_key: gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_identity(host: host)) {
+            gunbc.runner.runner_host_withdraw_record.WithdrawnRecordForeign { key: held } =>
               WithdrawalRefused { refusal: WithdrawalRefusalHeldRecord { cause: join(["the withdrawn record names another identity: ", held, "; withdraw refuses to overwrite a claim it cannot account for"], "") }, left: HostLeftAsRead { detail: "nothing was masked: the held record was refused before the first leg" } }
-            WithdrawnRecordUnreadable { cause: c } =>
+            gunbc.runner.runner_host_withdraw_record.WithdrawnRecordUnreadable { cause: c } =>
               WithdrawalRefused { refusal: WithdrawalRefusalHeldRecord { cause: join(["the withdrawn record exists but cannot be read, so its owner is unknown: ", c], "") }, left: HostLeftAsRead { detail: "nothing was masked: the unreadable record was refused before the first leg" } }
-            WithdrawnRecordAbsent => withdraw_legs(subject: subject, context: context, key: runner_host_withdraw_identity(host: host), host: host, units: units, started: started)
-            WithdrawnRecordOurs { record: _ } => withdraw_legs(subject: subject, context: context, key: runner_host_withdraw_identity(host: host), host: host, units: units, started: started)
+            gunbc.runner.runner_host_withdraw_record.WithdrawnRecordAbsent => withdraw_legs(subject: subject, context: context, key: gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_identity(host: host), host: host, units: units, started: started)
+            gunbc.runner.runner_host_withdraw_record.WithdrawnRecordOurs { record: _ } => withdraw_legs(subject: subject, context: context, key: gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_identity(host: host), host: host, units: units, started: started)
           }
       }
   }
 }
 
-fn withdraw_legs(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, key: String, host: String, units: List<NonEmptyStr>, started: EpochMs) -> WithdrawalOutcome {
+fn withdraw_legs(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, key: String, host: String, units: std.types.List<std.types.NonEmptyStr>, started: std.types.EpochMs) -> WithdrawalOutcome {
   let target = subject.target
-  match acquire_bracket_over(target: target, context: context, host: host, units: units) {
-    BracketNotAcquired { refusal: r } =>
-      WithdrawalRefused { refusal: WithdrawalRefusalOwnershipUnproven { cause: bracket_refusal_wire(r: r) }, left: read_back_host_state(target: target, context: context, units: units) }
-    BracketAcquired { owned: owned } =>
-      match drain_until_quiescent_over(target: target, context: context, host: host, observed: units, owned: owned, policy: runner_host_cap_drain_policy, ticks_left: host_cap_drain_ticks(policy: runner_host_cap_drain_policy), started: started) {
-        BracketDrained { certified: cs } => complete_withdraw(subject: subject, context: context, key: key, host: host, units: units, owned: owned, certified: cs)
-        BracketAdmissionNotClosed { listeners: ls, causes: cs } =>
+  match gunbc.runner.runner_host_cap_bracket.acquire_bracket_over(target: target, context: context, host: host, units: units) {
+    gunbc.runner.runner_host_cap_bracket.BracketNotAcquired { refusal: r } =>
+      WithdrawalRefused { refusal: WithdrawalRefusalOwnershipUnproven { cause: gunbc.runner.runner_host_cap_bracket.bracket_refusal_wire(r: r) }, left: read_back_host_state(target: target, context: context, units: units) }
+    gunbc.runner.runner_host_cap_bracket.BracketAcquired { owned: owned } =>
+      match gunbc.runner.runner_host_cap_bracket.drain_until_quiescent_over(target: target, context: context, host: host, observed: units, owned: owned, policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy, ticks_left: gunbc.runner.runner_host_cap_bracket.host_cap_drain_ticks(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy), started: started) {
+        gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: cs } => complete_withdraw(subject: subject, context: context, key: key, host: host, units: units, owned: owned, certified: cs)
+        gunbc.runner.runner_host_cap_bracket.BracketAdmissionNotClosed { listeners: ls, causes: cs } =>
           undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainNotClosed { listeners: ls, causes: cs })
-        BracketWaiting { ticks_left: _ } =>
-          undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainBound { busy: [], unproven: [], waited: runner_host_cap_drain_policy.wait_bound, stop_causes: [] })
-        BracketBoundExceeded { busy: b, unproven: u, stop_causes: sc } =>
-          undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainBound { busy: b, unproven: u, waited: runner_host_cap_drain_policy.wait_bound, stop_causes: sc })
+        gunbc.runner.runner_host_cap_bracket.BracketWaiting { ticks_left: _ } =>
+          undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainBound { busy: [], unproven: [], waited: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, stop_causes: [] })
+        gunbc.runner.runner_host_cap_bracket.BracketBoundExceeded { busy: b, unproven: u, stop_causes: sc } =>
+          undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainBound { busy: b, unproven: u, waited: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, stop_causes: sc })
       }
   }
 }
 
-fn slot_reads_masked_and_inactive(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> Bool {
-  host_slots_all_masked_and_inactive_over(target: target, context: context, units: [unit])
+fn slot_reads_masked_and_inactive(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> Bool {
+  gunbc.runner.runner_host_withdraw_record.host_slots_all_masked_and_inactive_over(target: target, context: context, units: [unit])
 }
 
-fn complete_withdraw(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, key: String, host: String, units: List<NonEmptyStr>, owned: List<NonEmptyStr>, certified: List<CertifiedListener>) -> WithdrawalOutcome {
+fn complete_withdraw(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, key: String, host: String, units: std.types.List<std.types.NonEmptyStr>, owned: std.types.List<std.types.NonEmptyStr>, certified: std.types.List<gunbc.runner.runner_host_cap_bracket.CertifiedListener>) -> WithdrawalOutcome {
   let target = subject.target
-  let rows = map(certified, c => WithdrawnCertification { unit: c.unit, registration: c.registration })
+  let rows = map(certified, c => gunbc.runner.runner_host_withdraw_record.WithdrawnCertification { unit: c.unit, registration: c.registration })
   let admitted = map(certified, c => c.unit)
-  let stops = map(filter(owned, x => any(admitted, a => a == x)), x => stop_admitted_listener_over(target: target, context: context, unit: x))
-  let stop_refused = filter(stops, r => match r { ListenerStopRefused { unit: _, cause: _ } => true _ => false })
+  let stops = map(filter(owned, x => any(admitted, a => a == x)), x => gunbc.runner.runner_host_cap_bracket.stop_admitted_listener_over(target: target, context: context, unit: x))
+  let stop_refused = filter(stops, r => match r { gunbc.runner.runner_host_cap_bracket.ListenerStopRefused { unit: _, cause: _ } => true _ => false })
   if length(stop_refused) > 0 {
-    undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalStopRefused { units: map(stop_refused, r => listener_restart_unit(r: r)), causes: list_flat_map(stop_refused, r => match listener_restart_refusal(r: r) { Present { value: why } => [why] Absent => [] }) })
+    undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalStopRefused { units: map(stop_refused, r => gunbc.runner.runner_host_cap_bracket.listener_restart_unit(r: r)), causes: std.algebra.list_flat_map(stop_refused, r => match gunbc.runner.runner_host_cap_bracket.listener_restart_refusal(r: r) { std.optional.Present { value: why } => [why] std.optional.Absent => [] }) })
   } else {
-  let written = write_withdrawn_record(host: host, r: WithdrawnRecord { key: key, host: host, units: units, certified: rows, at: clock_now_probed_at_or_unknown() as String })
+  let written = gunbc.runner.runner_host_withdraw_record.write_withdrawn_record(host: host, r: gunbc.runner.runner_host_withdraw_record.WithdrawnRecord { key: key, host: host, units: units, certified: rows, at: gunbc.clock_read.clock_now_probed_at_or_unknown() as String })
   if !written {
     undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalUnrecordable { cause: "the withdrawn record could not be written to the converged state directory; the host's converge state root may never have been converged" })
-  } else if host_slots_all_masked_and_inactive_over(target: target, context: context, units: units) {
+  } else if gunbc.runner.runner_host_withdraw_record.host_slots_all_masked_and_inactive_over(target: target, context: context, units: units) {
     Withdrawn { units: units, certified: rows, record_written: true }
   } else {
-    let _cleared = clear_withdrawn_record(host: host)
+    let _cleared = gunbc.runner.runner_host_withdraw_record.clear_withdrawn_record(host: host)
     undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalMaskNotHeld { units: filter(units, u => !slot_reads_masked_and_inactive(target: target, context: context, unit: u)) })
   }
   }
 }
 
-fn undo_then_refuse(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, host: String, owned: List<NonEmptyStr>, units: List<NonEmptyStr>, refusal: WithdrawalRefusal) -> WithdrawalOutcome {
+fn undo_then_refuse(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, owned: std.types.List<std.types.NonEmptyStr>, units: std.types.List<std.types.NonEmptyStr>, refusal: WithdrawalRefusal) -> WithdrawalOutcome {
   let target = subject.target
-  let outcomes = runner_slot_release_intakes_over(subject: subject, context: context, units: owned)
+  let outcomes = gunbc.runner.runner_host_file_converge.runner_slot_release_intakes_over(subject: subject, context: context, units: owned)
   let _kept = outcomes
-  let _cleared = clear_withdrawn_record(host: host)
+  let _cleared = gunbc.runner.runner_host_withdraw_record.clear_withdrawn_record(host: host)
   WithdrawalRefused { refusal: refusal, left: read_back_host_state(target: target, context: context, units: units) }
 }
 
-fn read_back_host_state(target: SshTarget, context: FleetSshExecutionContext, units: List<NonEmptyStr>) -> HostLeftAfterRefusal {
-  let still_masked_or_unread = filter(units, u => match read_slot_over(target: target, context: context, unit: u) {
-    SlotRead { reading: r } => slot_is_masked(r: r)
-    SlotReadRefused { reason: _ } => true
+fn read_back_host_state(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, units: std.types.List<std.types.NonEmptyStr>) -> HostLeftAfterRefusal {
+  let still_masked_or_unread = filter(units, u => match gunbc.runner.runner_slot_actuation.read_slot_over(target: target, context: context, unit: u) {
+    gunbc.runner.runner_slot_actuation.SlotRead { reading: r } => gunbc.runner.runner_slot_actuation.slot_is_masked(r: r)
+    gunbc.runner.runner_slot_actuation.SlotReadRefused { reason: _ } => true
   })
   if length(still_masked_or_unread) == 0 {
     HostLeftReadAdmitting
@@ -147,21 +110,21 @@ fn read_back_host_state(target: SshTarget, context: FleetSshExecutionContext, un
   }
 }
 
-fn restore_host_over(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, host: String, executor_runner_name: String?) -> RestorationOutcome {
+fn restore_host_over(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, executor_runner_name: String?) -> RestorationOutcome {
   let target = subject.target
-  match fleet_converge_split_precheck(executor_runner_name: executor_runner_name, subject_host: Present { value: host }) {
-    SplitRefused { reason: why } => RestorationRefused { refusal: RestorationRefusalSplit { reason: fleet_converge_split_refusal_line(reason: why) } }
-    SplitOk { executor_runner_name: _, subject_host: _ } => restore_host_split_ok(subject: subject, context: context, host: host)
+  match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_precheck(executor_runner_name: executor_runner_name, subject_host: (std.optional.Present { value: host })) {
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: why } => RestorationRefused { refusal: RestorationRefusalSplit { reason: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_refusal_line(reason: why) } }
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: _, subject_host: _ } => restore_host_split_ok(subject: subject, context: context, host: host)
   }
 }
 
-fn restore_host_split_ok(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, host: String) -> RestorationOutcome {
+fn restore_host_split_ok(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String) -> RestorationOutcome {
   let target = subject.target
-  match read_withdrawn_record(host: host, expected_key: runner_host_withdraw_identity(host: host)) {
-    WithdrawnRecordAbsent => RestorationRefused { refusal: RestorationRefusalNotWithheld { cause: "no withdrawn record is present: the host was never withdrawn through this mode (a hand mask is not this route's to lift)" } }
-    WithdrawnRecordUnreadable { cause: c } => RestorationRefused { refusal: RestorationRefusalNotWithheld { cause: concat("the withdrawn record is not trustworthy: ", c) } }
-    WithdrawnRecordForeign { key: k } => RestorationRefused { refusal: RestorationRefusalRecordForeign { key: k } }
-    WithdrawnRecordOurs { record: r } =>
+  match gunbc.runner.runner_host_withdraw_record.read_withdrawn_record(host: host, expected_key: gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_identity(host: host)) {
+    gunbc.runner.runner_host_withdraw_record.WithdrawnRecordAbsent => RestorationRefused { refusal: RestorationRefusalNotWithheld { cause: "no withdrawn record is present: the host was never withdrawn through this mode (a hand mask is not this route's to lift)" } }
+    gunbc.runner.runner_host_withdraw_record.WithdrawnRecordUnreadable { cause: c } => RestorationRefused { refusal: RestorationRefusalNotWithheld { cause: concat("the withdrawn record is not trustworthy: ", c) } }
+    gunbc.runner.runner_host_withdraw_record.WithdrawnRecordForeign { key: k } => RestorationRefused { refusal: RestorationRefusalRecordForeign { key: k } }
+    gunbc.runner.runner_host_withdraw_record.WithdrawnRecordOurs { record: r } =>
       if length(r.units) == 0 {
         RestorationRefused { refusal: RestorationRefusalNotWithheld { cause: "the withdrawn record names no units" } }
       } else {
@@ -170,46 +133,46 @@ fn restore_host_split_ok(subject: RunnerHostFileSubject, context: FleetSshExecut
   }
 }
 
-fn run_restore(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, host: String, units: List<NonEmptyStr>) -> RestorationOutcome {
+fn run_restore(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, units: std.types.List<std.types.NonEmptyStr>) -> RestorationOutcome {
   let target = subject.target
-  let outcomes = runner_slot_release_intakes_over(subject: subject, context: context, units: units)
-  let unsettled = filter(outcomes, o => !slot_actuation_settled(o: o))
+  let outcomes = gunbc.runner.runner_host_file_converge.runner_slot_release_intakes_over(subject: subject, context: context, units: units)
+  let unsettled = filter(outcomes, o => !gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: o))
   if length(unsettled) > 0 {
-    RestorationRefused { refusal: RestorationRefusalNotActive { units: units, detail: join(map(unsettled, o => slot_actuation_outcome_wire(o: o)), "; ") } }
+    RestorationRefused { refusal: RestorationRefusalNotActive { units: units, detail: join(map(unsettled, o => gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: o)), "; ") } }
   } else if all(units, u => slot_reads_admitting_over(target: target, context: context, unit: u)) {
-    if clear_withdrawn_record(host: host) { Restored { units: units, record_cleared: true } }
+    if gunbc.runner.runner_host_withdraw_record.clear_withdrawn_record(host: host) { Restored { units: units, record_cleared: true } }
     else { RestorationRefused { refusal: RestorationRefusalRecordNotCleared { cause: "the units read admitting but the withdrawn record could not be cleared; observe will keep reporting the host withdrawn until the record goes" } } }
   } else {
     RestorationRefused { refusal: RestorationRefusalNotActive { units: filter(units, u => !slot_reads_admitting_over(target: target, context: context, unit: u)), detail: "the release settled but the read-back does not show every unit unmasked and active" } }
   }
 }
 
-fn runner_host_withdraw_ci_wet() -> ProcessExit {
-  match fleet_converge_split_read() {
-    SplitRefused { reason: why } => exit_failure(reason: fleet_converge_split_refusal_line(reason: why))
-    SplitOk { executor_runner_name: executor_name, subject_host: raw_host } =>
-      match runner_host_file_subject_for_handle(raw: raw_host) {
-        RunnerHostFileSubjectRefused { cause: c } => finish_withdraw(host: raw_host, context_receipt: "", outcome: WithdrawalRefused { refusal: WithdrawalRefusalSubject { cause: c }, left: HostLeftAsRead { detail: "the subject was refused before any leg was issued" } })
-        RunnerHostFileSubjectAdmitted { subject: s } =>
-          match prepare_fleet_ssh_agent_context(attempt_raw: runner_host_file_converge_attempt_raw) {
-            FleetSshContextRefused { cause: c } => finish_withdraw(host: raw_host, context_receipt: "", outcome: WithdrawalRefused { refusal: WithdrawalRefusalSubject { cause: concat("the ssh context refused: ", c) }, left: HostLeftAsRead { detail: "the ssh context refused before any leg was issued" } })
-            FleetSshContextReady { context: context, receipt: context_receipt } =>
+fn runner_host_withdraw_ci_wet() -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_read() {
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: why } => std.process.exit_failure(reason: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_refusal_line(reason: why))
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: executor_name, subject_host: raw_host } =>
+      match gunbc.runner.runner_host_file_converge.runner_host_file_subject_for_handle(raw: raw_host) {
+        gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: c } => finish_withdraw(host: raw_host, context_receipt: "", outcome: WithdrawalRefused { refusal: WithdrawalRefusalSubject { cause: c }, left: HostLeftAsRead { detail: "the subject was refused before any leg was issued" } })
+        gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: s } =>
+          match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: gunbc.runner.runner_host_file_converge.runner_host_file_converge_attempt_raw) {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => finish_withdraw(host: raw_host, context_receipt: "", outcome: WithdrawalRefused { refusal: WithdrawalRefusalSubject { cause: concat("the ssh context refused: ", c) }, left: HostLeftAsRead { detail: "the ssh context refused before any leg was issued" } })
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: context_receipt } =>
               finish_withdraw(host: raw_host, context_receipt: context_receipt, outcome: withdraw_host_over(subject: s, context: context, host: raw_host, units: s.desired_units, executor_runner_name: executor_name))
           }
       }
   }
 }
 
-fn runner_host_restore_ci_wet() -> ProcessExit {
-  match fleet_converge_split_read() {
-    SplitRefused { reason: why } => exit_failure(reason: fleet_converge_split_refusal_line(reason: why))
-    SplitOk { executor_runner_name: executor_name, subject_host: raw_host } =>
-      match runner_host_file_subject_for_handle(raw: raw_host) {
-        RunnerHostFileSubjectRefused { cause: c } => finish_restore(host: raw_host, context_receipt: "", outcome: RestorationRefused { refusal: RestorationRefusalSubject { cause: c } })
-        RunnerHostFileSubjectAdmitted { subject: s } =>
-          match prepare_fleet_ssh_agent_context(attempt_raw: runner_host_file_converge_attempt_raw) {
-            FleetSshContextRefused { cause: c } => finish_restore(host: raw_host, context_receipt: "", outcome: RestorationRefused { refusal: RestorationRefusalSubject { cause: concat("the ssh context refused: ", c) } })
-            FleetSshContextReady { context: context, receipt: context_receipt } =>
+fn runner_host_restore_ci_wet() -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_read() {
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: why } => std.process.exit_failure(reason: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_refusal_line(reason: why))
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: executor_name, subject_host: raw_host } =>
+      match gunbc.runner.runner_host_file_converge.runner_host_file_subject_for_handle(raw: raw_host) {
+        gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: c } => finish_restore(host: raw_host, context_receipt: "", outcome: RestorationRefused { refusal: RestorationRefusalSubject { cause: c } })
+        gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: s } =>
+          match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: gunbc.runner.runner_host_file_converge.runner_host_file_converge_attempt_raw) {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => finish_restore(host: raw_host, context_receipt: "", outcome: RestorationRefused { refusal: RestorationRefusalSubject { cause: concat("the ssh context refused: ", c) } })
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: context_receipt } =>
               finish_restore(host: raw_host, context_receipt: context_receipt, outcome: restore_host_over(subject: s, context: context, host: raw_host, executor_runner_name: executor_name))
           }
       }
@@ -218,7 +181,7 @@ fn runner_host_restore_ci_wet() -> ProcessExit {
 
 fn withdraw_receipt_text(host: String, outcome: WithdrawalOutcome) -> String {
   join([
-    "runner_host_withdraw host=", host, " probed_at=", clock_now_probed_at_or_unknown() as String, "\n",
+    "runner_host_withdraw host=", host, " probed_at=", gunbc.clock_read.clock_now_probed_at_or_unknown() as String, "\n",
     match outcome {
       Withdrawn { units: us, certified: cs, record_written: w } =>
         join(["state=withdrawn units=", join(map(us, u => u as String), ","), " record=", if w { "written" } else { "unwritten" }, "\ncertified=", join(map(cs, c => join([c.unit as String, "=", c.registration as String], "")), ","), "\n"], "")
@@ -230,7 +193,7 @@ fn withdraw_receipt_text(host: String, outcome: WithdrawalOutcome) -> String {
 
 fn restore_receipt_text(host: String, outcome: RestorationOutcome) -> String {
   join([
-    "runner_host_restore host=", host, " probed_at=", clock_now_probed_at_or_unknown() as String, "\n",
+    "runner_host_restore host=", host, " probed_at=", gunbc.clock_read.clock_now_probed_at_or_unknown() as String, "\n",
     match outcome {
       Restored { units: us, record_cleared: c } => join(["state=admitting units=", join(map(us, u => u as String), ","), " record=", if c { "cleared" } else { "held" }, "\n"], "")
       RestorationRefused { refusal: r } => join(["state=refused refusal=", restoration_refusal_wire(r: r), "\n"], "")
@@ -247,7 +210,7 @@ fn withdrawal_refusal_wire(r: WithdrawalRefusal) -> String {
     WithdrawalRefusalHeldRecord { cause: c } => join(["held-record: ", c], "")
     WithdrawalRefusalOwnershipUnproven { cause: c } => join(["ownership-unproven: ", c], "")
     WithdrawalRefusalDrainNotClosed { listeners: ls, causes: cs } => join(["drain-admission-not-closed listeners=", join(map(ls, u => u as String), ","), " causes=[", join(cs, "; "), "]"], "")
-    WithdrawalRefusalDrainBound { busy: b, unproven: u, waited: w, stop_causes: sc } => join(["drain-bound busy=", join(map(b, x => x as String), ","), " unproven=", join(map(u, x => x as String), ","), " waited=", to_string(second_count(s: w)), if length(sc) > 0 { concat(" stop-refused=", join(sc, " ; ")) } else { "" }], "")
+    WithdrawalRefusalDrainBound { busy: b, unproven: u, waited: w, stop_causes: sc } => join(["drain-bound busy=", join(map(b, x => x as String), ","), " unproven=", join(map(u, x => x as String), ","), " waited=", to_string(std.measure.second_count(s: w)), if length(sc) > 0 { concat(" stop-refused=", join(sc, " ; ")) } else { "" }], "")
     WithdrawalRefusalMaskNotHeld { units: us } => join(["mask-not-held units=", join(map(us, u => u as String), ",")], "")
     WithdrawalRefusalStopRefused { units: us, causes: cs } => join(["listener-stop-refused units=", join(map(us, u => u as String), ","), " causes=[", join(cs, "; "), "]"], "")
   }
@@ -271,27 +234,27 @@ fn restoration_refusal_wire(r: RestorationRefusal) -> String {
   }
 }
 
-fn finish_withdraw(host: String, context_receipt: String, outcome: WithdrawalOutcome) -> ProcessExit {
+fn finish_withdraw(host: String, context_receipt: String, outcome: WithdrawalOutcome) -> std.process.ProcessExit {
   let body = join([context_receipt, withdraw_receipt_text(host: host, outcome: outcome)], "")
-  let w = Filesystem.Write(path: gunbc_ci_runner_host_withdraw_receipt_path, content: body)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc_ci_runner_host_withdraw_receipt_path, content: body)
   if !w.success {
-    exit_failure(reason: join(["runner_host_withdraw: receipt write failed: ", w.error, "\n", body], ""))
+    std.process.exit_failure(reason: join(["runner_host_withdraw: receipt write failed: ", w.error, "\n", body], ""))
   } else if withdrawal_succeeded(o: outcome) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: body)
+    std.process.exit_failure(reason: body)
   }
 }
 
-fn finish_restore(host: String, context_receipt: String, outcome: RestorationOutcome) -> ProcessExit {
+fn finish_restore(host: String, context_receipt: String, outcome: RestorationOutcome) -> std.process.ProcessExit {
   let body = join([context_receipt, restore_receipt_text(host: host, outcome: outcome)], "")
-  let w = Filesystem.Write(path: gunbc_ci_runner_host_restore_receipt_path, content: body)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc_ci_runner_host_restore_receipt_path, content: body)
   if !w.success {
-    exit_failure(reason: join(["runner_host_restore: receipt write failed: ", w.error, "\n", body], ""))
+    std.process.exit_failure(reason: join(["runner_host_restore: receipt write failed: ", w.error, "\n", body], ""))
   } else if restoration_succeeded(o: outcome) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: body)
+    std.process.exit_failure(reason: body)
   }
 }
 
@@ -299,9 +262,9 @@ fn withdrawal_succeeded(o: WithdrawalOutcome) -> Bool { match o { Withdrawn { un
 fn restoration_succeeded(o: RestorationOutcome) -> Bool { match o { Restored { units: us, record_cleared: c } => length(us) > 0 && c _ => false } }
 
 fn step_budget_seconds() -> Int? {
-  match actions_variable_read(name: runner_host_cap_step_budget_env_name) {
-    ActionsVariablePresent { value: v } => parse_int(s: trim(s: v))
-    ActionsVariableAbsent { variable: _, detail: _ } => none
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.runner.runner_host_cap_bracket.runner_host_cap_step_budget_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => parse_int(s: std.algebra.trim(s: v))
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } => none
   }
 }
 

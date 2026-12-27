@@ -1,122 +1,80 @@
 module test.claim.build_selection_witness
 
-import extdeps.ampere.mt_collins_product_brief.memory_population {
-  MtCollinsChannelPopulationRole, mt_collins_channel_population_roles, PopulationRolesResolved, PopulationRolesRefused,
-}
-import product.build_fulfillment { MemoryFulfillmentContext, BuildResolution }
-import gunbc.host.memory_change_evaluation { evaluate_memory_change, ProductionMemoryPurchase }
-import gunbc.host.mtcollins_memory_change { mtcollins_witnessed_configuration, mtcollins_replay_proposal, mtcollins_memory_evidence_from_capture }
 
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import extdeps.currency.currency { Eur, Usd }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.measure { Bandwidth, ByteSize, MoneyOnce, Watt, byte_size, money_amount_micro, watt }
-import std.pareto {
-  DominatedBy,
-  NotComputable,
-  PendingEvidence,
-  ProvisionallyNonDominated,
-  SelectionRefused,
-}
-import product.build_fulfillment {
-  BomLine,
-  CashDerived,
-  CashNoPurchaseLines,
-  CashRefused,
-  CashLineUnfulfilled,
-  ConstructibleCeiling,
-  CeilingDerived,
-  CeilingUnconstrainedByAnyLine,
-  CompatibilityUnread,
-  LineResolution,
-  LineResolved,
-  MemoryModule,
-  NewPurchase,
-  OwnedInventory,
-  Processor,
-}
-import product.build_selection {
-  BuildCandidate,
-  build_selection_axes,
-  build_standing,
-  project_entry,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data cheap_ref: DeclarationRef = decl_ref(module_path: "test.claim.build_selection_witness", decl_name: "cheap_build")
-data dear_ref: DeclarationRef = decl_ref(module_path: "test.claim.build_selection_witness", decl_name: "dear_build")
-data pending_ref: DeclarationRef = decl_ref(module_path: "test.claim.build_selection_witness", decl_name: "pending_build")
-data part_ref: DeclarationRef = decl_ref(module_path: "extdeps.memory.types", decl_name: "DramModuleCatalogRow")
+data cheap_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.build_selection_witness", decl_name: "cheap_build")
+data dear_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.build_selection_witness", decl_name: "dear_build")
+data pending_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.build_selection_witness", decl_name: "pending_build")
+data part_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.memory.types", decl_name: "DramModuleCatalogRow")
 
-fn usd_micros(count: Nat) -> MoneyOnce {
-  MoneyOnce { amount: money_amount_micro(count: count), currency: Usd }
+fn usd_micros(count: std.nat.Nat) -> std.measure.MoneyOnce {
+  std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: count), currency: extdeps.currency.currency.Usd }
 }
 
-data one_terabyte: ByteSize = byte_size(count: 1099511627776)
-data half_terabyte: ByteSize = byte_size(count: 549755813888)
+data one_terabyte: std.measure.ByteSize = std.measure.byte_size(count: 1099511627776)
+data half_terabyte: std.measure.ByteSize = std.measure.byte_size(count: 549755813888)
 
-fn purchase_line() -> BomLine {
-  BomLine {
-    role: MemoryModule,
+fn purchase_line() -> product.build_fulfillment.BomLine {
+  product.build_fulfillment.BomLine {
+    role: product.build_fulfillment.MemoryModule,
     part: part_ref,
-    display_label: "memory modules" as NonEmptyStr,
+    display_label: "memory modules" as std.types.NonEmptyStr,
     quantity_per_build: 32,
   }
 }
 
-fn selection_fixture_resolution(fixture_roles: List<MtCollinsChannelPopulationRole>, lines: List<LineResolution>, ceiling: ConstructibleCeiling) -> BuildResolution {
-  BuildResolution {
-    memory_context: MemoryFulfillmentContext {
-      assessment: evaluate_memory_change(proposal: mtcollins_replay_proposal(configuration: mtcollins_witnessed_configuration(roles: fixture_roles)), evidence: mtcollins_memory_evidence_from_capture(configuration: mtcollins_witnessed_configuration(roles: fixture_roles), payload: "")),
-      purpose: ProductionMemoryPurchase,
+fn selection_fixture_resolution(fixture_roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>, lines: std.types.List<product.build_fulfillment.LineResolution>, ceiling: product.build_fulfillment.ConstructibleCeiling) -> product.build_fulfillment.BuildResolution {
+  product.build_fulfillment.BuildResolution {
+    memory_context: product.build_fulfillment.MemoryFulfillmentContext {
+      assessment: gunbc.host.memory_change_evaluation.evaluate_memory_change(proposal: gunbc.host.mtcollins_memory_change.mtcollins_replay_proposal(configuration: gunbc.host.mtcollins_memory_change.mtcollins_witnessed_configuration(roles: fixture_roles)), evidence: gunbc.host.mtcollins_memory_change.mtcollins_memory_evidence_from_capture(configuration: gunbc.host.mtcollins_memory_change.mtcollins_witnessed_configuration(roles: fixture_roles), payload: "")),
+      purpose: gunbc.host.memory_change_evaluation.ProductionMemoryPurchase,
     },
     lines: lines,
     ceiling: ceiling,
   }
 }
 
-fn candidate(fixture_roles: List<MtCollinsChannelPopulationRole>,
-  identity: DeclarationRef,
-  label: NonEmptyStr,
-  capacity: ByteSize,
-  cash: MoneyOnce,
-  builds: Nat,
-  wall_power: Watt,
-  bandwidth: Bandwidth,
-) -> BuildCandidate {
-  BuildCandidate {
+fn candidate(fixture_roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>,
+  identity: std.decl_ref.DeclarationRef,
+  label: std.types.NonEmptyStr,
+  capacity: std.measure.ByteSize,
+  cash: std.measure.MoneyOnce,
+  builds: std.nat.Nat,
+  wall_power: std.measure.Watt,
+  bandwidth: std.measure.Bandwidth,
+) -> product.build_selection.BuildCandidate {
+  product.build_selection.BuildCandidate {
     identity: identity,
     display_label: label,
     memory_capacity: capacity,
     wall_power: wall_power,
     memory_bandwidth: bandwidth,
-    resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: CeilingDerived { builds: builds, bottlenecks: [purchase_line()], bottleneck_units: builds * 32 }),
-    cash: CashDerived { cash: cash },
+    resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: product.build_fulfillment.CeilingDerived { builds: builds, bottlenecks: [purchase_line()], bottleneck_units: builds * 32 }),
+    cash: product.build_fulfillment.CashDerived { cash: cash },
   }
 }
 
-fn cheap_build(fixture_roles: List<MtCollinsChannelPopulationRole>) -> BuildCandidate {
-  candidate(fixture_roles: fixture_roles, identity: cheap_ref, label: "cheap" as NonEmptyStr, capacity: one_terabyte, cash: usd_micros(count: 1000000), builds: 31, wall_power: watt(count: 300), bandwidth: Bandwidth { count: 204800000000 })
+fn cheap_build(fixture_roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>) -> product.build_selection.BuildCandidate {
+  candidate(fixture_roles: fixture_roles, identity: cheap_ref, label: "cheap" as std.types.NonEmptyStr, capacity: one_terabyte, cash: usd_micros(count: 1000000), builds: 31, wall_power: std.measure.watt(count: 300), bandwidth: std.measure.Bandwidth { count: 204800000000 })
 }
 
-fn dear_build(fixture_roles: List<MtCollinsChannelPopulationRole>) -> BuildCandidate {
-  candidate(fixture_roles: fixture_roles, identity: dear_ref, label: "dear" as NonEmptyStr, capacity: half_terabyte, cash: usd_micros(count: 9000000), builds: 30, wall_power: watt(count: 400), bandwidth: Bandwidth { count: 187712000000 })
+fn dear_build(fixture_roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>) -> product.build_selection.BuildCandidate {
+  candidate(fixture_roles: fixture_roles, identity: dear_ref, label: "dear" as std.types.NonEmptyStr, capacity: half_terabyte, cash: usd_micros(count: 9000000), builds: 30, wall_power: std.measure.watt(count: 400), bandwidth: std.measure.Bandwidth { count: 187712000000 })
 }
 
 test fn w_the_axes_are_the_five_the_pipeline_funds() -> Bool {
-  count(build_selection_axes()) == 5
+  count(product.build_selection.build_selection_axes()) == 5
 }
 
 test fn w_a_strictly_worse_candidate_is_dominated() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      match build_standing(subject: dear_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), dear_build(fixture_roles: fixture_roles)], declared: Usd) {
-        DominatedBy { dominators: ds } => count(ds) == 1
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      match product.build_selection.build_standing(subject: dear_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), dear_build(fixture_roles: fixture_roles)], declared: extdeps.currency.currency.Usd) {
+        std.pareto.DominatedBy { dominators: ds } => count(ds) == 1
         _ => false
       }
     }
@@ -124,11 +82,11 @@ test fn w_a_strictly_worse_candidate_is_dominated() -> Bool {
 }
 
 test fn w_the_better_candidate_stands_on_the_frontier() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      match build_standing(subject: cheap_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), dear_build(fixture_roles: fixture_roles)], declared: Usd) {
-        ProvisionallyNonDominated { sensitivities: _ } => true
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      match product.build_selection.build_standing(subject: cheap_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), dear_build(fixture_roles: fixture_roles)], declared: extdeps.currency.currency.Usd) {
+        std.pareto.ProvisionallyNonDominated { sensitivities: _ } => true
         _ => false
       }
     }
@@ -136,45 +94,45 @@ test fn w_the_better_candidate_stands_on_the_frontier() -> Bool {
 }
 
 test fn w_a_tradeoff_is_not_a_domination() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      let tradeoff = candidate(fixture_roles: fixture_roles, identity: dear_ref, label: "tradeoff" as NonEmptyStr, capacity: half_terabyte, cash: usd_micros(count: 100000), builds: 31, wall_power: watt(count: 300), bandwidth: Bandwidth { count: 204800000000 })
-      match build_standing(subject: tradeoff, field: [cheap_build(fixture_roles: fixture_roles), tradeoff], declared: Usd) {
-        ProvisionallyNonDominated { sensitivities: _ } => true
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      let tradeoff = candidate(fixture_roles: fixture_roles, identity: dear_ref, label: "tradeoff" as std.types.NonEmptyStr, capacity: half_terabyte, cash: usd_micros(count: 100000), builds: 31, wall_power: std.measure.watt(count: 300), bandwidth: std.measure.Bandwidth { count: 204800000000 })
+      match product.build_selection.build_standing(subject: tradeoff, field: [cheap_build(fixture_roles: fixture_roles), tradeoff], declared: extdeps.currency.currency.Usd) {
+        std.pareto.ProvisionallyNonDominated { sensitivities: _ } => true
         _ => false
       }
     }
   }
 }
 
-fn pending_build(fixture_roles: List<MtCollinsChannelPopulationRole>) -> BuildCandidate {
-  BuildCandidate {
+fn pending_build(fixture_roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>) -> product.build_selection.BuildCandidate {
+  product.build_selection.BuildCandidate {
     identity: pending_ref,
-    display_label: "pending" as NonEmptyStr,
+    display_label: "pending" as std.types.NonEmptyStr,
     memory_capacity: one_terabyte,
-    wall_power: watt(count: 200),
-    memory_bandwidth: Bandwidth { count: 204800000000 },
+    wall_power: std.measure.watt(count: 200),
+    memory_bandwidth: std.measure.Bandwidth { count: 204800000000 },
     resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [
-      LineResolved {
+      product.build_fulfillment.LineResolved {
         line: purchase_line(),
-        fulfillment: CompatibilityUnread {
+        fulfillment: product.build_fulfillment.CompatibilityUnread {
           part: part_ref,
-          obligation: "sample-qualify one module on this platform" as NonEmptyStr,
+          obligation: "sample-qualify one module on this platform" as std.types.NonEmptyStr,
         },
       },
-    ], ceiling: CeilingDerived { builds: 99, bottlenecks: [purchase_line()], bottleneck_units: 3168 }),
-    cash: CashDerived { cash: usd_micros(count: 1) },
+    ], ceiling: product.build_fulfillment.CeilingDerived { builds: 99, bottlenecks: [purchase_line()], bottleneck_units: 3168 }),
+    cash: product.build_fulfillment.CashDerived { cash: usd_micros(count: 1) },
   }
 }
 
 test fn w_an_unread_compatibility_is_not_computable_not_a_winner() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      match build_standing(subject: pending_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), pending_build(fixture_roles: fixture_roles)], declared: Usd) {
-        NotComputable { missing: _ } => true
-        PendingEvidence { undecided: _ } => false
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      match product.build_selection.build_standing(subject: pending_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), pending_build(fixture_roles: fixture_roles)], declared: extdeps.currency.currency.Usd) {
+        std.pareto.NotComputable { missing: _ } => true
+        std.pareto.PendingEvidence { undecided: _ } => false
         _ => false
       }
     }
@@ -182,11 +140,11 @@ test fn w_an_unread_compatibility_is_not_computable_not_a_winner() -> Bool {
 }
 
 test fn w_a_pending_candidate_neither_wins_nor_poisons_the_field() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      match build_standing(subject: cheap_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), pending_build(fixture_roles: fixture_roles)], declared: Usd) {
-        ProvisionallyNonDominated { sensitivities: _ } => true
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      match product.build_selection.build_standing(subject: cheap_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), pending_build(fixture_roles: fixture_roles)], declared: extdeps.currency.currency.Usd) {
+        std.pareto.ProvisionallyNonDominated { sensitivities: _ } => true
         _ => false
       }
     }
@@ -194,21 +152,21 @@ test fn w_a_pending_candidate_neither_wins_nor_poisons_the_field() -> Bool {
 }
 
 test fn w_a_candidate_in_an_undeclared_currency_does_not_rank() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      let eur = BuildCandidate {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      let eur = product.build_selection.BuildCandidate {
         identity: dear_ref,
-        display_label: "priced in euro" as NonEmptyStr,
+        display_label: "priced in euro" as std.types.NonEmptyStr,
         memory_capacity: one_terabyte,
-        wall_power: watt(count: 300),
-        memory_bandwidth: Bandwidth { count: 204800000000 },
-        resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: CeilingDerived { builds: 99, bottlenecks: [purchase_line()], bottleneck_units: 3168 }),
-        cash: CashDerived { cash: MoneyOnce { amount: money_amount_micro(count: 1), currency: Eur } },
+        wall_power: std.measure.watt(count: 300),
+        memory_bandwidth: std.measure.Bandwidth { count: 204800000000 },
+        resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: product.build_fulfillment.CeilingDerived { builds: 99, bottlenecks: [purchase_line()], bottleneck_units: 3168 }),
+        cash: product.build_fulfillment.CashDerived { cash: std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 1), currency: extdeps.currency.currency.Eur } },
       }
-      match build_standing(subject: eur, field: [cheap_build(fixture_roles: fixture_roles), eur], declared: Usd) {
-        NotComputable { missing: _ } => true
-        PendingEvidence { undecided: _ } => false
+      match product.build_selection.build_standing(subject: eur, field: [cheap_build(fixture_roles: fixture_roles), eur], declared: extdeps.currency.currency.Usd) {
+        std.pareto.NotComputable { missing: _ } => true
+        std.pareto.PendingEvidence { undecided: _ } => false
         _ => false
       }
     }
@@ -216,21 +174,21 @@ test fn w_a_candidate_in_an_undeclared_currency_does_not_rank() -> Bool {
 }
 
 test fn w_a_refused_cash_answer_makes_the_candidate_incomparable() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      let broken = BuildCandidate {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      let broken = product.build_selection.BuildCandidate {
         identity: dear_ref,
-        display_label: "unpriceable" as NonEmptyStr,
+        display_label: "unpriceable" as std.types.NonEmptyStr,
         memory_capacity: one_terabyte,
-        wall_power: watt(count: 300),
-        memory_bandwidth: Bandwidth { count: 204800000000 },
-        resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: CeilingDerived { builds: 99, bottlenecks: [purchase_line()], bottleneck_units: 3168 }),
-        cash: CashRefused { cause: CashLineUnfulfilled { part: part_ref } },
+        wall_power: std.measure.watt(count: 300),
+        memory_bandwidth: std.measure.Bandwidth { count: 204800000000 },
+        resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: product.build_fulfillment.CeilingDerived { builds: 99, bottlenecks: [purchase_line()], bottleneck_units: 3168 }),
+        cash: product.build_fulfillment.CashRefused { cause: product.build_fulfillment.CashLineUnfulfilled { part: part_ref } },
       }
-      match build_standing(subject: broken, field: [cheap_build(fixture_roles: fixture_roles), broken], declared: Usd) {
-        NotComputable { missing: _ } => true
-        PendingEvidence { undecided: _ } => false
+      match product.build_selection.build_standing(subject: broken, field: [cheap_build(fixture_roles: fixture_roles), broken], declared: extdeps.currency.currency.Usd) {
+        std.pareto.NotComputable { missing: _ } => true
+        std.pareto.PendingEvidence { undecided: _ } => false
         _ => false
       }
     }
@@ -238,20 +196,20 @@ test fn w_a_refused_cash_answer_makes_the_candidate_incomparable() -> Bool {
 }
 
 test fn w_a_fully_owned_build_ranks_at_zero_cash() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      let owned = BuildCandidate {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      let owned = product.build_selection.BuildCandidate {
         identity: dear_ref,
-        display_label: "all from stock" as NonEmptyStr,
+        display_label: "all from stock" as std.types.NonEmptyStr,
         memory_capacity: one_terabyte,
-        wall_power: watt(count: 300),
-        memory_bandwidth: Bandwidth { count: 204800000000 },
-        resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: CeilingDerived { builds: 31, bottlenecks: [purchase_line()], bottleneck_units: 992 }),
-        cash: CashNoPurchaseLines,
+        wall_power: std.measure.watt(count: 300),
+        memory_bandwidth: std.measure.Bandwidth { count: 204800000000 },
+        resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: product.build_fulfillment.CeilingDerived { builds: 31, bottlenecks: [purchase_line()], bottleneck_units: 992 }),
+        cash: product.build_fulfillment.CashNoPurchaseLines,
       }
-      match build_standing(subject: owned, field: [cheap_build(fixture_roles: fixture_roles), owned], declared: Usd) {
-        ProvisionallyNonDominated { sensitivities: _ } => true
+      match product.build_selection.build_standing(subject: owned, field: [cheap_build(fixture_roles: fixture_roles), owned], declared: extdeps.currency.currency.Usd) {
+        std.pareto.ProvisionallyNonDominated { sensitivities: _ } => true
         _ => false
       }
     }
@@ -259,21 +217,21 @@ test fn w_a_fully_owned_build_ranks_at_zero_cash() -> Bool {
 }
 
 test fn w_an_unbounded_ceiling_is_declared_missing_not_read_as_zero() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      let unbounded = BuildCandidate {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      let unbounded = product.build_selection.BuildCandidate {
         identity: dear_ref,
-        display_label: "whole system" as NonEmptyStr,
+        display_label: "whole system" as std.types.NonEmptyStr,
         memory_capacity: one_terabyte,
-        wall_power: watt(count: 300),
-        memory_bandwidth: Bandwidth { count: 204800000000 },
-        resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: CeilingUnconstrainedByAnyLine),
-        cash: CashNoPurchaseLines,
+        wall_power: std.measure.watt(count: 300),
+        memory_bandwidth: std.measure.Bandwidth { count: 204800000000 },
+        resolutions: selection_fixture_resolution(fixture_roles: fixture_roles, lines: [], ceiling: product.build_fulfillment.CeilingUnconstrainedByAnyLine),
+        cash: product.build_fulfillment.CashNoPurchaseLines,
       }
-      match build_standing(subject: unbounded, field: [cheap_build(fixture_roles: fixture_roles), unbounded], declared: Usd) {
-        NotComputable { missing: _ } => true
-        PendingEvidence { undecided: _ } => false
+      match product.build_selection.build_standing(subject: unbounded, field: [cheap_build(fixture_roles: fixture_roles), unbounded], declared: extdeps.currency.currency.Usd) {
+        std.pareto.NotComputable { missing: _ } => true
+        std.pareto.PendingEvidence { undecided: _ } => false
         _ => false
       }
     }
@@ -281,11 +239,11 @@ test fn w_an_unbounded_ceiling_is_declared_missing_not_read_as_zero() -> Bool {
 }
 
 test fn w_duplicate_candidate_identity_refuses_the_selection() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      match build_standing(subject: cheap_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), cheap_build(fixture_roles: fixture_roles)], declared: Usd) {
-        SelectionRefused { cause: _ } => true
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      match product.build_selection.build_standing(subject: cheap_build(fixture_roles: fixture_roles), field: [cheap_build(fixture_roles: fixture_roles), cheap_build(fixture_roles: fixture_roles)], declared: extdeps.currency.currency.Usd) {
+        std.pareto.SelectionRefused { cause: _ } => true
         _ => false
       }
     }
@@ -293,10 +251,10 @@ test fn w_duplicate_candidate_identity_refuses_the_selection() -> Bool {
 }
 
 test fn w_the_projected_entry_is_keyed_by_declaration_identity() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles: fixture_roles } => {
-      let e = project_entry(candidate: cheap_build(fixture_roles: fixture_roles), declared: Usd)
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: fixture_roles } => {
+      let e = product.build_selection.project_entry(candidate: cheap_build(fixture_roles: fixture_roles), declared: extdeps.currency.currency.Usd)
       count(e.readings) == 5 && count(e.missing_inputs) == 0
     }
   }

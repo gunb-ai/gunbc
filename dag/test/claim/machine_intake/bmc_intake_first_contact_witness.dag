@@ -1,59 +1,34 @@
 module test.claim.machine_intake.bmc_intake_first_contact_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.machine_intake.bmc_first_contact_standing { FamilyObserved, FamilyUnobserved }
-import gunbc.machine_intake.mtjade1_access_observation {
-  CaptureBoundToAnotherLink,
-  CaptureDigestMismatch,
-  CaptureFieldUnread,
-  CaptureJsonUnreadable,
-  RecordedManagerDecode,
-  RecordedManagerDecoded,
-  RecordedManagerRefused,
-  decode_recorded_manager_capture,
-  mtjade1_redfish_manager_capture_sha256,
-  recorded_manager_family_standing,
-}
-import gunbc.machine_intake.mtjade1_factory_network { mtjade1_bmc_observed_network }
-import extdeps.bmc.endpoint { AmiMegaRac, OpenBmc, SupermicroAten }
-import gunbc.tools.bmc_intake_first_contact {
-  HostUnreachable,
-  RedfishHttpSurface,
-  WriteOutUnreadable,
-  classify_intake_probe,
-  intake_probe_host_unreachable_cause,
-}
-import std.content_hash { sha256_hex_of_text }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_intake_probe_404_is_a_captured_surface_not_a_failed_login() -> Bool {
-  match classify_intake_probe(reached_host: true, blob: "{}\n404", transport_stderr: "") {
-      RedfishHttpSurface { status: s, blob: b } => s == 404 && b == "{}\n404"
-      HostUnreachable { cause: _, transport_stderr: _ } => false
-      WriteOutUnreadable { blob: _, cause: _ } => false
+  match gunbc.tools.bmc_intake_first_contact.classify_intake_probe(reached_host: true, blob: "{}\n404", transport_stderr: "") {
+      gunbc.tools.bmc_intake_first_contact.RedfishHttpSurface { status: s, blob: b } => s == 404 && b == "{}\n404"
+      gunbc.tools.bmc_intake_first_contact.HostUnreachable { cause: _, transport_stderr: _ } => false
+      gunbc.tools.bmc_intake_first_contact.WriteOutUnreadable { blob: _, cause: _ } => false
     }
 }
 
 test fn w_intake_probe_unreachable_host_is_not_a_surface() -> Bool {
-  match classify_intake_probe(
+  match gunbc.tools.bmc_intake_first_contact.classify_intake_probe(
     reached_host: false,
     blob: "\n000",
     transport_stderr: "curl: (7) Failed to connect to 10.0.0.9 port 443 after 3 ms: Could not connect to server",
   ) {
-    HostUnreachable { cause: c, transport_stderr: e } =>
-      c == intake_probe_host_unreachable_cause && string_contains(s: e, pattern: "Failed to connect")
-    RedfishHttpSurface { status: _, blob: _ } => false
-    WriteOutUnreadable { blob: _, cause: _ } => false
+    gunbc.tools.bmc_intake_first_contact.HostUnreachable { cause: c, transport_stderr: e } =>
+      c == gunbc.tools.bmc_intake_first_contact.intake_probe_host_unreachable_cause && string_contains(s: e, pattern: "Failed to connect")
+    gunbc.tools.bmc_intake_first_contact.RedfishHttpSurface { status: _, blob: _ } => false
+    gunbc.tools.bmc_intake_first_contact.WriteOutUnreadable { blob: _, cause: _ } => false
   }
 }
 
 test fn w_intake_probe_success_without_write_out_line_is_unreadable() -> Bool {
-  match classify_intake_probe(reached_host: true, blob: "{\"RedfishVersion\":\"1.0.0\"}", transport_stderr: "") {
-    WriteOutUnreadable { blob: b, cause: _ } => string_contains(s: b, pattern: "RedfishVersion")
-    RedfishHttpSurface { status: _, blob: _ } => false
-    HostUnreachable { cause: _, transport_stderr: _ } => false
+  match gunbc.tools.bmc_intake_first_contact.classify_intake_probe(reached_host: true, blob: "{\"RedfishVersion\":\"1.0.0\"}", transport_stderr: "") {
+    gunbc.tools.bmc_intake_first_contact.WriteOutUnreadable { blob: b, cause: _ } => string_contains(s: b, pattern: "RedfishVersion")
+    gunbc.tools.bmc_intake_first_contact.RedfishHttpSurface { status: _, blob: _ } => false
+    gunbc.tools.bmc_intake_first_contact.HostUnreachable { cause: _, transport_stderr: _ } => false
   }
 }
 
@@ -61,22 +36,22 @@ fn ami_manager(board_extra: String, model_member: String) -> String {
   join(["\{\"Id\": \"Self\", \"FirmwareVersion\": \"2.11.104000\", ", model_member, "\"Oem\": \{\"Ami\": \{}, \"Amp\": \{\"FruInformation\": \{\"BoardExtra\": \"", board_extra, "\"}}}}"], "")
 }
 
-fn decode_self_digested(text: String) -> RecordedManagerDecode {
-  decode_recorded_manager_capture(content: text, expected_sha256: sha256_hex_of_text(text: text), network: mtjade1_bmc_observed_network)
+fn decode_self_digested(text: String) -> gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecode {
+  gunbc.machine_intake.mtjade1_access_observation.decode_recorded_manager_capture(content: text, expected_sha256: std.content_hash.sha256_hex_of_text(text: text), network: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network)
 }
 
 test fn w_a_bound_ami_manager_is_observed_megarac() -> Bool {
-  match recorded_manager_family_standing(decoded: decode_self_digested(text: ami_manager(board_extra: "70:E2:84:95:33:6B", model_member: "\"Model\": \"130582050\", "))) {
-    FamilyObserved { family: f } => match f { AmiMegaRac => true  OpenBmc => false  SupermicroAten => false }
-    FamilyUnobserved { discriminator: _ } => false
+  match gunbc.machine_intake.mtjade1_access_observation.recorded_manager_family_standing(decoded: decode_self_digested(text: ami_manager(board_extra: "70:E2:84:95:33:6B", model_member: "\"Model\": \"130582050\", "))) {
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: f } => match f { extdeps.bmc.endpoint.AmiMegaRac => true  extdeps.bmc.endpoint.OpenBmc => false  extdeps.bmc.endpoint.SupermicroAten => false }
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => false
   }
 }
 
 fn refused_as_another_link(board_extra: String) -> Bool {
   match decode_self_digested(text: ami_manager(board_extra: board_extra, model_member: "\"Model\": \"130582050\", ")) {
-    RecordedManagerRefused { gap: CaptureBoundToAnotherLink { board_extra: b } } => b == board_extra
-    RecordedManagerRefused { gap: _ } => false
-    RecordedManagerDecoded { observation: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: gunbc.machine_intake.mtjade1_access_observation.CaptureBoundToAnotherLink { board_extra: b } } => b == board_extra
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: _ } => false
   }
 }
 
@@ -85,34 +60,34 @@ test fn w_a_valid_ami_manager_with_another_mac_does_not_classify_mtjade1() -> Bo
 }
 
 test fn w_a_capture_whose_bytes_drifted_from_the_recorded_digest_is_refused() -> Bool {
-  match decode_recorded_manager_capture(
+  match gunbc.machine_intake.mtjade1_access_observation.decode_recorded_manager_capture(
     content: ami_manager(board_extra: "70:E2:84:95:33:6B", model_member: "\"Model\": \"130582050\", "),
-    expected_sha256: mtjade1_redfish_manager_capture_sha256,
-    network: mtjade1_bmc_observed_network,
+    expected_sha256: gunbc.machine_intake.mtjade1_access_observation.mtjade1_redfish_manager_capture_sha256,
+    network: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network,
   ) {
-    RecordedManagerRefused { gap: CaptureDigestMismatch { expected: _, observed: _ } } => true
-    RecordedManagerRefused { gap: _ } => false
-    RecordedManagerDecoded { observation: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: gunbc.machine_intake.mtjade1_access_observation.CaptureDigestMismatch { expected: _, observed: _ } } => true
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: _ } => false
   }
 }
 
 test fn w_a_capture_that_is_not_one_json_document_is_refused() -> Bool {
   match decode_self_digested(text: "\{\"Id\": \"Self\"") {
-    RecordedManagerRefused { gap: CaptureJsonUnreadable { gap: _ } } => true
-    RecordedManagerRefused { gap: _ } => false
-    RecordedManagerDecoded { observation: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: gunbc.machine_intake.mtjade1_access_observation.CaptureJsonUnreadable { gap: _ } } => true
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: _ } => false
   }
 }
 
 test fn w_a_capture_missing_model_is_unobserved() -> Bool {
   let decoded = decode_self_digested(text: ami_manager(board_extra: "70:E2:84:95:33:6B", model_member: ""))
   match decoded {
-    RecordedManagerRefused { gap: CaptureFieldUnread { field: f, cause: _ } } => (f as String) == "Model"
-    RecordedManagerRefused { gap: _ } => false
-    RecordedManagerDecoded { observation: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: gunbc.machine_intake.mtjade1_access_observation.CaptureFieldUnread { field: f, cause: _ } } => (f as String) == "Model"
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: _ } => false
   }
-    && match recorded_manager_family_standing(decoded: decoded) {
-      FamilyUnobserved { discriminator: _ } => true
-      FamilyObserved { family: _ } => false
+    && match gunbc.machine_intake.mtjade1_access_observation.recorded_manager_family_standing(decoded: decoded) {
+      gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => true
+      gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: _ } => false
     }
 }

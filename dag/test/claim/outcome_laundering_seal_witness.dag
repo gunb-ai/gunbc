@@ -1,9 +1,5 @@
 module test.claim.outcome_laundering_seal_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, row_callable_route_is_gone, row_callable_route_resolves,
-}
 
 fn cas_probe(name: String, callable: String, body: String) -> String {
   join([
@@ -56,20 +52,20 @@ data host_lawful_source: String = host_probe(name: "probe_outcome_laundering_hos
 
 data host_baseline_source: String = host_probe(name: "probe_outcome_laundering_host_baseline", callable: "probe_hold_release_refused", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
 
-test data no_outcome_can_be_folded_into_a_cas_commit: CompileFixtureRow =
-  row_callable_route_is_gone(source: cas_fold_route_source, baseline: cas_baseline_source, callable: "cas_outcome_from_create")
+test data no_outcome_can_be_folded_into_a_cas_commit: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_is_gone(source: cas_fold_route_source, baseline: cas_baseline_source, callable: "cas_outcome_from_create")
 
-test data the_cas_refusal_only_fold_still_resolves: CompileFixtureRow =
-  row_callable_route_resolves(source: cas_lawful_source, baseline: cas_baseline_source, callable: "cas_create_refusal")
+test data the_cas_refusal_only_fold_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_resolves(source: cas_lawful_source, baseline: cas_baseline_source, callable: "cas_create_refusal")
 
-test data no_outcome_can_be_folded_into_a_lease_release: CompileFixtureRow =
-  row_callable_route_is_gone(source: release_fold_route_source, baseline: release_baseline_source, callable: "transition_lease_release_committed")
+test data no_outcome_can_be_folded_into_a_lease_release: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_is_gone(source: release_fold_route_source, baseline: release_baseline_source, callable: "transition_lease_release_committed")
 
-test data the_effectful_lease_release_still_resolves: CompileFixtureRow =
-  row_callable_route_resolves(source: release_lawful_source, baseline: release_baseline_source, callable: "transition_lease_release")
+test data the_effectful_lease_release_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_resolves(source: release_lawful_source, baseline: release_baseline_source, callable: "transition_lease_release")
 
-test data no_outcome_can_be_folded_into_a_probe_hold_release: CompileFixtureRow =
-  row_callable_route_is_gone(source: host_fold_route_source, baseline: host_baseline_source, callable: "probe_hold_release_committed")
+test data no_outcome_can_be_folded_into_a_probe_hold_release: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_is_gone(source: host_fold_route_source, baseline: host_baseline_source, callable: "probe_hold_release_committed")
 
-test data the_probe_hold_refusal_classifier_still_resolves: CompileFixtureRow =
-  row_callable_route_resolves(source: host_lawful_source, baseline: host_baseline_source, callable: "probe_hold_release_refused")
+test data the_probe_hold_refusal_classifier_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_resolves(source: host_lawful_source, baseline: host_baseline_source, callable: "probe_hold_release_refused")

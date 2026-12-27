@@ -1,13 +1,6 @@
 module test.claim.interpreter_constructed_present_match_witness
 
-import std.types { Bool, Int, String }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn constructed(s: String) -> String? { Present { value: s } }
 
@@ -47,8 +40,8 @@ test fn literal_and_binding_arms_see_a_constructed_present_int() -> Bool {
   classify_int(o: constructed_int(n: 7)) == 70 && classify_int(o: constructed_int(n: 2)) == 3
 }
 
-test data emitted_literal_and_binding_arms_over_an_optional_int_see_the_present_value: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module pbint\n\nfn classify_int(o: Int?) -> Int {\n  match o {\n    null => 0\n    7 => 70\n    v => v + 1\n  }\n}\n")), "src/pbint.rs", ["Some(7) =>", "Some(v) =>"], ["    7 =>", "    v =>"])
+test data emitted_literal_and_binding_arms_over_an_optional_int_see_the_present_value: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module pbint\n\nfn classify_int(o: Int?) -> Int {\n  match o {\n    null => 0\n    7 => 70\n    v => v + 1\n  }\n}\n")), "src/pbint.rs", ["Some(7) =>", "Some(v) =>"], ["    7 =>", "    v =>"])
 
-test data emitted_literal_and_binding_arms_over_an_optional_string_see_the_present_value: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module pbstrlit\n\nfn classify(o: String?) -> String {\n  match o {\n    null => \"n\"\n    \"x\" => \"ex\"\n    v => v\n  }\n}\n")), "src/pbstrlit.rs", ["Some(ref __s) if __s == \"x\"", "Some(v) =>"], ["    ref __s if", "    v =>"])
+test data emitted_literal_and_binding_arms_over_an_optional_string_see_the_present_value: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module pbstrlit\n\nfn classify(o: String?) -> String {\n  match o {\n    null => \"n\"\n    \"x\" => \"ex\"\n    v => v\n  }\n}\n")), "src/pbstrlit.rs", ["Some(ref __s) if __s == \"x\"", "Some(v) =>"], ["    ref __s if", "    v =>"])

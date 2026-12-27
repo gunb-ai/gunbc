@@ -1,39 +1,34 @@
 module gunbc.machine_intake.pre_os_refusal
 
-import std.goal_assessment { GoalAssessment, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused }
-import std.types { List, NonEmptyStr }
-import gunbc.fleet_observation.collector_ownership { EndpointOwnership }
-import gunbc.fleet_observation.observation_envelope { ObservationEnvelope, SubjectAgreement, SourceByteFact }
-import gunbc.fleet_observation.capture_chunk { CommitBinding, ContinuityCoverage, PositionOrder }
 
 type PreOsRefusalDetail
-  = PreOsTextRefusal { text: NonEmptyStr }
-  | PreOsOwnershipRefusal { ownership: EndpointOwnership }
-  | PreOsSubjectRefusal { disagreement: SubjectAgreement }
-  | PreOsCommitRefusal { binding: CommitBinding }
-  | PreOsContinuityRefusal { coverage: ContinuityCoverage }
-  | PreOsSourceRefusal { source: SourceByteFact }
-  | PreOsPositionRefusal { order: PositionOrder }
-  | PreOsSourceChanged { before: ObservationEnvelope, after: ObservationEnvelope }
-  | PreOsOccurrenceNotAdjacent { before: ObservationEnvelope, after: ObservationEnvelope }
-  | PreOsMachineDisagrees { expected: NonEmptyStr, observed: NonEmptyStr }
-  | PreOsOccurrenceConflict { subject: ObservationEnvelope }
+  = PreOsTextRefusal { text: std.types.NonEmptyStr }
+  | PreOsOwnershipRefusal { ownership: gunbc.fleet_observation.collector_ownership.EndpointOwnership }
+  | PreOsSubjectRefusal { disagreement: gunbc.fleet_observation.observation_envelope.SubjectAgreement }
+  | PreOsCommitRefusal { binding: gunbc.fleet_observation.capture_chunk.CommitBinding }
+  | PreOsContinuityRefusal { coverage: gunbc.fleet_observation.capture_chunk.ContinuityCoverage }
+  | PreOsSourceRefusal { source: gunbc.fleet_observation.observation_envelope.SourceByteFact }
+  | PreOsPositionRefusal { order: gunbc.fleet_observation.capture_chunk.PositionOrder }
+  | PreOsSourceChanged { before: gunbc.fleet_observation.observation_envelope.ObservationEnvelope, after: gunbc.fleet_observation.observation_envelope.ObservationEnvelope }
+  | PreOsOccurrenceNotAdjacent { before: gunbc.fleet_observation.observation_envelope.ObservationEnvelope, after: gunbc.fleet_observation.observation_envelope.ObservationEnvelope }
+  | PreOsMachineDisagrees { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | PreOsOccurrenceConflict { subject: gunbc.fleet_observation.observation_envelope.ObservationEnvelope }
 
-type PreOsRefusal { location: List<NonEmptyStr>, detail: PreOsRefusalDetail }
+type PreOsRefusal { location: std.types.List<std.types.NonEmptyStr>, detail: PreOsRefusalDetail }
 
-fn pre_os_text_refusal(text: NonEmptyStr) -> PreOsRefusal {
+fn pre_os_text_refusal(text: std.types.NonEmptyStr) -> PreOsRefusal {
   PreOsRefusal { location: ["observation"], detail: PreOsTextRefusal { text: text } }
 }
 
-fn pre_os_refusal_at(cause: PreOsRefusal, location: NonEmptyStr) -> PreOsRefusal {
+fn pre_os_refusal_at(cause: PreOsRefusal, location: std.types.NonEmptyStr) -> PreOsRefusal {
   PreOsRefusal { location: concat([location], cause.location), detail: cause.detail }
 }
 
-fn pre_os_assessment_refusal(assessment: GoalAssessment<NonEmptyStr, NonEmptyStr, NonEmptyStr, NonEmptyStr>) -> GoalAssessment<NonEmptyStr, NonEmptyStr, NonEmptyStr, PreOsRefusal> {
+fn pre_os_assessment_refusal(assessment: std.goal_assessment.GoalAssessment<std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr>) -> std.goal_assessment.GoalAssessment<std.types.NonEmptyStr, std.types.NonEmptyStr, std.types.NonEmptyStr, PreOsRefusal> {
   match assessment {
-    GoalSatisfied { evidence } => GoalSatisfied { evidence: evidence }
-    GoalDiverged { deviations } => GoalDiverged { deviations: deviations }
-    GoalIndeterminate { known_deviations, unknowns } => GoalIndeterminate { known_deviations: known_deviations, unknowns: unknowns }
-    GoalAssessmentRefused { cause } => GoalAssessmentRefused { cause: pre_os_text_refusal(text: cause) }
+    std.goal_assessment.GoalSatisfied { evidence } => std.goal_assessment.GoalSatisfied { evidence: evidence }
+    std.goal_assessment.GoalDiverged { deviations } => std.goal_assessment.GoalDiverged { deviations: deviations }
+    std.goal_assessment.GoalIndeterminate { known_deviations, unknowns } => std.goal_assessment.GoalIndeterminate { known_deviations: known_deviations, unknowns: unknowns }
+    std.goal_assessment.GoalAssessmentRefused { cause } => std.goal_assessment.GoalAssessmentRefused { cause: pre_os_text_refusal(text: cause) }
   }
 }

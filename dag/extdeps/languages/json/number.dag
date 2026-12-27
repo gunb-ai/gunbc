@@ -1,16 +1,9 @@
 module extdeps.languages.json.number
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.nat { Nat }
-import std.decimal { ExactDecimal, ExactDecimalAdmitted, ExactDecimalScaleRefused, admit_exact_decimal }
-import extdeps.languages.json.grammar { JsonNumberLexeme }
-import extdeps.languages.json.emit { JsonArray, JsonBool, JsonNull, JsonNumber, JsonObject, JsonString, JsonValue }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.rfc-editor.org/rfc/rfc8259#section-6",
   },
 }
@@ -21,10 +14,10 @@ type JsonNumberFragmentRefusal
   | JsonNumberScaleRefused
 
 type JsonNumberReading
-  = JsonNumberExact { value: ExactDecimal }
+  = JsonNumberExact { value: std.decimal.ExactDecimal }
   | JsonNumberOutsideExactFragment { lexeme: String, refusal: JsonNumberFragmentRefusal }
 
-fn json_number_fragment_refusal_text(r: JsonNumberFragmentRefusal) -> NonEmptyStr {
+fn json_number_fragment_refusal_text(r: JsonNumberFragmentRefusal) -> std.types.NonEmptyStr {
   match r {
     JsonNumberUsesExponent => "json number uses the exponent form, which is outside the exactly-read fragment"
     JsonNumberMagnitudeOutsideCarrierRange => "json number coefficient does not fit the substrate integer carrier"
@@ -32,7 +25,7 @@ fn json_number_fragment_refusal_text(r: JsonNumberFragmentRefusal) -> NonEmptySt
   }
 }
 
-fn json_number_char_index(s: String, i: Nat, wanted: String, other: String) -> Nat {
+fn json_number_char_index(s: String, i: std.nat.Nat, wanted: String, other: String) -> std.nat.Nat {
   if i >= s.length() {
     s.length()
   } else if char_at(s, i) == wanted || char_at(s, i) == other {
@@ -80,12 +73,12 @@ fn read_json_number_lexeme(lexeme: String) -> JsonNumberReading {
     ], "")
     match json_number_signed_units(digits: digits, negative: negative) {
       Present { value: units } =>
-        match admit_exact_decimal(
+        match std.decimal.admit_exact_decimal(
           units: units,
           fraction_digits: json_number_fraction_digit_count(body: body, point: point),
         ) {
-          ExactDecimalAdmitted { canonical } => JsonNumberExact { value: canonical }
-          ExactDecimalScaleRefused { observed_fraction_digits } =>
+          std.decimal.ExactDecimalAdmitted { canonical } => JsonNumberExact { value: canonical }
+          std.decimal.ExactDecimalScaleRefused { observed_fraction_digits } =>
             JsonNumberOutsideExactFragment { lexeme: lexeme, refusal: JsonNumberScaleRefused }
         }
       Absent =>
@@ -97,7 +90,7 @@ fn read_json_number_lexeme(lexeme: String) -> JsonNumberReading {
   }
 }
 
-fn read_json_number(lexeme: JsonNumberLexeme) -> JsonNumberReading {
+fn read_json_number(lexeme: extdeps.languages.json.grammar.JsonNumberLexeme) -> JsonNumberReading {
   read_json_number_lexeme(lexeme: lexeme as String)
 }
 
@@ -105,13 +98,13 @@ type JsonNumberValueReading
   = JsonNumberValueRead { reading: JsonNumberReading }
   | JsonValueIsNotANumber
 
-fn read_json_number_value(v: JsonValue) -> JsonNumberValueReading {
+fn read_json_number_value(v: extdeps.languages.json.emit.JsonValue) -> JsonNumberValueReading {
   match v {
-    JsonNumber { lexeme: l } => JsonNumberValueRead { reading: read_json_number(lexeme: l) }
-    JsonString { value: _ } => JsonValueIsNotANumber
-    JsonBool { value: _ } => JsonValueIsNotANumber
-    JsonNull => JsonValueIsNotANumber
-    JsonArray { elements: _ } => JsonValueIsNotANumber
-    JsonObject { members: _ } => JsonValueIsNotANumber
+    extdeps.languages.json.emit.JsonNumber { lexeme: l } => JsonNumberValueRead { reading: read_json_number(lexeme: l) }
+    extdeps.languages.json.emit.JsonString { value: _ } => JsonValueIsNotANumber
+    extdeps.languages.json.emit.JsonBool { value: _ } => JsonValueIsNotANumber
+    extdeps.languages.json.emit.JsonNull => JsonValueIsNotANumber
+    extdeps.languages.json.emit.JsonArray { elements: _ } => JsonValueIsNotANumber
+    extdeps.languages.json.emit.JsonObject { members: _ } => JsonValueIsNotANumber
   }
 }

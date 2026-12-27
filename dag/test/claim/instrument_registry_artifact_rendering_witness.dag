@@ -1,28 +1,16 @@
 module test.claim.instrument_registry_artifact_rendering_witness
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { Bool, String }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.generated_artifact { InstrumentRegistryGeneratedRsArtifact, artifact_location }
-import gunbc.instruments.instrument_registry_emit {
-  InstrumentRegistryGenerated, InstrumentRegistryGenerationRefused,
-  instrument_registry_generated_text, instrument_registry_generation,
-}
-import gunbc.ci.ci_run_step_target { GunbcRunStepTarget }
-import gunbc.instrument_targets { compute_wrong_capture_label }
-import gunbc.target_binding { TargetBinding, CliWireProgramProducer }
-import std.decl_ref { DeclarationRef, decl_ref, decl_field_ref }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test fn the_committed_instrument_registry_artifact_equals_the_rendered_bytes() -> Bool {
-  let location = artifact_location(InstrumentRegistryGeneratedRsArtifact)
+  let location = gunbc.generated_artifact.artifact_location(gunbc.generated_artifact.InstrumentRegistryGeneratedRsArtifact)
   let path = concat(concat(location.directory, "/"), location.name)
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !read.success {
     return false
   }
-  let rendered = instrument_registry_generated_text()
+  let rendered = gunbc.instruments.instrument_registry_emit.instrument_registry_generated_text()
   if rendered == "" {
     return false
   }
@@ -30,21 +18,21 @@ test fn the_committed_instrument_registry_artifact_equals_the_rendered_bytes() -
 }
 
 
-fn cli_wire_registry_refuses(declaration: DeclarationRef) -> Bool {
-  let row = TargetBinding {
-    target: compute_wrong_capture_label()
-    producer: CliWireProgramProducer { target: GunbcRunStepTarget { declaration: declaration } }
+fn cli_wire_registry_refuses(declaration: std.decl_ref.DeclarationRef) -> Bool {
+  let row = gunbc.target_binding.TargetBinding {
+    target: gunbc.instrument_targets.compute_wrong_capture_label()
+    producer: gunbc.target_binding.CliWireProgramProducer { target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget { declaration: declaration } }
   }
-  match instrument_registry_generation(bindings: [row], rows: []) {
-    InstrumentRegistryGenerationRefused { reason } => contains(reason, "whole declaration with a repository source path")
-    InstrumentRegistryGenerated { content: _ } => false
+  match gunbc.instruments.instrument_registry_emit.instrument_registry_generation(bindings: [row], rows: []) {
+    gunbc.instruments.instrument_registry_emit.InstrumentRegistryGenerationRefused { reason } => contains(reason, "whole declaration with a repository source path")
+    gunbc.instruments.instrument_registry_emit.InstrumentRegistryGenerated { content: _ } => false
   }
 }
 
 test fn cli_wire_registry_refuses_a_namespace_without_a_source_file() -> Bool {
-  cli_wire_registry_refuses(declaration: decl_ref(module_path: "v2", decl_name: "main"))
+  cli_wire_registry_refuses(declaration: std.decl_ref.decl_ref(module_path: "v2", decl_name: "main"))
 }
 
 test fn cli_wire_registry_refuses_a_field_of_a_declaration() -> Bool {
-  cli_wire_registry_refuses(declaration: decl_field_ref(module_path: "gunbc.source_layout", decl_name: "LayoutNamespaceRoot", field_name: "namespace"))
+  cli_wire_registry_refuses(declaration: std.decl_ref.decl_field_ref(module_path: "gunbc.source_layout", decl_name: "LayoutNamespaceRoot", field_name: "namespace"))
 }

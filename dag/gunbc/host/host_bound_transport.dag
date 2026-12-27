@@ -1,50 +1,43 @@
 module gunbc.host.host_bound_transport
 
-import std.types { String, NonEmptyStr, List }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, FleetSsh, EmitArtifactThenThinRun }
-import gunbc.host.managed_host { managed_hosts }
-import gunbc.fleet.fleet_known_hosts_anchor { SshTarget, SshTargetResolved, SshTargetRefused, ssh_target_wire }
-import gunbc.fleet.fleet_ssh_locus { fleet_locus_ssh_target }
 
 type HostBoundTransport sole_constructor {
-  host: HostIdentity
-  transport: HostEffectTransport
+  host: product.host_identity.HostIdentity
+  transport: gunbc.host.host_effect.HostEffectTransport
 }
 
 type HostBoundTransportResolution
   = HostBoundTransportResolved { bound: HostBoundTransport }
   | HostBoundTransportRefused { cause: String }
 
-fn hosts_reached_at(hosts: List<HostIdentity>, target: SshTarget) -> List<HostIdentity> {
+fn hosts_reached_at(hosts: std.types.List<product.host_identity.HostIdentity>, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> std.types.List<product.host_identity.HostIdentity> {
   fold(hosts, init: [], f: fn(acc, h) {
-    match fleet_locus_ssh_target(host: h) {
-      SshTargetRefused { endpoint: _, refusal: _ } => acc
-      SshTargetResolved { target: t } =>
+    match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: h) {
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => acc
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
         if t.address == target.address { concat(acc, [h]) } else { acc }
     }
   })
 }
 
-fn managed_hosts_reached_at(target: SshTarget) -> List<HostIdentity> {
-  hosts_reached_at(hosts: map(managed_hosts(), m => m.host), target: target)
+fn managed_hosts_reached_at(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> std.types.List<product.host_identity.HostIdentity> {
+  hosts_reached_at(hosts: map(gunbc.host.managed_host.managed_hosts(), m => m.host), target: target)
 }
 
-fn host_bound_transport_of(transport: HostEffectTransport) -> HostBoundTransportResolution {
+fn host_bound_transport_of(transport: gunbc.host.host_effect.HostEffectTransport) -> HostBoundTransportResolution {
   match transport {
-    LocalShell => HostBoundTransportRefused { cause: "a local shell reaches whichever machine executes it and names no managed host" }
-    SshShell { ssh_host: h } => HostBoundTransportRefused { cause: join(["an SshShell to ", h as String, " carries a bare endpoint with no trust context, so it is not bound to a managed host"], "") }
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => HostBoundTransportRefused { cause: "an emitted bootstrap run names no managed host" }
-    FleetSsh { target: t, context: _, kind: _ } => {
+    gunbc.host.host_effect.LocalShell => HostBoundTransportRefused { cause: "a local shell reaches whichever machine executes it and names no managed host" }
+    gunbc.host.host_effect.SshShell { ssh_host: h } => HostBoundTransportRefused { cause: join(["an SshShell to ", h as String, " carries a bare endpoint with no trust context, so it is not bound to a managed host"], "") }
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => HostBoundTransportRefused { cause: "an emitted bootstrap run names no managed host" }
+    gunbc.host.host_effect.FleetSsh { target: t, context: _, kind: _ } => {
       let reached = managed_hosts_reached_at(target: t)
       match first(reached) {
-        Absent => HostBoundTransportRefused { cause: join(["the address ", ssh_target_wire(target: t) as String, " is not the endpoint of any managed host"], "") }
-        Present { value: h } =>
+        std.optional.Absent => HostBoundTransportRefused { cause: join(["the address ", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String, " is not the endpoint of any managed host"], "") }
+        std.optional.Present { value: h } =>
           if count(reached) == 1 {
             HostBoundTransportResolved { bound: HostBoundTransport { host: h, transport: transport } }
           } else {
-            HostBoundTransportRefused { cause: join(["the address ", ssh_target_wire(target: t) as String, " is the endpoint of more than one managed host"], "") }
+            HostBoundTransportRefused { cause: join(["the address ", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String, " is the endpoint of more than one managed host"], "") }
           }
       }
     }

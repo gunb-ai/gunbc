@@ -7,33 +7,20 @@ use self::EffectIncompleteness::*;
 use self::ServiceEffectAnalysis::*;
 use self::ServiceEndpointSupply::*;
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
-pub use crate::std_syntax::LiteralValue;
-use crate::std_syntax::LiteralValue::LitStr;
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 pub use crate::std_types::SourceSpan;
-use crate::v1_compiler_infer_items::ItemKind::*;
-pub use crate::v1_compiler_infer_items::{inferred_to_outputs, ItemInfo, ItemKind, TypedModule};
-pub use crate::v1_compiler_infer_types::{emit_map_has, nominal_type_ref, type_is_kernel_string};
+pub use crate::v1_compiler_infer_items::{ItemInfo, TypedModule};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CallSemantics::FunctionValueCallSemantics;
-use crate::v1_std_core::CallTargetIdentity::{
-    CallableTargetUndetermined, LocallyBoundCall, RuntimePrimitiveCall, SourceDeclarationCall,
-};
-use crate::v1_std_core::Cardinality::Required;
-use crate::v1_std_core::Connective::{Conj, NoConnective};
-use crate::v1_std_core::DeclarationMarker::Unmarked;
-use crate::v1_std_core::ExprData::{
-    ExprCall, ExprFieldAccess, ExprLiteral, ExprMethodCall, ExprVar, NoExprData,
-};
-use crate::v1_std_core::InferredNode::Resolved;
-use crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue;
+use crate::v1_std_core::CallSemantics::*;
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::DeclarationMarker::*;
+use crate::v1_std_core::ExprData::*;
+use crate::v1_std_core::InferredNode::*;
+use crate::v1_std_core::ParsedModuleItemKind::*;
 pub use crate::v1_std_core::{
-    authored_name_at, call_semantics_target, callable_identity, expr_call_func_at,
-    expr_var_name_at, field_access_base, field_access_field_at, is_rest_transport, method_receiver,
-    no_span, param_node_name_at, param_node_type_expr, service_config_endpoint, unit_type,
-    CallSemantics, CallTargetIdentity, Cardinality, Connective, DeclarationMarker,
-    DeclaredCallableIdentity, ExprData, InferredNode, NewlineIndex, Node, ParsedModuleItemKind,
+    CallSemantics, Connective, DeclarationMarker, ExprData, InferredNode, NewlineIndex, Node,
+    ParsedModuleItemKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -49,15 +36,15 @@ pub struct UniqueAccum {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OpEntry {
     pub name: String,
-    pub outputs: Rc<Vec<Rc<Node>>>,
-    pub params: Rc<Vec<Rc<Node>>>,
+    pub outputs: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub rest: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ServiceMethodResult {
-    pub result_type: Rc<Node>,
-    pub op_params: Rc<Vec<Rc<Node>>>,
+    pub result_type: Rc<crate::v1_std_core::Node>,
+    pub op_params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub rest: bool,
 }
 
@@ -157,7 +144,7 @@ pub fn collect_typed_service_calls_into(
         };
         let result = texpr.children.clone().iter().cloned().fold(
             this_acc.clone(),
-            |a: Rc<UniqueAccum>, child: Rc<Node>| {
+            |a: Rc<UniqueAccum>, child: Rc<crate::v1_std_core::Node>| {
                 collect_typed_service_calls_into(child.clone(), a, source_indices.clone())
             },
         );
@@ -169,24 +156,24 @@ pub fn collect_typed_service_calls_into(
 #[serde(tag = "_variant")]
 pub enum CalleeEdge {
     ResolvedCallee {
-        identity: Rc<DeclaredCallableIdentity>,
-        call_site: Rc<SourceSpan>,
+        identity: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     PrimitiveCallee,
     FunctionValueCallee {
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     LocalBindingCallee {
         name: String,
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     UnresolvedCallee {
         spelling: String,
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
 }
 impl CalleeEdge {
-    pub fn call_site(&self) -> Rc<SourceSpan> {
+    pub fn call_site(&self) -> Rc<crate::std_types::SourceSpan> {
         match self {
             CalleeEdge::ResolvedCallee {
                 call_site: __val, ..
@@ -232,7 +219,7 @@ pub fn callee_edge_of_semantics(
                 decl_name: decl,
                 ..
             } => Rc::new(CalleeEdge::ResolvedCallee {
-                identity: Rc::new(DeclaredCallableIdentity {
+                identity: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                     owner_module_path: owner.clone(),
                     decl_name: decl.clone(),
                 }),
@@ -341,7 +328,7 @@ pub fn collect_callee_edges_into(
         };
         let result = texpr.children.clone().iter().cloned().fold(
             this_acc.clone(),
-            |a: Rc<CalleeAccum>, child: Rc<Node>| {
+            |a: Rc<CalleeAccum>, child: Rc<crate::v1_std_core::Node>| {
                 collect_callee_edges_into(child.clone(), a, source_indices.clone())
             },
         );
@@ -368,7 +355,7 @@ pub fn collect_callee_edges(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ItemCallees {
-    pub item_identity: Rc<DeclaredCallableIdentity>,
+    pub item_identity: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
     pub has_body: bool,
     pub called: Rc<Vec<Rc<CalleeEdge>>>,
 }
@@ -384,7 +371,7 @@ pub fn item_callees_for(
     item: Rc<Node>,
 ) -> Rc<ItemCallees> {
     {
-        let item_identity = Rc::new(DeclaredCallableIdentity {
+        let item_identity = Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
             owner_module_path: module_name.clone(),
             decl_name: crate::v1_std_core::authored_name_at(
                 m.type_env.source_indices.clone(),
@@ -479,7 +466,7 @@ let same_count = ((merged.clone().len() as i64) == (info.service_names.clone().l
 if same_count.clone() {
                         reg2.clone()
                     } else {
-                        v1_rt::rc_map_insert(reg2.clone(), crate::v1_std_core::callable_identity(item_identity.clone()), Rc::new(ItemInfo {
+                        v1_rt::rc_map_insert(reg2.clone(), crate::v1_std_core::callable_identity(item_identity.clone()), Rc::new(crate::v1_compiler_infer_items::ItemInfo {
     name: info.name.clone(),
     module_name: info.module_name.clone(),
     kind: info.kind.clone(),
@@ -511,10 +498,10 @@ pub fn total_service_count(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 {
 #[serde(tag = "_variant")]
 pub enum ServiceEffectAnalysis {
     EffectsComplete {
-        registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+        registry: Rc<HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>>,
     },
     EffectsIncomplete {
-        partial: Rc<HashMap<String, Rc<ItemInfo>>>,
+        partial: Rc<HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>>,
         causes: Rc<Vec<Rc<EffectIncompleteness>>>,
     },
 }
@@ -523,26 +510,26 @@ pub enum ServiceEffectAnalysis {
 #[serde(tag = "_variant")]
 pub enum EffectIncompleteness {
     UnresolvedCalleeEdge {
-        item_identity: Rc<DeclaredCallableIdentity>,
+        item_identity: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
         spelling: String,
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     ExpansionBudgetExhausted {
         remaining_delta: i64,
     },
     ResolvedCalleeRegistryRowAbsent {
-        caller: Rc<DeclaredCallableIdentity>,
-        callee: Rc<DeclaredCallableIdentity>,
-        call_site: Rc<SourceSpan>,
+        caller: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+        callee: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     FunctionValueEffectsUnresolved {
-        caller: Rc<DeclaredCallableIdentity>,
-        call_site: Rc<SourceSpan>,
+        caller: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
     LocalBindingEffectsUnresolved {
-        caller: Rc<DeclaredCallableIdentity>,
+        caller: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
         name: String,
-        call_site: Rc<SourceSpan>,
+        call_site: Rc<crate::std_types::SourceSpan>,
     },
 }
 
@@ -786,13 +773,13 @@ pub fn check_service_method_call_node(
                     Some(op) => {
                         if ((op.outputs.clone().len() as i64) == 0) {
                             Some(Rc::new(ServiceMethodResult {
-                                result_type: unit_type(),
+                                result_type: crate::v1_std_core::unit_type(),
                                 op_params: op.params.clone(),
                                 rest: op.rest.clone(),
                             }))
                         } else {
                             Some(Rc::new(ServiceMethodResult {
-                                result_type: Rc::new(Node {
+                                result_type: Rc::new(crate::v1_std_core::Node {
                                     ident: std::option::Option::None,
                                     occurrence_identity: Rc::new(
                                         NodeOccurrenceIdentity::OccurrenceSynthetic,
@@ -803,7 +790,7 @@ pub fn check_service_method_call_node(
                                     children: Rc::new({
                                         let mut __result = Vec::new();
                                         for f in op.outputs.clone().iter().cloned() {
-                                            __result.push(Rc::new(Node {
+                                            __result.push(Rc::new(crate::v1_std_core::Node {
                                                 ident: std::option::Option::None,
                                                 occurrence_identity: Rc::new(
                                                     NodeOccurrenceIdentity::OccurrenceSynthetic,
@@ -819,7 +806,8 @@ pub fn check_service_method_call_node(
                                                         f.clone(),
                                                     ),
                                                 })),
-                                                return_cardinality: Cardinality::Required,
+                                                return_cardinality:
+                                                    crate::v1_std_core::Cardinality::Required,
                                                 uses: Rc::new(vec![]),
                                                 body: std::option::Option::None,
                                                 transport: std::option::Option::None,
@@ -840,7 +828,7 @@ pub fn check_service_method_call_node(
                                     connective: Connective::Conj,
                                     params: Rc::new(vec![]),
                                     inferred: std::option::Option::None,
-                                    return_cardinality: Cardinality::Required,
+                                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                                     uses: Rc::new(vec![]),
                                     body: std::option::Option::None,
                                     transport: std::option::Option::None,
@@ -896,7 +884,7 @@ pub enum ServiceEndpointSupply {
     },
     EndpointOperationParameter {
         name: String,
-        declared_type: Rc<Node>,
+        declared_type: Rc<crate::v1_std_core::Node>,
     },
     EndpointModuleDataLiteral {
         name: String,

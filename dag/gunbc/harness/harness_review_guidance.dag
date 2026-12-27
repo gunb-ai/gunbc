@@ -1,8 +1,5 @@
 module gunbc.harness.harness_review_guidance
 
-import std.types { String, Int, List, Bool, NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.harness.harness_tool_kind { HarnessTool, RunCommandTool, harness_tool_wire_name }
 
 type ReviewEvidenceSource
   = TheDiffRange
@@ -17,7 +14,7 @@ type ReviewVerdictWord = ApproveWord | RequestChangesWord | CannotJudgeWord
 
 type ReviewPremise
   = ReviewerOfOneCandidate
-  | ToolIs { tool: HarnessTool }
+  | ToolIs { tool: gunbc.harness.harness_tool_kind.HarnessTool }
   | ToolRunsInTheCandidateWorktreeAt { path: String }
   | ToolReturnsCombinedOutput
   | EvidenceOffered { source: ReviewEvidenceSource }
@@ -29,7 +26,7 @@ type ReviewPremise
 
 type ReviewGroundedPremise {
   premise: ReviewPremise
-  grounds: DeclarationRef
+  grounds: std.decl_ref.DeclarationRef
 }
 
 type ReviewConclusion
@@ -68,7 +65,7 @@ fn review_verdict_word_text(w: ReviewVerdictWord) -> String {
 fn review_premise_text(p: ReviewPremise) -> String {
   match p {
     ReviewerOfOneCandidate => "You are the reviewer of one candidate change on one criterion. You did not write the change and you will not fix it."
-    ToolIs { tool: t } => join(["Your one tool is ", harness_tool_wire_name(tool: t) as String, "."], "")
+    ToolIs { tool: t } => join(["Your one tool is ", gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: t) as String, "."], "")
     ToolRunsInTheCandidateWorktreeAt { path } => join(["It runs in the candidate's worktree at ", path, ", which already holds the change; the diff, the files it names and the acceptance command are all read there, and paths outside it are not part of this review."], "")
     ToolReturnsCombinedOutput => "It returns the command's combined stdout and stderr."
     EvidenceOffered { source: s } => join(["Evidence: ", review_evidence_text(s: s), "."], "")
@@ -160,11 +157,11 @@ fn premise_requires_verdict_file(p: ReviewPremise) -> Bool {
   }
 }
 
-fn any_review_premise(rows: List<ReviewGroundedPremise>, f: fn(ReviewPremise) -> Bool) -> Bool {
+fn any_review_premise(rows: std.types.List<ReviewGroundedPremise>, f: fn(ReviewPremise) -> Bool) -> Bool {
   any(rows, r => f(r.premise))
 }
 
-fn review_conclusions(rows: List<ReviewGroundedPremise>) -> List<ReviewConclusion> {
+fn review_conclusions(rows: std.types.List<ReviewGroundedPremise>) -> std.types.List<ReviewConclusion> {
   let verdict = any_review_premise(rows: rows, f: premise_requires_verdict_file)
   concat(
     concat(
@@ -178,7 +175,7 @@ fn review_conclusions(rows: List<ReviewGroundedPremise>) -> List<ReviewConclusio
   )
 }
 
-fn review_guidance_prose(rows: List<ReviewGroundedPremise>) -> String {
+fn review_guidance_prose(rows: std.types.List<ReviewGroundedPremise>) -> String {
   join(
     concat(
       map(rows, r => review_premise_text(p: r.premise)),
@@ -189,13 +186,13 @@ fn review_guidance_prose(rows: List<ReviewGroundedPremise>) -> String {
 }
 
 fn review_grounded(premise: ReviewPremise, module_path: String, decl_name: String) -> ReviewGroundedPremise {
-  ReviewGroundedPremise { premise: premise, grounds: decl_ref(module_path: module_path, decl_name: decl_name) }
+  ReviewGroundedPremise { premise: premise, grounds: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) }
 }
 
-fn harness_reviewer_guidance_at(worktree: String, verdict_path: String, verdict_shape: String) -> List<ReviewGroundedPremise> {
+fn harness_reviewer_guidance_at(worktree: String, verdict_path: String, verdict_shape: String) -> std.types.List<ReviewGroundedPremise> {
   [
     review_grounded(premise: ReviewerOfOneCandidate, module_path: "gunbc.roadmap.roadmap_review_role", decl_name: "review_brief"),
-    review_grounded(premise: ToolIs { tool: RunCommandTool }, module_path: "gunbc.harness.harness_tool", decl_name: "harness_offered_tools"),
+    review_grounded(premise: ToolIs { tool: gunbc.harness.harness_tool_kind.RunCommandTool }, module_path: "gunbc.harness.harness_tool", decl_name: "harness_offered_tools"),
     review_grounded(premise: ToolRunsInTheCandidateWorktreeAt { path: worktree }, module_path: "gunbc.harness.harness_tool", decl_name: "HarnessToolEnvironment"),
     review_grounded(premise: ToolReturnsCombinedOutput, module_path: "gunbc.harness.harness_tool", decl_name: "harness_run_command"),
     review_grounded(premise: EvidenceOffered { source: TheOneCriterion }, module_path: "gunbc.roadmap.roadmap_review_criteria", decl_name: "review_criteria"),

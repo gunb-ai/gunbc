@@ -1,79 +1,59 @@
 module gunbc.roadmap.workspace_allocation_routes
 
-import gunbc.fabric.fabric_storage_binding { fabric_state_storage_binding }
 
-import std.types { NonEmptyStr, Timestamp }
-import extdeps.clock { Clock }
-import extdeps.http.server { ServeHttpRequest, ServeHttpResponse }
-import gunbc.auth.request_authentication {
-  RequestAccessPath, RequestAuthenticationEvidence, DeploymentAccessPolicy,
-  AccessPathTailnetUnobserved, AccessPathTailnetProxy, AccessPathDirectHttps, AccessPathLocalDev,
-  GoogleOidcSession, FabricServiceEvidence, HostAccountPeerEvidence, SessionStandingInvalid, AuthAbsent,
-  TailnetRouteGap, tailnet_route_gap_sentence, tailnet_route_gap_label,
-}
-import extdeps.languages.json.emit { json_object, json_kv, json_string }
-import gunbc.auth.approval_capability { utc_instant_is_canonical }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.workspace_allocation { workspace_lease_bound_seconds }
-import gunbc.workspace_allocation_admission { WorkspaceAuthorizationPolicy, WorkspacePolicyAdmitted, WorkspacePolicyRefused }
-import gunbc.workspace_artifact_policy { workspace_demo_image_identity }
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.roadmap.workspace_allocation_wire { workspace_write_unavailable_wire }
 
-import gunbc.workspace_allocation_policy { workspace_installed_policy }
 
-import gunbc.roadmap.workspace_allocation_http { workspace_http_create_over, workspace_http_list_over, workspace_http_get_over, workspace_http_release_over, workspace_http_reason, workspace_http_json }
 
-data workspace_allocation_deployment_access_policy: DeploymentAccessPolicy = DeploymentAccessPolicy {
+data workspace_allocation_deployment_access_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy = gunbc.auth.request_authentication.DeploymentAccessPolicy {
   tailnet_path_required: true,
 }
 
-fn workspace_write_unavailable_response(gap: TailnetRouteGap) -> ServeHttpResponse {
-  workspace_http_json(status: 503, value: json_object(members: [
-    json_kv(key: "availability", value: json_string(s: workspace_write_unavailable_wire)),
-    json_kv(key: "reason", value: json_string(s: concat("Allocation requests are unavailable; no request was recorded: ", tailnet_route_gap_sentence(gap: gap)))),
-    json_kv(key: "cause", value: json_string(s: tailnet_route_gap_label(gap: gap) as String)),
+fn workspace_write_unavailable_response(gap: gunbc.auth.request_authentication.TailnetRouteGap) -> extdeps.http.server.ServeHttpResponse {
+  gunbc.roadmap.workspace_allocation_http.workspace_http_json(status: 503, value: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "availability", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.workspace_allocation_wire.workspace_write_unavailable_wire)),
+    extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: concat("Allocation requests are unavailable; no request was recorded: ", gunbc.auth.request_authentication.tailnet_route_gap_sentence(gap: gap)))),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.request_authentication.tailnet_route_gap_label(gap: gap) as String)),
   ]))
 }
 
-fn workspace_write_unavailable_gap(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>) -> TailnetRouteGap? {
+fn workspace_write_unavailable_gap(request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>) -> gunbc.auth.request_authentication.TailnetRouteGap? {
   match request.security.authentication {
-    GoogleOidcSession { session: _ } =>
+    gunbc.auth.request_authentication.GoogleOidcSession { session: _ } =>
       match request.security.access_path {
-        AccessPathTailnetUnobserved { gap: g } => Present { value: g }
-        AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => none
-        AccessPathDirectHttps => none
-        AccessPathLocalDev => none
+        gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: g } => Present { value: g }
+        gunbc.auth.request_authentication.AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => none
+        gunbc.auth.request_authentication.AccessPathDirectHttps => none
+        gunbc.auth.request_authentication.AccessPathLocalDev => none
       }
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => none
-    HostAccountPeerEvidence { account: _, principal: _ } => none
-    SessionStandingInvalid { standing: _ } => none
-    AuthAbsent => none
+    gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => none
+    gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => none
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => none
+    gunbc.auth.request_authentication.AuthAbsent => none
   }
 }
 
 type WorkspaceCreateTerms {
-  expires_at: Timestamp
-  pinned_image: NonEmptyStr
+  expires_at: std.types.Timestamp
+  pinned_image: std.types.NonEmptyStr
 }
 
-fn workspace_create_terms(expires_at: Timestamp) -> WorkspaceCreateTerms {
+fn workspace_create_terms(expires_at: std.types.Timestamp) -> WorkspaceCreateTerms {
   WorkspaceCreateTerms {
     expires_at: expires_at,
-    pinned_image: workspace_demo_image_identity(),
+    pinned_image: gunbc.workspace_artifact_policy.workspace_demo_image_identity(),
   }
 }
 
 fn workspace_route_create_over(
-  request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
-  store: FabricStorageBinding,
-  policy: WorkspaceAuthorizationPolicy,
-  observed_at: Timestamp,
+  request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
+  store: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+  policy: gunbc.workspace_allocation_admission.WorkspaceAuthorizationPolicy,
+  observed_at: std.types.Timestamp,
   terms: WorkspaceCreateTerms,
-) -> ServeHttpResponse {
+) -> extdeps.http.server.ServeHttpResponse {
   match workspace_write_unavailable_gap(request: request) {
     Present { value: gap } => workspace_write_unavailable_response(gap: gap)
-    Absent => workspace_http_create_over(
+    Absent => gunbc.roadmap.workspace_allocation_http.workspace_http_create_over(
       request: request, store: store, policy: policy,
       deployment_policy: workspace_allocation_deployment_access_policy,
       observed_at: observed_at, new_expires_at: terms.expires_at,
@@ -83,15 +63,15 @@ fn workspace_route_create_over(
 }
 
 fn workspace_route_release_over(
-  request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
-  store: FabricStorageBinding,
-  policy: WorkspaceAuthorizationPolicy,
-  observed_at: Timestamp,
-  allocation_id: NonEmptyStr,
-) -> ServeHttpResponse {
+  request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
+  store: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+  policy: gunbc.workspace_allocation_admission.WorkspaceAuthorizationPolicy,
+  observed_at: std.types.Timestamp,
+  allocation_id: std.types.NonEmptyStr,
+) -> extdeps.http.server.ServeHttpResponse {
   match workspace_write_unavailable_gap(request: request) {
     Present { value: gap } => workspace_write_unavailable_response(gap: gap)
-    Absent => workspace_http_release_over(
+    Absent => gunbc.roadmap.workspace_allocation_http.workspace_http_release_over(
       request: request, store: store, policy: policy,
       deployment_policy: workspace_allocation_deployment_access_policy,
       observed_at: observed_at, allocation_id: allocation_id,
@@ -99,57 +79,57 @@ fn workspace_route_release_over(
   }
 }
 
-fn workspace_route_create(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>) -> ServeHttpResponse {
-  match workspace_installed_policy() {
-    WorkspacePolicyRefused { reason } => workspace_http_reason(status: 503, reason: reason)
-    WorkspacePolicyAdmitted { policy } =>
-    match clock_now_probed_at() {
-      Absent => workspace_http_reason(status: 503, reason: "Allocation clock unavailable")
-      Present { value: observed } => if !utc_instant_is_canonical(t: observed as String) {
-        workspace_http_reason(status: 503, reason: "Allocation clock is not canonical UTC")
+fn workspace_route_create(request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.workspace_allocation_policy.workspace_installed_policy() {
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason } => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 503, reason: reason)
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } =>
+    match gunbc.clock_read.clock_now_probed_at() {
+      Absent => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 503, reason: "Allocation clock unavailable")
+      Present { value: observed } => if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: observed as String) {
+        gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 503, reason: "Allocation clock is not canonical UTC")
       } else {
         workspace_route_create_over(
-          request: request, store: fabric_state_storage_binding(), policy: policy,
+          request: request, store: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding(), policy: policy,
           observed_at: observed,
-          terms: workspace_create_terms(expires_at: Clock.TimestampAdd(timestamp: observed as String, offset: workspace_lease_bound_seconds()).result),
+          terms: workspace_create_terms(expires_at: extdeps.clock.Clock.TimestampAdd(timestamp: observed as String, offset: gunbc.workspace_allocation.workspace_lease_bound_seconds()).result),
         )
       }
     }
   }
 }
 
-fn workspace_route_release(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, allocation_id: NonEmptyStr) -> ServeHttpResponse {
-  match workspace_installed_policy() {
-    WorkspacePolicyRefused { reason } => workspace_http_reason(status: 503, reason: reason)
-    WorkspacePolicyAdmitted { policy } =>
-    match clock_now_probed_at() {
-      Absent => workspace_http_reason(status: 503, reason: "Allocation clock unavailable")
+fn workspace_route_release(request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>, allocation_id: std.types.NonEmptyStr) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.workspace_allocation_policy.workspace_installed_policy() {
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason } => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 503, reason: reason)
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } =>
+    match gunbc.clock_read.clock_now_probed_at() {
+      Absent => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 503, reason: "Allocation clock unavailable")
       Present { value: observed } => workspace_route_release_over(
-        request: request, store: fabric_state_storage_binding(), policy: policy,
+        request: request, store: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding(), policy: policy,
         observed_at: observed, allocation_id: allocation_id,
       )
     }
   }
 }
 
-fn workspace_route_list(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>) -> ServeHttpResponse {
-  match workspace_installed_policy() {
-    WorkspacePolicyRefused { reason } => workspace_http_reason(status: 503, reason: reason)
-    WorkspacePolicyAdmitted { policy } =>
-    match clock_now_probed_at() {
-      Absent => workspace_http_reason(status: 503, reason: "Allocation clock unavailable")
-      Present { value: observed } => workspace_http_list_over(request: request, store: fabric_state_storage_binding(), policy: policy, observed_at: observed)
+fn workspace_route_list(request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.workspace_allocation_policy.workspace_installed_policy() {
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason } => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 503, reason: reason)
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } =>
+    match gunbc.clock_read.clock_now_probed_at() {
+      Absent => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 503, reason: "Allocation clock unavailable")
+      Present { value: observed } => gunbc.roadmap.workspace_allocation_http.workspace_http_list_over(request: request, store: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding(), policy: policy, observed_at: observed)
     }
   }
 }
 
-fn workspace_route_get(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, allocation_id: NonEmptyStr) -> ServeHttpResponse {
-  match workspace_installed_policy() {
-    WorkspacePolicyRefused { reason } => workspace_http_reason(status: 503, reason: reason)
-    WorkspacePolicyAdmitted { policy } =>
-    match clock_now_probed_at() {
-      Absent => workspace_http_reason(status: 503, reason: "Allocation clock unavailable")
-      Present { value: observed } => workspace_http_get_over(request: request, store: fabric_state_storage_binding(), policy: policy, observed_at: observed, allocation_id: allocation_id)
+fn workspace_route_get(request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>, allocation_id: std.types.NonEmptyStr) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.workspace_allocation_policy.workspace_installed_policy() {
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason } => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 503, reason: reason)
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } =>
+    match gunbc.clock_read.clock_now_probed_at() {
+      Absent => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 503, reason: "Allocation clock unavailable")
+      Present { value: observed } => gunbc.roadmap.workspace_allocation_http.workspace_http_get_over(request: request, store: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding(), policy: policy, observed_at: observed, allocation_id: allocation_id)
     }
   }
 }

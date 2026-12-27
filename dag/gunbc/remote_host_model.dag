@@ -1,16 +1,5 @@
 module gunbc.remote_host_model
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { list_snoc_item }
-import std.measure { second }
-import v2.std.operation_realization {
-  OperationBinding, OperationCall, OperationStep, OperationObserved, OperationHarnessFault, ShellObserved,
-}
-import extdeps.transports.shell { ShellExchangeObservation, ShellProcessExited }
-import extdeps.exec.command { argv_words }
-import extdeps.tools.gnu_coreutils { cat_command }
-import extdeps.crypto.hash { sha256sum_file_command }
-import gunbc.host_command_model { dispatched_words, ssh_session_exec_portable_words_operation }
 
 type ModeledRemoteFile {
   path: String
@@ -20,36 +9,36 @@ type ModeledRemoteFile {
 
 type ModeledRemoteHost {
   endpoint: String
-  files: List<ModeledRemoteFile>
+  files: std.types.List<ModeledRemoteFile>
 }
 
-fn remote_missing(tool: String, path: String) -> ShellExchangeObservation {
-  ShellProcessExited { exit_code: 1, stdout: "", stderr: join([tool, ": ", path, ": No such file or directory\n"], "") }
+fn remote_missing(tool: String, path: String) -> extdeps.transports.shell.ShellExchangeObservation {
+  extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: join([tool, ": ", path, ": No such file or directory\n"], "") }
 }
 
-fn remote_cat(file: ModeledRemoteFile) -> ShellExchangeObservation {
+fn remote_cat(file: ModeledRemoteFile) -> extdeps.transports.shell.ShellExchangeObservation {
   match file.content {
     Absent => remote_missing(tool: "cat", path: file.path)
-    Present { value: c } => ShellProcessExited { exit_code: 0, stdout: c, stderr: "" }
+    Present { value: c } => extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: c, stderr: "" }
   }
 }
 
-fn remote_sha256sum(file: ModeledRemoteFile) -> ShellExchangeObservation {
+fn remote_sha256sum(file: ModeledRemoteFile) -> extdeps.transports.shell.ShellExchangeObservation {
   match file.content {
     Absent => remote_missing(tool: "sha256sum", path: file.path)
     Present { value: _ } => match file.sha256 {
-      Absent => ShellProcessExited { exit_code: 1, stdout: "", stderr: join(["sha256sum: ", file.path, ": Input/output error\n"], "") }
-      Present { value: d } => ShellProcessExited { exit_code: 0, stdout: join([d, "  ", file.path, "\n"], ""), stderr: "" }
+      Absent => extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: join(["sha256sum: ", file.path, ": Input/output error\n"], "") }
+      Present { value: d } => extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: join([d, "  ", file.path, "\n"], ""), stderr: "" }
     }
   }
 }
 
 type RemoteRequest {
   endpoint: String
-  words: List<String>
+  words: std.types.List<String>
 }
 
-fn remote_request(client_args: List<String>) -> RemoteRequest? {
+fn remote_request(client_args: std.types.List<String>) -> RemoteRequest? {
   let separators = filter(client_args, a => a == "--")
   if count(separators) == 0 { none } else {
     let before = take_while(xs: client_args, keep: fn(a) { a != "--" })
@@ -61,45 +50,45 @@ fn remote_request(client_args: List<String>) -> RemoteRequest? {
   }
 }
 
-fn take_while(xs: List<String>, keep: fn(String) -> Bool) -> List<String> {
+fn take_while(xs: std.types.List<String>, keep: fn(String) -> Bool) -> std.types.List<String> {
   fold(xs, init: TakeWhileState { kept: [], open: true }, f: fn(acc, x) {
-    if acc.open && keep(x) { TakeWhileState { kept: list_snoc_item(xs: acc.kept, item: x), open: true } }
+    if acc.open && keep(x) { TakeWhileState { kept: std.algebra.list_snoc_item(xs: acc.kept, item: x), open: true } }
     else { TakeWhileState { kept: acc.kept, open: false } }
   }).kept
 }
 
 type TakeWhileState {
-  kept: List<String>
+  kept: std.types.List<String>
   open: Bool
 }
 
-fn remote_answer(host: ModeledRemoteHost, words: List<String>) -> ShellExchangeObservation? {
+fn remote_answer(host: ModeledRemoteHost, words: std.types.List<String>) -> extdeps.transports.shell.ShellExchangeObservation? {
   fold(host.files, init: none, f: fn(acc, file) {
     match acc {
       Present { value: v } => Present { value: v }
       Absent =>
-        if words == argv_words(command: cat_command(path: file.path)) { Present { value: remote_cat(file: file) } }
-        else if words == argv_words(command: sha256sum_file_command(path: file.path)) { Present { value: remote_sha256sum(file: file) } }
+        if words == extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.cat_command(path: file.path)) { Present { value: remote_cat(file: file) } }
+        else if words == extdeps.exec.command.argv_words(command: extdeps.crypto.hash.sha256sum_file_command(path: file.path)) { Present { value: remote_sha256sum(file: file) } }
         else { none }
     }
   })
 }
 
-fn remote_host_binding<S>(get: fn(S) -> List<ModeledRemoteHost>) -> OperationBinding<S> {
-  OperationBinding {
-    at: ssh_session_exec_portable_words_operation,
+fn remote_host_binding<S>(get: fn(S) -> std.types.List<ModeledRemoteHost>) -> v2.std.operation_realization.OperationBinding<S> {
+  v2.std.operation_realization.OperationBinding {
+    at: gunbc.host_command_model.ssh_session_exec_portable_words_operation,
     handler: fn(state, call) {
-      match dispatched_words(bindings: call.invocation.bindings, name: "client_args") {
-        Absent => OperationHarnessFault { reason: "a remote exec was dispatched without client args" as NonEmptyStr }
+      match gunbc.host_command_model.dispatched_words(bindings: call.invocation.bindings, name: "client_args") {
+        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a remote exec was dispatched without client args" as std.types.NonEmptyStr }
         Present { value: args } => match remote_request(client_args: args) {
-          Absent => OperationHarnessFault { reason: "the client args do not end in `<endpoint> -- <remote words>`" as NonEmptyStr }
+          Absent => v2.std.operation_realization.OperationHarnessFault { reason: "the client args do not end in `<endpoint> -- <remote words>`" as std.types.NonEmptyStr }
           Present { value: request } => {
             let hosts = filter(get(state), h => h.endpoint == request.endpoint)
             match hosts.first() {
-              Absent => OperationHarnessFault { reason: join(["no modeled host answers at ", request.endpoint], "") as NonEmptyStr }
+              Absent => v2.std.operation_realization.OperationHarnessFault { reason: join(["no modeled host answers at ", request.endpoint], "") as std.types.NonEmptyStr }
               Present { value: host } => match remote_answer(host: host, words: request.words) {
-                Absent => OperationHarnessFault { reason: join(["the modeled host at ", request.endpoint, " answers no command `", join(request.words, " "), "`"], "") as NonEmptyStr }
-                Present { value: observation } => OperationObserved { observation: ShellObserved { observation: observation }, state: state, elapsed: second(count: 1) }
+                Absent => v2.std.operation_realization.OperationHarnessFault { reason: join(["the modeled host at ", request.endpoint, " answers no command `", join(request.words, " "), "`"], "") as std.types.NonEmptyStr }
+                Present { value: observation } => v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: observation }, state: state, elapsed: std.measure.second(count: 1) }
               }
             }
           }

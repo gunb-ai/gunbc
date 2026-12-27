@@ -1,41 +1,31 @@
 module product.cable_order_admission
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import extdeps.ethernet.link_mode { LinkMode, link_mode_eq }
-import product.cable_leg_observation {
-  CableLegObservation, CableLegFinding,
-  LegAttestsRequestedMode, LegAttestsRequestedModeSubjectToFec,
-  LegInsufficientForRequestedMode, LegComplianceCodeNotUnderstood,
-  assess_cable_leg,
-}
-import extdeps.external_authority { ExternalAuthority }
 
 type CableLegCodingEvidence
   = LegCodingUndeclared
-  | LegCodingVendorAsserted { asserted_mode: LinkMode, citation: ExternalAuthority }
-  | LegCodingObserved { coding: CableLegObservation }
+  | LegCodingVendorAsserted { asserted_mode: extdeps.ethernet.link_mode.LinkMode, citation: extdeps.external_authority.ExternalAuthority }
+  | LegCodingObserved { coding: product.cable_leg_observation.CableLegObservation }
 
 type CableLinkRequirement sole_constructor {
-  required_mode: LinkMode
-  purpose: NonEmptyStr
+  required_mode: extdeps.ethernet.link_mode.LinkMode
+  purpose: std.types.NonEmptyStr
 }
 
-fn cable_link_requirement(required_mode: LinkMode, purpose: NonEmptyStr) -> CableLinkRequirement {
+fn cable_link_requirement(required_mode: extdeps.ethernet.link_mode.LinkMode, purpose: std.types.NonEmptyStr) -> CableLinkRequirement {
   CableLinkRequirement { required_mode: required_mode, purpose: purpose }
 }
 
 type CableOrderRefusalReason
-  = OrderCodingUndeclared { required: LinkMode }
-  | OrderClaimedModeIsNotRequiredMode { claimed: LinkMode, required: LinkMode }
+  = OrderCodingUndeclared { required: extdeps.ethernet.link_mode.LinkMode }
+  | OrderClaimedModeIsNotRequiredMode { claimed: extdeps.ethernet.link_mode.LinkMode, required: extdeps.ethernet.link_mode.LinkMode }
   | OrderObservedCodingDoesNotAttestRequiredMode {
-      required: LinkMode
-      finding: CableLegFinding
+      required: extdeps.ethernet.link_mode.LinkMode
+      finding: product.cable_leg_observation.CableLegFinding
     }
 
 type CableOrderAdmission
-  = AdmittedOnVendorClaim { claimed_mode: LinkMode, citation: ExternalAuthority }
-  | AdmittedOnObservedCoding { coding: CableLegObservation }
+  = AdmittedOnVendorClaim { claimed_mode: extdeps.ethernet.link_mode.LinkMode, citation: extdeps.external_authority.ExternalAuthority }
+  | AdmittedOnObservedCoding { coding: product.cable_leg_observation.CableLegObservation }
   | OrderRefused { reason: CableOrderRefusalReason }
 
 fn admit_cable_order(
@@ -46,7 +36,7 @@ fn admit_cable_order(
     LegCodingUndeclared =>
       OrderRefused { reason: OrderCodingUndeclared { required: requirement.required_mode } }
     LegCodingVendorAsserted { asserted_mode: claimed, citation: cite } =>
-      if link_mode_eq(a: claimed, b: requirement.required_mode) {
+      if extdeps.ethernet.link_mode.link_mode_eq(a: claimed, b: requirement.required_mode) {
         AdmittedOnVendorClaim { claimed_mode: claimed, citation: cite }
       } else {
         OrderRefused {
@@ -54,16 +44,16 @@ fn admit_cable_order(
             claimed: claimed, required: requirement.required_mode } }
       }
     LegCodingObserved { coding: c } => {
-      let finding = assess_cable_leg(obs: c, requested: requirement.required_mode)
+      let finding = product.cable_leg_observation.assess_cable_leg(obs: c, requested: requirement.required_mode)
       match finding {
-        LegAttestsRequestedMode { obs: ok } => AdmittedOnObservedCoding { coding: ok }
-        LegAttestsRequestedModeSubjectToFec { obs: ok, fec: f } =>
+        product.cable_leg_observation.LegAttestsRequestedMode { obs: ok } => AdmittedOnObservedCoding { coding: ok }
+        product.cable_leg_observation.LegAttestsRequestedModeSubjectToFec { obs: ok, fec: f } =>
           AdmittedOnObservedCoding { coding: ok }
-        LegInsufficientForRequestedMode { requested: r, obs: bad } =>
+        product.cable_leg_observation.LegInsufficientForRequestedMode { requested: r, obs: bad } =>
           OrderRefused {
             reason: OrderObservedCodingDoesNotAttestRequiredMode {
               required: requirement.required_mode, finding: finding } }
-        LegComplianceCodeNotUnderstood { code: code } =>
+        product.cable_leg_observation.LegComplianceCodeNotUnderstood { code: code } =>
           OrderRefused {
             reason: OrderObservedCodingDoesNotAttestRequiredMode {
               required: requirement.required_mode, finding: finding } }
@@ -74,11 +64,11 @@ fn admit_cable_order(
 
 type CableReceiptReconciliation
   = ReceiptNotYetObserved { admitted: CableOrderAdmission }
-  | ReceiptHonoursAdmittedClaim { coding: CableLegObservation }
+  | ReceiptHonoursAdmittedClaim { coding: product.cable_leg_observation.CableLegObservation }
   | ReceiptDivergesFromAdmittedClaim {
-      required: LinkMode
-      claimed_mode: LinkMode
-      observed_finding: CableLegFinding
+      required: extdeps.ethernet.link_mode.LinkMode
+      claimed_mode: extdeps.ethernet.link_mode.LinkMode
+      observed_finding: product.cable_leg_observation.CableLegFinding
     }
   | ReceiptReconciliationNotApplicable { admitted: CableOrderAdmission }
 
@@ -97,19 +87,19 @@ fn reconcile_cable_receipt(
         LegCodingVendorAsserted { asserted_mode: m, citation: c2 } =>
           ReceiptNotYetObserved { admitted: admitted }
         LegCodingObserved { coding: obs } => {
-          let finding = assess_cable_leg(
+          let finding = product.cable_leg_observation.assess_cable_leg(
             obs: obs, requested: requirement.required_mode)
           match finding {
-            LegAttestsRequestedMode { obs: ok } =>
+            product.cable_leg_observation.LegAttestsRequestedMode { obs: ok } =>
               ReceiptHonoursAdmittedClaim { coding: ok }
-            LegAttestsRequestedModeSubjectToFec { obs: ok, fec: f } =>
+            product.cable_leg_observation.LegAttestsRequestedModeSubjectToFec { obs: ok, fec: f } =>
               ReceiptHonoursAdmittedClaim { coding: ok }
-            LegInsufficientForRequestedMode { requested: rq, obs: bad } =>
+            product.cable_leg_observation.LegInsufficientForRequestedMode { requested: rq, obs: bad } =>
               ReceiptDivergesFromAdmittedClaim {
                 required: requirement.required_mode,
                 claimed_mode: claimed,
                 observed_finding: finding }
-            LegComplianceCodeNotUnderstood { code: code } =>
+            product.cable_leg_observation.LegComplianceCodeNotUnderstood { code: code } =>
               ReceiptDivergesFromAdmittedClaim {
                 required: requirement.required_mode,
                 claimed_mode: claimed,

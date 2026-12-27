@@ -1,24 +1,5 @@
 module gunbc.machine_intake.subject
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String, brand }
-import std.content_hash {
-  content_hash_equal,
-  ContentHash,
-  ContentHashComparison,
-  ContentHashEqual,
-  ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable,
-  Fnv1a64Structural,
-  compare_content_hash,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged,
-  content_hash_tagged_structural,
-  serialize_content_hash,
-}
-import extdeps.bmc.endpoint { BmcEndpoint }
-import std.decl_ref { DeclarationRef, declaration_ref_eq, declaration_ref_identity }
-import gunbc.fleet.provider_acquisition { ProviderResourceAcquisition }
 
 type BoardSerialSource
   = BmcFru
@@ -28,16 +9,16 @@ type BoardSerialSource
 
 type BoardSerialObservation {
   source: BoardSerialSource
-  serial: NonEmptyStr
+  serial: std.types.NonEmptyStr
 }
 
 type UnitKeyKind
   = BoardUnitKey
-  | ProviderUnitKey { provider: DeclarationRef }
+  | ProviderUnitKey { provider: std.decl_ref.DeclarationRef }
 
 type UnitKey {
   kind: UnitKeyKind
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 fn unit_key_equal(a: UnitKey, b: UnitKey) -> Bool {
@@ -52,37 +33,37 @@ fn unit_key_kind_equal(a: UnitKeyKind, b: UnitKeyKind) -> Bool {
     }
     ProviderUnitKey { provider: pa } => match b {
       BoardUnitKey => false
-      ProviderUnitKey { provider: pb } => declaration_ref_eq(a: pa, b: pb)
+      ProviderUnitKey { provider: pb } => std.decl_ref.declaration_ref_eq(a: pa, b: pb)
     }
   }
 }
 
-fn content_hash_of_unit_key(key: UnitKey) -> Fnv1a64Structural {
+fn content_hash_of_unit_key(key: UnitKey) -> std.content_hash.Fnv1a64Structural {
   match key.kind {
-    BoardUnitKey => content_hash_tagged_structural(tag: "unit-key-board", payload: content_hash_atom(value: key.value))
+    BoardUnitKey => std.content_hash.content_hash_tagged_structural(tag: "unit-key-board", payload: std.content_hash.content_hash_atom(value: key.value))
     ProviderUnitKey { provider: p } =>
-      content_hash_tagged_structural(
+      std.content_hash.content_hash_tagged_structural(
         tag: "unit-key-provider",
-        payload: content_hash_combine_structural(left: declaration_ref_identity(reference: p), right: content_hash_atom(value: key.value)),
+        payload: std.content_hash.content_hash_combine_structural(left: std.decl_ref.declaration_ref_identity(reference: p), right: std.content_hash.content_hash_atom(value: key.value)),
       )
   }
 }
 
-fn board_reading_matches_unit_key(reading: NonEmptyStr, key: UnitKey) -> Bool {
+fn board_reading_matches_unit_key(reading: std.types.NonEmptyStr, key: UnitKey) -> Bool {
   unit_key_equal(a: key, b: UnitKey { kind: BoardUnitKey, value: reading })
 }
 
 type UnitKeyRefusalCause
   = BoardSerialAbsent
-  | BoardSerialDuplicatedAcrossUnits { serial: NonEmptyStr }
-  | BoardSerialContradictory { observations: List<BoardSerialObservation> }
-  | ProviderResourceIdAbsent { provider: DeclarationRef }
-  | ProviderResourceDuplicatedAcrossUnits { resource_id: NonEmptyStr }
-  | UnitIdentityKindContradictory { provider: DeclarationRef }
+  | BoardSerialDuplicatedAcrossUnits { serial: std.types.NonEmptyStr }
+  | BoardSerialContradictory { observations: std.types.List<BoardSerialObservation> }
+  | ProviderResourceIdAbsent { provider: std.decl_ref.DeclarationRef }
+  | ProviderResourceDuplicatedAcrossUnits { resource_id: std.types.NonEmptyStr }
+  | UnitIdentityKindContradictory { provider: std.decl_ref.DeclarationRef }
   | ProviderResourceContradictory {
-      provider: DeclarationRef
-      first: ProviderResourceAcquisition?
-      second: ProviderResourceAcquisition?
+      provider: std.decl_ref.DeclarationRef
+      first: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition?
+      second: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition?
     }
 
 type UnitKeyStanding
@@ -91,18 +72,18 @@ type UnitKeyStanding
 
 type UnitIdentityInputs
   = BmcObserved {
-      bmc_endpoint: BmcEndpoint
-      board_serial_observations: List<BoardSerialObservation>
+      bmc_endpoint: extdeps.bmc.endpoint.BmcEndpoint
+      board_serial_observations: std.types.List<BoardSerialObservation>
     }
   | ProviderResource {
-      provider: DeclarationRef
-      acquisition: ProviderResourceAcquisition?
+      provider: std.decl_ref.DeclarationRef
+      acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition?
     }
 
 fn bind_unit_key_from_first(
-  observations: List<BoardSerialObservation>,
-  first: NonEmptyStr,
-  other_units: List<UnitKey>,
+  observations: std.types.List<BoardSerialObservation>,
+  first: std.types.NonEmptyStr,
+  other_units: std.types.List<UnitKey>,
 ) -> UnitKeyStanding {
   let key = UnitKey { kind: BoardUnitKey, value: first }
   if (observations |> all(o => o.serial == first)) == false {
@@ -114,7 +95,7 @@ fn bind_unit_key_from_first(
   }
 }
 
-fn bind_unit_key(inputs: UnitIdentityInputs, other_units: List<UnitKey>) -> UnitKeyStanding {
+fn bind_unit_key(inputs: UnitIdentityInputs, other_units: std.types.List<UnitKey>) -> UnitKeyStanding {
   match inputs {
     BmcObserved { bmc_endpoint: _, board_serial_observations: observations } =>
       match observations.first() {
@@ -142,7 +123,7 @@ type ComponentKind
   | NicComponent
   | PsuComponent
 
-fn component_kind_label(kind: ComponentKind) -> NonEmptyStr {
+fn component_kind_label(kind: ComponentKind) -> std.types.NonEmptyStr {
   match kind {
     ChassisComponent => "chassis"
     CpuComponent => "cpu"
@@ -156,73 +137,73 @@ fn component_kind_label(kind: ComponentKind) -> NonEmptyStr {
 
 type ComponentIdentity {
   kind: ComponentKind
-  slot: NonEmptyStr
-  identity: NonEmptyStr
+  slot: std.types.NonEmptyStr
+  identity: std.types.NonEmptyStr
 }
 
 type AssemblyManifest {
-  chassis_part_number: NonEmptyStr
-  components: List<ComponentIdentity>
+  chassis_part_number: std.types.NonEmptyStr
+  components: std.types.List<ComponentIdentity>
 }
 
-fn component_identity_atom(component: ComponentIdentity) -> Fnv1a64Structural {
-  content_hash_combine_structural(
-    content_hash_atom(value: component_kind_label(kind: component.kind)),
-    content_hash_combine_structural(
-      content_hash_atom(value: component.slot),
-      content_hash_atom(value: component.identity),
+fn component_identity_atom(component: ComponentIdentity) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
+    std.content_hash.content_hash_atom(value: component_kind_label(kind: component.kind)),
+    std.content_hash.content_hash_combine_structural(
+      std.content_hash.content_hash_atom(value: component.slot),
+      std.content_hash.content_hash_atom(value: component.identity),
     ),
   )
 }
 
-fn assembly_manifest_digest(manifest: AssemblyManifest) -> ContentHash {
-  content_hash_tagged(
+fn assembly_manifest_digest(manifest: AssemblyManifest) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_tagged(
     tag: "AssemblyManifest",
     payload: fold(
       manifest.components,
-      init: content_hash_atom(value: manifest.chassis_part_number),
-      f: (acc, c) => content_hash_combine_structural(acc, component_identity_atom(component: c)),
+      init: std.content_hash.content_hash_atom(value: manifest.chassis_part_number),
+      f: (acc, c) => std.content_hash.content_hash_combine_structural(acc, component_identity_atom(component: c)),
     ),
   )
 }
 
 type FirmwareEntry {
-  component: NonEmptyStr
-  version: NonEmptyStr
+  component: std.types.NonEmptyStr
+  version: std.types.NonEmptyStr
 }
 
 type FirmwareManifest {
-  entries: List<FirmwareEntry>
-  configuration_digests: List<ContentHash>
+  entries: std.types.List<FirmwareEntry>
+  configuration_digests: std.types.List<std.content_hash.ContentHash>
 }
 
-fn content_hash_structural_atom(hash: ContentHash) -> Fnv1a64Structural {
-  content_hash_atom(value: serialize_content_hash(hash: hash))
+fn content_hash_structural_atom(hash: std.content_hash.ContentHash) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: std.content_hash.serialize_content_hash(hash: hash))
 }
 
-fn firmware_manifest_digest(manifest: FirmwareManifest) -> ContentHash {
+fn firmware_manifest_digest(manifest: FirmwareManifest) -> std.content_hash.ContentHash {
   let entries = fold(
     manifest.entries,
-    init: content_hash_atom(value: "FirmwareManifest"),
-    f: (acc, e) => content_hash_combine_structural(
+    init: std.content_hash.content_hash_atom(value: "FirmwareManifest"),
+    f: (acc, e) => std.content_hash.content_hash_combine_structural(
       acc,
-      content_hash_combine_structural(content_hash_atom(value: e.component), content_hash_atom(value: e.version)),
+      std.content_hash.content_hash_combine_structural(std.content_hash.content_hash_atom(value: e.component), std.content_hash.content_hash_atom(value: e.version)),
     ),
   )
-  content_hash_tagged(
+  std.content_hash.content_hash_tagged(
     tag: "FirmwareManifest",
     payload: fold(
       manifest.configuration_digests,
       init: entries,
-      f: (acc, d) => content_hash_combine_structural(acc, content_hash_structural_atom(hash: d)),
+      f: (acc, d) => std.content_hash.content_hash_combine_structural(acc, content_hash_structural_atom(hash: d)),
     ),
   )
 }
 
 type QualificationSubject {
   unit_key: UnitKey
-  assembly_manifest_digest: ContentHash
-  firmware_manifest_digest: ContentHash
+  assembly_manifest_digest: std.content_hash.ContentHash
+  firmware_manifest_digest: std.content_hash.ContentHash
 }
 
 fn qualification_subject_of(
@@ -245,18 +226,18 @@ type StaleAxis
 
 type StaleAxes sole_constructor {
   first_axis: StaleAxis
-  further_axes: List<StaleAxis>
+  further_axes: std.types.List<StaleAxis>
 }
 
 type SubjectCurrency
   = SubjectCurrent
   | SubjectStale { axes: StaleAxes }
 
-fn stale_axis_items(axes: StaleAxes) -> List<StaleAxis> {
+fn stale_axis_items(axes: StaleAxes) -> std.types.List<StaleAxis> {
   concat([axes.first_axis], axes.further_axes)
 }
 
-fn subject_currency_of_axes(axes: List<StaleAxis>) -> SubjectCurrency {
+fn subject_currency_of_axes(axes: std.types.List<StaleAxis>) -> SubjectCurrency {
   let canonical = stale_axes_all |> filter(a => axes |> any(candidate => candidate == a))
   match canonical.first() {
     Absent => SubjectCurrent
@@ -265,12 +246,12 @@ fn subject_currency_of_axes(axes: List<StaleAxis>) -> SubjectCurrency {
   }
 }
 
-data stale_axes_all: List<StaleAxis> = [UnitKeyStale, AssemblyManifestStale, FirmwareManifestStale]
+data stale_axes_all: std.types.List<StaleAxis> = [UnitKeyStale, AssemblyManifestStale, FirmwareManifestStale]
 
 fn compare_qualification_subject(admitted: QualificationSubject, observed: QualificationSubject) -> SubjectCurrency {
   let unit_changed = unit_key_equal(a: admitted.unit_key, b: observed.unit_key) == false
-  let assembly_changed = content_hash_equal(left: admitted.assembly_manifest_digest, right: observed.assembly_manifest_digest) == false
-  let firmware_changed = content_hash_equal(left: admitted.firmware_manifest_digest, right: observed.firmware_manifest_digest) == false
+  let assembly_changed = std.content_hash.content_hash_equal(left: admitted.assembly_manifest_digest, right: observed.assembly_manifest_digest) == false
+  let firmware_changed = std.content_hash.content_hash_equal(left: admitted.firmware_manifest_digest, right: observed.firmware_manifest_digest) == false
   subject_currency_of_axes(axes: stale_axes_all |> filter(a => match a {
     UnitKeyStale => unit_changed
     AssemblyManifestStale => assembly_changed
@@ -292,7 +273,7 @@ fn merge_subject_currency(left: SubjectCurrency, right: SubjectCurrency) -> Subj
   }
 }
 
-type IntakeAttemptId = NonEmptyStr where brand("IntakeAttemptId")
+type IntakeAttemptId = std.types.NonEmptyStr where brand("IntakeAttemptId")
 
 type MachineIntakeSubject {
   subject: QualificationSubject
@@ -300,14 +281,14 @@ type MachineIntakeSubject {
 }
 
 type SpdSerialStanding
-  = SpdSerialRead { serial: NonEmptyStr }
+  = SpdSerialRead { serial: std.types.NonEmptyStr }
   | SpdSerialAbsent
-  | SpdSerialDuplicated { serial: NonEmptyStr }
+  | SpdSerialDuplicated { serial: std.types.NonEmptyStr }
 
 type PhysicalDimmLabelBinding {
-  operator_label: NonEmptyStr
+  operator_label: std.types.NonEmptyStr
   spd_serial: SpdSerialStanding
-  part_number: NonEmptyStr
-  observed_slot: NonEmptyStr
-  observed_at: EpochMs
+  part_number: std.types.NonEmptyStr
+  observed_slot: std.types.NonEmptyStr
+  observed_at: std.types.EpochMs
 }

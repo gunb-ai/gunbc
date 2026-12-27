@@ -1,51 +1,48 @@
 module test.claim.host_text_text_of_chars_round_trip
 
-import std.host_text { chars, text_of_chars }
-import std.types { Bool, Char, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn empty_scalar_list_is_empty_host_text_holds() -> Bool {
-  text_of_chars(scalars: []) == ""
+  std.host_text.text_of_chars(scalars: []) == ""
 }
 
 test fn empty_host_text_round_trips_holds() -> Bool {
-  text_of_chars(scalars: chars(text: "")) == ""
+  std.host_text.text_of_chars(scalars: std.host_text.chars(text: "")) == ""
 }
 
 test fn ascii_host_text_round_trips_holds() -> Bool {
-  text_of_chars(scalars: chars(text: "abc")) == "abc"
+  std.host_text.text_of_chars(scalars: std.host_text.chars(text: "abc")) == "abc"
 }
 
 test fn a_two_byte_scalar_round_trips_holds() -> Bool {
-  text_of_chars(scalars: chars(text: "é")) == "é"
+  std.host_text.text_of_chars(scalars: std.host_text.chars(text: "é")) == "é"
 }
 
 test fn an_astral_scalar_is_written_from_one_scalar_holds() -> Bool {
-  text_of_chars(scalars: [128512]) == "😀"
+  std.host_text.text_of_chars(scalars: [128512]) == "😀"
 }
 
 test fn a_decomposed_accent_round_trips_uncomposed_holds() -> Bool {
-  text_of_chars(scalars: chars(text: "é")) == "é" && !(text_of_chars(scalars: [101, 769]) == "é")
+  std.host_text.text_of_chars(scalars: std.host_text.chars(text: "é")) == "é" && !(std.host_text.text_of_chars(scalars: [101, 769]) == "é")
 }
 
 test fn mixed_widths_round_trip_in_order_holds() -> Bool {
-  text_of_chars(scalars: chars(text: "a😀éé")) == "a😀éé"
+  std.host_text.text_of_chars(scalars: std.host_text.chars(text: "a😀éé")) == "a😀éé"
 }
 
 test fn chars_of_written_text_is_the_scalar_list_holds() -> Bool {
-  chars(text: text_of_chars(scalars: [97, 128512, 101, 769])) == [97, 128512, 101, 769]
+  std.host_text.chars(text: std.host_text.text_of_chars(scalars: [97, 128512, 101, 769])) == [97, 128512, 101, 769]
 }
 
 test fn the_whole_list_window_is_text_of_chars_holds() -> Bool {
-  text_of_chars(scalars: [97, 128512, 99]) == chars_to_string(chars: [97, 128512, 99], start: 0, end: 3)
+  std.host_text.text_of_chars(scalars: [97, 128512, 99]) == chars_to_string(chars: [97, 128512, 99], start: 0, end: 3)
 }
 
 test fn a_nonzero_start_window_is_not_text_of_chars_holds() -> Bool {
-  chars_to_string(chars: [97, 128512, 99], start: 1, end: 3) == "😀c" && !(chars_to_string(chars: [97, 128512, 99], start: 1, end: 3) == text_of_chars(scalars: [97, 128512, 99]))
+  chars_to_string(chars: [97, 128512, 99], start: 1, end: 3) == "😀c" && !(chars_to_string(chars: [97, 128512, 99], start: 1, end: 3) == std.host_text.text_of_chars(scalars: [97, 128512, 99]))
 }
 
 test fn a_shortened_end_window_is_not_text_of_chars_holds() -> Bool {
-  chars_to_string(chars: [97, 128512, 99], start: 0, end: 2) == "a😀" && !(chars_to_string(chars: [97, 128512, 99], start: 0, end: 2) == text_of_chars(scalars: [97, 128512, 99]))
+  chars_to_string(chars: [97, 128512, 99], start: 0, end: 2) == "a😀" && !(chars_to_string(chars: [97, 128512, 99], start: 0, end: 2) == std.host_text.text_of_chars(scalars: [97, 128512, 99]))
 }

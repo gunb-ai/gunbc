@@ -1,224 +1,183 @@
 module gunbc.executor_privileged_operation
 
-import std.types { String, NonEmptyStr, List, Bool }
-import extdeps.access.posix { FileMode }
-import extdeps.tools.gnu_coreutils { coreutils_install_directory_owned_arguments }
-import gunbc.managed_directory { declared_directory_mode, DirectoryOwnerAllEveryoneTraverse }
-import std.disposition { Disposition, Scaffold, SingleAuthority, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.sudo.elevation { ElevatedInvocation, sudo_elevate, sudo_elevate_as, sudo_elevate_argv, sudo_elevate_command, sudo_elevate_as_command }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.tools.sha256sum { sha256sum_binary_path }
-import extdeps.crypto.hash { sha256sum_file_command }
-import extdeps.shadow.account_creation { usermod_append_group_argv }
-import extdeps.tools.env { env_prefixed_argv }
-import std.env_binding { EnvSet }
-import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
-import gunbc.cli_invoke { gunbc_run_invocation_words_with_functions, invocation_words_bare }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import gunbc.owned_directory { owned_directory_stat_format, owned_directory_install_plan_of, owned_directory_path, owned_directory_parent, owned_directory_owner, owned_directory_mode, OwnedDirectoryModeResolved, OwnedDirectoryModeRefused, OwnedDirectoryTarget }
-import gunbc.host_state_root { host_state_tree_root }
-import gunbc.ensure { EnsurePlan, EnsurePlanAvailable, EnsurePlanUnavailable }
-import std.algebra { fold_list, length }
 
-import extdeps.github.actions_runner { actions_runner_base_dir, actions_runner_cache_dir }
-import extdeps.systemd.systemctl { systemctl_enable_verb, systemctl_start_verb, systemctl_set_property_verb, systemctl_reload_verb, systemctl_restart_verb, systemctl_mask_verb, systemctl_unmask_verb, systemctl_now_flag, systemctl_stop_verb }
-import gunbc.fleet.fleet_posix_accounts {
-  ci_runner_sudo_binary_path,
-  SudoInstall,
-  SudoRm,
-  SudoUseradd,
-  SudoUsermod,
-  SudoSystemctl,
-  SudoNft,
-  SudoConntrack,
-  SudoIptablesLegacySave,
-  SudoNfct,
-  SudoStat,
-  SudoLs,
-  SudoMv,
-}
-import extdeps.tools.conntrack { conntrack_list_expectations_arguments }
-import extdeps.nftables.ruleset { nft_list_ruleset_arguments, nft_list_table_arguments_wire }
-import extdeps.netfilter.iptables_legacy { iptables_legacy_save_arguments }
-import extdeps.netfilter.nfct { nfct_helper_list_arguments }
 
 type ExecutorPrivilegedOperation
   = EnsureOwnedDirectory {
-      path: NonEmptyStr
-      owner: NonEmptyStr
-      group: NonEmptyStr
-      mode: FileMode
+      path: std.types.NonEmptyStr
+      owner: std.types.NonEmptyStr
+      group: std.types.NonEmptyStr
+      mode: extdeps.access.posix.FileMode
     }
-  | RemoveDirectoryTree { path: NonEmptyStr }
+  | RemoveDirectoryTree { path: std.types.NonEmptyStr }
   | SystemdDaemonReload
-  | SystemdUnmaskUnit { unit: NonEmptyStr }
-  | SystemdEnableUnit { unit: NonEmptyStr }
-  | SystemdStartUnit { unit: NonEmptyStr }
-  | SystemdMaskUnit { unit: NonEmptyStr }
-  | SystemdMaskNowUnit { unit: NonEmptyStr }
-  | SystemdStopUnit { unit: NonEmptyStr }
-  | RetireUnitFragment { fragment: NonEmptyStr, retained: NonEmptyStr }
-  | SystemdSetUnitProperty { unit: NonEmptyStr, assignment: NonEmptyStr }
-  | EnsureSystemAccount { login: NonEmptyStr, shell: NonEmptyStr }
-  | EnsureJobAccount { login: NonEmptyStr, shell: NonEmptyStr, home: NonEmptyStr }
-  | EnsureSupplementaryGroupMembership { login: NonEmptyStr, group: NonEmptyStr }
+  | SystemdUnmaskUnit { unit: std.types.NonEmptyStr }
+  | SystemdEnableUnit { unit: std.types.NonEmptyStr }
+  | SystemdStartUnit { unit: std.types.NonEmptyStr }
+  | SystemdMaskUnit { unit: std.types.NonEmptyStr }
+  | SystemdMaskNowUnit { unit: std.types.NonEmptyStr }
+  | SystemdStopUnit { unit: std.types.NonEmptyStr }
+  | RetireUnitFragment { fragment: std.types.NonEmptyStr, retained: std.types.NonEmptyStr }
+  | SystemdSetUnitProperty { unit: std.types.NonEmptyStr, assignment: std.types.NonEmptyStr }
+  | EnsureSystemAccount { login: std.types.NonEmptyStr, shell: std.types.NonEmptyStr }
+  | EnsureJobAccount { login: std.types.NonEmptyStr, shell: std.types.NonEmptyStr, home: std.types.NonEmptyStr }
+  | EnsureSupplementaryGroupMembership { login: std.types.NonEmptyStr, group: std.types.NonEmptyStr }
   | InstallFile {
-      source: NonEmptyStr
-      destination: NonEmptyStr
-      owner: NonEmptyStr
-      group: NonEmptyStr
-      mode: NonEmptyStr
+      source: std.types.NonEmptyStr
+      destination: std.types.NonEmptyStr
+      owner: std.types.NonEmptyStr
+      group: std.types.NonEmptyStr
+      mode: std.types.NonEmptyStr
     }
-  | SystemdReloadUnit { unit: NonEmptyStr }
-  | SystemdRestartUnit { unit: NonEmptyStr }
-  | ReadNftTable { family: NonEmptyStr, table: NonEmptyStr }
+  | SystemdReloadUnit { unit: std.types.NonEmptyStr }
+  | SystemdRestartUnit { unit: std.types.NonEmptyStr }
+  | ReadNftTable { family: std.types.NonEmptyStr, table: std.types.NonEmptyStr }
   | ReadNftRuleset
-  | ReadFileSha256 { path: NonEmptyStr }
+  | ReadFileSha256 { path: std.types.NonEmptyStr }
   | ReadConntrackExpectations
   | ReadLegacyXtablesRules
   | ReadUserspaceConntrackHelpers
-  | ReadDirectoryIdentity { path: NonEmptyStr }
-  | ListDirectoryEntries { path: NonEmptyStr }
+  | ReadDirectoryIdentity { path: std.types.NonEmptyStr }
+  | ListDirectoryEntries { path: std.types.NonEmptyStr }
   | RunGunbcEntryAs {
-      run_as: NonEmptyStr
-      workspace_root: NonEmptyStr
-      binary: NonEmptyStr
-      source_roots: List<NonEmptyStr>
-      entry: NonEmptyStr
-      function: NonEmptyStr
+      run_as: std.types.NonEmptyStr
+      workspace_root: std.types.NonEmptyStr
+      binary: std.types.NonEmptyStr
+      source_roots: std.types.List<std.types.NonEmptyStr>
+      entry: std.types.NonEmptyStr
+      function: std.types.NonEmptyStr
     }
 
 type OperationPrincipal
   = RunsAsRoot
-  | RunsAsAccount { login: NonEmptyStr }
+  | RunsAsAccount { login: std.types.NonEmptyStr }
 
 fn gunbc_entry_run_argv(
-  workspace_root: NonEmptyStr,
-  binary: NonEmptyStr,
-  source_roots: List<NonEmptyStr>,
-  entry: NonEmptyStr,
-  function: NonEmptyStr,
-) -> List<NonEmptyStr> {
+  workspace_root: std.types.NonEmptyStr,
+  binary: std.types.NonEmptyStr,
+  source_roots: std.types.List<std.types.NonEmptyStr>,
+  entry: std.types.NonEmptyStr,
+  function: std.types.NonEmptyStr,
+) -> std.types.List<std.types.NonEmptyStr> {
   concat(
-    map(env_prefixed_argv(bindings: [EnvSet { name: gunbc_workspace_root_env_name, value: workspace_root as String }], command_argv: [binary as String]), w => w as NonEmptyStr),
+    map(extdeps.tools.env.env_prefixed_argv(bindings: [std.env_binding.EnvSet { name: gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name, value: workspace_root as String }], command_argv: [binary as String]), w => w as std.types.NonEmptyStr),
     map(
-      invocation_words_bare(words: gunbc_run_invocation_words_with_functions(
+      gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_run_invocation_words_with_functions(
         source_roots: map(source_roots, r => r as String),
         entry: entry as String,
         functions: [function as String],
         arguments: [],
       )),
-      w => w as NonEmptyStr,
+      w => w as std.types.NonEmptyStr,
     ),
   )
 }
 
-fn executor_privileged_operation_argv(op: ExecutorPrivilegedOperation) -> List<NonEmptyStr> {
+fn executor_privileged_operation_argv(op: ExecutorPrivilegedOperation) -> std.types.List<std.types.NonEmptyStr> {
   match op {
     EnsureOwnedDirectory { path: p, owner: o, group: g, mode: m } =>
       concat(
-        [ci_runner_sudo_binary_path(b: SudoInstall)],
-        coreutils_install_directory_owned_arguments(mode: m, owner: o, group: g, path: p as String) |> map(a => a as NonEmptyStr),
+        [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoInstall)],
+        extdeps.tools.gnu_coreutils.coreutils_install_directory_owned_arguments(mode: m, owner: o, group: g, path: p as String) |> map(a => a as std.types.NonEmptyStr),
       )
     RemoveDirectoryTree { path: p } => [
-      ci_runner_sudo_binary_path(b: SudoRm),
-      "-rf" as NonEmptyStr,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoRm),
+      "-rf" as std.types.NonEmptyStr,
       p
     ]
     EnsureSystemAccount { login: l, shell: sh } => [
-      ci_runner_sudo_binary_path(b: SudoUseradd),
-      "--system" as NonEmptyStr,
-      "--no-create-home" as NonEmptyStr,
-      "--shell" as NonEmptyStr,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoUseradd),
+      "--system" as std.types.NonEmptyStr,
+      "--no-create-home" as std.types.NonEmptyStr,
+      "--shell" as std.types.NonEmptyStr,
       sh,
       l
     ]
     EnsureJobAccount { login: l, shell: sh, home: h } => [
-      ci_runner_sudo_binary_path(b: SudoUseradd),
-      "--system" as NonEmptyStr,
-      "--create-home" as NonEmptyStr,
-      "--home-dir" as NonEmptyStr,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoUseradd),
+      "--system" as std.types.NonEmptyStr,
+      "--create-home" as std.types.NonEmptyStr,
+      "--home-dir" as std.types.NonEmptyStr,
       h,
-      "--shell" as NonEmptyStr,
+      "--shell" as std.types.NonEmptyStr,
       sh,
       l
     ]
-    EnsureSupplementaryGroupMembership { login: l, group: g } => usermod_append_group_argv(login: l, group: g)
+    EnsureSupplementaryGroupMembership { login: l, group: g } => extdeps.shadow.account_creation.usermod_append_group_argv(login: l, group: g)
     InstallFile { source: src, destination: dst, owner: o, group: g, mode: m } => [
-      ci_runner_sudo_binary_path(b: SudoInstall),
-      "-m" as NonEmptyStr,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoInstall),
+      "-m" as std.types.NonEmptyStr,
       m,
-      "-o" as NonEmptyStr,
+      "-o" as std.types.NonEmptyStr,
       o,
-      "-g" as NonEmptyStr,
+      "-g" as std.types.NonEmptyStr,
       g,
       src,
       dst
     ]
     SystemdReloadUnit { unit: u } => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      systemctl_reload_verb,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      extdeps.systemd.systemctl.systemctl_reload_verb,
       u
     ]
     SystemdRestartUnit { unit: u } => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      systemctl_restart_verb,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      extdeps.systemd.systemctl.systemctl_restart_verb,
       u
     ]
-    ReadFileSha256 { path: p } => concat([sha256sum_binary_path], map(sha256sum_file_command(path: p as String).arguments, word => word as NonEmptyStr))
-    ReadNftRuleset => concat([ci_runner_sudo_binary_path(b: SudoNft)], nft_list_ruleset_arguments)
-    ReadConntrackExpectations => concat([ci_runner_sudo_binary_path(b: SudoConntrack)], conntrack_list_expectations_arguments)
-    ReadLegacyXtablesRules => concat([ci_runner_sudo_binary_path(b: SudoIptablesLegacySave)], iptables_legacy_save_arguments)
-    ReadUserspaceConntrackHelpers => concat([ci_runner_sudo_binary_path(b: SudoNfct)], nfct_helper_list_arguments)
-    ReadDirectoryIdentity { path: p } => [ci_runner_sudo_binary_path(b: SudoStat), "-c" as NonEmptyStr, owned_directory_stat_format as NonEmptyStr, "--" as NonEmptyStr, p]
-    ListDirectoryEntries { path: p } => [ci_runner_sudo_binary_path(b: SudoLs), "-1A" as NonEmptyStr, "--" as NonEmptyStr, p]
-    ReadNftTable { family: f, table: t } => concat([ci_runner_sudo_binary_path(b: SudoNft)], nft_list_table_arguments_wire(family_wire: f, name: t))
+    ReadFileSha256 { path: p } => concat([extdeps.tools.sha256sum.sha256sum_binary_path], map(extdeps.crypto.hash.sha256sum_file_command(path: p as String).arguments, word => word as std.types.NonEmptyStr))
+    ReadNftRuleset => concat([gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoNft)], extdeps.nftables.ruleset.nft_list_ruleset_arguments)
+    ReadConntrackExpectations => concat([gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoConntrack)], extdeps.tools.conntrack.conntrack_list_expectations_arguments)
+    ReadLegacyXtablesRules => concat([gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoIptablesLegacySave)], extdeps.netfilter.iptables_legacy.iptables_legacy_save_arguments)
+    ReadUserspaceConntrackHelpers => concat([gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoNfct)], extdeps.netfilter.nfct.nfct_helper_list_arguments)
+    ReadDirectoryIdentity { path: p } => [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoStat), "-c" as std.types.NonEmptyStr, gunbc.owned_directory.owned_directory_stat_format as std.types.NonEmptyStr, "--" as std.types.NonEmptyStr, p]
+    ListDirectoryEntries { path: p } => [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoLs), "-1A" as std.types.NonEmptyStr, "--" as std.types.NonEmptyStr, p]
+    ReadNftTable { family: f, table: t } => concat([gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoNft)], extdeps.nftables.ruleset.nft_list_table_arguments_wire(family_wire: f, name: t))
     SystemdDaemonReload => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      "daemon-reload" as NonEmptyStr
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      "daemon-reload" as std.types.NonEmptyStr
     ]
     SystemdUnmaskUnit { unit: u } => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      systemctl_unmask_verb,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      extdeps.systemd.systemctl.systemctl_unmask_verb,
       u
     ]
     SystemdEnableUnit { unit: u } => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      systemctl_enable_verb,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      extdeps.systemd.systemctl.systemctl_enable_verb,
       u
     ]
     SystemdStartUnit { unit: u } => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      systemctl_start_verb,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      extdeps.systemd.systemctl.systemctl_start_verb,
       u
     ]
     SystemdMaskNowUnit { unit: u } => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      systemctl_mask_verb,
-      systemctl_now_flag,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      extdeps.systemd.systemctl.systemctl_mask_verb,
+      extdeps.systemd.systemctl.systemctl_now_flag,
       u
     ]
     SystemdMaskUnit { unit: u } => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      systemctl_mask_verb,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      extdeps.systemd.systemctl.systemctl_mask_verb,
       u
     ]
     SystemdStopUnit { unit: u } => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      systemctl_stop_verb,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      extdeps.systemd.systemctl.systemctl_stop_verb,
       u
     ]
     RetireUnitFragment { fragment: f, retained: r } => [
-      ci_runner_sudo_binary_path(b: SudoMv),
-      "-n" as NonEmptyStr,
-      "--" as NonEmptyStr,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoMv),
+      "-n" as std.types.NonEmptyStr,
+      "--" as std.types.NonEmptyStr,
       f,
       r
     ]
     SystemdSetUnitProperty { unit: u, assignment: a } => [
-      ci_runner_sudo_binary_path(b: SudoSystemctl),
-      systemctl_set_property_verb,
+      gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl),
+      extdeps.systemd.systemctl.systemctl_set_property_verb,
       u,
       a
     ]
@@ -258,64 +217,64 @@ fn executor_privileged_operation_principal(op: ExecutorPrivilegedOperation) -> O
   }
 }
 
-fn operation_principal_sudoers_run_as(p: OperationPrincipal) -> NonEmptyStr {
+fn operation_principal_sudoers_run_as(p: OperationPrincipal) -> std.types.NonEmptyStr {
   match p {
     RunsAsRoot => executor_sudoers_run_as
     RunsAsAccount { login: l } => l
   }
 }
 
-fn executor_privileged_operation_elevated(op: ExecutorPrivilegedOperation) -> ElevatedInvocation {
+fn executor_privileged_operation_elevated(op: ExecutorPrivilegedOperation) -> extdeps.sudo.elevation.ElevatedInvocation {
   let argv = map(executor_privileged_operation_argv(op: op), w => w as String)
   match executor_privileged_operation_principal(op: op) {
-    RunsAsRoot => sudo_elevate(command: argv)
-    RunsAsAccount { login: l } => sudo_elevate_as(user: l, command: argv)
+    RunsAsRoot => extdeps.sudo.elevation.sudo_elevate(command: argv)
+    RunsAsAccount { login: l } => extdeps.sudo.elevation.sudo_elevate_as(user: l, command: argv)
   }
 }
 
-fn executor_privileged_operation_elevated_argv(op: ExecutorPrivilegedOperation) -> List<String> {
+fn executor_privileged_operation_elevated_argv(op: ExecutorPrivilegedOperation) -> std.types.List<String> {
   let e = executor_privileged_operation_elevated(op: op)
   concat([e.bin_path], e.args)
 }
 
-fn executor_privileged_operation_elevated_command(op: ExecutorPrivilegedOperation) -> ArgvCommand {
+fn executor_privileged_operation_elevated_command(op: ExecutorPrivilegedOperation) -> extdeps.exec.command.ArgvCommand {
   let argv = map(executor_privileged_operation_argv(op: op), w => w as String)
   match executor_privileged_operation_principal(op: op) {
-    RunsAsRoot => sudo_elevate_command(command: argv)
-    RunsAsAccount { login: l } => sudo_elevate_as_command(user: l, command: argv)
+    RunsAsRoot => extdeps.sudo.elevation.sudo_elevate_command(command: argv)
+    RunsAsAccount { login: l } => extdeps.sudo.elevation.sudo_elevate_as_command(user: l, command: argv)
   }
 }
 
-data sudoers_argument_escaped_characters: List<String> = ["\\", ",", ":", "="]
+data sudoers_argument_escaped_characters: std.types.List<String> = ["\\", ",", ":", "="]
 
 fn sudoers_argument_word(w: String) -> String {
   fold(sudoers_argument_escaped_characters, init: w, f: (acc, c) => join(split(s: acc, delimiter: c), join(["\\", c], "")))
 }
 
-fn executor_privileged_operation_sudoers_command(op: ExecutorPrivilegedOperation) -> NonEmptyStr {
-  join(map(executor_privileged_operation_argv(op: op), w => sudoers_argument_word(w: w as String)), " ") as NonEmptyStr
+fn executor_privileged_operation_sudoers_command(op: ExecutorPrivilegedOperation) -> std.types.NonEmptyStr {
+  join(map(executor_privileged_operation_argv(op: op), w => sudoers_argument_word(w: w as String)), " ") as std.types.NonEmptyStr
 }
 
-data executor_sudoers_run_as: NonEmptyStr = "root" as NonEmptyStr
+data executor_sudoers_run_as: std.types.NonEmptyStr = "root" as std.types.NonEmptyStr
 
 fn executor_privileged_operation_sudoers_line(
-  grantee: NonEmptyStr,
+  grantee: std.types.NonEmptyStr,
   op: ExecutorPrivilegedOperation,
-) -> NonEmptyStr {
+) -> std.types.NonEmptyStr {
   join([
     grantee as String,
     " ALL=(",
     operation_principal_sudoers_run_as(p: executor_privileged_operation_principal(op: op)) as String,
     ") NOPASSWD: ",
     executor_privileged_operation_sudoers_command(op: op) as String
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 fn executor_privileged_operations_sudoers_body(
-  grantee: NonEmptyStr,
-  ops: List<ExecutorPrivilegedOperation>,
+  grantee: std.types.NonEmptyStr,
+  ops: std.types.List<ExecutorPrivilegedOperation>,
 ) -> String {
-  fold_list(
+  std.algebra.fold_list(
     xs: ops,
     empty: "",
     cons: (acc, op) =>
@@ -327,13 +286,13 @@ fn executor_privileged_operations_sudoers_body(
   )
 }
 
-data executor_managed_directory_mode: FileMode = declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse)
+data executor_managed_directory_mode: extdeps.access.posix.FileMode = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse)
 
 fn runner_slot_install_operations(
-  slot_dirs: List<NonEmptyStr>,
-  slot_owner: NonEmptyStr,
-  slot_mode: FileMode,
-) -> List<ExecutorPrivilegedOperation> {
+  slot_dirs: std.types.List<std.types.NonEmptyStr>,
+  slot_owner: std.types.NonEmptyStr,
+  slot_mode: extdeps.access.posix.FileMode,
+) -> std.types.List<ExecutorPrivilegedOperation> {
   map(slot_dirs, d => EnsureOwnedDirectory {
     path: d,
     owner: slot_owner,
@@ -343,12 +302,12 @@ fn runner_slot_install_operations(
 }
 
 fn runner_slot_privileged_operations(
-  slot_dirs: List<NonEmptyStr>,
-  slot_owner: NonEmptyStr,
-) -> List<ExecutorPrivilegedOperation> {
-  fold_list(
+  slot_dirs: std.types.List<std.types.NonEmptyStr>,
+  slot_owner: std.types.NonEmptyStr,
+) -> std.types.List<ExecutorPrivilegedOperation> {
+  std.algebra.fold_list(
     xs: slot_dirs,
-    empty: [] as List<ExecutorPrivilegedOperation>,
+    empty: [] as std.types.List<ExecutorPrivilegedOperation>,
     cons: (acc, d) =>
       acc + [
         RemoveDirectoryTree { path: d },
@@ -363,29 +322,29 @@ fn runner_slot_privileged_operations(
 }
 
 type ExecutorPrivilegedProvisioningPlan sole_constructor {
-  rows: List<ExecutorPrivilegedOperation>
-  refusals: List<OwnedDirectoryPlanRefusal>
+  rows: std.types.List<ExecutorPrivilegedOperation>
+  refusals: std.types.List<OwnedDirectoryPlanRefusal>
 }
 
 type OwnedDirectoryPlanRefusal sole_constructor {
-  path: NonEmptyStr
-  reason: NonEmptyStr
+  path: std.types.NonEmptyStr
+  reason: std.types.NonEmptyStr
 }
 
-fn executor_privileged_owned_directory_plan(t: OwnedDirectoryTarget) -> ExecutorPrivilegedProvisioningPlan {
-  match owned_directory_install_plan_of(t: t) {
-    EnsurePlanUnavailable { reason } =>
+fn executor_privileged_owned_directory_plan(t: gunbc.owned_directory.OwnedDirectoryTarget) -> ExecutorPrivilegedProvisioningPlan {
+  match gunbc.owned_directory.owned_directory_install_plan_of(t: t) {
+    gunbc.ensure.EnsurePlanUnavailable { reason } =>
       ExecutorPrivilegedProvisioningPlan {
         rows: [],
         refusals: [OwnedDirectoryPlanRefusal {
-          path: owned_directory_path(t: t) as String as NonEmptyStr,
-          reason: reason as NonEmptyStr,
+          path: gunbc.owned_directory.owned_directory_path(t: t) as String as std.types.NonEmptyStr,
+          reason: reason as std.types.NonEmptyStr,
         }],
       }
-    EnsurePlanAvailable { plan } =>
+    gunbc.ensure.EnsurePlanAvailable { plan } =>
       ExecutorPrivilegedProvisioningPlan {
         rows: [EnsureOwnedDirectory {
-          path: plan.path as String as NonEmptyStr,
+          path: plan.path as String as std.types.NonEmptyStr,
           owner: plan.owner.user,
           group: plan.owner.group,
           mode: plan.mode,
@@ -395,57 +354,57 @@ fn executor_privileged_owned_directory_plan(t: OwnedDirectoryTarget) -> Executor
   }
 }
 
-fn executor_privileged_principal_is_root_user(name: NonEmptyStr) -> Bool {
-  (name as String) == (host_state_tree_root.owner.user as String)
+fn executor_privileged_principal_is_root_user(name: std.types.NonEmptyStr) -> Bool {
+  (name as String) == (gunbc.host_state_root.host_state_tree_root.owner.user as String)
 }
 
-fn executor_privileged_principal_is_root_group(name: NonEmptyStr) -> Bool {
-  (name as String) == (host_state_tree_root.owner.group as String)
+fn executor_privileged_principal_is_root_group(name: std.types.NonEmptyStr) -> Bool {
+  (name as String) == (gunbc.host_state_root.host_state_tree_root.owner.group as String)
 }
 
-fn owned_directory_caller_can_write(t: OwnedDirectoryTarget) -> Bool {
-  match owned_directory_mode(t: t) {
-    OwnedDirectoryModeResolved { mode } =>
-      (mode.owner.write && !executor_privileged_principal_is_root_user(owned_directory_owner(t: t).user))
-        || (mode.group.write && !executor_privileged_principal_is_root_group(owned_directory_owner(t: t).group))
+fn owned_directory_caller_can_write(t: gunbc.owned_directory.OwnedDirectoryTarget) -> Bool {
+  match gunbc.owned_directory.owned_directory_mode(t: t) {
+    gunbc.owned_directory.OwnedDirectoryModeResolved { mode } =>
+      (mode.owner.write && !executor_privileged_principal_is_root_user(gunbc.owned_directory.owned_directory_owner(t: t).user))
+        || (mode.group.write && !executor_privileged_principal_is_root_group(gunbc.owned_directory.owned_directory_owner(t: t).group))
         || (mode.other.write)
-    OwnedDirectoryModeRefused { reason: _ } => true
+    gunbc.owned_directory.OwnedDirectoryModeRefused { reason: _ } => true
   }
 }
 
 fn executor_privileged_writable_parent_refusal(
-  targets: List<OwnedDirectoryTarget>,
-  t: OwnedDirectoryTarget,
-) -> List<OwnedDirectoryPlanRefusal> {
-  let parent = owned_directory_parent(path: owned_directory_path(t: t))
+  targets: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>,
+  t: gunbc.owned_directory.OwnedDirectoryTarget,
+) -> std.types.List<OwnedDirectoryPlanRefusal> {
+  let parent = gunbc.owned_directory.owned_directory_parent(path: gunbc.owned_directory.owned_directory_path(t: t))
   let offenders = filter(xs: targets, predicate: fn(c) {
-    (owned_directory_path(t: c) as String) == (parent as String) && owned_directory_caller_can_write(t: c)
+    (gunbc.owned_directory.owned_directory_path(t: c) as String) == (parent as String) && owned_directory_caller_can_write(t: c)
   })
   if count(offenders) == 0 {
     []
   } else {
     [OwnedDirectoryPlanRefusal {
-      path: owned_directory_path(t: t) as String as NonEmptyStr,
+      path: gunbc.owned_directory.owned_directory_path(t: t) as String as std.types.NonEmptyStr,
       reason: join([
-        "privileged install -d of ", owned_directory_path(t: t) as String, " is refused: its parent ",
+        "privileged install -d of ", gunbc.owned_directory.owned_directory_path(t: t) as String, " is refused: its parent ",
         parent as String, " is a declared directory, and a non-root principal can write it, so that principal",
         " could plant a symlink that the privileged install could be made to act on (a risk, not a confirmed",
         " install behaviour) -- the parent must be root-owned and writable by no principal other than root",
         " (the host_state_tree_root parent ruling)",
-      ], " ") as NonEmptyStr,
+      ], " ") as std.types.NonEmptyStr,
     }]
   }
 }
 
 fn executor_privileged_writable_parent_refusals(
-  targets: List<OwnedDirectoryTarget>,
-) -> List<OwnedDirectoryPlanRefusal> {
+  targets: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>,
+) -> std.types.List<OwnedDirectoryPlanRefusal> {
   flat_map(targets, t => executor_privileged_writable_parent_refusal(targets: targets, t: t))
 }
 
 fn executor_privileged_owned_directory_plan_entry(
   acc: ExecutorPrivilegedProvisioningPlan,
-  t: OwnedDirectoryTarget,
+  t: gunbc.owned_directory.OwnedDirectoryTarget,
 ) -> ExecutorPrivilegedProvisioningPlan {
   let p = executor_privileged_owned_directory_plan(t: t)
   ExecutorPrivilegedProvisioningPlan {
@@ -455,16 +414,16 @@ fn executor_privileged_owned_directory_plan_entry(
 }
 
 fn executor_privileged_owned_directory_plans(
-  targets: List<OwnedDirectoryTarget>,
+  targets: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>,
 ) -> ExecutorPrivilegedProvisioningPlan {
-  fold_list(
+  std.algebra.fold_list(
     xs: targets,
     empty: executor_privileged_empty_provisioning_plan(),
     cons: (acc, t) => executor_privileged_owned_directory_plan_entry(acc: acc, t: t)
   )
 }
 
-fn executor_privileged_plan_rows(plan: ExecutorPrivilegedProvisioningPlan) -> List<ExecutorPrivilegedOperation> {
+fn executor_privileged_plan_rows(plan: ExecutorPrivilegedProvisioningPlan) -> std.types.List<ExecutorPrivilegedOperation> {
   plan.rows
 }
 
@@ -474,7 +433,7 @@ fn executor_privileged_empty_provisioning_plan() -> ExecutorPrivilegedProvisioni
 
 fn executor_privileged_plan_with_rows(
   plan: ExecutorPrivilegedProvisioningPlan,
-  rows: List<ExecutorPrivilegedOperation>,
+  rows: std.types.List<ExecutorPrivilegedOperation>,
 ) -> ExecutorPrivilegedProvisioningPlan {
   ExecutorPrivilegedProvisioningPlan {
     rows: concat(rows, plan.rows),
@@ -492,18 +451,18 @@ fn executor_privileged_plan_merge(
   }
 }
 
-data executor_privileged_operation_shell_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data executor_privileged_operation_shell_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect_realize",
     decl_name: "host_effect_apply",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
 type OperationPrecondition
   = NoPrecondition
-  | AccountExistsCheck { login: NonEmptyStr }
+  | AccountExistsCheck { login: std.types.NonEmptyStr }
 
 fn executor_privileged_operation_precondition(op: ExecutorPrivilegedOperation) -> OperationPrecondition {
   match op {
@@ -536,19 +495,19 @@ fn executor_privileged_operation_precondition(op: ExecutorPrivilegedOperation) -
   }
 }
 
-fn operation_precondition_argv(p: OperationPrecondition) -> List<NonEmptyStr> {
+fn operation_precondition_argv(p: OperationPrecondition) -> std.types.List<std.types.NonEmptyStr> {
   match p {
     NoPrecondition => []
-    AccountExistsCheck { login: l } => ["id" as NonEmptyStr, "-u" as NonEmptyStr, l]
+    AccountExistsCheck { login: l } => ["id" as std.types.NonEmptyStr, "-u" as std.types.NonEmptyStr, l]
   }
 }
 
-data executor_privileged_operation_converge_command_emit_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data executor_privileged_operation_converge_command_emit_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.compiler.emit_orchestration",
     decl_name: "orch_emit_pipeline",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
@@ -561,38 +520,38 @@ fn executor_privileged_operation_converge_command(op: ExecutorPrivilegedOperatio
 
 fn precondition_guarded_shell_command(precondition: OperationPrecondition, command: String) -> String {
   let check = operation_precondition_argv(p: precondition)
-  if length(xs: check) == 0 {
+  if std.algebra.length(xs: check) == 0 {
     command
   } else {
     join([
-      join(map(check, w => posix_single_quote(spelling: w as String)), " "),
+      join(map(check, w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w as String)), " "),
       " >/dev/null 2>&1 || ",
       command,
     ], "")
   }
 }
 
-fn ensure_system_account_converge_command_as_root(login: NonEmptyStr, shell: NonEmptyStr) -> NonEmptyStr {
+fn ensure_system_account_converge_command_as_root(login: std.types.NonEmptyStr, shell: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   let op = EnsureSystemAccount { login: login, shell: shell }
   precondition_guarded_shell_command(
     precondition: executor_privileged_operation_precondition(op: op),
-    command: join(map(executor_privileged_operation_argv(op: op), w => posix_single_quote(spelling: w as String)), " "),
-  ) as NonEmptyStr
+    command: join(map(executor_privileged_operation_argv(op: op), w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w as String)), " "),
+  ) as std.types.NonEmptyStr
 }
 
-fn ensure_job_account_converge_command_as_root(login: NonEmptyStr, shell: NonEmptyStr, home: NonEmptyStr) -> NonEmptyStr {
+fn ensure_job_account_converge_command_as_root(login: std.types.NonEmptyStr, shell: std.types.NonEmptyStr, home: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   let op = EnsureJobAccount { login: login, shell: shell, home: home }
   precondition_guarded_shell_command(
     precondition: executor_privileged_operation_precondition(op: op),
-    command: join(map(executor_privileged_operation_argv(op: op), w => posix_single_quote(spelling: w as String)), " "),
-  ) as NonEmptyStr
+    command: join(map(executor_privileged_operation_argv(op: op), w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w as String)), " "),
+  ) as std.types.NonEmptyStr
 }
 
 fn executor_privileged_operation_shell_command(op: ExecutorPrivilegedOperation) -> String {
   join(
     map(
       executor_privileged_operation_elevated_argv(op: op),
-      w => posix_single_quote(spelling: w),
+      w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w),
     ),
     " ",
   )

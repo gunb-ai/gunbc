@@ -1,38 +1,25 @@
 module extdeps.bmc.ipmi
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.bmc.http { BmcPositiveSeconds, bmc_positive_seconds_of, bmc_positive_seconds_words }
-import extdeps.uri { Uri, Https }
-import std.types { Bool, Int, List, NonEmptyStr, String, Unit }
-import std.optional { Optional, Present, Absent }
-import std.algebra { trim }
-import std.measure { Second }
-import std.nat { Nat, nat_compare }
-import std.algebra { Ordering, Less, Equal, Greater }
-import std.resources { Network }
-import std.error_primitives { pure_dag_seam_unreachable_string }
-import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ipmitool/ipmitool/blob/master/doc/ipmitool.1.in"
   }
 }
 
-data extdeps_intel_ipmi_spec_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_intel_ipmi_spec_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.intel.com/content/dam/www/public/us/en/documents/product-briefs/ipmi-second-gen-interface-spec-v2-rev1-1.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmi",
       decl_name: "diagnostic.ipmi.Tool",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -50,26 +37,26 @@ type IpmitoolSolActivateRefusal
 data ipmitool_sol_operational_banner: String = "[SOL Session operational."
 
 fn ipmitool_sol_activate_line(output: String, pattern: String) -> String {
-  let hits: List<String> = filter(split(s: output, delimiter: "\n"), l => string_contains(s: l, pattern: pattern))
+  let hits: std.types.List<String> = filter(split(s: output, delimiter: "\n"), l => string_contains(s: l, pattern: pattern))
   match hits.first() {
-    Present { value: l } => trim(s: l)
-    Absent => ""
+    std.optional.Present { value: l } => std.algebra.trim(s: l)
+    std.optional.Absent => ""
   }
 }
 
 fn ipmitool_sol_activate_refusal(output: String) -> IpmitoolSolActivateRefusal? {
   if string_contains(s: output, pattern: "SOL payload already active on another session") {
-    Present { value: SolPayloadAlreadyActive }
+    std.optional.Present { value: SolPayloadAlreadyActive }
   } else if string_contains(s: output, pattern: "SOL payload disabled") {
-    Present { value: SolPayloadDisabled }
+    std.optional.Present { value: SolPayloadDisabled }
   } else if string_contains(s: output, pattern: "SOL payload activation limit reached") {
-    Present { value: SolPayloadActivationLimitReached }
+    std.optional.Present { value: SolPayloadActivationLimitReached }
   } else if string_contains(s: output, pattern: "cannot activate SOL payload with") {
-    Present { value: SolPayloadEncryptionMismatch { detail: ipmitool_sol_activate_line(output: output, pattern: "cannot activate SOL payload with") } }
+    std.optional.Present { value: SolPayloadEncryptionMismatch { detail: ipmitool_sol_activate_line(output: output, pattern: "cannot activate SOL payload with") } }
   } else if string_contains(s: output, pattern: "Error activating SOL payload") {
-    Present { value: SolPayloadActivationError { detail: ipmitool_sol_activate_line(output: output, pattern: "Error activating SOL payload") } }
+    std.optional.Present { value: SolPayloadActivationError { detail: ipmitool_sol_activate_line(output: output, pattern: "Error activating SOL payload") } }
   } else if string_contains(s: output, pattern: "No response activating SOL payload") {
-    Present { value: SolPayloadActivationUnanswered }
+    std.optional.Present { value: SolPayloadActivationUnanswered }
   } else {
     none
   }
@@ -112,7 +99,7 @@ type IpmiCipherSuite sole_constructor {
   confidentiality: IpmiConfidentialityAlgorithm
 }
 
-data ipmi_cipher_suite_table: List<IpmiCipherSuite> = [
+data ipmi_cipher_suite_table: std.types.List<IpmiCipherSuite> = [
   IpmiCipherSuite { id: 0, authentication: RakpNone, integrity: IntegrityNone, confidentiality: ConfidentialityNone },
   IpmiCipherSuite { id: 1, authentication: RakpHmacSha1, integrity: IntegrityNone, confidentiality: ConfidentialityNone },
   IpmiCipherSuite { id: 2, authentication: RakpHmacSha1, integrity: HmacSha1_96, confidentiality: ConfidentialityNone },
@@ -137,54 +124,54 @@ fn ipmi_cipher_suite_of_id(id: Int) -> IpmiCipherSuite? {
   first(filter(ipmi_cipher_suite_table, s => s.id == id))
 }
 
-fn ipmi_cipher_suite_argv(suite: IpmiCipherSuite?) -> List<String> {
+fn ipmi_cipher_suite_argv(suite: IpmiCipherSuite?) -> std.types.List<String> {
   match suite {
-    Absent => []
-    Present { value: s } => ["-C", to_string(s.id)]
+    std.optional.Absent => []
+    std.optional.Present { value: s } => ["-C", to_string(s.id)]
   }
 }
 
 type IpmiRetryBound sole_constructor {
-  retries_word: NonEmptyStr,
-  response_timeout_word: NonEmptyStr,
+  retries_word: std.types.NonEmptyStr,
+  response_timeout_word: std.types.NonEmptyStr,
 }
 
-fn ipmi_retry_bound(retries: Nat, response_timeout: Second) -> Optional<IpmiRetryBound> {
-  match nat_compare(a: retries, b: 0) {
-    Greater => match bmc_positive_seconds_of(value: response_timeout) {
-      Present { value: seconds } => Present {
+fn ipmi_retry_bound(retries: std.nat.Nat, response_timeout: std.measure.Second) -> std.optional.Optional<IpmiRetryBound> {
+  match std.nat.nat_compare(a: retries, b: 0) {
+    std.algebra.Greater => match extdeps.bmc.http.bmc_positive_seconds_of(value: response_timeout) {
+      std.optional.Present { value: seconds } => std.optional.Present {
         value: IpmiRetryBound {
-          retries_word: to_string(retries) as NonEmptyStr,
-          response_timeout_word: bmc_positive_seconds_words(duration: seconds),
+          retries_word: to_string(retries) as std.types.NonEmptyStr,
+          response_timeout_word: extdeps.bmc.http.bmc_positive_seconds_words(duration: seconds),
         },
       }
-      Absent {} => Absent {}
+      std.optional.Absent {} => std.optional.Absent {}
     }
-    Equal => Absent {}
-    Less => Absent {}
+    std.algebra.Equal => std.optional.Absent {}
+    std.algebra.Less => std.optional.Absent {}
   }
 }
 
-fn ipmi_retry_bound_or_seam(retries: Nat, response_timeout: Second) -> IpmiRetryBound {
+fn ipmi_retry_bound_or_seam(retries: std.nat.Nat, response_timeout: std.measure.Second) -> IpmiRetryBound {
   match ipmi_retry_bound(retries: retries, response_timeout: response_timeout) {
-    Present { value: bound } => bound
-    Absent {} => IpmiRetryBound {
-      retries_word: pure_dag_seam_unreachable_string() as NonEmptyStr,
-      response_timeout_word: pure_dag_seam_unreachable_string() as NonEmptyStr,
+    std.optional.Present { value: bound } => bound
+    std.optional.Absent {} => IpmiRetryBound {
+      retries_word: std.error_primitives.pure_dag_seam_unreachable_string() as std.types.NonEmptyStr,
+      response_timeout_word: std.error_primitives.pure_dag_seam_unreachable_string() as std.types.NonEmptyStr,
     },
   }
 }
 
-fn ipmi_retry_bound_retries_word(bound: IpmiRetryBound) -> NonEmptyStr {
+fn ipmi_retry_bound_retries_word(bound: IpmiRetryBound) -> std.types.NonEmptyStr {
   bound.retries_word
 }
 
-fn ipmi_retry_bound_timeout_word(bound: IpmiRetryBound) -> NonEmptyStr {
+fn ipmi_retry_bound_timeout_word(bound: IpmiRetryBound) -> std.types.NonEmptyStr {
   bound.response_timeout_word
 }
 
 
-fn ipmi_authenticated_lanplus_options(suite: IpmiCipherSuite?, bound: IpmiRetryBound) -> List<String> {
+fn ipmi_authenticated_lanplus_options(suite: IpmiCipherSuite?, bound: IpmiRetryBound) -> std.types.List<String> {
   concat(ipmi_cipher_suite_argv(suite: suite), [
     "-R", ipmi_retry_bound_retries_word(bound: bound) as String,
     "-N", ipmi_retry_bound_timeout_word(bound: bound) as String,
@@ -193,8 +180,8 @@ fn ipmi_authenticated_lanplus_options(suite: IpmiCipherSuite?, bound: IpmiRetryB
 
 service diagnostic.ipmi.Tool {
   operation SensorList {
-    requires Network
-    input { bmc_host: NonEmptyStr, cipher_suite_argv: List<String> }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String> }
     output { stdout: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "sensor"] }
@@ -205,8 +192,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation SdrList {
-    requires Network
-    input { bmc_host: NonEmptyStr, cipher_suite_argv: List<String> }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String> }
     output { stdout: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "sdr", "elist"] }
@@ -217,8 +204,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation UserList {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, channel: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, channel: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -233,8 +220,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation ChannelGetAccess {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, channel: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, channel: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -249,8 +236,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation ChannelInfo {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, channel: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, channel: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -266,8 +253,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation LanPrint {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, channel: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, channel: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -282,8 +269,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation SdrTypeList {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, sensor_type: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, sensor_type: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output { stdout: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell { argv: ["timeout", "--kill-after", "{kill_after}", "{deadline}", "ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "-R", "{retry_bound_retries}", "-N", "{retry_bound_timeout}", "-U", "{username}", "-f", "{password_file}", "sdr", "type", "{sensor_type}"] }
@@ -294,8 +281,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation SdrElistVerbose {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -311,8 +298,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation SelList {
-    requires Network
-    input { bmc_host: NonEmptyStr, cipher_suite_argv: List<String> }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String> }
     output { stdout: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "sel", "elist"] }
@@ -323,8 +310,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation SelListAuthenticated {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -340,8 +327,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation SdrDumpAuthenticated {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, sdr_cache_file: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, sdr_cache_file: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -356,8 +343,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation SelListAuthenticatedCached {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, sdr_cache_file: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, sdr_cache_file: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -373,8 +360,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation SdrElistAuthenticatedCached {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, sdr_cache_file: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, sdr_cache_file: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -390,8 +377,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation MasterWriteReadAuthenticated {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, bus: NonEmptyStr, slave_address: NonEmptyStr, read_count: NonEmptyStr, write_first: NonEmptyStr, write_second: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, bus: std.types.NonEmptyStr, slave_address: std.types.NonEmptyStr, read_count: std.types.NonEmptyStr, write_first: std.types.NonEmptyStr, write_second: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -406,8 +393,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation ChassisBootOptionsClear {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, boot_flag_data_1: String, boot_flag_data_2: String, boot_flag_data_3: String, boot_flag_data_4: String, boot_flag_data_5: String, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, boot_flag_data_1: String, boot_flag_data_2: String, boot_flag_data_3: String, boot_flag_data_4: String, boot_flag_data_5: String, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -422,8 +409,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation ChassisBootDevWithOptions {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, device: NonEmptyStr, options: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, device: std.types.NonEmptyStr, options: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output { stdout: String from "stdout", success: Bool from "exit_success" }
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "-R", "{retry_bound_retries}", "-N", "{retry_bound_timeout}", "-U", "{username}", "-f", "{password_file}", "chassis", "bootdev", "{device}", "options={options}"] }
     exit {
@@ -433,8 +420,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation SolDeactivate {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output { stdout: String from "stdout", success: Bool from "exit_success" }
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "-R", "{retry_bound_retries}", "-N", "{retry_bound_timeout}", "-U", "{username}", "-f", "{password_file}", "sol", "deactivate"] }
     exit {
@@ -444,8 +431,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation ChassisBootParamGet {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, parameter: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, parameter: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -461,8 +448,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation ChassisPowerControl {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, action: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, action: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       success: Bool from "exit_success"
@@ -477,8 +464,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation ChassisStatus {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -494,8 +481,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation FruPrint {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, fru_id: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, fru_id: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output { stdout: String from "stdout", transport_stderr: String from "stderr", exit_code: Int from "exit_code", success: Bool from "exit_success" }
     readonly
     transport shell { argv: ["timeout", "--kill-after", "{kill_after}", "{deadline}", "ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "-R", "{retry_bound_retries}", "-N", "{retry_bound_timeout}", "-U", "{username}", "-f", "{password_file}", "fru", "print", "{fru_id}"] }
@@ -506,8 +493,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation HpmCheck {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -523,8 +510,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation McInfo {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, verbosity_argv: List<String>, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, verbosity_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -540,8 +527,8 @@ service diagnostic.ipmi.Tool {
   }
 
   operation McResetCold {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, deadline: NonEmptyStr, kill_after: NonEmptyStr, cipher_suite_argv: List<String>, retry_bound_timeout: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_timeout: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout",
       transport_stderr: String from "stderr",
@@ -587,7 +574,7 @@ type OutOfBandOrNonHostTransport
 
 type IpmiCommandTransport
   = InBandHostTransportChannel { transport: InBandHostTransport }
-  | NotInBandHostTransport { transport: OutOfBandOrNonHostTransport, why_not_in_band: NonEmptyStr }
+  | NotInBandHostTransport { transport: OutOfBandOrNonHostTransport, why_not_in_band: std.types.NonEmptyStr }
 
 type IpmiCommandInterfaceParse
   = IpmiCommandInterfaceParsed { wire: String, transport: IpmiCommandTransport }
@@ -601,11 +588,11 @@ fn ipmi_command_interface_from_wire(wire: String) -> IpmiCommandInterfaceParse {
   else if wire == "imb" { IpmiCommandInterfaceParsed { wire: wire, transport: InBandHostTransportChannel { transport: ImbDriver } } }
   else if wire == "usb" { IpmiCommandInterfaceParsed { wire: wire, transport: InBandHostTransportChannel { transport: UsbTransport } } }
   else if wire == "serial-basic" { IpmiCommandInterfaceParsed { wire: wire, transport: InBandHostTransportChannel { transport: SerialBasicTransport } } }
-  else if wire == "lan" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: LanTransport, why_not_in_band: "out-of-band RMCP over the network: it authenticates by a secret, which is what this route exists to avoid assuming" as NonEmptyStr } } }
-  else if wire == "lanplus" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: LanPlusTransport, why_not_in_band: "out-of-band RMCP+ over the network, and it requires a credential: admitting it would make the recovery assume the password it set out to recover" as NonEmptyStr } } }
-  else if wire == "dbus" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: DbusLocalService, why_not_in_band: "D-Bus on the BMC itself: unreachable from the rescue host, so it cannot be the in-band path" as NonEmptyStr } } }
-  else if wire == "serial-terminal" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: SerialTerminal, why_not_in_band: "a console, not an IPMI transport: it carries no IPMI command" as NonEmptyStr } } }
-  else if wire == "dummy" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: DummyTestInterface, why_not_in_band: "fabricates responses: it can never stand for a controller, so it must never satisfy a precondition" as NonEmptyStr } } }
+  else if wire == "lan" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: LanTransport, why_not_in_band: "out-of-band RMCP over the network: it authenticates by a secret, which is what this route exists to avoid assuming" as std.types.NonEmptyStr } } }
+  else if wire == "lanplus" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: LanPlusTransport, why_not_in_band: "out-of-band RMCP+ over the network, and it requires a credential: admitting it would make the recovery assume the password it set out to recover" as std.types.NonEmptyStr } } }
+  else if wire == "dbus" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: DbusLocalService, why_not_in_band: "D-Bus on the BMC itself: unreachable from the rescue host, so it cannot be the in-band path" as std.types.NonEmptyStr } } }
+  else if wire == "serial-terminal" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: SerialTerminal, why_not_in_band: "a console, not an IPMI transport: it carries no IPMI command" as std.types.NonEmptyStr } } }
+  else if wire == "dummy" { IpmiCommandInterfaceParsed { wire: wire, transport: NotInBandHostTransport { transport: DummyTestInterface, why_not_in_band: "fabricates responses: it can never stand for a controller, so it must never satisfy a precondition" as std.types.NonEmptyStr } } }
   else { IpmiCommandInterfaceUnrecognized { wire: wire } }
 }
 
@@ -626,9 +613,9 @@ type IpmiDeviceIdentity {
   firmware_revision_major: Int
   firmware_revision_minor: Int
   manufacturer_id: Int
-  manufacturer_name: NonEmptyStr
+  manufacturer_name: std.types.NonEmptyStr
   product_id: Int
-  product_name: NonEmptyStr
+  product_name: std.types.NonEmptyStr
 }
 
 fn ipmi_device_identity_runs_same_firmware(a: IpmiDeviceIdentity, b: IpmiDeviceIdentity) -> Bool {

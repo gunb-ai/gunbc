@@ -1,16 +1,14 @@
 module v2.test.claim.self_host_contract.materialization_carriers_emitted_contract
 
-import std.realization { Memoize, Recompute, Share }
-import v2.compiler.materialization_carriers { materialization_allows_memo_store }
 
 fn materialization_carriers_emitted_contract_holds(inject_fault: Bool) -> Bool {
-  let recompute_stores = materialization_allows_memo_store(m: Recompute)
+  let recompute_stores = v2.compiler.materialization_carriers.materialization_allows_memo_store(m: std.realization.Recompute)
   if inject_fault {
     recompute_stores
   } else {
-    materialization_allows_memo_store(m: Memoize)
+    v2.compiler.materialization_carriers.materialization_allows_memo_store(m: std.realization.Memoize)
       && !recompute_stores
-      && !materialization_allows_memo_store(m: Share)
+      && !v2.compiler.materialization_carriers.materialization_allows_memo_store(m: std.realization.Share)
   }
 }
 

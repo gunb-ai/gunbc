@@ -1,36 +1,28 @@
 module gunbc.replacement_cut
 
-import std.types { String, NonEmptyStr, Bool, Int, List, brand }
-import std.algebra { length }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural,
-  content_hash_eq_structural,
-}
-import std.decl_ref { DeclarationRef, declaration_ref_eq, declaration_ref_display_key }
 
-type ReplacementCutId = NonEmptyStr where brand("ReplacementCutId")
+type ReplacementCutId = std.types.NonEmptyStr where brand("ReplacementCutId")
 
 type CoverageClaim
-  = Covered { by: NonEmptyStr }
+  = Covered { by: std.types.NonEmptyStr }
   | CoverageOpen
 
 type ConsumerDisposition
-  = RetainSameContract { justification: NonEmptyStr, coverage: CoverageClaim }
-  | RetainChangedContract { terminal_contract: NonEmptyStr, justification: NonEmptyStr, coverage: CoverageClaim }
-  | ReplacedByY { new_authority: NonEmptyStr }
-  | EvidenceOnly { surviving_claim: NonEmptyStr, reenrolled_witness: NonEmptyStr }
-  | Retire { reason: NonEmptyStr }
+  = RetainSameContract { justification: std.types.NonEmptyStr, coverage: CoverageClaim }
+  | RetainChangedContract { terminal_contract: std.types.NonEmptyStr, justification: std.types.NonEmptyStr, coverage: CoverageClaim }
+  | ReplacedByY { new_authority: std.types.NonEmptyStr }
+  | EvidenceOnly { surviving_claim: std.types.NonEmptyStr, reenrolled_witness: std.types.NonEmptyStr }
+  | Retire { reason: std.types.NonEmptyStr }
   | Undecided
 
 type BoundaryConsumerKey {
-  consumer: DeclarationRef
-  consumed_old_authority: DeclarationRef
+  consumer: std.decl_ref.DeclarationRef
+  consumed_old_authority: std.decl_ref.DeclarationRef
 }
 
 type BoundaryConsumer {
-  consumer: DeclarationRef
-  consumed_old_authority: DeclarationRef
+  consumer: std.decl_ref.DeclarationRef
+  consumed_old_authority: std.decl_ref.DeclarationRef
   disposition: ConsumerDisposition
 }
 
@@ -39,19 +31,19 @@ fn boundary_consumer_key(c: BoundaryConsumer) -> BoundaryConsumerKey {
 }
 
 type BoundaryCensus
-  = ConsumersEnumerated { consumers: List<BoundaryConsumer> }
-  | BoundaryDeclaredEmpty { basis: NonEmptyStr }
+  = ConsumersEnumerated { consumers: std.types.List<BoundaryConsumer> }
+  | BoundaryDeclaredEmpty { basis: std.types.NonEmptyStr }
 
 type HigherBoundaryAnswer
   = OutermostBoundary
-  | DescendedFromRefusedCut { parent_cut: ReplacementCutId, refusal_summary: NonEmptyStr }
-  | DescentParentUnauthored { intended_parent_boundary: NonEmptyStr, basis: NonEmptyStr }
+  | DescendedFromRefusedCut { parent_cut: ReplacementCutId, refusal_summary: std.types.NonEmptyStr }
+  | DescentParentUnauthored { intended_parent_boundary: std.types.NonEmptyStr, basis: std.types.NonEmptyStr }
 
 type EvidenceDisposition
-  = ReenrollAgainstY { evidence: NonEmptyStr, surviving_claim: NonEmptyStr }
-  | ReplaceEvidence { old_evidence: NonEmptyStr, new_evidence: NonEmptyStr }
-  | RetireEvidence { evidence: NonEmptyStr, retired_subject: NonEmptyStr, retirement_reason: NonEmptyStr }
-  | EvidenceUndecided { evidence: NonEmptyStr }
+  = ReenrollAgainstY { evidence: std.types.NonEmptyStr, surviving_claim: std.types.NonEmptyStr }
+  | ReplaceEvidence { old_evidence: std.types.NonEmptyStr, new_evidence: std.types.NonEmptyStr }
+  | RetireEvidence { evidence: std.types.NonEmptyStr, retired_subject: std.types.NonEmptyStr, retirement_reason: std.types.NonEmptyStr }
+  | EvidenceUndecided { evidence: std.types.NonEmptyStr }
 
 type ExternalXRole
   = BootstrapProducer
@@ -60,31 +52,31 @@ type ExternalXRole
   | HistoricalMeasurementSource
 
 type ExternalXAnswer
-  = ExternalXRoles { roles: List<ExternalXRole> }
-  | NoExternalOracleRequired { justification: NonEmptyStr }
+  = ExternalXRoles { roles: std.types.List<ExternalXRole> }
+  | NoExternalOracleRequired { justification: std.types.NonEmptyStr }
 
 type ReplacementCut {
   identity: ReplacementCutId
-  old_root_consumer: NonEmptyStr
-  subject: NonEmptyStr
-  contract: NonEmptyStr
-  new_root: NonEmptyStr
+  old_root_consumer: std.types.NonEmptyStr
+  subject: std.types.NonEmptyStr
+  contract: std.types.NonEmptyStr
+  new_root: std.types.NonEmptyStr
   why_not_higher: HigherBoundaryAnswer
-  covered_region: List<DeclarationRef>
+  covered_region: std.types.List<std.decl_ref.DeclarationRef>
   boundary_census: BoundaryCensus
   external_x: ExternalXAnswer
-  evidence_dispositions: List<EvidenceDisposition>
+  evidence_dispositions: std.types.List<EvidenceDisposition>
 }
 
 type CutRefusalCause
   = UndispositionedConsumer { key: BoundaryConsumerKey }
   | UncoveredSurvivingConsumer { key: BoundaryConsumerKey }
-  | UndispositionedEvidence { evidence: NonEmptyStr }
+  | UndispositionedEvidence { evidence: std.types.NonEmptyStr }
   | CoveredByOldRoot { key: BoundaryConsumerKey }
   | ReplacementNamesOldRoot { key: BoundaryConsumerKey }
   | ConsumerDuplicated { key: BoundaryConsumerKey }
-  | EvidenceDuplicated { evidence: NonEmptyStr }
-  | RegionMemberDuplicated { member: DeclarationRef }
+  | EvidenceDuplicated { evidence: std.types.NonEmptyStr }
+  | RegionMemberDuplicated { member: std.decl_ref.DeclarationRef }
   | EnumeratedCensusEmpty
   | ExternalRolesEnumeratedEmpty
   | EmptyCoveredRegion
@@ -93,7 +85,7 @@ type CutRefusalCause
 
 type AdmittedReplacementCutPlan sole_constructor {
   cut_identity: ReplacementCutId
-  criteria_digest: Fnv1a64Structural
+  criteria_digest: std.content_hash.Fnv1a64Structural
   retained_count: Int
   replaced_count: Int
   evidence_only_count: Int
@@ -103,7 +95,7 @@ type AdmittedReplacementCutPlan sole_constructor {
 
 type PlanAdmission
   = PlanAdmitted { admitted: AdmittedReplacementCutPlan }
-  | PlanRefused { causes: List<CutRefusalCause> }
+  | PlanRefused { causes: std.types.List<CutRefusalCause> }
 
 type CountStanding = CountZero | CountPositive
 
@@ -111,20 +103,20 @@ fn count_standing(count: Int) -> CountStanding {
   if count == 0 { CountZero } else { CountPositive }
 }
 
-fn nes_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn nes_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   (a as String) == (b as String)
 }
 
-fn nes_seen(xs: List<NonEmptyStr>, x: NonEmptyStr) -> Bool {
+fn nes_seen(xs: std.types.List<std.types.NonEmptyStr>, x: std.types.NonEmptyStr) -> Bool {
   fold(xs, init: false, f: fn(acc, item) { acc || nes_eq(a: item, b: x) })
 }
 
 fn coverage_causes(
-  acc: List<CutRefusalCause>,
+  acc: std.types.List<CutRefusalCause>,
   key: BoundaryConsumerKey,
-  old_root_consumer: NonEmptyStr,
+  old_root_consumer: std.types.NonEmptyStr,
   cov: CoverageClaim,
-) -> List<CutRefusalCause> {
+) -> std.types.List<CutRefusalCause> {
   match cov {
     CoverageOpen => Cons { head: UncoveredSurvivingConsumer { key: key }, tail: acc }
     Covered { by: authority } =>
@@ -136,10 +128,10 @@ fn coverage_causes(
 }
 
 fn consumer_causes(
-  acc: List<CutRefusalCause>,
-  old_root_consumer: NonEmptyStr,
+  acc: std.types.List<CutRefusalCause>,
+  old_root_consumer: std.types.NonEmptyStr,
   c: BoundaryConsumer,
-) -> List<CutRefusalCause> {
+) -> std.types.List<CutRefusalCause> {
   match c.disposition {
     Undecided => Cons { head: UndispositionedConsumer { key: boundary_consumer_key(c: c) }, tail: acc }
     RetainSameContract { justification: _, coverage: cov } =>
@@ -156,7 +148,7 @@ fn consumer_causes(
   }
 }
 
-fn evidence_causes(acc: List<CutRefusalCause>, e: EvidenceDisposition) -> List<CutRefusalCause> {
+fn evidence_causes(acc: std.types.List<CutRefusalCause>, e: EvidenceDisposition) -> std.types.List<CutRefusalCause> {
   match e {
     EvidenceUndecided { evidence: w } => Cons { head: UndispositionedEvidence { evidence: w }, tail: acc }
     ReenrollAgainstY { evidence: _, surviving_claim: _ } => acc
@@ -165,7 +157,7 @@ fn evidence_causes(acc: List<CutRefusalCause>, e: EvidenceDisposition) -> List<C
   }
 }
 
-fn evidence_key(e: EvidenceDisposition) -> NonEmptyStr {
+fn evidence_key(e: EvidenceDisposition) -> std.types.NonEmptyStr {
   match e {
     ReenrollAgainstY { evidence: w, surviving_claim: _ } => w
     ReplaceEvidence { old_evidence: w, new_evidence: _ } => w
@@ -175,26 +167,26 @@ fn evidence_key(e: EvidenceDisposition) -> NonEmptyStr {
 }
 
 fn boundary_consumer_key_eq(a: BoundaryConsumer, b: BoundaryConsumer) -> Bool {
-  declaration_ref_eq(a: a.consumer, b: b.consumer)
-    && declaration_ref_eq(a: a.consumed_old_authority, b: b.consumed_old_authority)
+  std.decl_ref.declaration_ref_eq(a: a.consumer, b: b.consumer)
+    && std.decl_ref.declaration_ref_eq(a: a.consumed_old_authority, b: b.consumed_old_authority)
 }
 
-fn boundary_consumer_key_seen(xs: List<BoundaryConsumer>, x: BoundaryConsumer) -> Bool {
+fn boundary_consumer_key_seen(xs: std.types.List<BoundaryConsumer>, x: BoundaryConsumer) -> Bool {
   fold(xs, init: false, f: fn(acc, item) { acc || boundary_consumer_key_eq(a: item, b: x) })
 }
 
-fn decl_ref_seen(xs: List<DeclarationRef>, x: DeclarationRef) -> Bool {
-  fold(xs, init: false, f: fn(acc, item) { acc || declaration_ref_eq(a: item, b: x) })
+fn decl_ref_seen(xs: std.types.List<std.decl_ref.DeclarationRef>, x: std.decl_ref.DeclarationRef) -> Bool {
+  fold(xs, init: false, f: fn(acc, item) { acc || std.decl_ref.declaration_ref_eq(a: item, b: x) })
 }
 
-type ConsumerDupState { seen: List<BoundaryConsumer>, causes: List<CutRefusalCause> }
-type EvidenceDupState { seen: List<NonEmptyStr>, causes: List<CutRefusalCause> }
-type RegionDupState { seen: List<DeclarationRef>, causes: List<CutRefusalCause> }
+type ConsumerDupState { seen: std.types.List<BoundaryConsumer>, causes: std.types.List<CutRefusalCause> }
+type EvidenceDupState { seen: std.types.List<std.types.NonEmptyStr>, causes: std.types.List<CutRefusalCause> }
+type RegionDupState { seen: std.types.List<std.decl_ref.DeclarationRef>, causes: std.types.List<CutRefusalCause> }
 
 fn consumer_duplicate_causes(
-  acc: List<CutRefusalCause>,
-  consumers: List<BoundaryConsumer>,
-) -> List<CutRefusalCause> {
+  acc: std.types.List<CutRefusalCause>,
+  consumers: std.types.List<BoundaryConsumer>,
+) -> std.types.List<CutRefusalCause> {
   let end_state = fold(
     consumers,
     init: ConsumerDupState { seen: [], causes: acc },
@@ -214,7 +206,7 @@ fn consumer_duplicate_causes(
   end_state.causes
 }
 
-fn evidence_dup_step(state: EvidenceDupState, key: NonEmptyStr) -> EvidenceDupState {
+fn evidence_dup_step(state: EvidenceDupState, key: std.types.NonEmptyStr) -> EvidenceDupState {
   match nes_seen(xs: state.seen, x: key) {
     true => EvidenceDupState {
       seen: state.seen,
@@ -228,9 +220,9 @@ fn evidence_dup_step(state: EvidenceDupState, key: NonEmptyStr) -> EvidenceDupSt
 }
 
 fn evidence_duplicate_causes(
-  acc: List<CutRefusalCause>,
-  rows: List<EvidenceDisposition>,
-) -> List<CutRefusalCause> {
+  acc: std.types.List<CutRefusalCause>,
+  rows: std.types.List<EvidenceDisposition>,
+) -> std.types.List<CutRefusalCause> {
   let end_state = fold(
     rows,
     init: EvidenceDupState { seen: [], causes: acc },
@@ -239,7 +231,7 @@ fn evidence_duplicate_causes(
   end_state.causes
 }
 
-fn region_causes(acc: List<CutRefusalCause>, region: List<DeclarationRef>) -> List<CutRefusalCause> {
+fn region_causes(acc: std.types.List<CutRefusalCause>, region: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<CutRefusalCause> {
   let dup_state = fold(
     region,
     init: RegionDupState { seen: [], causes: acc },
@@ -256,17 +248,17 @@ fn region_causes(acc: List<CutRefusalCause>, region: List<DeclarationRef>) -> Li
       }
     },
   )
-  match count_standing(count: length(xs: region)) {
+  match count_standing(count: std.algebra.length(xs: region)) {
     CountZero => Cons { head: EmptyCoveredRegion, tail: dup_state.causes }
     CountPositive => dup_state.causes
   }
 }
 
 fn enumerated_consumer_causes(
-  acc: List<CutRefusalCause>,
-  old_root_consumer: NonEmptyStr,
-  rows: List<BoundaryConsumer>,
-) -> List<CutRefusalCause> {
+  acc: std.types.List<CutRefusalCause>,
+  old_root_consumer: std.types.NonEmptyStr,
+  rows: std.types.List<BoundaryConsumer>,
+) -> std.types.List<CutRefusalCause> {
   let disposition_acc = fold(
     rows,
     init: acc,
@@ -276,32 +268,32 @@ fn enumerated_consumer_causes(
 }
 
 fn census_causes(
-  acc: List<CutRefusalCause>,
-  old_root_consumer: NonEmptyStr,
+  acc: std.types.List<CutRefusalCause>,
+  old_root_consumer: std.types.NonEmptyStr,
   census: BoundaryCensus,
-) -> List<CutRefusalCause> {
+) -> std.types.List<CutRefusalCause> {
   match census {
     BoundaryDeclaredEmpty { basis: _ } => acc
     ConsumersEnumerated { consumers: rows } =>
-      match count_standing(count: length(xs: rows)) {
+      match count_standing(count: std.algebra.length(xs: rows)) {
         CountZero => Cons { head: EnumeratedCensusEmpty, tail: acc }
         CountPositive => enumerated_consumer_causes(acc: acc, old_root_consumer: old_root_consumer, rows: rows)
       }
   }
 }
 
-fn external_x_causes(acc: List<CutRefusalCause>, x: ExternalXAnswer) -> List<CutRefusalCause> {
+fn external_x_causes(acc: std.types.List<CutRefusalCause>, x: ExternalXAnswer) -> std.types.List<CutRefusalCause> {
   match x {
     NoExternalOracleRequired { justification: _ } => acc
     ExternalXRoles { roles: rs } =>
-      match count_standing(count: length(xs: rs)) {
+      match count_standing(count: std.algebra.length(xs: rs)) {
         CountZero => Cons { head: ExternalRolesEnumeratedEmpty, tail: acc }
         CountPositive => acc
       }
   }
 }
 
-fn root_identity_causes(acc: List<CutRefusalCause>, cut: ReplacementCut) -> List<CutRefusalCause> {
+fn root_identity_causes(acc: std.types.List<CutRefusalCause>, cut: ReplacementCut) -> std.types.List<CutRefusalCause> {
   let after_root = match nes_eq(a: cut.new_root, b: cut.old_root_consumer) {
     true => Cons { head: NewRootEqualsOldRoot, tail: acc }
     false => acc
@@ -309,7 +301,7 @@ fn root_identity_causes(acc: List<CutRefusalCause>, cut: ReplacementCut) -> List
   match cut.why_not_higher {
     OutermostBoundary => after_root
     DescendedFromRefusedCut { parent_cut: parent, refusal_summary: _ } =>
-      match nes_eq(a: parent as NonEmptyStr, b: cut.identity as NonEmptyStr) {
+      match nes_eq(a: parent as std.types.NonEmptyStr, b: cut.identity as std.types.NonEmptyStr) {
         true => Cons { head: SelfReferentialDescent, tail: after_root }
         false => after_root
       }
@@ -329,14 +321,14 @@ type DispositionCounts {
   undecided: Int
 }
 
-fn census_consumers(census: BoundaryCensus) -> List<BoundaryConsumer> {
+fn census_consumers(census: BoundaryCensus) -> std.types.List<BoundaryConsumer> {
   match census {
     ConsumersEnumerated { consumers: rows } => rows
     BoundaryDeclaredEmpty { basis: _ } => []
   }
 }
 
-fn count_dispositions(consumers: List<BoundaryConsumer>) -> DispositionCounts {
+fn count_dispositions(consumers: std.types.List<BoundaryConsumer>) -> DispositionCounts {
   fold(
     consumers,
     init: DispositionCounts { retained: 0, replaced: 0, evidence_only: 0, retired: 0, undecided: 0 },
@@ -359,81 +351,81 @@ fn count_dispositions(consumers: List<BoundaryConsumer>) -> DispositionCounts {
   )
 }
 
-fn nes_digest(value: NonEmptyStr) -> Fnv1a64Structural {
-  content_hash_atom(value: value)
+fn nes_digest(value: std.types.NonEmptyStr) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: value)
 }
 
-fn tag_digest(tag: NonEmptyStr) -> Fnv1a64Structural {
-  content_hash_atom(value: tag)
+fn tag_digest(tag: std.types.NonEmptyStr) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: tag)
 }
 
-fn boundary_consumer_key_digest(key: BoundaryConsumerKey) -> Fnv1a64Structural {
-  content_hash_combine_structural(
+fn boundary_consumer_key_digest(key: BoundaryConsumerKey) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
     left: decl_ref_digest(ref: key.consumer),
     right: decl_ref_digest(ref: key.consumed_old_authority),
   )
 }
 
-fn decl_ref_digest(ref: DeclarationRef) -> Fnv1a64Structural {
-  content_hash_atom(value: declaration_ref_display_key(ref: ref) as NonEmptyStr)
+fn decl_ref_digest(ref: std.decl_ref.DeclarationRef) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: std.decl_ref.declaration_ref_display_key(ref: ref) as std.types.NonEmptyStr)
 }
 
-fn decl_ref_list_digest(tag: NonEmptyStr, items: List<DeclarationRef>) -> Fnv1a64Structural {
+fn decl_ref_list_digest(tag: std.types.NonEmptyStr, items: std.types.List<std.decl_ref.DeclarationRef>) -> std.content_hash.Fnv1a64Structural {
   fold(
     items,
     init: tag_digest(tag: tag),
-    f: fn(acc, item) { content_hash_combine_structural(left: acc, right: decl_ref_digest(ref: item)) },
+    f: fn(acc, item) { std.content_hash.content_hash_combine_structural(left: acc, right: decl_ref_digest(ref: item)) },
   )
 }
 
-fn coverage_digest(cov: CoverageClaim) -> Fnv1a64Structural {
+fn coverage_digest(cov: CoverageClaim) -> std.content_hash.Fnv1a64Structural {
   match cov {
-    Covered { by: authority } => content_hash_tagged_structural(tag: "covered" as NonEmptyStr, payload: nes_digest(value: authority))
-    CoverageOpen => tag_digest(tag: "coverage-open" as NonEmptyStr)
+    Covered { by: authority } => std.content_hash.content_hash_tagged_structural(tag: "covered" as std.types.NonEmptyStr, payload: nes_digest(value: authority))
+    CoverageOpen => tag_digest(tag: "coverage-open" as std.types.NonEmptyStr)
   }
 }
 
-fn disposition_digest(d: ConsumerDisposition) -> Fnv1a64Structural {
+fn disposition_digest(d: ConsumerDisposition) -> std.content_hash.Fnv1a64Structural {
   match d {
     RetainSameContract { justification: j, coverage: cov } =>
-      content_hash_tagged_structural(
-        tag: "retain-same" as NonEmptyStr,
-        payload: content_hash_combine_structural(left: nes_digest(value: j), right: coverage_digest(cov: cov)),
+      std.content_hash.content_hash_tagged_structural(
+        tag: "retain-same" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_combine_structural(left: nes_digest(value: j), right: coverage_digest(cov: cov)),
       )
     RetainChangedContract { terminal_contract: t, justification: j, coverage: cov } =>
-      content_hash_tagged_structural(
-        tag: "retain-changed" as NonEmptyStr,
-        payload: content_hash_combine_structural(
-          left: content_hash_combine_structural(left: nes_digest(value: t), right: nes_digest(value: j)),
+      std.content_hash.content_hash_tagged_structural(
+        tag: "retain-changed" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_combine_structural(left: nes_digest(value: t), right: nes_digest(value: j)),
           right: coverage_digest(cov: cov),
         ),
       )
     ReplacedByY { new_authority: a } =>
-      content_hash_tagged_structural(tag: "replaced-by-y" as NonEmptyStr, payload: nes_digest(value: a))
+      std.content_hash.content_hash_tagged_structural(tag: "replaced-by-y" as std.types.NonEmptyStr, payload: nes_digest(value: a))
     EvidenceOnly { surviving_claim: sc, reenrolled_witness: w } =>
-      content_hash_tagged_structural(
-        tag: "evidence-only" as NonEmptyStr,
-        payload: content_hash_combine_structural(left: nes_digest(value: sc), right: nes_digest(value: w)),
+      std.content_hash.content_hash_tagged_structural(
+        tag: "evidence-only" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_combine_structural(left: nes_digest(value: sc), right: nes_digest(value: w)),
       )
     Retire { reason: r } =>
-      content_hash_tagged_structural(tag: "retire" as NonEmptyStr, payload: nes_digest(value: r))
-    Undecided => tag_digest(tag: "undecided" as NonEmptyStr)
+      std.content_hash.content_hash_tagged_structural(tag: "retire" as std.types.NonEmptyStr, payload: nes_digest(value: r))
+    Undecided => tag_digest(tag: "undecided" as std.types.NonEmptyStr)
   }
 }
 
-fn census_digest(census: BoundaryCensus) -> Fnv1a64Structural {
+fn census_digest(census: BoundaryCensus) -> std.content_hash.Fnv1a64Structural {
   match census {
     BoundaryDeclaredEmpty { basis: b } =>
-      content_hash_tagged_structural(tag: "boundary-declared-empty" as NonEmptyStr, payload: nes_digest(value: b))
+      std.content_hash.content_hash_tagged_structural(tag: "boundary-declared-empty" as std.types.NonEmptyStr, payload: nes_digest(value: b))
     ConsumersEnumerated { consumers: rows } =>
       fold(
         rows,
-        init: tag_digest(tag: "consumers-enumerated" as NonEmptyStr),
+        init: tag_digest(tag: "consumers-enumerated" as std.types.NonEmptyStr),
         f: fn(acc, c) {
-          content_hash_combine_structural(
+          std.content_hash.content_hash_combine_structural(
             left: acc,
-            right: content_hash_combine_structural(
-              left: content_hash_combine_structural(
+            right: std.content_hash.content_hash_combine_structural(
+              left: std.content_hash.content_hash_combine_structural(
                 left: decl_ref_digest(ref: c.consumer),
                 right: decl_ref_digest(ref: c.consumed_old_authority),
               ),
@@ -445,93 +437,93 @@ fn census_digest(census: BoundaryCensus) -> Fnv1a64Structural {
   }
 }
 
-fn evidence_row_digest(e: EvidenceDisposition) -> Fnv1a64Structural {
+fn evidence_row_digest(e: EvidenceDisposition) -> std.content_hash.Fnv1a64Structural {
   match e {
     ReenrollAgainstY { evidence: w, surviving_claim: sc } =>
-      content_hash_tagged_structural(
-        tag: "reenroll" as NonEmptyStr,
-        payload: content_hash_combine_structural(left: nes_digest(value: w), right: nes_digest(value: sc)),
+      std.content_hash.content_hash_tagged_structural(
+        tag: "reenroll" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_combine_structural(left: nes_digest(value: w), right: nes_digest(value: sc)),
       )
     ReplaceEvidence { old_evidence: o, new_evidence: n } =>
-      content_hash_tagged_structural(
-        tag: "replace-evidence" as NonEmptyStr,
-        payload: content_hash_combine_structural(left: nes_digest(value: o), right: nes_digest(value: n)),
+      std.content_hash.content_hash_tagged_structural(
+        tag: "replace-evidence" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_combine_structural(left: nes_digest(value: o), right: nes_digest(value: n)),
       )
     RetireEvidence { evidence: w, retired_subject: s, retirement_reason: r } =>
-      content_hash_tagged_structural(
-        tag: "retire-evidence" as NonEmptyStr,
-        payload: content_hash_combine_structural(
-          left: content_hash_combine_structural(left: nes_digest(value: w), right: nes_digest(value: s)),
+      std.content_hash.content_hash_tagged_structural(
+        tag: "retire-evidence" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_combine_structural(left: nes_digest(value: w), right: nes_digest(value: s)),
           right: nes_digest(value: r),
         ),
       )
     EvidenceUndecided { evidence: w } =>
-      content_hash_tagged_structural(tag: "evidence-undecided" as NonEmptyStr, payload: nes_digest(value: w))
+      std.content_hash.content_hash_tagged_structural(tag: "evidence-undecided" as std.types.NonEmptyStr, payload: nes_digest(value: w))
   }
 }
 
-fn higher_boundary_digest(h: HigherBoundaryAnswer) -> Fnv1a64Structural {
+fn higher_boundary_digest(h: HigherBoundaryAnswer) -> std.content_hash.Fnv1a64Structural {
   match h {
-    OutermostBoundary => tag_digest(tag: "outermost" as NonEmptyStr)
+    OutermostBoundary => tag_digest(tag: "outermost" as std.types.NonEmptyStr)
     DescendedFromRefusedCut { parent_cut: parent, refusal_summary: r } =>
-      content_hash_tagged_structural(
-        tag: "descended" as NonEmptyStr,
-        payload: content_hash_combine_structural(left: nes_digest(value: parent as NonEmptyStr), right: nes_digest(value: r)),
+      std.content_hash.content_hash_tagged_structural(
+        tag: "descended" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_combine_structural(left: nes_digest(value: parent as std.types.NonEmptyStr), right: nes_digest(value: r)),
       )
     DescentParentUnauthored { intended_parent_boundary: boundary, basis: b } =>
-      content_hash_tagged_structural(
-        tag: "descent-parent-unauthored" as NonEmptyStr,
-        payload: content_hash_combine_structural(left: nes_digest(value: boundary), right: nes_digest(value: b)),
+      std.content_hash.content_hash_tagged_structural(
+        tag: "descent-parent-unauthored" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_combine_structural(left: nes_digest(value: boundary), right: nes_digest(value: b)),
       )
   }
 }
 
-fn external_x_role_digest(r: ExternalXRole) -> Fnv1a64Structural {
+fn external_x_role_digest(r: ExternalXRole) -> std.content_hash.Fnv1a64Structural {
   match r {
-    BootstrapProducer => tag_digest(tag: "bootstrap-producer" as NonEmptyStr)
-    ExternalDifferentialOracle => tag_digest(tag: "external-differential-oracle" as NonEmptyStr)
-    MechanicalCorpusRewriter => tag_digest(tag: "mechanical-corpus-rewriter" as NonEmptyStr)
-    HistoricalMeasurementSource => tag_digest(tag: "historical-measurement-source" as NonEmptyStr)
+    BootstrapProducer => tag_digest(tag: "bootstrap-producer" as std.types.NonEmptyStr)
+    ExternalDifferentialOracle => tag_digest(tag: "external-differential-oracle" as std.types.NonEmptyStr)
+    MechanicalCorpusRewriter => tag_digest(tag: "mechanical-corpus-rewriter" as std.types.NonEmptyStr)
+    HistoricalMeasurementSource => tag_digest(tag: "historical-measurement-source" as std.types.NonEmptyStr)
   }
 }
 
-fn external_x_digest(a: ExternalXAnswer) -> Fnv1a64Structural {
+fn external_x_digest(a: ExternalXAnswer) -> std.content_hash.Fnv1a64Structural {
   match a {
     NoExternalOracleRequired { justification: j } =>
-      content_hash_tagged_structural(tag: "no-external-oracle" as NonEmptyStr, payload: nes_digest(value: j))
+      std.content_hash.content_hash_tagged_structural(tag: "no-external-oracle" as std.types.NonEmptyStr, payload: nes_digest(value: j))
     ExternalXRoles { roles: rs } =>
       fold(
         rs,
-        init: tag_digest(tag: "external-x-roles" as NonEmptyStr),
-        f: fn(acc, r) { content_hash_combine_structural(left: acc, right: external_x_role_digest(r: r)) },
+        init: tag_digest(tag: "external-x-roles" as std.types.NonEmptyStr),
+        f: fn(acc, r) { std.content_hash.content_hash_combine_structural(left: acc, right: external_x_role_digest(r: r)) },
       )
   }
 }
 
-fn replacement_cut_plan_digest(cut: ReplacementCut) -> Fnv1a64Structural {
-  let identity_part = content_hash_combine_structural(
-    left: nes_digest(value: cut.identity as NonEmptyStr),
+fn replacement_cut_plan_digest(cut: ReplacementCut) -> std.content_hash.Fnv1a64Structural {
+  let identity_part = std.content_hash.content_hash_combine_structural(
+    left: nes_digest(value: cut.identity as std.types.NonEmptyStr),
     right: nes_digest(value: cut.old_root_consumer),
   )
-  let contract_part = content_hash_combine_structural(
+  let contract_part = std.content_hash.content_hash_combine_structural(
     left: nes_digest(value: cut.subject),
-    right: content_hash_combine_structural(left: nes_digest(value: cut.contract), right: nes_digest(value: cut.new_root)),
+    right: std.content_hash.content_hash_combine_structural(left: nes_digest(value: cut.contract), right: nes_digest(value: cut.new_root)),
   )
-  let structure_part = content_hash_combine_structural(
+  let structure_part = std.content_hash.content_hash_combine_structural(
     left: higher_boundary_digest(h: cut.why_not_higher),
-    right: decl_ref_list_digest(tag: "covered-region" as NonEmptyStr, items: cut.covered_region),
+    right: decl_ref_list_digest(tag: "covered-region" as std.types.NonEmptyStr, items: cut.covered_region),
   )
-  let population_part = content_hash_combine_structural(
+  let population_part = std.content_hash.content_hash_combine_structural(
     left: census_digest(census: cut.boundary_census),
     right: fold(
       cut.evidence_dispositions,
       init: external_x_digest(a: cut.external_x),
-      f: fn(acc, e) { content_hash_combine_structural(left: acc, right: evidence_row_digest(e: e)) },
+      f: fn(acc, e) { std.content_hash.content_hash_combine_structural(left: acc, right: evidence_row_digest(e: e)) },
     ),
   )
-  content_hash_combine_structural(
-    left: content_hash_combine_structural(left: identity_part, right: contract_part),
-    right: content_hash_combine_structural(left: structure_part, right: population_part),
+  std.content_hash.content_hash_combine_structural(
+    left: std.content_hash.content_hash_combine_structural(left: identity_part, right: contract_part),
+    right: std.content_hash.content_hash_combine_structural(left: structure_part, right: population_part),
   )
 }
 
@@ -547,7 +539,7 @@ fn mint_admitted(cut: ReplacementCut, counts: DispositionCounts) -> PlanAdmissio
       replaced_count: counts.replaced,
       evidence_only_count: counts.evidence_only,
       retired_count: counts.retired,
-      covered_region_count: length(xs: cut.covered_region),
+      covered_region_count: std.algebra.length(xs: cut.covered_region),
     },
   }
 
@@ -562,34 +554,34 @@ fn admit_replacement_cut_plan(cut: ReplacementCut) -> PlanAdmission {
   )
   let evidence_acc = evidence_duplicate_causes(acc: evidence_disposition_acc, rows: cut.evidence_dispositions)
   let all_causes = region_causes(acc: evidence_acc, region: cut.covered_region)
-  match count_standing(count: length(xs: all_causes)) {
+  match count_standing(count: std.algebra.length(xs: all_causes)) {
     CountZero => mint_admitted(cut: cut, counts: count_dispositions(consumers: census_consumers(census: cut.boundary_census)))
     CountPositive => PlanRefused { causes: all_causes }
   }
 }
 
 fn admitted_matches_plan(admitted: AdmittedReplacementCutPlan, cut: ReplacementCut) -> Bool {
-  nes_eq(a: admitted.cut_identity as NonEmptyStr, b: cut.identity as NonEmptyStr)
-    && content_hash_eq_structural(left: admitted.criteria_digest, right: replacement_cut_plan_digest(cut: cut))
+  nes_eq(a: admitted.cut_identity as std.types.NonEmptyStr, b: cut.identity as std.types.NonEmptyStr)
+    && std.content_hash.content_hash_eq_structural(left: admitted.criteria_digest, right: replacement_cut_plan_digest(cut: cut))
 }
 
 type LegacyConsumerSurveyRow {
-  consumer_label: NonEmptyStr
+  consumer_label: std.types.NonEmptyStr
   disposition: ConsumerDisposition
 }
 
 type LegacyReplacementSurvey {
-  old_root_consumer: NonEmptyStr
-  subject: NonEmptyStr
-  contract: NonEmptyStr
-  new_root: NonEmptyStr
+  old_root_consumer: std.types.NonEmptyStr
+  subject: std.types.NonEmptyStr
+  contract: std.types.NonEmptyStr
+  new_root: std.types.NonEmptyStr
   why_not_higher: HigherBoundaryAnswer
-  covered_region_labels: List<NonEmptyStr>
-  consumer_rows: List<LegacyConsumerSurveyRow>
+  covered_region_labels: std.types.List<std.types.NonEmptyStr>
+  consumer_rows: std.types.List<LegacyConsumerSurveyRow>
   external_x: ExternalXAnswer
-  evidence_rows: List<EvidenceDisposition>
-  measured_revision: NonEmptyStr
-  limitation: NonEmptyStr
+  evidence_rows: std.types.List<EvidenceDisposition>
+  measured_revision: std.types.NonEmptyStr
+  limitation: std.types.NonEmptyStr
 }
 
 type CutRegistration
@@ -597,7 +589,7 @@ type CutRegistration
   | RegisteredCutRemeasureRequired {
       identity: ReplacementCutId
       prior_survey: LegacyReplacementSurvey
-      reason: NonEmptyStr
+      reason: std.types.NonEmptyStr
     }
 
 type CutRegistryRefusalCause
@@ -607,10 +599,10 @@ type CutRegistryRefusalCause
 
 type CutRegistryStanding
   = CutRegistryAdmitted { exact_count: Int, remeasure_required_count: Int }
-  | CutRegistryRefused { causes: List<CutRegistryRefusalCause> }
+  | CutRegistryRefused { causes: std.types.List<CutRegistryRefusalCause> }
 
 fn cut_id_eq(a: ReplacementCutId, b: ReplacementCutId) -> Bool {
-  nes_eq(a: a as NonEmptyStr, b: b as NonEmptyStr)
+  nes_eq(a: a as std.types.NonEmptyStr, b: b as std.types.NonEmptyStr)
 }
 
 fn registration_identity(r: CutRegistration) -> ReplacementCutId {
@@ -632,7 +624,7 @@ type ParentResolution
   | ParentResolvedRemeasureOnly
   | ParentUnresolved
 
-fn resolve_parent(rs: List<CutRegistration>, target: ReplacementCutId) -> ParentResolution {
+fn resolve_parent(rs: std.types.List<CutRegistration>, target: ReplacementCutId) -> ParentResolution {
   fold(rs, init: ParentUnresolved, f: fn(acc, r) {
     if cut_id_eq(a: registration_identity(r: r), b: target) {
       match registration_is_exact(r: r) {
@@ -649,16 +641,16 @@ fn resolve_parent(rs: List<CutRegistration>, target: ReplacementCutId) -> Parent
   })
 }
 
-fn cut_id_seen(xs: List<ReplacementCutId>, x: ReplacementCutId) -> Bool {
+fn cut_id_seen(xs: std.types.List<ReplacementCutId>, x: ReplacementCutId) -> Bool {
   fold(xs, init: false, f: fn(acc, item) { acc || cut_id_eq(a: item, b: x) })
 }
 
-type RegistryDupState { seen: List<ReplacementCutId>, causes: List<CutRegistryRefusalCause> }
+type RegistryDupState { seen: std.types.List<ReplacementCutId>, causes: std.types.List<CutRegistryRefusalCause> }
 
 fn registry_duplicate_causes(
-  acc: List<CutRegistryRefusalCause>,
-  rs: List<CutRegistration>,
-) -> List<CutRegistryRefusalCause> {
+  acc: std.types.List<CutRegistryRefusalCause>,
+  rs: std.types.List<CutRegistration>,
+) -> std.types.List<CutRegistryRefusalCause> {
   let end_state = fold(
     rs,
     init: RegistryDupState { seen: [], causes: acc },
@@ -679,9 +671,9 @@ fn registry_duplicate_causes(
 }
 
 fn registry_parent_causes(
-  acc: List<CutRegistryRefusalCause>,
-  rs: List<CutRegistration>,
-) -> List<CutRegistryRefusalCause> {
+  acc: std.types.List<CutRegistryRefusalCause>,
+  rs: std.types.List<CutRegistration>,
+) -> std.types.List<CutRegistryRefusalCause> {
   fold(
     rs,
     init: acc,
@@ -706,16 +698,16 @@ fn registry_parent_causes(
   )
 }
 
-fn registry_exact_count(rs: List<CutRegistration>) -> Int {
+fn registry_exact_count(rs: std.types.List<CutRegistration>) -> Int {
   fold(rs, init: 0, f: fn(acc, r) { if registration_is_exact(r: r) { acc + 1 } else { acc } })
 }
 
-fn admit_cut_registry(rs: List<CutRegistration>) -> CutRegistryStanding {
+fn admit_cut_registry(rs: std.types.List<CutRegistration>) -> CutRegistryStanding {
   let causes = registry_parent_causes(acc: registry_duplicate_causes(acc: [], rs: rs), rs: rs)
-  match count_standing(count: length(xs: causes)) {
+  match count_standing(count: std.algebra.length(xs: causes)) {
     CountZero => CutRegistryAdmitted {
       exact_count: registry_exact_count(rs: rs),
-      remeasure_required_count: length(xs: rs) - registry_exact_count(rs: rs),
+      remeasure_required_count: std.algebra.length(xs: rs) - registry_exact_count(rs: rs),
     }
     CountPositive => CutRegistryRefused { causes: causes }
   }

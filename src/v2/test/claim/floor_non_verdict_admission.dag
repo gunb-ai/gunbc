@@ -1,48 +1,42 @@
 module v2.test.claim.floor_non_verdict_admission
 
-import std.types { List }
-import std.algebra { Cons, Empty, length }
-import v2.std.text { String }
-import v2.workflow.floor_non_verdict_admission {
-  non_verdict_added, non_verdict_repaid, non_verdict_admits,
-}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data roster_fixture: List<String> = Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.c", tail: Empty {} } } }
+data roster_fixture: std.types.List<String> = std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } } }
 
-data observed_unchanged: List<String> = Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.c", tail: Empty {} } } }
+data observed_unchanged: std.types.List<String> = std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } } }
 
-data observed_repaid: List<String> = Cons { head: "m.b", tail: Empty {} }
+data observed_repaid: std.types.List<String> = std.algebra.Cons { head: "m.b", tail: std.algebra.Empty {} }
 
-data observed_grown: List<String> = Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.c", tail: Cons { head: "m.d", tail: Empty {} } } } }
+data observed_grown: std.types.List<String> = std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Cons { head: "m.d", tail: std.algebra.Empty {} } } } }
 
-data observed_swapped: List<String> = Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.d", tail: Empty {} } } }
+data observed_swapped: std.types.List<String> = std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b", tail: std.algebra.Cons { head: "m.d", tail: std.algebra.Empty {} } } }
 
 test fn unchanged_population_is_admitted() -> Bool {
-  non_verdict_admits(observed: observed_unchanged, roster: roster_fixture)
+  v2.workflow.floor_non_verdict_admission.non_verdict_admits(observed: observed_unchanged, roster: roster_fixture)
 }
 
 test fn repayment_that_leaves_the_row_behind_refuses_and_is_reported_per_identity() -> Bool {
-  !non_verdict_admits(observed: observed_repaid, roster: roster_fixture)
-    && length(xs: non_verdict_repaid(observed: observed_repaid, roster: roster_fixture)) == 2
-    && length(xs: non_verdict_added(observed: observed_repaid, roster: roster_fixture)) == 0
+  !v2.workflow.floor_non_verdict_admission.non_verdict_admits(observed: observed_repaid, roster: roster_fixture)
+    && std.algebra.length(xs: v2.workflow.floor_non_verdict_admission.non_verdict_repaid(observed: observed_repaid, roster: roster_fixture)) == 2
+    && std.algebra.length(xs: v2.workflow.floor_non_verdict_admission.non_verdict_added(observed: observed_repaid, roster: roster_fixture)) == 0
 }
 
 test fn repayment_with_the_row_deleted_is_admitted() -> Bool {
-  non_verdict_admits(observed: observed_repaid, roster: observed_repaid)
-    && length(xs: non_verdict_repaid(observed: observed_repaid, roster: observed_repaid)) == 0
-    && length(xs: non_verdict_added(observed: observed_repaid, roster: observed_repaid)) == 0
+  v2.workflow.floor_non_verdict_admission.non_verdict_admits(observed: observed_repaid, roster: observed_repaid)
+    && std.algebra.length(xs: v2.workflow.floor_non_verdict_admission.non_verdict_repaid(observed: observed_repaid, roster: observed_repaid)) == 0
+    && std.algebra.length(xs: v2.workflow.floor_non_verdict_admission.non_verdict_added(observed: observed_repaid, roster: observed_repaid)) == 0
 }
 
 test fn growth_refuses() -> Bool {
-  !non_verdict_admits(observed: observed_grown, roster: roster_fixture)
-    && length(xs: non_verdict_added(observed: observed_grown, roster: roster_fixture)) == 1
+  !v2.workflow.floor_non_verdict_admission.non_verdict_admits(observed: observed_grown, roster: roster_fixture)
+    && std.algebra.length(xs: v2.workflow.floor_non_verdict_admission.non_verdict_added(observed: observed_grown, roster: roster_fixture)) == 1
 }
 
 test fn a_swap_that_leaves_the_count_unmoved_still_refuses() -> Bool {
-  length(xs: observed_swapped) == length(xs: roster_fixture)
-    && !non_verdict_admits(observed: observed_swapped, roster: roster_fixture)
-    && length(xs: non_verdict_added(observed: observed_swapped, roster: roster_fixture)) == 1
-    && length(xs: non_verdict_repaid(observed: observed_swapped, roster: roster_fixture)) == 1
+  std.algebra.length(xs: observed_swapped) == std.algebra.length(xs: roster_fixture)
+    && !v2.workflow.floor_non_verdict_admission.non_verdict_admits(observed: observed_swapped, roster: roster_fixture)
+    && std.algebra.length(xs: v2.workflow.floor_non_verdict_admission.non_verdict_added(observed: observed_swapped, roster: roster_fixture)) == 1
+    && std.algebra.length(xs: v2.workflow.floor_non_verdict_admission.non_verdict_repaid(observed: observed_swapped, roster: roster_fixture)) == 1
 }

@@ -1,126 +1,107 @@
 module test.claim.serving.serving_reservation_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.measure { byte_size, byte_size_count, hardware_thread_count_value, hardware_thread_count }
-import std.optional { Present, Absent }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_3598aa }
-import gunbc.serving.serving_reservation {
-  CpuRange, CpuAffinity, CpuExclusive, CpuRanges,
-  memory_reservation_bytes, memory_reserved_by_replicas, ReplicaReservation,
-  cpu_range_width, cpu_set_width, cpu_reservation_excluded_cores,
-  host_cores_withheld_from_runner, host_memory_reserved,
-}
-import gunbc.host.host_memory_observation {
-  HostFixedOverheadMeasured, srv14_strata_engine_residency_at_read, gunbc_ci_srv14_host_fixed_overhead,
-}
-import gunbc.serving.serving_host_memory { ServingMemoryRead, ServingMemoryUnread, ServingMemoryAssumed, serving_reading_bytes_or_zero }
-import gunbc.serving.serving_layout { srv3_card_rows, rtx_2000_ada_sm89_card_class }
-import gunbc.fleet.fleet_host_budget { host_allocation_verdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable, HostAllocationAdmittedUnderDeclaredOvercommit }
-import gunbc.runner.runner_slot_desired { NoBuildPoolOvercommitDeclared }
-import gunbc.fabric.fabric_control_plane_charge { ControlPlaneNotPlaced }
-import gunbc.live_deploy.served_slice_charge { ServedDeploymentNotPlaced }
 
 test fn witness_affinity_prices_no_width_where_exclusive_prices_every_core_it_holds() -> Bool {
-  let shared_set = CpuRanges { ranges: [ CpuRange { first: 0, width: hardware_thread_count(count: 40) } ] }
-  let affinity = CpuAffinity { set: shared_set }
-  let exclusive = CpuExclusive { set: shared_set }
-  let set_spans_forty = cpu_set_width(shared_set) == hardware_thread_count(count: 40) && cpu_range_width(CpuRange { first: 0, width: hardware_thread_count(count: 40) }) == hardware_thread_count(count: 40)
-  let affinity_free = cpu_reservation_excluded_cores(affinity) == hardware_thread_count(count: 0)
-  let exclusive_priced = cpu_reservation_excluded_cores(exclusive) == hardware_thread_count(count: 40)
+  let shared_set = gunbc.serving.serving_reservation.CpuRanges { ranges: [ gunbc.serving.serving_reservation.CpuRange { first: 0, width: std.measure.hardware_thread_count(count: 40) } ] }
+  let affinity = gunbc.serving.serving_reservation.CpuAffinity { set: shared_set }
+  let exclusive = gunbc.serving.serving_reservation.CpuExclusive { set: shared_set }
+  let set_spans_forty = gunbc.serving.serving_reservation.cpu_set_width(shared_set) == std.measure.hardware_thread_count(count: 40) && gunbc.serving.serving_reservation.cpu_range_width(gunbc.serving.serving_reservation.CpuRange { first: 0, width: std.measure.hardware_thread_count(count: 40) }) == std.measure.hardware_thread_count(count: 40)
+  let affinity_free = gunbc.serving.serving_reservation.cpu_reservation_excluded_cores(affinity) == std.measure.hardware_thread_count(count: 0)
+  let exclusive_priced = gunbc.serving.serving_reservation.cpu_reservation_excluded_cores(exclusive) == std.measure.hardware_thread_count(count: 40)
   set_spans_forty && affinity_free && exclusive_priced
 }
 
 test fn witness_a_non_prod_serving_host_is_charged_for_memory_by_its_own_identity() -> Bool {
-  let srv3_memory_charged = match host_memory_reserved(operator_host_srv3) {
-    Present { value: b } => byte_size_count(b) == count(srv3_card_rows) * byte_size_count(serving_reading_bytes_or_zero(r: rtx_2000_ada_sm89_card_class.profile.replica_base_ram))
-    Absent => false
+  let srv3_memory_charged = match gunbc.serving.serving_reservation.host_memory_reserved(gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Present { value: b } => std.measure.byte_size_count(b) == count(gunbc.serving.serving_layout.srv3_card_rows) * std.measure.byte_size_count(gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.profile.replica_base_ram))
+    std.optional.Absent => false
   }
-  let srv3_withholds_no_cores = hardware_thread_count_value(t: host_cores_withheld_from_runner(operator_host_srv3)) == 0
+  let srv3_withholds_no_cores = std.measure.hardware_thread_count_value(t: gunbc.serving.serving_reservation.host_cores_withheld_from_runner(gunbc.fleet.fleet_host_identity.operator_host_74c35a)) == 0
   srv3_memory_charged && srv3_withholds_no_cores
 }
 
 test fn witness_an_unmeasured_memory_replica_fails_the_host_width_closed_not_a_fabricated_zero() -> Bool {
-  let read = ServingMemoryRead { bytes: byte_size(count: 8), provenance: "witness synthetic replica" as NonEmptyStr }
-  let unread = ServingMemoryUnread { reason: "no per-engine memory figure has been read" as NonEmptyStr }
-  let primitive_distinguishes = match memory_reservation_bytes(read) {
-    Present { value: b } => byte_size_count(b) == 8
-    Absent => false
-  } && match memory_reservation_bytes(unread) { Absent => true Present { value: _ } => false }
-  let assumed = ServingMemoryAssumed { bytes: byte_size(count: 99), reason: "witness: an inferred figure awaiting a read" as NonEmptyStr }
-  let assumed_is_not_a_charge = match memory_reservation_bytes(assumed) { Absent => true Present { value: _ } => false }
-  let butch_charges_no_memory = match memory_reserved_by_replicas(replicas: [ ReplicaReservation { cpu: Absent, memory: unread }, ReplicaReservation { cpu: Absent, memory: unread } ]) { Absent => true Present { value: _ } => false }
+  let read = gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 8), provenance: "witness synthetic replica" as std.types.NonEmptyStr }
+  let unread = gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "no per-engine memory figure has been read" as std.types.NonEmptyStr }
+  let primitive_distinguishes = match gunbc.serving.serving_reservation.memory_reservation_bytes(read) {
+    std.optional.Present { value: b } => std.measure.byte_size_count(b) == 8
+    std.optional.Absent => false
+  } && match gunbc.serving.serving_reservation.memory_reservation_bytes(unread) { std.optional.Absent => true std.optional.Present { value: _ } => false }
+  let assumed = gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.byte_size(count: 99), reason: "witness: an inferred figure awaiting a read" as std.types.NonEmptyStr }
+  let assumed_is_not_a_charge = match gunbc.serving.serving_reservation.memory_reservation_bytes(assumed) { std.optional.Absent => true std.optional.Present { value: _ } => false }
+  let butch_charges_no_memory = match gunbc.serving.serving_reservation.memory_reserved_by_replicas(replicas: [ (gunbc.serving.serving_reservation.ReplicaReservation { cpu: std.optional.Absent, memory: unread }), (gunbc.serving.serving_reservation.ReplicaReservation { cpu: std.optional.Absent, memory: unread }) ]) { std.optional.Absent => true std.optional.Present { value: _ } => false }
   primitive_distinguishes && assumed_is_not_a_charge && butch_charges_no_memory
 }
 
 test fn the_conservation_tree_charges_a_serving_reservation() -> Bool {
-  let fits = match host_allocation_verdict(
-    host: byte_size(128 * 1073741824),
-    overhead: byte_size(16 * 1073741824),
-    headroom: byte_size(32 * 1073741824),
-    runner_pool: byte_size(60 * 1073741824),
-    session_pool: byte_size(0),
-    compile_pool: byte_size(0),
-    control_plane: ControlPlaneNotPlaced,
-    served_deployment: ServedDeploymentNotPlaced,
-    serving: Present { value: byte_size(0) },
-    build_pool: byte_size(0),
-    build_pool_overcommit: NoBuildPoolOvercommitDeclared
+  let fits = match gunbc.fleet.fleet_host_budget.host_allocation_verdict(
+    host: std.measure.byte_size(128 * 1073741824),
+    overhead: std.measure.byte_size(16 * 1073741824),
+    headroom: std.measure.byte_size(32 * 1073741824),
+    runner_pool: std.measure.byte_size(60 * 1073741824),
+    session_pool: std.measure.byte_size(0),
+    compile_pool: std.measure.byte_size(0),
+    control_plane: gunbc.fabric.fabric_control_plane_charge.ControlPlaneNotPlaced,
+    served_deployment: gunbc.live_deploy.served_slice_charge.ServedDeploymentNotPlaced,
+    serving: (std.optional.Present { value: std.measure.byte_size(0) }),
+    build_pool: std.measure.byte_size(0),
+    build_pool_overcommit: gunbc.runner.runner_slot_desired.NoBuildPoolOvercommitDeclared
   ) {
-    HostAllocationConserves => true
-    HostAllocationOversubscribed => false
-    HostAllocationUnchargeable { cause: _ } => false
-    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
+    gunbc.fleet.fleet_host_budget.HostAllocationConserves => true
+    gunbc.fleet.fleet_host_budget.HostAllocationOversubscribed => false
+    gunbc.fleet.fleet_host_budget.HostAllocationUnchargeable { cause: _ } => false
+    gunbc.fleet.fleet_host_budget.HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
   }
-  let charged = match host_allocation_verdict(
-    host: byte_size(128 * 1073741824),
-    overhead: byte_size(16 * 1073741824),
-    headroom: byte_size(32 * 1073741824),
-    runner_pool: byte_size(60 * 1073741824),
-    session_pool: byte_size(0),
-    compile_pool: byte_size(0),
-    control_plane: ControlPlaneNotPlaced,
-    served_deployment: ServedDeploymentNotPlaced,
-    serving: Present { value: byte_size(112 * 1073741824) },
-    build_pool: byte_size(0),
-    build_pool_overcommit: NoBuildPoolOvercommitDeclared
+  let charged = match gunbc.fleet.fleet_host_budget.host_allocation_verdict(
+    host: std.measure.byte_size(128 * 1073741824),
+    overhead: std.measure.byte_size(16 * 1073741824),
+    headroom: std.measure.byte_size(32 * 1073741824),
+    runner_pool: std.measure.byte_size(60 * 1073741824),
+    session_pool: std.measure.byte_size(0),
+    compile_pool: std.measure.byte_size(0),
+    control_plane: gunbc.fabric.fabric_control_plane_charge.ControlPlaneNotPlaced,
+    served_deployment: gunbc.live_deploy.served_slice_charge.ServedDeploymentNotPlaced,
+    serving: (std.optional.Present { value: std.measure.byte_size(112 * 1073741824) }),
+    build_pool: std.measure.byte_size(0),
+    build_pool_overcommit: gunbc.runner.runner_slot_desired.NoBuildPoolOvercommitDeclared
   ) {
-    HostAllocationConserves => false
-    HostAllocationOversubscribed => true
-    HostAllocationUnchargeable { cause: _ } => false
-    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
+    gunbc.fleet.fleet_host_budget.HostAllocationConserves => false
+    gunbc.fleet.fleet_host_budget.HostAllocationOversubscribed => true
+    gunbc.fleet.fleet_host_budget.HostAllocationUnchargeable { cause: _ } => false
+    gunbc.fleet.fleet_host_budget.HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
   }
   fits && charged
 }
 
 test fn the_conservation_tree_refuses_an_unmeasured_serving_reservation() -> Bool {
-  match host_allocation_verdict(
-    host: byte_size(128 * 1073741824),
-    overhead: byte_size(16 * 1073741824),
-    headroom: byte_size(32 * 1073741824),
-    runner_pool: byte_size(60 * 1073741824),
-    session_pool: byte_size(0),
-    compile_pool: byte_size(0),
-    control_plane: ControlPlaneNotPlaced,
-    served_deployment: ServedDeploymentNotPlaced,
-    serving: Absent,
-    build_pool: byte_size(0),
-    build_pool_overcommit: NoBuildPoolOvercommitDeclared
+  match gunbc.fleet.fleet_host_budget.host_allocation_verdict(
+    host: std.measure.byte_size(128 * 1073741824),
+    overhead: std.measure.byte_size(16 * 1073741824),
+    headroom: std.measure.byte_size(32 * 1073741824),
+    runner_pool: std.measure.byte_size(60 * 1073741824),
+    session_pool: std.measure.byte_size(0),
+    compile_pool: std.measure.byte_size(0),
+    control_plane: gunbc.fabric.fabric_control_plane_charge.ControlPlaneNotPlaced,
+    served_deployment: gunbc.live_deploy.served_slice_charge.ServedDeploymentNotPlaced,
+    serving: std.optional.Absent,
+    build_pool: std.measure.byte_size(0),
+    build_pool_overcommit: gunbc.runner.runner_slot_desired.NoBuildPoolOvercommitDeclared
   ) {
-    HostAllocationConserves => false
-    HostAllocationOversubscribed => false
-    HostAllocationUnchargeable { cause: _ } => true
-    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
+    gunbc.fleet.fleet_host_budget.HostAllocationConserves => false
+    gunbc.fleet.fleet_host_budget.HostAllocationOversubscribed => false
+    gunbc.fleet.fleet_host_budget.HostAllocationUnchargeable { cause: _ } => true
+    gunbc.fleet.fleet_host_budget.HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
   }
 }
 
 test fn witness_the_discharged_butch_memory_charge_reads_zero_and_renumbers_the_overhead() -> Bool {
-  let charge_is_released = match host_memory_reserved(operator_host_3598aa) {
-    Present { value: b } => byte_size_count(b) == 0
-    Absent => false
+  let charge_is_released = match gunbc.serving.serving_reservation.host_memory_reserved(gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    std.optional.Present { value: b } => std.measure.byte_size_count(b) == 0
+    std.optional.Absent => false
   }
-  let both_engine_residencies_gone = srv14_strata_engine_residency_at_read.length() == 0
-  let committed_overhead_is_the_post_retirement_pair = match gunbc_ci_srv14_host_fixed_overhead {
-    HostFixedOverheadMeasured { bytes: b } => byte_size_count(b) == 3468107776
+  let both_engine_residencies_gone = gunbc.host.host_memory_observation.srv14_strata_engine_residency_at_read.length() == 0
+  let committed_overhead_is_the_post_retirement_pair = match gunbc.host.host_memory_observation.gunbc_ci_srv14_host_fixed_overhead {
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: b } => std.measure.byte_size_count(b) == 3468107776
     _ => false
   }
   charge_is_released && both_engine_residencies_gone

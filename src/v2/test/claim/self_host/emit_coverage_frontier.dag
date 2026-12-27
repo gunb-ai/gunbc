@@ -1,39 +1,24 @@
 module v2.test.claim.self_host.emit_coverage_frontier
 
-import v2.compiler.self_host.emit_coverage_frontier {
-  emit_coverage_frontier_roster,
-  self_emitted_native_rows,
-  interpreter_retained_rows,
-  coverage_frontier_row_for_subject,
-  coverage_frontier_total_holds,
-  coverage_row_is_native,
-  coverage_subject,
-  coverage_row_backing_is_enrolled,
-  coverage_frontier_all_native_claims_backed,
-  EmitCoverageFrontierRow,
-  SelfEmittedNative
-}
-import std.algebra { length }
-import v2.std.text { String }
 
 test fn witness_roster_total_holds() -> Bool {
-  coverage_frontier_total_holds()
+  v2.compiler.self_host.emit_coverage_frontier.coverage_frontier_total_holds()
 }
 
 test fn witness_each_subject_has_exactly_one_row() -> Bool {
   fold(
-    emit_coverage_frontier_roster,
+    v2.compiler.self_host.emit_coverage_frontier.emit_coverage_frontier_roster,
     init: true,
     f: fn(acc, row) {
-      acc && (length(xs: coverage_frontier_row_for_subject(subject: row.subject)) == 1)
+      acc && (std.algebra.length(xs: v2.compiler.self_host.emit_coverage_frontier.coverage_frontier_row_for_subject(subject: row.subject)) == 1)
     }
   )
 }
 
 test fn witness_unlisted_subject_has_no_row() -> Bool {
-  length(
-    xs: coverage_frontier_row_for_subject(
-      subject: coverage_subject(
+  std.algebra.length(
+    xs: v2.compiler.self_host.emit_coverage_frontier.coverage_frontier_row_for_subject(
+      subject: v2.compiler.self_host.emit_coverage_frontier.coverage_subject(
         module_path: "v2.test.synthetic.unlisted_module",
         decl_name: "unlisted_synthetic_subject"
       )
@@ -42,13 +27,13 @@ test fn witness_unlisted_subject_has_no_row() -> Bool {
 }
 
 test fn witness_split_matches_expected() -> Bool {
-  (length(xs: self_emitted_native_rows()) == 15)
-    && (length(xs: interpreter_retained_rows()) == 0)
+  (std.algebra.length(xs: v2.compiler.self_host.emit_coverage_frontier.self_emitted_native_rows()) == 15)
+    && (std.algebra.length(xs: v2.compiler.self_host.emit_coverage_frontier.interpreter_retained_rows()) == 0)
 }
 
 test fn witness_native_rows_closed_membership_holds() -> Bool {
-  let natives = self_emitted_native_rows()
-  (length(xs: natives) == 15)
+  let natives = v2.compiler.self_host.emit_coverage_frontier.self_emitted_native_rows()
+  (std.algebra.length(xs: natives) == 15)
     && fold(
       natives,
       init: true,
@@ -76,25 +61,25 @@ test fn witness_native_rows_closed_membership_holds() -> Bool {
 
 test fn witness_real_native_row_is_backed() -> Bool {
   fold(
-    self_emitted_native_rows(),
+    v2.compiler.self_host.emit_coverage_frontier.self_emitted_native_rows(),
     init: true,
-    f: fn(acc, row) { acc && coverage_row_backing_is_enrolled(row: row) }
+    f: fn(acc, row) { acc && v2.compiler.self_host.emit_coverage_frontier.coverage_row_backing_is_enrolled(row: row) }
   )
 }
 
 test fn witness_all_claims_backed_holds() -> Bool {
-  coverage_frontier_all_native_claims_backed()
+  v2.compiler.self_host.emit_coverage_frontier.coverage_frontier_all_native_claims_backed()
 }
 
-fn synthetic_unbacked_native_row() -> EmitCoverageFrontierRow {
-  EmitCoverageFrontierRow {
-    subject: coverage_subject(
+fn synthetic_unbacked_native_row() -> v2.compiler.self_host.emit_coverage_frontier.EmitCoverageFrontierRow {
+  v2.compiler.self_host.emit_coverage_frontier.EmitCoverageFrontierRow {
+    subject: v2.compiler.self_host.emit_coverage_frontier.coverage_subject(
       module_path: "v2.test.synthetic.unbacked_native_claim",
       decl_name: "no_such_native_witness"
     ),
     witness_entry: "src/v2/test/claim/execution/does_not_exist_test.dag",
     witness_function: "fabricated_all_holds",
-    disposition: SelfEmittedNative {
+    disposition: v2.compiler.self_host.emit_coverage_frontier.SelfEmittedNative {
       backing_entry: "src/v2/test/claim/execution/does_not_exist_test.dag",
       backing_function: "fabricated_all_holds"
     }
@@ -103,5 +88,5 @@ fn synthetic_unbacked_native_row() -> EmitCoverageFrontierRow {
 
 test fn witness_synthetic_unbacked_claim_reds() -> Bool {
   let probe = synthetic_unbacked_native_row()
-  coverage_row_is_native(row: probe) && !coverage_row_backing_is_enrolled(row: probe)
+  v2.compiler.self_host.emit_coverage_frontier.coverage_row_is_native(row: probe) && !v2.compiler.self_host.emit_coverage_frontier.coverage_row_backing_is_enrolled(row: probe)
 }

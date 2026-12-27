@@ -1,65 +1,9 @@
 module gunbc.spark.oobe_screen_observation
 
-import std.types { NonEmptyStr, Bool, List, HttpStatus, brand }
-import extdeps.uri { Uri, Http }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.browser.chromium { ChromiumBuild, chromium_151_0_7922_34 }
-import extdeps.automation.playwright {
-  PlaywrightBuild,
-  PlaywrightBrowserBinaryProvenance,
-  PlaywrightManagedChromiumDownload,
-  playwright_1_62_1,
-}
-import extdeps.systems.nvidia_dgx_spark_setup {
-  OobeSetupField,
-  OobeLanguage,
-  OobeTimeZone,
-  OobeKeyboardLayout,
-  OobeTermsAndConditions,
-  OobeUserAccount,
-  OobeAnalytics,
-  OobeWirelessNetwork,
-  OobeHostnameAssignment,
-  dgx_spark_oobe_fields,
-  dgx_spark_oobe_offers_field,
-  TestId,
-  PlaceholderText,
-  FormFieldName,
-  ControlLabel,
-  SubmittedValueRepresentation,
-  OobeControlIdentity,
-  EntrySecrecy,
-  PlainTextEntry,
-  MaskedSecretEntry,
-  FieldRequiredness,
-  RequiredField,
-  OptionalField,
-  OobeControl,
-  TextEntryField,
-  ObservedValidationMessage,
-  ObservedFieldValidationRule,
-  FieldRequiredNonEmpty,
-  FieldMinimumLength,
-  FieldMustEqual,
-  OobeAdvanceGate,
-  ForwardControlEnabledWhenFieldsValidate,
-  OobeScreenEffect,
-  CreatesDeviceAccount,
-  OobeScreenRoute,
-  OobeScreenHeading,
-  ObservedOobeScreen,
-  oobe_screen_welcome,
-  oobe_screen_settings,
-  oobe_screen_eula,
-  oobe_screen_account,
-  ClientUsernameAdmission,
-  ClientAdmittedUsername,
-  ClientRefusedUsername,
-}
 
-data observed_account_username_probes: List<ClientUsernameAdmission> = [
-  ClientAdmittedUsername { username: "fleetadmin" },
-  ClientAdmittedUsername { username: "root" },
+data observed_account_username_probes: std.types.List<extdeps.systems.nvidia_dgx_spark_setup.ClientUsernameAdmission> = [
+  extdeps.systems.nvidia_dgx_spark_setup.ClientAdmittedUsername { username: "fleetadmin" },
+  extdeps.systems.nvidia_dgx_spark_setup.ClientAdmittedUsername { username: "root" },
 ]
 
 type ObservedRouteGating
@@ -67,20 +11,20 @@ type ObservedRouteGating
   | RouteRenderedWithoutPredecessorCompletion
 
 type ObservedDirectRouteNavigation {
-  requested_route: OobeScreenRoute
-  resulting_route: OobeScreenRoute
-  root_still_resolves_to: OobeScreenRoute
+  requested_route: extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute
+  resulting_route: extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute
+  root_still_resolves_to: extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute
   gating: ObservedRouteGating
 }
 
 data account_route_direct_navigation: ObservedDirectRouteNavigation = ObservedDirectRouteNavigation {
-  requested_route: "/welcome/account" as OobeScreenRoute,
-  resulting_route: "/welcome/account" as OobeScreenRoute,
-  root_still_resolves_to: "/welcome" as OobeScreenRoute,
+  requested_route: "/welcome/account" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
+  resulting_route: "/welcome/account" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
+  root_still_resolves_to: "/welcome" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
   gating: RouteRenderedWithoutPredecessorCompletion,
 }
 
-fn observed_screens_across_runs() -> List<ObservedOobeScreen> {
+fn observed_screens_across_runs() -> std.types.List<extdeps.systems.nvidia_dgx_spark_setup.ObservedOobeScreen> {
   flat_map(oobe_observation_runs, run => run.screens)
 }
 
@@ -89,32 +33,32 @@ type InitialRouteResolution
   | ResolvedByClientSideRoute
 
 type ObservedInitialNavigation {
-  requested_path: OobeScreenRoute
-  http_status: HttpStatus
+  requested_path: extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute
+  http_status: std.types.HttpStatus
   resolution: InitialRouteResolution
-  resulting_route: OobeScreenRoute
+  resulting_route: extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute
 }
 
 data initial_navigation_observation: ObservedInitialNavigation = ObservedInitialNavigation {
-  requested_path: "/" as OobeScreenRoute,
+  requested_path: "/" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
   http_status: 200,
   resolution: ResolvedByClientSideRoute,
-  resulting_route: "/welcome" as OobeScreenRoute,
+  resulting_route: "/welcome" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
 }
 
 type OobeWalkTermination
   = WalkReachedFlowCompletion
-  | WalkHaltedAwaitingOperatorAuthority { at_route: OobeScreenRoute }
+  | WalkHaltedAwaitingOperatorAuthority { at_route: extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute }
 
 data observed_walk_termination: OobeWalkTermination = WalkHaltedAwaitingOperatorAuthority {
-  at_route: "/welcome/eula" as OobeScreenRoute,
+  at_route: "/welcome/eula" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
 }
 
 data observed_account_walk_termination: OobeWalkTermination = WalkHaltedAwaitingOperatorAuthority {
-  at_route: "/welcome/account" as OobeScreenRoute,
+  at_route: "/welcome/account" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
 }
 
-fn screen_presents_field(screen: ObservedOobeScreen, field: OobeSetupField) -> Bool {
+fn screen_presents_field(screen: extdeps.systems.nvidia_dgx_spark_setup.ObservedOobeScreen, field: extdeps.systems.nvidia_dgx_spark_setup.OobeSetupField) -> Bool {
   fold(
     screen.presented_subjects,
     init: false,
@@ -122,7 +66,7 @@ fn screen_presents_field(screen: ObservedOobeScreen, field: OobeSetupField) -> B
   )
 }
 
-fn observed_screen_covers_field(field: OobeSetupField) -> Bool {
+fn observed_screen_covers_field(field: extdeps.systems.nvidia_dgx_spark_setup.OobeSetupField) -> Bool {
   fold(
     observed_screens_across_runs(),
     init: false,
@@ -130,61 +74,61 @@ fn observed_screen_covers_field(field: OobeSetupField) -> Bool {
   )
 }
 
-fn field_is_pending_observation(field: OobeSetupField) -> Bool {
-  dgx_spark_oobe_offers_field(field: field) && !observed_screen_covers_field(field: field)
+fn field_is_pending_observation(field: extdeps.systems.nvidia_dgx_spark_setup.OobeSetupField) -> Bool {
+  extdeps.systems.nvidia_dgx_spark_setup.dgx_spark_oobe_offers_field(field: field) && !observed_screen_covers_field(field: field)
 }
 
-type ObservedUnitAccessPointSsid = NonEmptyStr where brand("ObservedUnitAccessPointSsid")
-type RadioRelayHost = NonEmptyStr where brand("RadioRelayHost")
-type RenderingHost = NonEmptyStr where brand("RenderingHost")
+type ObservedUnitAccessPointSsid = std.types.NonEmptyStr where brand("ObservedUnitAccessPointSsid")
+type RadioRelayHost = std.types.NonEmptyStr where brand("RadioRelayHost")
+type RenderingHost = std.types.NonEmptyStr where brand("RenderingHost")
 
 type OobePortalObservationEnvironment {
-  chromium_build: ChromiumBuild
-  playwright_build: PlaywrightBuild
-  browser_binary_provenance: PlaywrightBrowserBinaryProvenance
+  chromium_build: extdeps.browser.chromium.ChromiumBuild
+  playwright_build: extdeps.automation.playwright.PlaywrightBuild
+  browser_binary_provenance: extdeps.automation.playwright.PlaywrightBrowserBinaryProvenance
   rendering_host: RenderingHost
   radio_relay_host: RadioRelayHost
   unit_access_point: ObservedUnitAccessPointSsid
-  portal_origin: Uri
+  portal_origin: extdeps.uri.Uri
 }
 
 type OobePortalReach
   = PortalReachUnrecorded
   | RendererThroughForwardedEndpoint {
-      proxy_locus: NonEmptyStr,
-      renderer_origin: Uri,
-      unit_origin: Uri,
+      proxy_locus: std.types.NonEmptyStr,
+      renderer_origin: extdeps.uri.Uri,
+      unit_origin: extdeps.uri.Uri,
     }
 
 type ObservedScreenTransition {
-  from_route: OobeScreenRoute
-  to_route: OobeScreenRoute
+  from_route: extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute
+  to_route: extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute
 }
 
 type OobeScreenObservationRun {
   environment: OobePortalObservationEnvironment
   portal_reach: OobePortalReach
-  observed_on: Rfc3339Timestamp
-  screens: List<ObservedOobeScreen>
-  observed_transitions: List<ObservedScreenTransition>
+  observed_on: extdeps.time.rfc3339.Rfc3339Timestamp
+  screens: std.types.List<extdeps.systems.nvidia_dgx_spark_setup.ObservedOobeScreen>
+  observed_transitions: std.types.List<ObservedScreenTransition>
   termination: OobeWalkTermination
 }
 
 data dgx_spark_0c75_oobe_prefix_run: OobeScreenObservationRun = OobeScreenObservationRun {
   environment: OobePortalObservationEnvironment {
-    chromium_build: chromium_151_0_7922_34,
-    playwright_build: playwright_1_62_1,
-    browser_binary_provenance: PlaywrightManagedChromiumDownload,
+    chromium_build: extdeps.browser.chromium.chromium_151_0_7922_34,
+    playwright_build: extdeps.automation.playwright.playwright_1_62_1,
+    browser_binary_provenance: extdeps.automation.playwright.PlaywrightManagedChromiumDownload,
     rendering_host: "srv4" as RenderingHost,
     radio_relay_host: "pi1" as RadioRelayHost,
     unit_access_point: "spark-0c75" as ObservedUnitAccessPointSsid,
-    portal_origin: Uri {
-      scheme: Http,
+    portal_origin: extdeps.uri.Uri {
+      scheme: extdeps.uri.Http,
       locator: "10.92.7.127",
     },
   },
   portal_reach: PortalReachUnrecorded,
-  observed_on: "2026-09-02T02:39:00Z" as Rfc3339Timestamp,
+  observed_on: "2026-09-02T02:39:00Z" as extdeps.time.rfc3339.Rfc3339Timestamp,
   screens: [
     extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_welcome,
     extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings,
@@ -192,12 +136,12 @@ data dgx_spark_0c75_oobe_prefix_run: OobeScreenObservationRun = OobeScreenObserv
   ],
   observed_transitions: [
     ObservedScreenTransition {
-      from_route: "/welcome" as OobeScreenRoute,
-      to_route: "/welcome/settings" as OobeScreenRoute,
+      from_route: "/welcome" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
+      to_route: "/welcome/settings" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
     },
     ObservedScreenTransition {
-      from_route: "/welcome/settings" as OobeScreenRoute,
-      to_route: "/welcome/eula" as OobeScreenRoute,
+      from_route: "/welcome/settings" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
+      to_route: "/welcome/eula" as extdeps.systems.nvidia_dgx_spark_setup.OobeScreenRoute,
     },
   ],
   termination: gunbc.spark.oobe_screen_observation.observed_walk_termination,
@@ -205,56 +149,56 @@ data dgx_spark_0c75_oobe_prefix_run: OobeScreenObservationRun = OobeScreenObserv
 
 data dgx_spark_0c75_oobe_account_run: OobeScreenObservationRun = OobeScreenObservationRun {
   environment: OobePortalObservationEnvironment {
-    chromium_build: chromium_151_0_7922_34,
-    playwright_build: playwright_1_62_1,
-    browser_binary_provenance: PlaywrightManagedChromiumDownload,
+    chromium_build: extdeps.browser.chromium.chromium_151_0_7922_34,
+    playwright_build: extdeps.automation.playwright.playwright_1_62_1,
+    browser_binary_provenance: extdeps.automation.playwright.PlaywrightManagedChromiumDownload,
     rendering_host: "srv4" as RenderingHost,
     radio_relay_host: "pi1" as RadioRelayHost,
     unit_access_point: "spark-0c75" as ObservedUnitAccessPointSsid,
-    portal_origin: Uri {
-      scheme: Http,
+    portal_origin: extdeps.uri.Uri {
+      scheme: extdeps.uri.Http,
       locator: "127.0.0.1:18082",
     },
   },
   portal_reach: RendererThroughForwardedEndpoint {
     proxy_locus: "sleek-bear-442",
-    renderer_origin: Uri {
-      scheme: Http,
+    renderer_origin: extdeps.uri.Uri {
+      scheme: extdeps.uri.Http,
       locator: "127.0.0.1:18082",
     },
-    unit_origin: Uri {
-      scheme: Http,
+    unit_origin: extdeps.uri.Uri {
+      scheme: extdeps.uri.Http,
       locator: "10.92.7.127",
     },
   },
-  observed_on: "2026-09-03T02:42:20Z" as Rfc3339Timestamp,
+  observed_on: "2026-09-03T02:42:20Z" as extdeps.time.rfc3339.Rfc3339Timestamp,
   screens: [extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account],
   observed_transitions: [],
   termination: gunbc.spark.oobe_screen_observation.observed_account_walk_termination,
 }
 
-data oobe_observation_runs: List<OobeScreenObservationRun> = [
+data oobe_observation_runs: std.types.List<OobeScreenObservationRun> = [
   gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run,
   gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_account_run,
 ]
 
-fn observed_transitions_across_runs() -> List<ObservedScreenTransition> {
+fn observed_transitions_across_runs() -> std.types.List<ObservedScreenTransition> {
   flat_map(oobe_observation_runs, run => run.observed_transitions)
 }
 
 type InterfaceContinuityEvidence
-  = SittingsProvenSameInterface { earlier: Rfc3339Timestamp, later: Rfc3339Timestamp, firmware_identity: NonEmptyStr }
-  | SittingContinuityUnobserved { earlier: Rfc3339Timestamp, later: Rfc3339Timestamp, missing: NonEmptyStr }
+  = SittingsProvenSameInterface { earlier: extdeps.time.rfc3339.Rfc3339Timestamp, later: extdeps.time.rfc3339.Rfc3339Timestamp, firmware_identity: std.types.NonEmptyStr }
+  | SittingContinuityUnobserved { earlier: extdeps.time.rfc3339.Rfc3339Timestamp, later: extdeps.time.rfc3339.Rfc3339Timestamp, missing: std.types.NonEmptyStr }
 
 data spark_0c75_sitting_continuity: InterfaceContinuityEvidence = SittingContinuityUnobserved {
-  earlier: "2026-09-02T02:39:00Z" as Rfc3339Timestamp,
-  later: "2026-09-03T02:42:20Z" as Rfc3339Timestamp,
-  missing: "no firmware or image identity was displayed by the wizard or requested by the probe" as NonEmptyStr,
+  earlier: "2026-09-02T02:39:00Z" as extdeps.time.rfc3339.Rfc3339Timestamp,
+  later: "2026-09-03T02:42:20Z" as extdeps.time.rfc3339.Rfc3339Timestamp,
+  missing: "no firmware or image identity was displayed by the wizard or requested by the probe" as std.types.NonEmptyStr,
 }
 
 type VerifiedInterfaceRequest
   = VerifiedInterfaceRefused { cause: InterfaceContinuityEvidence }
-  | VerifiedInterfaceAcross { screens: List<ObservedOobeScreen> }
+  | VerifiedInterfaceAcross { screens: std.types.List<extdeps.systems.nvidia_dgx_spark_setup.ObservedOobeScreen> }
 
 fn verified_interface_across_sittings() -> VerifiedInterfaceRequest {
   match spark_0c75_sitting_continuity {

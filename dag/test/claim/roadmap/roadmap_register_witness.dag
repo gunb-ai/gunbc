@@ -1,109 +1,73 @@
 module test.claim.roadmap.roadmap_register_witness
-import gunbc.site.brand { site_brand_link }
-import gunbc.site.document { site_styles, site_styles_rules, site_styles_theme_css }
 
-import std.types { Int, String, Bool }
-import std.markup { Fragment, Element, FragmentText, RawNode }
-import gunbc.design.material {
-  BuildRule, StaticRule, ResponseRule, AmbientRule, CssDecl, decl,
-  Material, FieldArea, PointArea, paint, reduced_motion_block, respond_fast,
-  serialize_rules,
-}
-import gunbc.design.theme {
-  ThemeRole, theme_roles, themes_coherent, day_theme, night_theme,
-  role_key, role_eq,
-  Theme, RoleAssignment,
-  CanvasRole, FigureLitRole,
-  theme_root_css,
-}
-import gunbc.site.moodboard { moodboard_rules, moodboard_css }
-import extdeps.languages.css.selectors { selector_subject_wire }
-import gunbc.design.theme_transition { rule_decls, unthemed_color_decls, untokened_length_decls }
-import gunbc.design.scale { scale_root_css }
-import gunbc.site.markup { txt, el_class }
-import gunbc.design.interaction {
-  Approach, Reveal, Dispatch, BehaviorRow, InteractiveElement,
-  ElementId, DispatchBtnElement, element_id_eq, element_id_key,
-  verb_key, coverage_gaps, coverage_complete,
-}
-import gunbc.roadmap.roadmap_style { roadmap_rules, roadmap_css, roadmap_styles, roadmap_instance_rules }
-import gunbc.site.document { site_header }
-import gunbc.roadmap.roadmap_interaction {
-  roadmap_elements, roadmap_behaviors,
-  roadmap_unrealized_behaviors,
-}
-import gunbc.design.archetype {
-  dashboard_archetype, archetype_demands_role, archetype_admits_verb,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_roadmap_theme_set_coherent() -> Bool {
-  themes_coherent(themes: [day_theme, night_theme], roles: theme_roles)
+  gunbc.design.theme.themes_coherent(themes: [gunbc.design.theme.day_theme, gunbc.design.theme.night_theme], roles: gunbc.design.theme.theme_roles)
 }
 
 test fn witness_roadmap_colors_all_routed() -> Bool {
-  unthemed_color_decls(rules: site_styles_rules(styles: site_styles(rules: roadmap_rules()))).length() == 0
+  gunbc.design.theme_transition.unthemed_color_decls(rules: gunbc.site.document.site_styles_rules(styles: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_rules()))).length() == 0
 }
 
-fn rogue_hex_rule() -> BuildRule {
-  StaticRule { selector: ClassSelector { name: "rogue-link" }, decls: [ decl(prop: Color, value: "#0969da") ] }
+fn rogue_hex_rule() -> gunbc.design.material.BuildRule {
+  gunbc.design.material.StaticRule { selector: ClassSelector { name: "rogue-link" }, decls: [ gunbc.design.material.decl(prop: Color, value: "#0969da") ] }
 }
 
 test fn witness_local_hex_literal_refused() -> Bool {
-  let caught = unthemed_color_decls(rules: concat(site_styles_rules(styles: site_styles(rules: roadmap_rules())), [rogue_hex_rule()]))
+  let caught = gunbc.design.theme_transition.unthemed_color_decls(rules: concat(gunbc.site.document.site_styles_rules(styles: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_rules())), [rogue_hex_rule()]))
   caught.length() == 1
     && all(caught, c =>
       c.selector == ".rogue-link" && c.prop == "color" && c.value == "#0969da")
 }
 
 test fn witness_roadmap_lengths_all_tokened() -> Bool {
-  untokened_length_decls(rules: site_styles_rules(styles: site_styles(rules: roadmap_instance_rules()))).length() == 0
+  gunbc.design.theme_transition.untokened_length_decls(rules: gunbc.site.document.site_styles_rules(styles: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_instance_rules()))).length() == 0
 }
 
-fn rogue_px_rule() -> BuildRule {
-  StaticRule { selector: ClassSelector { name: "rogue-pad" }, decls: [ decl(prop: Padding, value: "14px") ] }
+fn rogue_px_rule() -> gunbc.design.material.BuildRule {
+  gunbc.design.material.StaticRule { selector: ClassSelector { name: "rogue-pad" }, decls: [ gunbc.design.material.decl(prop: Padding, value: "14px") ] }
 }
 
 test fn witness_local_px_literal_refused() -> Bool {
-  let caught = untokened_length_decls(rules: concat(site_styles_rules(styles: site_styles(rules: roadmap_instance_rules())), [rogue_px_rule()]))
+  let caught = gunbc.design.theme_transition.untokened_length_decls(rules: concat(gunbc.site.document.site_styles_rules(styles: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_instance_rules())), [rogue_px_rule()]))
   caught.length() == 1
     && all(caught, c => c.selector == ".rogue-pad" && c.prop == "padding" && c.value == "14px")
 }
 
-fn rules_consume(rules: List<BuildRule>, token: String) -> Bool {
-  any(rules, r => any(rule_decls(rule: r), d => string_contains(s: d.value, pattern: token)))
+fn rules_consume(rules: List<gunbc.design.material.BuildRule>, token: String) -> Bool {
+  any(rules, r => any(gunbc.design.theme_transition.rule_decls(rule: r), d => string_contains(s: d.value, pattern: token)))
 }
 
 test fn witness_scale_block_is_the_px_home() -> Bool {
-  string_contains(s: scale_root_css(), pattern: "14px")
-    && rules_consume(rules: site_styles_rules(styles: roadmap_styles()), token: "var(--text-14)")
-    && untokened_length_decls(rules: site_styles_rules(styles: site_styles(rules: roadmap_instance_rules()))).length() == 0
+  string_contains(s: gunbc.design.scale.scale_root_css(), pattern: "14px")
+    && rules_consume(rules: gunbc.site.document.site_styles_rules(styles: gunbc.roadmap.roadmap_style.roadmap_styles()), token: "var(--text-14)")
+    && gunbc.design.theme_transition.untokened_length_decls(rules: gunbc.site.document.site_styles_rules(styles: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_instance_rules()))).length() == 0
 }
 
 test fn witness_derived_responses_ship_with_reduced_motion_collapse() -> Bool {
-  let rules = filter(site_styles_rules(styles: roadmap_styles()), r => match r {
-    ResponseRule { subject, shape: _, trigger: _, transition_props: _, timing: _, base_decls: _, response_decls: _ } => selector_subject_wire(s: subject) == ".dispatch-btn"
-    StaticRule { selector: _, decls: _ } => false
-    AmbientRule { selector: _, cycle: _, timing: _, repeat: _ } => false
+  let rules = filter(gunbc.site.document.site_styles_rules(styles: gunbc.roadmap.roadmap_style.roadmap_styles()), r => match r {
+    gunbc.design.material.ResponseRule { subject, shape: _, trigger: _, transition_props: _, timing: _, base_decls: _, response_decls: _ } => extdeps.languages.css.selectors.selector_subject_wire(s: subject) == ".dispatch-btn"
+    gunbc.design.material.StaticRule { selector: _, decls: _ } => false
+    gunbc.design.material.AmbientRule { selector: _, cycle: _, timing: _, repeat: _ } => false
     MediaRule { condition: _, selector: _, decls: _ } => false
   })
-  let css = serialize_rules(rules: rules)
-  string_contains(s: reduced_motion_block(rules: rules), pattern: "@media (prefers-reduced-motion: reduce)")
+  let css = gunbc.design.material.serialize_rules(rules: rules)
+  string_contains(s: gunbc.design.material.reduced_motion_block(rules: rules), pattern: "@media (prefers-reduced-motion: reduce)")
     && string_contains(s: css, pattern: ".dispatch-btn:hover")
     && string_contains(s: css, pattern: ".dispatch-btn:focus-visible")
     && string_contains(s: css, pattern: ".dispatch-btn:active")
 }
 
 test fn witness_roadmap_coverage_complete() -> Bool {
-  coverage_complete(elements: roadmap_elements, rows: roadmap_behaviors)
-    && roadmap_unrealized_behaviors(rows: roadmap_behaviors).length() == 0
+  gunbc.design.interaction.coverage_complete(elements: gunbc.roadmap.roadmap_interaction.roadmap_elements, rows: gunbc.roadmap.roadmap_interaction.roadmap_behaviors)
+    && gunbc.roadmap.roadmap_interaction.roadmap_unrealized_behaviors(rows: gunbc.roadmap.roadmap_interaction.roadmap_behaviors).length() == 0
 }
 
-fn rows_without(element: ElementId, verb_label: String) -> List<BehaviorRow> {
-  fold(roadmap_behaviors, init: [], f: (acc, r) =>
-    if element_id_eq(a: r.element, b: element) && verb_key(v: r.verb) == verb_label {
+fn rows_without(element: gunbc.design.interaction.ElementId, verb_label: String) -> List<gunbc.design.interaction.BehaviorRow> {
+  fold(gunbc.roadmap.roadmap_interaction.roadmap_behaviors, init: [], f: (acc, r) =>
+    if gunbc.design.interaction.element_id_eq(a: r.element, b: element) && gunbc.design.interaction.verb_key(v: r.verb) == verb_label {
       acc
     } else {
       concat(acc, [r])
@@ -111,138 +75,138 @@ fn rows_without(element: ElementId, verb_label: String) -> List<BehaviorRow> {
 }
 
 test fn witness_dropped_row_gap_is_located() -> Bool {
-  let gaps = coverage_gaps(
-    elements: roadmap_elements,
-    rows: rows_without(element: DispatchBtnElement, verb_label: "dispatch"))
+  let gaps = gunbc.design.interaction.coverage_gaps(
+    elements: gunbc.roadmap.roadmap_interaction.roadmap_elements,
+    rows: rows_without(element: gunbc.design.interaction.DispatchBtnElement, verb_label: "dispatch"))
   gaps.length() == 1
-    && all(gaps, g => element_id_eq(a: g.element, b: DispatchBtnElement) && verb_key(v: g.verb) == "dispatch")
+    && all(gaps, g => gunbc.design.interaction.element_id_eq(a: g.element, b: gunbc.design.interaction.DispatchBtnElement) && gunbc.design.interaction.verb_key(v: g.verb) == "dispatch")
 }
 
 test fn witness_unrealized_row_is_counted() -> Bool {
-  let rogue = BehaviorRow { element: DispatchBtnElement, verb: Approach, response: Reveal, timing: respond_fast }
-  roadmap_unrealized_behaviors(rows: concat(roadmap_behaviors, [rogue])).length() == 1
+  let rogue = gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.DispatchBtnElement, verb: gunbc.design.interaction.Approach, response: gunbc.design.interaction.Reveal, timing: gunbc.design.material.respond_fast }
+  gunbc.roadmap.roadmap_interaction.roadmap_unrealized_behaviors(rows: concat(gunbc.roadmap.roadmap_interaction.roadmap_behaviors, [rogue])).length() == 1
 }
 
-fn demand_matches_for_role(r: ThemeRole) -> Bool {
-  let demanded = archetype_demands_role(a: dashboard_archetype, r: r)
-  let used = string_contains(s: roadmap_css(), pattern: join(["var(--", role_key(r: r), ")"], ""))
+fn demand_matches_for_role(r: gunbc.design.theme.ThemeRole) -> Bool {
+  let demanded = gunbc.design.archetype.archetype_demands_role(a: gunbc.design.archetype.dashboard_archetype, r: r)
+  let used = string_contains(s: gunbc.roadmap.roadmap_style.roadmap_css(), pattern: join(["var(--", gunbc.design.theme.role_key(r: r), ")"], ""))
   demanded == used
 }
 
 test fn witness_archetype_demand_matches_shipped_css() -> Bool {
-  all(theme_roles, r => demand_matches_for_role(r: r))
+  all(gunbc.design.theme.theme_roles, r => demand_matches_for_role(r: r))
 }
 
 test fn witness_archetype_verbs_match_declared_elements() -> Bool {
-  all(dashboard_archetype.verbs, v =>
-    fold(roadmap_elements, init: false, f: (acc, e) =>
-      acc || fold(e.verbs, init: false, f: (acc2, w) => acc2 || verb_key(v: w) == verb_key(v: v))))
-    && all(roadmap_elements, e =>
-      all(e.verbs, w => archetype_admits_verb(a: dashboard_archetype, v: w)))
+  all(gunbc.design.archetype.dashboard_archetype.verbs, v =>
+    fold(gunbc.roadmap.roadmap_interaction.roadmap_elements, init: false, f: (acc, e) =>
+      acc || fold(e.verbs, init: false, f: (acc2, w) => acc2 || gunbc.design.interaction.verb_key(v: w) == gunbc.design.interaction.verb_key(v: v))))
+    && all(gunbc.roadmap.roadmap_interaction.roadmap_elements, e =>
+      all(e.verbs, w => gunbc.design.archetype.archetype_admits_verb(a: gunbc.design.archetype.dashboard_archetype, v: w)))
 }
 
-fn fragment_is_wordmark(c: Fragment) -> Bool {
-  c == site_brand_link()
+fn fragment_is_wordmark(c: std.markup.Fragment) -> Bool {
+  c == gunbc.site.brand.site_brand_link()
 }
 
-fn subtree_carries_wordmark(f: Fragment) -> Bool {
+fn subtree_carries_wordmark(f: std.markup.Fragment) -> Bool {
   fragment_is_wordmark(c: f)
     || (match f {
-      Element { tag: _, attributes: _, children } =>
+      std.markup.Element { tag: _, attributes: _, children } =>
         fold(children, init: false, f: (acc, c) => acc || subtree_carries_wordmark(f: c))
-      FragmentText { content: _ } => false
-      RawNode { content: _ } => false
+      std.markup.FragmentText { content: _ } => false
+      std.markup.RawNode { content: _ } => false
       MarkupComment { body: _ } => false
     })
 }
 
-fn header_subtree_carries_wordmark(h: Fragment) -> Bool {
+fn header_subtree_carries_wordmark(h: std.markup.Fragment) -> Bool {
   match h {
-    Element { tag, attributes: _, children } =>
+    std.markup.Element { tag, attributes: _, children } =>
       tag == "header"
         && fold(children, init: false, f: (acc, c) => acc || subtree_carries_wordmark(f: c))
-    FragmentText { content: _ } => false
-    RawNode { content: _ } => false
+    std.markup.FragmentText { content: _ } => false
+    std.markup.RawNode { content: _ } => false
     MarkupComment { body: _ } => false
   }
 }
 
 test fn witness_header_carries_wordmark() -> Bool {
-  header_subtree_carries_wordmark(h: site_header(page: "roadmap"))
-    && header_subtree_carries_wordmark(h: site_header(page: "daily workspace"))
+  header_subtree_carries_wordmark(h: gunbc.site.document.site_header(page: "roadmap", navigation: gunbc.site.document.site_navigation()))
+    && header_subtree_carries_wordmark(h: gunbc.site.document.site_header(page: "daily workspace", navigation: gunbc.site.document.site_navigation()))
 }
 
 test fn witness_header_wordmark_scan_discriminates() -> Bool {
-  !header_subtree_carries_wordmark(h: Element {
+  !header_subtree_carries_wordmark(h: std.markup.Element {
     tag: "header",
     attributes: [],
     children: [
-      Element { tag: "div", attributes: [], children: [ txt("gunbc") ] },
+      std.markup.Element { tag: "div", attributes: [], children: [ gunbc.site.markup.txt("gunbc") ] },
     ],
   })
-    && !header_subtree_carries_wordmark(h: Element {
+    && !header_subtree_carries_wordmark(h: std.markup.Element {
       tag: "div",
       attributes: [],
-      children: [ site_brand_link() ],
+      children: [ gunbc.site.brand.site_brand_link() ],
     })
 }
 
-fn theme_with_role_material(t: Theme, target: ThemeRole, m: Material) -> Theme {
-  Theme {
+fn theme_with_role_material(t: gunbc.design.theme.Theme, target: gunbc.design.theme.ThemeRole, m: gunbc.design.material.Material) -> gunbc.design.theme.Theme {
+  gunbc.design.theme.Theme {
     name: t.name,
     scheme: t.scheme,
     assignments: map(t.assignments, a =>
-      if role_eq(a: a.role, b: target) {
-        RoleAssignment { role: a.role, material: m, alpha_pct: a.alpha_pct }
+      if gunbc.design.theme.role_eq(a: a.role, b: target) {
+        gunbc.design.theme.RoleAssignment { role: a.role, material: m, alpha_pct: a.alpha_pct }
       } else {
         a
       }),
   }
 }
 
-fn probe_canvas_material() -> Material {
-  Material { name: "probe-canvas", hue: 41, sat_pct: 32, light_pct: 95, area: FieldArea }
+fn probe_canvas_material() -> gunbc.design.material.Material {
+  gunbc.design.material.Material { name: "probe-canvas", hue: 41, sat_pct: 32, light_pct: 95, area: gunbc.design.material.FieldArea }
 }
 
-fn probe_figure_lit_material() -> Material {
-  Material { name: "probe-figure-lit", hue: 227, sat_pct: 58, light_pct: 20, area: PointArea }
+fn probe_figure_lit_material() -> gunbc.design.material.Material {
+  gunbc.design.material.Material { name: "probe-figure-lit", hue: 227, sat_pct: 58, light_pct: 20, area: gunbc.design.material.PointArea }
 }
 
 test fn witness_upstream_edit_propagates_to_both_surfaces() -> Bool {
-  let base = theme_root_css(base: day_theme, alternate: night_theme)
-  let perturbed_day = theme_with_role_material(t: day_theme, target: CanvasRole, m: probe_canvas_material())
-  let moved = theme_root_css(base: perturbed_day, alternate: night_theme)
+  let base = gunbc.design.theme.theme_root_css(base: gunbc.design.theme.day_theme, alternate: gunbc.design.theme.night_theme)
+  let perturbed_day = theme_with_role_material(t: gunbc.design.theme.day_theme, target: gunbc.design.theme.CanvasRole, m: probe_canvas_material())
+  let moved = gunbc.design.theme.theme_root_css(base: perturbed_day, alternate: gunbc.design.theme.night_theme)
   let unchanged = base == moved
   !unchanged
-    && string_contains(s: moved, pattern: paint(m: probe_canvas_material()))
-    && string_contains(s: site_styles_theme_css(styles: roadmap_styles()), pattern: base)
-    && string_contains(s: moodboard_css(), pattern: theme_root_css(base: night_theme, alternate: day_theme))
-    && rules_consume(rules: site_styles_rules(styles: roadmap_styles()), token: "var(--canvas)")
-    && rules_consume(rules: moodboard_rules(), token: "var(--canvas)")
+    && string_contains(s: moved, pattern: gunbc.design.material.paint(m: probe_canvas_material()))
+    && string_contains(s: gunbc.site.document.site_styles_theme_css(styles: gunbc.roadmap.roadmap_style.roadmap_styles()), pattern: base)
+    && string_contains(s: gunbc.site.moodboard.moodboard_css(), pattern: gunbc.design.theme.theme_root_css(base: gunbc.design.theme.night_theme, alternate: gunbc.design.theme.day_theme))
+    && rules_consume(rules: gunbc.site.document.site_styles_rules(styles: gunbc.roadmap.roadmap_style.roadmap_styles()), token: "var(--canvas)")
+    && rules_consume(rules: gunbc.site.moodboard.moodboard_rules(), token: "var(--canvas)")
 }
 
 test fn witness_round_strip_percolates_once_and_pulses_forever() -> Bool {
-  let css = serialize_rules(rules: site_styles_rules(styles: site_styles(rules: roadmap_rules())))
+  let css = gunbc.design.material.serialize_rules(rules: gunbc.site.document.site_styles_rules(styles: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_rules())))
   string_contains(s: css, pattern: "@keyframes round-fill {")
     && string_contains(s: css, pattern: "scaleX(0)")
     && string_contains(s: css, pattern: "animation: round-fill 800ms ease-out 1 both")
     && string_contains(s: css, pattern: "animation: round-pulse 3000ms ease-in-out infinite")
-    && string_contains(s: reduced_motion_block(rules: site_styles_rules(styles: site_styles(rules: roadmap_rules()))), pattern: "animation: none")
+    && string_contains(s: gunbc.design.material.reduced_motion_block(rules: gunbc.site.document.site_styles_rules(styles: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_rules()))), pattern: "animation: none")
 }
 
 test fn witness_propagation_scoped_by_demand() -> Bool {
-  let base = theme_root_css(base: day_theme, alternate: night_theme)
-  let perturbed_day = theme_with_role_material(t: day_theme, target: FigureLitRole, m: probe_figure_lit_material())
-  let moved = theme_root_css(base: perturbed_day, alternate: night_theme)
+  let base = gunbc.design.theme.theme_root_css(base: gunbc.design.theme.day_theme, alternate: gunbc.design.theme.night_theme)
+  let perturbed_day = theme_with_role_material(t: gunbc.design.theme.day_theme, target: gunbc.design.theme.FigureLitRole, m: probe_figure_lit_material())
+  let moved = gunbc.design.theme.theme_root_css(base: perturbed_day, alternate: gunbc.design.theme.night_theme)
   let unchanged = base == moved
   !unchanged
-    && string_contains(s: serialize_rules(rules: moodboard_rules()), pattern: "var(--figure-lit)")
-    && !string_contains(s: serialize_rules(rules: site_styles_rules(styles: site_styles(rules: roadmap_rules()))), pattern: "var(--figure-lit)")
+    && string_contains(s: gunbc.design.material.serialize_rules(rules: gunbc.site.moodboard.moodboard_rules()), pattern: "var(--figure-lit)")
+    && !string_contains(s: gunbc.design.material.serialize_rules(rules: gunbc.site.document.site_styles_rules(styles: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_rules()))), pattern: "var(--figure-lit)")
 }
 
 
 test fn witness_stage_segments_have_a_width_contract() -> Bool {
-  let rules = serialize_rules(rules: site_styles_rules(styles: site_styles(rules: roadmap_rules())))
+  let rules = gunbc.design.material.serialize_rules(rules: gunbc.site.document.site_styles_rules(styles: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_rules())))
   string_contains(s: rules, pattern: ".stage-segment { min-width: var(--space-0); flex: 1 }")
     && !string_contains(s: rules, pattern: ".stage-segment { min-width: var(--space-0) }")
 }

@@ -1,43 +1,32 @@
 module product.capacity.lease
 
-import std.types { String, Bool, NonEmptyStr, EpochSecs, brand }
-import std.nat { Nat }
-import std.durable_compare_and_set { CasGeneration }
-import std.durable_fence { Fence, FenceScope, FenceResource }
-import std.resource_release_law {
-  ReleaseLaw, CapacityAfterExpiry, resource_capacity_after_expiry,
-}
-import std.durable_exclusive_hold {
-  DurableHoldHolderLiveness, HolderObservedDead, HolderLivenessUnobservable,
-}
-import product.capacity.event_chain { EventId }
 
-type GrantIdentity = NonEmptyStr where brand("GrantIdentity")
+type GrantIdentity = std.types.NonEmptyStr where brand("GrantIdentity")
 
-fn capacity_fence_scope() -> FenceScope { "product.capacity.lease" as FenceScope }
+fn capacity_fence_scope() -> std.durable_fence.FenceScope { "product.capacity.lease" as std.durable_fence.FenceScope }
 
-fn lease_fence_of(admitting_event: EventId, generation: CasGeneration) -> Fence {
-  Fence {
+fn lease_fence_of(admitting_event: product.capacity.event_chain.EventId, generation: std.durable_compare_and_set.CasGeneration) -> std.durable_fence.Fence {
+  std.durable_fence.Fence {
     counter_scope: capacity_fence_scope(),
-    resource: (admitting_event as String) as FenceResource,
+    resource: (admitting_event as String) as std.durable_fence.FenceResource,
     generation: generation,
   }
 }
 
 type LeasePolicy {
-  maximum_duration_seconds: Nat
-  release_law: ReleaseLaw
+  maximum_duration_seconds: std.nat.Nat
+  release_law: std.resource_release_law.ReleaseLaw
 }
 
 type LeaseGrant {
-  reference: NonEmptyStr
-  fence: Fence
-  granted_at: EpochSecs
-  maximum_duration_seconds: Nat
-  expires_at: EpochSecs
+  reference: std.types.NonEmptyStr
+  fence: std.durable_fence.Fence
+  granted_at: std.types.EpochSecs
+  maximum_duration_seconds: std.nat.Nat
+  expires_at: std.types.EpochSecs
 }
 
-fn lease_grant(reference: NonEmptyStr, fence: Fence, granted_at: EpochSecs, policy: LeasePolicy) -> LeaseGrant {
+fn lease_grant(reference: std.types.NonEmptyStr, fence: std.durable_fence.Fence, granted_at: std.types.EpochSecs, policy: LeasePolicy) -> LeaseGrant {
   LeaseGrant {
     reference: reference,
     fence: fence,
@@ -47,23 +36,23 @@ fn lease_grant(reference: NonEmptyStr, fence: Fence, granted_at: EpochSecs, poli
   }
 }
 
-fn lease_grant_expired_at(grant: LeaseGrant, at: EpochSecs) -> Bool {
+fn lease_grant_expired_at(grant: LeaseGrant, at: std.types.EpochSecs) -> Bool {
   grant.expires_at <= at
 }
 
-fn quiescence_as_holder_liveness(quiescent: Bool, evidence: NonEmptyStr) -> DurableHoldHolderLiveness {
+fn quiescence_as_holder_liveness(quiescent: Bool, evidence: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   if quiescent {
-    HolderObservedDead { evidence: evidence }
+    std.durable_exclusive_hold.HolderObservedDead { evidence: evidence }
   } else {
-    HolderLivenessUnobservable { cause: evidence }
+    std.durable_exclusive_hold.HolderLivenessUnobservable { cause: evidence }
   }
 }
 
 fn capacity_after_expiry(
-  law: ReleaseLaw,
+  law: std.resource_release_law.ReleaseLaw,
   grant: LeaseGrant,
-  at: EpochSecs,
-  holder: DurableHoldHolderLiveness,
-) -> CapacityAfterExpiry {
-  resource_capacity_after_expiry(law: law, expires_at: grant.expires_at, at: at, holder: holder)
+  at: std.types.EpochSecs,
+  holder: std.durable_exclusive_hold.DurableHoldHolderLiveness,
+) -> std.resource_release_law.CapacityAfterExpiry {
+  std.resource_release_law.resource_capacity_after_expiry(law: law, expires_at: grant.expires_at, at: at, holder: holder)
 }

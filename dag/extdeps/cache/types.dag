@@ -1,45 +1,20 @@
 module extdeps.cache.types
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-import extdeps.cache.catalog_io { CacheInterfaceCatalogIoSemantics }
-import extdeps.cache.catalog_placement { CacheInterfaceCatalogPlacement }
-import std.cache_identity { CacheInterfaceId }
-import std.cache_interface {
-  StorageSurface,
-  KeyDerivationClass,
-  ContentAddressedByValue,
-  NativeInternalHash,
-  HandAuthoredString,
-  VisibilityScope,
-  InvalidationTrigger,
-  ToolchainChange,
-  TtlExpiry,
-  ManualPurge,
-  DependencyChange,
-  CacheEvidence,
-  ArtifactIdentity,
-  ProducerReceipt,
-}
-import std.types { NonEmptyStr, Bool }
-import std.content_hash { ContentHash }
-import std.types { List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/tree/main/dag/extdeps/cache"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cache.types",
       decl_name: "CatalogInputSurface",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -59,40 +34,40 @@ type CatalogProviderKeyEncoding
   | CargoFingerprintEncoding
 
 type CatalogProviderKey
-  = CatalogOpaqueStringKey { key: ContentHash }
-  | SccacheInternalHash { digest: ContentHash }
-  | CatalogCasContentDigest { digest: ContentHash }
-  | CargoFingerprint { digest: ContentHash }
+  = CatalogOpaqueStringKey { key: std.content_hash.ContentHash }
+  | SccacheInternalHash { digest: std.content_hash.ContentHash }
+  | CatalogCasContentDigest { digest: std.content_hash.ContentHash }
+  | CargoFingerprint { digest: std.content_hash.ContentHash }
 
 type CatalogBackendCacheKey {
-  store: CacheInterfaceId
+  store: std.cache_identity.CacheInterfaceId
   key: CatalogProviderKey
 }
 
 type CatalogKeyInputs
   = ContentAddressed
-  | NativeInternal { cited_inputs: List<CatalogInputSurface> }
-  | HandAuthored { cited_inputs: List<CatalogInputSurface> }
+  | NativeInternal { cited_inputs: std.types.List<CatalogInputSurface> }
+  | HandAuthored { cited_inputs: std.types.List<CatalogInputSurface> }
 
 type CatalogKeyDerivationFacts {
   key_inputs: CatalogKeyInputs
   overwritable: Bool
   prefix_fallback_allowed: Bool
   content_verified_on_read: Bool
-  visibility_scope: VisibilityScope
-  invalidation_triggers: List<InvalidationTrigger>
+  visibility_scope: std.cache_interface.VisibilityScope
+  invalidation_triggers: std.types.List<std.cache_interface.InvalidationTrigger>
 }
 
-fn invalidation_triggers_on_toolchain_change(triggers: List<InvalidationTrigger>) -> Bool {
+fn invalidation_triggers_on_toolchain_change(triggers: std.types.List<std.cache_interface.InvalidationTrigger>) -> Bool {
   triggers |> any(trigger => match trigger {
-    ToolchainChange => true
-    TtlExpiry { window: _ } => false
-    ManualPurge => false
-    DependencyChange => false
+    std.cache_interface.ToolchainChange => true
+    std.cache_interface.TtlExpiry { window: _ } => false
+    std.cache_interface.ManualPurge => false
+    std.cache_interface.DependencyChange => false
   })
 }
 
-fn content_addressed_inputs(triggers: List<InvalidationTrigger>) -> List<CatalogInputSurface> {
+fn content_addressed_inputs(triggers: std.types.List<std.cache_interface.InvalidationTrigger>) -> std.types.List<CatalogInputSurface> {
   if invalidation_triggers_on_toolchain_change(triggers: triggers) {
     [UpsertSubject, ToolchainSpec]
   } else {
@@ -100,7 +75,7 @@ fn content_addressed_inputs(triggers: List<InvalidationTrigger>) -> List<Catalog
   }
 }
 
-fn catalog_inputs_considered(kd: CatalogKeyDerivationFacts) -> List<CatalogInputSurface> {
+fn catalog_inputs_considered(kd: CatalogKeyDerivationFacts) -> std.types.List<CatalogInputSurface> {
   match kd.key_inputs {
     ContentAddressed => content_addressed_inputs(triggers: kd.invalidation_triggers)
     NativeInternal { cited_inputs: cited } => cited
@@ -108,32 +83,32 @@ fn catalog_inputs_considered(kd: CatalogKeyDerivationFacts) -> List<CatalogInput
   }
 }
 
-fn catalog_key_derivation_classification(kd: CatalogKeyDerivationFacts) -> KeyDerivationClass {
+fn catalog_key_derivation_classification(kd: CatalogKeyDerivationFacts) -> std.cache_interface.KeyDerivationClass {
   match kd.key_inputs {
-    ContentAddressed => ContentAddressedByValue
-    NativeInternal { cited_inputs: _ } => NativeInternalHash
-    HandAuthored { cited_inputs: _ } => HandAuthoredString
+    ContentAddressed => std.cache_interface.ContentAddressedByValue
+    NativeInternal { cited_inputs: _ } => std.cache_interface.NativeInternalHash
+    HandAuthored { cited_inputs: _ } => std.cache_interface.HandAuthoredString
   }
 }
 
 type CacheInterfaceCatalogFacts {
-  identity: CacheInterfaceId
-  backing_surface: StorageSurface
+  identity: std.cache_identity.CacheInterfaceId
+  backing_surface: std.cache_interface.StorageSurface
   transport_encoding: CatalogProviderKeyEncoding
   key_derivation: CatalogKeyDerivationFacts
-  io: CacheInterfaceCatalogIoSemantics
-  placement: CacheInterfaceCatalogPlacement
-  evidence: List<CacheEvidence>
+  io: extdeps.cache.catalog_io.CacheInterfaceCatalogIoSemantics
+  placement: extdeps.cache.catalog_placement.CacheInterfaceCatalogPlacement
+  evidence: std.types.List<std.cache_interface.CacheEvidence>
 }
 
 type CatalogCachedArtifactReceipt<T> {
-  artifact: ArtifactIdentity<T>
+  artifact: std.cache_interface.ArtifactIdentity<T>
   backend_key: CatalogBackendCacheKey
-  producer: ProducerReceipt<T>
-  content_digest: ContentHash
+  producer: std.cache_interface.ProducerReceipt<T>
+  content_digest: std.content_hash.ContentHash
 }
 
-fn catalog_has_vendor_only_key_inputs(inputs: List<CatalogInputSurface>) -> Bool {
+fn catalog_has_vendor_only_key_inputs(inputs: std.types.List<CatalogInputSurface>) -> Bool {
   inputs |> any(input => match input {
     RustcInvocation => true
     ToolchainSpec => true

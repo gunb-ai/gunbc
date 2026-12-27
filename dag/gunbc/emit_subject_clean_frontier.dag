@@ -1,74 +1,5 @@
 module gunbc.emit_subject_clean_frontier
 
-import std.types { Bool, Int, String, NonEmptyStr, CommitSha }
-import std.materialization_ladder { string_list_contains }
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
-import std.dissolution { DissolutionCondition }
-import std.witness_admission {
-  WitnessConsumerCadence,
-  NoConsumer,
-  WitnessHasExecutingConsumer,
-  UnexecutedDeferredWitness
-}
-import std.roster_frontier {
-  FrontierRow,
-  frontier_row_path,
-  frontier_row_well_formed,
-  frontier_subject_key
-}
-import gunbc.emit_subject_identity {
-  SubjectMembership,
-  MembershipInvariantStanding,
-  MembershipInvariantHolds,
-  MembershipInvariantViolated,
-  MembershipInvariantNotEvaluated,
-  candidates_within_closure
-}
-import gunbc.emit_diagnostic_observation {
-  GunbcDiagnostic,
-  EmittedFileCount,
-  EmitPopulationComplete,
-  EmitPopulationCompletenessUnestablished,
-  emit_blocking_count,
-  emit_population_extent_text
-}
-import std.measure { Nanosecond, nanosecond_count, ByteSize, byte_size_count }
-import extdeps.crypto.hash { Digest }
-import extdeps.github.actions_environment {
-  ActionsRunEnvironmentObservations,
-  ActionsRunCoordinate,
-  ActionsRunCoordinateObserved,
-  ActionsRunCoordinateMissing,
-  ActionsRunCoordinateEmpty
-}
-import gunbc.instruments.emission_entry_instrument {
-  EmissionMeasurement,
-  EmissionMeasurementSubject,
-  WorkingTreeStanding,
-  WorkingTreeClean,
-  WorkingTreeDirty,
-  EmissionAssemblyMode,
-  SeedLinkedAssembly,
-  working_tree_standing_text,
-  EmissionSubjectUnestablished,
-  EmissionUnreached,
-  EmissionEmitRefused,
-  EmissionCargoUnreached,
-  EmissionMeasured,
-  EmissionStage,
-  StageSubject,
-  StageWorkspace,
-  StageBinaries,
-  StageEmit,
-  StageEmitDecode,
-  StageAssemble,
-  StageManifest,
-  StageArtifactIdentity,
-  StageParse,
-  StageCargo,
-  StageCargoDecode,
-  emission_stage_name
-}
 
 type RosterDiscoveryPolicy
   = DeclarationIndexUnderRoots { roots: List<String> }
@@ -122,7 +53,7 @@ type RosterIdentity
       policy: RosterDiscoveryPolicy
       denominators: RosterDenominators
       subject_count: Int
-      digest: Fnv1a64Structural
+      digest: std.content_hash.Fnv1a64Structural
     }
   | RosterEmpty { policy: RosterDiscoveryPolicy, denominators: RosterDenominators }
 
@@ -138,11 +69,11 @@ fn roster_identity_derived(
       policy: policy,
       denominators: denominators,
       subject_count: count(roster),
-      digest: content_hash_atom(
+      digest: std.content_hash.content_hash_atom(
         value: concat(
           concat(roster_discovery_policy_text(policy: policy), "\n"),
           join(roster, "\n")
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       )
     }
   }
@@ -177,7 +108,7 @@ fn universe_unclassified_files(u: RatchetUniverse) -> List<String> {
       fold(
         inv,
         init: [],
-        f: (acc, path) => if string_list_contains(xs: es, wanted: path) { acc } else { concat(acc, [path]) }
+        f: (acc, path) => if std.materialization_ladder.string_list_contains(xs: es, wanted: path) { acc } else { concat(acc, [path]) }
       )
   }
 }
@@ -246,8 +177,8 @@ fn emit_blocker_cause_text(cause: EmitBlockerCause) -> String {
 }
 
 type EmitNotEvaluatedCause
-  = PopulationUnproduced { stage: EmissionStage, cause: String }
-  | PopulationUnreadable { stage: EmissionStage, cause: String }
+  = PopulationUnproduced { stage: gunbc.instruments.emission_entry_instrument.EmissionStage, cause: String }
+  | PopulationUnreadable { stage: gunbc.instruments.emission_entry_instrument.EmissionStage, cause: String }
   | ExtentUnestablished
   | EmittedNothing
   | ResolutionPopulationExceedsClosure { outside: List<String> }
@@ -256,14 +187,14 @@ fn emit_not_evaluated_cause_text(cause: EmitNotEvaluatedCause) -> String {
   match cause {
     PopulationUnproduced { stage: s, cause: c } =>
       concat(
-        concat("no emit population was produced; the instrument stopped at ", emission_stage_name(stage: s)),
+        concat("no emit population was produced; the instrument stopped at ", gunbc.instruments.emission_entry_instrument.emission_stage_name(stage: s)),
         concat(": ", c)
       )
     PopulationUnreadable { stage: s, cause: c } =>
       concat(
         concat(
           "the emitter ran and its population could not be READ back — the instrument's reader stopped at ",
-          emission_stage_name(stage: s)
+          gunbc.instruments.emission_entry_instrument.emission_stage_name(stage: s)
         ),
         concat(
           concat(": ", c),
@@ -273,7 +204,7 @@ fn emit_not_evaluated_cause_text(cause: EmitNotEvaluatedCause) -> String {
     ExtentUnestablished =>
       concat(
         "the population carries no blocking diagnostic AND no established extent: ",
-        emit_population_extent_text(extent: EmitPopulationCompletenessUnestablished)
+        gunbc.emit_diagnostic_observation.emit_population_extent_text(extent: gunbc.emit_diagnostic_observation.EmitPopulationCompletenessUnestablished)
       )
     EmittedNothing =>
       "emit reported a tree of ZERO files and printed no blocking diagnostic — an entry that produced no output and no complaint has not been shown to emit, and reading it as clean would be the strongest possible verdict drawn from the weakest possible observation"
@@ -299,8 +230,8 @@ fn emit_subject_outcome_text(outcome: EmitSubjectOutcome) -> String {
   }
 }
 
-fn emit_outcome_of_population(ds: List<GunbcDiagnostic>, files: EmittedFileCount) -> EmitSubjectOutcome {
-  let blocking = emit_blocking_count(ds: ds)
+fn emit_outcome_of_population(ds: List<gunbc.emit_diagnostic_observation.GunbcDiagnostic>, files: gunbc.emit_diagnostic_observation.EmittedFileCount) -> EmitSubjectOutcome {
+  let blocking = gunbc.emit_diagnostic_observation.emit_blocking_count(ds: ds)
   if blocking > 0 {
     EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: blocking } }
   } else {
@@ -316,8 +247,8 @@ fn emit_outcome_of_population(ds: List<GunbcDiagnostic>, files: EmittedFileCount
   }
 }
 
-fn emit_outcome_of_refusal(exit_code: Int, ds: List<GunbcDiagnostic>) -> EmitSubjectOutcome {
-  let blocking = emit_blocking_count(ds: ds)
+fn emit_outcome_of_refusal(exit_code: Int, ds: List<gunbc.emit_diagnostic_observation.GunbcDiagnostic>) -> EmitSubjectOutcome {
+  let blocking = gunbc.emit_diagnostic_observation.emit_blocking_count(ds: ds)
   if blocking > 0 {
     EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: blocking } }
   } else {
@@ -325,33 +256,33 @@ fn emit_outcome_of_refusal(exit_code: Int, ds: List<GunbcDiagnostic>) -> EmitSub
   }
 }
 
-fn not_evaluated_cause_for_stage(stage: EmissionStage, cause: String) -> EmitNotEvaluatedCause {
+fn not_evaluated_cause_for_stage(stage: gunbc.instruments.emission_entry_instrument.EmissionStage, cause: String) -> EmitNotEvaluatedCause {
   match stage {
-    StageSubject => PopulationUnproduced { stage: stage, cause: cause }
-    StageWorkspace => PopulationUnproduced { stage: stage, cause: cause }
-    StageBinaries => PopulationUnproduced { stage: stage, cause: cause }
-    StageEmit => PopulationUnproduced { stage: stage, cause: cause }
-    StageEmitDecode => PopulationUnreadable { stage: stage, cause: cause }
-    StageAssemble => PopulationUnreadable { stage: stage, cause: cause }
-    StageManifest => PopulationUnreadable { stage: stage, cause: cause }
-    StageArtifactIdentity => PopulationUnreadable { stage: stage, cause: cause }
-    StageParse => PopulationUnreadable { stage: stage, cause: cause }
-    StageCargo => PopulationUnreadable { stage: stage, cause: cause }
-    StageCargoDecode => PopulationUnreadable { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageSubject => PopulationUnproduced { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageWorkspace => PopulationUnproduced { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageBinaries => PopulationUnproduced { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageEmit => PopulationUnproduced { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageEmitDecode => PopulationUnreadable { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageAssemble => PopulationUnreadable { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageManifest => PopulationUnreadable { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageArtifactIdentity => PopulationUnreadable { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageParse => PopulationUnreadable { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageCargo => PopulationUnreadable { stage: stage, cause: cause }
+    gunbc.instruments.emission_entry_instrument.StageCargoDecode => PopulationUnreadable { stage: stage, cause: cause }
   }
 }
 
-fn emit_subject_outcome(m: EmissionMeasurement) -> EmitSubjectOutcome {
+fn emit_subject_outcome(m: gunbc.instruments.emission_entry_instrument.EmissionMeasurement) -> EmitSubjectOutcome {
   match m {
-    EmissionSubjectUnestablished { entry: _, stage: s, cause: c } =>
+    gunbc.instruments.emission_entry_instrument.EmissionSubjectUnestablished { entry: _, stage: s, cause: c } =>
       EmitSubjectNotEvaluated { cause: not_evaluated_cause_for_stage(stage: s, cause: c) }
-    EmissionUnreached { subject: _, stage: s, cause: c } =>
+    gunbc.instruments.emission_entry_instrument.EmissionUnreached { subject: _, stage: s, cause: c } =>
       EmitSubjectNotEvaluated { cause: not_evaluated_cause_for_stage(stage: s, cause: c) }
-    EmissionEmitRefused { subject: _, exit_code: code, emit_diagnostics: ds, emitted_files: _ } =>
+    gunbc.instruments.emission_entry_instrument.EmissionEmitRefused { subject: _, exit_code: code, emit_diagnostics: ds, emitted_files: _ } =>
       emit_outcome_of_refusal(exit_code: code, ds: ds)
-    EmissionCargoUnreached { subject: _, stage: _, cause: _, emit_diagnostics: ds, emitted_files: files } =>
+    gunbc.instruments.emission_entry_instrument.EmissionCargoUnreached { subject: _, stage: _, cause: _, emit_diagnostics: ds, emitted_files: files } =>
       emit_outcome_of_population(ds: ds, files: files)
-    EmissionMeasured {
+    gunbc.instruments.emission_entry_instrument.EmissionMeasured {
       subject: _,
       emitted_files: files,
       emit_diagnostics: ds,
@@ -362,17 +293,17 @@ fn emit_subject_outcome(m: EmissionMeasurement) -> EmitSubjectOutcome {
   }
 }
 
-fn emission_subject_entry_text(s: EmissionMeasurementSubject) -> String {
+fn emission_subject_entry_text(s: gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject) -> String {
   emission_scope_join_key(sc: s.scope)
 }
 
-fn emission_measurement_entry(m: EmissionMeasurement) -> String {
+fn emission_measurement_entry(m: gunbc.instruments.emission_entry_instrument.EmissionMeasurement) -> String {
   match m {
-    EmissionSubjectUnestablished { entry: e, stage: _, cause: _ } => e
-    EmissionUnreached { subject: s, stage: _, cause: _ } => emission_subject_entry_text(s: s)
-    EmissionEmitRefused { subject: s, exit_code: _, emit_diagnostics: _, emitted_files: _ } => emission_subject_entry_text(s: s)
-    EmissionCargoUnreached { subject: s, stage: _, cause: _, emit_diagnostics: _, emitted_files: _ } => emission_subject_entry_text(s: s)
-    EmissionMeasured {
+    gunbc.instruments.emission_entry_instrument.EmissionSubjectUnestablished { entry: e, stage: _, cause: _ } => e
+    gunbc.instruments.emission_entry_instrument.EmissionUnreached { subject: s, stage: _, cause: _ } => emission_subject_entry_text(s: s)
+    gunbc.instruments.emission_entry_instrument.EmissionEmitRefused { subject: s, exit_code: _, emit_diagnostics: _, emitted_files: _ } => emission_subject_entry_text(s: s)
+    gunbc.instruments.emission_entry_instrument.EmissionCargoUnreached { subject: s, stage: _, cause: _, emit_diagnostics: _, emitted_files: _ } => emission_subject_entry_text(s: s)
+    gunbc.instruments.emission_entry_instrument.EmissionMeasured {
       subject: s,
       emitted_files: _,
       emit_diagnostics: _,
@@ -384,23 +315,23 @@ fn emission_measurement_entry(m: EmissionMeasurement) -> String {
 }
 
 type EmitDebtAdmission {
-  row: FrontierRow
-  owner: NonEmptyStr
+  row: std.roster_frontier.FrontierRow
+  owner: std.types.NonEmptyStr
 }
 
-fn emit_debt_admission(entry: String, owner: String, reason: String, dissolution: DissolutionCondition) -> EmitDebtAdmission {
+fn emit_debt_admission(entry: String, owner: String, reason: String, dissolution: std.dissolution.DissolutionCondition) -> EmitDebtAdmission {
   EmitDebtAdmission {
-    row: frontier_row_path(path: entry, reason: reason, dissolution: dissolution),
-    owner: owner as NonEmptyStr
+    row: std.roster_frontier.frontier_row_path(path: entry, reason: reason, dissolution: dissolution),
+    owner: owner as std.types.NonEmptyStr
   }
 }
 
 fn emit_debt_admission_well_formed(admission: EmitDebtAdmission) -> Bool {
-  frontier_row_well_formed(row: admission.row) && !(admission.owner as String == "")
+  std.roster_frontier.frontier_row_well_formed(row: admission.row) && !(admission.owner as String == "")
 }
 
 fn emit_debt_admission_entry(admission: EmitDebtAdmission) -> String {
-  frontier_subject_key(subject: admission.row.subject)
+  std.roster_frontier.frontier_subject_key(subject: admission.row.subject)
 }
 
 type EmitRatchetVerdict
@@ -524,7 +455,7 @@ type EmitSubjectReading {
   outcome: EmitSubjectOutcome
 }
 
-fn emit_subject_reading(m: EmissionMeasurement) -> EmitSubjectReading {
+fn emit_subject_reading(m: gunbc.instruments.emission_entry_instrument.EmissionMeasurement) -> EmitSubjectReading {
   EmitSubjectReading {
     entry: emission_measurement_entry(m: m),
     outcome: emit_subject_outcome(m: m)
@@ -555,7 +486,7 @@ type SubjectSelection
 fn subject_was_selected(selection: SubjectSelection, entry: String) -> Bool {
   match selection {
     SelectionWholeRoster => true
-    SelectionSubset { entries: es } => string_list_contains(xs: es, wanted: entry)
+    SelectionSubset { entries: es } => std.materialization_ladder.string_list_contains(xs: es, wanted: entry)
   }
 }
 
@@ -612,7 +543,7 @@ fn fold_emit_subject_clean_ratchet_over_readings(
       entry =>
         emit_ratchet_verdict_for(
           entry: entry,
-          on_frontier: string_list_contains(xs: keys, wanted: entry),
+          on_frontier: std.materialization_ladder.string_list_contains(xs: keys, wanted: entry),
           selection: selection,
           readings: all_readings
         )
@@ -621,7 +552,7 @@ fn fold_emit_subject_clean_ratchet_over_readings(
     orphan_admission_subjects: fold(
       keys,
       init: [],
-      f: (acc, k) => if string_list_contains(xs: roster, wanted: k) { acc } else { concat(acc, [k]) }
+      f: (acc, k) => if std.materialization_ladder.string_list_contains(xs: roster, wanted: k) { acc } else { concat(acc, [k]) }
     ),
     malformed_admission_subjects: fold(
       admissions,
@@ -640,7 +571,7 @@ fn fold_emit_subject_clean_ratchet(
   universe: RatchetUniverse,
   admissions: List<EmitDebtAdmission>,
   selection: SubjectSelection,
-  measurements: List<EmissionMeasurement>
+  measurements: List<gunbc.instruments.emission_entry_instrument.EmissionMeasurement>
 ) -> EmitSubjectCleanRatchet {
   fold_emit_subject_clean_ratchet_over_readings(
     universe: universe,
@@ -845,16 +776,16 @@ fn observation_component_name(component: ObservationComponent) -> String {
   }
 }
 
-fn assembly_mode_text(mode: EmissionAssemblyMode) -> String {
+fn assembly_mode_text(mode: gunbc.instruments.emission_entry_instrument.EmissionAssemblyMode) -> String {
   match mode {
-    SeedLinkedAssembly => "seed-linked"
+    gunbc.instruments.emission_entry_instrument.SeedLinkedAssembly => "seed-linked"
   }
 }
 
-fn subject_component_value(subject: EmissionMeasurementSubject, component: ObservationComponent) -> String {
+fn subject_component_value(subject: gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject, component: ObservationComponent) -> String {
   match component {
     SourceRevisionComponent => subject.source_revision as String
-    WorkingTreeComponent => working_tree_standing_text(standing: subject.working_tree)
+    WorkingTreeComponent => gunbc.instruments.emission_entry_instrument.working_tree_standing_text(standing: subject.working_tree)
     CompilerComponent => subject.compiler.hex as String
     AssemblerComponent => subject.assembler.hex as String
     AssemblyModeComponent => assembly_mode_text(mode: subject.assembly_mode)
@@ -865,12 +796,12 @@ fn distinct_strings(xs: List<String>) -> List<String> {
   fold(
     xs,
     init: [],
-    f: (acc, x) => if string_list_contains(xs: acc, wanted: x) { acc } else { concat(acc, [x]) }
+    f: (acc, x) => if std.materialization_ladder.string_list_contains(xs: acc, wanted: x) { acc } else { concat(acc, [x]) }
   )
 }
 
 fn distinct_component_values(
-  subjects: List<EmissionMeasurementSubject>,
+  subjects: List<gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject>,
   component: ObservationComponent
 ) -> List<String> {
   distinct_strings(
@@ -883,7 +814,7 @@ type ComponentAgreement
   | ComponentDiverges { component: ObservationComponent, values: List<String> }
 
 fn component_divergence(
-  subjects: List<EmissionMeasurementSubject>,
+  subjects: List<gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject>,
   component: ObservationComponent
 ) -> ComponentAgreement {
   let values = distinct_component_values(subjects: subjects, component: component)
@@ -894,7 +825,7 @@ fn component_divergence(
   }
 }
 
-fn component_agreement(subjects: List<EmissionMeasurementSubject>) -> ComponentAgreement {
+fn component_agreement(subjects: List<gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject>) -> ComponentAgreement {
   fold(
     every_observation_component,
     init: ComponentsAgree,
@@ -907,11 +838,11 @@ fn component_agreement(subjects: List<EmissionMeasurementSubject>) -> ComponentA
 }
 
 type EmitObservationContext {
-  source_revision: CommitSha
-  working_tree: WorkingTreeStanding
-  compiler: Digest
-  assembler: Digest
-  observations: ActionsRunEnvironmentObservations
+  source_revision: std.types.CommitSha
+  working_tree: gunbc.instruments.emission_entry_instrument.WorkingTreeStanding
+  compiler: extdeps.crypto.hash.Digest
+  assembler: extdeps.crypto.hash.Digest
+  observations: extdeps.github.actions_environment.ActionsRunEnvironmentObservations
 }
 
 type ObservationBinding
@@ -920,8 +851,8 @@ type ObservationBinding
   | BindingAbsent
 
 fn observation_binding(
-  subjects: List<EmissionMeasurementSubject>,
-  observations: ActionsRunEnvironmentObservations
+  subjects: List<gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject>,
+  observations: extdeps.github.actions_environment.ActionsRunEnvironmentObservations
 ) -> ObservationBinding {
   match component_agreement(subjects: subjects) {
     ComponentDiverges { component: c, values: vs } => BindingDivergent { component: c, values: vs }
@@ -948,11 +879,11 @@ fn observation_binding(
   }
 }
 
-fn run_coordinate_text(coordinate: ActionsRunCoordinate) -> String {
+fn run_coordinate_text(coordinate: extdeps.github.actions_environment.ActionsRunCoordinate) -> String {
   match coordinate {
-    ActionsRunCoordinateObserved { value: v } => v
-    ActionsRunCoordinateMissing { variable: n } => concat("UNSET:", n)
-    ActionsRunCoordinateEmpty { variable: n } => concat("EMPTY:", n)
+    extdeps.github.actions_environment.ActionsRunCoordinateObserved { value: v } => v
+    extdeps.github.actions_environment.ActionsRunCoordinateMissing { variable: n } => concat("UNSET:", n)
+    extdeps.github.actions_environment.ActionsRunCoordinateEmpty { variable: n } => concat("EMPTY:", n)
   }
 }
 
@@ -960,7 +891,7 @@ fn observation_binding_text(binding: ObservationBinding) -> String {
   match binding {
     BindingEstablished { context: ctx } =>
       concat(
-        concat(concat("bound\trevision\t", ctx.source_revision as String), concat("\ttree\t", working_tree_standing_text(standing: ctx.working_tree))),
+        concat(concat("bound\trevision\t", ctx.source_revision as String), concat("\ttree\t", gunbc.instruments.emission_entry_instrument.working_tree_standing_text(standing: ctx.working_tree))),
         concat(
           concat(concat("\tcompiler\t", ctx.compiler.hex as String), concat("\trun\t", run_coordinate_text(coordinate: ctx.observations.run_identity))),
           concat(concat("\tattempt\t", run_coordinate_text(coordinate: ctx.observations.run_attempt)), concat("\trunner\t", run_coordinate_text(coordinate: ctx.observations.runner)))
@@ -1069,7 +1000,7 @@ fn emit_ratchet_report_text(
 data emit_subject_clean_admissions: List<EmitDebtAdmission> = []
 
 type EmitObservationPersistence
-  = ObservationPersisted { report_artifact: String, report_digest: Digest, report_bytes: ByteSize }
+  = ObservationPersisted { report_artifact: String, report_digest: extdeps.crypto.hash.Digest, report_bytes: std.measure.ByteSize }
   | ObservationPersistenceRefused { cause: String }
 
 fn observation_persistence_text(persistence: EmitObservationPersistence) -> String {
@@ -1077,19 +1008,19 @@ fn observation_persistence_text(persistence: EmitObservationPersistence) -> Stri
     ObservationPersisted { report_artifact: a, report_digest: d, report_bytes: b } =>
       concat(
         concat(concat("persisted\t", a), concat("\tsha256\t", d.hex as String)),
-        concat("\tbytes\t", to_string(byte_size_count(b: b)))
+        concat("\tbytes\t", to_string(std.measure.byte_size_count(b: b)))
       )
     ObservationPersistenceRefused { cause: c } => concat("NOT PERSISTED\t", c)
   }
 }
 
 type EmitPricingDimensions {
-  wall: Nanosecond
-  cpu: Nanosecond
-  peak_rss: ByteSize
+  wall: std.measure.Nanosecond
+  cpu: std.measure.Nanosecond
+  peak_rss: std.measure.ByteSize
   roster_size: Int
   unevaluated_subject_count: Int
-  report: ByteSize
+  report: std.measure.ByteSize
 }
 
 type PricingRefusalCause
@@ -1110,20 +1041,20 @@ type PricingContextStanding
 
 fn pricing_context_refusal(context: EmitObservationContext) -> PricingContextStanding {
   match context.working_tree {
-    WorkingTreeDirty => PricingContextRefused { cause: PricingWorkingTreeDirty }
-    WorkingTreeClean =>
+    gunbc.instruments.emission_entry_instrument.WorkingTreeDirty => PricingContextRefused { cause: PricingWorkingTreeDirty }
+    gunbc.instruments.emission_entry_instrument.WorkingTreeClean =>
       match context.observations.run_identity {
-        ActionsRunCoordinateMissing { variable: n } =>
+        extdeps.github.actions_environment.ActionsRunCoordinateMissing { variable: n } =>
           PricingContextRefused { cause: PricingRunCoordinateUnbound { coordinate: n } }
-        ActionsRunCoordinateEmpty { variable: n } =>
+        extdeps.github.actions_environment.ActionsRunCoordinateEmpty { variable: n } =>
           PricingContextRefused { cause: PricingRunCoordinateUnbound { coordinate: n } }
-        ActionsRunCoordinateObserved { value: _ } =>
+        extdeps.github.actions_environment.ActionsRunCoordinateObserved { value: _ } =>
           match context.observations.run_attempt {
-            ActionsRunCoordinateMissing { variable: n } =>
+            extdeps.github.actions_environment.ActionsRunCoordinateMissing { variable: n } =>
               PricingContextRefused { cause: PricingRunCoordinateUnbound { coordinate: n } }
-            ActionsRunCoordinateEmpty { variable: n } =>
+            extdeps.github.actions_environment.ActionsRunCoordinateEmpty { variable: n } =>
               PricingContextRefused { cause: PricingRunCoordinateUnbound { coordinate: n } }
-            ActionsRunCoordinateObserved { value: _ } => PricingContextUsable
+            extdeps.github.actions_environment.ActionsRunCoordinateObserved { value: _ } => PricingContextUsable
           }
       }
   }
@@ -1132,9 +1063,9 @@ fn pricing_context_refusal(context: EmitObservationContext) -> PricingContextSta
 fn emit_pricing_receipt(
   observation: EmitRatchetObservation,
   persistence: EmitObservationPersistence,
-  wall: Nanosecond,
-  cpu: Nanosecond,
-  peak_rss: ByteSize
+  wall: std.measure.Nanosecond,
+  cpu: std.measure.Nanosecond,
+  peak_rss: std.measure.ByteSize
 ) -> EmitPricingReceipt {
   match observation {
     ObservationNotTaken { binding: _, admission: _ } =>
@@ -1206,12 +1137,12 @@ fn emit_pricing_receipt_text(receipt: EmitPricingReceipt) -> String {
               concat("\tunevaluated_subjects\t", to_string(d.unevaluated_subject_count))
             ),
             concat(
-              concat("\twall_ns\t", to_string(nanosecond_count(n: d.wall))),
+              concat("\twall_ns\t", to_string(std.measure.nanosecond_count(n: d.wall))),
               concat(
-                concat("\tcpu_ns\t", to_string(nanosecond_count(n: d.cpu))),
+                concat("\tcpu_ns\t", to_string(std.measure.nanosecond_count(n: d.cpu))),
                 concat(
-                  concat("\tpeak_rss_bytes\t", to_string(byte_size_count(b: d.peak_rss))),
-                  concat("\treport_bytes\t", to_string(byte_size_count(b: d.report)))
+                  concat("\tpeak_rss_bytes\t", to_string(std.measure.byte_size_count(b: d.peak_rss))),
+                  concat("\treport_bytes\t", to_string(std.measure.byte_size_count(b: d.report)))
                 )
               )
             )
@@ -1229,13 +1160,13 @@ fn roster_subject_count(roster: RosterIdentity) -> Int {
 }
 
 fn emit_outcome_under_membership(
-  membership: SubjectMembership,
+  membership: gunbc.emit_subject_identity.SubjectMembership,
   outcome: EmitSubjectOutcome
 ) -> EmitSubjectOutcome {
-  match candidates_within_closure(membership: membership) {
-    MembershipInvariantHolds => outcome
-    MembershipInvariantNotEvaluated { relation: _, cause: _ } => outcome
-    MembershipInvariantViolated { relation: _, outside: os } =>
+  match gunbc.emit_subject_identity.candidates_within_closure(membership: membership) {
+    gunbc.emit_subject_identity.MembershipInvariantHolds => outcome
+    gunbc.emit_subject_identity.MembershipInvariantNotEvaluated { relation: _, cause: _ } => outcome
+    gunbc.emit_subject_identity.MembershipInvariantViolated { relation: _, outside: os } =>
       EmitSubjectNotEvaluated { cause: ResolutionPopulationExceedsClosure { outside: os } }
   }
 }

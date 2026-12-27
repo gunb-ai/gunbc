@@ -1,25 +1,19 @@
 module extdeps.nvidia.persistence_daemon
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/deploy/driver-persistence/persistence-daemon.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.nvidia.persistence_daemon",
       decl_name: "PersistenceDaemonStartupMode",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -34,8 +28,8 @@ type PersistenceDaemonStartupMode
 data persistence_mode_on_flag: String = "--persistence-mode"
 data persistence_mode_off_flag: String = "--no-persistence-mode"
 
-fn persistence_daemon_startup_mode(argv: List<String>) -> PersistenceDaemonStartupMode {
-  let words = map(argv, a => trim(s: a))
+fn persistence_daemon_startup_mode(argv: std.types.List<String>) -> PersistenceDaemonStartupMode {
+  let words = map(argv, a => std.algebra.trim(s: a))
   let on = any(words, w => w == persistence_mode_on_flag)
   let off = any(words, w => w == persistence_mode_off_flag)
   if on && off { DaemonStartupModeAmbiguous } else {
@@ -43,6 +37,6 @@ fn persistence_daemon_startup_mode(argv: List<String>) -> PersistenceDaemonStart
   }
 }
 
-data persistence_daemon_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: a host converge leg imports persistence_daemon_startup_mode to judge the nvidia-persistenced ExecStart it observes (read into argv through extdeps.systemd.service_exec) and refuses a host whose daemon would start with persistence off. SUFFICIENT FOR: the startup mode has a production consumer. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness reads the argv captured from the H11's packaged unit, but no enrolled claim reads a live unit; that read runs host-side in the converge leg." as NonEmptyStr
+data persistence_daemon_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: a host converge leg imports persistence_daemon_startup_mode to judge the nvidia-persistenced ExecStart it observes (read into argv through extdeps.systemd.service_exec) and refuses a host whose daemon would start with persistence off. SUFFICIENT FOR: the startup mode has a production consumer. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness reads the argv captured from the H11's packaged unit, but no enrolled claim reads a live unit; that read runs host-side in the converge leg." as std.types.NonEmptyStr
 )

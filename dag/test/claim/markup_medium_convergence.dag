@@ -1,110 +1,60 @@
 module test.claim.markup_medium_convergence
-import test.fixture.markup_render { render_html, render_markup, render_jsx }
 
-import std.live_tree { LiveTreeDisposition }
-import std.markup {
-  Fragment,
-  Element,
-  FragmentText,
-  attr,
-  MarkupMedium,
-  MarkupBracket,
-  TagDelimiter,
-  EscapeHtml,
-  EscapeRaw,
-  OmitClose,
-  serialize_fragment_with,
-}
-import extdeps.languages.html {
-  html_markup_medium,
-  canonical_html_spellings,
-  try_serialize_html_source,
-  EmitOk,
-  EmitRejected,
-}
-import extdeps.languages.markdown {
-  markdown_markup_medium,
-  commonmark_gfm_spellings,
-  serialize_markdown_source_with,
-}
-import extdeps.languages.react_jsx {
-  jsx_markup_medium,
-  jsx_comment_open_sequence,
-  jsx_comment_close_sequence,
-}
-import extdeps.languages.html {
-  html_comment_open_sequence,
-  html_comment_close_sequence,
-}
-import std.markup { CommentGrammar, DeclaresDocument, NoDocumentGrammar }
-import std.types { NonEmptyStr }
-import std.algebra { Empty, FreeSemigroup }
-import std.languages { html_format, markdown_format }
-import std.optional { Present, Absent }
-import std.markdown {
-  MarkdownDocument,
-  ParagraphBlock,
-  StrongInline,
-  EmphasisInline,
-  TextInline,
-  LinkInline,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn em_hi() -> Fragment {
-  Element { tag: "em", attributes: [], children: [ FragmentText { content: "hi" } ] }
+fn em_hi() -> std.markup.Fragment {
+  std.markup.Element { tag: "em", attributes: [], children: [ std.markup.FragmentText { content: "hi" } ] }
 }
 
-fn md_medium() -> MarkupMedium {
-  markdown_markup_medium(sp: commonmark_gfm_spellings)
+fn md_medium() -> std.markup.MarkupMedium {
+  extdeps.languages.markdown.markdown_markup_medium(sp: extdeps.languages.markdown.commonmark_gfm_spellings)
 }
 
 test fn witness_same_fold_html_vs_md() -> Bool {
-  let html = render_markup(serialize_fragment_with(frag: em_hi(), medium: html_markup_medium()))
-  let md = render_markup(serialize_fragment_with(frag: em_hi(), medium: md_medium()))
+  let html = test.fixture.markup_render.render_markup(std.markup.serialize_fragment_with(frag: em_hi(), medium: extdeps.languages.html.html_markup_medium()))
+  let md = test.fixture.markup_render.render_markup(std.markup.serialize_fragment_with(frag: em_hi(), medium: md_medium()))
   (html == "<em>hi</em>") && (md == "*hi*") && (html != md)
 }
 
-fn md_medium_underscore() -> MarkupMedium {
-  MarkupMedium {
-    tag_overrides: [ TagDelimiter { tag: "em", open: "_", close: "_" } ],
-    bracket: canonical_html_spellings,
-    text_escape: EscapeRaw,
+fn md_medium_underscore() -> std.markup.MarkupMedium {
+  std.markup.MarkupMedium {
+    tag_overrides: [ std.markup.TagDelimiter { tag: "em", open: "_", close: "_" } ],
+    bracket: extdeps.languages.html.canonical_html_spellings,
+    text_escape: std.markup.EscapeRaw,
     void_tags: [],
-    void_rendering: OmitClose,
+    void_rendering: std.markup.OmitClose,
     raw_text_tags: [],
-    comment_grammar: CommentGrammar {
+    comment_grammar: std.markup.CommentGrammar {
       open: "<!-- ",
       close: " -->",
-      terminators: FreeSemigroup { head: "-->", tail: Empty },
+      terminators: std.algebra.FreeSemigroup { head: "-->", tail: std.algebra.Empty },
     },
-    document_grammar: DeclaresDocument {
+    document_grammar: std.markup.DeclaresDocument {
     open: "<!DOCTYPE ",
-    name_end_whitespace: " " as NonEmptyStr,
+    name_end_whitespace: " " as std.types.NonEmptyStr,
     },
   }
 }
 
 test fn witness_perturb_row_flips_output() -> Bool {
-  let base = render_markup(serialize_fragment_with(frag: em_hi(), medium: md_medium()))
-  let perturbed = render_markup(serialize_fragment_with(frag: em_hi(), medium: md_medium_underscore()))
+  let base = test.fixture.markup_render.render_markup(std.markup.serialize_fragment_with(frag: em_hi(), medium: md_medium()))
+  let perturbed = test.fixture.markup_render.render_markup(std.markup.serialize_fragment_with(frag: em_hi(), medium: md_medium_underscore()))
   (base == "*hi*") && (perturbed == "_hi_") && (base != perturbed)
 }
 
-fn button_node() -> Fragment {
-  Element {
+fn button_node() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "button",
-    attributes: [ attr(name: "class", value: "primary" ) ],
-    children: [ FragmentText { content: "Go" } ],
+    attributes: [ std.markup.attr(name: "class", value: "primary" ) ],
+    children: [ std.markup.FragmentText { content: "Go" } ],
   }
 }
 
-fn single_quote_medium() -> MarkupMedium {
-  MarkupMedium {
+fn single_quote_medium() -> std.markup.MarkupMedium {
+  std.markup.MarkupMedium {
     tag_overrides: [],
-    bracket: MarkupBracket {
+    bracket: std.markup.MarkupBracket {
       tag_open: "<",
       end_tag_open: "</",
       tag_close: ">",
@@ -112,38 +62,38 @@ fn single_quote_medium() -> MarkupMedium {
       attr_assign: "=",
       attr_quote: "'",
     },
-    text_escape: EscapeHtml,
+    text_escape: std.markup.EscapeHtml,
     void_tags: [],
-    void_rendering: OmitClose,
+    void_rendering: std.markup.OmitClose,
     raw_text_tags: [],
-    comment_grammar: CommentGrammar {
+    comment_grammar: std.markup.CommentGrammar {
       open: "<!-- ",
       close: " -->",
-      terminators: FreeSemigroup { head: "-->", tail: Empty },
+      terminators: std.algebra.FreeSemigroup { head: "-->", tail: std.algebra.Empty },
     },
-    document_grammar: DeclaresDocument {
+    document_grammar: std.markup.DeclaresDocument {
     open: "<!DOCTYPE ",
-    name_end_whitespace: " " as NonEmptyStr,
+    name_end_whitespace: " " as std.types.NonEmptyStr,
     },
   }
 }
 
 test fn witness_third_medium_is_one_row() -> Bool {
-  let html = render_markup(serialize_fragment_with(frag: button_node(), medium: html_markup_medium()))
-  let single_quote = render_markup(serialize_fragment_with(frag: button_node(), medium: single_quote_medium()))
+  let html = test.fixture.markup_render.render_markup(std.markup.serialize_fragment_with(frag: button_node(), medium: extdeps.languages.html.html_markup_medium()))
+  let single_quote = test.fixture.markup_render.render_markup(std.markup.serialize_fragment_with(frag: button_node(), medium: single_quote_medium()))
   (html == "<button class=\"primary\">Go</button>")
     && (single_quote == "<button class='primary'>Go</button>")
     && (html != single_quote)
 }
 
-fn md_mixed_doc() -> MarkdownDocument {
-  MarkdownDocument {
+fn md_mixed_doc() -> std.markdown.MarkdownDocument {
+  std.markdown.MarkdownDocument {
     blocks: [
-      ParagraphBlock {
+      std.markdown.ParagraphBlock {
         inlines: [
-          StrongInline { inlines: [ TextInline { text: "bold" } ] },
-          TextInline { text: " and " },
-          EmphasisInline { inlines: [ TextInline { text: "em" } ] },
+          std.markdown.StrongInline { inlines: [ std.markdown.TextInline { text: "bold" } ] },
+          std.markdown.TextInline { text: " and " },
+          std.markdown.EmphasisInline { inlines: [ std.markdown.TextInline { text: "em" } ] },
         ],
       },
     ],
@@ -151,16 +101,16 @@ fn md_mixed_doc() -> MarkdownDocument {
 }
 
 test fn witness_md_inline_emission_bytes() -> Bool {
-  let out = serialize_markdown_source_with(doc: md_mixed_doc(), sp: commonmark_gfm_spellings)
+  let out = extdeps.languages.markdown.serialize_markdown_source_with(doc: md_mixed_doc(), sp: extdeps.languages.markdown.commonmark_gfm_spellings)
   out == "**bold** and *em*\n"
 }
 
-fn md_link_doc() -> MarkdownDocument {
-  MarkdownDocument {
+fn md_link_doc() -> std.markdown.MarkdownDocument {
+  std.markdown.MarkdownDocument {
     blocks: [
-      ParagraphBlock {
+      std.markdown.ParagraphBlock {
         inlines: [
-          LinkInline { inlines: [ TextInline { text: "text" } ], url: "https://x.com" },
+          std.markdown.LinkInline { inlines: [ std.markdown.TextInline { text: "text" } ], url: "https://x.com" },
         ],
       },
     ],
@@ -168,49 +118,49 @@ fn md_link_doc() -> MarkdownDocument {
 }
 
 test fn witness_md_link_named_arm_bytes() -> Bool {
-  let out = serialize_markdown_source_with(doc: md_link_doc(), sp: commonmark_gfm_spellings)
+  let out = extdeps.languages.markdown.serialize_markdown_source_with(doc: md_link_doc(), sp: extdeps.languages.markdown.commonmark_gfm_spellings)
   out == "[text](https://x.com)\n"
 }
 
-fn hostile_href_node() -> Fragment {
-  Element {
+fn hostile_href_node() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "a",
-    attributes: [ attr(name: "href", value: "javascript:alert(1)" ) ],
-    children: [ FragmentText { content: "x" } ],
+    attributes: [ std.markup.attr(name: "href", value: "javascript:alert(1)" ) ],
+    children: [ std.markup.FragmentText { content: "x" } ],
   }
 }
 
 test fn witness_xss_still_rejected_through_fold() -> Bool {
-  match try_serialize_html_source(node: hostile_href_node()) {
-    EmitRejected { reason: _ } => true
-    EmitOk { html: _ } => false
+  match extdeps.languages.html.try_serialize_html_source(node: hostile_href_node()) {
+    extdeps.languages.html.EmitRejected { reason: _ } => true
+    extdeps.languages.html.EmitOk { html: _ } => false
   }
 }
 
-fn html_medium() -> MarkupMedium { html_markup_medium() }
-fn md_medium_c() -> MarkupMedium { markdown_markup_medium(sp: commonmark_gfm_spellings) }
+fn html_medium() -> std.markup.MarkupMedium { extdeps.languages.html.html_markup_medium() }
+fn md_medium_c() -> std.markup.MarkupMedium { extdeps.languages.markdown.markdown_markup_medium(sp: extdeps.languages.markdown.commonmark_gfm_spellings) }
 
 test fn witness_html_comment_rows_agree_with_std_languages() -> Bool {
-  match html_format.comment.block_start {
-    Present { value: o } =>
-      match html_format.comment.block_end {
-        Present { value: c } =>
-          o == html_comment_open_sequence && c == html_comment_close_sequence
-        Absent => false
+  match std.languages.html_format.comment.block_start {
+    std.optional.Present { value: o } =>
+      match std.languages.html_format.comment.block_end {
+        std.optional.Present { value: c } =>
+          o == extdeps.languages.html.html_comment_open_sequence && c == extdeps.languages.html.html_comment_close_sequence
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn witness_markdown_comment_rows_agree_with_std_languages() -> Bool {
-  match markdown_format.comment.block_start {
-    Present { value: o } =>
-      match markdown_format.comment.block_end {
-        Present { value: c } =>
-          o == html_comment_open_sequence && c == html_comment_close_sequence
-        Absent => false
+  match std.languages.markdown_format.comment.block_start {
+    std.optional.Present { value: o } =>
+      match std.languages.markdown_format.comment.block_end {
+        std.optional.Present { value: c } =>
+          o == extdeps.languages.html.html_comment_open_sequence && c == extdeps.languages.html.html_comment_close_sequence
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -223,11 +173,11 @@ test fn witness_markdown_comment_delimiters_are_the_html_ones() -> Bool {
 }
 
 test fn witness_jsx_comment_delimiters_differ_and_declares_no_document() -> Bool {
-  let jx = jsx_markup_medium()
-  jx.comment_grammar.open == jsx_comment_open_sequence
-    && jx.comment_grammar.close == jsx_comment_close_sequence
+  let jx = extdeps.languages.react_jsx.jsx_markup_medium()
+  jx.comment_grammar.open == extdeps.languages.react_jsx.jsx_comment_open_sequence
+    && jx.comment_grammar.close == extdeps.languages.react_jsx.jsx_comment_close_sequence
     && jx.comment_grammar.open != html_medium().comment_grammar.open
     && jx.comment_grammar.close != html_medium().comment_grammar.close
-    && jx.document_grammar == NoDocumentGrammar
-    && html_medium().document_grammar != NoDocumentGrammar
+    && jx.document_grammar == std.markup.NoDocumentGrammar
+    && html_medium().document_grammar != std.markup.NoDocumentGrammar
 }

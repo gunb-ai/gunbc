@@ -1,11 +1,7 @@
 module v2.test.claim.name_resolve.occurrence_category_guard
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool }
-import v2.std.text { String }
-import v2.test.claim.type_param_binder_frame { tpb_accepts, tpb_assemble, tpb_refuses_with }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ocg_value_in_type_position_source: String = "module p\n\ndata n: Int = 1\nfn f(x: n) -> Int { 1 }\n"
 
@@ -18,21 +14,21 @@ data ocg_refined_in_record_field_source: String = "module p\n\nfn positive(n: In
 data ocg_refined_in_value_position_source: String = "module p\n\nfn positive(n: Int) -> Bool { true }\ntype R = Int where positive\nfn g() -> Int { R }\n"
 
 test fn ocg_a_value_declaration_named_in_a_type_position_refuses_by_category() -> Bool {
-  tpb_refuses_with(o: tpb_assemble(src: ocg_value_in_type_position_source), reason: ^resolve_reason_reference_category_mismatch)
+  v2.test.claim.type_param_binder_frame.tpb_refuses_with(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: ocg_value_in_type_position_source), reason: ^resolve_reason_reference_category_mismatch)
 }
 
 test fn ocg_a_type_declared_carrier_admits_in_a_parameter_annotation() -> Bool {
-  tpb_accepts(o: tpb_assemble(src: ocg_carrier_in_parameter_source))
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: ocg_carrier_in_parameter_source))
 }
 
 test fn ocg_a_refinement_child_admits_through_a_parameter_annotation() -> Bool {
-  tpb_accepts(o: tpb_assemble(src: ocg_refined_in_parameter_source))
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: ocg_refined_in_parameter_source))
 }
 
 test fn ocg_a_refinement_child_admits_through_a_record_field_annotation() -> Bool {
-  tpb_accepts(o: tpb_assemble(src: ocg_refined_in_record_field_source))
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: ocg_refined_in_record_field_source))
 }
 
 test fn ocg_a_refined_alias_named_in_a_value_position_refuses_by_category() -> Bool {
-  tpb_refuses_with(o: tpb_assemble(src: ocg_refined_in_value_position_source), reason: ^resolve_reason_reference_category_mismatch)
+  v2.test.claim.type_param_binder_frame.tpb_refuses_with(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: ocg_refined_in_value_position_source), reason: ^resolve_reason_reference_category_mismatch)
 }

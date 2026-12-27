@@ -1,171 +1,115 @@
 module test.claim.filament_supply_assessment_witness
 
-import product.printed_chassis.filament_supply {
-  FilamentSupplyIdentifierObservation,
-  ManufacturerRfidObserved,
-  OperatorLabelObserved,
-  FilamentSupplyCandidate,
-  FilamentSupplyAssessment,
-  FilamentSupplyCandidateEstablished,
-  FilamentSupplyAssetAbsent,
-  FilamentSupplyAssetDuplicate,
-  FilamentSupplyLedgerEvidenceUnavailable,
-  FilamentSupplySourceLotUnobserved,
-  FilamentSupplySourceLotRepeated,
-  FilamentSupplySourceLotConflict,
-  FilamentSupplyCatalogModuleMismatch,
-  FilamentSupplyIdentifierUnestablished,
-  FilamentSupplyIdentifierForeignSubject,
-  FilamentSupplyIdentifierConflict,
-  FilamentProductStanding,
-  FilamentProductRowUnread,
-  FilamentProductRowCited,
-  assess_filament_supply,
-}
-import product.inventory {
-  InventoryLotEvidence,
-  ProcurementLot,
-  InventoryEvent,
-  InventoryLotIdentity,
-  ReceiptRecorded,
-  CatalogRowExact,
-  CatalogRowUnread,
-  LedgerRefusalCause,
-  InsufficientStock,
-  EventLotMismatch,
-  EventBeforeAcquisition,
-  LotAlreadyAcquired,
-  ZeroQuantityEvent,
-  ReservationHolderUnknown,
-  ReservationOverRelease,
-  MoreAssetsThanUnits,
-  LandedCostRecorded,
-  LotAcquired,
-  LotReceived,
-  QuantityQualified,
-  QuantityInstalled,
-  InstallFromAvailable,
-  inventory_lot_allocator_initial,
-  mint_inventory_lot_identity,
-}
-import product.placement_supply { PhysicalAsset, PhysicalAssetIdentity, ProcurementReceiptIdentity }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import std.measure { MoneyOnce, money_amount_micro }
-import extdeps.currency.currency { Usd }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.minted_identity { minted_id_eq }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fs_lot_a() -> InventoryLotIdentity {
-  mint_inventory_lot_identity(alloc: inventory_lot_allocator_initial()).id
+fn fs_lot_a() -> product.inventory.InventoryLotIdentity {
+  product.inventory.mint_inventory_lot_identity(alloc: product.inventory.inventory_lot_allocator_initial()).id
 }
 
-fn fs_lot_b() -> InventoryLotIdentity {
-  let first = mint_inventory_lot_identity(alloc: inventory_lot_allocator_initial())
-  mint_inventory_lot_identity(alloc: first.alloc).id
+fn fs_lot_b() -> product.inventory.InventoryLotIdentity {
+  let first = product.inventory.mint_inventory_lot_identity(alloc: product.inventory.inventory_lot_allocator_initial())
+  product.inventory.mint_inventory_lot_identity(alloc: first.alloc).id
 }
 
-fn fs_spool() -> PhysicalAssetIdentity { "spool-fs-a" as PhysicalAssetIdentity }
-fn fs_other() -> PhysicalAssetIdentity { "spool-fs-b" as PhysicalAssetIdentity }
+fn fs_spool() -> product.placement_supply.PhysicalAssetIdentity { "spool-fs-a" as product.placement_supply.PhysicalAssetIdentity }
+fn fs_other() -> product.placement_supply.PhysicalAssetIdentity { "spool-fs-b" as product.placement_supply.PhysicalAssetIdentity }
 
-fn fs_product_module() -> NonEmptyStr { "extdeps.printing.fdm" as NonEmptyStr }
+fn fs_product_module() -> std.types.NonEmptyStr { "extdeps.printing.fdm" as std.types.NonEmptyStr }
 
-fn fs_catalog_ref() -> DeclarationRef {
-  decl_ref(module_path: "extdeps.printing.fdm", decl_name: "FilamentMaterial")
+fn fs_catalog_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "extdeps.printing.fdm", decl_name: "FilamentMaterial")
 }
 
-fn fs_foreign_catalog_ref() -> DeclarationRef {
-  decl_ref(module_path: "extdeps.printing.bambu_studio", decl_name: "bambu_studio_platform_support")
+fn fs_foreign_catalog_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "extdeps.printing.bambu_studio", decl_name: "bambu_studio_platform_support")
 }
 
-fn fs_asset(id: PhysicalAssetIdentity, catalog: DeclarationRef) -> PhysicalAsset {
-  PhysicalAsset { identity: id, catalog: catalog, physical_serial: Absent, procurement: Absent }
+fn fs_asset(id: product.placement_supply.PhysicalAssetIdentity, catalog: std.decl_ref.DeclarationRef) -> product.placement_supply.PhysicalAsset {
+  product.placement_supply.PhysicalAsset { identity: id, catalog: catalog, physical_serial: Absent, procurement: Absent }
 }
 
-fn fs_roster() -> List<PhysicalAsset> {
+fn fs_roster() -> std.types.List<product.placement_supply.PhysicalAsset> {
   [fs_asset(id: fs_spool(), catalog: fs_catalog_ref()), fs_asset(id: fs_other(), catalog: fs_catalog_ref())]
 }
 
-fn fs_cost(count: Nat) -> MoneyOnce {
-  MoneyOnce { amount: money_amount_micro(count: count), currency: Usd }
+fn fs_cost(count: std.nat.Nat) -> std.measure.MoneyOnce {
+  std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: count), currency: extdeps.currency.currency.Usd }
 }
 
-fn fs_lot(id: InventoryLotIdentity, label: NonEmptyStr) -> ProcurementLot {
-  ProcurementLot {
+fn fs_lot(id: product.inventory.InventoryLotIdentity, label: std.types.NonEmptyStr) -> product.inventory.ProcurementLot {
+  product.inventory.ProcurementLot {
     identity: id,
-    receipt: ReceiptRecorded { receipt: "receipt-fs" as ProcurementReceiptIdentity },
-    catalog: CatalogRowExact { row: fs_catalog_ref() },
+    receipt: product.inventory.ReceiptRecorded { receipt: "receipt-fs" as product.placement_supply.ProcurementReceiptIdentity },
+    catalog: product.inventory.CatalogRowExact { row: fs_catalog_ref() },
     display_label: label,
     quantity_acquired: 10,
-    landed_cost: LandedCostRecorded { cost: fs_cost(count: 1000000) },
+    landed_cost: product.inventory.LandedCostRecorded { cost: fs_cost(count: 1000000) },
   }
 }
 
-fn fs_unread_lot(id: InventoryLotIdentity) -> ProcurementLot {
-  ProcurementLot {
+fn fs_unread_lot(id: product.inventory.InventoryLotIdentity) -> product.inventory.ProcurementLot {
+  product.inventory.ProcurementLot {
     identity: id,
-    receipt: ReceiptRecorded { receipt: "receipt-fs" as ProcurementReceiptIdentity },
-    catalog: CatalogRowUnread {
-      observed_family: "PLA" as NonEmptyStr,
-      read_obligation: "read the spool package SKU" as NonEmptyStr,
+    receipt: product.inventory.ReceiptRecorded { receipt: "receipt-fs" as product.placement_supply.ProcurementReceiptIdentity },
+    catalog: product.inventory.CatalogRowUnread {
+      observed_family: "PLA" as std.types.NonEmptyStr,
+      read_obligation: "read the spool package SKU" as std.types.NonEmptyStr,
     },
-    display_label: "lot-unread" as NonEmptyStr,
+    display_label: "lot-unread" as std.types.NonEmptyStr,
     quantity_acquired: 10,
-    landed_cost: LandedCostRecorded { cost: fs_cost(count: 1000000) },
+    landed_cost: product.inventory.LandedCostRecorded { cost: fs_cost(count: 1000000) },
   }
 }
 
-fn fs_prologue(id: InventoryLotIdentity) -> List<InventoryEvent> {
+fn fs_prologue(id: product.inventory.InventoryLotIdentity) -> std.types.List<product.inventory.InventoryEvent> {
   [
-    LotAcquired { lot: id },
-    LotReceived { lot: id, quantity: 10 },
-    QuantityQualified { lot: id, quantity: 10 },
+    product.inventory.LotAcquired { lot: id },
+    product.inventory.LotReceived { lot: id, quantity: 10 },
+    product.inventory.QuantityQualified { lot: id, quantity: 10 },
   ]
 }
 
-fn fs_install(lot: InventoryLotIdentity, quantity: Nat, assets: List<PhysicalAssetIdentity>) -> InventoryEvent {
-  QuantityInstalled { lot: lot, quantity: quantity, origin: InstallFromAvailable, assets: assets }
+fn fs_install(lot: product.inventory.InventoryLotIdentity, quantity: std.nat.Nat, assets: std.types.List<product.placement_supply.PhysicalAssetIdentity>) -> product.inventory.InventoryEvent {
+  product.inventory.QuantityInstalled { lot: lot, quantity: quantity, origin: product.inventory.InstallFromAvailable, assets: assets }
 }
 
-fn fs_evidence(lot: ProcurementLot, tail: List<InventoryEvent>) -> InventoryLotEvidence {
-  InventoryLotEvidence { lot: lot, events: concat(fs_prologue(id: lot.identity), tail) }
+fn fs_evidence(lot: product.inventory.ProcurementLot, tail: std.types.List<product.inventory.InventoryEvent>) -> product.inventory.InventoryLotEvidence {
+  product.inventory.InventoryLotEvidence { lot: lot, events: concat(fs_prologue(id: lot.identity), tail) }
 }
 
-fn fs_label() -> List<FilamentSupplyIdentifierObservation> {
-  [OperatorLabelObserved { asset: fs_spool(), label: "SPOOL-A" as NonEmptyStr }]
+fn fs_label() -> std.types.List<product.printed_chassis.filament_supply.FilamentSupplyIdentifierObservation> {
+  [product.printed_chassis.filament_supply.OperatorLabelObserved { asset: fs_spool(), label: "SPOOL-A" as std.types.NonEmptyStr }]
 }
 
-fn insufficient_stock_of(cause: LedgerRefusalCause, requested: Nat, held: Nat) -> Bool {
+fn insufficient_stock_of(cause: product.inventory.LedgerRefusalCause, requested: std.nat.Nat, held: std.nat.Nat) -> Bool {
   match cause {
-    InsufficientStock { position: _, requested: r, held: h } => r == requested && h == held
-    EventLotMismatch => false
-    EventBeforeAcquisition => false
-    LotAlreadyAcquired => false
-    ZeroQuantityEvent => false
-    ReservationHolderUnknown { holder: _ } => false
-    ReservationOverRelease { holder: _, requested: _, held: _ } => false
-    MoreAssetsThanUnits { assets: _, quantity: _ } => false
+    product.inventory.InsufficientStock { position: _, requested: r, held: h } => r == requested && h == held
+    product.inventory.EventLotMismatch => false
+    product.inventory.EventBeforeAcquisition => false
+    product.inventory.LotAlreadyAcquired => false
+    product.inventory.ZeroQuantityEvent => false
+    product.inventory.ReservationHolderUnknown { holder: _ } => false
+    product.inventory.ReservationOverRelease { holder: _, requested: _, held: _ } => false
+    product.inventory.MoreAssetsThanUnits { assets: _, quantity: _ } => false
   }
 }
 
-fn is_event_lot_mismatch(cause: LedgerRefusalCause) -> Bool {
+fn is_event_lot_mismatch(cause: product.inventory.LedgerRefusalCause) -> Bool {
   match cause {
-    EventLotMismatch => true
-    InsufficientStock { position: _, requested: _, held: _ } => false
-    EventBeforeAcquisition => false
-    LotAlreadyAcquired => false
-    ZeroQuantityEvent => false
-    ReservationHolderUnknown { holder: _ } => false
-    ReservationOverRelease { holder: _, requested: _, held: _ } => false
-    MoreAssetsThanUnits { assets: _, quantity: _ } => false
+    product.inventory.EventLotMismatch => true
+    product.inventory.InsufficientStock { position: _, requested: _, held: _ } => false
+    product.inventory.EventBeforeAcquisition => false
+    product.inventory.LotAlreadyAcquired => false
+    product.inventory.ZeroQuantityEvent => false
+    product.inventory.ReservationHolderUnknown { holder: _ } => false
+    product.inventory.ReservationOverRelease { holder: _, requested: _, held: _ } => false
+    product.inventory.MoreAssetsThanUnits { assets: _, quantity: _ } => false
   }
 }
 
-fn fs_assess(evidence: List<InventoryLotEvidence>, identifiers: List<FilamentSupplyIdentifierObservation>) -> FilamentSupplyAssessment {
-  assess_filament_supply(
+fn fs_assess(evidence: std.types.List<product.inventory.InventoryLotEvidence>, identifiers: std.types.List<product.printed_chassis.filament_supply.FilamentSupplyIdentifierObservation>) -> product.printed_chassis.filament_supply.FilamentSupplyAssessment {
+  product.printed_chassis.filament_supply.assess_filament_supply(
     evidence: evidence,
     asset_inventory: fs_roster(),
     requested: fs_spool(),
@@ -173,29 +117,29 @@ fn fs_assess(evidence: List<InventoryLotEvidence>, identifiers: List<FilamentSup
   )
 }
 
-fn fs_establishes_from_lot(assessment: FilamentSupplyAssessment, lot: InventoryLotIdentity) -> Bool {
+fn fs_establishes_from_lot(assessment: product.printed_chassis.filament_supply.FilamentSupplyAssessment, lot: product.inventory.InventoryLotIdentity) -> Bool {
   match assessment {
-    FilamentSupplyCandidateEstablished { candidate: c } =>
-      minted_id_eq(left: c.source_lot.identity, right: lot)
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: c } =>
+      std.minted_identity.minted_id_eq(left: c.source_lot.identity, right: lot)
         && c.source_lot.quantity_acquired == 10
         && c.asset.identity as String == "spool-fs-a"
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_the_requested_spool_binds_although_its_sibling_is_anonymous() -> Bool {
   fs_establishes_from_lot(
     assessment: fs_assess(
-      evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 2, assets: [fs_spool()])])],
+      evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 2, assets: [fs_spool()])])],
       identifiers: fs_label()
     ),
     lot: fs_lot_a()
@@ -205,7 +149,7 @@ test fn w_the_requested_spool_binds_although_its_sibling_is_anonymous() -> Bool 
 test fn w_the_requested_spool_binds_when_the_population_is_individuated() -> Bool {
   fs_establishes_from_lot(
     assessment: fs_assess(
-      evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 2, assets: [fs_spool(), fs_other()])])],
+      evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 2, assets: [fs_spool(), fs_other()])])],
       identifiers: fs_label()
     ),
     lot: fs_lot_a()
@@ -215,7 +159,7 @@ test fn w_the_requested_spool_binds_when_the_population_is_individuated() -> Boo
 test fn w_the_day_one_singleton_install_establishes_the_candidate() -> Bool {
   fs_establishes_from_lot(
     assessment: fs_assess(
-      evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
+      evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
       identifiers: fs_label()
     ),
     lot: fs_lot_a()
@@ -224,267 +168,267 @@ test fn w_the_day_one_singleton_install_establishes_the_candidate() -> Bool {
 
 test fn w_an_asset_named_twice_refuses_as_repeated() -> Bool {
   match fs_assess(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 2, assets: [fs_spool(), fs_spool()])])],
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 2, assets: [fs_spool(), fs_spool()])])],
     identifiers: fs_label()
   ) {
-    FilamentSupplySourceLotRepeated { requested: r, occurrences: n } => r as String == "spool-fs-a" && n == 2
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: r, occurrences: n } => r as String == "spool-fs-a" && n == 2
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_the_same_spool_in_two_valid_ledgers_conflicts_rather_than_picking_one() -> Bool {
   match fs_assess(
     evidence: [
-      fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])]),
-      fs_evidence(lot: fs_lot(id: fs_lot_b(), label: "lot-fs-b" as NonEmptyStr), tail: [fs_install(lot: fs_lot_b(), quantity: 1, assets: [fs_spool()])]),
+      fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])]),
+      fs_evidence(lot: fs_lot(id: fs_lot_b(), label: "lot-fs-b" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_b(), quantity: 1, assets: [fs_spool()])]),
     ],
     identifiers: fs_label()
   ) {
-    FilamentSupplySourceLotConflict { requested: r, first_lot: f, further_lots: rest } =>
-      r as String == "spool-fs-a" && minted_id_eq(left: f, right: fs_lot_a()) && count(rest) == 1
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: r, first_lot: f, further_lots: rest } =>
+      r as String == "spool-fs-a" && std.minted_identity.minted_id_eq(left: f, right: fs_lot_a()) && count(rest) == 1
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_a_spool_no_admitted_event_names_is_unobserved() -> Bool {
   match fs_assess(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 2, assets: [fs_other()])])],
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 2, assets: [fs_other()])])],
     identifiers: fs_label()
   ) {
-    FilamentSupplySourceLotUnobserved { requested: r } => r as String == "spool-fs-a"
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: r } => r as String == "spool-fs-a"
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_a_refused_ledger_cannot_establish_a_source_lot() -> Bool {
   match fs_assess(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 11, assets: [fs_spool()])])],
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 11, assets: [fs_spool()])])],
     identifiers: fs_label()
   ) {
-    FilamentSupplyLedgerEvidenceUnavailable { requested: r, lot: l, cause: c, event_ordinal: _, event_label: _ } =>
-      r as String == "spool-fs-a" && minted_id_eq(left: l, right: fs_lot_a()) && insufficient_stock_of(cause: c, requested: 11, held: 10)
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: r, lot: l, cause: c, event_ordinal: _, event_label: _ } =>
+      r as String == "spool-fs-a" && std.minted_identity.minted_id_eq(left: l, right: fs_lot_a()) && insufficient_stock_of(cause: c, requested: 11, held: 10)
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_an_event_naming_a_foreign_lot_cannot_establish_a_source_lot() -> Bool {
   match fs_assess(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_b(), quantity: 1, assets: [fs_spool()])])],
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_b(), quantity: 1, assets: [fs_spool()])])],
     identifiers: fs_label()
   ) {
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: c, event_ordinal: _, event_label: _ } =>
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: c, event_ordinal: _, event_label: _ } =>
       is_event_lot_mismatch(cause: c)
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_a_spool_absent_from_the_roster_refuses() -> Bool {
-  match assess_filament_supply(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
+  match product.printed_chassis.filament_supply.assess_filament_supply(
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
     asset_inventory: [],
     requested: fs_spool(),
     identifier_evidence: fs_label()
   ) {
-    FilamentSupplyAssetAbsent { requested: r } => r as String == "spool-fs-a"
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: r } => r as String == "spool-fs-a"
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_a_spool_listed_twice_in_the_roster_refuses() -> Bool {
-  match assess_filament_supply(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
+  match product.printed_chassis.filament_supply.assess_filament_supply(
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
     asset_inventory: [fs_asset(id: fs_spool(), catalog: fs_catalog_ref()), fs_asset(id: fs_spool(), catalog: fs_catalog_ref())],
     requested: fs_spool(),
     identifier_evidence: fs_label()
   ) {
-    FilamentSupplyAssetDuplicate { requested: r, matches: n } => r as String == "spool-fs-a" && n == 2
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: r, matches: n } => r as String == "spool-fs-a" && n == 2
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_a_lot_whose_catalog_was_never_read_still_establishes_the_candidate() -> Bool {
   match fs_assess(
-    evidence: [InventoryLotEvidence {
+    evidence: [(product.inventory.InventoryLotEvidence {
       lot: fs_unread_lot(id: fs_lot_a()),
       events: concat(fs_prologue(id: fs_lot_a()), [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])]),
-    }],
+    })],
     identifiers: fs_label()
   ) {
-    FilamentSupplyCandidateEstablished { candidate: c } =>
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: c } =>
       match c.product_standing {
-        FilamentProductRowUnread { observed_family: f } => f as String == "PLA"
-        FilamentProductRowCited { module_path: _, decl_name: _ } => false
+        product.printed_chassis.filament_supply.FilamentProductRowUnread { observed_family: f } => f as String == "PLA"
+        product.printed_chassis.filament_supply.FilamentProductRowCited { module_path: _, decl_name: _ } => false
       }
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_a_lot_with_a_cited_catalog_row_reports_the_citation() -> Bool {
   match fs_assess(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
     identifiers: fs_label()
   ) {
-    FilamentSupplyCandidateEstablished { candidate: c } =>
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: c } =>
       match c.product_standing {
-        FilamentProductRowCited { module_path: m, decl_name: d } =>
+        product.printed_chassis.filament_supply.FilamentProductRowCited { module_path: m, decl_name: d } =>
           m as String == "extdeps.printing.fdm" && d as String == "FilamentMaterial"
-        FilamentProductRowUnread { observed_family: _ } => false
+        product.printed_chassis.filament_supply.FilamentProductRowUnread { observed_family: _ } => false
       }
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_an_asset_whose_catalog_disagrees_with_its_lot_refuses() -> Bool {
-  match assess_filament_supply(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
+  match product.printed_chassis.filament_supply.assess_filament_supply(
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
     asset_inventory: [fs_asset(id: fs_spool(), catalog: fs_foreign_catalog_ref())],
     requested: fs_spool(),
     identifier_evidence: fs_label()
   ) {
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: e, asset_module: f } =>
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: e, asset_module: f } =>
       e as String == "extdeps.printing.fdm" && f as String == "extdeps.printing.bambu_studio"
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_a_spool_with_no_identifier_evidence_refuses() -> Bool {
   match fs_assess(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
     identifiers: []
   ) {
-    FilamentSupplyIdentifierUnestablished { requested: r } => r as String == "spool-fs-a"
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: r } => r as String == "spool-fs-a"
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }
 
 test fn w_two_disagreeing_rfid_reads_refuse() -> Bool {
   match fs_assess(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
     identifiers: [
-      ManufacturerRfidObserved { asset: fs_spool(), tag: "RFID-9001" as NonEmptyStr },
-      ManufacturerRfidObserved { asset: fs_spool(), tag: "RFID-9002" as NonEmptyStr },
+      (product.printed_chassis.filament_supply.ManufacturerRfidObserved { asset: fs_spool(), tag: "RFID-9001" as std.types.NonEmptyStr }),
+      (product.printed_chassis.filament_supply.ManufacturerRfidObserved { asset: fs_spool(), tag: "RFID-9002" as std.types.NonEmptyStr }),
     ]
   ) {
-    FilamentSupplyIdentifierConflict { requested: r, distinct_values: n } => r as String == "spool-fs-a" && n == 2
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: r, distinct_values: n } => r as String == "spool-fs-a" && n == 2
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: _, observed_subject: _ } => false
   }
 }
 
 test fn w_an_rfid_tag_and_an_unrelated_operator_label_both_stand() -> Bool {
   fs_establishes_from_lot(
     assessment: fs_assess(
-      evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
+      evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
       identifiers: [
-        ManufacturerRfidObserved { asset: fs_spool(), tag: "RFID-9001" as NonEmptyStr },
-        OperatorLabelObserved { asset: fs_spool(), label: "SPOOL-A" as NonEmptyStr },
+        product.printed_chassis.filament_supply.ManufacturerRfidObserved { asset: fs_spool(), tag: "RFID-9001" as std.types.NonEmptyStr },
+        product.printed_chassis.filament_supply.OperatorLabelObserved { asset: fs_spool(), label: "SPOOL-A" as std.types.NonEmptyStr },
       ]
     ),
     lot: fs_lot_a()
@@ -493,20 +437,20 @@ test fn w_an_rfid_tag_and_an_unrelated_operator_label_both_stand() -> Bool {
 
 test fn w_identifier_evidence_naming_another_spool_refuses() -> Bool {
   match fs_assess(
-    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
-    identifiers: [OperatorLabelObserved { asset: fs_other(), label: "SPOOL-B" as NonEmptyStr }]
+    evidence: [fs_evidence(lot: fs_lot(id: fs_lot_a(), label: "lot-fs-a" as std.types.NonEmptyStr), tail: [fs_install(lot: fs_lot_a(), quantity: 1, assets: [fs_spool()])])],
+    identifiers: [(product.printed_chassis.filament_supply.OperatorLabelObserved { asset: fs_other(), label: "SPOOL-B" as std.types.NonEmptyStr })]
   ) {
-    FilamentSupplyIdentifierForeignSubject { requested: r, observed_subject: o } =>
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierForeignSubject { requested: r, observed_subject: o } =>
       r as String == "spool-fs-a" && o as String == "spool-fs-b"
-    FilamentSupplyCandidateEstablished { candidate: _ } => false
-    FilamentSupplyAssetAbsent { requested: _ } => false
-    FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
-    FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
-    FilamentSupplySourceLotUnobserved { requested: _ } => false
-    FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
-    FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
-    FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
-    FilamentSupplyIdentifierUnestablished { requested: _ } => false
-    FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCandidateEstablished { candidate: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetAbsent { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyLedgerEvidenceUnavailable { requested: _, lot: _, cause: _, event_ordinal: _, event_label: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotUnobserved { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotRepeated { requested: _, occurrences: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplySourceLotConflict { requested: _, first_lot: _, further_lots: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyCatalogModuleMismatch { requested: _, lot_module: _, asset_module: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierUnestablished { requested: _ } => false
+    product.printed_chassis.filament_supply.FilamentSupplyIdentifierConflict { requested: _, distinct_values: _ } => false
   }
 }

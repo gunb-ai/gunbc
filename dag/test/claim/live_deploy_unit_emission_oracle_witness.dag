@@ -1,161 +1,55 @@
 module test.claim.live_deploy_unit_emission_oracle_witness
 
-import gunbc.live_deploy.serve_binary { fixed_serve_binary_path, admit_fixed_serve_path, AdmittedServeBinarySource, SeedBuiltAtRevision, SourceUndeclared }
-import std.types { Bool, String, NonEmptyStr, CommitSha, List, Port, Int }
-import std.optional { Present, Absent }
-import gunbc.auth.approval_device_crypto_client { device_crypto_readback_expectation }
-import gunbc.auth.approval_device_crypto_realization { DeviceCryptoGate, DeviceCryptoGateOpen, DeviceCryptoGateRefused, DeviceCryptoRequirement, DeviceCryptoExpectation, device_crypto_gate, approval_device_crypto_realization }
-import gunbc.auth.tracker_web_oauth_client { tracker_web_oidc_serve_placement, TrackerWebOidcServeReady }
-import gunbc.auth.oidc_deployment_config { oidc_config_env_var }
-import std.measure { ByteSize, byte_size_count, second_count }
-import std.layout { render }
-import gunbc.live_deploy.slice_bounds {
-  live_deploy_slice_memory_max,
-  live_deploy_slice_memory_high,
-  live_deploy_slice_memory_swap_max,
-  approval_broker_slice_memory_max,
-  approval_broker_slice_memory_high,
-  repository_convergence_slice_memory_max,
-  repository_convergence_slice_memory_high,
-  repository_convergence_slice_memory_swap_max,
-  user_work_slice_memory_max_of, user_work_slice_memory_high_of, user_work_slice_memory_swap_max,
-  UserWorkSliceHighDerived, UserWorkSliceHighGapExceedsMax,
-  attempt_worker_slice_memory_max, attempt_worker_slice_memory_high,
-}
-import gunbc.live_deploy.user_work_pool_slots { user_work_pool_slots, UserWorkPoolSlotsDerived }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
-import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
-import gunbc.live_deploy.belt_cadence { belt_tick_run_bound, instance_obligation_run_bound, belt_credential_recovery_backstop, belt_standings_refresh_backstop, belt_standings_refresh_staleness_horizon, belt_pair_delivery_backstop }
-import gunbc.roadmap.roadmap_belt_obligation { LaunchObligation }
-import gunbc.live_deploy.emit {
-  emit_slice_unit_doc, live_deploy_protocol, serve_grammar_refused_poison, emit_belt_service_unit_doc, emit_systemd_unit_doc, live_deploy_belt_service_unit_file, live_deploy_belt_exit_path_unit_file, live_deploy_belt_answer_path_unit_file, live_deploy_belt_exit_drain_service_unit_file, live_deploy_belt_discovery_service_unit_file, live_deploy_belt_credential_recovery_unit_file, live_deploy_belt_credential_recovery_timer_unit_file, live_deploy_belt_standings_refresh_unit_file, live_deploy_belt_standings_refresh_timer_unit_file, live_deploy_belt_pair_delivery_unit_file, live_deploy_belt_pair_delivery_timer_unit_file, live_deploy_serve_unit_emission, LiveDeployServeUnitEmitted, LiveDeployServeUnitOidcReadbackRefused, LiveDeployServeUnitGrammarRefused, live_deploy_slice_unit_file, user_manager_environment_directives, ingress_limit_ms, emit_approval_broker_unit_doc, approval_broker_slice_unit_file, repository_convergence_slice_unit_file, emit_repository_convergence_slice_unit_doc, user_work_slice_unit_file_for_host_ceiling, UserWorkSliceUnitFileReady, UserWorkSliceUnitFileRefused, attempt_worker_slice_unit_file, AttemptWorkerSliceUnitFileReady, AttemptWorkerSliceUnitFileRefused, live_deploy_approval_broker_unit_file, emit_tree_remote_unit_doc, tree_remote_convergence_oneshot,
-  emit_device_crypto_sidecar_unit_doc, device_crypto_sidecar_binary_path, approval_broker_unit_emission, BrokerUnitBound,
-}
-import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding,
-  RevisionBoundAtEmission,
-  release_locus_binary_path,
-}
-import test.claim.live_deploy.apply_emission_projection { pipeline_steps_text }
-import gunbc.auth.approval_device_crypto_client { approval_device_crypto_sidecar_host, approval_device_crypto_sidecar_port }
-import gunbc.live_deploy.spec {
-  DeploymentSpec,
-  DeploymentServiceConfig,
-  deployment_slice_unit_name,
-  deployment_belt_service_unit_name,
-  deployment_belt_exit_drain_service_unit_name, deployment_belt_exit_drain_service_unit_path, deployment_belt_unit_install_target, deployment_belt_discovery_service_unit_name,
-  deployment_belt_credential_recovery_unit_name,
-  deployment_belt_credential_recovery_timer_unit_name,
-  deployment_belt_standings_refresh_unit_name,
-  deployment_pair_delivery_unit_name,
-  gunbc_approval_broker_slice_unit_name,
-  gunbc_repository_convergence_slice_unit_name,
-  gunbc_approval_broker_unit_name,
-}
-import gunbc.auth.approval_broker_endpoint { approval_broker_listen_port }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import test.claim.live_deploy.serve_binary_spec_fixture { spec_with_serve_binary }
-import gunbc.live_deploy.repository_convergence_placement {
-  convergence_unit_doc,
-  convergence_unit_start_timeout,
-  convergence_oneshot_rendering,
-  ConvergenceUnitRendered,
-  ConvergenceUnitPlacementRefused,
-}
-import extdeps.systemd { MemoryMax, MemoryHigh, MemorySwapMax, systemd_time_span_of_seconds }
-import extdeps.http.server { HttpServerListenConfig }
-import std.algebra { for_all }
-import extdeps.systemd.unit_file {
-  systemd_unit_file_lines,
-  SystemdUnitFile,
-  ServiceUnitFile,
-  TimerUnitFile,
-  SliceUnitFile,
-  SystemdInstallSection,
-  NotInstallable,
-  Installable,
-  SystemdUnitDirective,
-  Description,
-  After,
-  Wants,
-  SystemdServiceDirective,
-  ServiceType, OneshotMode, SimpleMode,
-  ExecStart,
-  Restart,
-  Environment,
-  EnvironmentFile,
-  WorkingDirectory,
-  ServiceUser,
-  ServiceGroup,
-  ServiceSlice,
-  TimeoutStartSec,
-  SystemdTimerDirective,
-  TimerUnit,
-  OnBootSec,
-  OnUnitInactiveSec,
-  AccuracySec,
-  SystemdInstallDirective,
-  WantedBy,
-  SystemdSliceDirective,
-  DirectiveByteCount,
-  serialize_systemd_unit_file,
-}
-import gunbc.host.host_layout { belt_spawn_workdir_env_var, publication_answer_dir, }
 
-import gunbc.spool_queue { SpoolAttemptExit, SpoolAttemptUnit, SpoolPublication, SpoolRole, RolePending, RoleRefused, spool_open, spool_role_path, SpoolKind, spool_role_dirs, spool_watched_roles, spool_declared_roles }
-import gunbc.live_deploy.apply_legs { ApplyLegCommand, ApplyLegInstallDirectory, DeployApplyLeg, deploy_apply_attempt_spool_legs, deploy_apply_publication_legs, deploy_apply_belt_legs, deploy_apply_user_work_slice_unit_file }
-import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv4 }
-import gunbc.live_deploy.emit { live_deploy_publication_path_unit_file, live_deploy_attempt_unit_drain_path_unit_file }
 
-fn live_spec() -> DeploymentSpec {
-  deployment_spec_srv1()
+fn live_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.desired.deployment_spec_srv1()
 }
 
-fn live_revision() -> ReleaseRevisionBinding {
-  RevisionBoundAtEmission { revision: "b2dd729f92954e50e3d8d9bbd65022c2d58f14dd" as CommitSha }
+fn live_revision() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "b2dd729f92954e50e3d8d9bbd65022c2d58f14dd" as std.types.CommitSha }
 }
 
 test fn the_belt_service_unit_matches_the_deployed_bytes() -> Bool {
-  let emitted = render(doc: emit_belt_service_unit_doc(spec: live_spec()), proto: live_deploy_protocol)
+  let emitted = std.layout.render(doc: gunbc.live_deploy.emit.emit_belt_service_unit_doc(spec: live_spec()), proto: gunbc.live_deploy.emit.live_deploy_protocol)
   emitted == "[Unit]\nDescription=gunbc roadmap belt launch (queues the one launch obligation: admission, spawn, teardown, discovery)\nAfter=network-online.target\nWants=network-online.target\nOnSuccess=gunbc-roadmap-belt-credential-recovery.service\nOnFailure=gunbc-roadmap-belt-credential-recovery.service\n\n[Service]\nType=oneshot\nTimeoutStartSec=2700s\nUser=briansrls\nGroup=briansrls\nSlice=gunbc-roadmap.slice\nWorkingDirectory=/opt/gunbc/gunbc\nEnvironment=GUNBC_BELT_SPAWN_WORKDIR=/opt/gunbc/gunbc\nEnvironment=XDG_RUNTIME_DIR=/run/user/1000\nEnvironment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus\nExecStart=/opt/gunbc/bin/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/roadmap/roadmap_belt_tick_cli.dag --function belt_launch_enqueue_cli\n"
 }
 
 test fn the_belt_service_unit_carries_the_per_tick_watchdog_bound() -> Bool {
   service_has(
-    file: live_deploy_belt_service_unit_file(spec: live_spec()),
-    target: TimeoutStartSec { duration: systemd_time_span_of_seconds(d: instance_obligation_run_bound(kind: LaunchObligation)) },
+    file: gunbc.live_deploy.emit.live_deploy_belt_service_unit_file(spec: live_spec()),
+    target: extdeps.systemd.unit_file.TimeoutStartSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.instance_obligation_run_bound(kind: gunbc.roadmap.roadmap_belt_obligation.LaunchObligation)) },
   )
 }
 
 
 test fn the_serve_unit_matches_the_deployed_bytes() -> Bool {
   let spec = live_spec()
-  match tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
-    TrackerWebOidcServeReady { config: cfg } =>
-      service_has(file: serve_file(), target: Environment { assignment: join([oidc_config_env_var as String, "=", cfg.config_path as String], "") as NonEmptyStr })
+  match gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeReady { config: cfg } =>
+      service_has(file: serve_file(), target: extdeps.systemd.unit_file.Environment { assignment: join([gunbc.auth.oidc_deployment_config.oidc_config_env_var as String, "=", cfg.config_path as String], "") as std.types.NonEmptyStr })
     _ => false
   }
 }
 
 test fn the_slice_unit_matches_the_deployed_bytes() -> Bool {
-  let emitted = render(doc: emit_slice_unit_doc(spec: live_spec()), proto: live_deploy_protocol)
+  let emitted = std.layout.render(doc: gunbc.live_deploy.emit.emit_slice_unit_doc(spec: live_spec()), proto: gunbc.live_deploy.emit.live_deploy_protocol)
   emitted == "[Unit]\nDescription=gunbc deployment cgroup bound for gunbc-roadmap.service\n\n[Slice]\nMemoryMax=56908316672\nMemoryHigh=52613349376\nMemorySwapMax=0\n"
 }
 
 
 test fn the_approval_broker_unit_would_install_these_bytes() -> Bool {
-  match approval_broker_unit_emission(spec: live_spec()) {
-    BrokerUnitBound { url: broker_base_url } => the_approval_broker_unit_bytes_check(broker_base_url: broker_base_url)
+  match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: live_spec()) {
+    gunbc.live_deploy.emit.BrokerUnitBound { url: broker_base_url } => the_approval_broker_unit_bytes_check(broker_base_url: broker_base_url)
     _ => false
   }
 }
 
-fn the_approval_broker_unit_bytes_check(broker_base_url: NonEmptyStr) -> Bool {
-  let emitted = render(doc: emit_approval_broker_unit_doc(spec: live_spec(), revision: live_revision(), broker_base_url: broker_base_url), proto: live_deploy_protocol)
+fn the_approval_broker_unit_bytes_check(broker_base_url: std.types.NonEmptyStr) -> Bool {
+  let emitted = std.layout.render(doc: gunbc.live_deploy.emit.emit_approval_broker_unit_doc(spec: live_spec(), revision: live_revision(), broker_base_url: broker_base_url), proto: gunbc.live_deploy.emit.live_deploy_protocol)
   let budgets = join([
-    match ingress_limit_ms(limit: live_spec().approval_broker.serve_cpu_limit) { Present { value: c } => concat(" --arg cpu_limit_ms=", to_string(value: c))  Absent => "" },
-    match ingress_limit_ms(limit: live_spec().approval_broker.serve_wall_limit) { Present { value: w } => concat(" --arg wall_limit_ms=", to_string(value: w))  Absent => "" },
+    match gunbc.live_deploy.emit.ingress_limit_ms(limit: live_spec().approval_broker.serve_cpu_limit) { std.optional.Present { value: c } => concat(" --arg cpu_limit_ms=", to_string(value: c))  std.optional.Absent => "" },
+    match gunbc.live_deploy.emit.ingress_limit_ms(limit: live_spec().approval_broker.serve_wall_limit) { std.optional.Present { value: w } => concat(" --arg wall_limit_ms=", to_string(value: w))  std.optional.Absent => "" },
   ], "")
   emitted == join([
     "[Unit]\nDescription=gunbc approval broker HTTP server (gunbc run, ingress binding)\nAfter=network-online.target tailscaled.service gunbc-device-crypto-sidecar.service\nWants=network-online.target gunbc-device-crypto-sidecar.service\n\n[Service]\nType=simple\nUser=briansrls\nGroup=briansrls\nSlice=gunbc-approval-broker.slice\nWorkingDirectory=/opt/gunbc/approval-broker/releases/b2dd729f92954e50e3d8d9bbd65022c2d58f14dd\nEnvironmentFile=/opt/gunbc/approval-broker/releases/b2dd729f92954e50e3d8d9bbd65022c2d58f14dd/device-crypto-deployed-digest.env\nEnvironment=GUNBC_WORKSPACE_ROOT=/opt/gunbc/approval-broker/releases/b2dd729f92954e50e3d8d9bbd65022c2d58f14dd\nEnvironment=GUNBC_APPROVAL_BROKER_BASE_URL=https://srv1.tailecbe08.ts.net\nExecStart=/opt/gunbc/approval-broker/releases/b2dd729f92954e50e3d8d9bbd65022c2d58f14dd/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/auth/approval_broker_ingress.dag --function approval_broker_ingress --arg handler=approval_broker_handle --arg listener=tcp:127.0.0.1:8085 --arg release_revision=b2dd729f92954e50e3d8d9bbd65022c2d58f14dd",
@@ -165,10 +59,10 @@ fn the_approval_broker_unit_bytes_check(broker_base_url: NonEmptyStr) -> Bool {
 }
 
 test fn the_sidecar_unit_would_install_these_bytes() -> Bool {
-  let emitted = render(doc: emit_device_crypto_sidecar_unit_doc(spec: live_spec(), revision: live_revision()), proto: live_deploy_protocol)
+  let emitted = std.layout.render(doc: gunbc.live_deploy.emit.emit_device_crypto_sidecar_unit_doc(spec: live_spec(), revision: live_revision()), proto: gunbc.live_deploy.emit.live_deploy_protocol)
   emitted == join([
     "[Unit]\nDescription=gunbc device-crypto verifier sidecar (native ingress binding)\nAfter=network-online.target\n\n[Service]\nType=simple\nUser=briansrls\nGroup=briansrls\nSlice=gunbc-approval-broker.slice\nWorkingDirectory=/opt/gunbc/approval-broker/releases/b2dd729f92954e50e3d8d9bbd65022c2d58f14dd\nExecStart=/opt/gunbc/approval-broker/releases/b2dd729f92954e50e3d8d9bbd65022c2d58f14dd/approval_device_crypto_serve --arg handler=approval_device_crypto_handle --arg listener=tcp:",
-    approval_device_crypto_sidecar_host as String, ":", to_string(approval_device_crypto_sidecar_port as Int),
+    gunbc.auth.approval_device_crypto_client.approval_device_crypto_sidecar_host as String, ":", to_string(gunbc.auth.approval_device_crypto_client.approval_device_crypto_sidecar_port as Int),
     " --arg release_revision=b2dd729f92954e50e3d8d9bbd65022c2d58f14dd --arg cpu_limit_ms=30000 --arg wall_limit_ms=30000\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n",
   ], "")
 }
@@ -179,72 +73,72 @@ test fn the_broker_inherits_the_roadmap_evaluation_caps() -> Bool {
 }
 
 test fn the_broker_and_the_roadmap_join_different_slices() -> Bool {
-  match approval_broker_unit_emission(spec: live_spec()) {
-    BrokerUnitBound { url: broker_base_url } => the_broker_and_the_roadmap_join_different_slices_check(broker_base_url: broker_base_url)
+  match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: live_spec()) {
+    gunbc.live_deploy.emit.BrokerUnitBound { url: broker_base_url } => the_broker_and_the_roadmap_join_different_slices_check(broker_base_url: broker_base_url)
     _ => false
   }
 }
 
-fn the_broker_and_the_roadmap_join_different_slices_check(broker_base_url: NonEmptyStr) -> Bool {
-  let broker = live_deploy_approval_broker_unit_file(spec: live_spec(), revision: live_revision(), broker_base_url: broker_base_url)
+fn the_broker_and_the_roadmap_join_different_slices_check(broker_base_url: std.types.NonEmptyStr) -> Bool {
+  let broker = gunbc.live_deploy.emit.live_deploy_approval_broker_unit_file(spec: live_spec(), revision: live_revision(), broker_base_url: broker_base_url)
   let roadmap = serve_file()
-  service_has(file: broker, target: ServiceSlice { name: gunbc_approval_broker_slice_unit_name })
-    && !service_has(file: roadmap, target: ServiceSlice { name: gunbc_approval_broker_slice_unit_name })
-    && !service_has(file: broker, target: ServiceSlice { name: deployment_slice_unit_name(names: live_spec().names) })
+  service_has(file: broker, target: extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.gunbc_approval_broker_slice_unit_name })
+    && !service_has(file: roadmap, target: extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.gunbc_approval_broker_slice_unit_name })
+    && !service_has(file: broker, target: extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: live_spec().names) })
 }
 
 test fn the_broker_and_the_roadmap_bind_different_ports() -> Bool {
   !(live_spec().approval_broker.listen.port == live_spec().service.listen.port)
-    && live_spec().approval_broker.listen.port == approval_broker_listen_port
+    && live_spec().approval_broker.listen.port == gunbc.auth.approval_broker_endpoint.approval_broker_listen_port
 }
 
 test fn the_broker_slice_bound_is_not_the_roadmap_deployment_bound() -> Bool {
-  byte_size_count(b: approval_broker_slice_memory_max) < byte_size_count(b: live_deploy_slice_memory_max)
-    && slice_has_bytes(file: approval_broker_slice_unit_file(), target: approval_broker_slice_memory_max, as_max: true)
+  std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_max) < std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_max)
+    && slice_has_bytes(file: gunbc.live_deploy.emit.approval_broker_slice_unit_file(), target: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_max, as_max: true)
 }
 
 test fn both_served_slices_deny_swap_from_the_same_row() -> Bool {
-  let expected = join(["MemorySwapMax=", to_string(byte_size_count(b: live_deploy_slice_memory_swap_max))], "")
-  string_contains(s: serialize_systemd_unit_file(file: approval_broker_slice_unit_file()), pattern: expected)
-    && string_contains(s: render(doc: emit_slice_unit_doc(spec: live_spec()), proto: live_deploy_protocol), pattern: expected)
+  let expected = join(["MemorySwapMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_swap_max))], "")
+  string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.approval_broker_slice_unit_file()), pattern: expected)
+    && string_contains(s: std.layout.render(doc: gunbc.live_deploy.emit.emit_slice_unit_doc(spec: live_spec()), proto: gunbc.live_deploy.emit.live_deploy_protocol), pattern: expected)
 }
 
 test fn the_convergence_slice_carries_its_own_bounds() -> Bool {
-  let file = repository_convergence_slice_unit_file()
-  let text = render(doc: emit_repository_convergence_slice_unit_doc(), proto: live_deploy_protocol)
-  slice_has_bytes(file: file, target: repository_convergence_slice_memory_max, as_max: true)
-    && slice_has_bytes(file: file, target: repository_convergence_slice_memory_high, as_max: false)
-    && byte_size_count(b: repository_convergence_slice_memory_high) < byte_size_count(b: repository_convergence_slice_memory_max)
-    && string_contains(s: text, pattern: join(["MemorySwapMax=", to_string(byte_size_count(b: repository_convergence_slice_memory_swap_max))], ""))
+  let file = gunbc.live_deploy.emit.repository_convergence_slice_unit_file()
+  let text = std.layout.render(doc: gunbc.live_deploy.emit.emit_repository_convergence_slice_unit_doc(), proto: gunbc.live_deploy.emit.live_deploy_protocol)
+  slice_has_bytes(file: file, target: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_max, as_max: true)
+    && slice_has_bytes(file: file, target: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_high, as_max: false)
+    && std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_high) < std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_max)
+    && string_contains(s: text, pattern: join(["MemorySwapMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_swap_max))], ""))
 }
 
 test fn the_attempt_worker_slice_carries_the_appropriation_and_forbids_swap() -> Bool {
-  match attempt_worker_slice_unit_file() {
-    AttemptWorkerSliceUnitFileRefused { cause: _ } => false
-    AttemptWorkerSliceUnitFileReady { file } =>
-      match attempt_worker_slice_memory_high() {
-        UserWorkSliceHighGapExceedsMax => false
-        UserWorkSliceHighDerived { bytes: high } =>
-          slice_has_bytes(file: file, target: attempt_worker_slice_memory_max, as_max: true)
+  match gunbc.live_deploy.emit.attempt_worker_slice_unit_file() {
+    gunbc.live_deploy.emit.AttemptWorkerSliceUnitFileRefused { cause: _ } => false
+    gunbc.live_deploy.emit.AttemptWorkerSliceUnitFileReady { file } =>
+      match gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_high() {
+        gunbc.live_deploy.slice_bounds.UserWorkSliceHighGapExceedsMax => false
+        gunbc.live_deploy.slice_bounds.UserWorkSliceHighDerived { bytes: high } =>
+          slice_has_bytes(file: file, target: gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_max, as_max: true)
             && slice_has_bytes(file: file, target: high, as_max: false)
-            && string_contains(s: serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(byte_size_count(b: live_deploy_slice_memory_swap_max))], ""))
+            && string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_swap_max))], ""))
       }
   }
 }
 
 test fn the_user_work_slice_carries_pool_derived_bounds_and_forbids_swap() -> Bool {
-  match user_work_pool_slots() {
-    UserWorkPoolSlotsDerived { slots } => {
-      let max = user_work_slice_memory_max_of(slots: slots)
-      match user_work_slice_unit_file_for_host_ceiling(memory_max: max) {
-        UserWorkSliceUnitFileRefused { cause: _ } => false
-        UserWorkSliceUnitFileReady { file } =>
-          match user_work_slice_memory_high_of(memory_max: max) {
-            UserWorkSliceHighGapExceedsMax => false
-            UserWorkSliceHighDerived { bytes: high } =>
+  match gunbc.live_deploy.user_work_pool_slots.user_work_pool_slots() {
+    gunbc.live_deploy.user_work_pool_slots.UserWorkPoolSlotsDerived { slots } => {
+      let max = gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: slots)
+      match gunbc.live_deploy.emit.user_work_slice_unit_file_for_host_ceiling(memory_max: max) {
+        gunbc.live_deploy.emit.UserWorkSliceUnitFileRefused { cause: _ } => false
+        gunbc.live_deploy.emit.UserWorkSliceUnitFileReady { file } =>
+          match gunbc.live_deploy.slice_bounds.user_work_slice_memory_high_of(memory_max: max) {
+            gunbc.live_deploy.slice_bounds.UserWorkSliceHighGapExceedsMax => false
+            gunbc.live_deploy.slice_bounds.UserWorkSliceHighDerived { bytes: high } =>
               slice_has_bytes(file: file, target: max, as_max: true)
                 && slice_has_bytes(file: file, target: high, as_max: false)
-                && string_contains(s: serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(byte_size_count(b: user_work_slice_memory_swap_max))], ""))
+                && string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_swap_max))], ""))
           }
       }
     }
@@ -252,81 +146,81 @@ test fn the_user_work_slice_carries_pool_derived_bounds_and_forbids_swap() -> Bo
 }
 
 test fn the_apply_plan_renders_the_slice_for_a_carved_host_at_its_reservation() -> Bool {
-  let ceiling = user_work_slice_memory_max_for_host(host: operator_host_srv4)
-  byte_size_count(b: ceiling) > 0
-    && match deploy_apply_user_work_slice_unit_file(host: operator_host_srv4) {
-         UserWorkSliceUnitFileRefused { cause: _ } => false
-         UserWorkSliceUnitFileReady { file } =>
+  let ceiling = gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  std.measure.byte_size_count(b: ceiling) > 0
+    && match gunbc.live_deploy.apply_legs.deploy_apply_user_work_slice_unit_file(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+         gunbc.live_deploy.emit.UserWorkSliceUnitFileRefused { cause: _ } => false
+         gunbc.live_deploy.emit.UserWorkSliceUnitFileReady { file } =>
            slice_has_bytes(file: file, target: ceiling, as_max: true)
-             && string_contains(s: serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(byte_size_count(b: user_work_slice_memory_swap_max))], ""))
+             && string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_swap_max))], ""))
        }
 }
 
 test fn the_apply_plan_renders_the_slice_for_an_uncarved_host_at_its_pool_value() -> Bool {
-  match user_work_pool_slots() {
-    UserWorkPoolSlotsDerived { slots } => {
-      let pool = user_work_slice_memory_max_of(slots: slots)
-      byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv2)) == byte_size_count(b: pool)
-        && match deploy_apply_user_work_slice_unit_file(host: operator_host_srv2) {
-             UserWorkSliceUnitFileRefused { cause: _ } => false
-             UserWorkSliceUnitFileReady { file } =>
+  match gunbc.live_deploy.user_work_pool_slots.user_work_pool_slots() {
+    gunbc.live_deploy.user_work_pool_slots.UserWorkPoolSlotsDerived { slots } => {
+      let pool = gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: slots)
+      std.measure.byte_size_count(b: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) == std.measure.byte_size_count(b: pool)
+        && match gunbc.live_deploy.apply_legs.deploy_apply_user_work_slice_unit_file(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+             gunbc.live_deploy.emit.UserWorkSliceUnitFileRefused { cause: _ } => false
+             gunbc.live_deploy.emit.UserWorkSliceUnitFileReady { file } =>
                slice_has_bytes(file: file, target: pool, as_max: true)
-                 && string_contains(s: serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(byte_size_count(b: user_work_slice_memory_swap_max))], ""))
+                 && string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_swap_max))], ""))
            }
     }
   }
 }
 
-fn belt_service_file() -> SystemdUnitFile {
-  live_deploy_belt_service_unit_file(spec: live_spec())
+fn belt_service_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  gunbc.live_deploy.emit.live_deploy_belt_service_unit_file(spec: live_spec())
 }
 
-fn service_has(file: SystemdUnitFile, target: SystemdServiceDirective) -> Bool {
+fn service_has(file: extdeps.systemd.unit_file.SystemdUnitFile, target: extdeps.systemd.unit_file.SystemdServiceDirective) -> Bool {
   match file {
-    ServiceUnitFile { unit: _, service: s, install: _ } => has_directive(dirs: s, target: target)
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: s, install: _ } => has_directive(dirs: s, target: target)
     _ => false
   }
 }
 
-fn unit_has(file: SystemdUnitFile, target: SystemdUnitDirective) -> Bool {
+fn unit_has(file: extdeps.systemd.unit_file.SystemdUnitFile, target: extdeps.systemd.unit_file.SystemdUnitDirective) -> Bool {
   match file {
-    ServiceUnitFile { unit: u, service: _, install: _ } => has_directive_unit(dirs: u, target: target)
-    TimerUnitFile { unit: u, timer: _, install: _ } => has_directive_unit(dirs: u, target: target)
-    SliceUnitFile { unit: u, slice: _, install: _ } => has_directive_unit(dirs: u, target: target)
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: u, service: _, install: _ } => has_directive_unit(dirs: u, target: target)
+    extdeps.systemd.unit_file.TimerUnitFile { unit: u, timer: _, install: _ } => has_directive_unit(dirs: u, target: target)
+    extdeps.systemd.unit_file.SliceUnitFile { unit: u, slice: _, install: _ } => has_directive_unit(dirs: u, target: target)
     PathUnitFile { unit: u, path: _, install: _ } => has_directive_unit(dirs: u, target: target)
     SocketUnitFile { unit: u, socket: _, install: _ } => has_directive_unit(dirs: u, target: target)
   }
 }
 
-fn timer_has(file: SystemdUnitFile, target: SystemdTimerDirective) -> Bool {
+fn timer_has(file: extdeps.systemd.unit_file.SystemdUnitFile, target: extdeps.systemd.unit_file.SystemdTimerDirective) -> Bool {
   match file {
-    TimerUnitFile { unit: _, timer: t, install: _ } => has_directive_timer(dirs: t, target: target)
+    extdeps.systemd.unit_file.TimerUnitFile { unit: _, timer: t, install: _ } => has_directive_timer(dirs: t, target: target)
     _ => false
   }
 }
 
-fn slice_has_bytes(file: SystemdUnitFile, target: ByteSize, as_max: Bool) -> Bool {
+fn slice_has_bytes(file: extdeps.systemd.unit_file.SystemdUnitFile, target: std.measure.ByteSize, as_max: Bool) -> Bool {
   match file {
-    SliceUnitFile { unit: _, slice: sl, install: _ } =>
+    extdeps.systemd.unit_file.SliceUnitFile { unit: _, slice: sl, install: _ } =>
       has_slice_directive_val(dirs: sl, target: target, as_max: as_max)
     _ => false
   }
 }
 
-fn exec_start_changed(baseline: SystemdUnitFile, mutated: SystemdUnitFile) -> Bool {
+fn exec_start_changed(baseline: extdeps.systemd.unit_file.SystemdUnitFile, mutated: extdeps.systemd.unit_file.SystemdUnitFile) -> Bool {
   match baseline {
-    ServiceUnitFile { unit: _, service: b, install: _ } =>
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: b, install: _ } =>
       match mutated {
-        ServiceUnitFile { unit: _, service: m, install: _ } =>
+        extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: m, install: _ } =>
           any(b, predicate: fn(d) {
             match d {
-              ExecStart { command: c } => !has_directive(dirs: m, target: ExecStart { command: c })
+              extdeps.systemd.unit_file.ExecStart { command: c } => !has_directive(dirs: m, target: extdeps.systemd.unit_file.ExecStart { command: c })
               _ => false
             }
           })
             && any(m, predicate: fn(d) {
               match d {
-                ExecStart { command: _ } => true
+                extdeps.systemd.unit_file.ExecStart { command: _ } => true
                 _ => false
               }
             })
@@ -338,106 +232,106 @@ fn exec_start_changed(baseline: SystemdUnitFile, mutated: SystemdUnitFile) -> Bo
 
 test fn belt_service_runs_as_service_principal() -> Bool {
   let svc = live_spec().service
-  service_has(file: belt_service_file(), target: ServiceUser { name: svc.service_user })
-    && service_has(file: belt_service_file(), target: ServiceGroup { name: svc.service_user })
+  service_has(file: belt_service_file(), target: extdeps.systemd.unit_file.ServiceUser { name: svc.service_user })
+    && service_has(file: belt_service_file(), target: extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user })
 }
 
 test fn belt_service_joins_deployment_slice() -> Bool {
   let spec = live_spec()
-  service_has(file: belt_service_file(), target: ServiceSlice { name: deployment_slice_unit_name(names: spec.names) })
+  service_has(file: belt_service_file(), target: extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) })
 }
 
 test fn belt_service_works_in_repo_tree() -> Bool {
   let spec = live_spec()
-  service_has(file: belt_service_file(), target: WorkingDirectory { path: spec.service.repo_root })
+  service_has(file: belt_service_file(), target: extdeps.systemd.unit_file.WorkingDirectory { path: spec.service.repo_root })
 }
 
 test fn belt_service_carries_user_manager_environment() -> Bool {
   let svc = live_spec().service
-  let envs = user_manager_environment_directives(uid: svc.service_uid)
-  for_all(envs, predicate: fn(e) { service_has(file: belt_service_file(), target: e) })
+  let envs = gunbc.live_deploy.emit.user_manager_environment_directives(uid: svc.service_uid)
+  std.algebra.for_all(envs, predicate: fn(e) { service_has(file: belt_service_file(), target: e) })
 }
 
 test fn belt_service_carries_spawn_workdir() -> Bool {
   let svc = live_spec().service
-  service_has(file: belt_service_file(), target: Environment {
-    assignment: join([belt_spawn_workdir_env_var as String, "=", svc.repo_root as String], "") as NonEmptyStr,
+  service_has(file: belt_service_file(), target: extdeps.systemd.unit_file.Environment {
+    assignment: join([gunbc.host.host_layout.belt_spawn_workdir_env_var as String, "=", svc.repo_root as String], "") as std.types.NonEmptyStr,
   })
 }
 
 test fn belt_service_execstart_is_belt_tick_cli() -> Bool {
   let svc = live_spec().service
-  service_has(file: belt_service_file(), target: ExecStart { command: join([
-    fixed_serve_binary_path(binary: svc.serve_binary),
+  service_has(file: belt_service_file(), target: extdeps.systemd.unit_file.ExecStart { command: join([
+    gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
     " run --source-root dag --source-root src/v2",
     " --entry dag/gunbc/roadmap/roadmap_belt_tick_cli.dag --function belt_launch_enqueue_cli",
-  ], "") as NonEmptyStr })
+  ], "") as std.types.NonEmptyStr })
 }
 
 test fn belt_service_type_is_oneshot() -> Bool {
-  service_has(file: belt_service_file(), target: ServiceType { mode: OneshotMode })
+  service_has(file: belt_service_file(), target: extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode })
 }
 
 test fn belt_service_has_unit_directives() -> Bool {
   let f = belt_service_file()
-  unit_has(file: f, target: Description { text: "gunbc roadmap belt launch (queues the one launch obligation: admission, spawn, teardown, discovery)" as NonEmptyStr })
-    && unit_has(file: f, target: After { target: "network-online.target" as NonEmptyStr })
-    && unit_has(file: f, target: Wants { target: "network-online.target" as NonEmptyStr })
+  unit_has(file: f, target: extdeps.systemd.unit_file.Description { text: "gunbc roadmap belt launch (queues the one launch obligation: admission, spawn, teardown, discovery)" as std.types.NonEmptyStr })
+    && unit_has(file: f, target: extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr })
+    && unit_has(file: f, target: extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr })
 }
 
 test fn belt_service_is_not_installable() -> Bool {
   match belt_service_file() {
-    ServiceUnitFile { unit: _, service: _, install: NotInstallable } => true
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: _, install: extdeps.systemd.unit_file.NotInstallable } => true
     _ => false
   }
 }
 
-fn path_has_line(file: SystemdUnitFile, line: String) -> Bool {
-  any(systemd_unit_file_lines(file: file), l => l == line)
+fn path_has_line(file: extdeps.systemd.unit_file.SystemdUnitFile, line: String) -> Bool {
+  any(extdeps.systemd.unit_file.systemd_unit_file_lines(file: file), l => l == line)
 }
 
 test fn the_exit_path_wakes_the_drain_on_a_non_empty_inbox() -> Bool {
   let spec = live_spec()
-  let f = live_deploy_belt_exit_path_unit_file(spec: spec)
-  path_has_line(file: f, line: join(["Unit=", deployment_belt_exit_drain_service_unit_name(names: spec.names) as String], ""))
-    && path_has_line(file: f, line: join(["DirectoryNotEmpty=", spool_witness_dir(kind: SpoolAttemptExit, instance_root: spec.service.instance_root as String, role: RolePending)], ""))
+  let f = gunbc.live_deploy.emit.live_deploy_belt_exit_path_unit_file(spec: spec)
+  path_has_line(file: f, line: join(["Unit=", gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_name(names: spec.names) as String], ""))
+    && path_has_line(file: f, line: join(["DirectoryNotEmpty=", spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: spec.service.instance_root as String, role: gunbc.spool_queue.RolePending)], ""))
     && path_has_line(file: f, line: "WantedBy=paths.target")
 }
 
 test fn the_drain_is_wanted_by_the_boot_target_of_the_manager_it_is_installed_into() -> Bool {
   let spec = live_spec()
-  let f = live_deploy_belt_exit_drain_service_unit_file(spec: spec)
-  let dest = deployment_belt_exit_drain_service_unit_path(names: spec.names) as String
-  let target = deployment_belt_unit_install_target(names: spec.names) as String
+  let f = gunbc.live_deploy.emit.live_deploy_belt_exit_drain_service_unit_file(spec: spec)
+  let dest = gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_path(names: spec.names) as String
+  let target = gunbc.live_deploy.spec.deployment_belt_unit_install_target(names: spec.names) as String
   path_has_line(file: f, line: join(["WantedBy=", target], ""))
     && starts_with(s: dest, prefix: "/etc/systemd/system/") && target == "multi-user.target"
 }
 
 test fn the_answer_path_wakes_discovery_on_a_changed_answer_directory() -> Bool {
   let spec = live_spec()
-  let f = live_deploy_belt_answer_path_unit_file(spec: spec)
-  path_has_line(file: f, line: join(["Unit=", deployment_belt_discovery_service_unit_name(names: spec.names) as String], ""))
-    && path_has_line(file: f, line: join(["PathChanged=", publication_answer_dir(instance_root: spec.service.instance_root as String)], ""))
-    && path_has_line(file: f, line: join(["PathChanged=", spool_witness_dir(kind: SpoolPublication, instance_root: spec.service.instance_root as String, role: RoleRefused)], ""))
-    && !path_has_line(file: f, line: join(["DirectoryNotEmpty=", publication_answer_dir(instance_root: spec.service.instance_root as String)], ""))
+  let f = gunbc.live_deploy.emit.live_deploy_belt_answer_path_unit_file(spec: spec)
+  path_has_line(file: f, line: join(["Unit=", gunbc.live_deploy.spec.deployment_belt_discovery_service_unit_name(names: spec.names) as String], ""))
+    && path_has_line(file: f, line: join(["PathChanged=", gunbc.host.host_layout.publication_answer_dir(instance_root: spec.service.instance_root as String)], ""))
+    && path_has_line(file: f, line: join(["PathChanged=", spool_witness_dir(kind: gunbc.spool_queue.SpoolPublication, instance_root: spec.service.instance_root as String, role: gunbc.spool_queue.RoleRefused)], ""))
+    && !path_has_line(file: f, line: join(["DirectoryNotEmpty=", gunbc.host.host_layout.publication_answer_dir(instance_root: spec.service.instance_root as String)], ""))
 }
 
 test fn the_event_services_run_their_entries_as_the_belt_service_does() -> Bool {
   let spec = live_spec()
-  let drain = systemd_unit_file_lines(file: live_deploy_belt_exit_drain_service_unit_file(spec: spec))
-  let discovery = systemd_unit_file_lines(file: live_deploy_belt_discovery_service_unit_file(spec: spec))
-  let belt = systemd_unit_file_lines(file: live_deploy_belt_service_unit_file(spec: spec))
+  let drain = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_exit_drain_service_unit_file(spec: spec))
+  let discovery = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_discovery_service_unit_file(spec: spec))
+  let belt = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_service_unit_file(spec: spec))
   let shared = ["Type=oneshot", "User=briansrls", "Slice=gunbc-roadmap.slice", "Environment=GUNBC_BELT_SPAWN_WORKDIR=/opt/gunbc/gunbc"]
-  for_all(shared, predicate: fn(l) { any(drain, d => d == l) && any(discovery, d => d == l) && any(belt, d => d == l) })
+  std.algebra.for_all(shared, predicate: fn(l) { any(drain, d => d == l) && any(discovery, d => d == l) && any(belt, d => d == l) })
     && any(drain, l => string_contains(s: l, pattern: "--function belt_exit_drain_cli"))
     && any(discovery, l => string_contains(s: l, pattern: "--function belt_publication_answer_drain_cli"))
 }
 
 test fn the_belt_oneshot_starts_credential_recovery_on_success_or_failure() -> Bool {
   let spec = live_spec()
-  let recovery = deployment_belt_credential_recovery_unit_name(names: spec.names) as String
-  let belt = systemd_unit_file_lines(file: live_deploy_belt_service_unit_file(spec: spec))
-  let recover = systemd_unit_file_lines(file: live_deploy_belt_credential_recovery_unit_file(spec: spec))
+  let recovery = gunbc.live_deploy.spec.deployment_belt_credential_recovery_unit_name(names: spec.names) as String
+  let belt = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_service_unit_file(spec: spec))
+  let recover = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_credential_recovery_unit_file(spec: spec))
   any(belt, l => l == join(["OnSuccess=", recovery], ""))
     && any(belt, l => l == join(["OnFailure=", recovery], ""))
     && any(recover, l => string_contains(s: l, pattern: "--function belt_credential_recovery_cli"))
@@ -446,27 +340,27 @@ test fn the_belt_oneshot_starts_credential_recovery_on_success_or_failure() -> B
 
 test fn the_recovery_backstop_timer_starts_the_recovery_unit() -> Bool {
   let spec = live_spec()
-  let recovery = deployment_belt_credential_recovery_unit_name(names: spec.names) as String
-  let timer = systemd_unit_file_lines(file: live_deploy_belt_credential_recovery_timer_unit_file(spec: spec))
+  let recovery = gunbc.live_deploy.spec.deployment_belt_credential_recovery_unit_name(names: spec.names) as String
+  let timer = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_credential_recovery_timer_unit_file(spec: spec))
   any(timer, l => l == join(["Unit=", recovery], ""))
-    && any(timer, l => l == join(["OnUnitInactiveSec=", systemd_time_span_of_seconds(d: belt_credential_recovery_backstop) as String], ""))
-    && any(timer, l => l == join(["OnBootSec=", systemd_time_span_of_seconds(d: belt_credential_recovery_backstop) as String], ""))
+    && any(timer, l => l == join(["OnUnitInactiveSec=", extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_credential_recovery_backstop) as String], ""))
+    && any(timer, l => l == join(["OnBootSec=", extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_credential_recovery_backstop) as String], ""))
     && any(timer, l => l == "WantedBy=timers.target")
 }
 
 test fn the_standings_refresh_timer_starts_the_refresh_unit_at_the_operator_cadence() -> Bool {
   let spec = live_spec()
-  let refresh = deployment_belt_standings_refresh_unit_name(names: spec.names) as String
-  let timer = systemd_unit_file_lines(file: live_deploy_belt_standings_refresh_timer_unit_file(spec: spec))
+  let refresh = gunbc.live_deploy.spec.deployment_belt_standings_refresh_unit_name(names: spec.names) as String
+  let timer = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_standings_refresh_timer_unit_file(spec: spec))
   any(timer, l => l == join(["Unit=", refresh], ""))
-    && any(timer, l => l == join(["OnUnitInactiveSec=", systemd_time_span_of_seconds(d: belt_standings_refresh_backstop) as String], ""))
-    && any(timer, l => l == join(["OnBootSec=", systemd_time_span_of_seconds(d: belt_standings_refresh_backstop) as String], ""))
+    && any(timer, l => l == join(["OnUnitInactiveSec=", extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_standings_refresh_backstop) as String], ""))
+    && any(timer, l => l == join(["OnBootSec=", extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_standings_refresh_backstop) as String], ""))
     && any(timer, l => l == "WantedBy=timers.target")
 }
 
 test fn the_standings_refresh_oneshot_runs_the_observation_fold_only() -> Bool {
   let spec = live_spec()
-  let refresh = systemd_unit_file_lines(file: live_deploy_belt_standings_refresh_unit_file(spec: spec))
+  let refresh = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_standings_refresh_unit_file(spec: spec))
   any(refresh, l => string_contains(s: l, pattern: "--function belt_observe_once_cli"))
     && !any(refresh, l => string_contains(s: l, pattern: "belt_launch_enqueue_cli"))
     && !any(refresh, l => starts_with(s: l, prefix: "WantedBy="))
@@ -475,16 +369,16 @@ test fn the_standings_refresh_oneshot_runs_the_observation_fold_only() -> Bool {
 
 test fn the_pair_delivery_timer_starts_the_delivery_unit_on_its_cadence() -> Bool {
   let spec = live_spec()
-  let unit = deployment_pair_delivery_unit_name(names: spec.names) as String
-  let timer = systemd_unit_file_lines(file: live_deploy_belt_pair_delivery_timer_unit_file(spec: spec))
+  let unit = gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: spec.names) as String
+  let timer = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_pair_delivery_timer_unit_file(spec: spec))
   any(timer, l => l == join(["Unit=", unit], ""))
-    && any(timer, l => l == join(["OnUnitInactiveSec=", systemd_time_span_of_seconds(d: belt_pair_delivery_backstop) as String], ""))
+    && any(timer, l => l == join(["OnUnitInactiveSec=", extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_pair_delivery_backstop) as String], ""))
     && any(timer, l => l == "WantedBy=timers.target")
 }
 
 test fn the_pair_delivery_oneshot_runs_the_wet_delivery_cli() -> Bool {
   let spec = live_spec()
-  let unit = systemd_unit_file_lines(file: live_deploy_belt_pair_delivery_unit_file(spec: spec, base_root: "/opt/gunbc/releases" as NonEmptyStr))
+  let unit = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_pair_delivery_unit_file(spec: spec, base_root: "/opt/gunbc/releases" as std.types.NonEmptyStr))
   any(unit, l => string_contains(s: l, pattern: "--entry dag/gunbc/live_deploy/release_pair_deliver_cli.dag"))
     && any(unit, l => string_contains(s: l, pattern: "--function release_pair_deliver_once_cli"))
     && any(unit, l => string_contains(s: l, pattern: "GUNBC_PAIR_DELIVER_BASE_ROOT=/opt/gunbc/releases"))
@@ -495,50 +389,50 @@ test fn the_pair_delivery_oneshot_runs_the_wet_delivery_cli() -> Bool {
 }
 
 test fn the_staleness_horizon_is_the_real_cycle_derived_from_the_fold_budget() -> Bool {
-  second_count(s: belt_standings_refresh_staleness_horizon)
-    == second_count(s: belt_standings_refresh_backstop) * 2 + second_count(s: belt_tick_run_bound)
+  std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_standings_refresh_staleness_horizon)
+    == std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_standings_refresh_backstop) * 2 + std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_tick_run_bound)
 }
 
-fn serve_file() -> SystemdUnitFile {
+fn serve_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
   serve_file_of(spec: live_spec())
 }
 
-fn serve_file_of(spec: DeploymentSpec) -> SystemdUnitFile {
-  match live_deploy_serve_unit_emission(spec: spec, revision: live_revision(), now_epoch: claim_oidc_now_for(spec: spec)) {
-    LiveDeployServeUnitEmitted { file } => file
-    LiveDeployServeUnitOidcReadbackRefused { cause: _ } => live_deploy_slice_unit_file(spec: spec)
-    LiveDeployServeUnitGrammarRefused { binary_path: _, reason: _ } => live_deploy_slice_unit_file(spec: spec)
+fn serve_file_of(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  match gunbc.live_deploy.emit.live_deploy_serve_unit_emission(spec: spec, revision: live_revision(), now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec)) {
+    gunbc.live_deploy.emit.LiveDeployServeUnitEmitted { file } => file
+    gunbc.live_deploy.emit.LiveDeployServeUnitOidcReadbackRefused { cause: _ } => gunbc.live_deploy.emit.live_deploy_slice_unit_file(spec: spec)
+    gunbc.live_deploy.emit.LiveDeployServeUnitGrammarRefused { binary_path: _, reason: _ } => gunbc.live_deploy.emit.live_deploy_slice_unit_file(spec: spec)
   }
 }
 
 test fn serve_unit_runs_as_service_principal() -> Bool {
   let svc = live_spec().service
-  service_has(file: serve_file(), target: ServiceUser { name: svc.service_user })
-    && service_has(file: serve_file(), target: ServiceGroup { name: svc.service_user })
+  service_has(file: serve_file(), target: extdeps.systemd.unit_file.ServiceUser { name: svc.service_user })
+    && service_has(file: serve_file(), target: extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user })
 }
 
 test fn serve_unit_joins_deployment_slice() -> Bool {
   let spec = live_spec()
-  service_has(file: serve_file(), target: ServiceSlice { name: deployment_slice_unit_name(names: spec.names) })
+  service_has(file: serve_file(), target: extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) })
 }
 
 test fn serve_unit_works_in_repo_tree() -> Bool {
   let spec = live_spec()
-  service_has(file: serve_file(), target: WorkingDirectory { path: spec.service.repo_root })
+  service_has(file: serve_file(), target: extdeps.systemd.unit_file.WorkingDirectory { path: spec.service.repo_root })
 }
 
 test fn serve_unit_carries_user_manager_environment() -> Bool {
   let svc = live_spec().service
-  let envs = user_manager_environment_directives(uid: svc.service_uid)
-  for_all(envs, predicate: fn(e) { service_has(file: serve_file(), target: e) })
+  let envs = gunbc.live_deploy.emit.user_manager_environment_directives(uid: svc.service_uid)
+  std.algebra.for_all(envs, predicate: fn(e) { service_has(file: serve_file(), target: e) })
 }
 
 test fn serve_unit_type_is_simple() -> Bool {
-  service_has(file: serve_file(), target: ServiceType { mode: SimpleMode })
+  service_has(file: serve_file(), target: extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.SimpleMode })
 }
 
 test fn serve_unit_restarts_on_failure() -> Bool {
-  service_has(file: serve_file(), target: Restart { policy: "on-failure" as NonEmptyStr })
+  service_has(file: serve_file(), target: extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr })
 }
 
 test fn serve_unit_execstart_carries_admitted_entrypoint() -> Bool {
@@ -546,46 +440,46 @@ test fn serve_unit_execstart_carries_admitted_entrypoint() -> Bool {
   let port = to_string(svc.listen.port)
   let host = svc.listen.host
   let rev = match live_revision() {
-    RevisionBoundAtEmission { revision: r } => r as String
+    gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: r } => r as String
     RevisionNotInstalled => ""
   }
-  service_has(file: serve_file(), target: ExecStart { command: join([
-    fixed_serve_binary_path(binary: svc.serve_binary),
+  service_has(file: serve_file(), target: extdeps.systemd.unit_file.ExecStart { command: join([
+    gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
     " run --source-root dag --source-root src/v2",
     " --entry dag/gunbc/roadmap/roadmap_ingress.dag --function roadmap_ingress",
     " --arg handler=", svc.serve_function as String,
     " --arg listener=tcp:", host, ":", port,
     " --arg release_revision=", rev,
     " --arg cpu_limit_ms=30000 --arg wall_limit_ms=120000",
-  ], "") as NonEmptyStr })
+  ], "") as std.types.NonEmptyStr })
 }
 
 test fn serve_unit_has_unit_directives() -> Bool {
   let f = serve_file()
-  unit_has(file: f, target: Description { text: "gunbc roadmap HTTP server (gunbc run, ingress binding)" as NonEmptyStr })
-    && unit_has(file: f, target: After { target: "network-online.target tailscaled.service" as NonEmptyStr })
-    && unit_has(file: f, target: Wants { target: "network-online.target" as NonEmptyStr })
+  unit_has(file: f, target: extdeps.systemd.unit_file.Description { text: "gunbc roadmap HTTP server (gunbc run, ingress binding)" as std.types.NonEmptyStr })
+    && unit_has(file: f, target: extdeps.systemd.unit_file.After { target: "network-online.target tailscaled.service" as std.types.NonEmptyStr })
+    && unit_has(file: f, target: extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr })
 }
 
 test fn serve_unit_is_installable_as_multi_user_target() -> Bool {
   match serve_file() {
-    ServiceUnitFile { unit: _, service: _, install: Installable { directives: ds } } =>
-      has_directive_install(dirs: ds, target: WantedBy { target: "multi-user.target" as NonEmptyStr })
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: _, install: extdeps.systemd.unit_file.Installable { directives: ds } } =>
+      has_directive_install(dirs: ds, target: extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr })
     _ => false
   }
 }
 
 
-fn slice_file() -> SystemdUnitFile {
-  live_deploy_slice_unit_file(spec: live_spec())
+fn slice_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  gunbc.live_deploy.emit.live_deploy_slice_unit_file(spec: live_spec())
 }
 
 test fn slice_description_names_the_unit() -> Bool {
   let spec = live_spec()
   match slice_file() {
-    SliceUnitFile { unit: u, slice: _, install: _ } =>
-      has_directive_unit(dirs: u, target: Description {
-        text: join(["gunbc deployment cgroup bound for ", spec.names.unit_name as String], "") as NonEmptyStr
+    extdeps.systemd.unit_file.SliceUnitFile { unit: u, slice: _, install: _ } =>
+      has_directive_unit(dirs: u, target: extdeps.systemd.unit_file.Description {
+        text: join(["gunbc deployment cgroup bound for ", spec.names.unit_name as String], "") as std.types.NonEmptyStr
       })
     _ => false
   }
@@ -593,11 +487,11 @@ test fn slice_description_names_the_unit() -> Bool {
 
 test fn slice_forbids_swap() -> Bool {
   match slice_file() {
-    SliceUnitFile { unit: _, slice: dirs, install: _ } =>
+    extdeps.systemd.unit_file.SliceUnitFile { unit: _, slice: dirs, install: _ } =>
       any(dirs, predicate: fn(d) {
         match d {
-          SystemdSliceDirective { property: MemorySwapMax, value: DirectiveByteCount { bytes: b } } =>
-            byte_size_count(b: b) == 0
+          extdeps.systemd.unit_file.SystemdSliceDirective { property: extdeps.systemd.MemorySwapMax, value: extdeps.systemd.unit_file.DirectiveByteCount { bytes: b } } =>
+            std.measure.byte_size_count(b: b) == 0
           _ => false
         }
       })
@@ -606,29 +500,29 @@ test fn slice_forbids_swap() -> Bool {
 }
 
 test fn slice_memory_bounds_are_the_deployments_own() -> Bool {
-  slice_has_bytes(file: slice_file(), target: live_deploy_slice_memory_max, as_max: true)
-    && slice_has_bytes(file: slice_file(), target: live_deploy_slice_memory_high, as_max: false)
+  slice_has_bytes(file: slice_file(), target: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_max, as_max: true)
+    && slice_has_bytes(file: slice_file(), target: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_high, as_max: false)
 }
 
 test fn slice_unit_is_not_installable() -> Bool {
   match slice_file() {
-    SliceUnitFile { unit: _, slice: _, install: NotInstallable } => true
+    extdeps.systemd.unit_file.SliceUnitFile { unit: _, slice: _, install: extdeps.systemd.unit_file.NotInstallable } => true
     _ => false
   }
 }
 
-fn spec_with_principal(wrong_user: NonEmptyStr) -> DeploymentSpec {
+fn spec_with_principal(wrong_user: std.types.NonEmptyStr) -> gunbc.live_deploy.spec.DeploymentSpec {
   let base = live_spec()
   match base {
-    DeploymentSpec { target: t, steps: s, names: n, service: svc, approval_broker: ab, instance_id: iid } =>
+    gunbc.live_deploy.spec.DeploymentSpec { target: t, steps: s, names: n, service: svc, approval_broker: ab, instance_id: iid } =>
       match svc {
-        DeploymentServiceConfig { unit_name: u, serve_binary: b, serve_entry: se, serve_function: f,
+        gunbc.live_deploy.spec.DeploymentServiceConfig { unit_name: u, serve_binary: b, serve_entry: se, serve_function: f,
           provider_state_root: ps,
           instance_root: ir, repo_root: rr, service_uid: uid,
           listen: l, serve_cpu_limit: cpu, serve_wall_limit: wall, pair_delivery: pd } =>
-          DeploymentSpec {
+          gunbc.live_deploy.spec.DeploymentSpec {
             target: t, steps: s, names: n, instance_id: iid, approval_broker: ab, directories: base.directories, role_singletons: base.role_singletons,
-            service: DeploymentServiceConfig {
+            service: gunbc.live_deploy.spec.DeploymentServiceConfig {
               unit_name: u, serve_binary: b, serve_entry: se, serve_function: f,
               provider_state_root: ps,
               instance_root: ir, repo_root: rr,
@@ -641,29 +535,29 @@ fn spec_with_principal(wrong_user: NonEmptyStr) -> DeploymentSpec {
   }
 }
 
-fn divergent_principal() -> NonEmptyStr {
-  join(["not-", live_spec().service.service_user as String], "") as NonEmptyStr
+fn divergent_principal() -> std.types.NonEmptyStr {
+  join(["not-", live_spec().service.service_user as String], "") as std.types.NonEmptyStr
 }
 
-fn divergent_port() -> Port {
+fn divergent_port() -> std.types.Port {
   live_spec().service.listen.port + 1
 }
 
-fn divergent_repo_root() -> NonEmptyStr {
-  join([live_spec().service.repo_root as String, "-divergent"], "") as NonEmptyStr
+fn divergent_repo_root() -> std.types.NonEmptyStr {
+  join([live_spec().service.repo_root as String, "-divergent"], "") as std.types.NonEmptyStr
 }
 
-fn spec_with_repo_root(wrong_root: NonEmptyStr) -> DeploymentSpec {
+fn spec_with_repo_root(wrong_root: std.types.NonEmptyStr) -> gunbc.live_deploy.spec.DeploymentSpec {
   match live_spec() {
-    DeploymentSpec { target: t, steps: s, names: n, service: svc, approval_broker: ab, instance_id: iid } =>
+    gunbc.live_deploy.spec.DeploymentSpec { target: t, steps: s, names: n, service: svc, approval_broker: ab, instance_id: iid } =>
       match svc {
-        DeploymentServiceConfig { unit_name: u, serve_binary: b, serve_entry: se, serve_function: f,
+        gunbc.live_deploy.spec.DeploymentServiceConfig { unit_name: u, serve_binary: b, serve_entry: se, serve_function: f,
           provider_state_root: ps,
           instance_root: ir, service_user: su, service_uid: uid,
           listen: l, serve_cpu_limit: cpu, serve_wall_limit: wall, pair_delivery: pd } =>
-          DeploymentSpec {
+          gunbc.live_deploy.spec.DeploymentSpec {
             target: t, steps: s, names: n, instance_id: iid, approval_broker: ab, directories: live_spec().directories, role_singletons: live_spec().role_singletons,
-            service: DeploymentServiceConfig {
+            service: gunbc.live_deploy.spec.DeploymentServiceConfig {
               unit_name: u, serve_binary: b, serve_entry: se, serve_function: f,
               provider_state_root: ps,
               instance_root: ir, repo_root: wrong_root,
@@ -675,41 +569,41 @@ fn spec_with_repo_root(wrong_root: NonEmptyStr) -> DeploymentSpec {
   }
 }
 
-fn belt_service_file_of(spec: DeploymentSpec) -> SystemdUnitFile {
-  live_deploy_belt_service_unit_file(spec: spec)
+fn belt_service_file_of(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  gunbc.live_deploy.emit.live_deploy_belt_service_unit_file(spec: spec)
 }
 
 test fn belt_service_user_goes_red_under_different_user() -> Bool {
   let wrong_user = divergent_principal()
   let f = belt_service_file_of(spec: spec_with_principal(wrong_user: wrong_user))
-  !service_has(file: f, target: ServiceUser { name: live_spec().service.service_user })
-    && service_has(file: f, target: ServiceUser { name: wrong_user })
+  !service_has(file: f, target: extdeps.systemd.unit_file.ServiceUser { name: live_spec().service.service_user })
+    && service_has(file: f, target: extdeps.systemd.unit_file.ServiceUser { name: wrong_user })
 }
 
 test fn serve_unit_user_goes_red_under_different_user() -> Bool {
   let wrong_user = divergent_principal()
   let f = serve_file_of(spec: spec_with_principal(wrong_user: wrong_user))
-  !service_has(file: f, target: ServiceUser { name: live_spec().service.service_user })
-    && service_has(file: f, target: ServiceUser { name: wrong_user })
+  !service_has(file: f, target: extdeps.systemd.unit_file.ServiceUser { name: live_spec().service.service_user })
+    && service_has(file: f, target: extdeps.systemd.unit_file.ServiceUser { name: wrong_user })
 }
 
 
-fn spec_with_port(wrong_port: Port) -> DeploymentSpec {
+fn spec_with_port(wrong_port: std.types.Port) -> gunbc.live_deploy.spec.DeploymentSpec {
   match live_spec() {
-    DeploymentSpec { target: t, steps: s, names: n, service: svc, approval_broker: ab, instance_id: iid } =>
+    gunbc.live_deploy.spec.DeploymentSpec { target: t, steps: s, names: n, service: svc, approval_broker: ab, instance_id: iid } =>
       match svc {
-        DeploymentServiceConfig { unit_name: u, serve_binary: b, serve_entry: se, serve_function: f,
+        gunbc.live_deploy.spec.DeploymentServiceConfig { unit_name: u, serve_binary: b, serve_entry: se, serve_function: f,
           provider_state_root: ps,
           instance_root: ir, repo_root: rr, service_user: su, service_uid: uid,
           listen: l, serve_cpu_limit: cpu, serve_wall_limit: wall, pair_delivery: pd } =>
-          DeploymentSpec {
+          gunbc.live_deploy.spec.DeploymentSpec {
             target: t, steps: s, names: n, instance_id: iid, approval_broker: ab, directories: live_spec().directories, role_singletons: live_spec().role_singletons,
-            service: DeploymentServiceConfig {
+            service: gunbc.live_deploy.spec.DeploymentServiceConfig {
               unit_name: u, serve_binary: b, serve_entry: se, serve_function: f,
               provider_state_root: ps,
               instance_root: ir, repo_root: rr,
               service_user: su, service_uid: uid,
-              listen: HttpServerListenConfig { host: l.host, port: wrong_port },
+              listen: extdeps.http.server.HttpServerListenConfig { host: l.host, port: wrong_port },
               serve_cpu_limit: cpu, serve_wall_limit: wall, pair_delivery: pd,
             }
           }
@@ -727,33 +621,33 @@ test fn serve_unit_execstart_goes_red_under_different_port() -> Bool {
 test fn belt_service_working_directory_goes_red_under_different_root() -> Bool {
   let wrong_root = divergent_repo_root()
   let f = belt_service_file_of(spec: spec_with_repo_root(wrong_root: wrong_root))
-  !service_has(file: f, target: WorkingDirectory { path: live_spec().service.repo_root })
-    && service_has(file: f, target: WorkingDirectory { path: wrong_root })
+  !service_has(file: f, target: extdeps.systemd.unit_file.WorkingDirectory { path: live_spec().service.repo_root })
+    && service_has(file: f, target: extdeps.systemd.unit_file.WorkingDirectory { path: wrong_root })
 }
 
 
-fn has_directive(dirs: List<SystemdServiceDirective>, target: SystemdServiceDirective) -> Bool {
+fn has_directive(dirs: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>, target: extdeps.systemd.unit_file.SystemdServiceDirective) -> Bool {
   any(dirs, predicate: fn(d) { d == target })
 }
 
-fn has_directive_unit(dirs: List<SystemdUnitDirective>, target: SystemdUnitDirective) -> Bool {
+fn has_directive_unit(dirs: std.types.List<extdeps.systemd.unit_file.SystemdUnitDirective>, target: extdeps.systemd.unit_file.SystemdUnitDirective) -> Bool {
   any(dirs, predicate: fn(d) { d == target })
 }
 
-fn has_directive_timer(dirs: List<SystemdTimerDirective>, target: SystemdTimerDirective) -> Bool {
+fn has_directive_timer(dirs: std.types.List<extdeps.systemd.unit_file.SystemdTimerDirective>, target: extdeps.systemd.unit_file.SystemdTimerDirective) -> Bool {
   any(dirs, predicate: fn(d) { d == target })
 }
 
-fn has_directive_install(dirs: List<SystemdInstallDirective>, target: SystemdInstallDirective) -> Bool {
+fn has_directive_install(dirs: std.types.List<extdeps.systemd.unit_file.SystemdInstallDirective>, target: extdeps.systemd.unit_file.SystemdInstallDirective) -> Bool {
   any(dirs, predicate: fn(d) { d == target })
 }
 
-fn has_slice_directive_val(dirs: List<SystemdSliceDirective>, target: ByteSize, as_max: Bool) -> Bool {
+fn has_slice_directive_val(dirs: std.types.List<extdeps.systemd.unit_file.SystemdSliceDirective>, target: std.measure.ByteSize, as_max: Bool) -> Bool {
   any(dirs, predicate: fn(d) {
     match d {
-      SystemdSliceDirective { property: MemoryMax, value: DirectiveByteCount { bytes: b } } =>
+      extdeps.systemd.unit_file.SystemdSliceDirective { property: extdeps.systemd.MemoryMax, value: extdeps.systemd.unit_file.DirectiveByteCount { bytes: b } } =>
         as_max && b == target
-      SystemdSliceDirective { property: MemoryHigh, value: DirectiveByteCount { bytes: b } } =>
+      extdeps.systemd.unit_file.SystemdSliceDirective { property: extdeps.systemd.MemoryHigh, value: extdeps.systemd.unit_file.DirectiveByteCount { bytes: b } } =>
         !as_max && b == target
       _ => false
     }
@@ -761,126 +655,126 @@ fn has_slice_directive_val(dirs: List<SystemdSliceDirective>, target: ByteSize, 
 }
 
 test fn the_convergence_oneshot_does_not_join_the_broker_slice() -> Bool {
-  let convergence = convergence_unit_doc(
+  let convergence = gunbc.live_deploy.repository_convergence_placement.convergence_unit_doc(
     spec: live_spec(),
-    candidate: deploy_witness_release_revision as String,
+    candidate: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String,
     receipt_path: "/opt/gunbc/receipts/repository-convergence.json",
     working_directory: "/opt/gunbc/gunbc",
   )
   string_contains(
     s: convergence,
-    pattern: join(["Slice=", gunbc_repository_convergence_slice_unit_name as String], ""),
+    pattern: join(["Slice=", gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String], ""),
   )
     && !string_contains(
       s: convergence,
-      pattern: join(["Slice=", deployment_slice_unit_name(names: live_spec().names) as String], ""),
+      pattern: join(["Slice=", gunbc.live_deploy.spec.deployment_slice_unit_name(names: live_spec().names) as String], ""),
     )
     && !string_contains(
       s: convergence,
-      pattern: join(["Slice=", gunbc_approval_broker_slice_unit_name as String], ""),
+      pattern: join(["Slice=", gunbc.live_deploy.spec.gunbc_approval_broker_slice_unit_name as String], ""),
     )
 }
 
 test fn the_tree_remote_oneshot_joins_the_convergence_slice_with_its_start_bound() -> Bool {
-  let unit = render(doc: emit_tree_remote_unit_doc(spec: live_spec()), proto: live_deploy_protocol)
-  string_contains(s: unit, pattern: join(["Slice=", gunbc_repository_convergence_slice_unit_name as String], ""))
-    && !string_contains(s: unit, pattern: join(["Slice=", deployment_slice_unit_name(names: live_spec().names) as String], ""))
-    && string_contains(s: unit, pattern: join(["TimeoutStartSec=", to_string(value: second_count(s: convergence_unit_start_timeout))], ""))
+  let unit = std.layout.render(doc: gunbc.live_deploy.emit.emit_tree_remote_unit_doc(spec: live_spec()), proto: gunbc.live_deploy.emit.live_deploy_protocol)
+  string_contains(s: unit, pattern: join(["Slice=", gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name as String], ""))
+    && !string_contains(s: unit, pattern: join(["Slice=", gunbc.live_deploy.spec.deployment_slice_unit_name(names: live_spec().names) as String], ""))
+    && string_contains(s: unit, pattern: join(["TimeoutStartSec=", to_string(value: std.measure.second_count(s: gunbc.live_deploy.repository_convergence_placement.convergence_unit_start_timeout))], ""))
     && string_contains(s: unit, pattern: "--function ensure_deployed_tree_remote_wet")
 }
 
 test fn the_tree_remote_oneshot_in_a_serving_slice_refuses() -> Bool {
-  let serving = deployment_slice_unit_name(names: live_spec().names)
-  match convergence_oneshot_rendering(spec: live_spec(), slice: serving, oneshot: tree_remote_convergence_oneshot(spec: live_spec())) {
-    ConvergenceUnitRendered { text: _ } => false
-    ConvergenceUnitPlacementRefused { reason: r } =>
+  let serving = gunbc.live_deploy.spec.deployment_slice_unit_name(names: live_spec().names)
+  match gunbc.live_deploy.repository_convergence_placement.convergence_oneshot_rendering(spec: live_spec(), slice: serving, oneshot: gunbc.live_deploy.emit.tree_remote_convergence_oneshot(spec: live_spec())) {
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceUnitRendered { text: _ } => false
+    gunbc.live_deploy.repository_convergence_placement.ConvergenceUnitPlacementRefused { reason: r } =>
       string_contains(s: r, pattern: "tree remote convergence") && string_contains(s: r, pattern: serving as String)
   }
 }
 
 test fn only_the_broker_unit_joins_the_broker_slice() -> Bool {
-  match approval_broker_unit_emission(spec: live_spec()) {
-    BrokerUnitBound { url: broker_base_url } => only_the_broker_unit_joins_the_broker_slice_check(broker_base_url: broker_base_url)
+  match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: live_spec()) {
+    gunbc.live_deploy.emit.BrokerUnitBound { url: broker_base_url } => only_the_broker_unit_joins_the_broker_slice_check(broker_base_url: broker_base_url)
     _ => false
   }
 }
 
-fn only_the_broker_unit_joins_the_broker_slice_check(broker_base_url: NonEmptyStr) -> Bool {
-  let broker = live_deploy_approval_broker_unit_file(spec: live_spec(), revision: live_revision(), broker_base_url: broker_base_url)
+fn only_the_broker_unit_joins_the_broker_slice_check(broker_base_url: std.types.NonEmptyStr) -> Bool {
+  let broker = gunbc.live_deploy.emit.live_deploy_approval_broker_unit_file(spec: live_spec(), revision: live_revision(), broker_base_url: broker_base_url)
   let roadmap = serve_file()
-  let belt = live_deploy_belt_service_unit_file(spec: live_spec())
-  let broker_slice = ServiceSlice { name: gunbc_approval_broker_slice_unit_name }
+  let belt = gunbc.live_deploy.emit.live_deploy_belt_service_unit_file(spec: live_spec())
+  let broker_slice = extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.gunbc_approval_broker_slice_unit_name }
   service_has(file: broker, target: broker_slice)
     && !service_has(file: roadmap, target: broker_slice)
     && !service_has(file: belt, target: broker_slice)
 }
 
 test fn the_readback_expectation_is_the_gates_own_requirement_and_a_refused_gate_has_none() -> Bool {
-  let q = DeviceCryptoRequirement { handler_identity: "some-other-handler", required: [] }
-  let digest = "abc123" as NonEmptyStr
-  (match device_crypto_readback_expectation(gate: DeviceCryptoGateOpen { requirement: q }, deployed_digest: digest) {
-    Present { value: e } => (e.requirement.handler_identity as String) == "some-other-handler" && (e.deployed_digest as String) == "abc123"
-    Absent => false
+  let q = gunbc.auth.approval_device_crypto_realization.DeviceCryptoRequirement { handler_identity: "some-other-handler", required: [] }
+  let digest = "abc123" as std.types.NonEmptyStr
+  (match gunbc.auth.approval_device_crypto_client.device_crypto_readback_expectation(gate: (gunbc.auth.approval_device_crypto_realization.DeviceCryptoGateOpen { requirement: q }), deployed_digest: digest) {
+    std.optional.Present { value: e } => (e.requirement.handler_identity as String) == "some-other-handler" && (e.deployed_digest as String) == "abc123"
+    std.optional.Absent => false
   })
-    && (match device_crypto_readback_expectation(gate: DeviceCryptoGateRefused { status: 503, reason: "fixture" }, deployed_digest: digest) {
-      Present { value: _ } => false
-      Absent => true
+    && (match gunbc.auth.approval_device_crypto_client.device_crypto_readback_expectation(gate: (gunbc.auth.approval_device_crypto_realization.DeviceCryptoGateRefused { status: 503, reason: "fixture" }), deployed_digest: digest) {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
     })
-    && (match device_crypto_readback_expectation(gate: device_crypto_gate(r: approval_device_crypto_realization), deployed_digest: digest) {
-      Present { value: _ } => true
-      Absent => false
+    && (match gunbc.auth.approval_device_crypto_client.device_crypto_readback_expectation(gate: gunbc.auth.approval_device_crypto_realization.device_crypto_gate(r: gunbc.auth.approval_device_crypto_realization.approval_device_crypto_realization), deployed_digest: digest) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     })
 }
 
-fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) -> String {
-  match spool_role_path(store: spool_open(kind: kind, instance_root: instance_root), role: role) {
-    Present { value: d } => d
-    Absent => "<the spool declares no directory for this role>"
+fn spool_witness_dir(kind: gunbc.spool_queue.SpoolKind, instance_root: String, role: gunbc.spool_queue.SpoolRole) -> String {
+  match gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: kind, instance_root: instance_root), role: role) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => "<the spool declares no directory for this role>"
   }
 }
 
 test fn the_witnessed_spool_roles_are_declared_for_live_deploy_unit_emission_oracle_witness() -> Bool {
-  spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: "/opt/gunbc"), role: RolePending) != Absent && spool_role_path(store: spool_open(kind: SpoolPublication, instance_root: "/opt/gunbc"), role: RolePending) != Absent
+  gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: "/opt/gunbc"), role: gunbc.spool_queue.RolePending) != std.optional.Absent && gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolPublication, instance_root: "/opt/gunbc"), role: gunbc.spool_queue.RolePending) != std.optional.Absent
 }
 
-fn spool_leg_mentions(legs: List<DeployApplyLeg>, dir: String) -> Bool {
+fn spool_leg_mentions(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, dir: String) -> Bool {
   any(legs, l => match l {
-    ApplyLegCommand { step: _, command: c } => any(c.arguments, a => a == dir)
-    ApplyLegInstallDirectory { step: _, command: _, dest: d } => (d as String) == dir
+    gunbc.live_deploy.apply_legs.ApplyLegCommand { step: _, command: c } => any(c.arguments, a => a == dir)
+    gunbc.live_deploy.apply_legs.ApplyLegInstallDirectory { step: _, command: _, dest: d } => (d as String) == dir
     _ => false
   })
 }
 
-fn spool_every_declared_role_has_exactly_one_directory(kind: SpoolKind, root: String) -> Bool {
-  all(spool_declared_roles(kind: kind), r => count(spool_role_dirs(kind: kind, instance_root: root, roles: [r])) == 1)
+fn spool_every_declared_role_has_exactly_one_directory(kind: gunbc.spool_queue.SpoolKind, root: String) -> Bool {
+  all(gunbc.spool_queue.spool_declared_roles(kind: kind), r => count(gunbc.spool_queue.spool_role_dirs(kind: kind, instance_root: root, roles: [r])) == 1)
 }
 
 test fn the_writers_column_directories_reach_every_reader_exactly_once() -> Bool {
   let spec = live_spec()
   let root = spec.service.instance_root as String
-  let apply = concat(concat(deploy_apply_attempt_spool_legs(spec: spec), deploy_apply_publication_legs(spec: spec, path: "/usr/bin" as NonEmptyStr)), deploy_apply_belt_legs(spec: spec, path: "/usr/bin" as NonEmptyStr))
-  let exit_unit = live_deploy_belt_exit_path_unit_file(spec: spec)
-  let unit_unit = live_deploy_attempt_unit_drain_path_unit_file(spec: spec)
-  let pub_unit = live_deploy_publication_path_unit_file(spec: spec)
-  spool_every_declared_role_has_exactly_one_directory(kind: SpoolAttemptExit, root: root)
-    && spool_every_declared_role_has_exactly_one_directory(kind: SpoolAttemptUnit, root: root)
-    && spool_every_declared_role_has_exactly_one_directory(kind: SpoolPublication, root: root)
-    && all(spool_role_dirs(kind: SpoolAttemptExit, instance_root: root, roles: spool_watched_roles(kind: SpoolAttemptExit)), d => path_has_line(file: exit_unit, line: join(["DirectoryNotEmpty=", d], "")))
-    && all(spool_role_dirs(kind: SpoolAttemptUnit, instance_root: root, roles: spool_watched_roles(kind: SpoolAttemptUnit)), d => path_has_line(file: unit_unit, line: join(["DirectoryNotEmpty=", d], "")))
-    && all(spool_role_dirs(kind: SpoolPublication, instance_root: root, roles: spool_watched_roles(kind: SpoolPublication)), d => path_has_line(file: pub_unit, line: join(["DirectoryNotEmpty=", d], "")))
-    && all(spool_declared_roles(kind: SpoolAttemptExit), r => all(spool_role_dirs(kind: SpoolAttemptExit, instance_root: root, roles: [r]), d => spool_leg_mentions(legs: apply, dir: d)))
-    && all(spool_declared_roles(kind: SpoolAttemptUnit), r => all(spool_role_dirs(kind: SpoolAttemptUnit, instance_root: root, roles: [r]), d => spool_leg_mentions(legs: apply, dir: d)))
-    && all(spool_declared_roles(kind: SpoolPublication), r => all(spool_role_dirs(kind: SpoolPublication, instance_root: root, roles: [r]), d => spool_leg_mentions(legs: apply, dir: d)))
+  let apply = concat(concat(gunbc.live_deploy.apply_legs.deploy_apply_attempt_spool_legs(spec: spec), gunbc.live_deploy.apply_legs.deploy_apply_publication_legs(spec: spec, path: "/usr/bin" as std.types.NonEmptyStr)), gunbc.live_deploy.apply_legs.deploy_apply_belt_legs(spec: spec, path: "/usr/bin" as std.types.NonEmptyStr))
+  let exit_unit = gunbc.live_deploy.emit.live_deploy_belt_exit_path_unit_file(spec: spec)
+  let unit_unit = gunbc.live_deploy.emit.live_deploy_attempt_unit_drain_path_unit_file(spec: spec)
+  let pub_unit = gunbc.live_deploy.emit.live_deploy_publication_path_unit_file(spec: spec)
+  spool_every_declared_role_has_exactly_one_directory(kind: gunbc.spool_queue.SpoolAttemptExit, root: root)
+    && spool_every_declared_role_has_exactly_one_directory(kind: gunbc.spool_queue.SpoolAttemptUnit, root: root)
+    && spool_every_declared_role_has_exactly_one_directory(kind: gunbc.spool_queue.SpoolPublication, root: root)
+    && all(gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, roles: gunbc.spool_queue.spool_watched_roles(kind: gunbc.spool_queue.SpoolAttemptExit)), d => path_has_line(file: exit_unit, line: join(["DirectoryNotEmpty=", d], "")))
+    && all(gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: root, roles: gunbc.spool_queue.spool_watched_roles(kind: gunbc.spool_queue.SpoolAttemptUnit)), d => path_has_line(file: unit_unit, line: join(["DirectoryNotEmpty=", d], "")))
+    && all(gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolPublication, instance_root: root, roles: gunbc.spool_queue.spool_watched_roles(kind: gunbc.spool_queue.SpoolPublication)), d => path_has_line(file: pub_unit, line: join(["DirectoryNotEmpty=", d], "")))
+    && all(gunbc.spool_queue.spool_declared_roles(kind: gunbc.spool_queue.SpoolAttemptExit), r => all(gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, roles: [r]), d => spool_leg_mentions(legs: apply, dir: d)))
+    && all(gunbc.spool_queue.spool_declared_roles(kind: gunbc.spool_queue.SpoolAttemptUnit), r => all(gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: root, roles: [r]), d => spool_leg_mentions(legs: apply, dir: d)))
+    && all(gunbc.spool_queue.spool_declared_roles(kind: gunbc.spool_queue.SpoolPublication), r => all(gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolPublication, instance_root: root, roles: [r]), d => spool_leg_mentions(legs: apply, dir: d)))
 }
 
 test fn an_undeclared_serve_binary_source_refuses_the_serve_unit_typed() -> Bool {
-  let emitted = live_deploy_serve_unit_emission(
-    spec: spec_with_serve_binary(base: live_spec(), binary: admit_fixed_serve_path(
-      path: "/opt/gunbc/bin/not-known-to-be-the-seed" as NonEmptyStr,
-      source: SourceUndeclared { reason: "witness fixture: the lane did not declare what this binary is" })),
-    revision: live_revision(), now_epoch: claim_oidc_now_for(spec: live_spec()))
+  let emitted = gunbc.live_deploy.emit.live_deploy_serve_unit_emission(
+    spec: test.claim.live_deploy.serve_binary_spec_fixture.spec_with_serve_binary(base: live_spec(), binary: gunbc.live_deploy.serve_binary.admit_fixed_serve_path(
+      path: "/opt/gunbc/bin/not-known-to-be-the-seed" as std.types.NonEmptyStr,
+      source: gunbc.live_deploy.serve_binary.SourceUndeclared { reason: "witness fixture: the lane did not declare what this binary is" })),
+    revision: live_revision(), now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: live_spec()))
   match emitted {
-    LiveDeployServeUnitGrammarRefused { binary_path: bp, reason: r } =>
+    gunbc.live_deploy.emit.LiveDeployServeUnitGrammarRefused { binary_path: bp, reason: r } =>
       bp == "/opt/gunbc/bin/not-known-to-be-the-seed"
         && string_contains(s: r as String, pattern: "witness fixture: the lane did not declare what this binary is")
     _ => false
@@ -888,30 +782,30 @@ test fn an_undeclared_serve_binary_source_refuses_the_serve_unit_typed() -> Bool
 }
 
 test fn an_in_place_built_serve_binary_emits_the_same_grammar_at_its_own_path() -> Bool {
-  let built_path = "/opt/gunbc/builds/7c0ffee5a5/gunbc" as NonEmptyStr
-  let spec = spec_with_serve_binary(base: live_spec(), binary: admit_fixed_serve_path(
-    path: built_path, source: SeedBuiltAtRevision))
-  let emitted = live_deploy_serve_unit_emission(
-    spec: spec, revision: live_revision(), now_epoch: claim_oidc_now_for(spec: spec))
+  let built_path = "/opt/gunbc/builds/7c0ffee5a5/gunbc" as std.types.NonEmptyStr
+  let spec = test.claim.live_deploy.serve_binary_spec_fixture.spec_with_serve_binary(base: live_spec(), binary: gunbc.live_deploy.serve_binary.admit_fixed_serve_path(
+    path: built_path, source: gunbc.live_deploy.serve_binary.SeedBuiltAtRevision))
+  let emitted = gunbc.live_deploy.emit.live_deploy_serve_unit_emission(
+    spec: spec, revision: live_revision(), now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec))
   match emitted {
-    LiveDeployServeUnitEmitted { file } =>
-      string_contains(s: serialize_systemd_unit_file(file: file),
+    gunbc.live_deploy.emit.LiveDeployServeUnitEmitted { file } =>
+      string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file),
         pattern: join([built_path as String, " run --source-root"], ""))
-        && string_contains(s: serialize_systemd_unit_file(file: file), pattern: "--arg handler=roadmap_serve_handle")
-        && !(string_contains(s: serialize_systemd_unit_file(file: file),
+        && string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file), pattern: "--arg handler=roadmap_serve_handle")
+        && !(string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file),
              pattern: "/opt/gunbc/bin/gunbc run --source-root"))
     _ => false
   }
 }
 
 test fn the_grammar_refusal_poisons_the_unit_doc_route() -> Bool {
-  let doc = emit_systemd_unit_doc(
-    spec: spec_with_serve_binary(base: live_spec(), binary: admit_fixed_serve_path(
-      path: "/opt/gunbc/unknown-build/gunbc" as NonEmptyStr,
-      source: SourceUndeclared { reason: "no recorded lane" })),
-    revision: live_revision(), now_epoch: claim_oidc_now_for(spec: live_spec()))
-  let text = render(doc: doc, proto: live_deploy_protocol)
-  string_contains(s: text, pattern: serve_grammar_refused_poison)
+  let doc = gunbc.live_deploy.emit.emit_systemd_unit_doc(
+    spec: test.claim.live_deploy.serve_binary_spec_fixture.spec_with_serve_binary(base: live_spec(), binary: gunbc.live_deploy.serve_binary.admit_fixed_serve_path(
+      path: "/opt/gunbc/unknown-build/gunbc" as std.types.NonEmptyStr,
+      source: gunbc.live_deploy.serve_binary.SourceUndeclared { reason: "no recorded lane" })),
+    revision: live_revision(), now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: live_spec()))
+  let text = std.layout.render(doc: doc, proto: gunbc.live_deploy.emit.live_deploy_protocol)
+  string_contains(s: text, pattern: gunbc.live_deploy.emit.serve_grammar_refused_poison)
     && string_contains(s: text, pattern: "/opt/gunbc/unknown-build/gunbc")
     && string_contains(s: text, pattern: "no recorded lane")
     && !(string_contains(s: text, pattern: "ExecStart="))

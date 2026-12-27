@@ -1,34 +1,26 @@
 module v2.test.claim.host_build_environment_row
 
-import std.types { List }
-import v2.std.host_transport { HostBuildEnvironment, HostTransportDescriptor }
-import v2.extdeps.languages.rust { rust_host_transport_descriptor, rust_host_build_environment }
-import v2.extdeps.languages.python { python_host_transport_descriptor }
-import v2.extdeps.languages.go { go_host_transport_descriptor }
-import v2.extdeps.languages.typescript { ts_host_transport_descriptor }
-import std.algebra { contains, fold_list }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn row_names(d: HostTransportDescriptor) -> List<String> {
+fn row_names(d: v2.std.host_transport.HostTransportDescriptor) -> std.types.List<String> {
   d.build_environment.ambient_names
 }
 
-fn names_admit(names: List<String>, name: String) -> Bool {
-  contains(xs: names, item: name, eq: fn(a, b) { a == b })
+fn names_admit(names: std.types.List<String>, name: String) -> Bool {
+  std.algebra.contains(xs: names, item: name, eq: fn(a, b) { a == b })
 }
 
-fn names_carry_a_flag(names: List<String>) -> Bool {
+fn names_carry_a_flag(names: std.types.List<String>) -> Bool {
   any(xs: names, predicate: fn(name) { string_contains(name, "FLAGS") })
 }
 
-fn names_have_no_duplicates(names: List<String>) -> Bool {
-  fold_list(
+fn names_have_no_duplicates(names: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(
     xs: names,
     empty: true,
     cons: fn(acc, name) {
-      acc && (fold_list(
+      acc && (std.algebra.fold_list(
         xs: names,
         empty: 0,
         cons: fn(n, other) { if other == name { n + 1 } else { n } }
@@ -37,7 +29,7 @@ fn names_have_no_duplicates(names: List<String>) -> Bool {
   )
 }
 
-fn row_is_well_formed(names: List<String>) -> Bool {
+fn row_is_well_formed(names: std.types.List<String>) -> Bool {
   !names_carry_a_flag(names: names)
     && !names_admit(names: names, name: "CARGO_TARGET_DIR")
     && !names_admit(names: names, name: "RUSTC_WRAPPER")
@@ -46,7 +38,7 @@ fn row_is_well_formed(names: List<String>) -> Bool {
 }
 
 test fn rust_row_admits_toolchain_locations() -> Bool {
-  let names = row_names(d: rust_host_transport_descriptor())
+  let names = row_names(d: v2.extdeps.languages.rust.rust_host_transport_descriptor())
   names_admit(names: names, name: "PATH")
     && names_admit(names: names, name: "HOME")
     && names_admit(names: names, name: "CARGO_HOME")
@@ -54,23 +46,23 @@ test fn rust_row_admits_toolchain_locations() -> Bool {
 }
 
 test fn no_shipped_row_carries_a_flag_or_a_constructed_name() -> Bool {
-  row_is_well_formed(names: row_names(d: rust_host_transport_descriptor()))
-    && row_is_well_formed(names: row_names(d: python_host_transport_descriptor()))
-    && row_is_well_formed(names: row_names(d: go_host_transport_descriptor()))
-    && row_is_well_formed(names: row_names(d: ts_host_transport_descriptor()))
+  row_is_well_formed(names: row_names(d: v2.extdeps.languages.rust.rust_host_transport_descriptor()))
+    && row_is_well_formed(names: row_names(d: v2.extdeps.languages.python.python_host_transport_descriptor()))
+    && row_is_well_formed(names: row_names(d: v2.extdeps.languages.go.go_host_transport_descriptor()))
+    && row_is_well_formed(names: row_names(d: v2.extdeps.languages.typescript.ts_host_transport_descriptor()))
 }
 
 test fn rust_row_is_disjoint_from_other_targets_state() -> Bool {
-  let rust = row_names(d: rust_host_transport_descriptor())
+  let rust = row_names(d: v2.extdeps.languages.rust.rust_host_transport_descriptor())
   !names_admit(names: rust, name: "PYTHONPATH")
     && !names_admit(names: rust, name: "GOROOT")
     && !names_admit(names: rust, name: "NODE_PATH")
-    && !names_admit(names: row_names(d: python_host_transport_descriptor()), name: "CARGO_HOME")
-    && !names_admit(names: row_names(d: go_host_transport_descriptor()), name: "CARGO_HOME")
+    && !names_admit(names: row_names(d: v2.extdeps.languages.python.python_host_transport_descriptor()), name: "CARGO_HOME")
+    && !names_admit(names: row_names(d: v2.extdeps.languages.go.go_host_transport_descriptor()), name: "CARGO_HOME")
 }
 
 test fn rust_fixture_descriptors_consume_the_rust_row() -> Bool {
-  row_names(d: rust_host_transport_descriptor()) == rust_host_build_environment().ambient_names
+  row_names(d: v2.extdeps.languages.rust.rust_host_transport_descriptor()) == v2.extdeps.languages.rust.rust_host_build_environment().ambient_names
 }
 
 test fn a_flag_bearing_row_is_refused_by_the_control() -> Bool {

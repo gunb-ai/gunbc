@@ -1,7 +1,5 @@
 module gunbc.durable_create_once
 
-import std.types { String, Bool }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, filesystem_create_new, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized }
 
 type CreateOnceRecording
   = CreateOnceRecorded { path: String }
@@ -9,13 +7,13 @@ type CreateOnceRecording
   | CreateOnceRefused { path: String, cause: String }
 
 fn create_once_record(path: String, content: String) -> CreateOnceRecording {
-  let w = Filesystem.WriteCreateNew(path: path, content: content)
-  match filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind) {
-    FilesystemCreateTargetOccupied { path: _ } => CreateOnceAlreadyRecorded { path: path }
-    FilesystemCreateRefused { path: _, kind: _, error: e } => CreateOnceRefused { path: path, cause: e }
-    FilesystemCreateKindUnrecognized { path: _, observed: o, error: e } => CreateOnceRefused { path: path, cause: join([o, ": ", e], "") }
-    FilesystemCreated { path: _ } => {
-      let back = Filesystem.Read(path: path)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: content)
+  match extdeps.filesystem.filesystem_io.filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => CreateOnceAlreadyRecorded { path: path }
+    extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: e } => CreateOnceRefused { path: path, cause: e }
+    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: o, error: e } => CreateOnceRefused { path: path, cause: join([o, ": ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => {
+      let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
       if back.success && back.content == content { CreateOnceRecorded { path: path } }
       else { CreateOnceRefused { path: path, cause: "did not read back as written" } }
     }
@@ -27,10 +25,10 @@ type DirectoryAdmission
   | DirectoryNotAdmitted { detail: String }
 
 fn directory_admission(directory: String, label: String) -> DirectoryAdmission {
-  let listing = Filesystem.List(path: directory)
-  match filesystem_listing_observation(directory: directory, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => DirectoryNotAdmitted { detail: join(["the ", label, " is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => DirectoryNotAdmitted { detail: join(["the ", label, " could not be listed: ", e], "") }
-    FilesystemDirectoryListed(_) => DirectoryAdmitted
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: directory, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => DirectoryNotAdmitted { detail: join(["the ", label, " is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => DirectoryNotAdmitted { detail: join(["the ", label, " could not be listed: ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => DirectoryAdmitted
   }
 }

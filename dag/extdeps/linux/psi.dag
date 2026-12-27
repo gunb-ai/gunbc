@@ -1,43 +1,33 @@
 module extdeps.linux.psi
 
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { trim, list_at_optional }
-import std.nat { Nat }
-import std.checked_arithmetic { nat_magnitude }
-import std.measure { Microsecond, microsecond, microsecond_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Https, Uri }
-import extdeps.linux.kernel { LinuxKernelRelease }
-import std.optional { Present, Absent }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/accounting/psi.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.psi",
       decl_name: "PsiReading",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data psi_first_kernel_release: LinuxKernelRelease = "4.20" as LinuxKernelRelease
+data psi_first_kernel_release: extdeps.linux.kernel.LinuxKernelRelease = "4.20" as extdeps.linux.kernel.LinuxKernelRelease
 
 type PsiLineKind = PsiSome | PsiFull
 
 type PsiReading
-  = PsiRead { some_total: Microsecond, full_total: Microsecond? }
-  | PsiUnparseable { body: String, cause: NonEmptyStr }
+  = PsiRead { some_total: std.measure.Microsecond, full_total: std.measure.Microsecond? }
+  | PsiUnparseable { body: String, cause: std.types.NonEmptyStr }
 
 fn psi_line_keyword(k: PsiLineKind) -> String {
   match k {
@@ -46,60 +36,60 @@ fn psi_line_keyword(k: PsiLineKind) -> String {
   }
 }
 
-fn psi_total_of_line(line: String, kind: PsiLineKind) -> Microsecond? {
-  let words = filter(split(s: trim(s: line), delimiter: " "), w => w != "")
-  match list_at_optional(xs: words, index: 0) {
-    Absent => none
-    Present { value: head } =>
+fn psi_total_of_line(line: String, kind: PsiLineKind) -> std.measure.Microsecond? {
+  let words = filter(split(s: std.algebra.trim(s: line), delimiter: " "), w => w != "")
+  match std.algebra.list_at_optional(xs: words, index: 0) {
+    std.optional.Absent => none
+    std.optional.Present { value: head } =>
       if head != psi_line_keyword(k: kind) {
         none
       } else {
-        match list_at_optional(xs: filter(words, w => starts_with(s: w, prefix: "total=")), index: 0) {
-          Absent => none
-          Present { value: field } =>
+        match std.algebra.list_at_optional(xs: filter(words, w => starts_with(s: w, prefix: "total=")), index: 0) {
+          std.optional.Absent => none
+          std.optional.Present { value: field } =>
             match parse_int(s: substring(s: field, start: 6, end: string_length(s: field))) {
-              Absent => none
-              Present { value: n } => if n < 0 { none } else { Present { value: microsecond(count: nat_magnitude(a: n)) } }
+              std.optional.Absent => none
+              std.optional.Present { value: n } => if n < 0 { none } else { std.optional.Present { value: std.measure.microsecond(count: std.checked_arithmetic.nat_magnitude(a: n)) } }
             }
         }
       }
   }
 }
 
-fn psi_total_in_body(body: String, kind: PsiLineKind) -> Microsecond? {
-  list_at_optional(xs: flat_map(split(s: body, delimiter: "\n"), l => match psi_total_of_line(line: l, kind: kind) {
-    Present { value: t } => [t]
-    Absent => [] as List<Microsecond>
+fn psi_total_in_body(body: String, kind: PsiLineKind) -> std.measure.Microsecond? {
+  std.algebra.list_at_optional(xs: flat_map(split(s: body, delimiter: "\n"), l => match psi_total_of_line(line: l, kind: kind) {
+    std.optional.Present { value: t } => [t]
+    std.optional.Absent => [] as std.types.List<std.measure.Microsecond>
   }), index: 0)
 }
 
 fn parse_psi(body: String) -> PsiReading {
   match psi_total_in_body(body: body, kind: PsiSome) {
-    Absent => PsiUnparseable { body: body, cause: "no `some ... total=N` line" as NonEmptyStr }
-    Present { value: s } => PsiRead { some_total: s, full_total: psi_total_in_body(body: body, kind: PsiFull) }
+    std.optional.Absent => PsiUnparseable { body: body, cause: "no `some ... total=N` line" as std.types.NonEmptyStr }
+    std.optional.Present { value: s } => PsiRead { some_total: s, full_total: psi_total_in_body(body: body, kind: PsiFull) }
   }
 }
 
 type PsiStallInterval
-  = PsiStallMeasured { stalled: Microsecond, window: Microsecond }
-  | PsiStallUnmeasurable { cause: NonEmptyStr }
+  = PsiStallMeasured { stalled: std.measure.Microsecond, window: std.measure.Microsecond }
+  | PsiStallUnmeasurable { cause: std.types.NonEmptyStr }
 
-fn psi_full_stall_interval(before: PsiReading, after: PsiReading, window: Microsecond) -> PsiStallInterval {
+fn psi_full_stall_interval(before: PsiReading, after: PsiReading, window: std.measure.Microsecond) -> PsiStallInterval {
   match before {
     PsiUnparseable { body: _, cause: c } => PsiStallUnmeasurable { cause: c }
     PsiRead { some_total: _, full_total: fb } => match after {
       PsiUnparseable { body: _, cause: c } => PsiStallUnmeasurable { cause: c }
       PsiRead { some_total: _, full_total: fa } => match fb {
-        Absent => PsiStallUnmeasurable { cause: "the `full` line is absent from the before reading" as NonEmptyStr }
-        Present { value: b } => match fa {
-          Absent => PsiStallUnmeasurable { cause: "the `full` line is absent from the after reading" as NonEmptyStr }
-          Present { value: a } =>
-            if microsecond_count(m: a) < microsecond_count(m: b) {
-              PsiStallUnmeasurable { cause: "the cumulative `full` total went backwards; the counter was reset between readings" as NonEmptyStr }
-            } else if microsecond_count(m: window) == 0 {
-              PsiStallUnmeasurable { cause: "a zero-length window measures no stall fraction" as NonEmptyStr }
+        std.optional.Absent => PsiStallUnmeasurable { cause: "the `full` line is absent from the before reading" as std.types.NonEmptyStr }
+        std.optional.Present { value: b } => match fa {
+          std.optional.Absent => PsiStallUnmeasurable { cause: "the `full` line is absent from the after reading" as std.types.NonEmptyStr }
+          std.optional.Present { value: a } =>
+            if std.measure.microsecond_count(m: a) < std.measure.microsecond_count(m: b) {
+              PsiStallUnmeasurable { cause: "the cumulative `full` total went backwards; the counter was reset between readings" as std.types.NonEmptyStr }
+            } else if std.measure.microsecond_count(m: window) == 0 {
+              PsiStallUnmeasurable { cause: "a zero-length window measures no stall fraction" as std.types.NonEmptyStr }
             } else {
-              PsiStallMeasured { stalled: microsecond(count: microsecond_count(m: a) - microsecond_count(m: b)), window: window }
+              PsiStallMeasured { stalled: std.measure.microsecond(count: std.measure.microsecond_count(m: a) - std.measure.microsecond_count(m: b)), window: window }
             }
         }
       }

@@ -1,14 +1,7 @@
 module test.claim.keyed_applied_return_type_lowers_to_host_container_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data w_keyed_algebra_spelling_in_a_signature_lowers_to_the_host_container: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module keyed_return_probe\nimport std.algebra { FinitelySupportedFunction }\n\nfn probe_table(m: FinitelySupportedFunction<String, Int>) -> FinitelySupportedFunction<String, Int> {\n  m\n}\n")), "src/keyed_return_probe.rs", ["-> Rc<HashMap<String, i64>>"], ["Rc<FinitelySupportedFunction<"])
+test data w_keyed_algebra_spelling_in_a_signature_lowers_to_the_host_container: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module keyed_return_probe\nimport std.algebra { FinitelySupportedFunction }\n\nfn probe_table(m: FinitelySupportedFunction<String, Int>) -> FinitelySupportedFunction<String, Int> {\n  m\n}\n")), "src/keyed_return_probe.rs", ["-> Rc<HashMap<String, i64>>"], ["Rc<FinitelySupportedFunction<"])

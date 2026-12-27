@@ -2,14 +2,11 @@
 // Source module: extdeps.units.iso_80000_3
 
 use self::Iso80000Part3::*;
-pub use crate::extdeps_external_authority::{
-    ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-pub use crate::std_nat::Nat;
+pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -20,8 +17,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.iso.org/standard/64974.html".to_string(),
     }),
@@ -34,8 +31,8 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn iso_80000_3_amendment_1_authority() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.iso.org/standard/87100.html".to_string(),
     }),
@@ -65,9 +62,9 @@ pub fn iso_80000_3_standard() -> Iso80000Part3 {
 pub fn iso_80000_3_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
-        subject: Rc::new(ExternalSubjectRef {
-        declaration: Rc::new(DeclarationRef {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
+        subject: Rc::new(crate::extdeps_external_authority::ExternalSubjectRef {
+        declaration: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "extdeps.units.iso_80000_3".to_string(),
         decl_name: "iso_80000_3_standard".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -90,34 +87,34 @@ pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     CACHED.with(|c: &Rc<ExternalModelScope>| c.clone())
 }
 
-pub fn degrees_per_turn() -> Nat {
+pub fn degrees_per_turn() -> i64 {
     360
 }
 
-pub fn arcminutes_per_degree() -> Nat {
+pub fn arcminutes_per_degree() -> i64 {
     60
 }
 
-pub fn arcseconds_per_arcminute() -> Nat {
+pub fn arcseconds_per_arcminute() -> i64 {
     60
 }
 
-pub fn arcseconds_per_degree_derived() -> Nat {
+pub fn arcseconds_per_degree_derived() -> i64 {
     v1_rt::int_mul(arcminutes_per_degree(), arcseconds_per_arcminute())
 }
 
-pub fn arcseconds_per_turn() -> Nat {
+pub fn arcseconds_per_turn() -> i64 {
     v1_rt::int_mul(
         v1_rt::int_mul(degrees_per_turn(), arcminutes_per_degree()),
         arcseconds_per_arcminute(),
     )
 }
 
-pub fn square_millimetres_per_square_metre() -> Nat {
+pub fn square_millimetres_per_square_metre() -> i64 {
     1000000
 }
 
-pub fn cubic_millimetres_per_cubic_metre() -> Nat {
+pub fn cubic_millimetres_per_cubic_metre() -> i64 {
     1000000000
 }
 

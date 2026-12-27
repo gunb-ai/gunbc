@@ -1,20 +1,9 @@
 module extdeps.uri.percent_encoding
 
-import std.optional { Absent, Optional, Present }
-import std.types { NonEmptyStr, List }
-import std.error_primitives { Ok, Err }
-import std.unicode.scalar { from_code_point, scalar_of_code_point, not_unicode_scalar_code_point, SurrogateCodePoint, CodePointOutOfRange }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.encoding { utf8_decode_octets }
-import std.coercion { unicode_scalar_fold }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.host_text { chars }
-import std.algebra { concat_roster_signature, map_roster_signature, collection_join_shape, list_push }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc3986#section-2.1"
   }
 }
@@ -77,7 +66,7 @@ type UriPercentEncodeRefusalCause
   | UriPercentEncodeEmptyInputRefused
 
 type UriPercentEncodeComponent
-  = UriPercentComponentEncoded(NonEmptyStr)
+  = UriPercentComponentEncoded(std.types.NonEmptyStr)
   | UriPercentComponentRefused { cause: UriPercentEncodeRefusalCause }
 
 fn uri_component_is_unreserved(cp: Int) -> Bool {
@@ -150,10 +139,10 @@ fn uri_hex_nibble_wire(nibble: UriHexNibble) -> String {
 }
 
 fn uri_validated_scalar_construction(cp: Int) -> UriValidatedScalarConstruction {
-  match scalar_of_code_point(cp: cp) {
-    Ok { value: c } => UriValidatedScalarConstructed(UriValidatedScalar { admitted_cp: c })
-    Err { value: SurrogateCodePoint { code_point: c } } => UriValidatedScalarSurrogateRefused { cp: c }
-    Err { value: CodePointOutOfRange { code_point: c } } => UriValidatedScalarOutOfRangeRefused { cp: c }
+  match std.unicode.scalar.scalar_of_code_point(cp: cp) {
+    std.error_primitives.Ok { value: c } => UriValidatedScalarConstructed(UriValidatedScalar { admitted_cp: c })
+    std.error_primitives.Err { value: std.unicode.scalar.SurrogateCodePoint { code_point: c } } => UriValidatedScalarSurrogateRefused { cp: c }
+    std.error_primitives.Err { value: std.unicode.scalar.CodePointOutOfRange { code_point: c } } => UriValidatedScalarOutOfRangeRefused { cp: c }
   }
 }
 
@@ -224,17 +213,17 @@ fn uri_validated_scalar_code_point(scalar: UriValidatedScalar) -> Int {
 
 fn uri_percent_encode_admitted_scalar_wire(scalar: UriValidatedScalar) -> UriPercentEncodeFoldState {
   let cp = uri_validated_scalar_code_point(scalar: scalar)
-  match from_code_point(cp: cp) {
-    Err { value: SurrogateCodePoint { code_point: c } } =>
+  match std.unicode.scalar.from_code_point(cp: cp) {
+    std.error_primitives.Err { value: std.unicode.scalar.SurrogateCodePoint { code_point: c } } =>
       UriPercentEncodeRefused { cause: UriPercentEncodeSurrogateScalarRefused { cp: c } }
-    Err { value: CodePointOutOfRange { code_point: c } } =>
+    std.error_primitives.Err { value: std.unicode.scalar.CodePointOutOfRange { code_point: c } } =>
       UriPercentEncodeRefused { cause: UriPercentEncodeUnicodeScalarOutOfRangeRefused { cp: c } }
-    Ok { value: text } =>
+    std.error_primitives.Ok { value: text } =>
       if uri_component_is_unreserved(cp: cp) {
         UriPercentEncodeBuilding { wire: text }
       } else {
         fold(
-          bytes_octets(b: utf8_encode_bytes(s: text)),
+          std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text)),
           init: UriPercentEncodeBuilding { wire: "" },
           f: (acc, o) => uri_percent_encode_octet_step(state: acc, o: o)
         )
@@ -251,12 +240,12 @@ fn uri_percent_encode_code_point(cp: Int) -> UriPercentEncodeComponent {
     UriUnicodeScalarConstructed(validated) =>
       match uri_percent_encode_admitted_scalar_wire(scalar: validated) {
         UriPercentEncodeRefused { cause: cause } => UriPercentComponentRefused { cause: cause }
-        UriPercentEncodeBuilding { wire: wire } => UriPercentComponentEncoded(wire as NonEmptyStr)
+        UriPercentEncodeBuilding { wire: wire } => UriPercentComponentEncoded(wire as std.types.NonEmptyStr)
       }
   }
 }
 
-fn uri_percent_encode_component(value: NonEmptyStr) -> UriPercentEncodeComponent {
+fn uri_percent_encode_component(value: std.types.NonEmptyStr) -> UriPercentEncodeComponent {
   uri_percent_encode_code_points(code_points: (value as String) |> chars)
 }
 
@@ -285,25 +274,25 @@ fn uri_percent_encode_scalar_outcome(cp: Int) -> UriPercentEncodeScalarOutcome {
 }
 
 fn uri_percent_encode_outcomes_first_refusal(
-  outcomes: List<UriPercentEncodeScalarOutcome>,
-) -> Optional<UriPercentEncodeRefusalCause> {
+  outcomes: std.types.List<UriPercentEncodeScalarOutcome>,
+) -> std.optional.Optional<UriPercentEncodeRefusalCause> {
   fold(
     outcomes,
-    init: Absent,
+    init: std.optional.Absent,
     f: fn(acc, outcome) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           match outcome {
-            UriPercentEncodeScalarRefused { cause: cause } => Present { value: cause }
-            UriPercentEncodeScalarEncoded { wire: _ } => Absent
+            UriPercentEncodeScalarRefused { cause: cause } => std.optional.Present { value: cause }
+            UriPercentEncodeScalarEncoded { wire: _ } => std.optional.Absent
           }
       }
     },
   )
 }
 
-fn uri_percent_encode_outcome_wires(outcomes: List<UriPercentEncodeScalarOutcome>) -> List<String> {
+fn uri_percent_encode_outcome_wires(outcomes: std.types.List<UriPercentEncodeScalarOutcome>) -> std.types.List<String> {
   fold(
     outcomes,
     init: [],
@@ -316,16 +305,16 @@ fn uri_percent_encode_outcome_wires(outcomes: List<UriPercentEncodeScalarOutcome
   )
 }
 
-fn uri_percent_encode_code_points(code_points: List<Int>) -> UriPercentEncodeComponent {
+fn uri_percent_encode_code_points(code_points: std.types.List<Int>) -> UriPercentEncodeComponent {
   if code_points |> length == 0 {
     UriPercentComponentRefused { cause: UriPercentEncodeEmptyInputRefused }
   } else {
     let outcomes = code_points |> map(cp => uri_percent_encode_scalar_outcome(cp: cp))
     match uri_percent_encode_outcomes_first_refusal(outcomes: outcomes) {
-      Present { value: cause } => UriPercentComponentRefused { cause: cause }
-      Absent =>
+      std.optional.Present { value: cause } => UriPercentComponentRefused { cause: cause }
+      std.optional.Absent =>
         UriPercentComponentEncoded(
-          join(uri_percent_encode_outcome_wires(outcomes: outcomes), "") as NonEmptyStr,
+          join(uri_percent_encode_outcome_wires(outcomes: outcomes), "") as std.types.NonEmptyStr,
         )
     }
   }
@@ -342,23 +331,23 @@ type UriPercentDecodeComponent
   | UriPercentComponentDecodeRefused { cause: UriPercentDecodeRefusalCause }
 
 type UriPercentDecodeFold
-  = UriDecodeText { octets_rev: List<Int> }
-  | UriDecodeAfterPercent { octets_rev: List<Int> }
-  | UriDecodeAfterHighNibble { octets_rev: List<Int>, high: Int }
+  = UriDecodeText { octets_rev: std.types.List<Int> }
+  | UriDecodeAfterPercent { octets_rev: std.types.List<Int> }
+  | UriDecodeAfterHighNibble { octets_rev: std.types.List<Int>, high: Int }
   | UriDecodeRefused { cause: UriPercentDecodeRefusalCause }
 
 fn uri_hex_digit_value(cp: Int) -> Int? {
-  if cp >= 48 && cp <= 57 { Present { value: cp - 48 } }
-  else { if cp >= 65 && cp <= 70 { Present { value: cp - 55 } }
-  else { if cp >= 97 && cp <= 102 { Present { value: cp - 87 } }
+  if cp >= 48 && cp <= 57 { std.optional.Present { value: cp - 48 } }
+  else { if cp >= 65 && cp <= 70 { std.optional.Present { value: cp - 55 } }
+  else { if cp >= 97 && cp <= 102 { std.optional.Present { value: cp - 87 } }
   else { none } } }
 }
 
-fn uri_decode_literal(octets_rev: List<Int>, cp: Int) -> UriPercentDecodeFold {
-  match from_code_point(cp: cp) {
-    Err { value: n } => UriDecodeRefused { cause: UriPercentDecodeNotUnicodeScalar { cp: not_unicode_scalar_code_point(n: n) } }
-    Ok { value: text } =>
-      UriDecodeText { octets_rev: fold(bytes_octets(b: utf8_encode_bytes(s: text)), init: octets_rev, f: (acc, o) => Cons { head: o, tail: acc }) }
+fn uri_decode_literal(octets_rev: std.types.List<Int>, cp: Int) -> UriPercentDecodeFold {
+  match std.unicode.scalar.from_code_point(cp: cp) {
+    std.error_primitives.Err { value: n } => UriDecodeRefused { cause: UriPercentDecodeNotUnicodeScalar { cp: std.unicode.scalar.not_unicode_scalar_code_point(n: n) } }
+    std.error_primitives.Ok { value: text } =>
+      UriDecodeText { octets_rev: fold(std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text)), init: octets_rev, f: (acc, o) => Cons { head: o, tail: acc }) }
   }
 }
 
@@ -370,13 +359,13 @@ fn uri_percent_decode_step(state: UriPercentDecodeFold, cp: Int) -> UriPercentDe
       else { uri_decode_literal(octets_rev: out, cp: cp) }
     UriDecodeAfterPercent { octets_rev: out } =>
       match uri_hex_digit_value(cp: cp) {
-        Absent => UriDecodeRefused { cause: UriPercentDecodeNonHexDigit { cp: cp } }
-        Present { value: h } => UriDecodeAfterHighNibble { octets_rev: out, high: h }
+        std.optional.Absent => UriDecodeRefused { cause: UriPercentDecodeNonHexDigit { cp: cp } }
+        std.optional.Present { value: h } => UriDecodeAfterHighNibble { octets_rev: out, high: h }
       }
     UriDecodeAfterHighNibble { octets_rev: out, high: h } =>
       match uri_hex_digit_value(cp: cp) {
-        Absent => UriDecodeRefused { cause: UriPercentDecodeNonHexDigit { cp: cp } }
-        Present { value: l } => UriDecodeText { octets_rev: Cons { head: h * 16 + l, tail: out } }
+        std.optional.Absent => UriDecodeRefused { cause: UriPercentDecodeNonHexDigit { cp: cp } }
+        std.optional.Present { value: l } => UriDecodeText { octets_rev: Cons { head: h * 16 + l, tail: out } }
       }
   }
 }
@@ -387,9 +376,9 @@ fn uri_percent_decode_component(value: String) -> UriPercentDecodeComponent {
     UriDecodeAfterPercent { octets_rev: _ } => UriPercentComponentDecodeRefused { cause: UriPercentDecodeTruncatedEscape }
     UriDecodeAfterHighNibble { octets_rev: _, high: _ } => UriPercentComponentDecodeRefused { cause: UriPercentDecodeTruncatedEscape }
     UriDecodeText { octets_rev: out } =>
-      match utf8_decode_octets(octets: reverse(out)) {
-        Absent => UriPercentComponentDecodeRefused { cause: UriPercentDecodeNotUtf8 }
-        Present { value: scalars } => UriPercentComponentDecoded { value: unicode_scalar_fold(xs: scalars) }
+      match std.encoding.utf8_decode_octets(octets: reverse(out)) {
+        std.optional.Absent => UriPercentComponentDecodeRefused { cause: UriPercentDecodeNotUtf8 }
+        std.optional.Present { value: scalars } => UriPercentComponentDecoded { value: std.coercion.unicode_scalar_fold(xs: scalars) }
       }
   }
 }

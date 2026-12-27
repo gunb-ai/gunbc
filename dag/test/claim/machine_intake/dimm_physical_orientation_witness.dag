@@ -1,85 +1,62 @@
 module test.claim.machine_intake.dimm_physical_orientation_witness
 
-import extdeps.board_authority { BoardFruObservation, BoardIdentityBound, BoardUnbound }
-import extdeps.ampere.mt_collins_board { mt_collins_board_authority }
-import extdeps.ocp.mt_jade.subject { mt_jade_board_authority }
-import gunbc.board_authority_binding { observed_board_authority }
-import test.fixture.board_fru_observation { collins_fru_read, jade_fru_read, asrock_fru_read }
-import std.types { Bool, NonEmptyStr, String, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.bmc.access_profile { BmcAccessObservation, BmcAccessObserved, BmcAccessUnobserved, BmcObservedIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.host.managed_host {
-  ManagedHost, managed_hosts, managed_host_fixture,
-}
-import gunbc.host.bmc_control_binding {
-  bmc_control_binding, BmcControlBound, BmcControlAccessUnobserved, BmcControlNotSecured,
-  BmcControlEndpointMismatch, bmc_control_route_observation,
-}
-import gunbc.host.baseboard_dimm_figure { BaseboardDimmFigureOf, BoardFigureUnmodeled, MtCollinsGettingStartedGuideFigures, baseboard_dimm_figure }
-import gunbc.machine_intake.dimm_physical_orientation { HostDimmOriented, HostDimmBoardUnmodeled, host_dimm_orientation }
-import gunbc.machine_intake.dimm_row_orientation {
-  DimmPlacementAnchor, FullMirror,
-  OrientationResolved, OrientationAmbiguous, OrientationContradicted, OrientationUnevaluable, OrientationAnchorFrameUnreported, OrientationAnchorFramesDisagree,
-}
-import gunbc.machine_intake.mtcollins1_physical_orientation { mtcollins1_placement_anchors }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_only_a_board_with_a_cited_figure_selects_one() -> Bool {
-  let collins = match baseboard_dimm_figure(board: observed_board_authority(observation: collins_fru_read)) {
-    BaseboardDimmFigureOf { board: b, figure: f } => b == mt_collins_board_authority && match f { MtCollinsGettingStartedGuideFigures { guide: _ } => true }
-    BoardFigureUnmodeled { board: _ } => false
+  let collins = match gunbc.host.baseboard_dimm_figure.baseboard_dimm_figure(board: gunbc.board_authority_binding.observed_board_authority(observation: test.fixture.board_fru_observation.collins_fru_read)) {
+    gunbc.host.baseboard_dimm_figure.BaseboardDimmFigureOf { board: b, figure: f } => b == extdeps.ampere.mt_collins_board.mt_collins_board_authority && match f { gunbc.host.baseboard_dimm_figure.MtCollinsGettingStartedGuideFigures { guide: _ } => true }
+    gunbc.host.baseboard_dimm_figure.BoardFigureUnmodeled { board: _ } => false
   }
-  let jade = match baseboard_dimm_figure(board: observed_board_authority(observation: jade_fru_read)) {
-    BoardFigureUnmodeled { board: l } => match l {
-      BoardIdentityBound { authority: a, discriminator_obligation: _ } => a == mt_jade_board_authority
+  let jade = match gunbc.host.baseboard_dimm_figure.baseboard_dimm_figure(board: gunbc.board_authority_binding.observed_board_authority(observation: test.fixture.board_fru_observation.jade_fru_read)) {
+    gunbc.host.baseboard_dimm_figure.BoardFigureUnmodeled { board: l } => match l {
+      extdeps.board_authority.BoardIdentityBound { authority: a, discriminator_obligation: _ } => a == extdeps.ocp.mt_jade.subject.mt_jade_board_authority
       _ => false
     }
-    BaseboardDimmFigureOf { board: _, figure: _ } => false
+    gunbc.host.baseboard_dimm_figure.BaseboardDimmFigureOf { board: _, figure: _ } => false
   }
-  let asrock = match baseboard_dimm_figure(board: observed_board_authority(observation: asrock_fru_read)) {
-    BoardFigureUnmodeled { board: l } => match l { BoardUnbound { fru: _ } => true  _ => false }
-    BaseboardDimmFigureOf { board: _, figure: _ } => false
+  let asrock = match gunbc.host.baseboard_dimm_figure.baseboard_dimm_figure(board: gunbc.board_authority_binding.observed_board_authority(observation: test.fixture.board_fru_observation.asrock_fru_read)) {
+    gunbc.host.baseboard_dimm_figure.BoardFigureUnmodeled { board: l } => match l { extdeps.board_authority.BoardUnbound { fru: _ } => true  _ => false }
+    gunbc.host.baseboard_dimm_figure.BaseboardDimmFigureOf { board: _, figure: _ } => false
   }
   collins && jade && asrock
 }
 
-fn resolves_full_mirror(binding_host: ManagedHost, anchors: List<DimmPlacementAnchor>) -> Bool {
-  match bmc_control_binding(observed: binding_host.access, secured: binding_host.secure) {
-    BmcControlBound { route: r } => match host_dimm_orientation(host: binding_host.host, observation: bmc_control_route_observation(route: r), anchors: anchors) {
-      HostDimmOriented { oriented: o } => (o.host as String) == (binding_host.host as String) && o.board == mt_collins_board_authority && match o.outcome {
-        OrientationResolved { hypothesis: h, order: _ } => h == FullMirror
-        OrientationAmbiguous { surviving: _ } => false
-        OrientationContradicted => false
-        OrientationUnevaluable { hypothesis: _, unresolved_key: _ } => false
-        OrientationAnchorFrameUnreported { run_id: _ } => false
-        OrientationAnchorFramesDisagree { run_ids: _ } => false
+fn resolves_full_mirror(binding_host: gunbc.host.managed_host.ManagedHost, anchors: std.types.List<gunbc.machine_intake.dimm_row_orientation.DimmPlacementAnchor>) -> Bool {
+  match gunbc.host.bmc_control_binding.bmc_control_binding(observed: binding_host.access, secured: binding_host.secure) {
+    gunbc.host.bmc_control_binding.BmcControlBound { route: r } => match gunbc.machine_intake.dimm_physical_orientation.host_dimm_orientation(host: binding_host.host, observation: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: r), anchors: anchors) {
+      gunbc.machine_intake.dimm_physical_orientation.HostDimmOriented { oriented: o } => (o.host as String) == (binding_host.host as String) && o.board == extdeps.ampere.mt_collins_board.mt_collins_board_authority && match o.outcome {
+        gunbc.machine_intake.dimm_row_orientation.OrientationResolved { hypothesis: h, order: _ } => h == gunbc.machine_intake.dimm_row_orientation.FullMirror
+        gunbc.machine_intake.dimm_row_orientation.OrientationAmbiguous { surviving: _ } => false
+        gunbc.machine_intake.dimm_row_orientation.OrientationContradicted => false
+        gunbc.machine_intake.dimm_row_orientation.OrientationUnevaluable { hypothesis: _, unresolved_key: _ } => false
+        gunbc.machine_intake.dimm_row_orientation.OrientationAnchorFrameUnreported { run_id: _ } => false
+        gunbc.machine_intake.dimm_row_orientation.OrientationAnchorFramesDisagree { run_ids: _ } => false
       }
-      HostDimmBoardUnmodeled { host: _, board: _ } => false
+      gunbc.machine_intake.dimm_physical_orientation.HostDimmBoardUnmodeled { host: _, board: _ } => false
     }
-    BmcControlAccessUnobserved { endpoint: _ } => false
-    BmcControlNotSecured { cause: _ } => false
-    BmcControlEndpointMismatch { observed: _, secured: _ } => false
+    gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
+    gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
+    gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => false
   }
 }
 
-fn refused_unmodeled(binding_host: ManagedHost, anchors: List<DimmPlacementAnchor>, board: BoardFruObservation) -> Bool {
-  match bmc_control_binding(observed: binding_host.access, secured: binding_host.secure) {
-    BmcControlBound { route: r } => match host_dimm_orientation(host: binding_host.host, observation: bmc_control_route_observation(route: r), anchors: anchors) {
-      HostDimmBoardUnmodeled { host: h, board: refused } => refused == observed_board_authority(observation: board) && (h as String) == (binding_host.host as String)
-      HostDimmOriented { oriented: _ } => false
+fn refused_unmodeled(binding_host: gunbc.host.managed_host.ManagedHost, anchors: std.types.List<gunbc.machine_intake.dimm_row_orientation.DimmPlacementAnchor>, board: extdeps.board_authority.BoardFruObservation) -> Bool {
+  match gunbc.host.bmc_control_binding.bmc_control_binding(observed: binding_host.access, secured: binding_host.secure) {
+    gunbc.host.bmc_control_binding.BmcControlBound { route: r } => match gunbc.machine_intake.dimm_physical_orientation.host_dimm_orientation(host: binding_host.host, observation: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: r), anchors: anchors) {
+      gunbc.machine_intake.dimm_physical_orientation.HostDimmBoardUnmodeled { host: h, board: refused } => refused == gunbc.board_authority_binding.observed_board_authority(observation: board) && (h as String) == (binding_host.host as String)
+      gunbc.machine_intake.dimm_physical_orientation.HostDimmOriented { oriented: _ } => false
     }
-    BmcControlAccessUnobserved { endpoint: _ } => false
-    BmcControlNotSecured { cause: _ } => false
-    BmcControlEndpointMismatch { observed: _, secured: _ } => false
+    gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
+    gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
+    gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => false
   }
 }
 
-fn observed_as(o: BmcAccessObservation, board: BoardFruObservation) -> BmcAccessObservation {
-  BmcAccessObservation {
+fn observed_as(o: extdeps.bmc.access_profile.BmcAccessObservation, board: extdeps.board_authority.BoardFruObservation) -> extdeps.bmc.access_profile.BmcAccessObservation {
+  extdeps.bmc.access_profile.BmcAccessObservation {
     endpoint: o.endpoint,
-    identity: BmcObservedIdentity { board: board, chassis_part_number: o.identity.chassis_part_number, firmware: o.identity.firmware },
+    identity: extdeps.bmc.access_profile.BmcObservedIdentity { board: board, chassis_part_number: o.identity.chassis_part_number, firmware: o.identity.firmware },
     discovered_surfaces: o.discovered_surfaces,
     boot_control_routes: o.boot_control_routes,
     redfish_virtual_media_probe: o.redfish_virtual_media_probe,
@@ -91,35 +68,35 @@ fn observed_as(o: BmcAccessObservation, board: BoardFruObservation) -> BmcAccess
 }
 
 test fn w_the_bound_mtcollins1_host_is_oriented_on_the_board_its_controller_reported() -> Bool {
-  let rows = managed_hosts()
-  count(rows) == 1 && rows |> all(h => (h.host as String) == (operator_host_mtcollins1 as String) && resolves_full_mirror(binding_host: h, anchors: mtcollins1_placement_anchors))
+  let rows = gunbc.host.managed_host.managed_hosts()
+  count(rows) == 1 && rows |> all(h => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) && resolves_full_mirror(binding_host: h, anchors: gunbc.machine_intake.mtcollins1_physical_orientation.mtcollins1_placement_anchors))
 }
 
 test fn w_the_same_anchors_on_another_reported_board_are_refused_unmodeled() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let jade = managed_host_fixture(host: h.host, access: BmcAccessObserved { observation: observed_as(o: o, board: jade_fru_read) }, secure: h.secure, smpro: h.smpro)
-      let asrock = managed_host_fixture(host: h.host, access: BmcAccessObserved { observation: observed_as(o: o, board: asrock_fru_read) }, secure: h.secure, smpro: h.smpro)
-      o.identity.board == collins_fru_read
-        && resolves_full_mirror(binding_host: h, anchors: mtcollins1_placement_anchors)
-        && refused_unmodeled(binding_host: jade, anchors: mtcollins1_placement_anchors, board: jade_fru_read)
-        && refused_unmodeled(binding_host: asrock, anchors: mtcollins1_placement_anchors, board: asrock_fru_read)
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let jade = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observed_as(o: o, board: test.fixture.board_fru_observation.jade_fru_read) }, secure: h.secure, smpro: h.smpro)
+      let asrock = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observed_as(o: o, board: test.fixture.board_fru_observation.asrock_fru_read) }, secure: h.secure, smpro: h.smpro)
+      o.identity.board == test.fixture.board_fru_observation.collins_fru_read
+        && resolves_full_mirror(binding_host: h, anchors: gunbc.machine_intake.mtcollins1_physical_orientation.mtcollins1_placement_anchors)
+        && refused_unmodeled(binding_host: jade, anchors: gunbc.machine_intake.mtcollins1_physical_orientation.mtcollins1_placement_anchors, board: test.fixture.board_fru_observation.jade_fru_read)
+        && refused_unmodeled(binding_host: asrock, anchors: gunbc.machine_intake.mtcollins1_physical_orientation.mtcollins1_placement_anchors, board: test.fixture.board_fru_observation.asrock_fru_read)
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_an_unobserved_controller_is_refused_at_the_binding_not_as_an_unmodeled_board() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let unobserved = managed_host_fixture(host: h.host, access: BmcAccessUnobserved { endpoint: o.endpoint }, secure: h.secure, smpro: h.smpro)
-      match bmc_control_binding(observed: unobserved.access, secured: unobserved.secure) {
-        BmcControlAccessUnobserved { endpoint: e } => (e.host as String) == (o.endpoint.host as String)
-        BmcControlBound { route: _ } => false
-        BmcControlNotSecured { cause: _ } => false
-        BmcControlEndpointMismatch { observed: _, secured: _ } => false
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let unobserved = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: o.endpoint }, secure: h.secure, smpro: h.smpro)
+      match gunbc.host.bmc_control_binding.bmc_control_binding(observed: unobserved.access, secured: unobserved.secure) {
+        gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } => (e.host as String) == (o.endpoint.host as String)
+        gunbc.host.bmc_control_binding.BmcControlBound { route: _ } => false
+        gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
+        gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => false
       }
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }

@@ -1,73 +1,64 @@
 module test.claim.serving.lil_serving_defects_witness
 
-import std.types { Bool, NonEmptyStr, List }
-import std.nat { Nat }
-import std.algebra { length, string_contains }
-import std.optional { Absent, Present }
-import gunbc.serving.lil_serving_defects {
-  LilServingDefect, LilServeComponent, B12xPcieAllReduce, LilLauncher, LmCacheRecurrentConnector, LilReplicaProxy,
-  srv1_lil_serving_defect_rows, defect_by_identity,
-  srv1_f24_b12x_tp2_hang_defect, srv1_f25_nvfp4_kv_defect, srv1_f26a_lmcache_replica_crash_defect, srv1_f26b_replica_proxy_tls_defect,
-}
 
 test fn the_rows_are_the_named_declarations() -> Bool {
-  let rows = srv1_lil_serving_defect_rows()
-  let found = match defect_by_identity(rows: rows, identity: srv1_f24_b12x_tp2_hang_defect.identity) {
-    Present { value: _ } => true
-    Absent => false
+  let rows = gunbc.serving.lil_serving_defects.srv1_lil_serving_defect_rows()
+  let found = match gunbc.serving.lil_serving_defects.defect_by_identity(rows: rows, identity: gunbc.serving.lil_serving_defects.srv1_f24_b12x_tp2_hang_defect.identity) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
-    && match defect_by_identity(rows: rows, identity: srv1_f25_nvfp4_kv_defect.identity) {
-      Present { value: _ } => true
-      Absent => false
+    && match gunbc.serving.lil_serving_defects.defect_by_identity(rows: rows, identity: gunbc.serving.lil_serving_defects.srv1_f25_nvfp4_kv_defect.identity) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
-    && match defect_by_identity(rows: rows, identity: srv1_f26a_lmcache_replica_crash_defect.identity) {
-      Present { value: _ } => true
-      Absent => false
+    && match gunbc.serving.lil_serving_defects.defect_by_identity(rows: rows, identity: gunbc.serving.lil_serving_defects.srv1_f26a_lmcache_replica_crash_defect.identity) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
-    && match defect_by_identity(rows: rows, identity: srv1_f26b_replica_proxy_tls_defect.identity) {
-      Present { value: _ } => true
-      Absent => false
+    && match gunbc.serving.lil_serving_defects.defect_by_identity(rows: rows, identity: gunbc.serving.lil_serving_defects.srv1_f26b_replica_proxy_tls_defect.identity) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
-  length(xs: rows) == 4 && found
+  std.algebra.length(xs: rows) == 4 && found
 }
 
 test fn each_identity_resolves_to_its_named_row() -> Bool {
-  let f24 = defect_by_identity(rows: srv1_lil_serving_defect_rows(), identity: "srv1-f24-b12x-pcie-allreduce-tp2-hang")
-  let f25 = defect_by_identity(rows: srv1_lil_serving_defect_rows(), identity: "srv1-f25-nvfp4-main-kv-unsupported")
-  let f26a = defect_by_identity(rows: srv1_lil_serving_defect_rows(), identity: "srv1-f26a-lmcache-replica-checkpoint-dma-crash")
-  let f26b = defect_by_identity(rows: srv1_lil_serving_defect_rows(), identity: "srv1-f26b-replica-proxy-plain-http-to-tls-replicas")
+  let f24 = gunbc.serving.lil_serving_defects.defect_by_identity(rows: gunbc.serving.lil_serving_defects.srv1_lil_serving_defect_rows(), identity: "srv1-f24-b12x-pcie-allreduce-tp2-hang")
+  let f25 = gunbc.serving.lil_serving_defects.defect_by_identity(rows: gunbc.serving.lil_serving_defects.srv1_lil_serving_defect_rows(), identity: "srv1-f25-nvfp4-main-kv-unsupported")
+  let f26a = gunbc.serving.lil_serving_defects.defect_by_identity(rows: gunbc.serving.lil_serving_defects.srv1_lil_serving_defect_rows(), identity: "srv1-f26a-lmcache-replica-checkpoint-dma-crash")
+  let f26b = gunbc.serving.lil_serving_defects.defect_by_identity(rows: gunbc.serving.lil_serving_defects.srv1_lil_serving_defect_rows(), identity: "srv1-f26b-replica-proxy-plain-http-to-tls-replicas")
   let same =
-    (match f24 { Present { value: d } => (d.identity as String) == (srv1_f24_b12x_tp2_hang_defect.identity as String)
-                Absent => false })
-    && (match f25 { Present { value: d } => (d.identity as String) == (srv1_f25_nvfp4_kv_defect.identity as String)
-                Absent => false })
-    && (match f26a { Present { value: d } => (d.identity as String) == (srv1_f26a_lmcache_replica_crash_defect.identity as String)
-                Absent => false })
-    && (match f26b { Present { value: d } => (d.identity as String) == (srv1_f26b_replica_proxy_tls_defect.identity as String)
-                Absent => false })
-  let none_is_fabricated = match defect_by_identity(rows: srv1_lil_serving_defect_rows(), identity: "srv1-f99-not-a-row") {
-    Present { value: _ } => false
-    Absent => true
+    (match f24 { std.optional.Present { value: d } => (d.identity as String) == (gunbc.serving.lil_serving_defects.srv1_f24_b12x_tp2_hang_defect.identity as String)
+                std.optional.Absent => false })
+    && (match f25 { std.optional.Present { value: d } => (d.identity as String) == (gunbc.serving.lil_serving_defects.srv1_f25_nvfp4_kv_defect.identity as String)
+                std.optional.Absent => false })
+    && (match f26a { std.optional.Present { value: d } => (d.identity as String) == (gunbc.serving.lil_serving_defects.srv1_f26a_lmcache_replica_crash_defect.identity as String)
+                std.optional.Absent => false })
+    && (match f26b { std.optional.Present { value: d } => (d.identity as String) == (gunbc.serving.lil_serving_defects.srv1_f26b_replica_proxy_tls_defect.identity as String)
+                std.optional.Absent => false })
+  let none_is_fabricated = match gunbc.serving.lil_serving_defects.defect_by_identity(rows: gunbc.serving.lil_serving_defects.srv1_lil_serving_defect_rows(), identity: "srv1-f99-not-a-row") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
   same && none_is_fabricated
 }
 
 test fn the_exact_errors_stay_verbatim() -> Bool {
-  string_contains(s: srv1_f24_b12x_tp2_hang_defect.exact_error as String, pattern: "failed to exchange CUDA IPC import-open status")
-    && string_contains(s: srv1_f25_nvfp4_kv_defect.exact_error as String, pattern: "QSA requires BF16 or FP8 E4M3 main KV cache")
-    && string_contains(s: srv1_f26a_lmcache_replica_crash_defect.exact_error as String, pattern: "Checkpoint DMA requires a registered SHM mapping")
-    && string_contains(s: srv1_f26b_replica_proxy_tls_defect.exact_error as String, pattern: "Server disconnected without sending a response")
+  std.algebra.string_contains(s: gunbc.serving.lil_serving_defects.srv1_f24_b12x_tp2_hang_defect.exact_error as String, pattern: "failed to exchange CUDA IPC import-open status")
+    && std.algebra.string_contains(s: gunbc.serving.lil_serving_defects.srv1_f25_nvfp4_kv_defect.exact_error as String, pattern: "QSA requires BF16 or FP8 E4M3 main KV cache")
+    && std.algebra.string_contains(s: gunbc.serving.lil_serving_defects.srv1_f26a_lmcache_replica_crash_defect.exact_error as String, pattern: "Checkpoint DMA requires a registered SHM mapping")
+    && std.algebra.string_contains(s: gunbc.serving.lil_serving_defects.srv1_f26b_replica_proxy_tls_defect.exact_error as String, pattern: "Server disconnected without sending a response")
 }
 
 test fn the_source_lines_stay_verbatim() -> Bool {
-  string_contains(s: srv1_f24_b12x_tp2_hang_defect.source_line as String, pattern: "b12x_pcie_all_reduce.py:298")
-    && string_contains(s: srv1_f25_nvfp4_kv_defect.source_line as String, pattern: "runtime/launcher.py:2011")
-    && string_contains(s: srv1_f26a_lmcache_replica_crash_defect.source_line as String, pattern: "recurrent_checkpoint_connector.py:253")
-    && string_contains(s: srv1_f26b_replica_proxy_tls_defect.source_line as String, pattern: "runtime/replica_proxy.py:297")
+  std.algebra.string_contains(s: gunbc.serving.lil_serving_defects.srv1_f24_b12x_tp2_hang_defect.source_line as String, pattern: "b12x_pcie_all_reduce.py:298")
+    && std.algebra.string_contains(s: gunbc.serving.lil_serving_defects.srv1_f25_nvfp4_kv_defect.source_line as String, pattern: "runtime/launcher.py:2011")
+    && std.algebra.string_contains(s: gunbc.serving.lil_serving_defects.srv1_f26a_lmcache_replica_crash_defect.source_line as String, pattern: "recurrent_checkpoint_connector.py:253")
+    && std.algebra.string_contains(s: gunbc.serving.lil_serving_defects.srv1_f26b_replica_proxy_tls_defect.source_line as String, pattern: "runtime/replica_proxy.py:297")
 }
 
 test fn every_row_scopes_to_the_read_image() -> Bool {
-  let rows = srv1_lil_serving_defect_rows()
-  length(xs: rows) == 4
-    && all(rows, d => string_contains(s: d.on_image as String, pattern: "local-inference-lab:2026-11-03-19-54-02"))
+  let rows = gunbc.serving.lil_serving_defects.srv1_lil_serving_defect_rows()
+  std.algebra.length(xs: rows) == 4
+    && all(rows, d => std.algebra.string_contains(s: d.on_image as String, pattern: "local-inference-lab:2026-11-03-19-54-02"))
 }

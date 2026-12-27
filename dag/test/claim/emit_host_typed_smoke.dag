@@ -1,23 +1,21 @@
 module test.claim.emit_host_typed_smoke
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-import gunbc.instruments.emit_host_transport { expected_stdout_nul_run }
 
 data five_space_python_fixture: String = "import sys\nsys.stdout.write(' ' * 5)\n"
 
 test fn emit_host_golden_is_nonempty_holds() -> Bool {
-  expected_stdout_nul_run() != ""
+  gunbc.instruments.emit_host_transport.expected_stdout_nul_run() != ""
 }
 
 test fn emit_host_golden_length_matches_declared_count_holds() -> Bool {
-  string_length(expected_stdout_nul_run()) == 5
+  string_length(gunbc.instruments.emit_host_transport.expected_stdout_nul_run()) == 5
 }
 
 test fn emit_host_content_equality_discriminates_count_identical_bytes_holds() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let script = Filesystem.Write(path: concat(dir.path, "/fixture.py"), content: five_space_python_fixture)
-  let run = python.Interpreter.RunFile(workdir: dir.path, script_path: concat(dir.path, "/fixture.py"))
-  let cleanup = shell.Remove.RecursiveForce(path: dir.path)
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let script = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir.path, "/fixture.py"), content: five_space_python_fixture)
+  let run = extdeps.python.python.Interpreter.RunFile(workdir: dir.path, script_path: concat(dir.path, "/fixture.py"))
+  let cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && script.success && run.success && cleanup.success
-    && (run.stdout != expected_stdout_nul_run())
+    && (run.stdout != gunbc.instruments.emit_host_transport.expected_stdout_nul_run())
 }

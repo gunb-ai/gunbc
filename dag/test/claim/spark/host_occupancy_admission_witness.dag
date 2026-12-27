@@ -1,28 +1,8 @@
 module test.claim.spark.host_occupancy_admission_witness
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.measure { Kibibyte, kibibyte, kibibyte_count, mebibyte_count }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import extdeps.nvidia.system_management_interface {
-  NvidiaComputeAppsRead, ComputeAppsParsed, ComputeAppsUnparsed, parse_compute_apps,
-  UsedMemoryReported, UsedMemoryWithheld,
-}
-import gunbc.compute.host_occupancy {
-  HostOccupant, ServingUnitActive, GpuComputeProcess,
-  HostOccupancyAdmission, HostUnoccupied, HostOccupiedBy, HostMemoryShort, HostOccupancyNotRead,
-  host_occupancy_refusal,
-}
-import extdeps.systemd { systemd_unit_active_state_wire_label }
-import gunbc.spark.host_effect_quiescence { ArgvRun, ArgvRan, ArgvLegDidNotRun }
-import gunbc.spark.retired_serving_container_names { spark_pair_worker_unit_name }
-import gunbc.spark.host_occupancy_admission {
-  spark_host_occupancy_admission, admit_spark_host_unoccupied, with_spark_pair_vacated,
-  SparkPairVacateOutcome, PairVacatedAndRestored, PairRestoreIncomplete, PairVacateRefused,
-}
 
 type FakeHost {
-  active_units: List<String>
+  active_units: std.types.List<String>
   compute_apps: String
   mem_available_kib: String
   stop_succeeds: Bool
@@ -32,178 +12,178 @@ fn fake_meminfo(available: String) -> String {
   join(["MemTotal:       127535000 kB\nMemFree:          1000000 kB\nMemAvailable:   ", available, " kB\nBuffers:           10000 kB\nCached:          2000000 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\n"], "")
 }
 
-fn fake_run(h: FakeHost) -> fn(List<String>) -> ArgvRun {
+fn fake_run(h: FakeHost) -> fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun {
   fn(argv) {
     let line = join(argv, " ")
-    if line == "cat /proc/meminfo" { ArgvRan { exit_code: 0, stdout: fake_meminfo(available: h.mem_available_kib), stderr: "" } }
-    else if line == "nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits" { ArgvRan { exit_code: 0, stdout: h.compute_apps, stderr: "" } }
+    if line == "cat /proc/meminfo" { gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 0, stdout: fake_meminfo(available: h.mem_available_kib), stderr: "" } }
+    else if line == "nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits" { gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 0, stdout: h.compute_apps, stderr: "" } }
     else if starts_with(s: line, prefix: "systemctl is-active ") {
       let unit = substring(s: line, start: 20, end: length(line))
-      if any(h.active_units, u => u == unit) { ArgvRan { exit_code: 0, stdout: "active\n", stderr: "" } }
-      else { ArgvRan { exit_code: 3, stdout: "inactive\n", stderr: "" } }
+      if any(h.active_units, u => u == unit) { gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 0, stdout: "active\n", stderr: "" } }
+      else { gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 3, stdout: "inactive\n", stderr: "" } }
     }
     else if starts_with(s: line, prefix: "systemctl stop ") {
-      if h.stop_succeeds { ArgvRan { exit_code: 0, stdout: "", stderr: "" } } else { ArgvRan { exit_code: 1, stdout: "", stderr: "Job failed" } }
+      if h.stop_succeeds { gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 0, stdout: "", stderr: "" } } else { gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 1, stdout: "", stderr: "Job failed" } }
     }
-    else if starts_with(s: line, prefix: "systemctl start ") { ArgvRan { exit_code: 0, stdout: "", stderr: "" } }
-    else { ArgvLegDidNotRun { cause: join(["the fixture has no answer for `", line, "`"], "") } }
+    else if starts_with(s: line, prefix: "systemctl start ") { gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 0, stdout: "", stderr: "" } }
+    else { gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: join(["the fixture has no answer for `", line, "`"], "") } }
   }
 }
 
 data pair_worker_row: String = "41237, VLLM::Worker_TP1, 99700\n"
 data stray_probe_row: String = "52001, python3, 20480\n"
 data plenty: String = "100000000"
-data need_16_gib: Kibibyte = kibibyte(count: 16777216)
+data need_16_gib: std.measure.Kibibyte = std.measure.kibibyte(count: 16777216)
 
 fn srv8_serving() -> FakeHost {
-  FakeHost { active_units: [spark_pair_worker_unit_name as String], compute_apps: pair_worker_row, mem_available_kib: "15728640", stop_succeeds: true }
+  FakeHost { active_units: [gunbc.spark.retired_serving_container_names.spark_pair_worker_unit_name as String], compute_apps: pair_worker_row, mem_available_kib: "15728640", stop_succeeds: true }
 }
 
 fn vacated() -> FakeHost {
-  FakeHost { active_units: [] as List<String>, compute_apps: "", mem_available_kib: plenty, stop_succeeds: true }
+  FakeHost { active_units: [] as std.types.List<String>, compute_apps: "", mem_available_kib: plenty, stop_succeeds: true }
 }
 
-fn occupancy_admission_of(h: FakeHost) -> HostOccupancyAdmission {
-  spark_host_occupancy_admission(run: fake_run(h: h), need: need_16_gib)
+fn occupancy_admission_of(h: FakeHost) -> gunbc.compute.host_occupancy.HostOccupancyAdmission {
+  gunbc.spark.host_occupancy_admission.spark_host_occupancy_admission(run: fake_run(h: h), need: need_16_gib)
 }
 
 test fn a_host_whose_pair_worker_holds_gpu_memory_refuses() -> Bool {
   match occupancy_admission_of(h: srv8_serving()) {
-    HostOccupiedBy { occupant: ServingUnitActive { unit: u, state: s }, others: rest, gpu_used: g } =>
-      (u as String) == (spark_pair_worker_unit_name as String) && systemd_unit_active_state_wire_label(s: s) == "active" && length(rest) == 1 && mebibyte_count(m: g) == 99700
+    gunbc.compute.host_occupancy.HostOccupiedBy { occupant: gunbc.compute.host_occupancy.ServingUnitActive { unit: u, state: s }, others: rest, gpu_used: g } =>
+      (u as String) == (gunbc.spark.retired_serving_container_names.spark_pair_worker_unit_name as String) && extdeps.systemd.systemd_unit_active_state_wire_label(s: s) == "active" && length(rest) == 1 && std.measure.mebibyte_count(m: g) == 99700
     _ => false
   }
 }
 
 test fn an_unattributed_gpu_process_occupies_the_host() -> Bool {
-  match occupancy_admission_of(h: FakeHost { active_units: [] as List<String>, compute_apps: stray_probe_row, mem_available_kib: plenty, stop_succeeds: true }) {
-    HostOccupiedBy { occupant: GpuComputeProcess { pid: p, process_name: n, used: UsedMemoryReported { used: m } }, others: rest, gpu_used: _ } =>
-      p == 52001 && n == "python3" && mebibyte_count(m: m) == 20480 && length(rest) == 0
+  match occupancy_admission_of(h: FakeHost { active_units: [] as std.types.List<String>, compute_apps: stray_probe_row, mem_available_kib: plenty, stop_succeeds: true }) {
+    gunbc.compute.host_occupancy.HostOccupiedBy { occupant: gunbc.compute.host_occupancy.GpuComputeProcess { pid: p, process_name: n, used: extdeps.nvidia.system_management_interface.UsedMemoryReported { used: m } }, others: rest, gpu_used: _ } =>
+      p == 52001 && n == "python3" && std.measure.mebibyte_count(m: m) == 20480 && length(rest) == 0
     _ => false
   }
 }
 
 test fn a_gpu_process_with_withheld_memory_still_occupies() -> Bool {
-  match occupancy_admission_of(h: FakeHost { active_units: [] as List<String>, compute_apps: "41237, VLLM::Worker_TP1, [N/A]\n", mem_available_kib: plenty, stop_succeeds: true }) {
-    HostOccupiedBy { occupant: GpuComputeProcess { pid: _, process_name: _, used: UsedMemoryWithheld { marker: k } }, others: _, gpu_used: g } =>
-      (k as String) == "[N/A]" && mebibyte_count(m: g) == 0
+  match occupancy_admission_of(h: FakeHost { active_units: [] as std.types.List<String>, compute_apps: "41237, VLLM::Worker_TP1, [N/A]\n", mem_available_kib: plenty, stop_succeeds: true }) {
+    gunbc.compute.host_occupancy.HostOccupiedBy { occupant: gunbc.compute.host_occupancy.GpuComputeProcess { pid: _, process_name: _, used: extdeps.nvidia.system_management_interface.UsedMemoryWithheld { marker: k } }, others: _, gpu_used: g } =>
+      (k as String) == "[N/A]" && std.measure.mebibyte_count(m: g) == 0
     _ => false
   }
 }
 
 test fn a_vacated_host_admits() -> Bool {
   match occupancy_admission_of(h: vacated()) {
-    HostUnoccupied { available: a } => kibibyte_count(k: a) == 100000000
+    gunbc.compute.host_occupancy.HostUnoccupied { available: a } => std.measure.kibibyte_count(k: a) == 100000000
     _ => false
   }
 }
 
 test fn a_host_short_of_the_declared_need_refuses_with_nothing_running() -> Bool {
-  match occupancy_admission_of(h: FakeHost { active_units: [] as List<String>, compute_apps: "", mem_available_kib: "15728640", stop_succeeds: true }) {
-    HostMemoryShort { available: a, need: n } => kibibyte_count(k: a) == 15728640 && kibibyte_count(k: n) == 16777216
+  match occupancy_admission_of(h: FakeHost { active_units: [] as std.types.List<String>, compute_apps: "", mem_available_kib: "15728640", stop_succeeds: true }) {
+    gunbc.compute.host_occupancy.HostMemoryShort { available: a, need: n } => std.measure.kibibyte_count(k: a) == 15728640 && std.measure.kibibyte_count(k: n) == 16777216
     _ => false
   }
 }
 
 test fn an_unread_host_refuses() -> Bool {
-  let unreachable = match spark_host_occupancy_admission(run: fn(argv) { ArgvLegDidNotRun { cause: "ssh: no route" } }, need: need_16_gib) {
-    HostOccupancyNotRead { cause: c } => contains(c, "ssh: no route")
+  let unreachable = match gunbc.spark.host_occupancy_admission.spark_host_occupancy_admission(run: fn(argv) { (gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: "ssh: no route" }) }, need: need_16_gib) {
+    gunbc.compute.host_occupancy.HostOccupancyNotRead { cause: c } => contains(c, "ssh: no route")
     _ => false
   }
-  let unparsed = match occupancy_admission_of(h: FakeHost { active_units: [] as List<String>, compute_apps: "garbage without columns\n", mem_available_kib: plenty, stop_succeeds: true }) {
-    HostOccupancyNotRead { cause: c } => contains(c, "garbage without columns")
+  let unparsed = match occupancy_admission_of(h: FakeHost { active_units: [] as std.types.List<String>, compute_apps: "garbage without columns\n", mem_available_kib: plenty, stop_succeeds: true }) {
+    gunbc.compute.host_occupancy.HostOccupancyNotRead { cause: c } => contains(c, "garbage without columns")
     _ => false
   }
   unreachable && unparsed
 }
 
 test fn the_refusal_names_the_unit_the_process_and_the_host() -> Bool {
-  match admit_spark_host_unoccupied(run: fake_run(h: srv8_serving()), host: "srv8" as HostIdentity, purpose: "a probe" as NonEmptyStr, need: need_16_gib) {
-    Absent => false
-    Present { value: why } =>
+  match gunbc.spark.host_occupancy_admission.admit_spark_host_unoccupied(run: fake_run(h: srv8_serving()), host: "srv8" as product.host_identity.HostIdentity, purpose: "a probe" as std.types.NonEmptyStr, need: need_16_gib) {
+    std.optional.Absent => false
+    std.optional.Present { value: why } =>
       starts_with(s: why, prefix: "srv8 is occupied, so a probe is not admitted: gunbc-spark-pair-worker.service is active; pid 41237 (VLLM::Worker_TP1) holds 99700 MiB")
   }
 }
 
 test fn compute_apps_parse_empty_rows_and_wrong_shapes() -> Bool {
-  let empty = match parse_compute_apps(text: "") { ComputeAppsParsed { apps: xs } => length(xs) == 0  ComputeAppsUnparsed { line: _ } => false }
-  let two = match parse_compute_apps(text: join([pair_worker_row, stray_probe_row], "")) { ComputeAppsParsed { apps: xs } => length(xs) == 2  ComputeAppsUnparsed { line: _ } => false }
-  let negative = match parse_compute_apps(text: "-1, x, 5\n") { ComputeAppsUnparsed { line: _ } => true  ComputeAppsParsed { apps: _ } => false }
+  let empty = match extdeps.nvidia.system_management_interface.parse_compute_apps(text: "") { extdeps.nvidia.system_management_interface.ComputeAppsParsed { apps: xs } => length(xs) == 0  extdeps.nvidia.system_management_interface.ComputeAppsUnparsed { line: _ } => false }
+  let two = match extdeps.nvidia.system_management_interface.parse_compute_apps(text: join([pair_worker_row, stray_probe_row], "")) { extdeps.nvidia.system_management_interface.ComputeAppsParsed { apps: xs } => length(xs) == 2  extdeps.nvidia.system_management_interface.ComputeAppsUnparsed { line: _ } => false }
+  let negative = match extdeps.nvidia.system_management_interface.parse_compute_apps(text: "-1, x, 5\n") { extdeps.nvidia.system_management_interface.ComputeAppsUnparsed { line: _ } => true  extdeps.nvidia.system_management_interface.ComputeAppsParsed { apps: _ } => false }
   empty && two && negative
 }
 
 test fn the_vacate_bracket_runs_the_body_on_an_already_vacant_host() -> Bool {
-  match with_spark_pair_vacated(run: fake_run(h: vacated()), host: "srv8" as HostIdentity, use: fn() { 7 }) {
-    PairVacatedAndRestored { stopped: s, value: v } => length(s) == 0 && v == 7
+  match gunbc.spark.host_occupancy_admission.with_spark_pair_vacated(run: fake_run(h: vacated()), host: "srv8" as product.host_identity.HostIdentity, use: fn() { 7 }) {
+    gunbc.spark.host_occupancy_admission.PairVacatedAndRestored { stopped: s, value: v } => length(s) == 0 && v == 7
     _ => false
   }
 }
 
 test fn the_vacate_bracket_refuses_when_the_stop_fails() -> Bool {
-  let h = FakeHost { active_units: [spark_pair_worker_unit_name as String], compute_apps: pair_worker_row, mem_available_kib: plenty, stop_succeeds: false }
-  match with_spark_pair_vacated(run: fake_run(h: h), host: "srv8" as HostIdentity, use: fn() { 7 }) {
-    PairVacateRefused { cause: c, restore: _ } => contains(c, "could not be vacated") && contains(c, "Job failed")
+  let h = FakeHost { active_units: [gunbc.spark.retired_serving_container_names.spark_pair_worker_unit_name as String], compute_apps: pair_worker_row, mem_available_kib: plenty, stop_succeeds: false }
+  match gunbc.spark.host_occupancy_admission.with_spark_pair_vacated(run: fake_run(h: h), host: "srv8" as product.host_identity.HostIdentity, use: fn() { 7 }) {
+    gunbc.spark.host_occupancy_admission.PairVacateRefused { cause: c, restore: _ } => contains(c, "could not be vacated") && contains(c, "Job failed")
     _ => false
   }
 }
 
 test fn the_vacate_bracket_believes_the_re_read_not_the_stop() -> Bool {
-  match with_spark_pair_vacated(run: fake_run(h: srv8_serving()), host: "srv8" as HostIdentity, use: fn() { 7 }) {
-    PairVacateRefused { cause: c, restore: r } => contains(c, "still occupied after its serving units stopped") && (match r { Absent => true  Present { value: _ } => false })
+  match gunbc.spark.host_occupancy_admission.with_spark_pair_vacated(run: fake_run(h: srv8_serving()), host: "srv8" as product.host_identity.HostIdentity, use: fn() { 7 }) {
+    gunbc.spark.host_occupancy_admission.PairVacateRefused { cause: c, restore: r } => contains(c, "still occupied after its serving units stopped") && (match r { std.optional.Absent => true  std.optional.Present { value: _ } => false })
     _ => false
   }
 }
 
-fn unmodeled_state_run() -> fn(List<String>) -> ArgvRun {
+fn unmodeled_state_run() -> fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun {
   let otherwise = fake_run(h: vacated())
   fn(argv) {
-    if starts_with(s: join(argv, " "), prefix: "systemctl is-active ") { ArgvRan { exit_code: 3, stdout: "maintenance\n", stderr: "" } }
+    if starts_with(s: join(argv, " "), prefix: "systemctl is-active ") { gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 3, stdout: "maintenance\n", stderr: "" } }
     else { otherwise(argv) }
   }
 }
 
 test fn an_unmodeled_unit_state_refuses_as_unread() -> Bool {
-  match spark_host_occupancy_admission(run: unmodeled_state_run(), need: need_16_gib) {
-    HostOccupancyNotRead { cause: c } => contains(c, "does not model: `maintenance`")
+  match gunbc.spark.host_occupancy_admission.spark_host_occupancy_admission(run: unmodeled_state_run(), need: need_16_gib) {
+    gunbc.compute.host_occupancy.HostOccupancyNotRead { cause: c } => contains(c, "does not model: `maintenance`")
     _ => false
   }
 }
 
-fn not_loaded_run(h: FakeHost, loaded: List<String>) -> fn(List<String>) -> ArgvRun {
+fn not_loaded_run(h: FakeHost, loaded: std.types.List<String>) -> fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun {
   let otherwise = fake_run(h: h)
   fn(argv) {
     let line = join(argv, " ")
     if starts_with(s: line, prefix: "systemctl is-active ") && !any(loaded, u => u == substring(s: line, start: 20, end: length(line))) {
-      ArgvRan { exit_code: 4, stdout: "inactive\n", stderr: "[sudo] password for briansrls:" }
+      gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 4, stdout: "inactive\n", stderr: "[sudo] password for briansrls:" }
     } else { otherwise(argv) }
   }
 }
 
 test fn a_unit_that_does_not_exist_is_not_an_occupant_and_admits() -> Bool {
-  match spark_host_occupancy_admission(run: not_loaded_run(h: vacated(), loaded: [spark_pair_worker_unit_name as String]), need: need_16_gib) {
-    HostUnoccupied { available: a } => kibibyte_count(k: a) == 100000000
+  match gunbc.spark.host_occupancy_admission.spark_host_occupancy_admission(run: not_loaded_run(h: vacated(), loaded: [gunbc.spark.retired_serving_container_names.spark_pair_worker_unit_name as String]), need: need_16_gib) {
+    gunbc.compute.host_occupancy.HostUnoccupied { available: a } => std.measure.kibibyte_count(k: a) == 100000000
     _ => false
   }
 }
 
 test fn an_absent_unit_beside_an_active_worker_still_refuses() -> Bool {
-  match spark_host_occupancy_admission(run: not_loaded_run(h: srv8_serving(), loaded: [spark_pair_worker_unit_name as String]), need: need_16_gib) {
-    HostOccupiedBy { occupant: ServingUnitActive { unit: u, state: _ }, others: _, gpu_used: _ } => (u as String) == (spark_pair_worker_unit_name as String)
+  match gunbc.spark.host_occupancy_admission.spark_host_occupancy_admission(run: not_loaded_run(h: srv8_serving(), loaded: [gunbc.spark.retired_serving_container_names.spark_pair_worker_unit_name as String]), need: need_16_gib) {
+    gunbc.compute.host_occupancy.HostOccupiedBy { occupant: gunbc.compute.host_occupancy.ServingUnitActive { unit: u, state: _ }, others: _, gpu_used: _ } => (u as String) == (gunbc.spark.retired_serving_container_names.spark_pair_worker_unit_name as String)
     _ => false
   }
 }
 
-fn unassigned_exit_run() -> fn(List<String>) -> ArgvRun {
+fn unassigned_exit_run() -> fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun {
   let otherwise = fake_run(h: vacated())
   fn(argv) {
-    if starts_with(s: join(argv, " "), prefix: "systemctl is-active ") { ArgvRan { exit_code: 1, stdout: "", stderr: "sudo: 1 incorrect password attempt" } }
+    if starts_with(s: join(argv, " "), prefix: "systemctl is-active ") { gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 1, stdout: "", stderr: "sudo: 1 incorrect password attempt" } }
     else { otherwise(argv) }
   }
 }
 
 test fn an_unassigned_is_active_exit_refuses_as_unread() -> Bool {
-  match spark_host_occupancy_admission(run: unassigned_exit_run(), need: need_16_gib) {
-    HostOccupancyNotRead { cause: c } => contains(c, "exited 1") && contains(c, "incorrect password")
+  match gunbc.spark.host_occupancy_admission.spark_host_occupancy_admission(run: unassigned_exit_run(), need: need_16_gib) {
+    gunbc.compute.host_occupancy.HostOccupancyNotRead { cause: c } => contains(c, "exited 1") && contains(c, "incorrect password")
     _ => false
   }
 }

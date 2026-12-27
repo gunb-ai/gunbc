@@ -1,20 +1,14 @@
 module extdeps.standards.rfc_9052
 
-import std.types { Int, List }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import extdeps.crypto.signature { EcdsaP256Sha256, signature_suite_public_key_size }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.standards.rfc_8949 { CborValue, CborUnsigned, CborNegative, CborByteString, CborMap, CborEntry }
 
-data rfc_9052_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rfc_9052_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc9052#section-7"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = rfc_9052_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = rfc_9052_external_authority_anchor
 
 data cose_key_label_kty: Int = 1
 data cose_key_label_alg: Int = 3
@@ -24,43 +18,43 @@ data cose_ec2_label_y: Int = 0 - 3
 data cose_kty_ec2: Int = 2
 data cose_crv_p256: Int = 1
 data cose_alg_es256: Int = 0 - 7
-fn cose_p256_coordinate_size() -> ByteSize {
-  byte_size(count: (byte_size_count(b: signature_suite_public_key_size(s: EcdsaP256Sha256)) - 1) / 2)
+fn cose_p256_coordinate_size() -> std.measure.ByteSize {
+  std.measure.byte_size(count: (std.measure.byte_size_count(b: extdeps.crypto.signature.signature_suite_public_key_size(s: extdeps.crypto.signature.EcdsaP256Sha256)) - 1) / 2)
 }
 
 type CoseLabelLookup
-  = CoseLabelFound { value: CborValue }
+  = CoseLabelFound { value: extdeps.standards.rfc_8949.CborValue }
   | CoseLabelAbsent { label: Int }
   | CoseLabelDuplicated { label: Int }
   | CoseKeyNotAMap
 
-fn cose_integer_of(v: CborValue) -> Int? {
+fn cose_integer_of(v: extdeps.standards.rfc_8949.CborValue) -> Int? {
   match v {
-    CborUnsigned { value: n } => Present { value: n }
-    CborNegative { value: n } => Present { value: n }
-    CborByteString { octets: _ } => none
+    extdeps.standards.rfc_8949.CborUnsigned { value: n } => Present { value: n }
+    extdeps.standards.rfc_8949.CborNegative { value: n } => Present { value: n }
+    extdeps.standards.rfc_8949.CborByteString { octets: _ } => none
     CborTextString { text: _ } => none
     CborArray { items: _ } => none
-    CborMap { entries: _ } => none
+    extdeps.standards.rfc_8949.CborMap { entries: _ } => none
     CborTagged { tag: _, item: _ } => none
     CborSimple { value: _ } => none
   }
 }
 
-fn cose_label_matches(k: CborValue, label: Int) -> Bool {
+fn cose_label_matches(k: extdeps.standards.rfc_8949.CborValue, label: Int) -> Bool {
   match cose_integer_of(v: k) {
     Present { value: n } => n == label
     Absent => false
   }
 }
 
-fn cose_entries_labelled(entries: List<CborEntry>, label: Int) -> List<CborValue> {
+fn cose_entries_labelled(entries: std.types.List<extdeps.standards.rfc_8949.CborEntry>, label: Int) -> std.types.List<extdeps.standards.rfc_8949.CborValue> {
   fold(entries, init: [], f: (acc, e) => if cose_label_matches(k: e.key, label: label) { acc |> list_push(e.value) } else { acc })
 }
 
-fn cose_key_label(key: CborValue, label: Int) -> CoseLabelLookup {
+fn cose_key_label(key: extdeps.standards.rfc_8949.CborValue, label: Int) -> CoseLabelLookup {
   match key {
-    CborMap { entries: entries } => {
+    extdeps.standards.rfc_8949.CborMap { entries: entries } => {
       let hits = cose_entries_labelled(entries: entries, label: label)
       if count(hits) == 0 { CoseLabelAbsent { label: label } }
       else if count(hits) > 1 { CoseLabelDuplicated { label: label } }
@@ -71,9 +65,9 @@ fn cose_key_label(key: CborValue, label: Int) -> CoseLabelLookup {
         }
       }
     }
-    CborUnsigned { value: _ } => CoseKeyNotAMap
-    CborNegative { value: _ } => CoseKeyNotAMap
-    CborByteString { octets: _ } => CoseKeyNotAMap
+    extdeps.standards.rfc_8949.CborUnsigned { value: _ } => CoseKeyNotAMap
+    extdeps.standards.rfc_8949.CborNegative { value: _ } => CoseKeyNotAMap
+    extdeps.standards.rfc_8949.CborByteString { octets: _ } => CoseKeyNotAMap
     CborTextString { text: _ } => CoseKeyNotAMap
     CborArray { items: _ } => CoseKeyNotAMap
     CborTagged { tag: _, item: _ } => CoseKeyNotAMap
@@ -86,15 +80,15 @@ type CoseKeyRefusal
   | CoseKeyTypeUnexpected { kty: Int }
   | CoseKeyCurveUnexpected { crv: Int }
   | CoseKeyAlgorithmUnexpected { alg: Int }
-  | CoseKeyCoordinateMalformed { label: Int, declared: ByteSize, expected: ByteSize }
+  | CoseKeyCoordinateMalformed { label: Int, declared: std.measure.ByteSize, expected: std.measure.ByteSize }
   | CoseKeyCoordinateNotAByteString { label: Int }
   | CoseKeyLabelNotAnInteger { label: Int }
 
 type CoseEc2P256Key
-  = CoseEc2P256KeyRead { sec1_uncompressed: List<Int> }
+  = CoseEc2P256KeyRead { sec1_uncompressed: std.types.List<Int> }
   | CoseEc2P256KeyRefused { cause: CoseKeyRefusal }
 
-fn cose_required_integer(key: CborValue, label: Int) -> CoseKeyRefusal? {
+fn cose_required_integer(key: extdeps.standards.rfc_8949.CborValue, label: Int) -> CoseKeyRefusal? {
   match cose_key_label(key: key, label: label) {
     CoseLabelFound { value: v } =>
       match cose_integer_of(v: v) {
@@ -105,7 +99,7 @@ fn cose_required_integer(key: CborValue, label: Int) -> CoseKeyRefusal? {
   }
 }
 
-fn cose_integer_at(key: CborValue, label: Int) -> Int? {
+fn cose_integer_at(key: extdeps.standards.rfc_8949.CborValue, label: Int) -> Int? {
   match cose_key_label(key: key, label: label) {
     CoseLabelFound { value: v } => cose_integer_of(v: v)
     CoseLabelAbsent { label: _ } => none
@@ -115,21 +109,21 @@ fn cose_integer_at(key: CborValue, label: Int) -> Int? {
 }
 
 type CoseCoordinate
-  = CoseCoordinateRead { octets: List<Int> }
+  = CoseCoordinateRead { octets: std.types.List<Int> }
   | CoseCoordinateRefused { cause: CoseKeyRefusal }
 
-fn cose_coordinate(key: CborValue, label: Int) -> CoseCoordinate {
+fn cose_coordinate(key: extdeps.standards.rfc_8949.CborValue, label: Int) -> CoseCoordinate {
   match cose_key_label(key: key, label: label) {
     CoseLabelFound { value: v } =>
       match v {
-        CborByteString { octets: o } =>
-          if count(o) == byte_size_count(b: cose_p256_coordinate_size()) { CoseCoordinateRead { octets: o } }
-          else { CoseCoordinateRefused { cause: CoseKeyCoordinateMalformed { label: label, declared: byte_size(count: count(o)), expected: cose_p256_coordinate_size() } } }
-        CborUnsigned { value: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
-        CborNegative { value: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
+        extdeps.standards.rfc_8949.CborByteString { octets: o } =>
+          if count(o) == std.measure.byte_size_count(b: cose_p256_coordinate_size()) { CoseCoordinateRead { octets: o } }
+          else { CoseCoordinateRefused { cause: CoseKeyCoordinateMalformed { label: label, declared: std.measure.byte_size(count: count(o)), expected: cose_p256_coordinate_size() } } }
+        extdeps.standards.rfc_8949.CborUnsigned { value: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
+        extdeps.standards.rfc_8949.CborNegative { value: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
         CborTextString { text: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
         CborArray { items: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
-        CborMap { entries: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
+        extdeps.standards.rfc_8949.CborMap { entries: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
         CborTagged { tag: _, item: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
         CborSimple { value: _ } => CoseCoordinateRefused { cause: CoseKeyCoordinateNotAByteString { label: label } }
       }
@@ -137,14 +131,14 @@ fn cose_coordinate(key: CborValue, label: Int) -> CoseCoordinate {
   }
 }
 
-fn cose_first_refusal(rs: List<CoseKeyRefusal?>) -> CoseKeyRefusal? {
+fn cose_first_refusal(rs: std.types.List<CoseKeyRefusal?>) -> CoseKeyRefusal? {
   fold(rs, init: none, f: (acc, r) => match acc {
     Present { value: a } => Present { value: a }
     Absent => r
   })
 }
 
-fn cose_ec2_p256_key(key: CborValue) -> CoseEc2P256Key {
+fn cose_ec2_p256_key(key: extdeps.standards.rfc_8949.CborValue) -> CoseEc2P256Key {
   match cose_first_refusal(rs: [
     cose_required_integer(key: key, label: cose_key_label_kty),
     cose_required_integer(key: key, label: cose_key_label_alg),

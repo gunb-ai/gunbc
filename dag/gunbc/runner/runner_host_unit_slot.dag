@@ -1,140 +1,103 @@
 module gunbc.runner.runner_host_unit_slot
 
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
-import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
-import gunbc.runner.runner_user_session_receipt_observed { runner_user_session_receipt_observed }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.decimal { decimal_digits_only }
-import std.decl_ref { decl_ref }
-import extdeps.uuid { Uuid, uuid_of }
-import product.host_identity { HostIdentity }
-import extdeps.toolchain.types { Aarch64 }
-import extdeps.github.actions_runner {
-  ActionsRunnerRelease, ActionsRunnerBinaryArtifact, actions_runner_binary_artifact_for_arch,
-  actions_runner_release_2_337_0, actions_runner_base_dir, actions_runner_listener_relative_path,
-  actions_runner_listener_run_verb, actions_runner_jitconfig_env_name,
-}
-import gunbc.host.host_control_route { ControlledHost, HostControlStanding, HostControlled, HostControlRefused, HostControlRefusal }
-import gunbc.runner.runner_slot_provision { runner_slot_instance_dir }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.systemd.systemd_run {
-  SystemdRunCommandReady, SystemdRunCommandRefused, SystemdRunOptionWordsRefusedCause,
-  systemd_run_transient_wait_unit_command, NamedUnitSetting, SystemdRunProperty,
-  SystemdSummaryPrintingWait, SystemdSummaryPrintingWaitReady, SystemdSummaryPrintingWaitRefused,
-  systemd_run_transient_wait_pipe_summary_command,
-}
-import extdeps.systemd { User, DelegateProperty, PartOf, AfterProperty, SuccessActionProperty, FailureActionProperty }
-import extdeps.systemd.unit_file { SystemdUnitStateAction, UnitActionPoweroff, systemd_unit_state_action_wire }
-import extdeps.posix.shell_command_language { admit_posix_shell_name, PosixShellNameAdmitted, PosixShellNameRefused }
-import extdeps.posix.sh_invocation { posix_sh_export_from_stdin_then_exec_command, PosixShExportExecReady, PosixShExportExecEmitRefused }
-import gunbc.runner.runner_throughput_qualification_route { ephemeral_slot_unit, ephemeral_slot_command, ephemeral_slot_labels, ephemeral_slot_properties }
-import extdeps.github.actions { self_hosted_provenance_label }
-import gunbc.runner.provider_guest_incarnation { ProviderGuestIncarnation }
-import gunbc.host.host_boot_id { HostBootId }
-import gunbc.runner.runner_registration_labels { RunnerRegistrationLabelsResolution, RegistrationLabelsResolved, RegistrationLabelsRefused, runner_evidence_gated_registration_labels }
-import gunbc.runner.runner_slot_allocation { RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved, RunnerWidthUnresolvedCause, gunbc_runner_committed_width }
-import gunbc.repository { gunbc_repository }
-import gunbc.generated_artifact { artifact_path, WitnessFloorYamlArtifact }
 
 type HostUnitSlot sole_constructor {
-  host: ControlledHost
+  host: gunbc.host.host_control_route.ControlledHost
   purpose: HostUnitSlotPurpose
-  workflow: NonEmptyStr
-  unit: NonEmptyStr
-  labels: List<String>
-  argv: ArgvCommand
-  runner: ActionsRunnerBinaryArtifact
+  workflow: std.types.NonEmptyStr
+  unit: std.types.NonEmptyStr
+  labels: std.types.List<String>
+  argv: extdeps.exec.command.ArgvCommand
+  runner: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact
 }
 
 type HostUnitSlotRefusal
-  = HostUnitSlotHostNotControlled { refusal: HostControlRefusal }
-  | HostUnitSlotRunnerBinaryUnpublished { binary_release: ActionsRunnerRelease }
-  | HostUnitSlotSystemdRunRefused { cause: SystemdRunOptionWordsRefusedCause }
-  | HostUnitSlotRegistrationLabelsRefused { host: HostIdentity, cause: NonEmptyStr }
+  = HostUnitSlotHostNotControlled { refusal: gunbc.host.host_control_route.HostControlRefusal }
+  | HostUnitSlotRunnerBinaryUnpublished { binary_release: extdeps.github.actions_runner.ActionsRunnerRelease }
+  | HostUnitSlotSystemdRunRefused { cause: extdeps.systemd.systemd_run.SystemdRunOptionWordsRefusedCause }
+  | HostUnitSlotRegistrationLabelsRefused { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
 type HostUnitSlotPurpose
-  = AttemptSlot { attempt: NonEmptyStr }
-  | ServiceSlot { boot: HostBootId, index: Int }
+  = AttemptSlot { attempt: std.types.NonEmptyStr }
+  | ServiceSlot { boot: gunbc.host.host_boot_id.HostBootId, index: Int }
 
 type HostUnitSlotStanding
   = HostUnitSlotBound { slot: HostUnitSlot }
   | HostUnitSlotRefused { refusal: HostUnitSlotRefusal }
 
-data host_unit_slot_runner_release: ActionsRunnerRelease = actions_runner_release_2_337_0
+data host_unit_slot_runner_release: extdeps.github.actions_runner.ActionsRunnerRelease = extdeps.github.actions_runner.actions_runner_release_2_337_0
 
-fn host_unit_slot_root(unit: NonEmptyStr) -> NonEmptyStr {
-  runner_slot_instance_dir(instance_name: unit)
+fn host_unit_slot_root(unit: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  gunbc.runner.runner_slot_provision.runner_slot_instance_dir(instance_name: unit)
 }
 
-fn host_unit_slot_pass_root(unit: NonEmptyStr, pass: NonEmptyStr) -> NonEmptyStr {
-  runner_slot_instance_dir(instance_name: join([unit as String, "-", pass as String], "") as NonEmptyStr)
+fn host_unit_slot_pass_root(unit: std.types.NonEmptyStr, pass: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  gunbc.runner.runner_slot_provision.runner_slot_instance_dir(instance_name: join([unit as String, "-", pass as String], "") as std.types.NonEmptyStr)
 }
 
-fn host_unit_slot_listener_argv(root: NonEmptyStr) -> List<String> {
-  [concat(root as String, actions_runner_listener_relative_path), actions_runner_listener_run_verb]
+fn host_unit_slot_listener_argv(root: std.types.NonEmptyStr) -> std.types.List<String> {
+  [concat(root as String, extdeps.github.actions_runner.actions_runner_listener_relative_path), extdeps.github.actions_runner.actions_runner_listener_run_verb]
 }
 
 type HostUnitListenerWait
-  = HostUnitListenerReady { wait: SystemdSummaryPrintingWait }
-  | HostUnitListenerUnbuilt { cause: NonEmptyStr }
+  = HostUnitListenerReady { wait: extdeps.systemd.systemd_run.SystemdSummaryPrintingWait }
+  | HostUnitListenerUnbuilt { cause: std.types.NonEmptyStr }
 
 type HostUnitListenerLifetime
   = ListenerOwnLifetime
-  | ListenerPartOf { unit: NonEmptyStr }
+  | ListenerPartOf { unit: std.types.NonEmptyStr }
   | ListenerEndsTheBoot
 
-data host_unit_listener_boot_end_action: SystemdUnitStateAction = UnitActionPoweroff
+data host_unit_listener_boot_end_action: extdeps.systemd.unit_file.SystemdUnitStateAction = extdeps.systemd.unit_file.UnitActionPoweroff
 
-fn host_unit_listener_lifetime_properties(lifetime: HostUnitListenerLifetime) -> List<SystemdRunProperty> {
+fn host_unit_listener_lifetime_properties(lifetime: HostUnitListenerLifetime) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   match lifetime {
     ListenerOwnLifetime => []
-    ListenerPartOf { unit: u } => [NamedUnitSetting { property: PartOf, value: u }, NamedUnitSetting { property: AfterProperty, value: u }]
+    ListenerPartOf { unit: u } => [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.PartOf, value: u }, extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.AfterProperty, value: u }]
     ListenerEndsTheBoot => {
-      let action = systemd_unit_state_action_wire(action: host_unit_listener_boot_end_action) as NonEmptyStr
-      [NamedUnitSetting { property: SuccessActionProperty, value: action }, NamedUnitSetting { property: FailureActionProperty, value: action }]
+      let action = extdeps.systemd.unit_file.systemd_unit_state_action_wire(action: host_unit_listener_boot_end_action) as std.types.NonEmptyStr
+      [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.SuccessActionProperty, value: action }, extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.FailureActionProperty, value: action }]
     }
   }
 }
 
-fn host_unit_listener_properties(user: NonEmptyStr, lifetime: HostUnitListenerLifetime) -> List<SystemdRunProperty> {
+fn host_unit_listener_properties(user: std.types.NonEmptyStr, lifetime: HostUnitListenerLifetime) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   concat(
-    ephemeral_slot_properties(desired: gunbc_runner_slot_desired()),
+    gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_properties(desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()),
     concat(
       [
-        NamedUnitSetting { property: User, value: user },
-        NamedUnitSetting { property: DelegateProperty, value: "yes" as NonEmptyStr },
+        extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.User, value: user },
+        extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.DelegateProperty, value: "yes" as std.types.NonEmptyStr },
       ],
       host_unit_listener_lifetime_properties(lifetime: lifetime),
     ),
   )
 }
 
-fn host_unit_listener_wait(listener_unit: NonEmptyStr, user: NonEmptyStr, root: NonEmptyStr, lifetime: HostUnitListenerLifetime) -> HostUnitListenerWait {
-  match admit_posix_shell_name(spelling: actions_runner_jitconfig_env_name()) {
-    PosixShellNameRefused { spelling: sp } =>
-      HostUnitListenerUnbuilt { cause: join(["the listener's JIT environment name is not a shell name: ", sp], "") as NonEmptyStr }
-    PosixShellNameAdmitted { name: n } =>
-      match posix_sh_export_from_stdin_then_exec_command(name: n, command: host_unit_slot_listener_argv(root: root)) {
-        PosixShExportExecEmitRefused { name: _ } => HostUnitListenerUnbuilt { cause: "the stdin export wrapper did not emit" as NonEmptyStr }
-        PosixShExportExecReady { command: wrapper } =>
-          match systemd_run_transient_wait_pipe_summary_command(unit: listener_unit, properties: host_unit_listener_properties(user: user, lifetime: lifetime), command_argv: argv_words(command: wrapper)) {
-            SystemdSummaryPrintingWaitRefused { cause: _ } => HostUnitListenerUnbuilt { cause: "systemd-run refused the listener unit" as NonEmptyStr }
-            SystemdSummaryPrintingWaitReady { wait: w } => HostUnitListenerReady { wait: w }
+fn host_unit_listener_wait(listener_unit: std.types.NonEmptyStr, user: std.types.NonEmptyStr, root: std.types.NonEmptyStr, lifetime: HostUnitListenerLifetime) -> HostUnitListenerWait {
+  match extdeps.posix.shell_command_language.admit_posix_shell_name(spelling: extdeps.github.actions_runner.actions_runner_jitconfig_env_name()) {
+    extdeps.posix.shell_command_language.PosixShellNameRefused { spelling: sp } =>
+      HostUnitListenerUnbuilt { cause: join(["the listener's JIT environment name is not a shell name: ", sp], "") as std.types.NonEmptyStr }
+    extdeps.posix.shell_command_language.PosixShellNameAdmitted { name: n } =>
+      match extdeps.posix.sh_invocation.posix_sh_export_from_stdin_then_exec_command(name: n, command: host_unit_slot_listener_argv(root: root)) {
+        extdeps.posix.sh_invocation.PosixShExportExecEmitRefused { name: _ } => HostUnitListenerUnbuilt { cause: "the stdin export wrapper did not emit" as std.types.NonEmptyStr }
+        extdeps.posix.sh_invocation.PosixShExportExecReady { command: wrapper } =>
+          match extdeps.systemd.systemd_run.systemd_run_transient_wait_pipe_summary_command(unit: listener_unit, properties: host_unit_listener_properties(user: user, lifetime: lifetime), command_argv: extdeps.exec.command.argv_words(command: wrapper)) {
+            extdeps.systemd.systemd_run.SystemdSummaryPrintingWaitRefused { cause: _ } => HostUnitListenerUnbuilt { cause: "systemd-run refused the listener unit" as std.types.NonEmptyStr }
+            extdeps.systemd.systemd_run.SystemdSummaryPrintingWaitReady { wait: w } => HostUnitListenerReady { wait: w }
           }
       }
   }
 }
 
-fn host_unit_slot_for(host: HostControlStanding, purpose: HostUnitSlotPurpose, workflow: NonEmptyStr, receipt: RunnerUserSessionReceiptInput) -> HostUnitSlotStanding {
+fn host_unit_slot_for(host: gunbc.host.host_control_route.HostControlStanding, purpose: HostUnitSlotPurpose, workflow: std.types.NonEmptyStr, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> HostUnitSlotStanding {
   host_unit_slot_with_service_labels(
     host: host, purpose: purpose, workflow: workflow,
-    service_labels: identity => runner_evidence_gated_registration_labels(host: identity, receipt: receipt),
+    service_labels: identity => gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: identity, receipt: receipt),
   )
 }
 
-fn host_unit_slot_over(host: HostControlStanding, purpose: HostUnitSlotPurpose, workflow: NonEmptyStr, registration_labels: RunnerRegistrationLabelsResolution) -> HostUnitSlotStanding {
+fn host_unit_slot_over(host: gunbc.host.host_control_route.HostControlStanding, purpose: HostUnitSlotPurpose, workflow: std.types.NonEmptyStr, registration_labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution) -> HostUnitSlotStanding {
   host_unit_slot_with_service_labels(
     host: host, purpose: purpose, workflow: workflow,
     service_labels: identity => registration_labels,
@@ -142,23 +105,23 @@ fn host_unit_slot_over(host: HostControlStanding, purpose: HostUnitSlotPurpose, 
 }
 
 fn host_unit_slot_with_service_labels(
-  host: HostControlStanding,
+  host: gunbc.host.host_control_route.HostControlStanding,
   purpose: HostUnitSlotPurpose,
-  workflow: NonEmptyStr,
-  service_labels: fn(HostIdentity) -> RunnerRegistrationLabelsResolution,
+  workflow: std.types.NonEmptyStr,
+  service_labels: fn(product.host_identity.HostIdentity) -> gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution,
 ) -> HostUnitSlotStanding {
   match host {
-    HostControlled { controlled: b } =>
-      match actions_runner_binary_artifact_for_arch(binary_release: host_unit_slot_runner_release, arch: Aarch64) {
-        Absent => HostUnitSlotRefused { refusal: HostUnitSlotRunnerBinaryUnpublished { binary_release: host_unit_slot_runner_release } }
-        Present { value: artifact } =>
+    gunbc.host.host_control_route.HostControlled { controlled: b } =>
+      match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: host_unit_slot_runner_release, arch: extdeps.toolchain.types.Aarch64) {
+        std.optional.Absent => HostUnitSlotRefused { refusal: HostUnitSlotRunnerBinaryUnpublished { binary_release: host_unit_slot_runner_release } }
+        std.optional.Present { value: artifact } =>
           match purpose_spelling(host: b.host, purpose: purpose, service_labels: service_labels) {
             PurposeLabelsRefused { host: h, cause: c } => HostUnitSlotRefused { refusal: HostUnitSlotRegistrationLabelsRefused { host: h, cause: c } }
             PurposeSpelled { unit: unit, labels: labels } =>
-              match ephemeral_slot_command(unit: unit, desired: gunbc_runner_slot_desired(), command_argv: host_unit_slot_listener_argv(root: host_unit_slot_root(unit: unit))) {
-                SystemdRunCommandRefused { cause: why } =>
+              match gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_command(unit: unit, desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired(), command_argv: host_unit_slot_listener_argv(root: host_unit_slot_root(unit: unit))) {
+                extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: why } =>
                   HostUnitSlotRefused { refusal: HostUnitSlotSystemdRunRefused { cause: why } }
-                SystemdRunCommandReady { command: command } =>
+                extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
                   HostUnitSlotBound {
                     slot: HostUnitSlot {
                       host: b,
@@ -173,61 +136,61 @@ fn host_unit_slot_with_service_labels(
               }
           }
       }
-    HostControlRefused { refusal: r } => HostUnitSlotRefused { refusal: HostUnitSlotHostNotControlled { refusal: r } }
+    gunbc.host.host_control_route.HostControlRefused { refusal: r } => HostUnitSlotRefused { refusal: HostUnitSlotHostNotControlled { refusal: r } }
   }
 }
 
 type PurposeSpelling
-  = PurposeSpelled { unit: NonEmptyStr, labels: List<String> }
-  | PurposeLabelsRefused { host: HostIdentity, cause: NonEmptyStr }
+  = PurposeSpelled { unit: std.types.NonEmptyStr, labels: std.types.List<String> }
+  | PurposeLabelsRefused { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
-fn purpose_spelling(host: HostIdentity, purpose: HostUnitSlotPurpose, service_labels: fn(HostIdentity) -> RunnerRegistrationLabelsResolution) -> PurposeSpelling {
+fn purpose_spelling(host: product.host_identity.HostIdentity, purpose: HostUnitSlotPurpose, service_labels: fn(product.host_identity.HostIdentity) -> gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution) -> PurposeSpelling {
   match purpose {
     AttemptSlot { attempt: a } =>
-      match canonical_hostname_for_fleet_slot(fleet_slot: host) {
-        Absent => PurposeLabelsRefused { host: host, cause: "the fleet registry supplies no unambiguous qualification runner hostname" as NonEmptyStr }
-        Present { value: name } =>
-          PurposeSpelled { unit: ephemeral_slot_unit(name: name, attempt: a), labels: ephemeral_slot_labels(name: name, attempt: a) }
+      match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host) {
+        std.optional.Absent => PurposeLabelsRefused { host: host, cause: "the fleet registry supplies no unambiguous qualification runner hostname" as std.types.NonEmptyStr }
+        std.optional.Present { value: name } =>
+          PurposeSpelled { unit: gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_unit(name: name, attempt: a), labels: gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_labels(name: name, attempt: a) }
       }
     ServiceSlot { boot: i, index: n } => service_purpose_spelling(host: host, boot_id: i.boot_id, index: n, registration_labels: service_labels(host))
   }
 }
 
-fn service_purpose_spelling(host: HostIdentity, boot_id: Uuid, index: Int, registration_labels: RunnerRegistrationLabelsResolution) -> PurposeSpelling {
+fn service_purpose_spelling(host: product.host_identity.HostIdentity, boot_id: extdeps.uuid.Uuid, index: Int, registration_labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution) -> PurposeSpelling {
   match registration_labels {
-    RegistrationLabelsRefused { host: h, cause: c } => PurposeLabelsRefused { host: h, cause: c }
-    RegistrationLabelsResolved { labels: ls } =>
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: h, cause: c } => PurposeLabelsRefused { host: h, cause: c }
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: ls } =>
       PurposeSpelled { unit: service_slot_unit_spelled(host: host, boot_id: boot_id, index: index), labels: ls }
   }
 }
 
-fn host_unit_slot_attempt(slot: HostUnitSlot) -> NonEmptyStr? {
+fn host_unit_slot_attempt(slot: HostUnitSlot) -> std.types.NonEmptyStr? {
   match slot.purpose {
-    AttemptSlot { attempt: a } => Present { value: a }
+    AttemptSlot { attempt: a } => std.optional.Present { value: a }
     ServiceSlot { boot: _, index: _ } => none
   }
 }
 
-fn service_slot_unit_prefix(host: HostIdentity) -> String {
+fn service_slot_unit_prefix(host: product.host_identity.HostIdentity) -> String {
   join(["gunbc-service-", host as String, "-"], "")
 }
 
 data service_slot_unit_suffix: String = ".service"
 
-fn service_slot_unit(host: HostIdentity, boot: HostBootId, index: Int) -> NonEmptyStr {
+fn service_slot_unit(host: product.host_identity.HostIdentity, boot: gunbc.host.host_boot_id.HostBootId, index: Int) -> std.types.NonEmptyStr {
   service_slot_unit_spelled(host: host, boot_id: boot.boot_id, index: index)
 }
 
-fn service_slot_unit_spelled(host: HostIdentity, boot_id: Uuid, index: Int) -> NonEmptyStr {
-  join([service_slot_unit_prefix(host: host), boot_id as String, "-", to_string(index), service_slot_unit_suffix], "") as NonEmptyStr
+fn service_slot_unit_spelled(host: product.host_identity.HostIdentity, boot_id: extdeps.uuid.Uuid, index: Int) -> std.types.NonEmptyStr {
+  join([service_slot_unit_prefix(host: host), boot_id as String, "-", to_string(index), service_slot_unit_suffix], "") as std.types.NonEmptyStr
 }
 
 type ServiceSlotName {
-  boot_id: Uuid
+  boot_id: extdeps.uuid.Uuid
   index: Int
 }
 
-fn service_slot_name_parse(host: HostIdentity, name: String) -> ServiceSlotName? {
+fn service_slot_name_parse(host: product.host_identity.HostIdentity, name: String) -> ServiceSlotName? {
   let prefix = service_slot_unit_prefix(host: host)
   if !starts_with(s: name, prefix: prefix) || !ends_with(s: name, suffix: service_slot_unit_suffix) {
     none
@@ -244,15 +207,15 @@ fn service_slot_split(body: String, tail: Int) -> ServiceSlotName? {
     none
   } else if substring(s: body, start: n - tail - 1, end: n - tail) == "-" {
     let digits = substring(s: body, start: n - tail, end: n)
-    if !decimal_digits_only(s: digits) {
+    if !std.decimal.decimal_digits_only(s: digits) {
       none
     } else {
       match parse_int(s: digits) {
-        Absent => none
-        Present { value: i } =>
-          match uuid_of(text: substring(s: body, start: 0, end: n - tail - 1)) {
-            Absent => none
-            Present { value: u } => Present { value: ServiceSlotName { boot_id: u, index: i } }
+        std.optional.Absent => none
+        std.optional.Present { value: i } =>
+          match extdeps.uuid.uuid_of(text: substring(s: body, start: 0, end: n - tail - 1)) {
+            std.optional.Absent => none
+            std.optional.Present { value: u } => std.optional.Present { value: ServiceSlotName { boot_id: u, index: i } }
           }
       }
     }
@@ -262,14 +225,14 @@ fn service_slot_split(body: String, tail: Int) -> ServiceSlotName? {
 }
 
 type CurrentServicePopulation sole_constructor {
-  host: ControlledHost
-  boot: HostBootId
-  units: List<NonEmptyStr>
+  host: gunbc.host.host_control_route.ControlledHost
+  boot: gunbc.host.host_boot_id.HostBootId
+  units: std.types.List<std.types.NonEmptyStr>
 }
 
 type CurrentServicePopulationRefusal
-  = CurrentPopulationWidthUnresolved { cause: RunnerWidthUnresolvedCause }
-  | CurrentPopulationHostNotControlled { refusal: HostControlRefusal }
+  = CurrentPopulationWidthUnresolved { cause: gunbc.runner.runner_slot_allocation.RunnerWidthUnresolvedCause }
+  | CurrentPopulationHostNotControlled { refusal: gunbc.host.host_control_route.HostControlRefusal }
   | CurrentPopulationSlotRefused { refusal: HostUnitSlotRefusal }
   | CurrentPopulationEmpty
 
@@ -277,34 +240,34 @@ type CurrentServicePopulationStanding
   = CurrentServicePopulationDerived { population: CurrentServicePopulation }
   | CurrentServicePopulationRefused { refusal: CurrentServicePopulationRefusal }
 
-fn service_slot_selected_workflow() -> NonEmptyStr {
-  join([gunbc_repository.full_name as String, "/", artifact_path(a: WitnessFloorYamlArtifact), "@refs/heads/", gunbc_repository.default_branch as String], "") as NonEmptyStr
+fn service_slot_selected_workflow() -> std.types.NonEmptyStr {
+  join([gunbc.repository.gunbc_repository.full_name as String, "/", gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact), "@refs/heads/", gunbc.repository.gunbc_repository.default_branch as String], "") as std.types.NonEmptyStr
 }
 
-fn current_service_population(host: HostControlStanding, boot: HostBootId, receipt: RunnerUserSessionReceiptInput) -> CurrentServicePopulationStanding {
+fn current_service_population(host: gunbc.host.host_control_route.HostControlStanding, boot: gunbc.host.host_boot_id.HostBootId, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> CurrentServicePopulationStanding {
   match host {
-    HostControlRefused { refusal: r } => CurrentServicePopulationRefused { refusal: CurrentPopulationHostNotControlled { refusal: r } }
-    HostControlled { controlled: b } =>
-      current_service_population_over(host: host, width: gunbc_runner_committed_width(host: b.host), registration_labels: runner_evidence_gated_registration_labels(host: b.host, receipt: receipt), boot: boot)
+    gunbc.host.host_control_route.HostControlRefused { refusal: r } => CurrentServicePopulationRefused { refusal: CurrentPopulationHostNotControlled { refusal: r } }
+    gunbc.host.host_control_route.HostControlled { controlled: b } =>
+      current_service_population_over(host: host, width: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: b.host), registration_labels: gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: b.host, receipt: receipt), boot: boot)
   }
 }
 
-fn current_service_population_over(host: HostControlStanding, width: RunnerWidthResolution, registration_labels: RunnerRegistrationLabelsResolution, boot: HostBootId) -> CurrentServicePopulationStanding admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_host_unit_slot", decl_name: "current_service_population"),
-  decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "population_over_host"),
-  decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "population_for"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "supplied_population"),
+fn current_service_population_over(host: gunbc.host.host_control_route.HostControlStanding, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, registration_labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution, boot: gunbc.host.host_boot_id.HostBootId) -> CurrentServicePopulationStanding admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_host_unit_slot", decl_name: "current_service_population"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "population_over_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "population_for"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "supplied_population"),
 ] {
   match host {
-    HostControlRefused { refusal: r } => CurrentServicePopulationRefused { refusal: CurrentPopulationHostNotControlled { refusal: r } }
-    HostControlled { controlled: b } =>
+    gunbc.host.host_control_route.HostControlRefused { refusal: r } => CurrentServicePopulationRefused { refusal: CurrentPopulationHostNotControlled { refusal: r } }
+    gunbc.host.host_control_route.HostControlled { controlled: b } =>
       match width {
-        RunnerWidthUnresolved { cause: c } => CurrentServicePopulationRefused { refusal: CurrentPopulationWidthUnresolved { cause: c } }
-        RunnerWidthDerived { slots: n } => {
+        gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } => CurrentServicePopulationRefused { refusal: CurrentPopulationWidthUnresolved { cause: c } }
+        gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => {
           let slots = service_slot_indices(from: 0, count: n) |> map(i =>
             host_unit_slot_over(host: host, purpose: ServiceSlot { boot: boot, index: i }, workflow: service_slot_selected_workflow(), registration_labels: registration_labels))
           match filter(slots, st => match st { HostUnitSlotRefused { refusal: _ } => true _ => false }).first() {
-            Present { value: HostUnitSlotRefused { refusal: r } } => CurrentServicePopulationRefused { refusal: CurrentPopulationSlotRefused { refusal: r } }
+            std.optional.Present { value: HostUnitSlotRefused { refusal: r } } => CurrentServicePopulationRefused { refusal: CurrentPopulationSlotRefused { refusal: r } }
             _ => {
               let units = reverse(fold(slots, init: [], f: (acc, st) => match st { HostUnitSlotBound { slot: s } => concat([s.unit], acc) _ => acc }))
               if count(units) == 0 {
@@ -323,35 +286,35 @@ fn current_population_has_unit(population: CurrentServicePopulation, unit: Strin
   population.units |> any(u => (u as String) == unit)
 }
 
-fn service_slot_indices(from: Int, count: Int) -> List<Int> {
+fn service_slot_indices(from: Int, count: Int) -> std.types.List<Int> {
   service_slot_indices_down(next: count - 1, floor: from, acc: [])
 }
 
-fn service_slot_indices_down(next: Int, floor: Int, acc: List<Int>) -> List<Int> {
+fn service_slot_indices_down(next: Int, floor: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   if next < floor { acc } else { service_slot_indices_down(next: next - 1, floor: floor, acc: concat([next], acc)) }
 }
 
 data provider_guest_ci_lane_label: String = "gunbc-provider-guest-ci"
 
-fn provider_guest_slot_unit(incarnation: ProviderGuestIncarnation) -> NonEmptyStr {
-  join(["gunbc-provider-ci-", incarnation.controlled.host as String, "-", incarnation.rebuild.attempt as String, ".service"], "") as NonEmptyStr
+fn provider_guest_slot_unit(incarnation: gunbc.runner.provider_guest_incarnation.ProviderGuestIncarnation) -> std.types.NonEmptyStr {
+  join(["gunbc-provider-ci-", incarnation.controlled.host as String, "-", incarnation.rebuild.attempt as String, ".service"], "") as std.types.NonEmptyStr
 }
 
-fn provider_guest_slot_for(incarnation: ProviderGuestIncarnation, workflow: NonEmptyStr) -> HostUnitSlotStanding {
-  match actions_runner_binary_artifact_for_arch(binary_release: host_unit_slot_runner_release, arch: Aarch64) {
-    Absent => HostUnitSlotRefused { refusal: HostUnitSlotRunnerBinaryUnpublished { binary_release: host_unit_slot_runner_release } }
-    Present { value: artifact } => {
+fn provider_guest_slot_for(incarnation: gunbc.runner.provider_guest_incarnation.ProviderGuestIncarnation, workflow: std.types.NonEmptyStr) -> HostUnitSlotStanding {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: host_unit_slot_runner_release, arch: extdeps.toolchain.types.Aarch64) {
+    std.optional.Absent => HostUnitSlotRefused { refusal: HostUnitSlotRunnerBinaryUnpublished { binary_release: host_unit_slot_runner_release } }
+    std.optional.Present { value: artifact } => {
       let unit = provider_guest_slot_unit(incarnation: incarnation)
-      match systemd_run_transient_wait_unit_command(unit: unit, properties: [], command_argv: host_unit_slot_listener_argv(root: actions_runner_base_dir as NonEmptyStr)) {
-        SystemdRunCommandRefused { cause: why } => HostUnitSlotRefused { refusal: HostUnitSlotSystemdRunRefused { cause: why } }
-        SystemdRunCommandReady { command: command } =>
+      match extdeps.systemd.systemd_run.systemd_run_transient_wait_unit_command(unit: unit, properties: [], command_argv: host_unit_slot_listener_argv(root: extdeps.github.actions_runner.actions_runner_base_dir as std.types.NonEmptyStr)) {
+        extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: why } => HostUnitSlotRefused { refusal: HostUnitSlotSystemdRunRefused { cause: why } }
+        extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
           HostUnitSlotBound {
             slot: HostUnitSlot {
               host: incarnation.controlled,
               purpose: AttemptSlot { attempt: incarnation.rebuild.attempt },
               workflow: workflow,
               unit: unit,
-              labels: [self_hosted_provenance_label, provider_guest_ci_lane_label, unit as String],
+              labels: [extdeps.github.actions.self_hosted_provenance_label, provider_guest_ci_lane_label, unit as String],
               argv: command,
               runner: artifact,
             },

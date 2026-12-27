@@ -1,153 +1,78 @@
 module v2.test.claim.manual.typescript_add_emit_translate
 
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.arrow_signature { anonymous_signature_arrow }
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.compiler.emit { emit }
-import v2.compiler.compile {
-  CompileOutput,
-  compile_inferred,
-  TranslateResult,
-  TranslateTo
-}
-import v2.compiler.eval {
-  TestClaimEvalSubject,
-  TestClaimRun,
-  run_test_claim_assert,
-  test_claim_typed_input_node
-}
-import v2.compiler.translate { translate }
-import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.extdeps.languages.typescript {
-  ts_facts_number,
-  ts_inhabitant_atom,
-  ts_inhabitant_number_node,
-  ts_binding_spellings,
-  ts_source_text,
-  ts_target_model,
-  ts_target_model_node,
-  ts_number_arithmetic_semantics_node,
-  ts_number_bitwise_semantics_node,
-  ts_number_facts_node,
-  ts_fn_add_lex
-}
-import v2.compiler.infer { InferredFacts, InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
-import v2.test.claim.manual.infer_ground_add {
-  infer_receipt_context
-}
-import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
-import std.algebra { empty_map }
-import std.optional {
-  Optional,
-  Present,
-  Absent,
-  optional_present,
-  optional_absent
-}
-import v2.std.constraints {
-  CanonicalGrounding,
-  CanonicalGroundingWitness
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  diagnostics_singleton,
-  node_locus
-}
-import v2.std.node { node_same_occurrence,
-  Arrow,
-  Conj,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-}
-import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 data typescript_add_forbidden_authority_source_text: String = "authority_source_text_fallback_forbidden"
-data typescript_add_number_inhabitant: Node = ts_inhabitant_number_node()
+data typescript_add_number_inhabitant: v2.std.node.Node = v2.extdeps.languages.typescript.ts_inhabitant_number_node()
 
-data typescript_add_emitted_root: Node = anonymous_signature_arrow(domain_types: [typescript_add_number_inhabitant, typescript_add_number_inhabitant], codomain: typescript_add_number_inhabitant, source: typescript_add_number_inhabitant)
+data typescript_add_emitted_root: v2.std.node.Node = v2.std.arrow_signature.anonymous_signature_arrow(domain_types: [typescript_add_number_inhabitant, typescript_add_number_inhabitant], codomain: typescript_add_number_inhabitant, source: typescript_add_number_inhabitant)
 
-data typescript_add_number_facts_node: Node = ts_number_facts_node(facts: ts_facts_number)
+data typescript_add_number_facts_node: v2.std.node.Node = v2.extdeps.languages.typescript.ts_number_facts_node(facts: v2.extdeps.languages.typescript.ts_facts_number)
 
-data typescript_add_arithmetic_semantics_node: Node = ts_number_arithmetic_semantics_node()
+data typescript_add_arithmetic_semantics_node: v2.std.node.Node = v2.extdeps.languages.typescript.ts_number_arithmetic_semantics_node()
 
-data typescript_add_bitwise_semantics_node: Node = ts_number_bitwise_semantics_node()
+data typescript_add_bitwise_semantics_node: v2.std.node.Node = v2.extdeps.languages.typescript.ts_number_bitwise_semantics_node()
 
-data typescript_add_target_model: TargetModel = ts_target_model()
+data typescript_add_target_model: v2.std.compilers.target_model.TargetModel = v2.extdeps.languages.typescript.ts_target_model()
 
-data typescript_add_poisoned_authority_target_model: TargetModel = TargetModel {
-  primitive_realizations: PrimitiveRealizationsUnwired,
-  produced_decl_support: ProducedDeclUnwired,
-  bundle: ts_target_model_node(),
-  lex: ts_fn_add_lex(),
-  binding_spellings: ts_binding_spellings(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+data typescript_add_poisoned_authority_target_model: v2.std.compilers.target_model.TargetModel = v2.std.compilers.target_model.TargetModel {
+  primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+  produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+  bundle: v2.extdeps.languages.typescript.ts_target_model_node(),
+  lex: v2.extdeps.languages.typescript.ts_fn_add_lex(),
+  binding_spellings: v2.extdeps.languages.typescript.ts_binding_spellings(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
   authority_source_text: typescript_add_forbidden_authority_source_text,
-  runtime_row: target_emit_host_runtime_row_unconfigured
+  runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
 }
 
-data typescript_add_empty_translation_rules_bundle: Node = Node {
-  kind: TypeNode { connective: Conj },
+data typescript_add_empty_translation_rules_bundle: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data typescript_add_missing_translation_rules_target: TargetModel = TargetModel {
-  primitive_realizations: PrimitiveRealizationsUnwired,
-  produced_decl_support: ProducedDeclUnwired,
+data typescript_add_missing_translation_rules_target: v2.std.compilers.target_model.TargetModel = v2.std.compilers.target_model.TargetModel {
+  primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+  produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
   bundle: typescript_add_empty_translation_rules_bundle,
-  lex: ts_fn_add_lex(),
-  binding_spellings: empty_map(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+  lex: v2.extdeps.languages.typescript.ts_fn_add_lex(),
+  binding_spellings: std.algebra.empty_map(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
   authority_source_text: "",
-  runtime_row: target_emit_host_runtime_row_unconfigured
+  runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
 }
 
-fn anchor_typescript_add_serialize_rejects_missing_translation_rules() -> Outcome<Medium<String>> {
-  target_serialize_source_from_model(
+fn anchor_typescript_add_serialize_rejects_missing_translation_rules() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.compiler.target_serialize.target_serialize_source_from_model(
     target: typescript_add_missing_translation_rules_target,
     emitted: typescript_add_emitted_root
   )
 }
 
-data typescript_add_serialize_reject_receipt: Outcome<Medium<String>> = anchor_typescript_add_serialize_rejects_missing_translation_rules()
+data typescript_add_serialize_reject_receipt: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> = anchor_typescript_add_serialize_rejects_missing_translation_rules()
 
 test fn typescript_add_serialize_reject_receipt_holds() -> Bool {
   match typescript_add_serialize_reject_receipt {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d != None
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d != v2.std.diagnostic.None
   }
 }
 
 
 fn typescript_add_canonical_grounding(
-  node: Node,
-  algebra: Node
-) -> CanonicalGrounding {
-  CanonicalGrounding {
+  node: v2.std.node.Node,
+  algebra: v2.std.node.Node
+) -> v2.std.constraints.CanonicalGrounding {
+  v2.std.constraints.CanonicalGrounding {
     node: node,
-    witness: CanonicalGroundingWitness {
-      structural: StructuralPropertyWitness {
+    witness: v2.std.constraints.CanonicalGroundingWitness {
+      structural: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_being_canonical,
         evidence: algebra
       },
-      closedness: StructuralPropertyWitness {
+      closedness: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_candidate_set_closedness,
         evidence: node
       }
@@ -155,155 +80,155 @@ fn typescript_add_canonical_grounding(
   }
 }
 
-fn typescript_add_canonical_grounding_for(node: Node) -> Witness<CanonicalGrounding> {
-  if node_same_occurrence(a: node, b: typescript_add_emitted_root) {
-    Holds {
+fn typescript_add_canonical_grounding_for(node: v2.std.node.Node) -> v2.std.witness.Witness<v2.std.constraints.CanonicalGrounding> {
+  if v2.std.node.node_same_occurrence(a: node, b: typescript_add_emitted_root) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: node
       )
     }
-  } else if node_same_occurrence(a: node, b: typescript_add_number_inhabitant) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: typescript_add_number_inhabitant) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_number_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^ts_inhabitant_number)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^ts_inhabitant_number)) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_number_inhabitant
       )
     }
-  } else if node_same_occurrence(a: node, b: typescript_add_number_facts_node) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: typescript_add_number_facts_node) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: node
       )
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^ts_surface_spelling_number)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^ts_surface_spelling_number)) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_number_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: typescript_add_arithmetic_semantics_node) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: typescript_add_arithmetic_semantics_node) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_number_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^ts_tag_number_ieee754_binary64)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^ts_tag_number_ieee754_binary64)) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_arithmetic_semantics_node
       )
     }
-  } else if node_same_occurrence(a: node, b: typescript_add_bitwise_semantics_node) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: typescript_add_bitwise_semantics_node) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_number_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^ts_tag_number_bitwise_int32_uint32)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^ts_tag_number_bitwise_int32_uint32)) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_bitwise_semantics_node
       )
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^ts_tag_bits64)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^ts_tag_bits64)) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_number_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^ts_ieee754_binary64)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^ts_ieee754_binary64)) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_number_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^std_projection_additive_numeric)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^std_projection_additive_numeric)) {
+    v2.std.witness.Holds {
       value: typescript_add_canonical_grounding(
         node: node,
         algebra: typescript_add_number_facts_node
       )
     }
   } else {
-    Violates {
-      diagnostic: Diagnostic {
+    v2.std.witness.Violates {
+      diagnostic: v2.std.diagnostic.Diagnostic {
         reason: ^typescript_add_grounding_miss,
-        at: node_locus(node: node),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.node_locus(node: node),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     }
   }
 }
 
-fn typescript_add_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
+fn typescript_add_inferred_facts_for(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   match typescript_add_canonical_grounding_for(node: node) {
-    Violates { diagnostic: d } => optional_absent()
-    Holds { value: grounding } =>
-      match termination_proof_witness_for_node(n: node) {
-        Violates { diagnostic: d } => optional_absent()
-        Holds { value: proof } =>
-          optional_present(value: claim_inferred_facts_witness(
+    v2.std.witness.Violates { diagnostic: d } => std.optional.optional_absent()
+    v2.std.witness.Holds { value: grounding } =>
+      match v2.std.cardinality.termination_proof_witness_for_node(n: node) {
+        v2.std.witness.Violates { diagnostic: d } => std.optional.optional_absent()
+        v2.std.witness.Holds { value: proof } =>
+          std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_witness(
               grounding: grounding,
-              descent: Holds { value: proof }
+              descent: v2.std.witness.Holds { value: proof }
             ))
       }
   }
 }
 
-fn typescript_add_facts_lookup(key: Node) -> Optional<InferredFacts> {
+fn typescript_add_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   typescript_add_inferred_facts_for(node: key)
 }
 
-data typescript_add_inferred_tree: InferredTree = InferredTree {
+data typescript_add_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
   root: typescript_add_emitted_root,
   facts: PartialFunction {
     lookup: typescript_add_facts_lookup
   }
 }
 
-fn anchor_typescript_add_emit_accepts() -> Outcome<Medium<String>> {
-  emit(tree: typescript_add_inferred_tree, target: typescript_add_target_model)
+fn anchor_typescript_add_emit_accepts() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.compiler.emit.emit(tree: typescript_add_inferred_tree, target: typescript_add_target_model)
 }
 
-fn anchor_typescript_add_compile_inferred_accepts() -> Outcome<CompileOutput> {
-  compile_inferred(
+fn anchor_typescript_add_compile_inferred_accepts() -> v2.std.diagnostic.Outcome<v2.compiler.compile.CompileOutput> {
+  v2.compiler.compile.compile_inferred(
     inferred: typescript_add_inferred_tree,
-    mode: TranslateTo { target: typescript_add_poisoned_authority_target_model }
+    mode: v2.compiler.compile.TranslateTo { target: typescript_add_poisoned_authority_target_model }
   )
 }
 
-data typescript_add_emit_receipt: Outcome<Medium<String>> = anchor_typescript_add_emit_accepts()
+data typescript_add_emit_receipt: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> = anchor_typescript_add_emit_accepts()
 
 test fn typescript_add_emit_add_fn_accepts_holds() -> Bool {
   match typescript_add_emit_receipt {
-    Accepted { value: source, diagnostics: d } =>
-      (source.carried == ts_source_text) && (d == None)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
+      (source.carried == v2.extdeps.languages.typescript.ts_source_text) && (d == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-data typescript_add_compile_inferred_receipt: Outcome<CompileOutput> = anchor_typescript_add_compile_inferred_accepts()
+data typescript_add_compile_inferred_receipt: v2.std.diagnostic.Outcome<v2.compiler.compile.CompileOutput> = anchor_typescript_add_compile_inferred_accepts()
 
 test fn typescript_add_compile_inferred_receipt_holds() -> Bool {
   match typescript_add_compile_inferred_receipt {
-    Accepted { value: _, diagnostics: d } => d == None
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => d == v2.std.diagnostic.None
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

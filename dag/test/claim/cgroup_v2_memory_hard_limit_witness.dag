@@ -1,40 +1,32 @@
 module test.claim.cgroup_v2_memory_hard_limit_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.measure { byte_size, byte_size_count }
-import extdeps.linux.cgroup_v2_memory {
-  CgroupMemoryLevel, CgroupMemoryLevelRead, CgroupMemoryLevelWithoutFiles, CgroupMemoryLevelUnread,
-  CgroupMemoryLimited, CgroupMemoryUnlimited,
-  CgroupHardMemoryLimit, CgroupHardLimitBinds, CgroupNoHardLimit,
-  cgroup_tightest_hard_memory_limit, cgroup_v2_bounding_dirs,
-}
 
-fn w_limit(l: CgroupHardMemoryLimit) -> String {
+fn w_limit(l: extdeps.linux.cgroup_v2_memory.CgroupHardMemoryLimit) -> String {
   match l {
-    CgroupHardLimitBinds { dir: d, bytes: b } => join([d as String, "=", to_string(byte_size_count(b: b))], "")
-    CgroupNoHardLimit => "none"
+    extdeps.linux.cgroup_v2_memory.CgroupHardLimitBinds { dir: d, bytes: b } => join([d as String, "=", to_string(std.measure.byte_size_count(b: b))], "")
+    extdeps.linux.cgroup_v2_memory.CgroupNoHardLimit => "none"
   }
 }
 
 test fn the_tightest_memory_max_among_the_levels_binds() -> Bool {
   let levels = [
-    CgroupMemoryLevelRead { dir: "/sys/fs/cgroup/a" as NonEmptyStr, max: CgroupMemoryLimited { bytes: byte_size(count: 64) }, high: CgroupMemoryUnlimited },
-    CgroupMemoryLevelWithoutFiles { dir: "/sys/fs/cgroup/a/b" as NonEmptyStr },
-    CgroupMemoryLevelRead { dir: "/sys/fs/cgroup/a/b/c" as NonEmptyStr, max: CgroupMemoryLimited { bytes: byte_size(count: 26) }, high: CgroupMemoryLimited { bytes: byte_size(count: 25) } },
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryLevelRead { dir: "/sys/fs/cgroup/a" as std.types.NonEmptyStr, max: extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: std.measure.byte_size(count: 64) }, high: extdeps.linux.cgroup_v2_memory.CgroupMemoryUnlimited },
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryLevelWithoutFiles { dir: "/sys/fs/cgroup/a/b" as std.types.NonEmptyStr },
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryLevelRead { dir: "/sys/fs/cgroup/a/b/c" as std.types.NonEmptyStr, max: extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: std.measure.byte_size(count: 26) }, high: extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: std.measure.byte_size(count: 25) } },
   ]
-  w_limit(l: cgroup_tightest_hard_memory_limit(levels: levels)) == "/sys/fs/cgroup/a/b/c=26"
+  w_limit(l: extdeps.linux.cgroup_v2_memory.cgroup_tightest_hard_memory_limit(levels: levels)) == "/sys/fs/cgroup/a/b/c=26"
 }
 
 test fn memory_high_alone_is_no_hard_limit() -> Bool {
   let levels = [
-    CgroupMemoryLevelRead { dir: "/sys/fs/cgroup/a" as NonEmptyStr, max: CgroupMemoryUnlimited, high: CgroupMemoryLimited { bytes: byte_size(count: 25) } },
-    CgroupMemoryLevelUnread { dir: "/sys/fs/cgroup/a/b" as NonEmptyStr, cause: "fixture" },
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryLevelRead { dir: "/sys/fs/cgroup/a" as std.types.NonEmptyStr, max: extdeps.linux.cgroup_v2_memory.CgroupMemoryUnlimited, high: extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: std.measure.byte_size(count: 25) } },
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryLevelUnread { dir: "/sys/fs/cgroup/a/b" as std.types.NonEmptyStr, cause: "fixture" },
   ]
-  w_limit(l: cgroup_tightest_hard_memory_limit(levels: levels)) == "none"
+  w_limit(l: extdeps.linux.cgroup_v2_memory.cgroup_tightest_hard_memory_limit(levels: levels)) == "none"
 }
 
 test fn the_bounding_dirs_are_every_level_below_the_root() -> Bool {
-  let ds = map(cgroup_v2_bounding_dirs(mount_point: "/sys/fs/cgroup" as NonEmptyStr, relative_path: "/a/b/c" as NonEmptyStr), d => d as String)
+  let ds = map(extdeps.linux.cgroup_v2_memory.cgroup_v2_bounding_dirs(mount_point: "/sys/fs/cgroup" as std.types.NonEmptyStr, relative_path: "/a/b/c" as std.types.NonEmptyStr), d => d as String)
   ds == ["/sys/fs/cgroup/a", "/sys/fs/cgroup/a/b", "/sys/fs/cgroup/a/b/c"]
-    && length(cgroup_v2_bounding_dirs(mount_point: "/sys/fs/cgroup" as NonEmptyStr, relative_path: "/" as NonEmptyStr)) == 0
+    && length(extdeps.linux.cgroup_v2_memory.cgroup_v2_bounding_dirs(mount_point: "/sys/fs/cgroup" as std.types.NonEmptyStr, relative_path: "/" as std.types.NonEmptyStr)) == 0
 }

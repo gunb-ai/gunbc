@@ -1,63 +1,41 @@
 module test.claim.rest_replay_declared_type_admission
 
-import std.types { Bool, String, Unit, List }
-import std.content_hash { Fnv1a64Structural }
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.effect_grant {
-  Read, ServiceOpTree, NamespacePosition,
-  Replay, LifecycleByConstruction, Grant, Envelope,
-}
-import extdeps.uri { Uri, Https }
-import extdeps.transports.rest {
-  RestAnswered, RestRefused, RestBodyUndecodable,
-  RestBodyRead, RestResponseObserved,
-  RestExchangeFixture,
-  RestBoundOperationInvocation, RestUnauthenticated,
-}
-import std.operation_argv { OperationRef }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.witness_evaluation {
-  WitnessEvaluationFrame, WitnessReturned, WitnessRefused, WitnessInterrupted,
-  evaluate_in_witness_frame,
-}
-import test.fixture.rest_exchange_replay_probe
-import extdeps.ietf.http_semantics { GET }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data replay_store: String = "rest-outcome"
 data probe_path: String = "dag/test/fixture/rest_exchange_replay_probe.dag"
-data probe_target: Uri = Uri {
-  scheme: Https
+data probe_target: extdeps.uri.Uri = extdeps.uri.Uri {
+  scheme: extdeps.uri.Https
   locator: "rest-replay.invalid/answer"
 }
 
-fn probe_invocation(operation: String) -> RestBoundOperationInvocation {
-  RestBoundOperationInvocation {
-    at: OperationRef {
+fn probe_invocation(operation: String) -> extdeps.transports.rest.RestBoundOperationInvocation {
+  extdeps.transports.rest.RestBoundOperationInvocation {
+    at: std.operation_argv.OperationRef {
       path: probe_path
       service: "test.RestReplay"
       operation: operation
     }
-    method: GET
+    method: extdeps.ietf.http_semantics.GET
     target: probe_target
-    input_digest: Fnv1a64Structural { digest: "0000000000000000" }
-    auth_identity: RestUnauthenticated
+    input_digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000000" }
+    auth_identity: extdeps.transports.rest.RestUnauthenticated
   }
 }
 
-fn replay_frame(fixtures: List<RestExchangeFixture>) -> WitnessEvaluationFrame<Unit> {
-  WitnessEvaluationFrame {
-    envelope: Envelope {
-      frame: Frame { name: "rest-replay-witness", kind: SharedStateFrame }
-      grants: [Grant {
-        verb: Read
-        root: NamespacePosition {
-          tree: ServiceOpTree { service: "test.RestReplay" }
+fn replay_frame(fixtures: std.types.List<extdeps.transports.rest.RestExchangeFixture>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "rest-replay-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [std.effect_grant.Grant {
+        verb: std.effect_grant.Read
+        root: std.effect_grant.NamespacePosition {
+          tree: std.effect_grant.ServiceOpTree { service: "test.RestReplay" }
           path: []
         }
-        binding: Replay { fixture_store: replay_store }
-        lifecycle: LifecycleByConstruction
+        binding: std.effect_grant.Replay { fixture_store: replay_store }
+        lifecycle: std.effect_grant.LifecycleByConstruction
       }]
     }
     rest_fixtures: fixtures
@@ -65,21 +43,21 @@ fn replay_frame(fixtures: List<RestExchangeFixture>) -> WitnessEvaluationFrame<U
   }
 }
 
-fn replayed(operation: String, body: String) -> WitnessEvaluationFrame<Unit> {
-  replay_frame(fixtures: [RestExchangeFixture {
+fn replayed(operation: String, body: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+  replay_frame(fixtures: [extdeps.transports.rest.RestExchangeFixture {
     store: replay_store
     invocation: probe_invocation(operation: operation)
-    observation: RestResponseObserved { status: 200, body: RestBodyRead { body: body } }
+    observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: body } }
   }])
 }
 
 test fn replay_refuses_a_replayed_body_missing_a_required_field() -> Bool {
-  let result = evaluate_in_witness_frame(
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: replayed(operation: "Observe", body: "{\"other\":\"accepted\"}"),
     subject: fn(_scope) {
-      match test.RestReplay.Observe() {
-        RestAnswered { answer: _ } => false
-        RestRefused { refusal: RestBodyUndecodable { status, cause } } =>
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.Observe() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => false
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status, cause } } =>
           status == 200
             && string_contains(s: cause, pattern: "did not inhabit")
             && string_contains(s: cause, pattern: "message")
@@ -88,19 +66,19 @@ test fn replay_refuses_a_replayed_body_missing_a_required_field() -> Bool {
     }
   )
   match result {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic } => false
-    WitnessInterrupted { at: _, route: _, state: _ } => false
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => false
   }
 }
 
 test fn replay_refuses_null_at_a_non_optional_declared_field() -> Bool {
-  let result = evaluate_in_witness_frame(
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: replayed(operation: "RootArray", body: "{\"pulls\":null}"),
     subject: fn(_scope) {
-      match test.RestReplay.RootArray() {
-        RestAnswered { answer: _ } => false
-        RestRefused { refusal: RestBodyUndecodable { status, cause } } =>
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.RootArray() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => false
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status, cause } } =>
           status == 200
             && string_contains(s: cause, pattern: "did not inhabit")
             && string_contains(s: cause, pattern: "pulls")
@@ -109,9 +87,9 @@ test fn replay_refuses_null_at_a_non_optional_declared_field() -> Bool {
     }
   )
   match result {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic } => false
-    WitnessInterrupted { at: _, route: _, state: _ } => false
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => false
   }
 }
 
@@ -127,12 +105,12 @@ test fn replay_refuses_null_at_a_non_optional_nested_member() -> Bool {
 }
 
 fn replay_refuses_at_path(body: String, path: String) -> Bool {
-  let result = evaluate_in_witness_frame(
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: replayed(operation: "RootFile", body: body),
     subject: fn(_scope) {
-      match test.RestReplay.RootFile() {
-        RestAnswered { answer: _ } => false
-        RestRefused { refusal: RestBodyUndecodable { status, cause } } =>
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.RootFile() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => false
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status, cause } } =>
           status == 200
             && string_contains(s: cause, pattern: "did not inhabit")
             && string_contains(s: cause, pattern: path)
@@ -141,19 +119,19 @@ fn replay_refuses_at_path(body: String, path: String) -> Bool {
     }
   )
   match result {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic } => false
-    WitnessInterrupted { at: _, route: _, state: _ } => false
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => false
   }
 }
 
 test fn replay_publishes_no_key_the_body_spelled_however_it_is_written() -> Bool {
-  let result = evaluate_in_witness_frame(
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: replayed(operation: "RootFile", body: "{\"encoding\":\"base64\",\"leak[0]\":null,\"leak.key\":null}"),
     subject: fn(_scope) {
-      match test.RestReplay.RootFile() {
-        RestAnswered { answer: _ } => false
-        RestRefused { refusal: RestBodyUndecodable { status: _, cause } } => {
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.RootFile() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => false
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause } } => {
           string_contains(s: cause, pattern: "file.content")
             && !string_contains(s: cause, pattern: "leak")
         }
@@ -162,18 +140,18 @@ test fn replay_publishes_no_key_the_body_spelled_however_it_is_written() -> Bool
     }
   )
   match result {
-    WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessReturned { value } => value
     _ => false
   }
 }
 
 test fn replay_publishes_no_key_the_body_spelled_on_a_declared_root_record() -> Bool {
-  let result = evaluate_in_witness_frame(
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: replayed(operation: "RootPage", body: "{\"leak[0]\":null,\"leak.key\":null}"),
     subject: fn(_scope) {
-      match test.RestReplay.RootPage() {
-        RestAnswered { answer: _ } => false
-        RestRefused { refusal: RestBodyUndecodable { status: _, cause } } => {
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.RootPage() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => false
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause } } => {
           string_contains(s: cause, pattern: "page")
             && !string_contains(s: cause, pattern: "leak")
         }
@@ -182,7 +160,7 @@ test fn replay_publishes_no_key_the_body_spelled_on_a_declared_root_record() -> 
     }
   )
   match result {
-    WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessReturned { value } => value
     _ => false
   }
 }

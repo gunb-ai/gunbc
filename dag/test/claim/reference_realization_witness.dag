@@ -1,38 +1,10 @@
 module test.claim.reference_realization_witness
 
-import std.coercion { TypeCheckpoint, TypeRealizationDecision, Realized, Unrealized, RealizationRefused, RealizationRefusalCause, DeclarationIdentityUnavailable, ExactSourceIdentityAbsent, BareRowMigratedToExactBinding, BoundRepresentationHasNoRealizationRow, ExactBindingAmbiguousForOneDeclaration, RealizationGround, GroundedByCheckpointRow, GroundedByHostNumericAlias, GroundedByUnidentifiedBareRow, realization_refusal_label }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.reference_realization {
-  InlineTargetRepresentation,
-  PreserveProviderDeclaration,
-  ProviderGroundExaminedNeitherHolds,
-  ProviderIdentityUnknown,
-  ProviderIsOpaque,
-  ProviderIsTheTargetPrimitive,
-  ProviderRefinesItsRepresentation,
-  ReferenceGroundDecidesNoMode,
-  ReferencePositionRendering,
-  ReferenceRealizationDeclared,
-  ReferenceRealizationGround,
-  ReferenceRealizationDerived,
-  ReferenceRealizationNotDerivable,
-  ReferenceRealizationPolicyUndeclared,
-  ReferenceRealizationUndeclared,
-  ReferenceRenderingRefused,
-  RenderProviderDeclarationByPolicy,
-  RenderProviderDeclarationNoRealization,
-  RenderTargetRepresentation,
-  reference_position_rendering,
-  reference_realization_from_ground
-}
-import gunbc.reference_realization_policy { reference_realization_rendering }
-import std.types { Bool, NonEmptyStr, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_checkpoint(dag_name: String, target_type: String) -> TypeCheckpoint {
-  TypeCheckpoint {
+fn fixture_checkpoint(dag_name: String, target_type: String) -> std.coercion.TypeCheckpoint {
+  std.coercion.TypeCheckpoint {
     dag_name: dag_name,
     target_type: target_type,
     grounding_type: target_type,
@@ -42,28 +14,28 @@ fn fixture_checkpoint(dag_name: String, target_type: String) -> TypeCheckpoint {
   }
 }
 
-fn fixture_realized(dag_name: String, target_type: String) -> TypeRealizationDecision {
-  Realized { checkpoint: fixture_checkpoint(dag_name: dag_name, target_type: target_type), ground: GroundedByCheckpointRow }
+fn fixture_realized(dag_name: String, target_type: String) -> std.coercion.TypeRealizationDecision {
+  std.coercion.Realized { checkpoint: fixture_checkpoint(dag_name: dag_name, target_type: target_type), ground: std.coercion.GroundedByCheckpointRow }
 }
 
-fn rendering_tag(rendering: ReferencePositionRendering) -> String {
+fn rendering_tag(rendering: std.reference_realization.ReferencePositionRendering) -> String {
   match rendering {
-    RenderProviderDeclarationByPolicy => "preserve-by-policy"
-    RenderProviderDeclarationNoRealization => "preserve-no-realization"
-    RenderTargetRepresentation { spelling: s } => concat("inline:", s)
-    ReferenceRenderingRefused { refusal: r } =>
+    std.reference_realization.RenderProviderDeclarationByPolicy => "preserve-by-policy"
+    std.reference_realization.RenderProviderDeclarationNoRealization => "preserve-no-realization"
+    std.reference_realization.RenderTargetRepresentation { spelling: s } => concat("inline:", s)
+    std.reference_realization.ReferenceRenderingRefused { refusal: r } =>
       match r {
-        ProviderIdentityUnknown { cause: c } => concat("refused-identity:", realization_refusal_label(cause: c))
-        ReferenceRealizationPolicyUndeclared { provider_key: k } => concat("refused-undeclared:", k)
-        ReferenceGroundDecidesNoMode { ground: _ } => "refused-no-mode"
+        std.reference_realization.ProviderIdentityUnknown { cause: c } => concat("refused-identity:", std.coercion.realization_refusal_label(cause: c))
+        std.reference_realization.ReferenceRealizationPolicyUndeclared { provider_key: k } => concat("refused-undeclared:", k)
+        std.reference_realization.ReferenceGroundDecidesNoMode { ground: _ } => "refused-no-mode"
       }
   }
 }
 
 fn policy_tag(module_path: String, decl_name: String, dag_name: String, target_type: String) -> String {
   rendering_tag(
-    rendering: reference_realization_rendering(
-      provider: decl_ref(module_path: module_path, decl_name: decl_name),
+    rendering: gunbc.reference_realization_policy.reference_realization_rendering(
+      provider: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name),
       decision: fixture_realized(dag_name: dag_name, target_type: target_type)
     )
   )
@@ -98,11 +70,11 @@ test fn w_a_second_declaration_of_the_same_spelling_does_not_inherit_the_row() -
 
 test fn w_examined_ground_that_decides_neither_mode_refuses_as_its_own_state() -> Bool {
   rendering_tag(
-    rendering: reference_position_rendering(
+    rendering: std.reference_realization.reference_position_rendering(
       decision: fixture_realized(dag_name: "SemVer", target_type: "String"),
-      standing: ReferenceRealizationDeclared {
-        ground: ProviderGroundExaminedNeitherHolds {
-          examined: "a naming alias carrying no invariant its representation does not, and not itself the machine primitive" as NonEmptyStr
+      standing: std.reference_realization.ReferenceRealizationDeclared {
+        ground: std.reference_realization.ProviderGroundExaminedNeitherHolds {
+          examined: "a naming alias carrying no invariant its representation does not, and not itself the machine primitive" as std.types.NonEmptyStr
         }
       }
     )
@@ -111,48 +83,48 @@ test fn w_examined_ground_that_decides_neither_mode_refuses_as_its_own_state() -
 
 test fn w_unrealized_decision_names_the_provider_without_claiming_a_policy() -> Bool {
   rendering_tag(
-    rendering: reference_position_rendering(
-      decision: Unrealized,
-      standing: ReferenceRealizationUndeclared { provider_key: "v2.std.node.Symbol" }
+    rendering: std.reference_realization.reference_position_rendering(
+      decision: std.coercion.Unrealized,
+      standing: std.reference_realization.ReferenceRealizationUndeclared { provider_key: "v2.std.node.Symbol" }
     )
   ) == "preserve-no-realization"
 }
 
 test fn w_unknown_provider_identity_refuses_with_the_decisions_own_cause() -> Bool {
   rendering_tag(
-    rendering: reference_position_rendering(
-      decision: RealizationRefused { cause: DeclarationIdentityUnavailable },
-      standing: ReferenceRealizationUndeclared { provider_key: "" }
+    rendering: std.reference_realization.reference_position_rendering(
+      decision: std.coercion.RealizationRefused { cause: std.coercion.DeclarationIdentityUnavailable },
+      standing: std.reference_realization.ReferenceRealizationUndeclared { provider_key: "" }
     )
   ) == "refused-identity:no declaration identity was supplied"
 }
 
-fn ground_derives_preserve(ground: ReferenceRealizationGround) -> Bool {
-  match reference_realization_from_ground(ground: ground) {
-    ReferenceRealizationDerived { mode: m } =>
+fn ground_derives_preserve(ground: std.reference_realization.ReferenceRealizationGround) -> Bool {
+  match std.reference_realization.reference_realization_from_ground(ground: ground) {
+    std.reference_realization.ReferenceRealizationDerived { mode: m } =>
       match m {
-        PreserveProviderDeclaration => true
-        InlineTargetRepresentation => false
+        std.reference_realization.PreserveProviderDeclaration => true
+        std.reference_realization.InlineTargetRepresentation => false
       }
-    ReferenceRealizationNotDerivable { ground: _ } => false
+    std.reference_realization.ReferenceRealizationNotDerivable { ground: _ } => false
   }
 }
 
-fn ground_derives_inline(ground: ReferenceRealizationGround) -> Bool {
-  match reference_realization_from_ground(ground: ground) {
-    ReferenceRealizationDerived { mode: m } =>
+fn ground_derives_inline(ground: std.reference_realization.ReferenceRealizationGround) -> Bool {
+  match std.reference_realization.reference_realization_from_ground(ground: ground) {
+    std.reference_realization.ReferenceRealizationDerived { mode: m } =>
       match m {
-        InlineTargetRepresentation => true
-        PreserveProviderDeclaration => false
+        std.reference_realization.InlineTargetRepresentation => true
+        std.reference_realization.PreserveProviderDeclaration => false
       }
-    ReferenceRealizationNotDerivable { ground: _ } => false
+    std.reference_realization.ReferenceRealizationNotDerivable { ground: _ } => false
   }
 }
 
 test fn w_mode_is_derived_from_the_ground_and_never_authored_beside_it() -> Bool {
-  ground_derives_preserve(ground: ProviderIsOpaque { note: "fixture opaque provider" as NonEmptyStr })
-    && ground_derives_preserve(ground: ProviderRefinesItsRepresentation { refinement: "fixture refinement" as NonEmptyStr })
-    && ground_derives_inline(ground: ProviderIsTheTargetPrimitive { grounding: "fixture host primitive" as NonEmptyStr })
-    && !ground_derives_preserve(ground: ProviderIsTheTargetPrimitive { grounding: "fixture host primitive" as NonEmptyStr })
-    && !ground_derives_inline(ground: ProviderIsOpaque { note: "fixture opaque provider" as NonEmptyStr })
+  ground_derives_preserve(ground: std.reference_realization.ProviderIsOpaque { note: "fixture opaque provider" as std.types.NonEmptyStr })
+    && ground_derives_preserve(ground: std.reference_realization.ProviderRefinesItsRepresentation { refinement: "fixture refinement" as std.types.NonEmptyStr })
+    && ground_derives_inline(ground: std.reference_realization.ProviderIsTheTargetPrimitive { grounding: "fixture host primitive" as std.types.NonEmptyStr })
+    && !ground_derives_preserve(ground: std.reference_realization.ProviderIsTheTargetPrimitive { grounding: "fixture host primitive" as std.types.NonEmptyStr })
+    && !ground_derives_inline(ground: std.reference_realization.ProviderIsOpaque { note: "fixture opaque provider" as std.types.NonEmptyStr })
 }

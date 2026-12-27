@@ -1,145 +1,101 @@
 module test.claim.roadmap.roadmap_belt_obligation_witness
 
-import std.optional { Present, Absent }
-import std.types { Bool, String, List, NonEmptyStr, Int }
-import gunbc.roadmap.roadmap_workflow_stage {
-  WorkflowSegment, WorkflowSegmentKind, WorkflowSegmentState,
-  SubmissionWorkflowSegment, VerificationWorkflowSegment, PublicationWorkflowSegment, ReviewWorkflowSegment, GoalAuditWorkflowSegment,
-  WorkflowSegmentPending, WorkflowSegmentActive, WorkflowSegmentComplete, WorkflowSegmentFailed,
-}
-import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState, ProviderRunning, ProviderCompleted, ProviderFailed, ProviderEventsRefused }
-import gunbc.roadmap.roadmap_belt_obligation {
-  BeltAttemptObligationKind, CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation,
-  belt_attempt_outstanding, belt_attempt_next_after, belt_attempt_obligation_kind_key,
-  belt_instance_obligation_unit_name, 
-  ServedObservationObligation, LaunchObligation, belt_record_moved_obligation_kinds, belt_instance_obligation_kind_key,
-  BeltOperatorAction, OperatorDispatch, OperatorStop, OperatorPublish, OperatorIssueWrite, belt_operator_follow_up_kinds,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_obligation_hold_decision, BeltObligationMayStart, BeltObligationIsHeld, BeltObligationHoldUnread,
-  belt_prior_attempt_recovery_from_exact, BeltAttemptProviderStream, ProviderEventProjectionObserved,
-  provider_event_projection_readable, provider_event_projection_events, provider_event_projection_error,
-  belt_worker_never_started_over,
-}
-import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptEvidence, WorkflowAttemptProgress, workflow_attempt_progress, AttemptWorktreePresent }
-import gunbc.roadmap.roadmap_workflow_command { WorkflowModeledStateObserved }
-import gunbc.roadmap.roadmap_verification_receipt { VerificationSubjectUnobserved, SelectionAbsent, VerificationReceiptAbsent }
-import gunbc.roadmap.roadmap_publish { PublicationSubjectUnobserved, ReceiptSourceAbsent }
-import gunbc.roadmap.roadmap_submission { CaptureNotAttempted }
-import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
-import gunbc.roadmap.roadmap_review_function { review_report_absent }
-import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent, SessionWorkerOrdinals, SessionWorkerOrdinalsUnobservable }
-import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessExited }
-import gunbc.harness.harness_session_recovery {
-  session_event_request_pending, session_event_request_redelivered, PendingUpstreamBusy, SessionValidated,
-  SessionRecovery, SessionRecoveryNone, SessionRecoveryRequestPending, SessionRecoveryPending, SessionRecoveryMalformed, SessionRecoveryUnreadable,
-}
-import extdeps.filesystem.filesystem_io { FilesystemExactPathRead, FilesystemExactPathUnreadable, FilesystemPermissionDenied }
-import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitActive, AttemptUnitAbsent, AttemptUnitFinished, AttemptUnitUnreadable, AttemptUnitStartStanding, AttemptUnitNeverStarted, AttemptUnitStartRecorded, AttemptUnitStartUnread }
-import gunbc.live_deploy.emit { live_deploy_belt_exit_path_unit_file, live_deploy_belt_exit_drain_service_unit_file }
-import gunbc.live_deploy.spec { deployment_belt_exit_drain_service_unit_name, deployment_owned_steps, DeploymentArtifactStep }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.host.host_layout { attempt_exit_stalled_dir }
-import extdeps.systemd.unit_file { systemd_unit_file_lines }
-import gunbc.systemd_unit_names { belt_attempt_obligation_unit_name }
 
-import gunbc.spool_queue { SpoolAttemptExit, SpoolRole, RolePending, spool_open, spool_role_path, SpoolKind }
 
-fn seg(kind: WorkflowSegmentKind, state: WorkflowSegmentState) -> WorkflowSegment {
-  WorkflowSegment { kind: kind, state: state, detail: "" }
+fn seg(kind: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentKind, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState) -> gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
+  gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment { kind: kind, state: state, detail: "" }
 }
 
-fn keys(kinds: List<BeltAttemptObligationKind>) -> String {
-  join(kinds |> map(k => belt_attempt_obligation_kind_key(kind: k)), ",")
+fn keys(kinds: std.types.List<gunbc.roadmap.roadmap_belt_obligation.BeltAttemptObligationKind>) -> String {
+  join(kinds |> map(k => gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_kind_key(kind: k)), ",")
 }
 
-fn segments(submission: WorkflowSegmentState, verification: WorkflowSegmentState, review: WorkflowSegmentState, audit: WorkflowSegmentState, publication: WorkflowSegmentState) -> List<WorkflowSegment> {
+fn segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState) -> std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment> {
   [
-    seg(kind: SubmissionWorkflowSegment, state: submission),
-    seg(kind: VerificationWorkflowSegment, state: verification),
-    seg(kind: ReviewWorkflowSegment, state: review),
-    seg(kind: GoalAuditWorkflowSegment, state: audit),
-    seg(kind: PublicationWorkflowSegment, state: publication),
+    seg(kind: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment, state: submission),
+    seg(kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment, state: verification),
+    seg(kind: gunbc.roadmap.roadmap_workflow_stage.ReviewWorkflowSegment, state: review),
+    seg(kind: gunbc.roadmap.roadmap_workflow_stage.GoalAuditWorkflowSegment, state: audit),
+    seg(kind: gunbc.roadmap.roadmap_workflow_stage.PublicationWorkflowSegment, state: publication),
   ]
 }
 
 test fn each_obligation_is_owed_only_on_its_predecessors_evidence() -> Bool {
-  let running = keys(kinds: belt_attempt_outstanding(provider: ProviderRunning { activity: "turn 3" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let exited = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let captured = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let verified = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentActive, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let reviewed = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentComplete, audit: WorkflowSegmentComplete, publication: WorkflowSegmentPending)))
-  let settled = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentComplete, audit: WorkflowSegmentComplete, publication: WorkflowSegmentComplete)))
+  let running = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "turn 3" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending)))
+  let exited = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending)))
+  let captured = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending)))
+  let verified = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending)))
+  let reviewed = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending)))
+  let settled = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete)))
   running == "" && exited == "capture" && captured == "verify" && verified == "review,audit" && reviewed == "publish" && settled == ""
 }
 
 test fn a_failed_stage_is_not_owed_and_a_failed_worker_still_owes_capture() -> Bool {
-  let failed_verify = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentFailed, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let failed_worker = keys(kinds: belt_attempt_outstanding(provider: ProviderFailed { activity: "turn 2", detail: "exit 1" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
+  let failed_verify = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending)))
+  let failed_worker = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "turn 2", detail: "exit 1" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending)))
   failed_verify == "" && failed_worker == "capture"
 }
 
 test fn after_a_kind_runs_only_strictly_downstream_kinds_are_next() -> Bool {
-  let all = [CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation]
-  keys(kinds: belt_attempt_next_after(ran: CaptureObligation, outstanding: all)) == "verify,review,audit,publish"
-    && keys(kinds: belt_attempt_next_after(ran: ReviewObligation, outstanding: all)) == "publish"
-    && keys(kinds: belt_attempt_next_after(ran: AuditObligation, outstanding: [ReviewObligation, PublishObligation])) == "publish"
-    && keys(kinds: belt_attempt_next_after(ran: PublishObligation, outstanding: all)) == ""
+  let all = [gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, gunbc.roadmap.roadmap_belt_obligation.VerifyObligation, gunbc.roadmap.roadmap_belt_obligation.ReviewObligation, gunbc.roadmap.roadmap_belt_obligation.AuditObligation, gunbc.roadmap.roadmap_belt_obligation.PublishObligation]
+  keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_next_after(ran: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, outstanding: all)) == "verify,review,audit,publish"
+    && keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_next_after(ran: gunbc.roadmap.roadmap_belt_obligation.ReviewObligation, outstanding: all)) == "publish"
+    && keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_next_after(ran: gunbc.roadmap.roadmap_belt_obligation.AuditObligation, outstanding: [gunbc.roadmap.roadmap_belt_obligation.ReviewObligation, gunbc.roadmap.roadmap_belt_obligation.PublishObligation])) == "publish"
+    && keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_next_after(ran: gunbc.roadmap.roadmap_belt_obligation.PublishObligation, outstanding: all)) == ""
 }
 
 test fn a_long_verify_does_not_delay_another_attempts_publish_or_the_observation() -> Bool {
-  let a_unit = belt_attempt_obligation_unit_name(node_id: "rn_node-a", attempt_key: "aaaa")
-  let b_unit = belt_attempt_obligation_unit_name(node_id: "rn_node-b", attempt_key: "bbbb")
-  let observe_unit = belt_instance_obligation_unit_name(instance_id: "srv2-deploy", kind: ServedObservationObligation)
-  let b_owes_publish = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentComplete, audit: WorkflowSegmentComplete, publication: WorkflowSegmentPending))) == "publish"
-  let a_mid_verify = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentActive, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending))) == "verify"
-  let a_held = match belt_obligation_hold_decision(observation: AttemptUnitActive) { BeltObligationIsHeld => true _ => false }
-  let b_starts = match belt_obligation_hold_decision(observation: AttemptUnitAbsent) { BeltObligationMayStart => true _ => false }
-  let observe_starts = match belt_obligation_hold_decision(observation: AttemptUnitFinished { exit_status: "0" }) { BeltObligationMayStart => true _ => false }
-  let unread_refuses = match belt_obligation_hold_decision(observation: AttemptUnitUnreadable { reason: "bus" }) { BeltObligationHoldUnread { reason: _ } => true _ => false }
+  let a_unit = gunbc.systemd_unit_names.belt_attempt_obligation_unit_name(node_id: "rn_node-a", attempt_key: "aaaa")
+  let b_unit = gunbc.systemd_unit_names.belt_attempt_obligation_unit_name(node_id: "rn_node-b", attempt_key: "bbbb")
+  let observe_unit = gunbc.roadmap.roadmap_belt_obligation.belt_instance_obligation_unit_name(instance_id: "srv2-deploy", kind: gunbc.roadmap.roadmap_belt_obligation.ServedObservationObligation)
+  let b_owes_publish = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending))) == "publish"
+  let a_mid_verify = keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, verification: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive, review: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, audit: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, publication: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending))) == "verify"
+  let a_held = match gunbc.roadmap.roadmap_belt_actuate.belt_obligation_hold_decision(observation: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive) { gunbc.roadmap.roadmap_belt_actuate.BeltObligationIsHeld => true _ => false }
+  let b_starts = match gunbc.roadmap.roadmap_belt_actuate.belt_obligation_hold_decision(observation: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent) { gunbc.roadmap.roadmap_belt_actuate.BeltObligationMayStart => true _ => false }
+  let observe_starts = match gunbc.roadmap.roadmap_belt_actuate.belt_obligation_hold_decision(observation: (gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: "0" })) { gunbc.roadmap.roadmap_belt_actuate.BeltObligationMayStart => true _ => false }
+  let unread_refuses = match gunbc.roadmap.roadmap_belt_actuate.belt_obligation_hold_decision(observation: (gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: "bus" })) { gunbc.roadmap.roadmap_belt_actuate.BeltObligationHoldUnread { reason: _ } => true _ => false }
   (a_unit as String) != (b_unit as String) && (a_unit as String) != (observe_unit as String) && (b_unit as String) != (observe_unit as String)
     && b_owes_publish && a_mid_verify && a_held && b_starts && observe_starts && unread_refuses
-    && any(belt_record_moved_obligation_kinds, k => belt_instance_obligation_kind_key(kind: k) == "observe")
+    && any(gunbc.roadmap.roadmap_belt_obligation.belt_record_moved_obligation_kinds, k => gunbc.roadmap.roadmap_belt_obligation.belt_instance_obligation_kind_key(kind: k) == "observe")
 }
 
 test fn the_deployment_wakes_the_drain_on_an_exit_and_installs_no_belt_timer() -> Bool {
-  let spec = deployment_spec_srv1()
-  let lines = systemd_unit_file_lines(file: live_deploy_belt_exit_path_unit_file(spec: spec))
-  let inbox = spool_witness_dir(kind: SpoolAttemptExit, instance_root: spec.service.instance_root as String, role: RolePending)
-  let steps = deployment_owned_steps(instance: srv1_live_dashboard_instance(), names: spec.names, holding: spec.role_singletons, lab_plan: spec.target.lab_plan)
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let lines = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_exit_path_unit_file(spec: spec))
+  let inbox = spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: spec.service.instance_root as String, role: gunbc.spool_queue.RolePending)
+  let steps = gunbc.live_deploy.spec.deployment_owned_steps(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), names: spec.names, holding: spec.role_singletons, lab_plan: spec.target.lab_plan)
   any(lines, l => l == join(["DirectoryNotEmpty=", inbox], ""))
-    && any(lines, l => l == join(["Unit=", deployment_belt_exit_drain_service_unit_name(names: spec.names) as String], ""))
+    && any(lines, l => l == join(["Unit=", gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_name(names: spec.names) as String], ""))
     && !any(steps, st => string_contains(s: st.path as String, pattern: "-belt.timer"))
-    && any(systemd_unit_file_lines(file: live_deploy_belt_exit_drain_service_unit_file(spec: spec)), l => string_contains(s: l, pattern: "--function belt_exit_drain_cli"))
+    && any(extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_exit_drain_service_unit_file(spec: spec)), l => string_contains(s: l, pattern: "--function belt_exit_drain_cli"))
 }
 
 test fn the_exit_service_is_gated_on_the_stall_record_and_the_path_pins_its_trigger_limit() -> Bool {
-  let spec = deployment_spec_srv1()
-  let stalled = attempt_exit_stalled_dir(instance_root: spec.service.instance_root as String)
-  let service = systemd_unit_file_lines(file: live_deploy_belt_exit_drain_service_unit_file(spec: spec))
-  let path = systemd_unit_file_lines(file: live_deploy_belt_exit_path_unit_file(spec: spec))
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let stalled = gunbc.host.host_layout.attempt_exit_stalled_dir(instance_root: spec.service.instance_root as String)
+  let service = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_exit_drain_service_unit_file(spec: spec))
+  let path = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_belt_exit_path_unit_file(spec: spec))
   any(service, l => l == join(["ConditionDirectoryNotEmpty=!", stalled], ""))
     && any(path, l => l == "TriggerLimitIntervalSec=2s")
     && any(path, l => l == "TriggerLimitBurst=200")
     && !any(path, l => string_contains(s: l, pattern: "Condition"))
 }
 
-fn follow_up_keys(action: BeltOperatorAction) -> String {
-  join(belt_operator_follow_up_kinds(action: action) |> map(k => belt_instance_obligation_kind_key(kind: k)), ",")
+fn follow_up_keys(action: gunbc.roadmap.roadmap_belt_obligation.BeltOperatorAction) -> String {
+  join(gunbc.roadmap.roadmap_belt_obligation.belt_operator_follow_up_kinds(action: action) |> map(k => gunbc.roadmap.roadmap_belt_obligation.belt_instance_obligation_kind_key(kind: k)), ",")
 }
 
 test fn each_operator_route_declares_the_obligations_it_enqueues() -> Bool {
-  follow_up_keys(action: OperatorDispatch) == "observe,launch"
-    && follow_up_keys(action: OperatorStop) == "observe,launch"
-    && follow_up_keys(action: OperatorPublish) == "observe"
-    && follow_up_keys(action: OperatorIssueWrite) == "observe"
+  follow_up_keys(action: gunbc.roadmap.roadmap_belt_obligation.OperatorDispatch) == "observe,launch"
+    && follow_up_keys(action: gunbc.roadmap.roadmap_belt_obligation.OperatorStop) == "observe,launch"
+    && follow_up_keys(action: gunbc.roadmap.roadmap_belt_obligation.OperatorPublish) == "observe"
+    && follow_up_keys(action: gunbc.roadmap.roadmap_belt_obligation.OperatorIssueWrite) == "observe"
 }
 
-fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) -> String {
-  match spool_role_path(store: spool_open(kind: kind, instance_root: instance_root), role: role) {
-    Present { value: d } => d
-    Absent => "<the spool declares no directory for this role>"
+fn spool_witness_dir(kind: gunbc.spool_queue.SpoolKind, instance_root: String, role: gunbc.spool_queue.SpoolRole) -> String {
+  match gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: kind, instance_root: instance_root), role: role) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => "<the spool declares no directory for this role>"
   }
 }
 
@@ -154,7 +110,7 @@ fn lab_stream(pending: String, completed: Bool) -> String {
     "{\"type\": \"item.started\", \"item\": {\"type\": \"command_execution\"}}",
     "{\"type\": \"item.completed\", \"item\": {\"type\": \"command_execution\"}}",
     pending,
-    session_event_request_redelivered(ordinal: 1, round: 50, at: 1796449343),
+    gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 1, round: 50, at: 1796449343),
     "{\"type\": \"round.usage\", \"step\": 51, \"input_tokens\": 5439, \"output_tokens\": 135, \"tool_calls\": 2, \"epoch_ms\": 1796449350000, \"files_changed\": 1}",
     "{\"type\": \"item.started\", \"item\": {\"type\": \"command_execution\"}}",
     "{\"type\": \"item.completed\", \"item\": {\"type\": \"command_execution\"}}",
@@ -164,52 +120,52 @@ fn lab_stream(pending: String, completed: Bool) -> String {
 }
 
 fn lab_pending_line() -> String {
-  session_event_request_pending(round: 50, cause: PendingUpstreamBusy, since: 1796432008, validation: SessionValidated)
+  gunbc.harness.harness_session_recovery.session_event_request_pending(round: 50, cause: gunbc.harness.harness_session_recovery.PendingUpstreamBusy, since: 1796432008, validation: gunbc.harness.harness_session_recovery.SessionValidated)
 }
 
 data malformed_pending_line: String = "{\"type\": \"turn.request_pending\", \"cause_class\": \"upstream_busy\", \"since_epoch_seconds\": 1796432008, \"resumable\": true, \"interrupted_calls\": []}"
 
-fn standing_evidence(stream: BeltAttemptProviderStream, exit_code: Int) -> WorkflowAttemptEvidence {
-  standing_evidence_with_process(stream: stream, process: WorkerProcessExited { exit_code: exit_code, last_command: "" })
+fn standing_evidence(stream: gunbc.roadmap.roadmap_belt_actuate.BeltAttemptProviderStream, exit_code: Int) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+  standing_evidence_with_process(stream: stream, process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: exit_code, last_command: "" })
 }
 
-fn standing_evidence_with_process(stream: BeltAttemptProviderStream, process: WorkerProcessEvidence) -> WorkflowAttemptEvidence {
-  WorkflowAttemptEvidence {
+fn standing_evidence_with_process(stream: gunbc.roadmap.roadmap_belt_actuate.BeltAttemptProviderStream, process: gunbc.worker_lifecycle.WorkerProcessEvidence) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: standing_node,
     attempt_key: standing_key,
     branch: "dispatch/rn_session-standing-node-a5e5510e5e5510e55",
-    modeled_state: WorkflowModeledStateObserved,
-    worktree: AttemptWorktreePresent { path: "/wt/session-standing" },
+    modeled_state: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateObserved,
+    worktree: gunbc.roadmap.roadmap_workflow_progress.AttemptWorktreePresent { path: "/wt/session-standing" },
     admission_receipt_readable: true,
     admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\"}",
     spawn_failure_present: false,
     spawn_failure: "",
-    provider_events_readable: provider_event_projection_readable(observation: stream.events),
-    provider_events: provider_event_projection_events(observation: stream.events),
-    provider_events_error: provider_event_projection_error(observation: stream.events),
+    provider_events_readable: gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_readable(observation: stream.events),
+    provider_events: gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_events(observation: stream.events),
+    provider_events_error: gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_error(observation: stream.events),
     session_recovery: stream.recovery,
     process: process,
     validation_summary: "gunbc test",
-    verification_subject: VerificationSubjectUnobserved { reason: "this fixture has no attempt head" },
-    verification_selection: SelectionAbsent,
-    verification_source: VerificationReceiptAbsent,
-    publication_subject: PublicationSubjectUnobserved { reason: "this fixture has no attempt head" },
-    publication_source: ReceiptSourceAbsent,
-    submission_capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" },
-    integration: IntegrationReceiptAbsent,
-    review: review_report_absent(reason: "this fixture has no attempt head"),
+    verification_subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectUnobserved { reason: "this fixture has no attempt head" },
+    verification_selection: gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent,
+    verification_source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent,
+    publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectUnobserved { reason: "this fixture has no attempt head" },
+    publication_source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent,
+    submission_capture: gunbc.roadmap.roadmap_submission.CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" },
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
+    review: gunbc.roadmap.roadmap_review_function.review_report_absent(reason: "this fixture has no attempt head"),
     goal_audit: [],
-    session_placement: SessionPlacementAbsent { unit: "" },
+    session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
   }
 }
 
-fn recovery_word(r: SessionRecovery) -> String {
+fn recovery_word(r: gunbc.harness.harness_session_recovery.SessionRecovery) -> String {
   match r {
-    SessionRecoveryNone => "none"
-    SessionRecoveryPending { causes: _, resumes_made: _, wakes_made: _, interrupted_calls: _, resume_round: _ } => "pending"
-    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } => "request-pending"
-    SessionRecoveryMalformed { mismatch: _ } => "malformed"
-    SessionRecoveryUnreadable { detail: _ } => "unreadable"
+    gunbc.harness.harness_session_recovery.SessionRecoveryNone => "none"
+    gunbc.harness.harness_session_recovery.SessionRecoveryPending { causes: _, resumes_made: _, wakes_made: _, interrupted_calls: _, resume_round: _ } => "pending"
+    gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } => "request-pending"
+    gunbc.harness.harness_session_recovery.SessionRecoveryMalformed { mismatch: _ } => "malformed"
+    gunbc.harness.harness_session_recovery.SessionRecoveryUnreadable { detail: _ } => "unreadable"
   }
 }
 
@@ -230,26 +186,26 @@ fn projected_lab_stream(completed: Bool) -> String {
   concat(join(if completed { concat(opened, ["{\"type\":\"turn.completed\"}"]) } else { opened }, "\n"), "\n")
 }
 
-fn supplied_stream(completed: Bool, pending: String) -> BeltAttemptProviderStream {
-  BeltAttemptProviderStream {
-    events: ProviderEventProjectionObserved { events: projected_lab_stream(completed: completed) },
-    recovery: belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathRead { path: "provider-events.jsonl", content: lab_stream(pending: pending, completed: completed) }),
+fn supplied_stream(completed: Bool, pending: String) -> gunbc.roadmap.roadmap_belt_actuate.BeltAttemptProviderStream {
+  gunbc.roadmap.roadmap_belt_actuate.BeltAttemptProviderStream {
+    events: gunbc.roadmap.roadmap_belt_actuate.ProviderEventProjectionObserved { events: projected_lab_stream(completed: completed) },
+    recovery: gunbc.roadmap.roadmap_belt_actuate.belt_prior_attempt_recovery_from_exact(exact: extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: "provider-events.jsonl", content: lab_stream(pending: pending, completed: completed) }),
   }
 }
 
-fn supplied_progress(completed: Bool, pending: String, exit_code: Int) -> WorkflowAttemptProgress {
-  workflow_attempt_progress(evidence: standing_evidence(stream: supplied_stream(completed: completed, pending: pending), exit_code: exit_code))
+fn supplied_progress(completed: Bool, pending: String, exit_code: Int) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+  gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: standing_evidence(stream: supplied_stream(completed: completed, pending: pending), exit_code: exit_code))
 }
 
-fn supplied_outstanding(p: WorkflowAttemptProgress) -> String {
-  keys(kinds: belt_attempt_outstanding(provider: p.provider, run_gone_session_ended: false, segments: p.segments))
+fn supplied_outstanding(p: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress) -> String {
+  keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: p.provider, run_gone_session_ended: false, segments: p.segments))
 }
 
 test fn a_redelivered_round_that_completed_owes_its_capture_over_the_projected_stream() -> Bool {
   let p = supplied_progress(completed: true, pending: lab_pending_line(), exit_code: 0)
   recovery_word(r: supplied_stream(completed: true, pending: lab_pending_line()).recovery) == "none"
     && (match p.provider {
-      ProviderCompleted { activity: _ } => true
+      gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => true
       _ => false
     })
     && supplied_outstanding(p: p) == "capture"
@@ -258,11 +214,11 @@ test fn a_redelivered_round_that_completed_owes_its_capture_over_the_projected_s
 test fn a_pending_round_without_a_completion_stands_open_over_the_projected_stream() -> Bool {
   let p = supplied_progress(completed: false, pending: lab_pending_line(), exit_code: 1)
   (match supplied_stream(completed: false, pending: lab_pending_line()).recovery {
-    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: ok, interrupted_calls: _, resume_round: round } => n == 1 && ok && round == 50
+    gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: ok, interrupted_calls: _, resume_round: round } => n == 1 && ok && round == 50
     _ => false
   })
     && (match p.provider {
-      ProviderRunning { activity } => activity.starts_with(prefix: "request pending at round 50")
+      gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } => activity.starts_with(prefix: "request pending at round 50")
       _ => false
     })
     && supplied_outstanding(p: p) == ""
@@ -272,33 +228,33 @@ test fn a_malformed_lifecycle_line_refuses_over_the_projected_stream() -> Bool {
   let p = supplied_progress(completed: true, pending: malformed_pending_line, exit_code: 0)
   recovery_word(r: supplied_stream(completed: true, pending: malformed_pending_line).recovery) == "malformed"
     && (match p.provider {
-      ProviderEventsRefused { activity, detail } => activity == "session recovery record malformed" && detail.contains("round")
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail } => activity == "session recovery record malformed" && detail.contains("round")
       _ => false
     })
     && supplied_outstanding(p: p) == ""
 }
 
 test fn an_unreadable_raw_stream_refuses_and_owes_nothing() -> Bool {
-  let stream = BeltAttemptProviderStream {
-    events: ProviderEventProjectionObserved { events: "{\"type\":\"turn.started\"}\n{\"type\":\"turn.completed\"}\n" },
-    recovery: belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathUnreadable { path: "provider-events.jsonl", kind: FilesystemPermissionDenied, error: "permission denied" }),
+  let stream = gunbc.roadmap.roadmap_belt_actuate.BeltAttemptProviderStream {
+    events: gunbc.roadmap.roadmap_belt_actuate.ProviderEventProjectionObserved { events: "{\"type\":\"turn.started\"}\n{\"type\":\"turn.completed\"}\n" },
+    recovery: gunbc.roadmap.roadmap_belt_actuate.belt_prior_attempt_recovery_from_exact(exact: extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: "provider-events.jsonl", kind: extdeps.filesystem.filesystem_io.FilesystemPermissionDenied, error: "permission denied" }),
   }
-  let progress = workflow_attempt_progress(evidence: standing_evidence(stream: stream, exit_code: 0))
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: standing_evidence(stream: stream, exit_code: 0))
   (match progress.provider {
-    ProviderEventsRefused { activity, detail: _ } => activity == "session recovery record unreadable"
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail: _ } => activity == "session recovery record unreadable"
     _ => false
-  }) && keys(kinds: belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)) == ""
+  }) && keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)) == ""
 }
 
-fn start_reading(o: Int, started: List<Int>, unread: List<Int>) -> AttemptUnitStartStanding {
-  if any(started, s => s == o) { AttemptUnitStartRecorded } else if any(unread, u => u == o) { AttemptUnitStartUnread { reason: "the record could not be read" } } else { AttemptUnitNeverStarted }
+fn start_reading(o: Int, started: std.types.List<Int>, unread: std.types.List<Int>) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding {
+  if any(started, s => s == o) { gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded } else if any(unread, u => u == o) { gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartUnread { reason: "the record could not be read" } } else { gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted }
 }
 
 test fn only_an_attempt_whose_every_held_worker_never_started_reads_nothing_ran() -> Bool {
-  belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0] }, start_of: o => start_reading(o: o, started: [], unread: []))
-    && belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => start_reading(o: o, started: [], unread: []))
-    && !belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => start_reading(o: o, started: [0], unread: []))
-    && !belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0] }, start_of: o => start_reading(o: o, started: [], unread: [0]))
-    && !belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [] }, start_of: o => start_reading(o: o, started: [], unread: []))
-    && !belt_worker_never_started_over(ordinals: SessionWorkerOrdinalsUnobservable { detail: "the slot store could not be listed" }, start_of: o => start_reading(o: o, started: [], unread: []))
+  gunbc.roadmap.roadmap_belt_actuate.belt_worker_never_started_over(ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0] }, start_of: o => start_reading(o: o, started: [], unread: []))
+    && gunbc.roadmap.roadmap_belt_actuate.belt_worker_never_started_over(ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => start_reading(o: o, started: [], unread: []))
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_worker_never_started_over(ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => start_reading(o: o, started: [0], unread: []))
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_worker_never_started_over(ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0] }, start_of: o => start_reading(o: o, started: [], unread: [0]))
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_worker_never_started_over(ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [] }, start_of: o => start_reading(o: o, started: [], unread: []))
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_worker_never_started_over(ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalsUnobservable { detail: "the slot store could not be listed" }, start_of: o => start_reading(o: o, started: [], unread: []))
 }

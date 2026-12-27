@@ -1,29 +1,26 @@
 module test.claim.gha_expression_logical_not_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, String }
-import extdeps.github.expressions { Expression, ContextAccess, Github, StringLiteral, Equals, LogicalAnd, LogicalNot, FunctionCall, Cancelled, serialize_expression, evaluate_expression, ExpressionValue, ExpressionEvaluationRefused, GithubPathUnmodeled, GithubPathResolution, Format, UnmodeledFormat, FormatTemplateNotLiteral }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn logical_not_renders_with_upstream_precedence() -> Bool {
-  serialize_expression(expression: LogicalNot { operand: FunctionCall { function: Cancelled, args: [] } }) == "!cancelled()"
-    && serialize_expression(expression: LogicalNot { operand: Equals { left: ContextAccess { context: Github, path: ["sha"] }, right: StringLiteral { value: "x" } } }) == "!(github.sha == 'x')"
-    && serialize_expression(expression: LogicalAnd { left: LogicalNot { operand: FunctionCall { function: Cancelled, args: [] } }, right: StringLiteral { value: "y" } }) == "!cancelled() && 'y'"
-    && serialize_expression(expression: LogicalAnd { left: LogicalNot { operand: FunctionCall { function: Cancelled, args: [] } }, right: Equals { left: ContextAccess { context: Github, path: ["sha"] }, right: StringLiteral { value: "x" } } }) == "!cancelled() && github.sha == 'x'"
+  extdeps.github.expressions.serialize_expression(expression: extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.Cancelled, args: [] } }) == "!cancelled()"
+    && extdeps.github.expressions.serialize_expression(expression: extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.Equals { left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["sha"] }, right: extdeps.github.expressions.StringLiteral { value: "x" } } }) == "!(github.sha == 'x')"
+    && extdeps.github.expressions.serialize_expression(expression: extdeps.github.expressions.LogicalAnd { left: extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.Cancelled, args: [] } }, right: extdeps.github.expressions.StringLiteral { value: "y" } }) == "!cancelled() && 'y'"
+    && extdeps.github.expressions.serialize_expression(expression: extdeps.github.expressions.LogicalAnd { left: extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.Cancelled, args: [] } }, right: extdeps.github.expressions.Equals { left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["sha"] }, right: extdeps.github.expressions.StringLiteral { value: "x" } } }) == "!cancelled() && github.sha == 'x'"
 }
 
-fn none_modeled(path: List<String>) -> GithubPathResolution {
-  GithubPathUnmodeled
+fn none_modeled(path: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution {
+  extdeps.github.expressions.GithubPathUnmodeled
 }
 
 test fn logical_not_evaluates_by_truthiness() -> Bool {
-  (match evaluate_expression(expression: LogicalNot { operand: StringLiteral { value: "" } }, github_path: none_modeled) { ExpressionValue { value: v } => v == "true"  ExpressionEvaluationRefused { cause: _ } => false })
-    && (match evaluate_expression(expression: LogicalNot { operand: StringLiteral { value: "x" } }, github_path: none_modeled) { ExpressionValue { value: v } => v == ""  ExpressionEvaluationRefused { cause: _ } => false })
-    && (match evaluate_expression(expression: LogicalNot { operand: ContextAccess { context: Github, path: ["sha"] } }, github_path: none_modeled) { ExpressionEvaluationRefused { cause: _ } => true  ExpressionValue { value: _ } => false })
+  (match extdeps.github.expressions.evaluate_expression(expression: (extdeps.github.expressions.LogicalNot { operand: (extdeps.github.expressions.StringLiteral { value: "" }) }), github_path: none_modeled) { extdeps.github.expressions.ExpressionValue { value: v } => v == "true"  extdeps.github.expressions.ExpressionEvaluationRefused { cause: _ } => false })
+    && (match extdeps.github.expressions.evaluate_expression(expression: (extdeps.github.expressions.LogicalNot { operand: (extdeps.github.expressions.StringLiteral { value: "x" }) }), github_path: none_modeled) { extdeps.github.expressions.ExpressionValue { value: v } => v == ""  extdeps.github.expressions.ExpressionEvaluationRefused { cause: _ } => false })
+    && (match extdeps.github.expressions.evaluate_expression(expression: (extdeps.github.expressions.LogicalNot { operand: (extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["sha"] }) }), github_path: none_modeled) { extdeps.github.expressions.ExpressionEvaluationRefused { cause: _ } => true  extdeps.github.expressions.ExpressionValue { value: _ } => false })
 }
 
 test fn logical_not_format_template_refuses_not_literal() -> Bool {
-  (match evaluate_expression(expression: FunctionCall { function: Format, args: [LogicalNot { operand: StringLiteral { value: "x" } }, StringLiteral { value: "a" }] }, github_path: none_modeled) { ExpressionEvaluationRefused { cause: UnmodeledFormat { cause: FormatTemplateNotLiteral } } => true  ExpressionEvaluationRefused { cause: _ } => false  ExpressionValue { value: _ } => false })
-    && serialize_expression(expression: FunctionCall { function: Format, args: [LogicalNot { operand: FunctionCall { function: Cancelled, args: [] } }, StringLiteral { value: "a" }] }) == "format(!cancelled(), 'a')"
+  (match extdeps.github.expressions.evaluate_expression(expression: (extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.Format, args: [(extdeps.github.expressions.LogicalNot { operand: (extdeps.github.expressions.StringLiteral { value: "x" }) }), (extdeps.github.expressions.StringLiteral { value: "a" })] }), github_path: none_modeled) { extdeps.github.expressions.ExpressionEvaluationRefused { cause: extdeps.github.expressions.UnmodeledFormat { cause: extdeps.github.expressions.FormatTemplateNotLiteral } } => true  extdeps.github.expressions.ExpressionEvaluationRefused { cause: _ } => false  extdeps.github.expressions.ExpressionValue { value: _ } => false })
+    && extdeps.github.expressions.serialize_expression(expression: extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.Format, args: [extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.Cancelled, args: [] } }, extdeps.github.expressions.StringLiteral { value: "a" }] }) == "format(!cancelled(), 'a')"
 }

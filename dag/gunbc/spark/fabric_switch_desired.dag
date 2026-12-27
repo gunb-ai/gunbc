@@ -1,61 +1,39 @@
 module gunbc.spark.fabric_switch_desired
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import extdeps.ethernet.link_mode { LinkMode }
-import extdeps.mikrotik.crs812 {
-  Crs812LaneSpeed, crs812_lane_speed_for_link_mode,
-  LaneSpeedForMode, NoLaneSpeedForMode,
-  Crs812FecMode, FecAuto, FecOff, Fec74, Fec91,
-  crs812_board_name, crs812_management_interface, crs812_default_bridge,
-  crs812_passive_dac_requires_forced_mode,
-}
-import std.algebra { FreeSemigroup, non_empty_to_list }
-import product.cable_plant_assessment {
-  CablePlant, CableLegOutcome, CableLegUnknown, CablePlantAssessRefusal,
-}
-import std.goal_assessment {
-  GoalInspected, GoalObservationRefused,
-  GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
-}
-import gunbc.spark.fabric_switch_observed {
-  FabricLaneObserved, fabric_lane_observations, fabric_lane_interface,
-  fabric_cable_plant_inspection,
-}
 
 type DesiredSpeedUndecidedCause
   = PlantObservationUnconstructible
-  | PlantDivergedFromRequirement { deviations: FreeSemigroup<CableLegOutcome> }
+  | PlantDivergedFromRequirement { deviations: std.algebra.FreeSemigroup<product.cable_plant_assessment.CableLegOutcome> }
   | PlantAssessmentIndeterminate {
-      known_deviations: List<CableLegOutcome>,
-      unknowns: FreeSemigroup<CableLegUnknown>,
+      known_deviations: std.types.List<product.cable_plant_assessment.CableLegOutcome>,
+      unknowns: std.algebra.FreeSemigroup<product.cable_plant_assessment.CableLegUnknown>,
     }
-  | PlantAssessmentRefused { cause: CablePlantAssessRefusal }
-  | SwitchCannotRunRequiredMode { mode: LinkMode }
+  | PlantAssessmentRefused { cause: product.cable_plant_assessment.CablePlantAssessRefusal }
+  | SwitchCannotRunRequiredMode { mode: extdeps.ethernet.link_mode.LinkMode }
 
 type Crs812DesiredLaneSpeed
-  = DesiredLaneSpeed { speed: Crs812LaneSpeed }
+  = DesiredLaneSpeed { speed: extdeps.mikrotik.crs812.Crs812LaneSpeed }
   | DesiredLaneSpeedUndecided { cause: DesiredSpeedUndecidedCause }
 
 fn crs812_desired_lane_speed() -> Crs812DesiredLaneSpeed {
-  match fabric_cable_plant_inspection() {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } =>
+  match gunbc.spark.fabric_switch_observed.fabric_cable_plant_inspection() {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } =>
       DesiredLaneSpeedUndecided { cause: PlantObservationUnconstructible }
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalDiverged { deviations: ds } => DesiredLaneSpeedUndecided {
+        std.goal_assessment.GoalDiverged { deviations: ds } => DesiredLaneSpeedUndecided {
           cause: PlantDivergedFromRequirement { deviations: ds },
         }
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => DesiredLaneSpeedUndecided {
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => DesiredLaneSpeedUndecided {
           cause: PlantAssessmentIndeterminate { known_deviations: kd, unknowns: u },
         }
-        GoalAssessmentRefused { cause: c } => DesiredLaneSpeedUndecided {
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => DesiredLaneSpeedUndecided {
           cause: PlantAssessmentRefused { cause: c },
         }
-        GoalSatisfied { evidence: e } =>
-          match crs812_lane_speed_for_link_mode(m: g) {
-            LaneSpeedForMode { speed: sp } => DesiredLaneSpeed { speed: sp }
-            NoLaneSpeedForMode { mode: um } => DesiredLaneSpeedUndecided {
+        std.goal_assessment.GoalSatisfied { evidence: e } =>
+          match extdeps.mikrotik.crs812.crs812_lane_speed_for_link_mode(m: g) {
+            extdeps.mikrotik.crs812.LaneSpeedForMode { speed: sp } => DesiredLaneSpeed { speed: sp }
+            extdeps.mikrotik.crs812.NoLaneSpeedForMode { mode: um } => DesiredLaneSpeedUndecided {
               cause: SwitchCannotRunRequiredMode { mode: um },
             }
           }
@@ -63,30 +41,30 @@ fn crs812_desired_lane_speed() -> Crs812DesiredLaneSpeed {
   }
 }
 
-data crs812_observed_forced_dac_fec: Crs812FecMode = Fec91
+data crs812_observed_forced_dac_fec: extdeps.mikrotik.crs812.Crs812FecMode = extdeps.mikrotik.crs812.Fec91
 
-fn crs812_desired_fec() -> Crs812FecMode {
-  if crs812_passive_dac_requires_forced_mode { crs812_observed_forced_dac_fec } else { FecAuto }
+fn crs812_desired_fec() -> extdeps.mikrotik.crs812.Crs812FecMode {
+  if extdeps.mikrotik.crs812.crs812_passive_dac_requires_forced_mode { crs812_observed_forced_dac_fec } else { extdeps.mikrotik.crs812.FecAuto }
 }
 
 type Crs812LaneIntent
-  = LaneCarriesLeg { interface: NonEmptyStr, speed: Crs812LaneSpeed, fec: Crs812FecMode }
-  | LaneOwnedByItsPair { interface: NonEmptyStr }
+  = LaneCarriesLeg { interface: std.types.NonEmptyStr, speed: extdeps.mikrotik.crs812.Crs812LaneSpeed, fec: extdeps.mikrotik.crs812.Crs812FecMode }
+  | LaneOwnedByItsPair { interface: std.types.NonEmptyStr }
 
 type Crs812SwitchIntent
   = SwitchIntent {
-      identity: NonEmptyStr
-      board_name: NonEmptyStr
-      management_interface: NonEmptyStr
-      bridge: NonEmptyStr
-      lanes: List<Crs812LaneIntent>
+      identity: std.types.NonEmptyStr
+      board_name: std.types.NonEmptyStr
+      management_interface: std.types.NonEmptyStr
+      bridge: std.types.NonEmptyStr
+      lanes: std.types.List<Crs812LaneIntent>
     }
   | SwitchIntentUndecided { cause: DesiredSpeedUndecidedCause }
 
-data fabric_switch_identity: NonEmptyStr = "gunbc-fabric-switch" as NonEmptyStr
+data fabric_switch_identity: std.types.NonEmptyStr = "gunbc-fabric-switch" as std.types.NonEmptyStr
 
-fn crs812_paired_lane_interface(o: FabricLaneObserved) -> NonEmptyStr {
-  fabric_lane_interface(o: FabricLaneObserved {
+fn crs812_paired_lane_interface(o: gunbc.spark.fabric_switch_observed.FabricLaneObserved) -> std.types.NonEmptyStr {
+  gunbc.spark.fabric_switch_observed.fabric_lane_interface(o: gunbc.spark.fabric_switch_observed.FabricLaneObserved {
     cage: o.cage,
     lane: o.lane + 1,
     host: o.host,
@@ -97,9 +75,9 @@ fn crs812_paired_lane_interface(o: FabricLaneObserved) -> NonEmptyStr {
   })
 }
 
-fn crs812_lane_intents(speed: Crs812LaneSpeed, fec: Crs812FecMode) -> List<Crs812LaneIntent> {
-  flat_map(fabric_lane_observations, o => [
-    LaneCarriesLeg { interface: fabric_lane_interface(o: o), speed: speed, fec: fec },
+fn crs812_lane_intents(speed: extdeps.mikrotik.crs812.Crs812LaneSpeed, fec: extdeps.mikrotik.crs812.Crs812FecMode) -> std.types.List<Crs812LaneIntent> {
+  flat_map(gunbc.spark.fabric_switch_observed.fabric_lane_observations, o => [
+    LaneCarriesLeg { interface: gunbc.spark.fabric_switch_observed.fabric_lane_interface(o: o), speed: speed, fec: fec },
     LaneOwnedByItsPair { interface: crs812_paired_lane_interface(o: o) },
   ])
 }
@@ -109,9 +87,9 @@ fn fabric_switch_intent() -> Crs812SwitchIntent {
     DesiredLaneSpeedUndecided { cause: c } => SwitchIntentUndecided { cause: c }
     DesiredLaneSpeed { speed: sp } => SwitchIntent {
       identity: fabric_switch_identity,
-      board_name: crs812_board_name,
-      management_interface: crs812_management_interface,
-      bridge: crs812_default_bridge,
+      board_name: extdeps.mikrotik.crs812.crs812_board_name,
+      management_interface: extdeps.mikrotik.crs812.crs812_management_interface,
+      bridge: extdeps.mikrotik.crs812.crs812_default_bridge,
       lanes: crs812_lane_intents(speed: sp, fec: crs812_desired_fec()),
     }
   }

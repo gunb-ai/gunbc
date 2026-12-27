@@ -1,33 +1,23 @@
 module gunbc.cli_wire
 
-import std.process { ProcessExit }
-import std.types { NonEmptyStr, String }
-import std.render { Append, Document, RenderCapability }
-import extdeps.render.surface { RenderTarget, serialize_document }
-import extdeps.render.terminal {
-  TerminalWriteProjected,
-  TerminalWriteRefused,
-  DynamicLineClosed,
-  project_terminal_write,
-}
 
 type CliWireResponse
-  = CliWirePrintable { bytes: String, exit: ProcessExit }
-  | CliWireUnprintable { cause: NonEmptyStr }
+  = CliWirePrintable { bytes: String, exit: std.process.ProcessExit }
+  | CliWireUnprintable { cause: std.types.NonEmptyStr }
 
 fn cli_wire_response(
-  doc: Document,
-  target: RenderTarget,
-  capability: RenderCapability,
-  exit: ProcessExit
+  doc: std.render.Document,
+  target: extdeps.render.surface.RenderTarget,
+  capability: std.render.RenderCapability,
+  exit: std.process.ProcessExit
 ) -> CliWireResponse {
-  match project_terminal_write(
-    prior: DynamicLineClosed,
-    requested: Append,
+  match extdeps.render.terminal.project_terminal_write(
+    prior: extdeps.render.terminal.DynamicLineClosed,
+    requested: std.render.Append,
     capability: capability,
-    rendered: serialize_document(doc: doc, target: target, cap: capability)
+    rendered: extdeps.render.surface.serialize_document(doc: doc, target: target, cap: capability)
   ) {
-    TerminalWriteProjected { bytes: b, next: _ } => CliWirePrintable { bytes: b, exit: exit }
-    TerminalWriteRefused { cause: c } => CliWireUnprintable { cause: c }
+    extdeps.render.terminal.TerminalWriteProjected { bytes: b, next: _ } => CliWirePrintable { bytes: b, exit: exit }
+    extdeps.render.terminal.TerminalWriteRefused { cause: c } => CliWireUnprintable { cause: c }
   }
 }

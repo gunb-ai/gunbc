@@ -1,10 +1,8 @@
 module std.import_statement
 
-import std.types { FilePath, Int, List, NonEmptyStr, SourceSpan, String }
-import std.algebra { collection_join_shape, list_push }
 
 type ParsedImportStatement {
-  span: SourceSpan
+  span: std.types.SourceSpan
   imported_module: String
 }
 
@@ -13,48 +11,48 @@ type ImportStatementParseCause
   | ModuleDeclarationPathMalformed
   | ImportStatementMalformed
   | ImportParseInstrumentAnomaly {
-      detail: NonEmptyStr
+      detail: std.types.NonEmptyStr
     }
 
-fn import_statement_parse_cause_label(cause: ImportStatementParseCause) -> NonEmptyStr {
+fn import_statement_parse_cause_label(cause: ImportStatementParseCause) -> std.types.NonEmptyStr {
   match cause {
-    SourceHasNoModuleDeclaration => "source does not open with a module declaration" as NonEmptyStr
-    ModuleDeclarationPathMalformed => "module declaration does not name a dotted module path" as NonEmptyStr
-    ImportStatementMalformed => "an import statement did not parse" as NonEmptyStr
+    SourceHasNoModuleDeclaration => "source does not open with a module declaration" as std.types.NonEmptyStr
+    ModuleDeclarationPathMalformed => "module declaration does not name a dotted module path" as std.types.NonEmptyStr
+    ImportStatementMalformed => "an import statement did not parse" as std.types.NonEmptyStr
     ImportParseInstrumentAnomaly { detail: detail } => detail
   }
 }
 
 type ParsedImportStatements
   = ImportStatementsParsed {
-      statements: List<ParsedImportStatement>
+      statements: std.types.List<ParsedImportStatement>
     }
   | ImportStatementParseRefused {
       cause: ImportStatementParseCause
     }
 
 type ParsedImportObservation<LexicalToken> {
-  tokens: List<LexicalToken>
+  tokens: std.types.List<LexicalToken>
   imports: ParsedImportStatements
 }
 type ImportStripRefusal
   = ImportSpanNamesAnotherFile {
-      span_file: FilePath
-      source_file: FilePath
+      span_file: std.types.FilePath
+      source_file: std.types.FilePath
     }
   | ImportSpanOutsideSource {
-      span: SourceSpan
+      span: std.types.SourceSpan
       source_length: Int
     }
   | ImportSpanIsEmpty {
-      span: SourceSpan
+      span: std.types.SourceSpan
     }
   | ImportSpanDoesNotDelimitAnImportStatement {
-      span: SourceSpan
+      span: std.types.SourceSpan
       source_text: String
     }
   | ImportSpanDoesNotNameItsModule {
-      span: SourceSpan
+      span: std.types.SourceSpan
       imported_module: String
       source_text: String
     }
@@ -66,8 +64,8 @@ type ImportStripRefusal
 type ImportStripOutcome
   = ImportStatementsStripped {
       rewritten_source: String
-      removed_statements: List<String>
-      coordinate_map: List<ImportStripCoordinateSegment>
+      removed_statements: std.types.List<String>
+      coordinate_map: std.types.List<ImportStripCoordinateSegment>
     }
   | ImportStripRefused {
       refusal: ImportStripRefusal
@@ -77,16 +75,16 @@ type ImportStripProgress
   = ImportStripScanning {
       cursor: Int
       rewritten_cursor: Int
-      kept_segments: List<String>
-      removed_statements: List<String>
-      coordinate_map: List<ImportStripCoordinateSegment>
+      kept_segments: std.types.List<String>
+      removed_statements: std.types.List<String>
+      coordinate_map: std.types.List<ImportStripCoordinateSegment>
     }
   | ImportStripHalted {
       refusal: ImportStripRefusal
     }
 
 type ImportStripCoordinateSegment {
-  source_file: FilePath
+  source_file: std.types.FilePath
   original_start: Int
   original_end: Int
   rewritten_start: Int
@@ -138,7 +136,7 @@ fn statement_text_names_module(statement_text: String, imported_module: String) 
 
 fn import_strip_step(
   progress: ImportStripProgress,
-  source_file: FilePath,
+  source_file: std.types.FilePath,
   source: String,
   source_length: Int,
   statement: ParsedImportStatement
@@ -180,9 +178,9 @@ fn import_strip_step(
 }
 
 fn strip_import_statements(
-  source_file: FilePath,
+  source_file: std.types.FilePath,
   source: String,
-  statements: List<ParsedImportStatement>
+  statements: std.types.List<ParsedImportStatement>
 ) -> ImportStripOutcome {
   let source_length = string_length(s: source)
   let scanned = statements |> fold(
@@ -213,7 +211,7 @@ fn strip_import_statements(
 }
 
 fn strip_one_import_statement(
-  source_file: FilePath,
+  source_file: std.types.FilePath,
   source: String,
   statement: ParsedImportStatement
 ) -> ImportStripOutcome {

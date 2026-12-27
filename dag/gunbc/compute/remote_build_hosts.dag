@@ -1,70 +1,61 @@
 module gunbc.compute.remote_build_hosts
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat, Zero }
-import extdeps.access.posix { PosixUser }
-import gunbc.fleet.fleet_posix_accounts {
-  FleetPosixGroup,
-  fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_supplementary_groups, fleet_posix_restricted_compile_home,
-}
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_e2d4b7, operator_host_33d28b, operator_host_021171, operator_host_c7692b }
 
-fn remote_build_serving_hosts() -> List<HostIdentity> {
+fn remote_build_serving_hosts() -> std.types.List<product.host_identity.HostIdentity> {
   [
-    operator_host_srv3,
-    operator_host_srv4,
-    operator_host_3598aa,
-    operator_host_e2d4b7,
-    operator_host_33d28b,
-    operator_host_021171,
-    operator_host_c7692b,
+    gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    gunbc.fleet.fleet_host_identity.operator_host_021171,
+    gunbc.fleet.fleet_host_identity.operator_host_c7692b,
   ]
 }
-fn remote_build_serving_candidate_hosts() -> List<HostIdentity> {
-  [operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_e2d4b7, operator_host_33d28b, operator_host_021171, operator_host_srv1, operator_host_c7692b]
+fn remote_build_serving_candidate_hosts() -> std.types.List<product.host_identity.HostIdentity> {
+  [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_33d28b, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7692b]
 }
 
-fn remote_build_host_is_serving_candidate(host: HostIdentity) -> Bool {
+fn remote_build_host_is_serving_candidate(host: product.host_identity.HostIdentity) -> Bool {
   any(remote_build_serving_candidate_hosts(), h => h == host)
 }
 
-fn remote_build_host_is_serving(host: HostIdentity) -> Bool {
+fn remote_build_host_is_serving(host: product.host_identity.HostIdentity) -> Bool {
   remote_build_serving_hosts() |> any(h => h as String == host as String)
 }
 
-data remote_build_probe_slots_per_serving_host: Nat = 2
+data remote_build_probe_slots_per_serving_host: std.nat.Nat = 2
 
-fn remote_build_probe_slots_for_host(host: HostIdentity) -> Nat {
-  if remote_build_host_is_serving(host: host) { remote_build_probe_slots_per_serving_host } else { Zero }
+fn remote_build_probe_slots_for_host(host: product.host_identity.HostIdentity) -> std.nat.Nat {
+  if remote_build_host_is_serving(host: host) { remote_build_probe_slots_per_serving_host } else { std.nat.Zero }
 }
 
-fn remote_build_restricted_compile_hosts() -> List<HostIdentity> {
-  [operator_host_3598aa, operator_host_srv4, operator_host_srv3, operator_host_e2d4b7, operator_host_33d28b, operator_host_021171, operator_host_srv1, operator_host_c7692b]
+fn remote_build_restricted_compile_hosts() -> std.types.List<product.host_identity.HostIdentity> {
+  [gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_33d28b, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7692b]
 }
 
-fn remote_build_restricted_compile_intended_hosts() -> List<HostIdentity> {
-  [operator_host_3598aa, operator_host_srv4, operator_host_srv3, operator_host_e2d4b7, operator_host_33d28b, operator_host_021171, operator_host_srv1, operator_host_c7692b]
+fn remote_build_restricted_compile_intended_hosts() -> std.types.List<product.host_identity.HostIdentity> {
+  [gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_33d28b, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7692b]
 }
 
-fn remote_build_host_is_restricted_compile_intended(host: HostIdentity) -> Bool {
+fn remote_build_host_is_restricted_compile_intended(host: product.host_identity.HostIdentity) -> Bool {
   remote_build_restricted_compile_intended_hosts() |> any(h => h as String == host as String)
 }
 
-fn remote_build_host_is_restricted_compile(host: HostIdentity) -> Bool {
+fn remote_build_host_is_restricted_compile(host: product.host_identity.HostIdentity) -> Bool {
   remote_build_restricted_compile_hosts() |> any(h => h as String == host as String)
 }
 
 type RemoteBuildServingAccount {
-  user: PosixUser
+  user: extdeps.access.posix.PosixUser
   home: String
-  groups: List<FleetPosixGroup>
+  groups: std.types.List<gunbc.fleet.fleet_posix_accounts.FleetPosixGroup>
 }
 
-fn remote_build_serving_account(host: HostIdentity) -> RemoteBuildServingAccount {
-  RemoteBuildServingAccount { user: fleet_posix_restricted_compile_user, home: fleet_posix_restricted_compile_home(), groups: fleet_posix_restricted_compile_supplementary_groups }
+fn remote_build_serving_account(host: product.host_identity.HostIdentity) -> RemoteBuildServingAccount {
+  RemoteBuildServingAccount { user: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user, home: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_home(), groups: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_supplementary_groups }
 }
 
-fn remote_build_serving_login(host: HostIdentity) -> NonEmptyStr {
+fn remote_build_serving_login(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
   remote_build_serving_account(host: host).user.name
 }

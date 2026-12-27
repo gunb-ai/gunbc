@@ -1,55 +1,29 @@
 module v2.test.claim.compiler.infer_occupancy_type_owes_no_descent
 
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import v2.compiler.infer { infer }
-import v2.extdeps.languages.dag {
-  dag_int_literal_fixture_one
-}
-import v2.std.diagnostic {
-  Accepted,
-  Rejected,
-  Some,
-  diagnostics_has_reason
-}
-import v2.std.node {
-  Atom,
-  ComputationNode,
-  Edge,
-  Loop,
-  Authored,
-  Node,
-  OccurrenceSynthetic,
-  Positional,
-  Symbol,
-  TypeNode,
-  LoopBoundEdge,
-  core_edge_label,
-  NotADeclaration
-}
 
-fn cod_loop(measure: Symbol) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Loop },
+fn cod_loop(measure: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
     children: [
-      Edge { label: Positional, target: dag_int_literal_fixture_one(), declaration: NotADeclaration },
-      Edge {
-        label: core_edge_label(marker: LoopBoundEdge),
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: measure } },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.LoopBoundEdge),
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: measure } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn infer_loop_without_descent_fact_still_refuses_for_descent_holds() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: cod_loop(measure: ^cod_unregistered_measure))) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: nds } =>
-      diagnostics_has_reason(d: Some { diagnostics: nds }, reason: ^infer_descent_not_derived)
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: cod_loop(measure: ^cod_unregistered_measure))) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: nds } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: nds }, reason: ^infer_descent_not_derived)
   }
 }

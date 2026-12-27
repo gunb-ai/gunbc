@@ -1,101 +1,69 @@
 module test.claim.fabric.fabric_storage_file_store_wet_witness
 
-import gunbc.fabric.fabric_storage_placement { FabricDoorLocalWriter, DoorWritesEveryHead }
-import extdeps.shell
-import std.algebra { trim }
-import extdeps.access.posix { FileMode, PermissionBits, file_mode_octal }
-import extdeps.tools.coreutils_stat { coreutils_stat_path_mode, PathModeObserved, PathModeUnobservable }
-import gunbc.durable_cas_file_store { cas_file_slot_path }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, NonEmptyStr, String, List, FilePath }
-import std.process { ProcessExit }
-import std.durable_compare_and_set { cas_generation_count }
-import std.fabric_storage {
-  FabricObject, fabric_object_ref_of, fabric_object_ref_eq, fabric_object_ref_wire,
-  FabricObjectStored, FabricPutRefused, FabricObjectFetched, FabricObjectGetRefused,
-  FabricHeadAbsent, FabricHeadAt, ExpectHeadAbsent, ExpectHeadAt,
-  FabricHeadObserved, FabricHeadReadRefused,
-  FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricClosureRead, FabricClosureBudgetExhausted, FabricClosureRefused,
-  FabricObjectMissing, FabricObjectCorrupt, FabricHeadNameRefused, FabricWriterRefused, FabricReplyUndecodable,
-  FabricPut, FabricHeadAdvance, fabric_object_preimage,
-}
-import gunbc.fabric.fabric_storage_serve { FabricDoorRosters }
-import test.claim.fabric.fabric_storage_fixture { FabricFixture, fabric_fixture_run, fabric_fixture_served, fabric_wet_provision, fabric_wet_run, fabric_fixture_instance }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.fabric.fabric_storage_wire { fabric_storage_unwire_identity, FabricIdentityPresented, FabricIdentityUnproxied, FabricIdentityReadRefused }
-import extdeps.tailscale.identity { TailnetUser, TailnetIdentityAbsent }
-import gunbc.fabric.fabric_storage_wire { fabric_storage_unwire_advance }
-import gunbc.fabric.fabric_storage_client { served_reply_from, ServedReply, ServedAnswered, ServedFault }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots, fabric_store_declared_root, fabric_store_area_paths,
 
-  FabricStorageOperations, fabric_store_open, FabricStoreReady, FabricStoreUnready,
-  fabric_storage_file_put, fabric_storage_file_get, fabric_storage_file_head, fabric_storage_file_append, fabric_storage_file_closure, fabric_storage_object_path,
+fn fresh_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage.XXXXXX").path as String)
+}
+data fixture_writer: std.types.NonEmptyStr = "writer@example.ts.net" as std.types.NonEmptyStr
+
+data fixture_local_writer: std.types.NonEmptyStr = "ghrunner" as std.types.NonEmptyStr
+
+fn fixture_rosters() -> gunbc.fabric.fabric_storage_serve.FabricDoorRosters {
+  gunbc.fabric.fabric_storage_serve.FabricDoorRosters { logins: [fixture_writer], locals: [gunbc.fabric.fabric_storage_placement.FabricDoorLocalWriter { account: fixture_local_writer, grant: gunbc.fabric.fabric_storage_placement.DoorWritesEveryHead }] }
 }
 
-fn fresh_instance() -> HostDashboardInstance {
-  fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage.XXXXXX").path as String)
-}
-data fixture_writer: NonEmptyStr = "writer@example.ts.net" as NonEmptyStr
-
-data fixture_local_writer: NonEmptyStr = "ghrunner" as NonEmptyStr
-
-fn fixture_rosters() -> FabricDoorRosters {
-  FabricDoorRosters { logins: [fixture_writer], locals: [FabricDoorLocalWriter { account: fixture_local_writer, grant: DoorWritesEveryHead }] }
-}
-
-fn event(body: NonEmptyStr, parent: FabricObject?) -> FabricObject {
+fn event(body: std.types.NonEmptyStr, parent: std.fabric_storage.FabricObject?) -> std.fabric_storage.FabricObject {
   match parent {
-    Absent => FabricObject { links: [], body: body }
-    Present { value: p } => FabricObject { links: [fabric_object_ref_of(object: p)], body: body }
+    Absent => std.fabric_storage.FabricObject { links: [], body: body }
+    Present { value: p } => std.fabric_storage.FabricObject { links: [std.fabric_storage.fabric_object_ref_of(object: p)], body: body }
   }
 }
 
-test fn a_chain_appended_through_the_store_is_read_back_whole_by_the_closure() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn a_chain_appended_through_the_store_is_read_back_whole_by_the_closure() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: Present { value: a })
   let c = event(body: "c", parent: Present { value: b })
-  let adv1 = fabric_storage_file_append(root: s, name: "group-a", expected: ExpectHeadAbsent, object: a)
-  let adv2 = fabric_storage_file_append(root: s, name: "group-a", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b)
-  let adv3 = fabric_storage_file_append(root: s, name: "group-a", expected: ExpectHeadAt { object: fabric_object_ref_of(object: b) }, object: c)
-  let stored = all([adv1, adv2], x => match x { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false })
-  let advanced = match adv3 { FabricHeadAdvanced { object: _, generation: g } => cas_generation_count(g: g) == 3  _ => false }
-  let walked = match fabric_storage_file_closure(root: s, name: "group-a", bound: 16) {
-    FabricClosureRead { reading: _, newest_first: xs } =>
-      length(xs) == 3 && match first(xs) { Present { value: h } => fabric_object_ref_eq(a: h.object, b: fabric_object_ref_of(object: c))  Absent => false }
+  let adv1 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "group-a", expected: std.fabric_storage.ExpectHeadAbsent, object: a)
+  let adv2 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "group-a", expected: std.fabric_storage.ExpectHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: a) }, object: b)
+  let adv3 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "group-a", expected: std.fabric_storage.ExpectHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: b) }, object: c)
+  let stored = all([adv1, adv2], x => match x { std.fabric_storage.FabricHeadAdvanced { object: _, generation: _ } => true  _ => false })
+  let advanced = match adv3 { std.fabric_storage.FabricHeadAdvanced { object: _, generation: g } => std.durable_compare_and_set.cas_generation_count(g: g) == 3  _ => false }
+  let walked = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_closure(root: s, name: "group-a", bound: 16) {
+    std.fabric_storage.FabricClosureRead { reading: _, newest_first: xs } =>
+      length(xs) == 3 && match first(xs) { Present { value: h } => std.fabric_storage.fabric_object_ref_eq(a: h.object, b: std.fabric_storage.fabric_object_ref_of(object: c))  Absent => false }
     _ => false
   }
   stored && advanced && walked
   } )
   }
 
-test fn an_advance_against_a_moved_head_is_a_lost_race_naming_the_winner() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn an_advance_against_a_moved_head_is_a_lost_race_naming_the_winner() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: Present { value: a })
   let b2 = event(body: "b2", parent: Present { value: a })
-  let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a)
-  let _2 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b)
-  match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b2) {
-    FabricHeadMoved { expected: _, observed: o } => match o { FabricHeadAt { object: w, generation: _ } => fabric_object_ref_eq(a: w, b: fabric_object_ref_of(object: b))  FabricHeadAbsent => false }
+  let _1 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAbsent, object: a)
+  let _2 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: a) }, object: b)
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: (std.fabric_storage.ExpectHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: a) }), object: b2) {
+    std.fabric_storage.FabricHeadMoved { expected: _, observed: o } => match o { std.fabric_storage.FabricHeadAt { object: w, generation: _ } => std.fabric_storage.fabric_object_ref_eq(a: w, b: std.fabric_storage.fabric_object_ref_of(object: b))  std.fabric_storage.FabricHeadAbsent => false }
     _ => false
   }
   } )
   }
 
-test fn a_stale_append_stores_no_object_and_the_winning_append_stores_its_own() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn a_stale_append_stores_no_object_and_the_winning_append_stores_its_own() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: Present { value: a })
   let b2 = event(body: "b2", parent: Present { value: a })
-  let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a)
-  let _2 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b)
-  let lost = match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b2) {
-    FabricHeadMoved { expected: _, observed: _ } => true
+  let _1 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAbsent, object: a)
+  let _2 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: a) }, object: b)
+  let lost = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: (std.fabric_storage.ExpectHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: a) }), object: b2) {
+    std.fabric_storage.FabricHeadMoved { expected: _, observed: _ } => true
     _ => false
   }
   let stale_left_nothing = object_absent(s: s, o: b2)
@@ -104,177 +72,177 @@ test fn a_stale_append_stores_no_object_and_the_winning_append_stores_its_own() 
   } )
   }
 
-test fn a_closure_over_a_hole_refuses_with_the_missing_object() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn a_closure_over_a_hole_refuses_with_the_missing_object() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: Present { value: a })
-  let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: b)
-  match fabric_storage_file_closure(root: s, name: "p", bound: 16) {
-    FabricClosureRefused { fault: f } => match f { FabricObjectMissing { object: m } => fabric_object_ref_eq(a: m, b: fabric_object_ref_of(object: a))  _ => false }
+  let _1 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAbsent, object: b)
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_closure(root: s, name: "p", bound: 16) {
+    std.fabric_storage.FabricClosureRefused { fault: f } => match f { std.fabric_storage.FabricObjectMissing { object: m } => std.fabric_storage.fabric_object_ref_eq(a: m, b: std.fabric_storage.fabric_object_ref_of(object: a))  _ => false }
     _ => false
   }
   } )
   }
 
-test fn an_object_file_holding_other_bytes_is_refused_as_corrupt() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn an_object_file_holding_other_bytes_is_refused_as_corrupt() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
-  let _w = Filesystem.Write(path: fabric_storage_object_path(root: s, object: fabric_object_ref_of(object: a)), content: "fabric_storage.object;B1:z")
-  match fabric_storage_file_get(root: s, object: fabric_object_ref_of(object: a)) {
-    FabricObjectGetRefused { fault: f } => match f { FabricObjectCorrupt { object: _, detail: _ } => true  _ => false }
-    FabricObjectFetched { stored: _ } => false
+  let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.fabric.fabric_storage_file_store.fabric_storage_object_path(root: s, object: std.fabric_storage.fabric_object_ref_of(object: a)), content: "fabric_storage.object;B1:z")
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_get(root: s, object: std.fabric_storage.fabric_object_ref_of(object: a)) {
+    std.fabric_storage.FabricObjectGetRefused { fault: f } => match f { std.fabric_storage.FabricObjectCorrupt { object: _, detail: _ } => true  _ => false }
+    std.fabric_storage.FabricObjectFetched { stored: _ } => false
   }
   } )
   }
 
-test fn a_closure_longer_than_its_bound_refuses_rather_than_truncating() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn a_closure_longer_than_its_bound_refuses_rather_than_truncating() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: Present { value: a })
-  let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a)
-  let _2 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b)
-  match fabric_storage_file_closure(root: s, name: "p", bound: 1) {
-    FabricClosureBudgetExhausted { at: _, bound: _ } => true
+  let _1 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAbsent, object: a)
+  let _2 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: a) }, object: b)
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_closure(root: s, name: "p", bound: 1) {
+    std.fabric_storage.FabricClosureBudgetExhausted { at: _, bound: _ } => true
     _ => false
   }
   } )
   }
 
-test fn a_head_name_with_a_separator_is_refused() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn a_head_name_with_a_separator_is_refused() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
-  match fabric_storage_file_head(root: s, name: "../escape") {
-    FabricHeadReadRefused { fault: f } => match f { FabricHeadNameRefused { name: _ } => true  _ => false }
-    FabricHeadObserved { reading: _ } => false
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_head(root: s, name: "../escape") {
+    std.fabric_storage.FabricHeadReadRefused { fault: f } => match f { std.fabric_storage.FabricHeadNameRefused { name: _ } => true  _ => false }
+    std.fabric_storage.FabricHeadObserved { reading: _ } => false
   }
   } )
   }
 
-test fn putting_the_same_object_twice_is_answered_stored_both_times() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn putting_the_same_object_twice_is_answered_stored_both_times() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
-  let one = fabric_storage_file_put(root: s, object: a)
-  let two = fabric_storage_file_put(root: s, object: a)
-  match one { FabricObjectStored { object: _ } => match two { FabricObjectStored { object: _ } => true  FabricPutRefused { fault: _ } => false }  FabricPutRefused { fault: _ } => false }
+  let one = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: s, object: a)
+  let two = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: s, object: a)
+  match one { std.fabric_storage.FabricObjectStored { object: _ } => match two { std.fabric_storage.FabricObjectStored { object: _ } => true  std.fabric_storage.FabricPutRefused { fault: _ } => false }  std.fabric_storage.FabricPutRefused { fault: _ } => false }
   } )
   }
 
-test fn a_lost_race_through_the_served_handler_decodes_as_the_same_lost_race_by_real_execution() -> ProcessExit {
-  fabric_fixture_run(claim: "a_lost_race_through_the_served_handler_decodes_as_the_same_lost_race_by_real_execution", body: fn(f) {
+test fn a_lost_race_through_the_served_handler_decodes_as_the_same_lost_race_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "a_lost_race_through_the_served_handler_decodes_as_the_same_lost_race_by_real_execution", body: fn(f) {
     let s = f.store.ops
     let a = event(body: "a", parent: none)
     let b = event(body: "b", parent: Present { value: a })
-    let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a)
-    let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/append", body: join(["p absent\n", fabric_object_preimage(object: b) as String], ""), login: fixture_writer as String, peer: "root")
-    match served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
-      ServedFault { fault: _ } => false
-      ServedAnswered { body: text } =>
-        match fabric_storage_unwire_advance(text: text) {
-          FabricHeadMoved { expected: _, observed: o } => object_absent(s: s, o: b) && match o { FabricHeadAt { object: w, generation: _ } => fabric_object_ref_eq(a: w, b: fabric_object_ref_of(object: a))  FabricHeadAbsent => false }
+    let _1 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAbsent, object: a)
+    let reply = test.claim.fabric.fabric_storage_fixture.fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/append", body: join(["p absent\n", std.fabric_storage.fabric_object_preimage(object: b) as String], ""), login: fixture_writer as String, peer: "root")
+    match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
+      gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
+      gunbc.fabric.fabric_storage_client.ServedAnswered { body: text } =>
+        match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: text) {
+          std.fabric_storage.FabricHeadMoved { expected: _, observed: o } => object_absent(s: s, o: b) && match o { std.fabric_storage.FabricHeadAt { object: w, generation: _ } => std.fabric_storage.fabric_object_ref_eq(a: w, b: std.fabric_storage.fabric_object_ref_of(object: a))  std.fabric_storage.FabricHeadAbsent => false }
           _ => false
         }
     }
   })
 }
 
-test fn the_identity_route_echoes_the_presented_login_and_touches_no_head_by_real_execution() -> ProcessExit {
-  fabric_fixture_run(claim: "the_identity_route_echoes_the_presented_login_and_touches_no_head_by_real_execution", body: fn(f) {
+test fn the_identity_route_echoes_the_presented_login_and_touches_no_head_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "the_identity_route_echoes_the_presented_login_and_touches_no_head_by_real_execution", body: fn(f) {
     let s = f.store.ops
-    let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/identity", body: "", login: "writer@example.ts.net", peer: "root")
-    let echoed = match served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
-      ServedFault { fault: _ } => false
-      ServedAnswered { body: text } =>
-        match fabric_storage_unwire_identity(text: text) {
-          FabricIdentityPresented { identity: i } => match i { TailnetUser { login: l } => (l as String) == "writer@example.ts.net"  TailnetIdentityAbsent => false }
+    let reply = test.claim.fabric.fabric_storage_fixture.fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/identity", body: "", login: "writer@example.ts.net", peer: "root")
+    let echoed = match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
+      gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
+      gunbc.fabric.fabric_storage_client.ServedAnswered { body: text } =>
+        match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: text) {
+          gunbc.fabric.fabric_storage_wire.FabricIdentityPresented { identity: i } => match i { extdeps.tailscale.identity.TailnetUser { login: l } => (l as String) == "writer@example.ts.net"  extdeps.tailscale.identity.TailnetIdentityAbsent => false }
           _ => false
         }
     }
-    let absent = match fabric_storage_unwire_identity(text: fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/identity", body: "", login: "", peer: "root").body) {
-      FabricIdentityPresented { identity: i } => match i { TailnetIdentityAbsent => true  TailnetUser { login: _ } => false }
+    let absent = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: test.claim.fabric.fabric_storage_fixture.fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/identity", body: "", login: "", peer: "root").body) {
+      gunbc.fabric.fabric_storage_wire.FabricIdentityPresented { identity: i } => match i { extdeps.tailscale.identity.TailnetIdentityAbsent => true  extdeps.tailscale.identity.TailnetUser { login: _ } => false }
       _ => false
     }
-    let untouched = match fabric_storage_file_head(root: s, name: "p") { FabricHeadObserved { reading: r } => match r { FabricHeadAbsent => true  FabricHeadAt { object: _, generation: _ } => false }  FabricHeadReadRefused { fault: _ } => false }
+    let untouched = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_head(root: s, name: "p") { std.fabric_storage.FabricHeadObserved { reading: r } => match r { std.fabric_storage.FabricHeadAbsent => true  std.fabric_storage.FabricHeadAt { object: _, generation: _ } => false }  std.fabric_storage.FabricHeadReadRefused { fault: _ } => false }
     echoed && absent && untouched
   })
 }
 
-fn read_only_by_all() -> FileMode {
-  FileMode {
-    owner: PermissionBits { read: true, write: false, execute: false },
-    group: PermissionBits { read: true, write: false, execute: false },
-    other: PermissionBits { read: true, write: false, execute: false },
+fn read_only_by_all() -> extdeps.access.posix.FileMode {
+  extdeps.access.posix.FileMode {
+    owner: extdeps.access.posix.PermissionBits { read: true, write: false, execute: false },
+    group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: false },
+    other: extdeps.access.posix.PermissionBits { read: true, write: false, execute: false },
     setuid: false, setgid: false, sticky: false,
   }
 }
 
 fn observed_mode_octal(path: String) -> String {
-  match coreutils_stat_path_mode(path: path as NonEmptyStr) {
-    PathModeObserved { path: _, mode } => file_mode_octal(mode: mode)
-    PathModeUnobservable { path: _, reason } => join(["unobservable: ", reason], "")
+  match extdeps.tools.coreutils_stat.coreutils_stat_path_mode(path: path as std.types.NonEmptyStr) {
+    extdeps.tools.coreutils_stat.PathModeObserved { path: _, mode } => extdeps.access.posix.file_mode_octal(mode: mode)
+    extdeps.tools.coreutils_stat.PathModeUnobservable { path: _, reason } => join(["unobservable: ", reason], "")
   }
 }
 
 test fn a_store_whose_area_rows_were_never_provisioned_is_unready_naming_the_area_and_creates_nothing() -> Bool {
-  let instance = fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_rows.XXXXXX").path as String)
-  let root = fabric_store_declared_root(members: fabric_storage_slots, root: instance.instance_root)
-  if !shell.Mkdir.Parents(path: root).success { false } else {
-    match fabric_store_open(members: fabric_storage_slots, instance: instance, entry_mode: none) {
-      FabricStoreReady { store: _ } => false
-      FabricStoreUnready { area: a, detail: _ } => a == "objects" && !Filesystem.List(path: fabric_store_area_paths(members: fabric_storage_slots, instance: instance).objects as String).success
+  let instance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_rows.XXXXXX").path as String)
+  let root = gunbc.fabric.fabric_storage_file_store.fabric_store_declared_root(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, root: instance.instance_root)
+  if !extdeps.shell.shell.Mkdir.Parents(path: root).success { false } else {
+    match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, entry_mode: none) {
+      gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: _ } => false
+      gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: _ } => a == "objects" && !extdeps.filesystem.filesystem_io.Filesystem.List(path: gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance).objects as String).success
     }
   }
 }
 
 test fn a_declared_entry_mode_is_the_published_mode_of_objects_and_heads() -> Bool {
-  let declared_instance = fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_mode.XXXXXX").path as String)
-  let undeclared_instance = fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_undeclared.XXXXXX").path as String)
-  let provisioned = fabric_wet_provision(instance: declared_instance) && fabric_wet_provision(instance: undeclared_instance)
-  if !provisioned { false } else { match fabric_store_open(members: fabric_storage_slots, instance: declared_instance, entry_mode: Present { value: read_only_by_all() }) {
-    FabricStoreUnready { area: _, detail: _ } => false
-    FabricStoreReady { store: s } => match fabric_store_open(members: fabric_storage_slots, instance: undeclared_instance, entry_mode: none) {
-      FabricStoreUnready { area: _, detail: _ } => false
-      FabricStoreReady { store: base } => {
+  let declared_instance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_mode.XXXXXX").path as String)
+  let undeclared_instance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_undeclared.XXXXXX").path as String)
+  let provisioned = test.claim.fabric.fabric_storage_fixture.fabric_wet_provision(instance: declared_instance) && test.claim.fabric.fabric_storage_fixture.fabric_wet_provision(instance: undeclared_instance)
+  if !provisioned { false } else { match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: declared_instance, entry_mode: Present { value: read_only_by_all() }) {
+    gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: _, detail: _ } => false
+    gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: s } => match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: undeclared_instance, entry_mode: none) {
+      gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: _, detail: _ } => false
+      gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: base } => {
   let a = event(body: "a", parent: none)
-  let put = match fabric_storage_file_put(root: s, object: a) { FabricObjectStored { object: _ } => true  FabricPutRefused { fault: _ } => false }
-  let object_mode = observed_mode_octal(path: fabric_storage_object_path(root: s, object: fabric_object_ref_of(object: a)))
-  let head_mode = match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a) {
-    FabricHeadAdvanced { object: _, generation: g } => observed_mode_octal(path: cas_file_slot_path(root: s.heads, key: "p", generation: g))
+  let put = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: s, object: a) { std.fabric_storage.FabricObjectStored { object: _ } => true  std.fabric_storage.FabricPutRefused { fault: _ } => false }
+  let object_mode = observed_mode_octal(path: gunbc.fabric.fabric_storage_file_store.fabric_storage_object_path(root: s, object: std.fabric_storage.fabric_object_ref_of(object: a)))
+  let head_mode = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAbsent, object: a) {
+    std.fabric_storage.FabricHeadAdvanced { object: _, generation: g } => observed_mode_octal(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: s.heads, key: "p", generation: g))
     _ => "not advanced"
   }
-  let _b = fabric_storage_file_put(root: base, object: a)
-  let undeclared_mode = observed_mode_octal(path: fabric_storage_object_path(root: base, object: fabric_object_ref_of(object: a)))
+  let _b = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: base, object: a)
+  let undeclared_mode = observed_mode_octal(path: gunbc.fabric.fabric_storage_file_store.fabric_storage_object_path(root: base, object: std.fabric_storage.fabric_object_ref_of(object: a)))
   put && object_mode == "0444" && head_mode == "0444" && undeclared_mode != "0444"
       }
     }
   } }
 }
 
-fn served_append_absent(f: FabricFixture, peer: String, login: String, o: FabricObject) -> FabricHeadAdvance {
-  let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/append", body: join(["p absent\n", fabric_object_preimage(object: o) as String], ""), login: login, peer: peer)
-  match served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
-    ServedFault { fault: f } => FabricHeadAdvanceRefused { fault: f }
-    ServedAnswered { body: text } => fabric_storage_unwire_advance(text: text)
+fn served_append_absent(f: test.claim.fabric.fabric_storage_fixture.FabricFixture, peer: String, login: String, o: std.fabric_storage.FabricObject) -> std.fabric_storage.FabricHeadAdvance {
+  let reply = test.claim.fabric.fabric_storage_fixture.fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/append", body: join(["p absent\n", std.fabric_storage.fabric_object_preimage(object: o) as String], ""), login: login, peer: peer)
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
+    gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => std.fabric_storage.FabricHeadAdvanceRefused { fault: f }
+    gunbc.fabric.fabric_storage_client.ServedAnswered { body: text } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: text)
   }
 }
 
-fn advance_writer_refused(a: FabricHeadAdvance) -> Bool {
-  match a { FabricHeadAdvanceRefused { fault: f } => match f { FabricWriterRefused { refusal: _ } => true  _ => false }  _ => false }
+fn advance_writer_refused(a: std.fabric_storage.FabricHeadAdvance) -> Bool {
+  match a { std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => match f { std.fabric_storage.FabricWriterRefused { refusal: _ } => true  _ => false }  _ => false }
 }
 
-fn head_absent(s: FabricStorageOperations) -> Bool {
-  match fabric_storage_file_head(root: s, name: "p") { FabricHeadObserved { reading: r } => match r { FabricHeadAbsent => true  FabricHeadAt { object: _, generation: _ } => false }  FabricHeadReadRefused { fault: _ } => false }
+fn head_absent(s: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations) -> Bool {
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_head(root: s, name: "p") { std.fabric_storage.FabricHeadObserved { reading: r } => match r { std.fabric_storage.FabricHeadAbsent => true  std.fabric_storage.FabricHeadAt { object: _, generation: _ } => false }  std.fabric_storage.FabricHeadReadRefused { fault: _ } => false }
 }
 
-fn object_absent(s: FabricStorageOperations, o: FabricObject) -> Bool {
-  match fabric_storage_file_get(root: s, object: fabric_object_ref_of(object: o)) { FabricObjectGetRefused { fault: f } => match f { FabricObjectMissing { object: _ } => true  _ => false }  FabricObjectFetched { stored: _ } => false }
+fn object_absent(s: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations, o: std.fabric_storage.FabricObject) -> Bool {
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_get(root: s, object: std.fabric_storage.fabric_object_ref_of(object: o)) { std.fabric_storage.FabricObjectGetRefused { fault: f } => match f { std.fabric_storage.FabricObjectMissing { object: _ } => true  _ => false }  std.fabric_storage.FabricObjectFetched { stored: _ } => false }
 }
 
-test fn an_append_from_a_login_outside_the_roster_is_refused_at_the_served_door_by_real_execution() -> ProcessExit {
-  fabric_fixture_run(claim: "an_append_from_a_login_outside_the_roster_is_refused_at_the_served_door_by_real_execution", body: fn(f) {
+test fn an_append_from_a_login_outside_the_roster_is_refused_at_the_served_door_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "an_append_from_a_login_outside_the_roster_is_refused_at_the_served_door_by_real_execution", body: fn(f) {
     let s = f.store.ops
     let a = event(body: "a", parent: none)
     let refused = served_append_absent(f: f, peer: "root", login: "stranger@example.ts.net", o: a)
@@ -282,8 +250,8 @@ test fn an_append_from_a_login_outside_the_roster_is_refused_at_the_served_door_
   })
 }
 
-test fn an_append_with_no_presented_login_is_refused_at_the_served_door_by_real_execution() -> ProcessExit {
-  fabric_fixture_run(claim: "an_append_with_no_presented_login_is_refused_at_the_served_door_by_real_execution", body: fn(f) {
+test fn an_append_with_no_presented_login_is_refused_at_the_served_door_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "an_append_with_no_presented_login_is_refused_at_the_served_door_by_real_execution", body: fn(f) {
     let s = f.store.ops
     let a = event(body: "a", parent: none)
     let refused = served_append_absent(f: f, peer: "root", login: "", o: a)
@@ -291,26 +259,26 @@ test fn an_append_with_no_presented_login_is_refused_at_the_served_door_by_real_
   })
 }
 
-test fn a_rostered_login_appends_through_the_served_door_by_real_execution() -> ProcessExit {
-  fabric_fixture_run(claim: "a_rostered_login_appends_through_the_served_door_by_real_execution", body: fn(f) {
+test fn a_rostered_login_appends_through_the_served_door_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "a_rostered_login_appends_through_the_served_door_by_real_execution", body: fn(f) {
     let s = f.store.ops
     let a = event(body: "a", parent: none)
-    let advanced = match served_append_absent(f: f, peer: "root", login: fixture_writer as String, o: a) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
+    let advanced = match served_append_absent(f: f, peer: "root", login: fixture_writer as String, o: a) { std.fabric_storage.FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
     advanced && !object_absent(s: s, o: a) && head_absent(s: s) == false
   })
 }
 
-test fn a_put_or_advance_by_a_principal_the_store_areas_do_not_admit_is_refused_by_the_real_file_store() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn a_put_or_advance_by_a_principal_the_store_areas_do_not_admit_is_refused_by_the_real_file_store() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: none)
-  let control = match fabric_storage_file_put(root: s, object: a) { FabricObjectStored { object: _ } => true  FabricPutRefused { fault: _ } => false }
-  let withdrawn = shell.Chmod.RecursiveReadOnly(path: (s.objects as String) as FilePath).success && shell.Chmod.RecursiveReadOnly(path: (s.heads as String) as FilePath).success
-  let put_refused = match fabric_storage_file_put(root: s, object: b) { FabricPutRefused { fault: _ } => true  FabricObjectStored { object: _ } => false }
-  let advance_refused = match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a) { FabricHeadAdvanceRefused { fault: _ } => true  _ => false }
-  let uid = shell.Id.UserId()
-  let is_root = trim(s: uid.stdout) == "0"
+  let control = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: s, object: a) { std.fabric_storage.FabricObjectStored { object: _ } => true  std.fabric_storage.FabricPutRefused { fault: _ } => false }
+  let withdrawn = extdeps.shell.shell.Chmod.RecursiveReadOnly(path: (s.objects as String) as std.types.FilePath).success && extdeps.shell.shell.Chmod.RecursiveReadOnly(path: (s.heads as String) as std.types.FilePath).success
+  let put_refused = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: s, object: b) { std.fabric_storage.FabricPutRefused { fault: _ } => true  std.fabric_storage.FabricObjectStored { object: _ } => false }
+  let advance_refused = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAbsent, object: a) { std.fabric_storage.FabricHeadAdvanceRefused { fault: _ } => true  _ => false }
+  let uid = extdeps.shell.shell.Id.UserId()
+  let is_root = std.algebra.trim(s: uid.stdout) == "0"
   let arm_holds = if is_root {
     !put_refused && !object_absent(s: s, o: b) && !advance_refused && !head_absent(s: s)
   } else {
@@ -320,29 +288,29 @@ test fn a_put_or_advance_by_a_principal_the_store_areas_do_not_admit_is_refused_
   } )
   }
 
-test fn a_put_or_advance_into_store_areas_that_refuse_every_principal_is_a_typed_fault_by_real_execution() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+test fn a_put_or_advance_into_store_areas_that_refuse_every_principal_is_a_typed_fault_by_real_execution() -> Bool { test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: none)
-  let control = match fabric_storage_file_put(root: s, object: a) { FabricObjectStored { object: _ } => true  FabricPutRefused { fault: _ } => false }
+  let control = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: s, object: a) { std.fabric_storage.FabricObjectStored { object: _ } => true  std.fabric_storage.FabricPutRefused { fault: _ } => false }
   let objects = s.objects as String
   let heads = s.heads as String
   let planted = "not a store area"
-  let cleared = shell.Remove.RecursiveForce(path: objects).success && shell.Remove.RecursiveForce(path: heads).success
-  let placed = Filesystem.Write(path: objects, content: planted).success && Filesystem.Write(path: heads, content: planted).success
-  let put_refused = match fabric_storage_file_put(root: s, object: b) { FabricPutRefused { fault: _ } => true  FabricObjectStored { object: _ } => false }
-  let advance_refused = match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a) { FabricHeadAdvanceRefused { fault: _ } => true  _ => false }
-  let objects_after = Filesystem.Read(path: objects)
-  let heads_after = Filesystem.Read(path: heads)
+  let cleared = extdeps.shell.shell.Remove.RecursiveForce(path: objects).success && extdeps.shell.shell.Remove.RecursiveForce(path: heads).success
+  let placed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: objects, content: planted).success && extdeps.filesystem.filesystem_io.Filesystem.Write(path: heads, content: planted).success
+  let put_refused = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: s, object: b) { std.fabric_storage.FabricPutRefused { fault: _ } => true  std.fabric_storage.FabricObjectStored { object: _ } => false }
+  let advance_refused = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAbsent, object: a) { std.fabric_storage.FabricHeadAdvanceRefused { fault: _ } => true  _ => false }
+  let objects_after = extdeps.filesystem.filesystem_io.Filesystem.Read(path: objects)
+  let heads_after = extdeps.filesystem.filesystem_io.Filesystem.Read(path: heads)
   control && cleared && placed && put_refused && advance_refused
     && objects_after.success && objects_after.content == planted
     && heads_after.success && heads_after.content == planted
   } )
   }
 
-test fn an_append_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution() -> ProcessExit {
-  fabric_fixture_run(claim: "an_append_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution", body: fn(f) {
+test fn an_append_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "an_append_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution", body: fn(f) {
     let s = f.store.ops
     let a = event(body: "a", parent: none)
     let refused = served_append_absent(f: f, peer: "stranger", login: fixture_writer as String, o: a)
@@ -350,8 +318,8 @@ test fn an_append_from_an_unrostered_local_account_is_refused_even_with_a_roster
   })
 }
 
-test fn an_append_on_an_unattested_connection_is_refused_by_real_execution() -> ProcessExit {
-  fabric_fixture_run(claim: "an_append_on_an_unattested_connection_is_refused_by_real_execution", body: fn(f) {
+test fn an_append_on_an_unattested_connection_is_refused_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "an_append_on_an_unattested_connection_is_refused_by_real_execution", body: fn(f) {
     let s = f.store.ops
     let a = event(body: "a", parent: none)
     let refused = served_append_absent(f: f, peer: "", login: fixture_writer as String, o: a)
@@ -359,39 +327,39 @@ test fn an_append_on_an_unattested_connection_is_refused_by_real_execution() -> 
   })
 }
 
-test fn a_rostered_local_account_appends_through_the_door_by_real_execution() -> ProcessExit {
-  fabric_fixture_run(claim: "a_rostered_local_account_appends_through_the_door_by_real_execution", body: fn(f) {
+test fn a_rostered_local_account_appends_through_the_door_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "a_rostered_local_account_appends_through_the_door_by_real_execution", body: fn(f) {
     let s = f.store.ops
     let a = event(body: "a", parent: none)
-    let advanced = match served_append_absent(f: f, peer: fixture_local_writer as String, login: "", o: a) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
+    let advanced = match served_append_absent(f: f, peer: fixture_local_writer as String, login: "", o: a) { std.fabric_storage.FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
     advanced && !object_absent(s: s, o: a) && head_absent(s: s) == false
   })
 }
 
-fn served_raw(f: FabricFixture, peer: String, login: String, operation: String, body: String) -> ServedReply {
-  let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: concat("/fabric-storage/", operation), body: body, login: login, peer: peer)
-  served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "")
+fn served_raw(f: test.claim.fabric.fabric_storage_fixture.FabricFixture, peer: String, login: String, operation: String, body: String) -> gunbc.fabric.fabric_storage_client.ServedReply {
+  let reply = test.claim.fabric.fabric_storage_fixture.fabric_fixture_served(f: f, rosters: fixture_rosters(), path: concat("/fabric-storage/", operation), body: body, login: login, peer: peer)
+  gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "")
 }
 
-fn answered_undecodable(r: ServedReply) -> Bool {
-  match r { ServedFault { fault: x } => match x { FabricReplyUndecodable { detail: _ } => true  _ => false }  ServedAnswered { body: _ } => false }
+fn answered_undecodable(r: gunbc.fabric.fabric_storage_client.ServedReply) -> Bool {
+  match r { gunbc.fabric.fabric_storage_client.ServedFault { fault: x } => match x { std.fabric_storage.FabricReplyUndecodable { detail: _ } => true  _ => false }  gunbc.fabric.fabric_storage_client.ServedAnswered { body: _ } => false }
 }
 
-fn retired_writes_store_nothing(f: FabricFixture, peer: String, login: String, o: FabricObject) -> Bool {
+fn retired_writes_store_nothing(f: test.claim.fabric.fabric_storage_fixture.FabricFixture, peer: String, login: String, o: std.fabric_storage.FabricObject) -> Bool {
   let s = f.store.ops
-  let put = served_raw(f: f, peer: peer, login: login, operation: "put", body: fabric_object_preimage(object: o) as String)
+  let put = served_raw(f: f, peer: peer, login: login, operation: "put", body: std.fabric_storage.fabric_object_preimage(object: o) as String)
   let put_left_nothing = object_absent(s: s, o: o)
-  let advance = served_raw(f: f, peer: peer, login: login, operation: "advance", body: join(["p absent ", fabric_object_ref_wire(object: fabric_object_ref_of(object: o)) as String], ""))
+  let advance = served_raw(f: f, peer: peer, login: login, operation: "advance", body: join(["p absent ", std.fabric_storage.fabric_object_ref_wire(object: std.fabric_storage.fabric_object_ref_of(object: o)) as String], ""))
   answered_undecodable(r: put) && put_left_nothing && answered_undecodable(r: advance) && object_absent(s: s, o: o) && head_absent(s: s)
 }
 
-test fn the_retired_put_and_advance_store_nothing_at_the_door_by_real_execution() -> ProcessExit {
-  fabric_fixture_run(claim: "the_retired_put_and_advance_store_nothing_at_the_door_by_real_execution", body: fn(f) {
+test fn the_retired_put_and_advance_store_nothing_at_the_door_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "the_retired_put_and_advance_store_nothing_at_the_door_by_real_execution", body: fn(f) {
     let s = f.store.ops
     let a = event(body: "a", parent: none)
     let proxied = retired_writes_store_nothing(f: f, peer: "root", login: fixture_writer as String, o: a)
     let local = retired_writes_store_nothing(f: f, peer: fixture_local_writer as String, login: "", o: a)
-    let control = match served_append_absent(f: f, peer: fixture_local_writer as String, login: "", o: a) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
+    let control = match served_append_absent(f: f, peer: fixture_local_writer as String, login: "", o: a) { std.fabric_storage.FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
     proxied && local && control && !object_absent(s: s, o: a) && !head_absent(s: s)
   })
 }

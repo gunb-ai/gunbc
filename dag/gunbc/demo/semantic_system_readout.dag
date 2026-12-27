@@ -1,28 +1,5 @@
 module gunbc.demo.semantic_system_readout
 
-import std.types { String, List }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import product.compute_board.emission_entry {
-  BoardEmission,
-  BoardEmitted,
-  BoardArticleNotAdmitted,
-  BoardTargetRefused,
-  emit_verilog,
-  emit_spice,
-  emit_ngspice_run,
-  emit_pin_constraints,
-}
-import gunbc.generated_artifact { WitnessFloorYamlArtifact, artifact_directory }
-import gunbc.generated_artifact_observation {
-  observe_directory_listings,
-  observe_generated_artifact_with,
-}
-import gunbc.generated_artifact_assessment {
-  GeneratedArtifactObserved,
-  GeneratedArtifactCommittedAbsent,
-  GeneratedArtifactObservationRefused,
-}
 
 type ReadoutStanding
   = LiveVerdict { holds: Bool }
@@ -38,7 +15,7 @@ type ReadoutLine {
 
 type ReadoutSection {
   title: String
-  lines: List<ReadoutLine>
+  lines: std.types.List<ReadoutLine>
 }
 
 fn live(text: String, holds: Bool) -> ReadoutLine {
@@ -61,11 +38,11 @@ fn refused(text: String, cause: String) -> ReadoutLine {
   ReadoutLine { standing: ReadoutRefused { cause: cause }, text: text }
 }
 
-fn emitted<R>(e: BoardEmission<R>) -> Bool {
+fn emitted<R>(e: product.compute_board.emission_entry.BoardEmission<R>) -> Bool {
   match e {
-    BoardEmitted { source: _ } => true
-    BoardArticleNotAdmitted { causes: _ } => false
-    BoardTargetRefused { cause: _ } => false
+    product.compute_board.emission_entry.BoardEmitted { source: _ } => true
+    product.compute_board.emission_entry.BoardArticleNotAdmitted { causes: _ } => false
+    product.compute_board.emission_entry.BoardTargetRefused { cause: _ } => false
   }
 }
 
@@ -73,30 +50,30 @@ data workflow_line_text: String = "required witness workflow equals its .dag pro
 
 fn workflow_line_for(observation: GeneratedArtifactObservation) -> ReadoutLine {
   match observation {
-    GeneratedArtifactObserved { artifact: _, path: _, generated_content: g, committed_content: c, extra_validation: _ } =>
+    gunbc.generated_artifact_assessment.GeneratedArtifactObserved { artifact: _, path: _, generated_content: g, committed_content: c, extra_validation: _ } =>
       live(text: workflow_line_text, holds: g == c)
-    GeneratedArtifactCommittedAbsent { artifact: _, path: p, detail: d } =>
+    gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent { artifact: _, path: p, detail: d } =>
       refused(text: workflow_line_text, cause: concat(concat("committed artifact absent: ", p), concat(" — ", d)))
-    GeneratedArtifactObservationRefused { artifact: _, path: p, cause: c } =>
+    gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: _, path: p, cause: c } =>
       refused(text: workflow_line_text, cause: concat(concat("observation refused: ", p), concat(" — ", c)))
   }
 }
 
 fn workflow_line() -> ReadoutLine {
-  let a = WitnessFloorYamlArtifact
-  let rows = observe_directory_listings(directories: [artifact_directory(a: a)])
-  workflow_line_for(observation: observe_generated_artifact_with(a: a, rows: rows))
+  let a = gunbc.generated_artifact.WitnessFloorYamlArtifact
+  let rows = gunbc.generated_artifact_observation.observe_directory_listings(directories: [gunbc.generated_artifact.artifact_directory(a: a)])
+  workflow_line_for(observation: gunbc.generated_artifact_observation.observe_generated_artifact_with(a: a, rows: rows))
 }
 
-fn readout_sections() -> List<ReadoutSection> {
+fn readout_sections() -> std.types.List<ReadoutSection> {
   [
     ReadoutSection {
       title: "SEMANTIC BOARD ARTICLE",
       lines: [
-        live(text: "Verilog module emitted from the article", holds: emitted(e: emit_verilog())),
-        live(text: "SPICE circuit emitted from the article", holds: emitted(e: emit_spice())),
-        live(text: "ngspice run deck emitted from the article", holds: emitted(e: emit_ngspice_run())),
-        live(text: "pin constraints emitted from the article", holds: emitted(e: emit_pin_constraints())),
+        live(text: "Verilog module emitted from the article", holds: emitted(e: product.compute_board.emission_entry.emit_verilog())),
+        live(text: "SPICE circuit emitted from the article", holds: emitted(e: product.compute_board.emission_entry.emit_spice())),
+        live(text: "ngspice run deck emitted from the article", holds: emitted(e: product.compute_board.emission_entry.emit_ngspice_run())),
+        live(text: "pin constraints emitted from the article", holds: emitted(e: product.compute_board.emission_entry.emit_pin_constraints())),
         open(text: "emitted Verilog bytes lexed back into the semantic model"),
       ],
     },
@@ -159,13 +136,13 @@ fn render_section(s: ReadoutSection) -> String {
   })
 }
 
-fn render(sections: List<ReadoutSection>) -> String {
+fn render(sections: std.types.List<ReadoutSection>) -> String {
   fold(sections, init: "ONE AUTHORITY, MANY REALIZATIONS\n\n", f: fn(acc, s) {
     concat(acc, concat(render_section(s: s), "\n"))
   })
 }
 
-fn any_line_fails(sections: List<ReadoutSection>) -> Bool {
+fn any_line_fails(sections: std.types.List<ReadoutSection>) -> Bool {
   fold(sections, init: false, f: fn(acc, s) {
     fold(s.lines, init: acc, f: fn(inner, l) { inner || line_fails(l: l) })
   })
@@ -173,17 +150,17 @@ fn any_line_fails(sections: List<ReadoutSection>) -> Bool {
 
 data readout_path: String = "target/demo/semantic_system_readout.txt"
 
-fn render_demo() -> ProcessExit {
+fn render_demo() -> std.process.ProcessExit {
   let sections = readout_sections()
   let text = render(sections: sections)
-  let w = Filesystem.Write(path: readout_path, content: text)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: readout_path, content: text)
   if !w.success {
-    exit_failure(reason: concat("demo readout unwritable: ", w.error))
+    std.process.exit_failure(reason: concat("demo readout unwritable: ", w.error))
   } else {
     if any_line_fails(sections: sections) {
-      exit_failure(reason: text)
+      std.process.exit_failure(reason: text)
     } else {
-      ExitSuccess
+      std.process.ExitSuccess
     }
   }
 }

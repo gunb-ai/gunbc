@@ -2,7 +2,6 @@
 // Source module: std.emit_model
 
 use self::PlaceholderConvention::*;
-pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -28,7 +27,7 @@ pub struct SimpleMethodSpec {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MethodTemplateContract {
-    pub dag_method: Rc<DeclarationRef>,
+    pub dag_method: Rc<crate::std_decl_ref::DeclarationRef>,
     pub runtime_template: String,
     pub emit_template: String,
     pub wraps_result: bool,

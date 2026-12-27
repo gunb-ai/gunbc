@@ -1,42 +1,22 @@
 module gunbc.host.host_capability_row
 
-import extdeps.bmc.access_profile {
-  BmcAccessObservation,
-  BmcAccessObservationStanding,
-  BmcAccessObserved,
-  BmcAccessUnobserved,
-  BmcObservedIdentity,
-}
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import gunbc.host.megarac_operation_standing {
-  MegaRacOperationEvidence,
-  MegaRacCurrentBuild,
-  CurrentBuildRead,
-  CurrentBuildKnownUnread,
-  CurrentBuildUnobserved,
-  megarac_current_build,
-}
-import gunbc.host.bmc_release_capability_catalog {
-  MegaRacReleaseCapabilityLookup,
-  megarac_release_capability_row_for,
-}
 
 type HostCapabilityRowStanding
-  = HostCapabilityRowResolved { lookup: MegaRacReleaseCapabilityLookup }
-  | HostCapabilityRowUnobserved { endpoint: BmcControllerEndpoint }
-  | HostCapabilityRowNoCurrentRelease { endpoint: BmcControllerEndpoint }
+  = HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityLookup }
+  | HostCapabilityRowUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | HostCapabilityRowNoCurrentRelease { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
 fn host_capability_row(
-  evidence: MegaRacOperationEvidence,
-  access: BmcAccessObservationStanding,
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding,
 ) -> HostCapabilityRowStanding {
   match access {
-    BmcAccessUnobserved { endpoint: endpoint } => HostCapabilityRowUnobserved { endpoint: endpoint }
-    BmcAccessObserved { observation: observation } =>
-      match megarac_current_build(evidence: evidence, endpoint: observation.endpoint) {
-        CurrentBuildKnownUnread { transition: t } => HostCapabilityRowResolved { lookup: megarac_release_capability_row_for(firmware: t.to) }
-        CurrentBuildRead { reading: r } => HostCapabilityRowResolved { lookup: megarac_release_capability_row_for(firmware: r.identity.firmware) }
-        CurrentBuildUnobserved => HostCapabilityRowNoCurrentRelease { endpoint: observation.endpoint }
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: endpoint } => HostCapabilityRowUnobserved { endpoint: endpoint }
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: observation } =>
+      match gunbc.host.megarac_operation_standing.megarac_current_build(evidence: evidence, endpoint: observation.endpoint) {
+        gunbc.host.megarac_operation_standing.CurrentBuildKnownUnread { transition: t } => HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(firmware: t.to) }
+        gunbc.host.megarac_operation_standing.CurrentBuildRead { reading: r } => HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(firmware: r.identity.firmware) }
+        gunbc.host.megarac_operation_standing.CurrentBuildUnobserved => HostCapabilityRowNoCurrentRelease { endpoint: observation.endpoint }
       }
   }
 }

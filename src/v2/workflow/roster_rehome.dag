@@ -1,76 +1,16 @@
 module v2.workflow.roster_rehome
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
-import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value, module_root_bindings }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read, home_module_text_read }
-import v2.compiler.reference_site_collector { HeadBindingUndecided, HeadBoundAtRootValue, HeadBoundInFrame, HeadLexicallyUnbound, ScopedReferenceSite, SiteHeadBinding, collect_scoped_module_reference_sites }
-import v2.compiler.resolution_provenance { reference_site_scope_path }
-import v2.compiler.tokenize { PreparedLexRules, tokenize_prepared }
-import v2.std.compilers.lexing { Token }
-import v2.extdeps.languages.dag { parse_production_captured_child_optional, parse_qualified_name_segments_from_capture, qualified_name_from_module_node }
-import v2.std.node { Node, content_hash, node_subtree_nodes, symbol_intern_lexeme, symbol_lexeme }
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import v2.std.node_query { find_named_child }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
-import v2.std.provenance { SpanIndex }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.namespace_alias { AliasBindingRow }
-import std.algebra { Cons, Empty, fold_list, is_empty, length, list_map, list_snoc_item, list_at_optional, string_contains }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.integer { int_to_decimal_string }
-import std.optional { Absent, Optional, Present }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import std.types { List, Bool }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import v2.workflow.roster_import_sweep {
-  RosterStageDiagnostic,
-  roster_stage_diagnostic,
-  roster_stage_diagnostic_text,
-  ImportDeclFact,
-  RosterHeldLock,
-  RosterHomeClosure,
-  RosterClosureRead,
-  RefusalImportClosesCycle,
-  RefusalHomeClosureUnread,
-  RefusalModuleNameUnread,
-  roster_cycle_refusal,
-  roster_escape_replacement,
-  roster_home_closure_read,
-  roster_import_decl_facts,
-  roster_join,
-  roster_last_decl_end,
-  roster_lock_acquire,
-  roster_lock_release,
-  roster_lock_still_held,
-  roster_module_header_end,
-  roster_node_byte_range,
-  roster_path_admitted,
-  roster_qn_text,
-  roster_refusal_text,
-  roster_render_import,
-  roster_repository_bindings,
-  roster_scalar_boundary,
-  roster_target_refusal,
-  roster_target_unchanged,
-  RosterLockAcquired,
-  RosterLockRefused,
-  RosterLockBusy,
-  roster_lock_refusal_row
-}
 
 type RehomeRow {
   name: String
   from_home: String
   to_home: String
-  representation: Optional<RehomeRepresentation>
+  representation: std.optional.Optional<RehomeRepresentation>
 }
 
 type RehomeRepresentation {
   constructor: String
-  fields: List<String>
+  fields: std.types.List<String>
 }
 
 type RehomeRewriteKind
@@ -105,9 +45,9 @@ type RehomeRefusal
   | RehomeAliasUnsupported
   | RehomeExtentMismatch
   | RehomeNoImportAnchor
-  | RehomeTokenizeRefused { diagnostic: RosterStageDiagnostic }
-  | RehomeParseRefused { diagnostic: RosterStageDiagnostic }
-  | RehomeNormalizeRefused { diagnostic: RosterStageDiagnostic }
+  | RehomeTokenizeRefused { diagnostic: v2.workflow.roster_import_sweep.RosterStageDiagnostic }
+  | RehomeParseRefused { diagnostic: v2.workflow.roster_import_sweep.RosterStageDiagnostic }
+  | RehomeNormalizeRefused { diagnostic: v2.workflow.roster_import_sweep.RosterStageDiagnostic }
   | RehomeUnreadable
   | RehomeGrammarUnprepared
   | RehomeWriteFailed
@@ -126,9 +66,9 @@ fn rehome_refusal_text(r: RehomeRefusal) -> String {
     RehomeAliasUnsupported => "rehome-alias-unsupported"
     RehomeExtentMismatch => "rehome-extent-mismatch"
     RehomeNoImportAnchor => "rehome-no-import-anchor"
-    RehomeTokenizeRefused { diagnostic: d } => "tokenize-refused " + roster_stage_diagnostic_text(d: d)
-    RehomeParseRefused { diagnostic: d } => "parse-refused " + roster_stage_diagnostic_text(d: d)
-    RehomeNormalizeRefused { diagnostic: d } => "normalize-refused " + roster_stage_diagnostic_text(d: d)
+    RehomeTokenizeRefused { diagnostic: d } => "tokenize-refused " + v2.workflow.roster_import_sweep.roster_stage_diagnostic_text(d: d)
+    RehomeParseRefused { diagnostic: d } => "parse-refused " + v2.workflow.roster_import_sweep.roster_stage_diagnostic_text(d: d)
+    RehomeNormalizeRefused { diagnostic: d } => "normalize-refused " + v2.workflow.roster_import_sweep.roster_stage_diagnostic_text(d: d)
     RehomeUnreadable => "unreadable"
     RehomeGrammarUnprepared => "grammar-unprepared"
     RehomeWriteFailed => "write-failed"
@@ -143,33 +83,33 @@ fn rehome_refusal_text(r: RehomeRefusal) -> String {
 type RehomeOutcome
   = RehomeClean
   | RehomeRefused { reason: RehomeRefusal }
-  | RehomeSplices { splices: List<RehomeSplice> }
+  | RehomeSplices { splices: std.types.List<RehomeSplice> }
 
 type RehomePairVerdict
   = RehomePairSame
   | RehomePairRefused { reason: RehomeRefusal }
 
-fn rehome_pair_verdict(row: RehomeRow, prepared: PreparedGrammar, lex: PreparedLexRules) -> RehomePairVerdict {
+fn rehome_pair_verdict(row: RehomeRow, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RehomePairVerdict {
   rehome_pair_verdict_over(
     row: row,
-    from: home_module_read(home: row.from_home, prepared: prepared, lex: lex),
-    to: home_module_read(home: row.to_home, prepared: prepared, lex: lex)
+    from: v2.compiler.module_file_read.home_module_read(home: row.from_home, prepared: prepared, lex: lex),
+    to: v2.compiler.module_file_read.home_module_read(home: row.to_home, prepared: prepared, lex: lex)
   )
 }
 
-fn rehome_pair_verdict_over(row: RehomeRow, from: HomeModuleRead, to: HomeModuleRead) -> RehomePairVerdict {
+fn rehome_pair_verdict_over(row: RehomeRow, from: v2.compiler.module_file_read.HomeModuleRead, to: v2.compiler.module_file_read.HomeModuleRead) -> RehomePairVerdict {
   match rehome_sole_binding(read: from, name: row.name) {
     RehomeBindingRefused { reason: r } => RehomePairRefused { reason: r }
     RehomeBindingFound { binding: fb } =>
       match rehome_sole_binding(read: to, name: row.name) {
         RehomeBindingRefused { reason: r } => RehomePairRefused { reason: r }
         RehomeBindingFound { binding: tb } =>
-          if declaration_names_value(declaration: fb.declaration) != declaration_names_value(declaration: tb.declaration) {
+          if v2.compiler.lexical_scope.declaration_names_value(declaration: fb.declaration) != v2.compiler.lexical_scope.declaration_names_value(declaration: tb.declaration) {
             RehomePairRefused { reason: RehomeKindDiffers }
           } else {
             match row.representation {
-              Present { value: _ } => RehomePairSame
-              Absent => rehome_contracts_verdict(a: rehome_contract_of(read: from, name: row.name), b: rehome_contract_of(read: to, name: row.name))
+              std.optional.Present { value: _ } => RehomePairSame
+              std.optional.Absent => rehome_contracts_verdict(a: rehome_contract_of(read: from, name: row.name), b: rehome_contract_of(read: to, name: row.name))
             }
           }
       }
@@ -177,23 +117,23 @@ fn rehome_pair_verdict_over(row: RehomeRow, from: HomeModuleRead, to: HomeModule
 }
 
 type RehomeBindingLookup
-  = RehomeBindingFound { binding: ModuleRootBinding }
+  = RehomeBindingFound { binding: v2.compiler.lexical_scope.ModuleRootBinding }
   | RehomeBindingRefused { reason: RehomeRefusal }
 
-fn rehome_sole_binding(read: HomeModuleRead, name: String) -> RehomeBindingLookup {
+fn rehome_sole_binding(read: v2.compiler.module_file_read.HomeModuleRead, name: String) -> RehomeBindingLookup {
   match read {
-    HomeModuleUnread { home: _, file: _, cause: c } => RehomeBindingRefused { reason: RehomeContractUnestablishedRefusal { cause: c } }
-    HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: _, tree: _ } =>
-      match home_module_bindings_named(read: read, name: name) {
-        Empty => RehomeBindingRefused { reason: RehomeTargetUnresolved { qualified_name: h + "." + name } }
-        Cons { head: b, tail: Empty } => RehomeBindingFound { binding: b }
+    v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: c } => RehomeBindingRefused { reason: RehomeContractUnestablishedRefusal { cause: c } }
+    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: _, tree: _ } =>
+      match v2.compiler.module_file_read.home_module_bindings_named(read: read, name: name) {
+        std.algebra.Empty => RehomeBindingRefused { reason: RehomeTargetUnresolved { qualified_name: h + "." + name } }
+        std.algebra.Cons { head: b, tail: std.algebra.Empty } => RehomeBindingFound { binding: b }
         _ => RehomeBindingRefused { reason: RehomeTargetAmbiguous { qualified_name: h + "." + name } }
       }
   }
 }
 
 type RehomeContract
-  = RehomeContractRead { node: Node, identities: List<String> }
+  = RehomeContractRead { node: v2.std.node.Node, identities: std.types.List<String> }
   | RehomeContractUnestablished { cause: String }
 
 fn rehome_contracts_verdict(a: RehomeContract, b: RehomeContract) -> RehomePairVerdict {
@@ -203,25 +143,25 @@ fn rehome_contracts_verdict(a: RehomeContract, b: RehomeContract) -> RehomePairV
       match b {
         RehomeContractUnestablished { cause: c } => RehomePairRefused { reason: RehomeContractUnestablishedRefusal { cause: c } }
         RehomeContractRead { node: bn, identities: bi } =>
-          if content_hash(n: an) == content_hash(n: bn) && roster_join(xs: ai, sep: ",") == roster_join(xs: bi, sep: ",") { RehomePairSame } else { RehomePairRefused { reason: RehomeSignatureDiffers } }
+          if v2.std.node.content_hash(n: an) == v2.std.node.content_hash(n: bn) && v2.workflow.roster_import_sweep.roster_join(xs: ai, sep: ",") == v2.workflow.roster_import_sweep.roster_join(xs: bi, sep: ",") { RehomePairSame } else { RehomePairRefused { reason: RehomeSignatureDiffers } }
       }
   }
 }
 
-fn rehome_contract_of(read: HomeModuleRead, name: String) -> RehomeContract {
+fn rehome_contract_of(read: v2.compiler.module_file_read.HomeModuleRead, name: String) -> RehomeContract {
   match read {
-    HomeModuleUnread { home: _, file: _, cause: c } => RehomeContractUnestablished { cause: c }
-    HomeModuleParsed { home: h, file: _, root: root, imported: imported, bindings: _, tree: _ } => rehome_contract_in(home: h, name: name, root: root, imported: imported)
+    v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: c } => RehomeContractUnestablished { cause: c }
+    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: imported, bindings: _, tree: _ } => rehome_contract_in(home: h, name: name, root: root, imported: imported)
   }
 }
 
-fn rehome_contract_in(home: String, name: String, root: Node, imported: List<AliasBindingRow>) -> RehomeContract {
-  let bindings = module_root_bindings(root: root)
+fn rehome_contract_in(home: String, name: String, root: v2.std.node.Node, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> RehomeContract {
+  let bindings = v2.compiler.lexical_scope.module_root_bindings(root: root)
   let matches = rehome_root_bindings_named(bindings: bindings, name: name)
   match matches {
-    Cons { head: decl, tail: Empty } => {
-      let collected = collect_scoped_module_reference_sites(root: root, imported: list_map(xs: imported, f: fn(b) { b.binding }))
-      if !is_empty(xs: collected.unreadable_roots) {
+    std.algebra.Cons { head: decl, tail: std.algebra.Empty } => {
+      let collected = v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: root, imported: std.algebra.list_map(xs: imported, f: fn(b) { b.binding }))
+      if !std.algebra.is_empty(xs: collected.unreadable_roots) {
         RehomeContractUnestablished { cause: "unreadable-reference-root " + home }
       } else {
         match rehome_identities(sites: rehome_sites_under(sites: collected.sites, name: name), home: home, imported: imported, bindings: bindings) {
@@ -230,110 +170,110 @@ fn rehome_contract_in(home: String, name: String, root: Node, imported: List<Ali
         }
       }
     }
-    Empty => RehomeContractUnestablished { cause: "no-root-declaration " + home + "." + name }
+    std.algebra.Empty => RehomeContractUnestablished { cause: "no-root-declaration " + home + "." + name }
     _ => RehomeContractUnestablished { cause: "several-root-declarations " + home + "." + name }
   }
 }
 
-fn rehome_sites_under(sites: List<ScopedReferenceSite>, name: String) -> List<ScopedReferenceSite> {
-  fold_list(xs: sites, empty: [], cons: fn(acc, st) {
-    if fold_list(xs: reference_site_scope_path(site: st.site), empty: false, cons: fn(f, seg) { f || symbol_lexeme(sym: seg) == name }) { list_snoc_item(xs: acc, item: st) } else { acc }
+fn rehome_sites_under(sites: std.types.List<v2.compiler.reference_site_collector.ScopedReferenceSite>, name: String) -> std.types.List<v2.compiler.reference_site_collector.ScopedReferenceSite> {
+  std.algebra.fold_list(xs: sites, empty: [], cons: fn(acc, st) {
+    if std.algebra.fold_list(xs: v2.compiler.resolution_provenance.reference_site_scope_path(site: st.site), empty: false, cons: fn(f, seg) { f || v2.std.node.symbol_lexeme(sym: seg) == name }) { std.algebra.list_snoc_item(xs: acc, item: st) } else { acc }
   })
 }
 
-fn rehome_root_bindings_named(bindings: List<ModuleRootBinding>, name: String) -> List<ModuleRootBinding> {
-  fold_list(xs: bindings, empty: [], cons: fn(acc, b) { if symbol_lexeme(sym: b.name) == name { list_snoc_item(xs: acc, item: b) } else { acc } })
+fn rehome_root_bindings_named(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, name: String) -> std.types.List<v2.compiler.lexical_scope.ModuleRootBinding> {
+  std.algebra.fold_list(xs: bindings, empty: [], cons: fn(acc, b) { if v2.std.node.symbol_lexeme(sym: b.name) == name { std.algebra.list_snoc_item(xs: acc, item: b) } else { acc } })
 }
 
 type RehomeSiteIdentity
   = RehomeSiteDeclared { identity: String }
   | RehomeSiteFrameBinder { name: String }
-  | RehomeSiteUndecided { spelled: String, head: SiteHeadBinding }
+  | RehomeSiteUndecided { spelled: String, head: v2.compiler.reference_site_collector.SiteHeadBinding }
 
-fn rehome_site_identity(site: ScopedReferenceSite, home: String, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding>) -> RehomeSiteIdentity {
-  let spelled = roster_qn_text(qn: site.site.spelling)
-  let via_import = fold_list(xs: imported, empty: "", cons: fn(acc, b) { if acc == "" && symbol_lexeme(sym: b.binding) == spelled { roster_qn_text(qn: b.target) } else { acc } })
+fn rehome_site_identity(site: v2.compiler.reference_site_collector.ScopedReferenceSite, home: String, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> RehomeSiteIdentity {
+  let spelled = v2.workflow.roster_import_sweep.roster_qn_text(qn: site.site.spelling)
+  let via_import = std.algebra.fold_list(xs: imported, empty: "", cons: fn(acc, b) { if acc == "" && v2.std.node.symbol_lexeme(sym: b.binding) == spelled { v2.workflow.roster_import_sweep.roster_qn_text(qn: b.target) } else { acc } })
   if via_import != "" {
     RehomeSiteDeclared { identity: via_import }
-  } else if !is_empty(xs: rehome_root_bindings_named(bindings: bindings, name: spelled)) {
+  } else if !std.algebra.is_empty(xs: rehome_root_bindings_named(bindings: bindings, name: spelled)) {
     RehomeSiteDeclared { identity: home + "." + spelled }
   } else {
     match site.head {
-      HeadBoundInFrame => RehomeSiteFrameBinder { name: spelled }
-      HeadLexicallyUnbound => RehomeSiteUndecided { spelled: spelled, head: HeadLexicallyUnbound }
-      HeadBindingUndecided => RehomeSiteUndecided { spelled: spelled, head: HeadBindingUndecided }
-      HeadBoundAtRootValue => RehomeSiteUndecided { spelled: spelled, head: HeadBoundAtRootValue }
+      v2.compiler.reference_site_collector.HeadBoundInFrame => RehomeSiteFrameBinder { name: spelled }
+      v2.compiler.reference_site_collector.HeadLexicallyUnbound => RehomeSiteUndecided { spelled: spelled, head: v2.compiler.reference_site_collector.HeadLexicallyUnbound }
+      v2.compiler.reference_site_collector.HeadBindingUndecided => RehomeSiteUndecided { spelled: spelled, head: v2.compiler.reference_site_collector.HeadBindingUndecided }
+      v2.compiler.reference_site_collector.HeadBoundAtRootValue => RehomeSiteUndecided { spelled: spelled, head: v2.compiler.reference_site_collector.HeadBoundAtRootValue }
       HeadBoundAtRootConstructor => RehomeSiteUndecided { spelled: spelled, head: HeadBoundAtRootConstructor }
     }
   }
 }
 
-fn rehome_head_text(head: SiteHeadBinding) -> String {
+fn rehome_head_text(head: v2.compiler.reference_site_collector.SiteHeadBinding) -> String {
   match head {
-    HeadLexicallyUnbound => "ambient"
-    HeadBindingUndecided => "undecided"
-    HeadBoundAtRootValue => "root"
+    v2.compiler.reference_site_collector.HeadLexicallyUnbound => "ambient"
+    v2.compiler.reference_site_collector.HeadBindingUndecided => "undecided"
+    v2.compiler.reference_site_collector.HeadBoundAtRootValue => "root"
     HeadBoundAtRootConstructor => "ctor"
-    HeadBoundInFrame => "frame"
+    v2.compiler.reference_site_collector.HeadBoundInFrame => "frame"
   }
 }
 
 type RehomeIdentities
-  = RehomeIdentitiesRead { identities: List<String> }
-  | RehomeIdentityUndecided { spelled: String, head: SiteHeadBinding }
+  = RehomeIdentitiesRead { identities: std.types.List<String> }
+  | RehomeIdentityUndecided { spelled: String, head: v2.compiler.reference_site_collector.SiteHeadBinding }
 
-fn rehome_identities(sites: List<ScopedReferenceSite>, home: String, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding>) -> RehomeIdentities {
-  fold_list(xs: sites, empty: RehomeIdentitiesRead { identities: [] }, cons: fn(acc, st) {
+fn rehome_identities(sites: std.types.List<v2.compiler.reference_site_collector.ScopedReferenceSite>, home: String, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> RehomeIdentities {
+  std.algebra.fold_list(xs: sites, empty: RehomeIdentitiesRead { identities: [] }, cons: fn(acc, st) {
     match acc {
       RehomeIdentityUndecided { spelled: _, head: _ } => acc
       RehomeIdentitiesRead { identities: ids } =>
         match rehome_site_identity(site: st, home: home, imported: imported, bindings: bindings) {
-          RehomeSiteDeclared { identity: i } => RehomeIdentitiesRead { identities: list_snoc_item(xs: ids, item: i) }
-          RehomeSiteFrameBinder { name: n } => RehomeIdentitiesRead { identities: list_snoc_item(xs: ids, item: "frame-binder:" + n) }
+          RehomeSiteDeclared { identity: i } => RehomeIdentitiesRead { identities: std.algebra.list_snoc_item(xs: ids, item: i) }
+          RehomeSiteFrameBinder { name: n } => RehomeIdentitiesRead { identities: std.algebra.list_snoc_item(xs: ids, item: "frame-binder:" + n) }
           RehomeSiteUndecided { spelled: sp, head: h } => RehomeIdentityUndecided { spelled: sp, head: h }
         }
     }
   })
 }
 
-fn rehome_text(path: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules, row: RehomeRow, pair: RehomePairVerdict, closures: List<RosterHomeClosure>) -> RehomeOutcome {
-  match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: path), prepared: lex) {
-    Rejected { diagnostics: d } => RehomeRefused { reason: RehomeTokenizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
-    Accepted { value: stream, diagnostics: _ } =>
-      match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: d } => RehomeRefused { reason: RehomeParseRefused { diagnostic: roster_stage_diagnostic(d: d) } }
-        Accepted { value: artifact, diagnostics: _ } =>
-          let parsed_spans = parse_artifact_span_index(artifact: artifact)
-          match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parsed_spans) {
-            Rejected { diagnostics: d } => RehomeRefused { reason: RehomeNormalizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
-            Accepted { value: scoped, diagnostics: _ } =>
+fn rehome_text(path: String, text: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, row: RehomeRow, pair: RehomePairVerdict, closures: std.types.List<v2.workflow.roster_import_sweep.RosterHomeClosure>) -> RehomeOutcome {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: v2.std.node.symbol_intern_lexeme(lexeme: path), prepared: lex) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => RehomeRefused { reason: RehomeTokenizeRefused { diagnostic: v2.workflow.roster_import_sweep.roster_stage_diagnostic(d: d) } }
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: prepared) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => RehomeRefused { reason: RehomeParseRefused { diagnostic: v2.workflow.roster_import_sweep.roster_stage_diagnostic(d: d) } }
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          let parsed_spans = v2.compiler.parse.parse_artifact_span_index(artifact: artifact)
+          match v2.compiler.normalize.normalize_with(parse_tree: artifact.tree, source: v2.compiler.normalize.NormalizeWithIsolatedAllocator, spans: parsed_spans) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => RehomeRefused { reason: RehomeNormalizeRefused { diagnostic: v2.workflow.roster_import_sweep.roster_stage_diagnostic(d: d) } }
+            v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
               rehome_parsed(text: text, tokens: stream.all, parse_root: artifact.tree, spans: parsed_spans, imported: scoped.tree.import_bindings, row: row, pair: pair, closures: closures)
           }
       }
   }
 }
 
-fn rehome_parsed(text: String, tokens: List<Token>, parse_root: Node, spans: SpanIndex, imported: List<AliasBindingRow>, row: RehomeRow, pair: RehomePairVerdict, closures: List<RosterHomeClosure>) -> RehomeOutcome {
+fn rehome_parsed(text: String, tokens: std.types.List<v2.std.compilers.lexing.Token>, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RehomeRow, pair: RehomePairVerdict, closures: std.types.List<v2.workflow.roster_import_sweep.RosterHomeClosure>) -> RehomeOutcome {
   let old_qn = row.from_home + "." + row.name
-  let bound_old = fold_list(xs: imported, empty: [], cons: fn(acc, b) { if roster_qn_text(qn: b.target) == old_qn { list_snoc_item(xs: acc, item: b) } else { acc } })
+  let bound_old = std.algebra.fold_list(xs: imported, empty: [], cons: fn(acc, b) { if v2.workflow.roster_import_sweep.roster_qn_text(qn: b.target) == old_qn { std.algebra.list_snoc_item(xs: acc, item: b) } else { acc } })
   let uses = rehome_qualified_uses(parse_root: parse_root, spans: spans, qualified_name: old_qn)
-  if is_empty(xs: bound_old) && is_empty(xs: uses) {
+  if std.algebra.is_empty(xs: bound_old) && std.algebra.is_empty(xs: uses) {
     RehomeClean
   } else {
     match pair {
       RehomePairRefused { reason: r } => RehomeRefused { reason: r }
       RehomePairSame =>
-        if fold_list(xs: bound_old, empty: false, cons: fn(f, b) { f || symbol_lexeme(sym: b.binding) != row.name }) {
+        if std.algebra.fold_list(xs: bound_old, empty: false, cons: fn(f, b) { f || v2.std.node.symbol_lexeme(sym: b.binding) != row.name }) {
           RehomeRefused { reason: RehomeAliasUnsupported }
         } else {
           let rep_sites = rehome_representation_sites(tokens: tokens, parse_root: parse_root, spans: spans, imported: imported, row: row)
-          if !is_empty(xs: rep_sites) {
+          if !std.algebra.is_empty(xs: rep_sites) {
             RehomeRefused { reason: RehomeRepresentationSitesRemain { sites: rehome_sites_text(sites: rep_sites) } }
           } else {
-          match rehome_cycle(parse_root: parse_root, closures: closures, row: row, needs_import: !is_empty(xs: bound_old)) {
-            Present { value: reason } => RehomeRefused { reason: reason }
-            Absent =>
-              match rehome_import_splices(text: text, parse_root: parse_root, spans: spans, imported: imported, row: row, moves_import: !is_empty(xs: bound_old)) {
+          match rehome_cycle(parse_root: parse_root, closures: closures, row: row, needs_import: !std.algebra.is_empty(xs: bound_old)) {
+            std.optional.Present { value: reason } => RehomeRefused { reason: reason }
+            std.optional.Absent =>
+              match rehome_import_splices(text: text, parse_root: parse_root, spans: spans, imported: imported, row: row, moves_import: !std.algebra.is_empty(xs: bound_old)) {
                 RehomeRefused { reason: r } => RehomeRefused { reason: r }
                 RehomeClean => rehome_with_uses(splices: [], uses: uses, row: row)
                 RehomeSplices { splices: ss } => rehome_with_uses(splices: ss, uses: uses, row: row)
@@ -345,126 +285,126 @@ fn rehome_parsed(text: String, tokens: List<Token>, parse_root: Node, spans: Spa
   }
 }
 
-fn rehome_with_uses(splices: List<RehomeSplice>, uses: List<RehomeUse>, row: RehomeRow) -> RehomeOutcome {
-  let all = fold_list(xs: uses, empty: splices, cons: fn(acc, u) {
-    list_snoc_item(xs: acc, item: RehomeSplice {
+fn rehome_with_uses(splices: std.types.List<RehomeSplice>, uses: std.types.List<RehomeUse>, row: RehomeRow) -> RehomeOutcome {
+  let all = std.algebra.fold_list(xs: uses, empty: splices, cons: fn(acc, u) {
+    std.algebra.list_snoc_item(xs: acc, item: RehomeSplice {
       start: u.start,
       end: u.end,
       expect: row.from_home + "." + row.name,
       replacement: row.to_home + "." + row.name,
       kind: QualifiedUseRewrite,
-      spelling_base_offset: Present { value: 0 },
-      spelling_head_offset: Present { value: 0 }
+      spelling_base_offset: std.optional.Present { value: 0 },
+      spelling_head_offset: std.optional.Present { value: 0 }
     })
   })
-  if is_empty(xs: all) { RehomeClean } else { RehomeSplices { splices: all } }
+  if std.algebra.is_empty(xs: all) { RehomeClean } else { RehomeSplices { splices: all } }
 }
 
-fn rehome_cycle(parse_root: Node, closures: List<RosterHomeClosure>, row: RehomeRow, needs_import: Bool) -> Optional<RehomeRefusal> {
+fn rehome_cycle(parse_root: v2.std.node.Node, closures: std.types.List<v2.workflow.roster_import_sweep.RosterHomeClosure>, row: RehomeRow, needs_import: Bool) -> std.optional.Optional<RehomeRefusal> {
   if !needs_import {
-    Absent
+    std.optional.Absent
   } else {
-    match qualified_name_from_module_node(root: parse_root) {
-      Rejected { diagnostics: _ } => Present { value: RehomeSweep { reason: roster_refusal_text(reason: RefusalModuleNameUnread) } }
-      Accepted { value: qn, diagnostics: _ } =>
-        match roster_cycle_refusal(closures: closures, home: row.to_home, module: roster_qn_text(qn: qn)) {
-          Present { value: r } => Present { value: RehomeSweep { reason: roster_refusal_text(reason: r) } }
-          Absent => Absent
+    match v2.extdeps.languages.dag.qualified_name_from_module_node(root: parse_root) {
+      v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Present { value: RehomeSweep { reason: v2.workflow.roster_import_sweep.roster_refusal_text(reason: v2.workflow.roster_import_sweep.RefusalModuleNameUnread) } }
+      v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+        match v2.workflow.roster_import_sweep.roster_cycle_refusal(closures: closures, home: row.to_home, module: v2.workflow.roster_import_sweep.roster_qn_text(qn: qn)) {
+          std.optional.Present { value: r } => std.optional.Present { value: RehomeSweep { reason: v2.workflow.roster_import_sweep.roster_refusal_text(reason: r) } }
+          std.optional.Absent => std.optional.Absent
         }
     }
   }
 }
 
-fn rehome_import_splices(text: String, parse_root: Node, spans: SpanIndex, imported: List<AliasBindingRow>, row: RehomeRow, moves_import: Bool) -> RehomeOutcome {
+fn rehome_import_splices(text: String, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RehomeRow, moves_import: Bool) -> RehomeOutcome {
   if !moves_import {
     RehomeClean
   } else {
-    let decls = roster_import_decl_facts(parse_root: parse_root, spans: spans)
+    let decls = v2.workflow.roster_import_sweep.roster_import_decl_facts(parse_root: parse_root, spans: spans)
     let olds = rehome_decls_listing(decls: decls, module_name: row.from_home, name: row.name)
     let news = rehome_decls_of(decls: decls, module_name: row.to_home)
-    let already = fold_list(xs: news, empty: false, cons: fn(f, d) { f || rehome_lists(names: d.names, name: row.name) })
-    let removals = list_map(xs: olds, f: fn(d) { rehome_removal(text: text, d: d, row: row) })
+    let already = std.algebra.fold_list(xs: news, empty: false, cons: fn(f, d) { f || rehome_lists(names: d.names, name: row.name) })
+    let removals = std.algebra.list_map(xs: olds, f: fn(d) { rehome_removal(text: text, d: d, row: row) })
     if already {
       RehomeSplices { splices: removals }
     } else {
       match news {
-        Cons { head: n, tail: _ } =>
+        std.algebra.Cons { head: n, tail: _ } =>
           RehomeSplices { splices: rehome_sorted_insert(xs: removals, item: RehomeSplice {
             start: n.start,
             end: n.end,
-            expect: roster_render_import(home: qualified_name_from_dotted_string(dotted: row.to_home), names: n.names),
-            replacement: roster_render_import(home: qualified_name_from_dotted_string(dotted: row.to_home), names: list_snoc_item(xs: n.names, item: row.name)),
+            expect: v2.workflow.roster_import_sweep.roster_render_import(home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: row.to_home), names: n.names),
+            replacement: v2.workflow.roster_import_sweep.roster_render_import(home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: row.to_home), names: std.algebra.list_snoc_item(xs: n.names, item: row.name)),
             kind: ImportBlockRewrite,
-            spelling_base_offset: Absent,
-            spelling_head_offset: Absent
+            spelling_base_offset: std.optional.Absent,
+            spelling_head_offset: std.optional.Absent
           }) }
-        Empty => rehome_with_new_import(text: text, parse_root: parse_root, spans: spans, decls: decls, removals: removals, row: row)
+        std.algebra.Empty => rehome_with_new_import(text: text, parse_root: parse_root, spans: spans, decls: decls, removals: removals, row: row)
       }
     }
   }
 }
 
-fn rehome_decls_of(decls: List<ImportDeclFact>, module_name: String) -> List<ImportDeclFact> {
-  fold_list(xs: decls, empty: [], cons: fn(acc, d) { if d.module_name == module_name { list_snoc_item(xs: acc, item: d) } else { acc } })
+fn rehome_decls_of(decls: std.types.List<v2.workflow.roster_import_sweep.ImportDeclFact>, module_name: String) -> std.types.List<v2.workflow.roster_import_sweep.ImportDeclFact> {
+  std.algebra.fold_list(xs: decls, empty: [], cons: fn(acc, d) { if d.module_name == module_name { std.algebra.list_snoc_item(xs: acc, item: d) } else { acc } })
 }
 
-fn rehome_decls_listing(decls: List<ImportDeclFact>, module_name: String, name: String) -> List<ImportDeclFact> {
-  fold_list(xs: rehome_decls_of(decls: decls, module_name: module_name), empty: [], cons: fn(acc, d) { if rehome_lists(names: d.names, name: name) { list_snoc_item(xs: acc, item: d) } else { acc } })
+fn rehome_decls_listing(decls: std.types.List<v2.workflow.roster_import_sweep.ImportDeclFact>, module_name: String, name: String) -> std.types.List<v2.workflow.roster_import_sweep.ImportDeclFact> {
+  std.algebra.fold_list(xs: rehome_decls_of(decls: decls, module_name: module_name), empty: [], cons: fn(acc, d) { if rehome_lists(names: d.names, name: name) { std.algebra.list_snoc_item(xs: acc, item: d) } else { acc } })
 }
 
-fn rehome_lists(names: List<String>, name: String) -> Bool {
-  fold_list(xs: names, empty: false, cons: fn(f, n) { f || n == name })
+fn rehome_lists(names: std.types.List<String>, name: String) -> Bool {
+  std.algebra.fold_list(xs: names, empty: false, cons: fn(f, n) { f || n == name })
 }
 
-fn rehome_removal(text: String, d: ImportDeclFact, row: RehomeRow) -> RehomeSplice {
-  let rest = fold_list(xs: d.names, empty: [], cons: fn(acc, n) { if n == row.name { acc } else { list_snoc_item(xs: acc, item: n) } })
-  let rendered = roster_render_import(home: qualified_name_from_dotted_string(dotted: row.from_home), names: d.names)
-  if is_empty(xs: rest) {
-    RehomeSplice { start: d.start, end: d.end + 1, expect: rendered + "\n", replacement: "", kind: ImportBlockRewrite, spelling_base_offset: Absent, spelling_head_offset: Absent }
+fn rehome_removal(text: String, d: v2.workflow.roster_import_sweep.ImportDeclFact, row: RehomeRow) -> RehomeSplice {
+  let rest = std.algebra.fold_list(xs: d.names, empty: [], cons: fn(acc, n) { if n == row.name { acc } else { std.algebra.list_snoc_item(xs: acc, item: n) } })
+  let rendered = v2.workflow.roster_import_sweep.roster_render_import(home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: row.from_home), names: d.names)
+  if std.algebra.is_empty(xs: rest) {
+    RehomeSplice { start: d.start, end: d.end + 1, expect: rendered + "\n", replacement: "", kind: ImportBlockRewrite, spelling_base_offset: std.optional.Absent, spelling_head_offset: std.optional.Absent }
   } else {
-    RehomeSplice { start: d.start, end: d.end, expect: rendered, replacement: roster_render_import(home: qualified_name_from_dotted_string(dotted: row.from_home), names: rest), kind: ImportBlockRewrite, spelling_base_offset: Absent, spelling_head_offset: Absent }
+    RehomeSplice { start: d.start, end: d.end, expect: rendered, replacement: v2.workflow.roster_import_sweep.roster_render_import(home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: row.from_home), names: rest), kind: ImportBlockRewrite, spelling_base_offset: std.optional.Absent, spelling_head_offset: std.optional.Absent }
   }
 }
 
-fn rehome_with_new_import(text: String, parse_root: Node, spans: SpanIndex, decls: List<ImportDeclFact>, removals: List<RehomeSplice>, row: RehomeRow) -> RehomeOutcome {
-  let line = roster_render_import(home: qualified_name_from_dotted_string(dotted: row.to_home), names: [row.name])
+fn rehome_with_new_import(text: String, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, decls: std.types.List<v2.workflow.roster_import_sweep.ImportDeclFact>, removals: std.types.List<RehomeSplice>, row: RehomeRow) -> RehomeOutcome {
+  let line = v2.workflow.roster_import_sweep.roster_render_import(home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: row.to_home), names: [row.name])
   match rehome_first_deletion(splices: removals) {
-    Present { value: del } =>
-      RehomeSplices { splices: list_map(xs: removals, f: fn(s) { if s.start == del.start { RehomeSplice { start: s.start, end: s.end, expect: s.expect, replacement: line + "\n", kind: ImportBlockRewrite, spelling_base_offset: Absent, spelling_head_offset: Absent } } else { s } }) }
-    Absent =>
-      match roster_last_decl_end(decls: decls) {
-        Present { value: at } => RehomeSplices { splices: rehome_sorted_insert(xs: removals, item: RehomeSplice { start: at, end: at, expect: "", replacement: "\n" + line, kind: ImportBlockRewrite, spelling_base_offset: Absent, spelling_head_offset: Absent }) }
-        Absent =>
-          match roster_module_header_end(parse_root: parse_root, spans: spans) {
-            Present { value: at } => RehomeSplices { splices: rehome_sorted_insert(xs: removals, item: RehomeSplice { start: at, end: at, expect: "", replacement: "\n\n" + line, kind: ImportBlockRewrite, spelling_base_offset: Absent, spelling_head_offset: Absent }) }
-            Absent => RehomeRefused { reason: RehomeNoImportAnchor }
+    std.optional.Present { value: del } =>
+      RehomeSplices { splices: std.algebra.list_map(xs: removals, f: fn(s) { if s.start == del.start { RehomeSplice { start: s.start, end: s.end, expect: s.expect, replacement: line + "\n", kind: ImportBlockRewrite, spelling_base_offset: std.optional.Absent, spelling_head_offset: std.optional.Absent } } else { s } }) }
+    std.optional.Absent =>
+      match v2.workflow.roster_import_sweep.roster_last_decl_end(decls: decls) {
+        std.optional.Present { value: at } => RehomeSplices { splices: rehome_sorted_insert(xs: removals, item: RehomeSplice { start: at, end: at, expect: "", replacement: "\n" + line, kind: ImportBlockRewrite, spelling_base_offset: std.optional.Absent, spelling_head_offset: std.optional.Absent }) }
+        std.optional.Absent =>
+          match v2.workflow.roster_import_sweep.roster_module_header_end(parse_root: parse_root, spans: spans) {
+            std.optional.Present { value: at } => RehomeSplices { splices: rehome_sorted_insert(xs: removals, item: RehomeSplice { start: at, end: at, expect: "", replacement: "\n\n" + line, kind: ImportBlockRewrite, spelling_base_offset: std.optional.Absent, spelling_head_offset: std.optional.Absent }) }
+            std.optional.Absent => RehomeRefused { reason: RehomeNoImportAnchor }
           }
       }
   }
 }
 
-fn rehome_first_deletion(splices: List<RehomeSplice>) -> Optional<RehomeSplice> {
-  fold_list(xs: splices, empty: Absent, cons: fn(acc, s) {
+fn rehome_first_deletion(splices: std.types.List<RehomeSplice>) -> std.optional.Optional<RehomeSplice> {
+  std.algebra.fold_list(xs: splices, empty: std.optional.Absent, cons: fn(acc, s) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if s.replacement == "" { Present { value: s } } else { Absent }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if s.replacement == "" { std.optional.Present { value: s } } else { std.optional.Absent }
     }
   })
 }
 
-fn rehome_sorted_insert(xs: List<RehomeSplice>, item: RehomeSplice) -> List<RehomeSplice> {
-  let placed = fold_list(xs: xs, empty: RehomeInsertion { out: [], done: false }, cons: fn(acc, s) {
+fn rehome_sorted_insert(xs: std.types.List<RehomeSplice>, item: RehomeSplice) -> std.types.List<RehomeSplice> {
+  let placed = std.algebra.fold_list(xs: xs, empty: RehomeInsertion { out: [], done: false }, cons: fn(acc, s) {
     if !acc.done && item.start <= s.start {
-      RehomeInsertion { out: list_snoc_item(xs: list_snoc_item(xs: acc.out, item: item), item: s), done: true }
+      RehomeInsertion { out: std.algebra.list_snoc_item(xs: std.algebra.list_snoc_item(xs: acc.out, item: item), item: s), done: true }
     } else {
-      RehomeInsertion { out: list_snoc_item(xs: acc.out, item: s), done: acc.done }
+      RehomeInsertion { out: std.algebra.list_snoc_item(xs: acc.out, item: s), done: acc.done }
     }
   })
-  if placed.done { placed.out } else { list_snoc_item(xs: placed.out, item: item) }
+  if placed.done { placed.out } else { std.algebra.list_snoc_item(xs: placed.out, item: item) }
 }
 
 type RehomeInsertion {
-  out: List<RehomeSplice>
+  out: std.types.List<RehomeSplice>
   done: Bool
 }
 
@@ -474,100 +414,100 @@ type RehomeSite {
   what: String
 }
 
-fn rehome_representation_sites(tokens: List<Token>, parse_root: Node, spans: SpanIndex, imported: List<AliasBindingRow>, row: RehomeRow) -> List<RehomeSite> {
+fn rehome_representation_sites(tokens: std.types.List<v2.std.compilers.lexing.Token>, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RehomeRow) -> std.types.List<RehomeSite> {
   match row.representation {
-    Absent => []
-    Present { value: rep } => {
+    std.optional.Absent => []
+    std.optional.Present { value: rep } => {
       let bare = rehome_last_segment(qualified_name: rep.constructor)
-      let bound = fold_list(xs: imported, empty: false, cons: fn(f, b) { f || (symbol_lexeme(sym: b.binding) == bare && roster_qn_text(qn: b.target) == rep.constructor) })
-      let imports = roster_import_decl_facts(parse_root: parse_root, spans: spans)
+      let bound = std.algebra.fold_list(xs: imported, empty: false, cons: fn(f, b) { f || (v2.std.node.symbol_lexeme(sym: b.binding) == bare && v2.workflow.roster_import_sweep.roster_qn_text(qn: b.target) == rep.constructor) })
+      let imports = v2.workflow.roster_import_sweep.roster_import_decl_facts(parse_root: parse_root, spans: spans)
       let bare_sites = if bound { rehome_outside_imports(sites: rehome_token_sites(tokens: tokens, lexeme: bare, what: "constructor"), imports: imports) } else { [] }
-      let spelled = list_map(xs: rehome_qualified_uses(parse_root: parse_root, spans: spans, qualified_name: rep.constructor), f: fn(u) { RehomeSite { start: u.start, end: u.end, what: "constructor" } })
+      let spelled = std.algebra.list_map(xs: rehome_qualified_uses(parse_root: parse_root, spans: spans, qualified_name: rep.constructor), f: fn(u) { RehomeSite { start: u.start, end: u.end, what: "constructor" } })
       let through_alias = rehome_headed_sites(parse_root: parse_root, spans: spans, name: row.name)
-      fold_list(xs: rep.fields, empty: list_append_sites(a: list_append_sites(a: bare_sites, b: spelled), b: through_alias), cons: fn(acc, field) { list_append_sites(a: acc, b: rehome_field_read_sites(tokens: tokens, field: field)) })
+      std.algebra.fold_list(xs: rep.fields, empty: list_append_sites(a: list_append_sites(a: bare_sites, b: spelled), b: through_alias), cons: fn(acc, field) { list_append_sites(a: acc, b: rehome_field_read_sites(tokens: tokens, field: field)) })
     }
   }
 }
 
-fn rehome_outside_imports(sites: List<RehomeSite>, imports: List<ImportDeclFact>) -> List<RehomeSite> {
-  fold_list(xs: sites, empty: [], cons: fn(acc, site) {
-    if fold_list(xs: imports, empty: false, cons: fn(inside, d) { inside || (site.start >= d.start && site.end <= d.end) }) { acc } else { list_snoc_item(xs: acc, item: site) }
+fn rehome_outside_imports(sites: std.types.List<RehomeSite>, imports: std.types.List<v2.workflow.roster_import_sweep.ImportDeclFact>) -> std.types.List<RehomeSite> {
+  std.algebra.fold_list(xs: sites, empty: [], cons: fn(acc, site) {
+    if std.algebra.fold_list(xs: imports, empty: false, cons: fn(inside, d) { inside || (site.start >= d.start && site.end <= d.end) }) { acc } else { std.algebra.list_snoc_item(xs: acc, item: site) }
   })
 }
 
-fn list_append_sites(a: List<RehomeSite>, b: List<RehomeSite>) -> List<RehomeSite> {
-  fold_list(xs: b, empty: a, cons: fn(acc, x) { list_snoc_item(xs: acc, item: x) })
+fn list_append_sites(a: std.types.List<RehomeSite>, b: std.types.List<RehomeSite>) -> std.types.List<RehomeSite> {
+  std.algebra.fold_list(xs: b, empty: a, cons: fn(acc, x) { std.algebra.list_snoc_item(xs: acc, item: x) })
 }
 
 fn rehome_last_segment(qualified_name: String) -> String {
-  fold_list(xs: split(s: qualified_name, delimiter: "."), empty: "", cons: fn(_last, seg) { seg })
+  std.algebra.fold_list(xs: split(s: qualified_name, delimiter: "."), empty: "", cons: fn(_last, seg) { seg })
 }
 
-fn rehome_token_sites(tokens: List<Token>, lexeme: String, what: String) -> List<RehomeSite> {
-  fold_list(xs: tokens, empty: RehomeTokenScan { prev: "", sites: [] }, cons: fn(acc, t) {
+fn rehome_token_sites(tokens: std.types.List<v2.std.compilers.lexing.Token>, lexeme: String, what: String) -> std.types.List<RehomeSite> {
+  std.algebra.fold_list(xs: tokens, empty: RehomeTokenScan { prev: "", sites: [] }, cons: fn(acc, t) {
     RehomeTokenScan {
       prev: rehome_lexeme_text(t: t),
-      sites: if rehome_lexeme_text(t: t) == lexeme && acc.prev != "." { list_snoc_item(xs: acc.sites, item: RehomeSite { start: t.start, end: t.end, what: what }) } else { acc.sites }
+      sites: if rehome_lexeme_text(t: t) == lexeme && acc.prev != "." { std.algebra.list_snoc_item(xs: acc.sites, item: RehomeSite { start: t.start, end: t.end, what: what }) } else { acc.sites }
     }
   }).sites
 }
 
-fn rehome_headed_sites(parse_root: Node, spans: SpanIndex, name: String) -> List<RehomeSite> {
-  fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
-    match parse_production_emitted_identity_optional(node: n) {
-      Present { value: id } =>
+fn rehome_headed_sites(parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, name: String) -> std.types.List<RehomeSite> {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
+    match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+      std.optional.Present { value: id } =>
         if (id == ^dag_surface_primary_expr || id == ^dag_surface_pattern) && rehome_head_is(node: n, name: name) {
-          match roster_node_byte_range(node: n, spans: spans) {
-            Present { value: r } => list_snoc_item(xs: acc, item: RehomeSite { start: r.start, end: r.end, what: "record-through-alias" })
-            Absent => acc
+          match v2.workflow.roster_import_sweep.roster_node_byte_range(node: n, spans: spans) {
+            std.optional.Present { value: r } => std.algebra.list_snoc_item(xs: acc, item: RehomeSite { start: r.start, end: r.end, what: "record-through-alias" })
+            std.optional.Absent => acc
           }
         } else {
           acc
         }
-      Absent => acc
+      std.optional.Absent => acc
     }
   })
 }
 
-fn rehome_head_is(node: Node, name: String) -> Bool {
-  match parse_production_captured_child_optional(node: node) {
-    Present { value: cap } =>
-      match find_named_child(root: cap, name: ^grammar_sequence_left_node_projection) {
-        Accepted { value: left, diagnostics: _ } =>
-          match node_atom_identity_optional(node: left) {
-            Present { value: sym } => symbol_lexeme(sym: sym) == name
-            Absent => false
+fn rehome_head_is(node: v2.std.node.Node, name: String) -> Bool {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
+    std.optional.Present { value: cap } =>
+      match v2.std.node_query.find_named_child(root: cap, name: ^grammar_sequence_left_node_projection) {
+        v2.std.diagnostic.Accepted { value: left, diagnostics: _ } =>
+          match v2.std.grammar.node_atom_identity_optional(node: left) {
+            std.optional.Present { value: sym } => v2.std.node.symbol_lexeme(sym: sym) == name
+            std.optional.Absent => false
           }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn rehome_field_read_sites(tokens: List<Token>, field: String) -> List<RehomeSite> {
-  fold_list(xs: tokens, empty: RehomeTokenScan { prev: "", sites: [] }, cons: fn(acc, t) {
+fn rehome_field_read_sites(tokens: std.types.List<v2.std.compilers.lexing.Token>, field: String) -> std.types.List<RehomeSite> {
+  std.algebra.fold_list(xs: tokens, empty: RehomeTokenScan { prev: "", sites: [] }, cons: fn(acc, t) {
     RehomeTokenScan {
       prev: rehome_lexeme_text(t: t),
-      sites: if rehome_lexeme_text(t: t) == field && acc.prev == "." { list_snoc_item(xs: acc.sites, item: RehomeSite { start: t.start, end: t.end, what: "field-read-untyped:" + field }) } else { acc.sites }
+      sites: if rehome_lexeme_text(t: t) == field && acc.prev == "." { std.algebra.list_snoc_item(xs: acc.sites, item: RehomeSite { start: t.start, end: t.end, what: "field-read-untyped:" + field }) } else { acc.sites }
     }
   }).sites
 }
 
 type RehomeTokenScan {
   prev: String
-  sites: List<RehomeSite>
+  sites: std.types.List<RehomeSite>
 }
 
-fn rehome_lexeme_text(t: Token) -> String {
+fn rehome_lexeme_text(t: v2.std.compilers.lexing.Token) -> String {
   t.lexeme as String
 }
 
-fn rehome_sites_text(sites: List<RehomeSite>) -> String {
-  roster_join(xs: list_map(xs: sites, f: fn(x) { rehome_site_text(site: x) }), sep: ",")
+fn rehome_sites_text(sites: std.types.List<RehomeSite>) -> String {
+  v2.workflow.roster_import_sweep.roster_join(xs: std.algebra.list_map(xs: sites, f: fn(x) { rehome_site_text(site: x) }), sep: ",")
 }
 
 fn rehome_site_text(site: RehomeSite) -> String {
-  site.what + "@" + int_to_decimal_string(value: site.start) + "-" + int_to_decimal_string(value: site.end)
+  site.what + "@" + std.integer.int_to_decimal_string(value: site.start) + "-" + std.integer.int_to_decimal_string(value: site.end)
 }
 
 type RehomeUse {
@@ -575,44 +515,44 @@ type RehomeUse {
   end: Int
 }
 
-fn rehome_qualified_uses(parse_root: Node, spans: SpanIndex, qualified_name: String) -> List<RehomeUse> {
-  fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
-    match parse_production_emitted_identity_optional(node: n) {
-      Present { value: id } =>
+fn rehome_qualified_uses(parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, qualified_name: String) -> std.types.List<RehomeUse> {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
+    match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+      std.optional.Present { value: id } =>
         if id == ^dag_surface_qualified_name && rehome_node_spells(node: n, root: parse_root, qualified_name: qualified_name) {
-          match roster_node_byte_range(node: n, spans: spans) {
-            Present { value: r } => list_snoc_item(xs: acc, item: RehomeUse { start: r.start, end: r.end })
-            Absent => acc
+          match v2.workflow.roster_import_sweep.roster_node_byte_range(node: n, spans: spans) {
+            std.optional.Present { value: r } => std.algebra.list_snoc_item(xs: acc, item: RehomeUse { start: r.start, end: r.end })
+            std.optional.Absent => acc
           }
         } else {
           acc
         }
-      Absent => acc
+      std.optional.Absent => acc
     }
   })
 }
 
-fn rehome_node_spells(node: Node, root: Node, qualified_name: String) -> Bool {
-  match parse_production_captured_child_optional(node: node) {
-    Present { value: cap } =>
-      match parse_qualified_name_segments_from_capture(qn_capture: cap, root: root) {
-        Accepted { value: segs, diagnostics: _ } => roster_join(xs: list_map(xs: segs, f: fn(x) { symbol_lexeme(sym: x) }), sep: ".") == qualified_name
-        Rejected { diagnostics: _ } => false
+fn rehome_node_spells(node: v2.std.node.Node, root: v2.std.node.Node, qualified_name: String) -> Bool {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
+    std.optional.Present { value: cap } =>
+      match v2.extdeps.languages.dag.parse_qualified_name_segments_from_capture(qn_capture: cap, root: root) {
+        v2.std.diagnostic.Accepted { value: segs, diagnostics: _ } => v2.workflow.roster_import_sweep.roster_join(xs: std.algebra.list_map(xs: segs, f: fn(x) { v2.std.node.symbol_lexeme(sym: x) }), sep: ".") == qualified_name
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 type RehomeApplied
-  = RehomeWritten { content: String, rewrites: List<RehomeRewrite> }
+  = RehomeWritten { content: String, rewrites: std.types.List<RehomeRewrite> }
   | RehomeApplyRefused { reason: RehomeRefusal }
 
-fn rehome_applied(before: String, splices: List<RehomeSplice>) -> RehomeApplied {
-  let octets = bytes_octets(b: utf8_encode_bytes(s: before))
-  let state = fold_list(xs: splices, empty: RehomeFold { out: "", base_scalar: 0, base_byte: 0, delta: 0, rewrites: [], refused: false }, cons: fn(acc, s) {
+fn rehome_applied(before: String, splices: std.types.List<RehomeSplice>) -> RehomeApplied {
+  let octets = std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: before))
+  let state = std.algebra.fold_list(xs: splices, empty: RehomeFold { out: "", base_scalar: 0, base_byte: 0, delta: 0, rewrites: [], refused: false }, cons: fn(acc, s) {
     if acc.refused { acc } else {
-      let from = roster_scalar_boundary(octets: octets, byte: s.start)
-      let to = roster_scalar_boundary(octets: octets, byte: s.end)
+      let from = v2.workflow.roster_import_sweep.roster_scalar_boundary(octets: octets, byte: s.start)
+      let to = v2.workflow.roster_import_sweep.roster_scalar_boundary(octets: octets, byte: s.end)
       if from < 0 || to < from || s.start < acc.base_byte || substring(s: before, start: from, end: to) != s.expect {
         RehomeFold { out: acc.out, base_scalar: acc.base_scalar, base_byte: acc.base_byte, delta: acc.delta, rewrites: acc.rewrites, refused: true }
       } else {
@@ -623,7 +563,7 @@ fn rehome_applied(before: String, splices: List<RehomeSplice>) -> RehomeApplied 
           base_scalar: to,
           base_byte: s.end,
           delta: acc.delta + added - (s.end - s.start),
-          rewrites: list_snoc_item(xs: acc.rewrites, item: RehomeRewrite {
+          rewrites: std.algebra.list_snoc_item(xs: acc.rewrites, item: RehomeRewrite {
             base_start: s.start,
             base_end: s.end,
             head_start: head_start,
@@ -649,12 +589,12 @@ type RehomeFold {
   base_scalar: Int
   base_byte: Int
   delta: Int
-  rewrites: List<RehomeRewrite>
+  rewrites: std.types.List<RehomeRewrite>
   refused: Bool
 }
 
 fn rehome_octet_length(text: String) -> Int {
-  length(xs: bytes_octets(b: utf8_encode_bytes(s: text)))
+  std.algebra.length(xs: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text)))
 }
 
 fn rehome_render(path: String, before: String, outcome: RehomeOutcome) -> String {
@@ -665,15 +605,15 @@ fn rehome_render(path: String, before: String, outcome: RehomeOutcome) -> String
       match rehome_applied(before: before, splices: ss) {
         RehomeApplyRefused { reason: r } => "REFUSE " + path + " " + rehome_refusal_text(r: r) + "\n"
         RehomeWritten { content: _, rewrites: rws } =>
-          fold_list(xs: ss, empty: "", cons: fn(acc, s) { acc + "REHOME " + path + " " + int_to_decimal_string(value: s.start) + " " + int_to_decimal_string(value: s.end) + " " + roster_escape_replacement(text: s.replacement) + "\n" })
-            + fold_list(xs: rws, empty: "", cons: fn(acc, w) { acc + rehome_rewrite_row(path: path, w: w) })
+          std.algebra.fold_list(xs: ss, empty: "", cons: fn(acc, s) { acc + "REHOME " + path + " " + std.integer.int_to_decimal_string(value: s.start) + " " + std.integer.int_to_decimal_string(value: s.end) + " " + v2.workflow.roster_import_sweep.roster_escape_replacement(text: s.replacement) + "\n" })
+            + std.algebra.fold_list(xs: rws, empty: "", cons: fn(acc, w) { acc + rehome_rewrite_row(path: path, w: w) })
       }
   }
 }
 
 fn rehome_rewrite_row(path: String, w: RehomeRewrite) -> String {
-  "REWRITE " + path + " " + rehome_kind_name(k: w.kind) + " " + int_to_decimal_string(value: w.base_start) + " " + int_to_decimal_string(value: w.base_end)
-    + " " + int_to_decimal_string(value: w.head_start) + " " + int_to_decimal_string(value: w.head_end)
+  "REWRITE " + path + " " + rehome_kind_name(k: w.kind) + " " + std.integer.int_to_decimal_string(value: w.base_start) + " " + std.integer.int_to_decimal_string(value: w.base_end)
+    + " " + std.integer.int_to_decimal_string(value: w.head_start) + " " + std.integer.int_to_decimal_string(value: w.head_end)
     + " " + rehome_offset_text(o: w.spelling_base_offset) + " " + rehome_offset_text(o: w.spelling_head_offset) + "\n"
 }
 
@@ -686,61 +626,61 @@ fn rehome_kind_name(k: RehomeRewriteKind) -> String {
 
 fn rehome_offset_text(o: Int?) -> String {
   match o {
-    Present { value: v } => int_to_decimal_string(value: v)
-    Absent => "-"
+    std.optional.Present { value: v } => std.integer.int_to_decimal_string(value: v)
+    std.optional.Absent => "-"
   }
 }
 
-fn rehome_rows() -> List<RehomeRow> {
+fn rehome_rows() -> std.types.List<RehomeRow> {
   [
     RehomeRow {
       name: "Int",
       from_home: "v2.std.integer",
       to_home: "std.integer",
-      representation: Present { value: RehomeRepresentation { constructor: "std.algebra.GroupCompletion", fields: ["pos", "neg"] } }
+      representation: std.optional.Present { value: RehomeRepresentation { constructor: "std.algebra.GroupCompletion", fields: ["pos", "neg"] } }
     }
   ]
 }
 
-fn rehome_table_row(name: String) -> Optional<RehomeRow> {
-  fold_list(xs: rehome_rows(), empty: Absent, cons: fn(acc, r) { if r.name == name { Present { value: r } } else { acc } })
+fn rehome_table_row(name: String) -> std.optional.Optional<RehomeRow> {
+  std.algebra.fold_list(xs: rehome_rows(), empty: std.optional.Absent, cons: fn(acc, r) { if r.name == name { std.optional.Present { value: r } } else { acc } })
 }
 
-fn rehome_table_sweep_exit(paths_csv: String, name: String) -> ProcessExit {
+fn rehome_table_sweep_exit(paths_csv: String, name: String) -> std.process.ProcessExit {
   match rehome_table_row(name: name) {
-    Absent => exit_failure(reason: "REFUSE * rehome-row-unknown " + name + "\n")
-    Present { value: row } => {
+    std.optional.Absent => std.process.exit_failure(reason: "REFUSE * rehome-row-unknown " + name + "\n")
+    std.optional.Present { value: row } => {
       let rows = rehome_sweep(root: "", paths_csv: paths_csv, row: row)
-      if rows == "" { ExitSuccess } else { exit_failure(reason: rows) }
+      if rows == "" { std.process.ExitSuccess } else { std.process.exit_failure(reason: rows) }
     }
   }
 }
 
 fn rehome_row_of(name: String, from_home: String, to_home: String) -> RehomeRow {
-  RehomeRow { name: name, from_home: from_home, to_home: to_home, representation: Absent }
+  RehomeRow { name: name, from_home: from_home, to_home: to_home, representation: std.optional.Absent }
 }
 
-fn rehome_sweep_exit(paths_csv: String, name: String, from_home: String, to_home: String) -> ProcessExit {
+fn rehome_sweep_exit(paths_csv: String, name: String, from_home: String, to_home: String) -> std.process.ProcessExit {
   let rows = rehome_sweep(root: "", paths_csv: paths_csv, row: rehome_row_of(name: name, from_home: from_home, to_home: to_home))
-  if rows == "" { ExitSuccess } else { exit_failure(reason: rows) }
+  if rows == "" { std.process.ExitSuccess } else { std.process.exit_failure(reason: rows) }
 }
 
 fn rehome_sweep(root: String, paths_csv: String, row: RehomeRow) -> String {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => "REFUSE * " + rehome_refusal_text(r: RehomeGrammarUnprepared) + "\n"
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "REFUSE * " + rehome_refusal_text(r: RehomeGrammarUnprepared) + "\n"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let pair = rehome_pair_verdict(row: row, prepared: prepared, lex: lex)
-      let closures = [roster_home_closure_read(home: row.to_home, bindings: roster_repository_bindings(root: root))]
-      fold_list(xs: split(s: paths_csv, delimiter: ","), empty: "", cons: fn(acc, path) {
+      let closures = [v2.workflow.roster_import_sweep.roster_home_closure_read(home: row.to_home, bindings: v2.workflow.roster_import_sweep.roster_repository_bindings(root: root))]
+      std.algebra.fold_list(xs: split(s: paths_csv, delimiter: ","), empty: "", cons: fn(acc, path) {
         acc + rehome_sweep_path(path: path, prepared: prepared, lex: lex, row: row, pair: pair, closures: closures)
       })
     }
   }
 }
 
-fn rehome_sweep_path(path: String, prepared: PreparedGrammar, lex: PreparedLexRules, row: RehomeRow, pair: RehomePairVerdict, closures: List<RosterHomeClosure>) -> String {
-  let read = Filesystem.Read(path: path)
+fn rehome_sweep_path(path: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, row: RehomeRow, pair: RehomePairVerdict, closures: std.types.List<v2.workflow.roster_import_sweep.RosterHomeClosure>) -> String {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if read.success {
     rehome_render(path: path, before: read.content, outcome: rehome_text(path: path, text: read.content, prepared: prepared, lex: lex, row: row, pair: pair, closures: closures))
   } else {
@@ -748,38 +688,38 @@ fn rehome_sweep_path(path: String, prepared: PreparedGrammar, lex: PreparedLexRu
   }
 }
 
-fn rehome_apply_exit(root_dir: String, paths_csv: String, name: String, from_home: String, to_home: String) -> ProcessExit {
+fn rehome_apply_exit(root_dir: String, paths_csv: String, name: String, from_home: String, to_home: String) -> std.process.ProcessExit {
   let row = rehome_row_of(name: name, from_home: from_home, to_home: to_home)
-  let report = match roster_lock_acquire(root_dir: root_dir) {
-    RosterLockRefused { reason: r } => "REFUSE * " + roster_refusal_text(reason: r) + "\n"
-    RosterLockBusy { reason: r, holder: h, detail: d } => roster_lock_refusal_row(acquisition: RosterLockBusy { reason: r, holder: h, detail: d })
-    RosterLockAcquired { held: held } => {
+  let report = match v2.workflow.roster_import_sweep.roster_lock_acquire(root_dir: root_dir) {
+    v2.workflow.roster_import_sweep.RosterLockRefused { reason: r } => "REFUSE * " + v2.workflow.roster_import_sweep.roster_refusal_text(reason: r) + "\n"
+    v2.workflow.roster_import_sweep.RosterLockBusy { reason: r, holder: h, detail: d } => v2.workflow.roster_import_sweep.roster_lock_refusal_row(acquisition: v2.workflow.roster_import_sweep.RosterLockBusy { reason: r, holder: h, detail: d })
+    v2.workflow.roster_import_sweep.RosterLockAcquired { held: held } => {
       let out = rehome_apply_locked(held: held, paths_csv: paths_csv, row: row)
-      if roster_lock_release(held: held) { out } else { out + "REFUSE * apply-lock-not-released\n" }
+      if v2.workflow.roster_import_sweep.roster_lock_release(held: held) { out } else { out + "REFUSE * apply-lock-not-released\n" }
     }
   }
-  if report == "" { ExitSuccess } else { exit_failure(reason: report) }
+  if report == "" { std.process.ExitSuccess } else { std.process.exit_failure(reason: report) }
 }
 
-fn rehome_apply_locked(held: RosterHeldLock, paths_csv: String, row: RehomeRow) -> String {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => "REFUSE * " + rehome_refusal_text(r: RehomeGrammarUnprepared) + "\n"
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+fn rehome_apply_locked(held: v2.workflow.roster_import_sweep.RosterHeldLock, paths_csv: String, row: RehomeRow) -> String {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "REFUSE * " + rehome_refusal_text(r: RehomeGrammarUnprepared) + "\n"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let pair = rehome_pair_verdict(row: row, prepared: prepared, lex: lex)
-      let closures = [roster_home_closure_read(home: row.to_home, bindings: roster_repository_bindings(root: held.root))]
-      fold_list(xs: split(s: paths_csv, delimiter: ","), empty: "", cons: fn(acc, path) {
+      let closures = [v2.workflow.roster_import_sweep.roster_home_closure_read(home: row.to_home, bindings: v2.workflow.roster_import_sweep.roster_repository_bindings(root: held.root))]
+      std.algebra.fold_list(xs: split(s: paths_csv, delimiter: ","), empty: "", cons: fn(acc, path) {
         acc + rehome_apply_path(held: held, path: path, prepared: prepared, lex: lex, row: row, pair: pair, closures: closures)
       })
     }
   }
 }
 
-fn rehome_apply_path(held: RosterHeldLock, path: String, prepared: PreparedGrammar, lex: PreparedLexRules, row: RehomeRow, pair: RehomePairVerdict, closures: List<RosterHomeClosure>) -> String {
-  if !roster_path_admitted(path: path) {
+fn rehome_apply_path(held: v2.workflow.roster_import_sweep.RosterHeldLock, path: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, row: RehomeRow, pair: RehomePairVerdict, closures: std.types.List<v2.workflow.roster_import_sweep.RosterHomeClosure>) -> String {
+  if !v2.workflow.roster_import_sweep.roster_path_admitted(path: path) {
     "REFUSE " + path + " path-outside-root\n"
   } else {
-    let read = Filesystem.Read(path: held.root + "/" + path)
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: held.root + "/" + path)
     if !read.success {
       "REFUSE " + path + " " + rehome_refusal_text(r: RehomeUnreadable) + "\n"
     } else {
@@ -792,53 +732,53 @@ fn rehome_apply_path(held: RosterHeldLock, path: String, prepared: PreparedGramm
   }
 }
 
-fn rehome_write(held: RosterHeldLock, path: String, before: String, splices: List<RehomeSplice>) -> String {
-  if !roster_lock_still_held(held: held) {
+fn rehome_write(held: v2.workflow.roster_import_sweep.RosterHeldLock, path: String, before: String, splices: std.types.List<RehomeSplice>) -> String {
+  if !v2.workflow.roster_import_sweep.roster_lock_still_held(held: held) {
     "REFUSE " + path + " " + rehome_refusal_text(r: RehomeLockNotHeld) + "\n"
   } else {
-    match roster_target_refusal(root: held.root, path: path) {
-      Present { value: r } => "REFUSE " + path + " " + roster_refusal_text(reason: r) + "\n"
-      Absent =>
-        if !roster_target_unchanged(root: held.root, path: path, before: before) {
+    match v2.workflow.roster_import_sweep.roster_target_refusal(root: held.root, path: path) {
+      std.optional.Present { value: r } => "REFUSE " + path + " " + v2.workflow.roster_import_sweep.roster_refusal_text(reason: r) + "\n"
+      std.optional.Absent =>
+        if !v2.workflow.roster_import_sweep.roster_target_unchanged(root: held.root, path: path, before: before) {
           "REFUSE " + path + " " + rehome_refusal_text(r: RehomeStaleRead) + "\n"
         } else {
           match rehome_applied(before: before, splices: splices) {
             RehomeApplyRefused { reason: r } => "REFUSE " + path + " " + rehome_refusal_text(r: r) + "\n"
             RehomeWritten { content: c, rewrites: _ } =>
-              if c == before { "" } else if Filesystem.Write(path: held.root + "/" + path, content: c).success { "" } else { "REFUSE " + path + " " + rehome_refusal_text(r: RehomeWriteFailed) + "\n" }
+              if c == before { "" } else if extdeps.filesystem.filesystem_io.Filesystem.Write(path: held.root + "/" + path, content: c).success { "" } else { "REFUSE " + path + " " + rehome_refusal_text(r: RehomeWriteFailed) + "\n" }
           }
         }
     }
   }
 }
 
-fn rehome_controls_exit() -> ProcessExit {
+fn rehome_controls_exit() -> std.process.ProcessExit {
   let report = rehome_controls_report()
-  if report == "" { ExitSuccess } else { exit_failure(reason: report) }
+  if report == "" { std.process.ExitSuccess } else { std.process.exit_failure(reason: report) }
 }
 
-fn rehome_controls_wire() -> CliWireResponse {
+fn rehome_controls_wire() -> gunbc.cli_wire.CliWireResponse {
   let report = rehome_controls_report()
   if report == "" {
-    CliWirePrintable { bytes: "roster-rehome controls held\n", exit: ExitSuccess }
+    gunbc.cli_wire.CliWirePrintable { bytes: "roster-rehome controls held\n", exit: std.process.ExitSuccess }
   } else {
-    CliWirePrintable { bytes: report, exit: exit_failure(reason: report) }
+    gunbc.cli_wire.CliWirePrintable { bytes: report, exit: std.process.exit_failure(reason: report) }
   }
 }
 
 fn rehome_control_row() -> RehomeRow {
-  RehomeRow { name: "Token", from_home: "c.old", to_home: "c.new", representation: Absent }
+  RehomeRow { name: "Token", from_home: "c.old", to_home: "c.new", representation: std.optional.Absent }
 }
 
-fn rehome_control_closures() -> List<RosterHomeClosure> {
-  [RosterClosureRead { home: "c.new", modules: ["c.new"] }]
+fn rehome_control_closures() -> std.types.List<v2.workflow.roster_import_sweep.RosterHomeClosure> {
+  [v2.workflow.roster_import_sweep.RosterClosureRead { home: "c.new", modules: ["c.new"] }]
 }
 
 fn rehome_controls_report() -> String {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => "CONTROL-FAIL grammar-unprepared\n"
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "CONTROL-FAIL grammar-unprepared\n"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       rehome_control_moves(name: "sole-import", prepared: prepared, lex: lex,
         before: "module c.user\n\nimport c.old { Token }\n\nfn f(t: Token) -> Token {\n  t\n}\n",
         after: "module c.user\n\nimport c.new { Token }\n\nfn f(t: Token) -> Token {\n  t\n}\n")
@@ -852,7 +792,7 @@ fn rehome_controls_report() -> String {
           text: "module c.user\n\nimport c.other { Token }\n\nfn f(t: Token) -> Token {\n  t\n}\n")
         + rehome_control_refuses(name: "kind-differs", prepared: prepared, lex: lex, pair: RehomePairRefused { reason: RehomeKindDiffers }, closures: rehome_control_closures(), want: "rehome-kind-differs")
         + rehome_control_refuses(name: "signature-differs", prepared: prepared, lex: lex, pair: RehomePairRefused { reason: RehomeSignatureDiffers }, closures: rehome_control_closures(), want: "rehome-signature-differs")
-        + rehome_control_refuses(name: "closes-cycle", prepared: prepared, lex: lex, pair: RehomePairSame, closures: [RosterClosureRead { home: "c.new", modules: ["c.new", "c.user"] }], want: "import-closes-cycle home=c.new module=c.user")
+        + rehome_control_refuses(name: "closes-cycle", prepared: prepared, lex: lex, pair: RehomePairSame, closures: [v2.workflow.roster_import_sweep.RosterClosureRead { home: "c.new", modules: ["c.new", "c.user"] }], want: "import-closes-cycle home=c.new module=c.user")
         + rehome_control_representation(prepared: prepared, lex: lex)
         + rehome_control_record()
         + rehome_control_pair_inhabited(prepared: prepared, lex: lex)
@@ -863,7 +803,7 @@ fn rehome_controls_report() -> String {
   }
 }
 
-fn rehome_control_moves(name: String, prepared: PreparedGrammar, lex: PreparedLexRules, before: String, after: String) -> String {
+fn rehome_control_moves(name: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, before: String, after: String) -> String {
   match rehome_text(path: "control/user.dag", text: before, prepared: prepared, lex: lex, row: rehome_control_row(), pair: RehomePairSame, closures: rehome_control_closures()) {
     RehomeSplices { splices: ss } =>
       match rehome_applied(before: before, splices: ss) {
@@ -883,14 +823,14 @@ fn rehome_control_moves(name: String, prepared: PreparedGrammar, lex: PreparedLe
   }
 }
 
-fn rehome_record_lands(after: String, splices: List<RehomeSplice>, rewrites: List<RehomeRewrite>) -> Bool {
-  let octets = bytes_octets(b: utf8_encode_bytes(s: after))
-  if length(xs: splices) != length(xs: rewrites) { false } else {
-    fold_list(xs: rewrites, empty: RehomeZip { index: 0, ok: true }, cons: fn(acc, w) {
-      match list_at_optional(xs: splices, index: acc.index) {
-        Present { value: s } =>
-          RehomeZip { index: acc.index + 1, ok: acc.ok && substring(s: after, start: roster_scalar_boundary(octets: octets, byte: w.head_start), end: roster_scalar_boundary(octets: octets, byte: w.head_end)) == s.replacement }
-        Absent => RehomeZip { index: acc.index + 1, ok: false }
+fn rehome_record_lands(after: String, splices: std.types.List<RehomeSplice>, rewrites: std.types.List<RehomeRewrite>) -> Bool {
+  let octets = std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: after))
+  if std.algebra.length(xs: splices) != std.algebra.length(xs: rewrites) { false } else {
+    std.algebra.fold_list(xs: rewrites, empty: RehomeZip { index: 0, ok: true }, cons: fn(acc, w) {
+      match std.algebra.list_at_optional(xs: splices, index: acc.index) {
+        std.optional.Present { value: s } =>
+          RehomeZip { index: acc.index + 1, ok: acc.ok && substring(s: after, start: v2.workflow.roster_import_sweep.roster_scalar_boundary(octets: octets, byte: w.head_start), end: v2.workflow.roster_import_sweep.roster_scalar_boundary(octets: octets, byte: w.head_end)) == s.replacement }
+        std.optional.Absent => RehomeZip { index: acc.index + 1, ok: false }
       }
     }).ok
   }
@@ -901,31 +841,31 @@ type RehomeZip {
   ok: Bool
 }
 
-fn rehome_control_untouched(name: String, prepared: PreparedGrammar, lex: PreparedLexRules, text: String) -> String {
+fn rehome_control_untouched(name: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, text: String) -> String {
   match rehome_text(path: "control/user.dag", text: text, prepared: prepared, lex: lex, row: rehome_control_row(), pair: RehomePairSame, closures: rehome_control_closures()) {
     RehomeClean => ""
     _ => "CONTROL-FAIL rehome " + name + ": a declaration that is not the old one was touched\n"
   }
 }
 
-fn rehome_control_refuses(name: String, prepared: PreparedGrammar, lex: PreparedLexRules, pair: RehomePairVerdict, closures: List<RosterHomeClosure>, want: String) -> String {
+fn rehome_control_refuses(name: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, pair: RehomePairVerdict, closures: std.types.List<v2.workflow.roster_import_sweep.RosterHomeClosure>, want: String) -> String {
   match rehome_text(path: "control/user.dag", text: "module c.user\n\nimport c.old { Token }\n\nfn f(t: Token) -> Token {\n  t\n}\n", prepared: prepared, lex: lex, row: rehome_control_row(), pair: pair, closures: closures) {
     RehomeRefused { reason: r } => if rehome_refusal_text(r: r) == want { "" } else { "CONTROL-FAIL rehome " + name + ": refused " + rehome_refusal_text(r: r) + ", wanted " + want + "\n" }
     _ => "CONTROL-FAIL rehome " + name + ": not refused\n"
   }
 }
 
-fn rehome_control_stage_located(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+fn rehome_control_stage_located(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
   match rehome_text(path: "control/user.dag", text: "module c.user\n\nfn f( {\n", prepared: prepared, lex: lex, row: rehome_control_row(), pair: RehomePairSame, closures: rehome_control_closures()) {
     RehomeRefused { reason: r } =>
       let t = rehome_refusal_text(r: r)
       let staged = starts_with(s: t, prefix: "tokenize-refused reason=") || starts_with(s: t, prefix: "parse-refused reason=")
-      if staged && string_contains(s: t, pattern: " file=control/user.dag bytes=") && !string_contains(s: t, pattern: "bytes=unlocated") { "" } else { "CONTROL-FAIL rehome stage-located: refused as " + t + "\n" }
+      if staged && std.algebra.string_contains(s: t, pattern: " file=control/user.dag bytes=") && !std.algebra.string_contains(s: t, pattern: "bytes=unlocated") { "" } else { "CONTROL-FAIL rehome stage-located: refused as " + t + "\n" }
     _ => "CONTROL-FAIL rehome stage-located: not refused\n"
   }
 }
 
-fn rehome_control_normalize_located(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+fn rehome_control_normalize_located(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
   match rehome_text(path: "control/user.dag", text: "module c.user\n\ntype T = A | A\n", prepared: prepared, lex: lex, row: rehome_control_row(), pair: RehomePairSame, closures: rehome_control_closures()) {
     RehomeRefused { reason: r } =>
       let t = rehome_refusal_text(r: r)
@@ -935,16 +875,16 @@ fn rehome_control_normalize_located(prepared: PreparedGrammar, lex: PreparedLexR
 }
 
 fn rehome_normalize_red_only() -> String {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => "rehome-normalize-red FAIL grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
-      let f = rehome_control_normalize_located(prepared: prepared, lex: dag_prepared_lex())
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "rehome-normalize-red FAIL grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      let f = rehome_control_normalize_located(prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
       if f == "" { "rehome-normalize-red HELD" } else { "rehome-normalize-red FAIL " + f }
   }
 }
 
-fn rehome_control_representation(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  let row = RehomeRow { name: "Token", from_home: "c.old", to_home: "c.new", representation: Present { value: RehomeRepresentation { constructor: "c.rep.Pair", fields: ["left"] } } }
+fn rehome_control_representation(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
+  let row = RehomeRow { name: "Token", from_home: "c.old", to_home: "c.new", representation: std.optional.Present { value: RehomeRepresentation { constructor: "c.rep.Pair", fields: ["left"] } } }
   let dirty = "module c.user\n\nimport c.old { Token }\nimport c.rep { Pair }\n\nfn f(t: Token) -> Int {\n  t.left + count(xs: [Pair { left: 1, right: 2 }])\n}\n"
   let clean = "module c.user\n\nimport c.old { Token }\n\nfn f(t: Token) -> Token {\n  t\n}\n"
   let refused = match rehome_text(path: "control/user.dag", text: dirty, prepared: prepared, lex: lex, row: row, pair: RehomePairSame, closures: rehome_control_closures()) {
@@ -967,7 +907,7 @@ fn rehome_control_representation(prepared: PreparedGrammar, lex: PreparedLexRule
   refused + moved + kinds + alias_refused
 }
 
-fn rehome_facts_kind_control(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+fn rehome_facts_kind_control(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
   let as_fn = "module c.old\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
   let as_type = "module c.new\n\ntype Token {\n  left: Int\n}\n"
   let as_fn_new = "module c.new\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
@@ -977,12 +917,12 @@ fn rehome_facts_kind_control(prepared: PreparedGrammar, lex: PreparedLexRules) -
     + rehome_kind_case(name: "fn-to-fn", from: as_fn, to: as_fn_new, admitted: true, prepared: prepared, lex: lex)
 }
 
-fn rehome_kind_case(name: String, from: String, to: String, admitted: Bool, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  let row = RehomeRow { name: "Token", from_home: "c.old", to_home: "c.new", representation: Present { value: RehomeRepresentation { constructor: "c.rep.Pair", fields: ["left"] } } }
+fn rehome_kind_case(name: String, from: String, to: String, admitted: Bool, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
+  let row = RehomeRow { name: "Token", from_home: "c.old", to_home: "c.new", representation: std.optional.Present { value: RehomeRepresentation { constructor: "c.rep.Pair", fields: ["left"] } } }
   let verdict = rehome_pair_verdict_over(
     row: row,
-    from: home_module_text_read(home: "c.old", file: "control/old.dag", text: from, prepared: prepared, lex: lex),
-    to: home_module_text_read(home: "c.new", file: "control/new.dag", text: to, prepared: prepared, lex: lex)
+    from: v2.compiler.module_file_read.home_module_text_read(home: "c.old", file: "control/old.dag", text: from, prepared: prepared, lex: lex),
+    to: v2.compiler.module_file_read.home_module_text_read(home: "c.new", file: "control/new.dag", text: to, prepared: prepared, lex: lex)
   )
   match verdict {
     RehomePairSame => if admitted { "" } else { "CONTROL-FAIL rehome kind " + name + ": a declared representation admitted a kind change\n" }
@@ -992,10 +932,10 @@ fn rehome_kind_case(name: String, from: String, to: String, admitted: Bool, prep
 }
 
 fn rehome_count_of(text: String, what: String) -> Int {
-  length(xs: split(s: text, delimiter: what)) - 1
+  std.algebra.length(xs: split(s: text, delimiter: what)) - 1
 }
 
-fn rehome_control_contracts(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+fn rehome_control_contracts(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
   rehome_contract_case(name: "field-bound-differently", prepared: prepared, lex: lex,
     a: "module c.a\n\nimport c.x { Payload }\n\ntype Token {\n  value: Payload\n}\n",
     b: "module c.b\n\nimport c.y { Payload }\n\ntype Token {\n  value: Payload\n}\n", same: false)
@@ -1013,16 +953,16 @@ fn rehome_control_contracts(prepared: PreparedGrammar, lex: PreparedLexRules) ->
       b: "module c.b\n\nimport c.m { Mystery }\n\ntype Token {\n  value: Mystery\n}\n", same: true)
 }
 
-fn rehome_contract_refuses_case(name: String, prepared: PreparedGrammar, lex: PreparedLexRules, a: String, b: String) -> String {
-  match rehome_contracts_verdict(a: rehome_contract_of(read: home_module_text_read(home: "c.a", file: "control/a.dag", text: a, prepared: prepared, lex: lex), name: "Token"), b: rehome_contract_of(read: home_module_text_read(home: "c.b", file: "control/b.dag", text: b, prepared: prepared, lex: lex), name: "Token")) {
+fn rehome_contract_refuses_case(name: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, a: String, b: String) -> String {
+  match rehome_contracts_verdict(a: rehome_contract_of(read: v2.compiler.module_file_read.home_module_text_read(home: "c.a", file: "control/a.dag", text: a, prepared: prepared, lex: lex), name: "Token"), b: rehome_contract_of(read: v2.compiler.module_file_read.home_module_text_read(home: "c.b", file: "control/b.dag", text: b, prepared: prepared, lex: lex), name: "Token")) {
     RehomePairSame => "CONTROL-FAIL rehome contract " + name + ": two declarations sharing an unresolved reference compared equal\n"
     RehomePairRefused { reason: RehomeContractUnestablishedRefusal { cause: _ } } => ""
     RehomePairRefused { reason: r } => "CONTROL-FAIL rehome contract " + name + ": refused for the wrong reason: " + rehome_refusal_text(r: r) + "\n"
   }
 }
 
-fn rehome_contract_case(name: String, prepared: PreparedGrammar, lex: PreparedLexRules, a: String, b: String, same: Bool) -> String {
-  match rehome_contracts_verdict(a: rehome_contract_of(read: home_module_text_read(home: "c.a", file: "control/a.dag", text: a, prepared: prepared, lex: lex), name: "Token"), b: rehome_contract_of(read: home_module_text_read(home: "c.b", file: "control/b.dag", text: b, prepared: prepared, lex: lex), name: "Token")) {
+fn rehome_contract_case(name: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, a: String, b: String, same: Bool) -> String {
+  match rehome_contracts_verdict(a: rehome_contract_of(read: v2.compiler.module_file_read.home_module_text_read(home: "c.a", file: "control/a.dag", text: a, prepared: prepared, lex: lex), name: "Token"), b: rehome_contract_of(read: v2.compiler.module_file_read.home_module_text_read(home: "c.b", file: "control/b.dag", text: b, prepared: prepared, lex: lex), name: "Token")) {
     RehomePairSame => if same { "" } else { "CONTROL-FAIL rehome contract " + name + ": different declarations compared equal\n" }
     RehomePairRefused { reason: RehomeSignatureDiffers } => if same { "CONTROL-FAIL rehome contract " + name + ": identical declarations compared different\n" } else { "" }
     RehomePairRefused { reason: r } => "CONTROL-FAIL rehome contract " + name + ": " + rehome_refusal_text(r: r) + "\n"
@@ -1032,23 +972,23 @@ fn rehome_contract_case(name: String, prepared: PreparedGrammar, lex: PreparedLe
 fn rehome_control_record() -> String {
   let before = "ab c.old.T cd c.old.T"
   let splices = [
-    RehomeSplice { start: 3, end: 10, expect: "c.old.T", replacement: "c.newer.T", kind: QualifiedUseRewrite, spelling_base_offset: Present { value: 0 }, spelling_head_offset: Present { value: 0 } },
-    RehomeSplice { start: 14, end: 21, expect: "c.old.T", replacement: "c.newer.T", kind: QualifiedUseRewrite, spelling_base_offset: Present { value: 0 }, spelling_head_offset: Present { value: 0 } }
+    RehomeSplice { start: 3, end: 10, expect: "c.old.T", replacement: "c.newer.T", kind: QualifiedUseRewrite, spelling_base_offset: std.optional.Present { value: 0 }, spelling_head_offset: std.optional.Present { value: 0 } },
+    RehomeSplice { start: 14, end: 21, expect: "c.old.T", replacement: "c.newer.T", kind: QualifiedUseRewrite, spelling_base_offset: std.optional.Present { value: 0 }, spelling_head_offset: std.optional.Present { value: 0 } }
   ]
   let moved = match rehome_applied(before: before, splices: splices) {
     RehomeWritten { content: c, rewrites: rws } =>
       if c == "ab c.newer.T cd c.newer.T" && rehome_record_lands(after: c, splices: splices, rewrites: rws) { "" } else { "CONTROL-FAIL rehome record: the second extent did not move by the first splice's delta\n" }
     RehomeApplyRefused { reason: _ } => "CONTROL-FAIL rehome record: a valid splice list refused\n"
   }
-  let stale = match rehome_applied(before: before, splices: [RehomeSplice { start: 0, end: 2, expect: "zz", replacement: "q", kind: ImportBlockRewrite, spelling_base_offset: Absent, spelling_head_offset: Absent }]) {
+  let stale = match rehome_applied(before: before, splices: [RehomeSplice { start: 0, end: 2, expect: "zz", replacement: "q", kind: ImportBlockRewrite, spelling_base_offset: std.optional.Absent, spelling_head_offset: std.optional.Absent }]) {
     RehomeApplyRefused { reason: _ } => ""
     RehomeWritten { content: _, rewrites: _ } => "CONTROL-FAIL rehome record: a splice over unexpected bytes was written\n"
   }
   moved + stale
 }
 
-fn rehome_control_pair_inhabited(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  match rehome_pair_verdict(row: RehomeRow { name: "Int", from_home: "v2.std.integer", to_home: "std.integer", representation: Absent }, prepared: prepared, lex: lex) {
+fn rehome_control_pair_inhabited(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
+  match rehome_pair_verdict(row: RehomeRow { name: "Int", from_home: "v2.std.integer", to_home: "std.integer", representation: std.optional.Absent }, prepared: prepared, lex: lex) {
     RehomePairRefused { reason: RehomeSignatureDiffers } => ""
     RehomePairRefused { reason: r } => "CONTROL-FAIL rehome pair-inhabited: the real Int pair refused " + rehome_refusal_text(r: r) + "\n"
     RehomePairSame => "CONTROL-FAIL rehome pair-inhabited: the real Int pair read as the same shape\n"
@@ -1056,19 +996,19 @@ fn rehome_control_pair_inhabited(prepared: PreparedGrammar, lex: PreparedLexRule
 }
 
 fn rehome_stage_red_only() -> String {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => "rehome-stage-red FAIL grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
-      let f = rehome_control_stage_located(prepared: prepared, lex: dag_prepared_lex())
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "rehome-stage-red FAIL grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      let f = rehome_control_stage_located(prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
       if f == "" { "rehome-stage-red HELD" } else { "rehome-stage-red FAIL " + f }
   }
 }
 
 fn rehome_stage_positive_only() -> String {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => "rehome-stage-positive FAIL grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
-      match rehome_text(path: "control/user.dag", text: "module c.user\n\nfn f() -> Int {\n  1\n}\n", prepared: prepared, lex: dag_prepared_lex(), row: rehome_control_row(), pair: RehomePairSame, closures: rehome_control_closures()) {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "rehome-stage-positive FAIL grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match rehome_text(path: "control/user.dag", text: "module c.user\n\nfn f() -> Int {\n  1\n}\n", prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex(), row: rehome_control_row(), pair: RehomePairSame, closures: rehome_control_closures()) {
         RehomeRefused { reason: r } => "rehome-stage-positive FAIL refused " + rehome_refusal_text(r: r)
         _ => "rehome-stage-positive HELD"
       }

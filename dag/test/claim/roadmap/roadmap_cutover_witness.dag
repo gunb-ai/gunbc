@@ -1,57 +1,15 @@
 module test.claim.roadmap.roadmap_cutover_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.algebra { string_contains, trim, take_prefix }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
-import gunbc.witness.roadmap_cutover {
-  CutoverStep,
-  cutover_step_rows, cutover_steps_without_a_route, cutover_step_lacks_authority, cutover_step_refusal,
-  runbook_dissolve_trigger,
-  CutoverRoute, cutover_route_rows, cutover_routes_module, cutover_route_refusal,
-  cutover_step_entries_are_marked_rows, cutover_route_is_invoked_by_a_step,
-  cutover_module_principal_entry, cutover_module_file_name, cutover_module_files,
-  cutover_module_scaffold, cutover_module_dissolve_trigger,
-  cutover_module_is_a_deletable_whole, cutover_module_scaffold_is_bound_into_the_module,
-  cutover_module_scaffold_is_bound, module_files_are_deletable, rows_are_a_closed_inventory,
-}
-import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model {
-  RoadmapAcceptanceEvent, RoadmapAcceptanceReceipt,
-  AcceptanceRecorded, RedObservedOnMain, RedControlExecuted, HandbackDelivered,
-}
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapRetiredIdentities, RetiredIdentitiesLoaded, RetiredIdentitiesRefused,
-  roadmap_migration_retirement_authority,
-  roadmap_migration_acceptance_identities, roadmap_acceptance_migration_identity,
-  roadmap_cutover_string_lists_agree,
-}
-import gunbc.roadmap.roadmap_operator_acceptance {
-  RoadmapAcceptanceEventHistoryLoad, RoadmapAcceptanceEventHistoryLoaded,
-  RoadmapAcceptanceEventHistoryLoadRefused, roadmap_migration_roster_refusals,
-}
-import gunbc.roadmap.roadmap_cutover_cli {
-  RoadmapCutoverPrecheck, PrecheckAdmitted, PrecheckRefused,
-  roadmap_cutover_precheck_decide, roadmap_cutover_precheck_document, roadmap_cutover_retirement_roster,
-  RoadmapCutoverMigrationGate, GateAdmitted, GateRefused,
-  roadmap_cutover_migration_gate_decide_retirement, roadmap_cutover_migration_gate_decide_acceptance,
-  roadmap_cutover_roster_lines_are_a_roster,
-  RoadmapCutoverReportVerdict, ReportVerdictAdmitted, ReportVerdictRefused, ReportVerdictUnreadable,
-  roadmap_cutover_verdict_token, roadmap_cutover_precheck_verdict_line,
-  roadmap_cutover_precheck_report_verdict_parse,
-}
 
 test fn every_cutover_step_is_authorized_to_act() -> Bool {
-  match cutover_steps_without_a_route(cutover_step_rows).first() {
+  match gunbc.witness.roadmap_cutover.cutover_steps_without_a_route(gunbc.witness.roadmap_cutover.cutover_step_rows).first() {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn a_step_without_an_admission_is_reported_and_located() -> Bool {
-  let hole = CutoverStep {
+  let hole = gunbc.witness.roadmap_cutover.CutoverStep {
     ordinal: 901
     section: "fixture"
     id: "step-without-an-admission"
@@ -60,16 +18,16 @@ test fn a_step_without_an_admission_is_reported_and_located() -> Bool {
     writes_roadmap_state: false
     admission: ""
   }
-  match cutover_steps_without_a_route([hole]).first() {
+  match gunbc.witness.roadmap_cutover.cutover_steps_without_a_route([hole]).first() {
     Absent => false
     Present { value: hd } => (hd == "step-without-an-admission")
-      && (cutover_step_refusal(hole) == "no admission predicate")
-      && cutover_step_lacks_authority(hole)
+      && (gunbc.witness.roadmap_cutover.cutover_step_refusal(hole) == "no admission predicate")
+      && gunbc.witness.roadmap_cutover.cutover_step_lacks_authority(hole)
   }
 }
 
 test fn a_roadmap_write_without_a_modelled_entry_is_reported() -> Bool {
-  let unmodeled = CutoverStep {
+  let unmodeled = gunbc.witness.roadmap_cutover.CutoverStep {
     ordinal: 902
     section: "fixture"
     id: "roadmap-write-without-a-route"
@@ -78,15 +36,15 @@ test fn a_roadmap_write_without_a_modelled_entry_is_reported() -> Bool {
     writes_roadmap_state: true
     admission: "the read-back answers through production's own readers"
   }
-  match cutover_steps_without_a_route([unmodeled]).first() {
+  match gunbc.witness.roadmap_cutover.cutover_steps_without_a_route([unmodeled]).first() {
     Absent => false
     Present { value: hd } => (hd == "roadmap-write-without-a-route")
-      && string_contains(s: cutover_step_refusal(unmodeled), pattern: "modelled entry")
+      && std.algebra.string_contains(s: gunbc.witness.roadmap_cutover.cutover_step_refusal(unmodeled), pattern: "modelled entry")
   }
 }
 
 test fn an_unnamed_host_effect_is_reported() -> Bool {
-  let silent = CutoverStep {
+  let silent = gunbc.witness.roadmap_cutover.CutoverStep {
     ordinal: 903
     section: "fixture"
     id: "step-with-an-unnamed-host-effect"
@@ -95,350 +53,350 @@ test fn an_unnamed_host_effect_is_reported() -> Bool {
     writes_roadmap_state: false
     admission: "the readers are stopped"
   }
-  match cutover_steps_without_a_route([silent]).first() {
+  match gunbc.witness.roadmap_cutover.cutover_steps_without_a_route([silent]).first() {
     Absent => false
     Present { value: hd } => (hd == "step-with-an-unnamed-host-effect")
-      && string_contains(s: cutover_step_refusal(silent), pattern: "host")
+      && std.algebra.string_contains(s: gunbc.witness.roadmap_cutover.cutover_step_refusal(silent), pattern: "host")
   }
 }
 
 test fn the_scaffold_promises_name_the_emitter_that_would_retire_it() -> Bool {
-  let text = dissolution_description(condition: runbook_dissolve_trigger)
-  string_contains(s: text, pattern: "bash_emit")
-    && string_contains(s: text, pattern: "gunbc.instrument_targets")
+  let text = std.dissolution.dissolution_description(condition: gunbc.witness.roadmap_cutover.runbook_dissolve_trigger)
+  std.algebra.string_contains(s: text, pattern: "bash_emit")
+    && std.algebra.string_contains(s: text, pattern: "gunbc.instrument_targets")
 }
 
 test fn a_dissolution_condition_naming_no_route_family_is_rejected() -> Bool {
-  let hollow = unbound_dissolution(description: "🟡 dissolve-on: someday, when the shell feels wrong")
-  !string_contains(s: dissolution_description(condition: hollow), pattern: "gunbc.instrument_targets")
+  let hollow = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: someday, when the shell feels wrong")
+  !std.algebra.string_contains(s: std.dissolution.dissolution_description(condition: hollow), pattern: "gunbc.instrument_targets")
 }
 
-fn precheck_receipt(identity: String, digest: String) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
-    identity: identity as NonEmptyStr as MintedIdentity,
-    criteria_digest: Fnv1a64Structural { digest: digest as Fnv1a64StructuralDigestHex },
-    red_control: RedControlExecuted {
-      witness_module: "test/claim/roadmap/roadmap_cutover_witness" as NonEmptyStr,
-      witness_fn: "an_acceptance_already_recorded_refuses_naming_its_identity" as NonEmptyStr,
-      executed_on: "2026-11-12", observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+fn precheck_receipt(identity: String, digest: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: identity as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    criteria_digest: std.content_hash.Fnv1a64Structural { digest: digest as std.content_hash.Fnv1a64StructuralDigestHex },
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test/claim/roadmap/roadmap_cutover_witness" as std.types.NonEmptyStr,
+      witness_fn: "an_acceptance_already_recorded_refuses_naming_its_identity" as std.types.NonEmptyStr,
+      executed_on: "2026-11-12", observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered {
-      first_artifact: "commit precheck-fixture" as NonEmptyStr,
-      further_artifacts: [] as List<NonEmptyStr>,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered {
+      first_artifact: "commit precheck-fixture" as std.types.NonEmptyStr,
+      further_artifacts: [] as List<std.types.NonEmptyStr>,
     },
-    accepted_by: "briansrls" as NonEmptyStr,
-    accepted_on: "2026-11-12" as NonEmptyStr,
+    accepted_by: "briansrls" as std.types.NonEmptyStr,
+    accepted_on: "2026-11-12" as std.types.NonEmptyStr,
   }
 }
 
-fn precheck_events(identity: String, digest: String) -> List<RoadmapAcceptanceEvent> {
-  [AcceptanceRecorded { receipt: precheck_receipt(identity: identity, digest: digest) }]
+fn precheck_events(identity: String, digest: String) -> List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> {
+  [gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: precheck_receipt(identity: identity, digest: digest) }]
 }
 
-fn precheck_retired(ids: List<String>) -> RoadmapRetiredIdentities {
-  RetiredIdentitiesLoaded { identities: map(ids, i => i as NonEmptyStr as MintedIdentity) }
+fn precheck_retired(ids: List<String>) -> gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities {
+  gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: map(ids, i => i as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity) }
 }
 
 fn refusals_text(refusals: List<String>) -> String {
   join(map(refusals, r => join([r, "\n"], "")), "")
 }
 
-fn refusals_of(decision: RoadmapCutoverPrecheck) -> List<String> {
+fn refusals_of(decision: gunbc.roadmap.roadmap_cutover_cli.RoadmapCutoverPrecheck) -> List<String> {
   match decision {
-    PrecheckRefused { refusals: refusals } => refusals
-    PrecheckAdmitted { retired_live: _, acceptances_live: _ } => []
+    gunbc.roadmap.roadmap_cutover_cli.PrecheckRefused { refusals: refusals } => refusals
+    gunbc.roadmap.roadmap_cutover_cli.PrecheckAdmitted { retired_live: _, acceptances_live: _ } => []
   }
 }
 
-fn is_admitted(decision: RoadmapCutoverPrecheck) -> Bool {
+fn is_admitted(decision: gunbc.roadmap.roadmap_cutover_cli.RoadmapCutoverPrecheck) -> Bool {
   match decision {
-    PrecheckAdmitted { retired_live: _, acceptances_live: _ } => true
-    PrecheckRefused { refusals: _ } => false
+    gunbc.roadmap.roadmap_cutover_cli.PrecheckAdmitted { retired_live: _, acceptances_live: _ } => true
+    gunbc.roadmap.roadmap_cutover_cli.PrecheckRefused { refusals: _ } => false
   }
 }
 
 test fn a_log_holding_none_of_the_migrations_facts_admits_the_attempt() -> Bool {
-  is_admitted(roadmap_cutover_precheck_decide(
+  is_admitted(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: RoadmapAcceptanceEventHistoryLoaded { events: [] as List<RoadmapAcceptanceEvent> },
-    retire_roster: roadmap_cutover_retirement_roster(),
-    accept_roster: roadmap_migration_acceptance_identities()))
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
+    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
+    accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()))
 }
 
 test fn a_retirement_already_live_refuses_naming_the_node_and_its_authority() -> Bool {
-  let roster = roadmap_cutover_retirement_roster()
+  let roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let live = fold(roster, init: "", f: fn(acc, n) { if acc != "" { acc } else { n } })
-  let decision = roadmap_cutover_precheck_decide(
+  let decision = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([live]),
-    history: RoadmapAcceptanceEventHistoryLoaded { events: [] as List<RoadmapAcceptanceEvent> },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
     retire_roster: roster,
-    accept_roster: roadmap_migration_acceptance_identities())
+    accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities())
   let refusals = refusals_of(decision)
-  let names_it = count(filter(refusals, r => string_contains(s: r, pattern: live))) == 1
-  let names_authority = match roadmap_migration_retirement_authority(identity: live as NonEmptyStr as MintedIdentity) {
-    Present { value: a } => count(filter(refusals, r => string_contains(s: r, pattern: a as String))) == 1
+  let names_it = count(filter(refusals, r => std.algebra.string_contains(s: r, pattern: live))) == 1
+  let names_authority = match gunbc.roadmap.roadmap_event_log.roadmap_migration_retirement_authority(identity: live as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity) {
+    Present { value: a } => count(filter(refusals, r => std.algebra.string_contains(s: r, pattern: a as String))) == 1
     Absent => false
   }
   let others_named = count(filter(
     refusals,
-    r => count(filter(roster, n => (n != live) && string_contains(s: r, pattern: n))) > 0)) == 0
+    r => count(filter(roster, n => (n != live) && std.algebra.string_contains(s: r, pattern: n))) > 0)) == 0
   (count(refusals) == 1) && names_it && names_authority && others_named
 }
 
 test fn an_unreadable_retired_set_is_never_an_empty_retired_set() -> Bool {
-  let decision = roadmap_cutover_precheck_decide(
-    retired: RetiredIdentitiesRefused { detail: "carrier-unreadable-for-retired-claim" as NonEmptyStr },
-    history: RoadmapAcceptanceEventHistoryLoaded { events: [] as List<RoadmapAcceptanceEvent> },
-    retire_roster: roadmap_cutover_retirement_roster(),
-    accept_roster: roadmap_migration_acceptance_identities())
+  let decision = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
+    retired: gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: "carrier-unreadable-for-retired-claim" as std.types.NonEmptyStr },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
+    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
+    accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities())
   let refusals = refusals_of(decision)
   (count(refusals) == 1)
-    && string_contains(s: refusals_text(refusals), pattern: "carrier-unreadable-for-retired-claim")
+    && std.algebra.string_contains(s: refusals_text(refusals), pattern: "carrier-unreadable-for-retired-claim")
 }
 
 test fn an_unreadable_acceptance_history_is_never_an_empty_history() -> Bool {
-  let decision = roadmap_cutover_precheck_decide(
+  let decision = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: RoadmapAcceptanceEventHistoryLoadRefused {
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused {
       detail: "carrier-unreadable-for-acceptance-claim" },
-    retire_roster: roadmap_cutover_retirement_roster(),
-    accept_roster: roadmap_migration_acceptance_identities())
+    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
+    accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities())
   let refusals = refusals_of(decision)
   (count(refusals) == 1)
-    && string_contains(s: refusals_text(refusals), pattern: "carrier-unreadable-for-acceptance-claim")
+    && std.algebra.string_contains(s: refusals_text(refusals), pattern: "carrier-unreadable-for-acceptance-claim")
 }
 
 test fn an_acceptance_already_recorded_refuses_naming_its_identity() -> Bool {
   let receipt = precheck_receipt(identity: "rn_FIXTURE_PRECHECK_RECORDED", digest: "0123456789abcdef")
   let events = precheck_events(identity: "rn_FIXTURE_PRECHECK_RECORDED", digest: "0123456789abcdef")
-  let identity = roadmap_acceptance_migration_identity(e: AcceptanceRecorded { receipt: receipt })
-  let closed_set = roadmap_migration_acceptance_identities()
+  let identity = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(e: gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: receipt })
+  let closed_set = gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()
   let widened = concat([identity], closed_set)
-  let refused = refusals_of(roadmap_cutover_precheck_decide(
+  let refused = refusals_of(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: RoadmapAcceptanceEventHistoryLoaded { events: events },
-    retire_roster: roadmap_cutover_retirement_roster(),
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events },
+    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: widened))
   (count(widened) == count(closed_set) + 1)
     && (count(refused) == 1)
-    && string_contains(s: refusals_text(refused), pattern: identity)
+    && std.algebra.string_contains(s: refusals_text(refused), pattern: identity)
 }
 
 test fn an_acceptance_outside_the_closed_set_does_not_stop_the_attempt() -> Bool {
-  let other = roadmap_acceptance_migration_identity(
-    e: AcceptanceRecorded {
+  let other = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(
+    e: gunbc.roadmap.roadmap_model.AcceptanceRecorded {
       receipt: precheck_receipt(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210") })
-  let closed_set = roadmap_migration_acceptance_identities()
+  let closed_set = gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()
   let outside = count(filter(closed_set, i => i == other)) == 0
-  let unrelated = is_admitted(roadmap_cutover_precheck_decide(
+  let unrelated = is_admitted(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: RoadmapAcceptanceEventHistoryLoaded {
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded {
       events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210") },
-    retire_roster: roadmap_cutover_retirement_roster(),
+    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: closed_set))
-  let mirrored = refusals_of(roadmap_cutover_precheck_decide(
+  let mirrored = refusals_of(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: RoadmapAcceptanceEventHistoryLoaded {
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded {
       events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210") },
-    retire_roster: roadmap_cutover_retirement_roster(),
+    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: concat([other], closed_set)))
   outside
     && unrelated
     && (count(mirrored) == 1)
-    && string_contains(s: refusals_text(mirrored), pattern: "ALREADY LIVE")
-    && string_contains(s: refusals_text(mirrored), pattern: other)
-    && (other != roadmap_acceptance_migration_identity(
-      e: AcceptanceRecorded {
+    && std.algebra.string_contains(s: refusals_text(mirrored), pattern: "ALREADY LIVE")
+    && std.algebra.string_contains(s: refusals_text(mirrored), pattern: other)
+    && (other != gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(
+      e: gunbc.roadmap.roadmap_model.AcceptanceRecorded {
         receipt: precheck_receipt(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "0123456789abcdef") }))
 }
 
 test fn an_empty_migration_roster_refuses_instead_of_skipping_the_step() -> Bool {
-  let empty_retire = refusals_of(roadmap_cutover_precheck_decide(
+  let empty_retire = refusals_of(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: RoadmapAcceptanceEventHistoryLoaded { events: [] as List<RoadmapAcceptanceEvent> },
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
     retire_roster: [] as List<String>,
-    accept_roster: roadmap_migration_acceptance_identities()))
-  let empty_accept = refusals_of(roadmap_cutover_precheck_decide(
+    accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()))
+  let empty_accept = refusals_of(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
-    history: RoadmapAcceptanceEventHistoryLoaded { events: [] as List<RoadmapAcceptanceEvent> },
-    retire_roster: roadmap_cutover_retirement_roster(),
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
+    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
     accept_roster: [] as List<String>))
   (count(empty_retire) == 1)
-    && string_contains(s: refusals_text(empty_retire), pattern: "EMPTY retirement roster")
+    && std.algebra.string_contains(s: refusals_text(empty_retire), pattern: "EMPTY retirement roster")
     && (count(empty_accept) == 1)
-    && string_contains(s: refusals_text(empty_accept), pattern: "EMPTY acceptance closed set")
+    && std.algebra.string_contains(s: refusals_text(empty_accept), pattern: "EMPTY acceptance closed set")
 }
 
 test fn the_report_names_every_roster_node_only_when_the_attempt_is_admitted() -> Bool {
-  let admitted = roadmap_cutover_precheck_document(
-    decision: PrecheckAdmitted { retired_live: [], acceptances_live: [] })
-  let refused = roadmap_cutover_precheck_document(
-    decision: PrecheckRefused { refusals: ["the log refused this read"] })
+  let admitted = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_document(
+    decision: gunbc.roadmap.roadmap_cutover_cli.PrecheckAdmitted { retired_live: [], acceptances_live: [] })
+  let refused = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_document(
+    decision: gunbc.roadmap.roadmap_cutover_cli.PrecheckRefused { refusals: ["the log refused this read"] })
   let every_node_listed = count(filter(
-    roadmap_cutover_retirement_roster(),
-    n => string_contains(s: admitted, pattern: n))) == count(roadmap_cutover_retirement_roster())
+    gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
+    n => std.algebra.string_contains(s: admitted, pattern: n))) == count(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
   every_node_listed
-    && string_contains(s: admitted, pattern: "ACCEPTANCE CLOSED SET:")
-    && string_contains(s: refused, pattern: "REFUSED")
-    && !string_contains(s: refused, pattern: "RETIREMENT ROSTER, as the model lists it")
+    && std.algebra.string_contains(s: admitted, pattern: "ACCEPTANCE CLOSED SET:")
+    && std.algebra.string_contains(s: refused, pattern: "REFUSED")
+    && !std.algebra.string_contains(s: refused, pattern: "RETIREMENT ROSTER, as the model lists it")
 }
 
 test fn the_report_counts_the_same_closed_set_the_acceptance_law_enforces() -> Bool {
-  let admitted = roadmap_cutover_precheck_document(
-    decision: PrecheckAdmitted { retired_live: [], acceptances_live: [] })
-  string_contains(s: admitted, pattern: join([
-    "ACCEPTANCE CLOSED SET: ", to_string(value: count(roadmap_migration_acceptance_identities())),
+  let admitted = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_document(
+    decision: gunbc.roadmap.roadmap_cutover_cli.PrecheckAdmitted { retired_live: [], acceptances_live: [] })
+  std.algebra.string_contains(s: admitted, pattern: join([
+    "ACCEPTANCE CLOSED SET: ", to_string(value: count(gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities())),
     " identity(ies)"], ""))
 }
 
 fn admitted_report() -> String {
-  roadmap_cutover_precheck_document(decision: roadmap_cutover_precheck_decide(
+  gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_document(decision: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired(ids: []),
-    history: RoadmapAcceptanceEventHistoryLoaded { events: [] },
-    retire_roster: roadmap_cutover_retirement_roster(),
-    accept_roster: roadmap_migration_acceptance_identities()))
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] },
+    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
+    accept_roster: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()))
 }
 
 fn refused_report() -> String {
-  roadmap_cutover_precheck_document(decision: PrecheckRefused {
+  gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_document(decision: gunbc.roadmap.roadmap_cutover_cli.PrecheckRefused {
     refusals: ["the log answered a retirement already live"] })
 }
 
 fn rostered_identity() -> String {
-  match roadmap_cutover_retirement_roster().first() {
+  match gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster().first() {
     Present { value: head } => head
     Absent => ""
   }
 }
 
-fn gate_detail(gate: RoadmapCutoverMigrationGate) -> String {
+fn gate_detail(gate: gunbc.roadmap.roadmap_cutover_cli.RoadmapCutoverMigrationGate) -> String {
   match gate {
-    GateRefused { detail } => detail
-    GateAdmitted { fact: fact } => join(["ADMITTED ", fact], "")
+    gunbc.roadmap.roadmap_cutover_cli.GateRefused { detail } => detail
+    gunbc.roadmap.roadmap_cutover_cli.GateAdmitted { fact: fact } => join(["ADMITTED ", fact], "")
   }
 }
 
-fn gate_admits(gate: RoadmapCutoverMigrationGate) -> Bool {
+fn gate_admits(gate: gunbc.roadmap.roadmap_cutover_cli.RoadmapCutoverMigrationGate) -> Bool {
   match gate {
-    GateAdmitted { fact: _ } => true
-    GateRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_cutover_cli.GateAdmitted { fact: _ } => true
+    gunbc.roadmap.roadmap_cutover_cli.GateRefused { detail: _ } => false
   }
 }
 
 test fn a_migration_write_without_a_precheck_report_is_refused_naming_its_node() -> Bool {
-  let gate = roadmap_cutover_migration_gate_decide_retirement(
+  let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Absent,
-    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
-    model_roster: roadmap_cutover_retirement_roster())
+    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
+    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
   !gate_admits(gate: gate)
-    && string_contains(s: gate_detail(gate: gate), pattern: rostered_identity())
-    && string_contains(s: gate_detail(gate: gate), pattern: "un-checked")
+    && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: rostered_identity())
+    && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "un-checked")
 }
 
 test fn a_report_that_refused_never_admits_a_migration_write() -> Bool {
   let text = refused_report()
-  let retired = roadmap_cutover_migration_gate_decide_retirement(
+  let retired = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Present { value: text },
-    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
-    model_roster: roadmap_cutover_retirement_roster())
-  let identity = match roadmap_migration_acceptance_identities().first() {
+    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
+    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
+  let identity = match gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities().first() {
     Present { value: i } => i
     Absent => "nothing-in-the-closed-set"
   }
-  let accepted = roadmap_cutover_migration_gate_decide_acceptance(
+  let accepted = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_acceptance(
     identity: identity, report_text: Present { value: text },
-    closed_set: roadmap_migration_acceptance_identities())
+    closed_set: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities())
   !gate_admits(gate: retired) && !gate_admits(gate: accepted)
 }
 
 test fn the_admitted_report_admits_every_node_the_model_rosters() -> Bool {
   let text = admitted_report()
-  let roster = roadmap_cutover_retirement_roster()
+  let roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   count(filter(
     roster,
-    n => !gate_admits(gate: roadmap_cutover_migration_gate_decide_retirement(
+    n => !gate_admits(gate: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
       node: n, report_text: Present { value: text },
       roster_lines: Present { value: roster }, model_roster: roster)))) == 0
     && count(roster) > 0
 }
 
 test fn a_retirement_the_admitted_roster_does_not_name_is_refused() -> Bool {
-  let gate = roadmap_cutover_migration_gate_decide_retirement(
+  let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: "a-node-the-model-never-rostered",
     report_text: Present { value: admitted_report() },
-    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
-    model_roster: roadmap_cutover_retirement_roster())
+    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
+    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
   !gate_admits(gate: gate)
-    && string_contains(s: gate_detail(gate: gate), pattern: "does not name it")
+    && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "does not name it")
 }
 
 test fn a_roster_the_model_does_not_hold_is_refused_wholesale() -> Bool {
-  let roster = roadmap_cutover_retirement_roster()
+  let roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let foreign = concat(roster, ["not-a-model-node"])
-  let gate = roadmap_cutover_migration_gate_decide_retirement(
+  let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Present { value: admitted_report() },
     roster_lines: Present { value: foreign },
     model_roster: roster)
   !gate_admits(gate: gate)
-    && string_contains(s: gate_detail(gate: gate), pattern: "not the roster the model holds")
+    && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "not the roster the model holds")
 }
 
 test fn a_roster_of_blank_or_multi_token_lines_is_refused_as_not_a_roster() -> Bool {
-  let gate = roadmap_cutover_migration_gate_decide_retirement(
+  let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Present { value: admitted_report() },
     roster_lines: Present { value: ["", "two tokens here", rostered_identity()] },
-    model_roster: roadmap_cutover_retirement_roster())
+    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
   !gate_admits(gate: gate)
-    && string_contains(s: gate_detail(gate: gate), pattern: "not a roster")
-    && !roadmap_cutover_roster_lines_are_a_roster(lines: ["", "two tokens"])
-    && roadmap_cutover_roster_lines_are_a_roster(lines: roadmap_cutover_retirement_roster())
+    && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "not a roster")
+    && !gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_roster_lines_are_a_roster(lines: ["", "two tokens"])
+    && gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_roster_lines_are_a_roster(lines: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
 }
 
 test fn roster_agreement_is_line_for_line() -> Bool {
-  let roster = roadmap_cutover_retirement_roster()
-  roadmap_cutover_string_lists_agree(left: roster, right: roster)
-    && roadmap_cutover_string_lists_agree(left: ["entry-graph-union-construction"],
+  let roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
+  gunbc.roadmap.roadmap_event_log.roadmap_cutover_string_lists_agree(left: roster, right: roster)
+    && gunbc.roadmap.roadmap_event_log.roadmap_cutover_string_lists_agree(left: ["entry-graph-union-construction"],
                                           right: ["entry-graph-union-construction"])
-    && !roadmap_cutover_string_lists_agree(left: ["shell-dag-ci-fmt-gate-line",
+    && !gunbc.roadmap.roadmap_event_log.roadmap_cutover_string_lists_agree(left: ["shell-dag-ci-fmt-gate-line",
                                                   "shell-dag-ci-fmt-gate-line"],
                                            right: ["shell-dag-ci-fmt-gate-line",
                                                    "shell-dag-ci-deploy-invoke-prelude"])
-    && !roadmap_cutover_string_lists_agree(
+    && !gunbc.roadmap.roadmap_event_log.roadmap_cutover_string_lists_agree(
          left: ["entry-graph-union-construction", "shell-dag-floor-peak-calibration-rows"],
          right: ["shell-dag-floor-peak-calibration-rows", "entry-graph-union-construction"])
-    && !roadmap_cutover_string_lists_agree(left: roster, right: ["entry-graph-union-construction"])
-    && !roadmap_cutover_string_lists_agree(left: ["entry-graph-union-construction"], right: roster)
-    && !roadmap_cutover_string_lists_agree(
+    && !gunbc.roadmap.roadmap_event_log.roadmap_cutover_string_lists_agree(left: roster, right: ["entry-graph-union-construction"])
+    && !gunbc.roadmap.roadmap_event_log.roadmap_cutover_string_lists_agree(left: ["entry-graph-union-construction"], right: roster)
+    && !gunbc.roadmap.roadmap_event_log.roadmap_cutover_string_lists_agree(
          left: roster,
-         right: concat(take_prefix(xs: roster, n: 4), ["a_node_the_model_does_not_hold"]))
+         right: concat(std.algebra.take_prefix(xs: roster, n: 4), ["a_node_the_model_does_not_hold"]))
 }
 
 test fn an_acceptance_is_admitted_inside_the_closed_set_and_refused_outside_it() -> Bool {
-  let closed_set = roadmap_migration_acceptance_identities()
+  let closed_set = gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()
   let text = admitted_report()
   let inside = match closed_set.first() {
     Present { value: i } => i
     Absent => ""
   }
-  let in_gate = roadmap_cutover_migration_gate_decide_acceptance(
+  let in_gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_acceptance(
     identity: inside, report_text: Present { value: text }, closed_set: closed_set)
-  let out_gate = roadmap_cutover_migration_gate_decide_acceptance(
+  let out_gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_acceptance(
     identity: "acceptance|fabricated-by-a-caller", report_text: Present { value: text }, closed_set: closed_set)
   count(closed_set) > 0
     && inside != ""
     && gate_admits(gate: in_gate)
     && !gate_admits(gate: out_gate)
-    && string_contains(s: gate_detail(gate: out_gate), pattern: "roadmap_migration_acceptance_identities")
+    && std.algebra.string_contains(s: gate_detail(gate: out_gate), pattern: "roadmap_migration_acceptance_identities")
 }
 
 test fn an_empty_closed_set_admits_no_acceptance() -> Bool {
-  let gate = roadmap_cutover_migration_gate_decide_acceptance(
+  let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_acceptance(
     identity: "acceptance|anything", report_text: Present { value: admitted_report() }, closed_set: [])
-  !gate_admits(gate: gate) && string_contains(s: gate_detail(gate: gate), pattern: "EMPTY acceptance closed set")
+  !gate_admits(gate: gate) && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "EMPTY acceptance closed set")
 }
 
 test fn the_report_opens_with_the_verdict_the_doors_parse() -> Bool {
@@ -447,18 +405,18 @@ test fn the_report_opens_with_the_verdict_the_doors_parse() -> Bool {
   let admitted_lines = split(s: admitted_doc, delimiter: "\n")
   let refused_lines = split(s: refused_doc, delimiter: "\n")
   let admitted_head = match admitted_lines.first() {
-    Present { value: l } => trim(s: l)
+    Present { value: l } => std.algebra.trim(s: l)
     Absent => "" }
   let refused_head = match refused_lines.first() {
-    Present { value: l } => trim(s: l)
+    Present { value: l } => std.algebra.trim(s: l)
     Absent => "" }
-  admitted_head == roadmap_cutover_verdict_token(admitted: true)
-    && refused_head == roadmap_cutover_verdict_token(admitted: false)
-    && match roadmap_cutover_precheck_report_verdict_parse(report_text: Present { value: admitted_doc }) {
-      ReportVerdictAdmitted { token: token } => token == admitted_head
+  admitted_head == gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_verdict_token(admitted: true)
+    && refused_head == gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_verdict_token(admitted: false)
+    && match gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_report_verdict_parse(report_text: Present { value: admitted_doc }) {
+      gunbc.roadmap.roadmap_cutover_cli.ReportVerdictAdmitted { token: token } => token == admitted_head
       _ => false }
-    && match roadmap_cutover_precheck_report_verdict_parse(report_text: Present { value: refused_doc }) {
-      ReportVerdictRefused { token: token } => token == refused_head
+    && match gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_report_verdict_parse(report_text: Present { value: refused_doc }) {
+      gunbc.roadmap.roadmap_cutover_cli.ReportVerdictRefused { token: token } => token == refused_head
       _ => false }
 }
 
@@ -466,33 +424,33 @@ test fn prose_alone_never_admits_a_migration_write() -> Bool {
   let prose = join([
     "ROADMAP EVENT-LOG CUTOVER — PRE-WRITE PRECHECK\n",
     "ADMITTED — none of the migration's own facts is live yet; the appends may run\n"], "")
-  let retired = roadmap_cutover_migration_gate_decide_retirement(
+  let retired = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Present { value: prose },
-    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
-    model_roster: roadmap_cutover_retirement_roster())
-  let closed_set = roadmap_migration_acceptance_identities()
+    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
+    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
+  let closed_set = gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()
   let identity = match closed_set.first() {
     Present { value: i } => i
     Absent => "nothing-in-the-closed-set"
   }
-  let accepted = roadmap_cutover_migration_gate_decide_acceptance(
+  let accepted = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_acceptance(
     identity: identity, report_text: Present { value: prose }, closed_set: closed_set)
   !gate_admits(gate: retired)
     && !gate_admits(gate: accepted)
-    && string_contains(s: gate_detail(gate: retired), pattern: "neither verdict token")
+    && std.algebra.string_contains(s: gate_detail(gate: retired), pattern: "neither verdict token")
 }
 
 test fn a_document_that_is_not_a_precheck_report_is_refused_as_unreadable() -> Bool {
-  let gate = roadmap_cutover_migration_gate_decide_retirement(
+  let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Present { value: "the migration is admitted, trust me\n" },
-    roster_lines: Present { value: roadmap_cutover_retirement_roster() },
-    model_roster: roadmap_cutover_retirement_roster())
+    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
+    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
   !gate_admits(gate: gate)
-    && string_contains(s: gate_detail(gate: gate), pattern: "un-checked")
+    && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "un-checked")
     && rostered_identity() != ""
-    && string_contains(s: gate_detail(gate: gate), pattern: rostered_identity())
+    && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: rostered_identity())
 }
 
 fn roster_missing_its_first_name(model: List<String>) -> List<String> {
@@ -517,44 +475,44 @@ fn roster_with_its_first_name_twice(model: List<String>) -> List<String> {
 }
 
 test fn the_migration_verifier_refuses_a_retirement_dropped_from_the_supplied_roster() -> Bool {
-  let model = roadmap_cutover_retirement_roster()
+  let model = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let omitted = match model.first() {
     Absent => ""
     Present { value: head } => head
   }
-  let refusals = roadmap_migration_roster_refusals(
+  let refusals = gunbc.roadmap.roadmap_operator_acceptance.roadmap_migration_roster_refusals(
     supplied: roster_missing_its_first_name(model), model_roster: model)
   count(refusals) == 1
-    && string_contains(s: refusals_text(refusals), pattern: omitted)
-    && string_contains(s: refusals_text(refusals), pattern: "which the model retires")
+    && std.algebra.string_contains(s: refusals_text(refusals), pattern: omitted)
+    && std.algebra.string_contains(s: refusals_text(refusals), pattern: "which the model retires")
 }
 
 test fn the_migration_verifier_refuses_a_roster_name_the_model_does_not_retire() -> Bool {
-  let model = roadmap_cutover_retirement_roster()
-  let refusals = roadmap_migration_roster_refusals(
+  let model = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
+  let refusals = gunbc.roadmap.roadmap_operator_acceptance.roadmap_migration_roster_refusals(
     supplied: concat(model, ["node-the-model-does-not-retire"]), model_roster: model)
   count(refusals) == 1
-    && any(refusals, r => string_contains(s: r, pattern: "node-the-model-does-not-retire"))
+    && any(refusals, r => std.algebra.string_contains(s: r, pattern: "node-the-model-does-not-retire"))
 }
 
 test fn the_migration_verifier_refuses_a_roster_name_repeated() -> Bool {
-  let model = roadmap_cutover_retirement_roster()
-  let refusals = roadmap_migration_roster_refusals(
+  let model = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
+  let refusals = gunbc.roadmap.roadmap_operator_acceptance.roadmap_migration_roster_refusals(
     supplied: roster_with_its_first_name_twice(model), model_roster: model)
-  count(refusals) == 1 && any(refusals, r => string_contains(s: r, pattern: "twice"))
+  count(refusals) == 1 && any(refusals, r => std.algebra.string_contains(s: r, pattern: "twice"))
 }
 
 test fn the_migration_verifier_refuses_a_roster_that_is_the_models_reordered() -> Bool {
-  let model = roadmap_cutover_retirement_roster()
-  let refusals = roadmap_migration_roster_refusals(
+  let model = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
+  let refusals = gunbc.roadmap.roadmap_operator_acceptance.roadmap_migration_roster_refusals(
     supplied: roster_with_its_first_name_last(model), model_roster: model)
   count(refusals) == 1
-    && any(refusals, r => string_contains(s: r, pattern: "not the roster the model holds"))
+    && any(refusals, r => std.algebra.string_contains(s: r, pattern: "not the roster the model holds"))
 }
 
 test fn the_migration_verifier_admits_the_roster_the_model_holds() -> Bool {
-  let model = roadmap_cutover_retirement_roster()
-  count(roadmap_migration_roster_refusals(supplied: model, model_roster: model)) == 0
+  let model = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
+  count(gunbc.roadmap.roadmap_operator_acceptance.roadmap_migration_roster_refusals(supplied: model, model_roster: model)) == 0
 }
 
 fn roster_with_a_blank_after_the_first_name(model: List<String>) -> List<String> {
@@ -565,92 +523,92 @@ fn roster_with_a_blank_after_the_first_name(model: List<String>) -> List<String>
 }
 
 test fn the_migration_verifier_refuses_a_retired_roster_with_an_empty_entry() -> Bool {
-  let model = roadmap_cutover_retirement_roster()
-  let refusals = roadmap_migration_roster_refusals(
+  let model = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
+  let refusals = gunbc.roadmap.roadmap_operator_acceptance.roadmap_migration_roster_refusals(
     supplied: roster_with_a_blank_after_the_first_name(model), model_roster: model)
   count(refusals) == 1
-    && string_contains(s: refusals_text(refusals), pattern: "empty of")
-    && string_contains(s: refusals_text(refusals), pattern: "blank name is not a roster entry")
+    && std.algebra.string_contains(s: refusals_text(refusals), pattern: "empty of")
+    && std.algebra.string_contains(s: refusals_text(refusals), pattern: "blank name is not a roster entry")
 }
 
 test fn every_migration_only_declaration_row_is_complete() -> Bool {
-  count(filter(cutover_route_rows, r => cutover_route_refusal(row: r) != "")) == 0
-    && cutover_route_refusal(row: CutoverRoute { decl_name: "", kind: "entry", why_only_for_the_migration: "x" }) != ""
-    && cutover_route_refusal(row: CutoverRoute { decl_name: "roadmap_cutover_x", kind: "", why_only_for_the_migration: "x" }) != ""
-    && cutover_route_refusal(row: CutoverRoute { decl_name: "roadmap_cutover_x", kind: "entry", why_only_for_the_migration: "" }) != ""
+  count(filter(gunbc.witness.roadmap_cutover.cutover_route_rows, r => gunbc.witness.roadmap_cutover.cutover_route_refusal(row: r) != "")) == 0
+    && gunbc.witness.roadmap_cutover.cutover_route_refusal(row: gunbc.witness.roadmap_cutover.CutoverRoute { decl_name: "", kind: "entry", why_only_for_the_migration: "x" }) != ""
+    && gunbc.witness.roadmap_cutover.cutover_route_refusal(row: gunbc.witness.roadmap_cutover.CutoverRoute { decl_name: "roadmap_cutover_x", kind: "", why_only_for_the_migration: "x" }) != ""
+    && gunbc.witness.roadmap_cutover.cutover_route_refusal(row: gunbc.witness.roadmap_cutover.CutoverRoute { decl_name: "roadmap_cutover_x", kind: "entry", why_only_for_the_migration: "" }) != ""
 }
 
 test fn every_migration_only_declaration_is_bound_to_the_declaration_it_names() -> Bool {
-  let wrong_kind = count(filter(cutover_route_rows, r =>
+  let wrong_kind = count(filter(gunbc.witness.roadmap_cutover.cutover_route_rows, r =>
     (r.kind != "entry") && (r.kind != "decision") && (r.kind != "carrier")))
   wrong_kind == 0
-    && cutover_module_scaffold_is_bound_into_the_module()
-    && cutover_module_is_a_deletable_whole()
-    && !cutover_module_scaffold_is_bound(
-         mark: Scaffold { dissolves_to: SingleAuthority,
-                          bind: DeclarationRef { module_path: cutover_routes_module,
+    && gunbc.witness.roadmap_cutover.cutover_module_scaffold_is_bound_into_the_module()
+    && gunbc.witness.roadmap_cutover.cutover_module_is_a_deletable_whole()
+    && !gunbc.witness.roadmap_cutover.cutover_module_scaffold_is_bound(
+         mark: std.disposition.Scaffold { dissolves_to: std.disposition.SingleAuthority,
+                          bind: std.decl_ref.DeclarationRef { module_path: gunbc.witness.roadmap_cutover.cutover_routes_module,
                                                  decl_name: "roadmap_event_record_cli",
-                                                 field: WholeDeclaration } })
-    && !cutover_module_scaffold_is_bound(
-         mark: Scaffold { dissolves_to: SingleAuthority,
-                          bind: DeclarationRef { module_path: "gunbc.roadmap.roadmap_event_cli",
-                                                 decl_name: cutover_module_principal_entry,
-                                                 field: WholeDeclaration } })
-    && !module_files_are_deletable(["dag/gunbc/roadmap/roadmap_cutover_cli.dag",
+                                                 field: std.decl_ref.WholeDeclaration } })
+    && !gunbc.witness.roadmap_cutover.cutover_module_scaffold_is_bound(
+         mark: std.disposition.Scaffold { dissolves_to: std.disposition.SingleAuthority,
+                          bind: std.decl_ref.DeclarationRef { module_path: "gunbc.roadmap.roadmap_event_cli",
+                                                 decl_name: gunbc.witness.roadmap_cutover.cutover_module_principal_entry,
+                                                 field: std.decl_ref.WholeDeclaration } })
+    && !gunbc.witness.roadmap_cutover.module_files_are_deletable(["dag/gunbc/roadmap/roadmap_cutover_cli.dag",
                                     "dag/gunbc/roadmap/roadmap_event_cli.dag"])
-    && !rows_are_a_closed_inventory([])
+    && !gunbc.witness.roadmap_cutover.rows_are_a_closed_inventory([])
 }
 
 test fn the_inventory_is_the_module_and_nothing_permanent() -> Bool {
-  rows_are_a_closed_inventory(cutover_route_rows)
-    && string_contains(s: cutover_routes_module, pattern: cutover_module_file_name)
-    && count(filter(cutover_route_rows, r =>
+  gunbc.witness.roadmap_cutover.rows_are_a_closed_inventory(gunbc.witness.roadmap_cutover.cutover_route_rows)
+    && std.algebra.string_contains(s: gunbc.witness.roadmap_cutover.cutover_routes_module, pattern: gunbc.witness.roadmap_cutover.cutover_module_file_name)
+    && count(filter(gunbc.witness.roadmap_cutover.cutover_route_rows, r =>
          (r.decl_name == "roadmap_event_record_cli")
          || (r.decl_name == "roadmap_acceptance_record_cli")
          || (r.decl_name == "roadmap_acceptance_revoke_cli")
          || (r.decl_name == "roadmap_event_log_read_back_cli")
          || (r.decl_name == "roadmap_acceptance_line_of"))) == 0
-    && !rows_are_a_closed_inventory(
-         [CutoverRoute { decl_name: "roadmap_event_record_cli", kind: "entry",
+    && !gunbc.witness.roadmap_cutover.rows_are_a_closed_inventory(
+         [gunbc.witness.roadmap_cutover.CutoverRoute { decl_name: "roadmap_event_record_cli", kind: "entry",
                          why_only_for_the_migration: "false: this route is permanent" }])
-    && !rows_are_a_closed_inventory(
-         [CutoverRoute { decl_name: "roadmap_cutover_precheck_cli", kind: "entry",
+    && !gunbc.witness.roadmap_cutover.rows_are_a_closed_inventory(
+         [gunbc.witness.roadmap_cutover.CutoverRoute { decl_name: "roadmap_cutover_precheck_cli", kind: "entry",
                          why_only_for_the_migration: "the real row" },
-          CutoverRoute { decl_name: "roadmap_cutover_precheck_cli", kind: "entry",
+          gunbc.witness.roadmap_cutover.CutoverRoute { decl_name: "roadmap_cutover_precheck_cli", kind: "entry",
                          why_only_for_the_migration: "the same row again" }])
-    && !rows_are_a_closed_inventory(
-         filter(cutover_route_rows, r => r.decl_name != "roadmap_cutover_verdict_token"))
+    && !gunbc.witness.roadmap_cutover.rows_are_a_closed_inventory(
+         filter(gunbc.witness.roadmap_cutover.cutover_route_rows, r => r.decl_name != "roadmap_cutover_verdict_token"))
 }
 
 test fn the_entries_the_book_invokes_are_marked() -> Bool {
   let entries = ["roadmap_cutover_precheck_cli", "roadmap_cutover_retire_cli", "roadmap_cutover_acceptance_record_cli"]
-  count(filter(entries, e => count(filter(cutover_route_rows, r => r.decl_name == e)) == 0)) == 0
-    && count(filter(cutover_route_rows, r => !string_contains(s: r.decl_name, pattern: "roadmap_cutover")
-                                                 && !string_contains(s: r.decl_name, pattern: "RoadmapCutover"))) == 0
+  count(filter(entries, e => count(filter(gunbc.witness.roadmap_cutover.cutover_route_rows, r => r.decl_name == e)) == 0)) == 0
+    && count(filter(gunbc.witness.roadmap_cutover.cutover_route_rows, r => !std.algebra.string_contains(s: r.decl_name, pattern: "roadmap_cutover")
+                                                 && !std.algebra.string_contains(s: r.decl_name, pattern: "RoadmapCutover"))) == 0
 }
 
 test fn the_marked_family_and_the_steps_are_the_same_family() -> Bool {
-  count(filter(cutover_step_rows, st => !cutover_step_entries_are_marked_rows(step: st))) == 0
-    && count(filter(cutover_route_rows, r => !cutover_route_is_invoked_by_a_step(row: r))) == 0
-    && !cutover_step_entries_are_marked_rows(
-         step: CutoverStep { ordinal: 99, section: "a section no book has",
+  count(filter(gunbc.witness.roadmap_cutover.cutover_step_rows, st => !gunbc.witness.roadmap_cutover.cutover_step_entries_are_marked_rows(step: st))) == 0
+    && count(filter(gunbc.witness.roadmap_cutover.cutover_route_rows, r => !gunbc.witness.roadmap_cutover.cutover_route_is_invoked_by_a_step(row: r))) == 0
+    && !gunbc.witness.roadmap_cutover.cutover_step_entries_are_marked_rows(
+         step: gunbc.witness.roadmap_cutover.CutoverStep { ordinal: 99, section: "a section no book has",
                              id: "an-unmarked-route",
-                             modeled_entry: concat(concat(cutover_routes_module, "::roadmap_cutover_unmarked_cli"), " (over nothing)"),
+                             modeled_entry: concat(concat(gunbc.witness.roadmap_cutover.cutover_routes_module, "::roadmap_cutover_unmarked_cli"), " (over nothing)"),
                              host_effect: "none", writes_roadmap_state: false, admission: "none" })
-    && !cutover_route_is_invoked_by_a_step(
-         row: CutoverRoute { decl_name: "roadmap_cutover_a_route_no_step_runs", kind: "entry",
+    && !gunbc.witness.roadmap_cutover.cutover_route_is_invoked_by_a_step(
+         row: gunbc.witness.roadmap_cutover.CutoverRoute { decl_name: "roadmap_cutover_a_route_no_step_runs", kind: "entry",
                              why_only_for_the_migration: "dead on arrival" })
 }
 
 test fn the_cutover_routes_dissolve_on_an_artifact_and_never_on_a_date() -> Bool {
-  let d = dissolution_description(condition: cutover_module_dissolve_trigger)
-  string_contains(s: d, pattern: "LIVE CUTOVER RECEIPT")
-    && string_contains(s: d, pattern: "DELETE THIS MODULE WHOLE")
-    && string_contains(s: d, pattern: cutover_module_file_name)
-    && string_contains(s: d, pattern: "five")
-    && string_contains(s: d, pattern: "seventeen")
-    && !string_contains(s: d, pattern: "2026-")
-    && !string_contains(s: dissolution_description(
-         condition: unbound_dissolution(description: "dissolve-on: 2026-12-31, delete when stale")),
+  let d = std.dissolution.dissolution_description(condition: gunbc.witness.roadmap_cutover.cutover_module_dissolve_trigger)
+  std.algebra.string_contains(s: d, pattern: "LIVE CUTOVER RECEIPT")
+    && std.algebra.string_contains(s: d, pattern: "DELETE THIS MODULE WHOLE")
+    && std.algebra.string_contains(s: d, pattern: gunbc.witness.roadmap_cutover.cutover_module_file_name)
+    && std.algebra.string_contains(s: d, pattern: "five")
+    && std.algebra.string_contains(s: d, pattern: "seventeen")
+    && !std.algebra.string_contains(s: d, pattern: "2026-")
+    && !std.algebra.string_contains(s: std.dissolution.dissolution_description(
+         condition: std.dissolution.unbound_dissolution(description: "dissolve-on: 2026-12-31, delete when stale")),
          pattern: "LIVE CUTOVER RECEIPT")
 }

@@ -1,30 +1,17 @@
 module gunbc.instruments.approval_store_live_probe
 
-import std.types { Bool, NonEmptyStr, String, Secret }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.scoped_authorization { AttemptIdentity }
-import extdeps.crypto.mac { MacKey, HmacSha256, MacSigned, MacKeyMaterialNotHex }
-import gunbc.auth.approval_apns_publish { DevicePushTargetsListed, ApnsSenderUnavailable }
-import gunbc.auth.approval_request_submission {
-  approval_submission_mac_key_id, sign_submission, submit_parsed_submission, submission_outcome_reason,
-  SubmissionFiledNotNotified, SubmissionAlreadyFiled, SubmissionRefused, SubmissionNotEnrolled,
-}
-import gunbc.auth.approval_decision_store {
-  ApprovalKeyLoaded, approval_mac_key_id,
-  StoredApprovalRequest,
-}
 
 data probe_key_hex: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-data probe_escalation: NonEmptyStr = "esc-mtc1-boot-1"
-data probe_revision: NonEmptyStr = "sha256:abababababababababababababababababababababababababababababababab"
-data probe_attempt: AttemptIdentity = "mtc1-boot-attempt-1" as AttemptIdentity
+data probe_escalation: std.types.NonEmptyStr = "esc-mtc1-boot-1"
+data probe_revision: std.types.NonEmptyStr = "sha256:abababababababababababababababababababababababababababababababab"
+data probe_attempt: std.scoped_authorization.AttemptIdentity = "mtc1-boot-attempt-1" as std.scoped_authorization.AttemptIdentity
 
-fn probe_key() -> MacKey {
-  MacKey { id: approval_mac_key_id, suite: HmacSha256, material: probe_key_hex as Secret }
+fn probe_key() -> extdeps.crypto.mac.MacKey {
+  extdeps.crypto.mac.MacKey { id: gunbc.auth.approval_decision_store.approval_mac_key_id, suite: extdeps.crypto.mac.HmacSha256, material: probe_key_hex as Secret }
 }
 
-fn probe_request() -> StoredApprovalRequest {
-  StoredApprovalRequest {
+fn probe_request() -> gunbc.auth.approval_decision_store.StoredApprovalRequest {
+  gunbc.auth.approval_decision_store.StoredApprovalRequest {
     escalation_id: probe_escalation,
     request_revision: probe_revision,
     attempt: probe_attempt,
@@ -33,14 +20,14 @@ fn probe_request() -> StoredApprovalRequest {
     destructive: true,
     issued_at: "2026-09-16T20:00:00Z",
     expires_at: "2026-09-17T20:00:00Z",
-    key_id: approval_mac_key_id,
+    key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
 }
 
 data probe_submission_key_hex: String = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 
-fn probe_submission_key() -> MacKey {
-  MacKey { id: approval_submission_mac_key_id, suite: HmacSha256, material: probe_submission_key_hex as Secret }
+fn probe_submission_key() -> extdeps.crypto.mac.MacKey {
+  extdeps.crypto.mac.MacKey { id: gunbc.auth.approval_request_submission.approval_submission_mac_key_id, suite: extdeps.crypto.mac.HmacSha256, material: probe_submission_key_hex as Secret }
 }
 
 type ProbeSubmitStanding
@@ -49,38 +36,38 @@ type ProbeSubmitStanding
   | ProbeAlreadyFiled
   | ProbeOther { reason: String }
 
-fn probe_request_other_bytes() -> StoredApprovalRequest {
-  StoredApprovalRequest {
+fn probe_request_other_bytes() -> gunbc.auth.approval_decision_store.StoredApprovalRequest {
+  gunbc.auth.approval_decision_store.StoredApprovalRequest {
     escalation_id: probe_escalation,
     request_revision: probe_revision,
-    attempt: "mtc1-boot-attempt-2" as AttemptIdentity,
+    attempt: "mtc1-boot-attempt-2" as std.scoped_authorization.AttemptIdentity,
     requester: "eager-owl-205",
     purpose: "Boot Mt. Collins unit 1 once from the diskless image over BMC virtual media.",
     destructive: true,
     issued_at: "2026-09-16T20:00:00Z",
     expires_at: "2026-09-17T20:00:00Z",
-    key_id: approval_mac_key_id,
+    key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
 }
 
-fn probe_submit(root: NonEmptyStr, signer: MacKey, request: StoredApprovalRequest) -> ProbeSubmitStanding {
-  match sign_submission(key: signer, request: request) {
-    MacKeyMaterialNotHex { key_id: _ } => ProbeOther { reason: "unsigned" }
-    MacSigned { tag: t } => {
-      let outcome = submit_parsed_submission(
+fn probe_submit(root: std.types.NonEmptyStr, signer: extdeps.crypto.mac.MacKey, request: gunbc.auth.approval_decision_store.StoredApprovalRequest) -> ProbeSubmitStanding {
+  match gunbc.auth.approval_request_submission.sign_submission(key: signer, request: request) {
+    extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: _ } => ProbeOther { reason: "unsigned" }
+    extdeps.crypto.mac.MacSigned { tag: t } => {
+      let outcome = gunbc.auth.approval_request_submission.submit_parsed_submission(
         root: root,
-        submission_keyring: ApprovalKeyLoaded { key: probe_submission_key() },
-        capability_keyring: ApprovalKeyLoaded { key: probe_key() },
-        devices: DevicePushTargetsListed { targets: [], unregistered: [], unreadable: [] },
-        sender: ApnsSenderUnavailable { detail: "probe fixture: no push leaves this probe" },
+        submission_keyring: gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: probe_submission_key() },
+        capability_keyring: gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: probe_key() },
+        devices: gunbc.auth.approval_apns_publish.DevicePushTargetsListed { targets: [], unregistered: [], unreadable: [] },
+        sender: gunbc.auth.approval_apns_publish.ApnsSenderUnavailable { detail: "probe fixture: no push leaves this probe" },
         tag_hex: t.hex,
         request: request,
       )
       match outcome {
-        SubmissionRefused { refusal: SubmissionNotEnrolled { detail: _ } } => ProbeNotEnrolled
-        SubmissionFiledNotNotified { escalation_id: _, devices: _ } => ProbeFiledNotNotified
-        SubmissionAlreadyFiled { escalation_id: _ } => ProbeAlreadyFiled
-        other => ProbeOther { reason: submission_outcome_reason(o: other) }
+        gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionNotEnrolled { detail: _ } } => ProbeNotEnrolled
+        gunbc.auth.approval_request_submission.SubmissionFiledNotNotified { escalation_id: _, devices: _ } => ProbeFiledNotNotified
+        gunbc.auth.approval_request_submission.SubmissionAlreadyFiled { escalation_id: _ } => ProbeAlreadyFiled
+        other => ProbeOther { reason: gunbc.auth.approval_request_submission.submission_outcome_reason(o: other) }
       }
     }
   }
@@ -95,11 +82,11 @@ fn probe_submit_word(s: ProbeSubmitStanding) -> String {
   }
 }
 
-fn approval_submission_live_probe(root: String) -> ProcessExit {
+fn approval_submission_live_probe(root: String) -> std.process.ProcessExit {
   if root == "" {
-    exit_failure(reason: "approval submission live probe: --arg root=<empty directory> is required")
+    std.process.exit_failure(reason: "approval submission live probe: --arg root=<empty directory> is required")
   } else {
-    let r = root as NonEmptyStr
+    let r = root as std.types.NonEmptyStr
     let wrong_key = probe_submit(root: r, signer: probe_key(), request: probe_request())
     let filed = probe_submit(root: r, signer: probe_submission_key(), request: probe_request())
     let renotified = probe_submit(root: r, signer: probe_submission_key(), request: probe_request())
@@ -110,9 +97,9 @@ fn approval_submission_live_probe(root: String) -> ProcessExit {
       && match renotified { ProbeFiledNotNotified => true  ProbeNotEnrolled => false  ProbeAlreadyFiled => false  ProbeOther { reason: _ } => false }
       && match other_bytes { ProbeAlreadyFiled => true  ProbeNotEnrolled => false  ProbeFiledNotNotified => false  ProbeOther { reason: _ } => false }
     if ok {
-      ExitSuccess
+      std.process.ExitSuccess
     } else {
-      exit_failure(reason: concat("approval submission live probe: a stage did not answer as the filing law requires\n", report))
+      std.process.exit_failure(reason: concat("approval submission live probe: a stage did not answer as the filing law requires\n", report))
     }
   }
 }

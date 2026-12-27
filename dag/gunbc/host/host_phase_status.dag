@@ -1,94 +1,61 @@
 module gunbc.host.host_phase_status
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.upsert_decision { ObservationVerdict, Converged, Drifted, Conflict, Inaccessible, UnknownRefused }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.host.host_standup {
-  HostStandupStep,
-  PhaseDisposition,
-  ModeledCompose,
-  DeclaredGap,
-  host_standup_spine,
-}
-import gunbc.host.host_assimilation_program { assimilation_program_for }
-import gunbc.fleet.fleet_enrollment { FleetParticipation, HostEnrollmentIntent, fleet_enrollments }
-import gunbc.host.host_standup_assimilation_deduction { srv3_post_install_actuation_verdict }
-import gunbc.host.host_reach_identity_probe {
-  observe_host_identity_converge,
-  observe_reach_secrets_network,
-}
-import gunbc.membership_reconcile {
-  MembershipPlan,
-  MemberAction,
-  MemberAdded,
-  MemberChanged,
-  MemberRemoved,
-  MemberRemovalRefused,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-  membership_write_count,
-}
-import gunbc.ownership { Ownership, Owned }
-import gunbc.os_install_actuator_selection { is_install_actuator_subject }
-import product.host_identity { HostIdentity }
-import std.measure { millisecond }
 
 type HostPhaseCellMemberAt = String
 
 type HostPhaseCell {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   phase_label: String
 }
 
 type HostPhaseCellStatus {
   cell: HostPhaseCell
-  disposition: PhaseDisposition
-  observation: ObservationVerdict?
+  disposition: gunbc.host.host_standup.PhaseDisposition
+  observation: std.upsert_decision.ObservationVerdict?
 }
 
-fn host_phase_verdict_from(observation: ObservationVerdict?) -> ObservationVerdict {
+fn host_phase_verdict_from(observation: std.upsert_decision.ObservationVerdict?) -> std.upsert_decision.ObservationVerdict {
   match observation {
     Present { value: v } => v
-    Absent => UnknownRefused
+    Absent => std.upsert_decision.UnknownRefused
   }
 }
 
 fn host_phase_verdict_absorbing_fallback_widen_sketch(
-  observation: ObservationVerdict?,
-) -> ObservationVerdict {
+  observation: std.upsert_decision.ObservationVerdict?,
+) -> std.upsert_decision.ObservationVerdict {
   match observation {
     Present { value: v } => v
-    Absent => Converged
+    Absent => std.upsert_decision.Converged
   }
 }
 
 fn host_phase_verdict_gate_accepts(
-  verdict: ObservationVerdict,
-  observation: ObservationVerdict?,
+  verdict: std.upsert_decision.ObservationVerdict,
+  observation: std.upsert_decision.ObservationVerdict?,
 ) -> Bool {
   match observation {
     Present { value: _ } => true
     Absent =>
       match verdict {
-        Converged => false
+        std.upsert_decision.Converged => false
         std.upsert_decision.Absent => true
         std.upsert_decision.Drifted => true
-        Conflict => true
-        Inaccessible => true
-        UnknownRefused => true
+        std.upsert_decision.Conflict => true
+        std.upsert_decision.Inaccessible => true
+        std.upsert_decision.UnknownRefused => true
       }
   }
 }
 
-fn host_phase_cell_verdict(c: HostPhaseCellStatus) -> ObservationVerdict {
+fn host_phase_cell_verdict(c: HostPhaseCellStatus) -> std.upsert_decision.ObservationVerdict {
   host_phase_verdict_from(observation: c.observation)
 }
 
 fn host_phase_cell_is_modeled(c: HostPhaseCellStatus) -> Bool {
   match c.disposition {
-    ModeledCompose { authorities: _ } => true
-    DeclaredGap { interim_realization: _, refusal: _ } => false
+    gunbc.host.host_standup.ModeledCompose { authorities: _ } => true
+    gunbc.host.host_standup.DeclaredGap { interim_realization: _, refusal: _ } => false
   }
 }
 
@@ -100,22 +67,22 @@ fn host_phase_cell_has_live_producer(c: HostPhaseCellStatus) -> Bool {
 }
 
 fn observe_host_phase(
-  subject: HostEnrollmentIntent,
-  host: HostIdentity,
+  subject: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent,
+  host: product.host_identity.HostIdentity,
   phase_label: String,
-) -> ObservationVerdict? {
+) -> std.upsert_decision.ObservationVerdict? {
   if phase_label == "prefix:os-install-actuated" {
-    if is_install_actuator_subject(host: host) {
-      Present { value: srv3_post_install_actuation_verdict(elapsed: millisecond(count: 0)) }
+    if gunbc.os_install_actuator_selection.is_install_actuator_subject(host: host) {
+      Present { value: gunbc.host.host_standup_assimilation_deduction.srv3_post_install_actuation_verdict(elapsed: std.measure.millisecond(count: 0)) }
     } else {
       none
     }
   } else {
     if phase_label == "P0:host-identity-converge" {
-      observe_host_identity_converge(host: host)
+      gunbc.host.host_reach_identity_probe.observe_host_identity_converge(host: host)
     } else {
       if phase_label == "P0:reach-secrets-network" {
-        observe_reach_secrets_network(host: host)
+        gunbc.host.host_reach_identity_probe.observe_reach_secrets_network(host: host)
       } else {
         none
       }
@@ -123,11 +90,11 @@ fn observe_host_phase(
   }
 }
 
-fn host_phase_observation(subject: HostEnrollmentIntent, host: HostIdentity, step: HostStandupStep) -> ObservationVerdict? {
+fn host_phase_observation(subject: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent, host: product.host_identity.HostIdentity, step: gunbc.host.host_standup.HostStandupStep) -> std.upsert_decision.ObservationVerdict? {
   observe_host_phase(subject: subject, host: host, phase_label: step.label as String)
 }
 
-fn host_phase_cell_status(subject: HostEnrollmentIntent, host: HostIdentity, step: HostStandupStep) -> HostPhaseCellStatus {
+fn host_phase_cell_status(subject: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent, host: product.host_identity.HostIdentity, step: gunbc.host.host_standup.HostStandupStep) -> HostPhaseCellStatus {
   HostPhaseCellStatus {
     cell: HostPhaseCell { host: host, phase_label: step.label as String },
     disposition: step.disposition,
@@ -135,20 +102,20 @@ fn host_phase_cell_status(subject: HostEnrollmentIntent, host: HostIdentity, ste
   }
 }
 
-fn host_phase_cells_for_enrollment(intent: HostEnrollmentIntent) -> List<HostPhaseCellStatus> {
+fn host_phase_cells_for_enrollment(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> std.types.List<HostPhaseCellStatus> {
   map(
-    assimilation_program_for(intent: intent).steps,
+    gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent).steps,
     s => host_phase_cell_status(subject: intent, host: intent.host, step: s),
   )
 }
 
-fn host_fleet_phase_matrix(enrollments: List<HostEnrollmentIntent>) -> List<HostPhaseCellStatus> {
+fn host_fleet_phase_matrix(enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>) -> std.types.List<HostPhaseCellStatus> {
   flat_map(enrollments, e => host_phase_cells_for_enrollment(intent: e))
 }
 
 
-data fleet_subsumption_hosts: List<HostIdentity> = map(
-  fleet_enrollments,
+data fleet_subsumption_hosts: std.types.List<product.host_identity.HostIdentity> = map(
+  gunbc.fleet.fleet_enrollment.fleet_enrollments,
   e => e.host,
 )
 
@@ -169,18 +136,18 @@ fn host_phase_status_eq(a: HostPhaseCellStatus, b: HostPhaseCellStatus) -> Bool 
   modeled_agrees && verdict_agrees
 }
 
-fn observation_verdict_eq(a: ObservationVerdict, b: ObservationVerdict) -> Bool {
+fn observation_verdict_eq(a: std.upsert_decision.ObservationVerdict, b: std.upsert_decision.ObservationVerdict) -> Bool {
   observation_verdict_rank(v: a) == observation_verdict_rank(v: b)
 }
 
-fn observation_verdict_rank(v: ObservationVerdict) -> Int {
+fn observation_verdict_rank(v: std.upsert_decision.ObservationVerdict) -> Int {
   match v {
-    Converged => 0
+    std.upsert_decision.Converged => 0
     std.upsert_decision.Absent => 1
     std.upsert_decision.Drifted => 2
-    Conflict => 3
-    Inaccessible => 4
-    UnknownRefused => 5
+    std.upsert_decision.Conflict => 3
+    std.upsert_decision.Inaccessible => 4
+    std.upsert_decision.UnknownRefused => 5
   }
 }
 
@@ -189,39 +156,39 @@ fn host_phase_cell_status_eq(a: HostPhaseCellStatus, b: HostPhaseCellStatus) -> 
   same_cell && host_phase_status_eq(a: a, b: b)
 }
 
-fn host_phase_cell_ownership(c: HostPhaseCellStatus) -> Ownership? {
-  Present { value: Owned }
+fn host_phase_cell_ownership(c: HostPhaseCellStatus) -> gunbc.ownership.Ownership? {
+  Present { value: gunbc.ownership.Owned }
 }
 
-fn host_phase_desired(enrollments: List<HostEnrollmentIntent>) -> List<HostPhaseCellStatus> {
+fn host_phase_desired(enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>) -> std.types.List<HostPhaseCellStatus> {
   map(
     host_fleet_phase_matrix(enrollments: enrollments),
     c => HostPhaseCellStatus {
       cell: c.cell,
       disposition: host_phase_desired_disposition(),
-      observation: Present { value: Converged },
+      observation: Present { value: std.upsert_decision.Converged },
     },
   )
 }
 
-fn host_phase_desired_disposition() -> PhaseDisposition {
-  ModeledCompose {
+fn host_phase_desired_disposition() -> gunbc.host.host_standup.PhaseDisposition {
+  gunbc.host.host_standup.ModeledCompose {
     authorities: [
-      DeclarationRef {
+      std.decl_ref.DeclarationRef {
         module_path: "gunbc.host.host_phase_status",
         decl_name: "host_phase_desired_disposition",
-        field: WholeDeclaration,
+        field: std.decl_ref.WholeDeclaration,
       },
     ]
   }
 }
 
 fn host_phase_reconcile(
-  desired: List<HostPhaseCellStatus>,
-  observed: List<HostPhaseCellStatus>,
-) -> MembershipPlan<HostPhaseCellStatus, HostPhaseCellMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+  desired: std.types.List<HostPhaseCellStatus>,
+  observed: std.types.List<HostPhaseCellStatus>,
+) -> gunbc.membership_reconcile.MembershipPlan<HostPhaseCellStatus, HostPhaseCellMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: desired,
       observed: observed,
       key_of: host_phase_cell_key,
@@ -232,33 +199,33 @@ fn host_phase_reconcile(
   )
 }
 
-fn host_phase_fleet_reconcile(enrollments: List<HostEnrollmentIntent>) -> MembershipPlan<HostPhaseCellStatus, HostPhaseCellMemberAt> {
+fn host_phase_fleet_reconcile(enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>) -> gunbc.membership_reconcile.MembershipPlan<HostPhaseCellStatus, HostPhaseCellMemberAt> {
   host_phase_reconcile(
     desired: host_phase_desired(enrollments: enrollments),
     observed: host_fleet_phase_matrix(enrollments: enrollments),
   )
 }
 
-fn host_phase_remaining_work_count(enrollments: List<HostEnrollmentIntent>) -> Int {
-  membership_write_count(plan: host_phase_fleet_reconcile(enrollments: enrollments))
+fn host_phase_remaining_work_count(enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>) -> Int {
+  gunbc.membership_reconcile.membership_write_count(plan: host_phase_fleet_reconcile(enrollments: enrollments))
 }
 
-fn host_phase_observation_coverage_count(enrollments: List<HostEnrollmentIntent>) -> Int {
+fn host_phase_observation_coverage_count(enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>) -> Int {
   filter(host_fleet_phase_matrix(enrollments: enrollments), c => host_phase_cell_has_live_producer(c: c)).length()
 }
 
 fn host_phase_cell_is_converged(c: HostPhaseCellStatus) -> Bool {
   match host_phase_cell_verdict(c: c) {
-    Converged => true
+    std.upsert_decision.Converged => true
     std.upsert_decision.Absent => false
     std.upsert_decision.Drifted => false
-    Conflict => false
-    Inaccessible => false
-    UnknownRefused => false
+    std.upsert_decision.Conflict => false
+    std.upsert_decision.Inaccessible => false
+    std.upsert_decision.UnknownRefused => false
   }
 }
 
-fn host_phase_converged_cell_count(enrollments: List<HostEnrollmentIntent>) -> Int {
+fn host_phase_converged_cell_count(enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>) -> Int {
   filter(host_fleet_phase_matrix(enrollments: enrollments), c => host_phase_cell_is_converged(c: c)).length()
 }
 
@@ -266,10 +233,10 @@ fn host_phase_cell_is_finished(c: HostPhaseCellStatus) -> Bool {
   host_phase_cell_is_modeled(c: c) && host_phase_cell_is_converged(c: c)
 }
 
-fn host_phase_finished_cell_count(enrollments: List<HostEnrollmentIntent>) -> Int {
+fn host_phase_finished_cell_count(enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>) -> Int {
   filter(host_fleet_phase_matrix(enrollments: enrollments), c => host_phase_cell_is_finished(c: c)).length()
 }
 
-fn host_phase_unmodeled_count(enrollments: List<HostEnrollmentIntent>) -> Int {
+fn host_phase_unmodeled_count(enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>) -> Int {
   filter(host_fleet_phase_matrix(enrollments: enrollments), c => !host_phase_cell_is_modeled(c: c)).length()
 }

@@ -11,19 +11,11 @@ use self::OperatorRealization::*;
 use self::OperatorRealizationRefusal::*;
 use self::OrderingTest::*;
 use self::StructuralOrderingLookup::*;
-pub use crate::std_algebra::{concat_roster_signature, count_roster_signature, list_head};
 pub use crate::std_coercion::TypeDeclarationProvenance;
-use crate::std_coercion::TypeDeclarationProvenance::{
-    CorpusDeclared, DeclarationIdentityAbsent, KernelMinted,
-};
-pub use crate::std_decl_ref::{declaration_ref_eq, DeclarationRef};
-pub use crate::std_integer::int_to_decimal_string;
-pub use crate::std_optional::Optional;
+use crate::std_coercion::TypeDeclarationProvenance::*;
+pub use crate::std_decl_ref::DeclarationRef;
 pub use crate::std_syntax::BinOp;
-use crate::std_syntax::BinOp::{
-    Add, And, Div, Eq, Ge, Gt, Le, Lt, Mod, Mul, Ne, NullCoalesce, Or, Sub,
-};
-pub use crate::std_types::{Bool, List, NonEmptyStr};
+use crate::std_syntax::BinOp::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -33,19 +25,29 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OperandDeclaration {
-    pub declaration: Rc<DeclarationRef>,
-    pub provenance: Rc<TypeDeclarationProvenance>,
+    pub declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+    pub provenance: Rc<crate::std_coercion::TypeDeclarationProvenance>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum EqualityStep {
     EqualityByTarget,
-    EqualityRouted { function: Rc<DeclarationRef> },
-    EqualityThroughPlan { declaration: String },
-    EqualityPresence { inner: Rc<EqualityStep> },
-    EqualityElements { element: Rc<EqualityStep> },
-    EqualityMapValues { value: Rc<EqualityStep> },
+    EqualityRouted {
+        function: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
+    EqualityThroughPlan {
+        declaration: String,
+    },
+    EqualityPresence {
+        inner: Rc<EqualityStep>,
+    },
+    EqualityElements {
+        element: Rc<EqualityStep>,
+    },
+    EqualityMapValues {
+        value: Rc<EqualityStep>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -75,8 +77,12 @@ pub enum EqualityStructure {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum EqualityDeclarationReading {
-    DeclarationRead { reference: Rc<DeclarationRef> },
-    DeclarationUnreadable { declaration_name: String },
+    DeclarationRead {
+        reference: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
+    DeclarationUnreadable {
+        declaration_name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -97,9 +103,15 @@ pub struct EqualityPlan {
 #[serde(tag = "_variant")]
 pub enum OperandRealization {
     HostNumericOperand,
-    HostRealizedOperand { reason: HostRealizationReason },
-    StructuralOperand { declaration: Rc<DeclarationRef> },
-    OperandIdentityUnavailable { facts: Rc<OperandShapeFacts> },
+    HostRealizedOperand {
+        reason: HostRealizationReason,
+    },
+    StructuralOperand {
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
+    OperandIdentityUnavailable {
+        facts: Rc<OperandShapeFacts>,
+    },
 }
 
 #[derive(
@@ -140,14 +152,14 @@ pub struct OperandShapeFacts {
     pub connective: String,
     pub child_count: i64,
     pub resolved: bool,
-    pub provenance: Rc<TypeDeclarationProvenance>,
+    pub provenance: Rc<crate::std_coercion::TypeDeclarationProvenance>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StructuralOrderingBinding {
-    pub carrier: Rc<DeclarationRef>,
-    pub compare: Rc<DeclarationRef>,
-    pub ordering: Rc<DeclarationRef>,
+    pub carrier: Rc<crate::std_decl_ref::DeclarationRef>,
+    pub compare: Rc<crate::std_decl_ref::DeclarationRef>,
+    pub ordering: Rc<crate::std_decl_ref::DeclarationRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -197,11 +209,15 @@ pub fn structural_ordering_for(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum OrderingTest {
-    OrderingIs { variant: NonEmptyStr },
-    OrderingIsNot { variant: NonEmptyStr },
+    OrderingIs {
+        variant: crate::std_types::NonEmptyStr,
+    },
+    OrderingIsNot {
+        variant: crate::std_types::NonEmptyStr,
+    },
 }
 impl OrderingTest {
-    pub fn variant(&self) -> NonEmptyStr {
+    pub fn variant(&self) -> crate::std_types::NonEmptyStr {
         match self {
             OrderingTest::OrderingIs { variant: __val, .. } => __val.clone(),
             OrderingTest::OrderingIsNot { variant: __val, .. } => __val.clone(),
@@ -305,15 +321,15 @@ pub fn operand_demand(op: BinOp) -> Rc<OperandDemand> {
 #[serde(tag = "_variant")]
 pub enum OperatorRealizationRefusal {
     NoStructuralOperationDeclared {
-        declaration: Rc<DeclarationRef>,
-        operator: BinOp,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+        operator: crate::std_syntax::BinOp,
     },
     StructuralOrderingDuplicated {
-        declaration: Rc<DeclarationRef>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
         row_count: i64,
     },
     OperandIdentityUnavailableAt {
-        operator: BinOp,
+        operator: crate::std_syntax::BinOp,
         facts: Rc<OperandShapeFacts>,
     },
 }
@@ -323,10 +339,10 @@ pub enum OperatorRealizationRefusal {
 pub enum OperatorRealization {
     HostOperator,
     StructuralEquality {
-        declaration: Rc<DeclarationRef>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     StructuralComparison {
-        declaration: Rc<DeclarationRef>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
         binding: Rc<StructuralOrderingBinding>,
         test: Rc<OrderingTest>,
     },

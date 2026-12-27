@@ -1,28 +1,25 @@
 module gunbc.roadmap.roadmap_publish_admission
 
-import std.types { String, NonEmptyStr }
-import gunbc.roadmap.roadmap_verification_receipt { VerificationEvidence, VerificationEvidenceForSubject, VerificationEvidenceForAnotherSubject, VerificationEvidenceLegacyAttemptLevel, VerificationEvidenceUnreadable, VerificationEvidenceV1LegacyExactHead, VerificationReceipt }
-import gunbc.roadmap.roadmap_validation_oracle { ValidationVerdict, ValidationNotRun, ValidationPassed, ValidationFailed, ValidationRefused }
 
 type PublishAdmission
   = PublishAdmitted
-  | PublishWithheld { reason: NonEmptyStr }
+  | PublishWithheld { reason: std.types.NonEmptyStr }
 
-fn verdict_admission(verdict: ValidationVerdict) -> PublishAdmission {
+fn verdict_admission(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict) -> PublishAdmission {
   match verdict {
-    ValidationPassed { command: _, oracle_identity: _ } => PublishAdmitted
-    ValidationNotRun => PublishWithheld { reason: "verification has not run" as NonEmptyStr }
-    ValidationFailed { command: _, exit_code: _, detail: _ } => PublishWithheld { reason: "verification failed" as NonEmptyStr }
-    ValidationRefused { cause: _ } => PublishWithheld { reason: "verification refused" as NonEmptyStr }
+    gunbc.roadmap.roadmap_validation_oracle.ValidationPassed { command: _, oracle_identity: _ } => PublishAdmitted
+    gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun => PublishWithheld { reason: "verification has not run" as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: _, exit_code: _, detail: _ } => PublishWithheld { reason: "verification failed" as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: _ } => PublishWithheld { reason: "verification refused" as std.types.NonEmptyStr }
   }
 }
 
-fn publish_admission(evidence: VerificationEvidence) -> PublishAdmission {
+fn publish_admission(evidence: gunbc.roadmap.roadmap_verification_receipt.VerificationEvidence) -> PublishAdmission {
   match evidence {
-    VerificationEvidenceForSubject { receipt } => verdict_admission(verdict: receipt.verdict)
-    VerificationEvidenceForAnotherSubject { field: _, expected: _, found: _ } => PublishWithheld { reason: "verification evidence is about another subject" as NonEmptyStr }
-    VerificationEvidenceLegacyAttemptLevel { record: _ } => PublishWithheld { reason: "verification evidence is legacy attempt-level, not head-exact" as NonEmptyStr }
-    VerificationEvidenceV1LegacyExactHead { legacy: _ } => PublishWithheld { reason: "verification evidence is a v1 exact-head receipt, not the current head-exact form" as NonEmptyStr }
-    VerificationEvidenceUnreadable { reason: _ } => PublishWithheld { reason: "verification evidence is unreadable" as NonEmptyStr }
+    gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceForSubject { receipt } => verdict_admission(verdict: receipt.verdict)
+    gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceForAnotherSubject { field: _, expected: _, found: _ } => PublishWithheld { reason: "verification evidence is about another subject" as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceLegacyAttemptLevel { record: _ } => PublishWithheld { reason: "verification evidence is legacy attempt-level, not head-exact" as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceV1LegacyExactHead { legacy: _ } => PublishWithheld { reason: "verification evidence is a v1 exact-head receipt, not the current head-exact form" as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceUnreadable { reason: _ } => PublishWithheld { reason: "verification evidence is unreadable" as std.types.NonEmptyStr }
   }
 }

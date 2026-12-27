@@ -1,82 +1,28 @@
 module gunbc.scm.checkout
 
-import std.types { List, String, NonEmptyStr }
 
-import v2.std.node { Node, Edge, node_synthetic, NotADeclaration }
 
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  RepositoryCommit,
-  commit_at_reference,
-}
-import gunbc.scm.ancestry { RepositoryCommitRef }
-import gunbc.scm.staging {
-  StagingRefusal,
-  StageStanding,
-  StageMatchesBase,
-  StageDiffersFromBase,
-  StageWithNoBase,
-  NoCandidateAndNoBase,
-  StageStandingRefused,
-  stage_standing,
-}
 
-import gunbc.scm.object_store {
-  ObjectId,
-  ObjectRecord,
-  SemanticNodeObjectRef,
-  SemanticNodeTarget,
-  ObjectStore,
-  ScmObject,
-  StoredEdge,
-  NodeRecordFound,
-  NodeRecordAbsent,
-  NodeRecordIsAuthoredSource,
-  find_node_record,
-  resolve_node_target,
-  node_target_of,
-  AuthoredSourceContent,
-  AuthoredSourceFound,
-  AuthoredSourceAbsent,
-  AuthoredSourceIsSemanticNode,
-  AuthoredSourceIsCorpusManifest,
-  find_authored_source_record,
-  store_object_index,
-  find_object_via,
-  authored_source_target_locator,
-  CorpusManifestEntry,
-  CorpusManifestObjectRef,
-  CorpusManifestFound,
-  CorpusManifestAbsent,
-  CorpusManifestIsAuthoredSource,
-  CorpusManifestIsSemanticNode,
-  find_corpus_manifest_record,
-  CorpusEntrySourceRefusal, CorpusEntrySourceMissing,
-  CorpusEntrySourceIsSemanticNode, CorpusEntrySourceIsCorpusManifest,
-  CorpusEntrySourceResolution, CorpusEntrySourceResolved, CorpusEntrySourceUnresolved,
-  resolve_manifest_entry_source,
-  resolve_manifest_entry_source_of,
-}
 
 type Commit {
-  root: SemanticNodeTarget
+  root: gunbc.scm.object_store.SemanticNodeTarget
 }
 
 type CheckoutRefusal
-  = MissingObject { identity: ObjectId }
-  | ObjectIsAuthoredSource { identity: ObjectId }
-  | ObjectIsCorpusManifest { identity: ObjectId }
+  = MissingObject { identity: gunbc.scm.object_store.ObjectId }
+  | ObjectIsAuthoredSource { identity: gunbc.scm.object_store.ObjectId }
+  | ObjectIsCorpusManifest { identity: gunbc.scm.object_store.ObjectId }
 
 type CheckoutOutcome
-  = CheckedOut { program: Node }
+  = CheckedOut { program: v2.std.node.Node }
   | CheckoutRefused { cause: CheckoutRefusal }
 
 type CheckoutEdgeAcc {
-  edges: List<Edge>
+  edges: std.types.List<v2.std.node.Edge>
   refusal: CheckoutRefusal?
 }
 
-fn checkout_edge_step(store: ObjectStore, acc: CheckoutEdgeAcc, stored: StoredEdge) -> CheckoutEdgeAcc {
+fn checkout_edge_step(store: gunbc.scm.object_store.ObjectStore, acc: CheckoutEdgeAcc, stored: gunbc.scm.object_store.StoredEdge) -> CheckoutEdgeAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
@@ -85,25 +31,25 @@ fn checkout_edge_step(store: ObjectStore, acc: CheckoutEdgeAcc, stored: StoredEd
           CheckoutEdgeAcc { edges: acc.edges, refusal: Present { value: cause } }
         CheckedOut { program: child } =>
           CheckoutEdgeAcc {
-            edges: concat([Edge { label: stored.label, target: child, declaration: NotADeclaration }], acc.edges),
+            edges: concat([v2.std.node.Edge { label: stored.label, target: child, declaration: v2.std.node.NotADeclaration }], acc.edges),
             refusal: acc.refusal,
           }
       }
   }
 }
 
-fn checkout_node_target(store: ObjectStore, target: SemanticNodeTarget) -> CheckoutOutcome {
-  match resolve_node_target(store: store, target: target) {
-    NodeRecordAbsent { identity: i } => CheckoutRefused { cause: MissingObject { identity: i } }
-    NodeRecordIsAuthoredSource { identity: i } =>
+fn checkout_node_target(store: gunbc.scm.object_store.ObjectStore, target: gunbc.scm.object_store.SemanticNodeTarget) -> CheckoutOutcome {
+  match gunbc.scm.object_store.resolve_node_target(store: store, target: target) {
+    gunbc.scm.object_store.NodeRecordAbsent { identity: i } => CheckoutRefused { cause: MissingObject { identity: i } }
+    gunbc.scm.object_store.NodeRecordIsAuthoredSource { identity: i } =>
       CheckoutRefused { cause: ObjectIsAuthoredSource { identity: i } }
     NodeRecordIsCorpusManifest { identity: i } =>
       CheckoutRefused { cause: ObjectIsCorpusManifest { identity: i } }
-    NodeRecordFound(record) => checkout_record(store: store, record: record)
+    gunbc.scm.object_store.NodeRecordFound(record) => checkout_record(store: store, record: record)
   }
 }
 
-fn checkout_record(store: ObjectStore, record: ObjectRecord) -> CheckoutOutcome {
+fn checkout_record(store: gunbc.scm.object_store.ObjectStore, record: gunbc.scm.object_store.ObjectRecord) -> CheckoutOutcome {
   match fold(
     record.children,
     init: CheckoutEdgeAcc { edges: [], refusal: none },
@@ -113,65 +59,65 @@ fn checkout_record(store: ObjectStore, record: ObjectRecord) -> CheckoutOutcome 
       match refusal {
         Present { value: cause } => CheckoutRefused { cause: cause }
         Absent =>
-          CheckedOut { program: node_synthetic(kind: record.kind, children: reverse(edges)) }
+          CheckedOut { program: v2.std.node.node_synthetic(kind: record.kind, children: reverse(edges)) }
       }
   }
 }
 
-fn checkout_object(store: ObjectStore, identity: SemanticNodeObjectRef) -> CheckoutOutcome {
-  match find_node_record(store: store, identity: identity.locator) {
-    NodeRecordAbsent { identity: i } => CheckoutRefused { cause: MissingObject { identity: i } }
-    NodeRecordIsAuthoredSource { identity: i } =>
+fn checkout_object(store: gunbc.scm.object_store.ObjectStore, identity: gunbc.scm.object_store.SemanticNodeObjectRef) -> CheckoutOutcome {
+  match gunbc.scm.object_store.find_node_record(store: store, identity: identity.locator) {
+    gunbc.scm.object_store.NodeRecordAbsent { identity: i } => CheckoutRefused { cause: MissingObject { identity: i } }
+    gunbc.scm.object_store.NodeRecordIsAuthoredSource { identity: i } =>
       CheckoutRefused { cause: ObjectIsAuthoredSource { identity: i } }
     NodeRecordIsCorpusManifest { identity: i } =>
       CheckoutRefused { cause: ObjectIsCorpusManifest { identity: i } }
-    NodeRecordFound(record) => checkout_record(store: store, record: record)
+    gunbc.scm.object_store.NodeRecordFound(record) => checkout_record(store: store, record: record)
   }
 }
 
-fn checkout(store: ObjectStore, commit: Commit) -> CheckoutOutcome {
+fn checkout(store: gunbc.scm.object_store.ObjectStore, commit: Commit) -> CheckoutOutcome {
   checkout_node_target(store: store, target: commit.root)
 }
 
-fn commit_of_root(root: SemanticNodeTarget) -> Commit {
+fn commit_of_root(root: gunbc.scm.object_store.SemanticNodeTarget) -> Commit {
   Commit { root: root }
 }
 
 type RecoveredSourceFile {
-  path: NonEmptyStr
-  content: AuthoredSourceContent
+  path: std.types.NonEmptyStr
+  content: gunbc.scm.object_store.AuthoredSourceContent
 }
 
 type CorpusRecovery
-  = CorpusRecovered { files: List<RecoveredSourceFile> }
-  | CorpusRecoveryRefused { cause: CorpusEntrySourceRefusal }
+  = CorpusRecovered { files: std.types.List<RecoveredSourceFile> }
+  | CorpusRecoveryRefused { cause: gunbc.scm.object_store.CorpusEntrySourceRefusal }
 
 type CorpusRecoveryAcc {
-  files: List<RecoveredSourceFile>
-  refusal: CorpusEntrySourceRefusal?
+  files: std.types.List<RecoveredSourceFile>
+  refusal: gunbc.scm.object_store.CorpusEntrySourceRefusal?
 }
 
-fn recover_entry_step(index: Map<String, ScmObject>, acc: CorpusRecoveryAcc, entry: CorpusManifestEntry) -> CorpusRecoveryAcc {
+fn recover_entry_step(index: Map<String, gunbc.scm.object_store.ScmObject>, acc: CorpusRecoveryAcc, entry: gunbc.scm.object_store.CorpusManifestEntry) -> CorpusRecoveryAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
-      match resolve_manifest_entry_source_of(
-        object: find_object_via(index: index, identity: authored_source_target_locator(target: entry.source)),
+      match gunbc.scm.object_store.resolve_manifest_entry_source_of(
+        object: gunbc.scm.object_store.find_object_via(index: index, identity: gunbc.scm.object_store.authored_source_target_locator(target: entry.source)),
         entry: entry,
       ) {
-        CorpusEntrySourceResolved(record) =>
+        gunbc.scm.object_store.CorpusEntrySourceResolved(record) =>
           CorpusRecoveryAcc {
             files: concat([RecoveredSourceFile { path: entry.path, content: record.content }], acc.files),
             refusal: acc.refusal,
           }
-        CorpusEntrySourceUnresolved { cause: c } =>
+        gunbc.scm.object_store.CorpusEntrySourceUnresolved { cause: c } =>
           CorpusRecoveryAcc { files: acc.files, refusal: Present { value: c } }
       }
   }
 }
 
-fn recover_corpus(store: ObjectStore, entries: List<CorpusManifestEntry>) -> CorpusRecovery {
-  let index = store_object_index(store: store)
+fn recover_corpus(store: gunbc.scm.object_store.ObjectStore, entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> CorpusRecovery {
+  let index = gunbc.scm.object_store.store_object_index(store: store)
   match fold(
     entries,
     init: CorpusRecoveryAcc { files: [], refusal: none },
@@ -186,58 +132,58 @@ fn recover_corpus(store: ObjectStore, entries: List<CorpusManifestEntry>) -> Cor
 }
 
 type RepositoryCheckout
-  = RepositoryCheckedOut { repository: RepositoryEnvelope, corpus: List<RecoveredSourceFile> }
-  | CheckoutReferenceUnresolved { reference: RepositoryCommitRef }
-  | CheckoutSnapshotMissingFromStore { reference: RepositoryCommitRef, root: ObjectId }
-  | CheckoutSnapshotIsAuthoredSource { reference: RepositoryCommitRef, root: ObjectId }
-  | CheckoutSnapshotIsSemanticNode { reference: RepositoryCommitRef, root: ObjectId }
-  | CheckoutCorpusUnrecoverable { reference: RepositoryCommitRef, cause: CorpusEntrySourceRefusal }
+  = RepositoryCheckedOut { repository: gunbc.scm.repository_envelope.RepositoryEnvelope, corpus: std.types.List<RecoveredSourceFile> }
+  | CheckoutReferenceUnresolved { reference: gunbc.scm.ancestry.RepositoryCommitRef }
+  | CheckoutSnapshotMissingFromStore { reference: gunbc.scm.ancestry.RepositoryCommitRef, root: gunbc.scm.object_store.ObjectId }
+  | CheckoutSnapshotIsAuthoredSource { reference: gunbc.scm.ancestry.RepositoryCommitRef, root: gunbc.scm.object_store.ObjectId }
+  | CheckoutSnapshotIsSemanticNode { reference: gunbc.scm.ancestry.RepositoryCommitRef, root: gunbc.scm.object_store.ObjectId }
+  | CheckoutCorpusUnrecoverable { reference: gunbc.scm.ancestry.RepositoryCommitRef, cause: gunbc.scm.object_store.CorpusEntrySourceRefusal }
   | CheckoutWouldDiscardStagedWork {
-      reference: RepositoryCommitRef,
-      candidate: CorpusManifestObjectRef,
-      committed: CorpusManifestObjectRef?
+      reference: gunbc.scm.ancestry.RepositoryCommitRef,
+      candidate: gunbc.scm.object_store.CorpusManifestObjectRef,
+      committed: gunbc.scm.object_store.CorpusManifestObjectRef?
     }
-  | CheckoutCandidateUnreadable { reference: RepositoryCommitRef, cause: StagingRefusal }
+  | CheckoutCandidateUnreadable { reference: gunbc.scm.ancestry.RepositoryCommitRef, cause: gunbc.scm.staging.StagingRefusal }
 
-fn checkout_repository_at(repo: RepositoryEnvelope, reference: RepositoryCommitRef) -> RepositoryCheckout {
-  match stage_standing(repository: repo) {
-    StageStandingRefused { cause: c } =>
+fn checkout_repository_at(repo: gunbc.scm.repository_envelope.RepositoryEnvelope, reference: gunbc.scm.ancestry.RepositoryCommitRef) -> RepositoryCheckout {
+  match gunbc.scm.staging.stage_standing(repository: repo) {
+    gunbc.scm.staging.StageStandingRefused { cause: c } =>
       CheckoutCandidateUnreadable { reference: reference, cause: c }
-    StageDiffersFromBase { candidate: candidate, committed: committed } =>
+    gunbc.scm.staging.StageDiffersFromBase { candidate: candidate, committed: committed } =>
       CheckoutWouldDiscardStagedWork {
         reference: reference,
         candidate: candidate.root,
         committed: Present { value: committed },
       }
-    StageWithNoBase { candidate: candidate } =>
+    gunbc.scm.staging.StageWithNoBase { candidate: candidate } =>
       CheckoutWouldDiscardStagedWork {
         reference: reference,
         candidate: candidate.root,
         committed: none,
       }
-    StageMatchesBase { candidate: _ } => checkout_admitted(repo: repo, reference: reference)
-    NoCandidateAndNoBase => checkout_admitted(repo: repo, reference: reference)
+    gunbc.scm.staging.StageMatchesBase { candidate: _ } => checkout_admitted(repo: repo, reference: reference)
+    gunbc.scm.staging.NoCandidateAndNoBase => checkout_admitted(repo: repo, reference: reference)
   }
 }
 
-fn checkout_admitted(repo: RepositoryEnvelope, reference: RepositoryCommitRef) -> RepositoryCheckout {
-  match commit_at_reference(commits: repo.commits, reference: reference) {
+fn checkout_admitted(repo: gunbc.scm.repository_envelope.RepositoryEnvelope, reference: gunbc.scm.ancestry.RepositoryCommitRef) -> RepositoryCheckout {
+  match gunbc.scm.repository_envelope.commit_at_reference(commits: repo.commits, reference: reference) {
     Absent => CheckoutReferenceUnresolved { reference: reference }
     Present { value: selected } =>
-      match find_corpus_manifest_record(store: repo.store, identity: selected.root.locator) {
-        CorpusManifestAbsent { identity: id } =>
+      match gunbc.scm.object_store.find_corpus_manifest_record(store: repo.store, identity: selected.root.locator) {
+        gunbc.scm.object_store.CorpusManifestAbsent { identity: id } =>
           CheckoutSnapshotMissingFromStore { reference: reference, root: id }
-        CorpusManifestIsAuthoredSource { identity: id } =>
+        gunbc.scm.object_store.CorpusManifestIsAuthoredSource { identity: id } =>
           CheckoutSnapshotIsAuthoredSource { reference: reference, root: id }
-        CorpusManifestIsSemanticNode { identity: id } =>
+        gunbc.scm.object_store.CorpusManifestIsSemanticNode { identity: id } =>
           CheckoutSnapshotIsSemanticNode { reference: reference, root: id }
-        CorpusManifestFound(record) =>
+        gunbc.scm.object_store.CorpusManifestFound(record) =>
           match recover_corpus(store: repo.store, entries: record.entries) {
             CorpusRecoveryRefused { cause: cause } =>
               CheckoutCorpusUnrecoverable { reference: reference, cause: cause }
             CorpusRecovered { files: files } =>
               RepositoryCheckedOut {
-                repository: RepositoryEnvelope {
+                repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
                   store: repo.store,
                   commits: repo.commits,
                   commit_allocator: repo.commit_allocator,

@@ -1,48 +1,24 @@
 module product.fabric.contention
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.algebra { BoundedLattice, Cons, Empty, Ordering }
-import extdeps.currency.currency { CurrencyCode }
-import std.measure {
-  MoneyAmountMicro, money_amount_micro, money_amount_micro_count,
-  Second, second, second_count,
-}
-import std.pareto {
-  HigherIsBetter,
-  oriented_ordering,
-}
-import product.fabric.identity { FabricIdentity, DemandKey, OfferKey, fabric_identity_eq }
-import product.fabric.demand { Demand }
-import product.fabric.supply {
-  SupplierOffer, GrantDuration, ExactGrantDuration, EstimatedGrantDuration,
-  UnobservedGrantDuration,
-  DemandOfferAffordability,
-  Affordable, AffordableUnderEstimate,
-  QuoteExceedsMaximumBuyOrder, QuoteCurrencyMismatch,
-  QuoteNotPriceableWithoutDuration,
-  QuotedTotalDerived, QuotedTotalNeedsDuration,
-  offer_affordability_for, offer_quoted_total_for_grant,
-  billed_seconds,
-}
 
 type DemandSelectionPolicy =
   | HighestBuyerHeadroomPerBilledSecondForOneOffer
 
 fn rate_ordering(
-  headroom_a: MoneyAmountMicro, billed_a: Second,
-  headroom_b: MoneyAmountMicro, billed_b: Second,
-) -> Ordering {
-  let left = money_amount_micro_count(m: headroom_a) * second_count(s: billed_b)
-  let right = money_amount_micro_count(m: headroom_b) * second_count(s: billed_a)
+  headroom_a: std.measure.MoneyAmountMicro, billed_a: std.measure.Second,
+  headroom_b: std.measure.MoneyAmountMicro, billed_b: std.measure.Second,
+) -> std.algebra.Ordering {
+  let left = std.measure.money_amount_micro_count(m: headroom_a) * std.measure.second_count(s: billed_b)
+  let right = std.measure.money_amount_micro_count(m: headroom_b) * std.measure.second_count(s: billed_a)
   if left < right { Less } else if left > right { Greater } else { Equal }
 }
 
 fn headroom_rate_ordering(
-  headroom_a: MoneyAmountMicro, billed_a: Second,
-  headroom_b: MoneyAmountMicro, billed_b: Second,
-) -> Ordering {
-  oriented_ordering(
-    goal: HigherIsBetter,
+  headroom_a: std.measure.MoneyAmountMicro, billed_a: std.measure.Second,
+  headroom_b: std.measure.MoneyAmountMicro, billed_b: std.measure.Second,
+) -> std.algebra.Ordering {
+  std.pareto.oriented_ordering(
+    goal: std.pareto.HigherIsBetter,
     value_order: rate_ordering(
       headroom_a: headroom_a, billed_a: billed_a,
       headroom_b: headroom_b, billed_b: billed_b,
@@ -55,16 +31,16 @@ type OccupancyBasis
   | ProjectedOccupancy
 
 type GrantDurationObservation
-  = DurationObserved { seconds: Second, basis: OccupancyBasis }
-  | DurationUnobserved { obligation: NonEmptyStr }
+  = DurationObserved { seconds: std.measure.Second, basis: OccupancyBasis }
+  | DurationUnobserved { obligation: std.types.NonEmptyStr }
 
-fn grant_duration_observation(duration: GrantDuration) -> GrantDurationObservation {
+fn grant_duration_observation(duration: product.fabric.supply.GrantDuration) -> GrantDurationObservation {
   match duration {
-    ExactGrantDuration { seconds: s } =>
+    product.fabric.supply.ExactGrantDuration { seconds: s } =>
       DurationObserved { seconds: s, basis: MeasuredOccupancy }
-    EstimatedGrantDuration { seconds: s } =>
+    product.fabric.supply.EstimatedGrantDuration { seconds: s } =>
       DurationObserved { seconds: s, basis: ProjectedOccupancy }
-    UnobservedGrantDuration { obligation: why } =>
+    product.fabric.supply.UnobservedGrantDuration { obligation: why } =>
       DurationUnobserved { obligation: why }
   }
 }
@@ -89,7 +65,7 @@ fn occupancy_basis_join(a: OccupancyBasis, b: OccupancyBasis) -> OccupancyBasis 
   }
 }
 
-data occupancy_basis_bounded_lattice: BoundedLattice<OccupancyBasis> = {
+data occupancy_basis_bounded_lattice: std.algebra.BoundedLattice<OccupancyBasis> = {
   meet: occupancy_basis_meet
   join: occupancy_basis_join
   top: MeasuredOccupancy
@@ -97,65 +73,65 @@ data occupancy_basis_bounded_lattice: BoundedLattice<OccupancyBasis> = {
 }
 
 type AdmittedDemand<P> sole_constructor {
-  demand: Demand<P>
-  offer: FabricIdentity<P, OfferKey>
-  projected_total: MoneyAmountMicro
-  buyer_headroom: MoneyAmountMicro
-  billed_occupancy: Second
+  demand: product.fabric.demand.Demand<P>
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
+  projected_total: std.measure.MoneyAmountMicro
+  buyer_headroom: std.measure.MoneyAmountMicro
+  billed_occupancy: std.measure.Second
   occupancy_basis: OccupancyBasis
-  affordability: DemandOfferAffordability
+  affordability: product.fabric.supply.DemandOfferAffordability
 }
 
 type DemandAdmission<P>
   = DemandAdmitted { admitted: AdmittedDemand<P> }
-  | DemandNotAffordable { refusal: DemandOfferAffordability }
-  | QuoteExceedsReservationPrice { quoted: MoneyAmountMicro, reservation: MoneyAmountMicro }
-  | GrantOccupiesNoBilledTime { duration: Second }
-  | DemandNotRankableWithoutDuration { obligation: NonEmptyStr }
+  | DemandNotAffordable { refusal: product.fabric.supply.DemandOfferAffordability }
+  | QuoteExceedsReservationPrice { quoted: std.measure.MoneyAmountMicro, reservation: std.measure.MoneyAmountMicro }
+  | GrantOccupiesNoBilledTime { duration: std.measure.Second }
+  | DemandNotRankableWithoutDuration { obligation: std.types.NonEmptyStr }
 
 fn admit_demand_for_offer<P>(
-  demand: Demand<P>,
-  offer: SupplierOffer<P>,
-  duration: GrantDuration,
+  demand: product.fabric.demand.Demand<P>,
+  offer: product.fabric.supply.SupplierOffer<P>,
+  duration: product.fabric.supply.GrantDuration,
 ) -> DemandAdmission<P> {
-  let affordability = offer_affordability_for(
+  let affordability = product.fabric.supply.offer_affordability_for(
     offer: offer,
     maximum_buy_order: demand.admission.buy.maximum_buy_order,
     budget_currency: demand.admission.buy.currency,
     duration: duration,
   )
   match affordability {
-    QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } =>
+    product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } =>
       DemandNotAffordable { refusal: affordability }
-    QuoteCurrencyMismatch { quoted: _, budgeted: _ } =>
+    product.fabric.supply.QuoteCurrencyMismatch { quoted: _, budgeted: _ } =>
       DemandNotAffordable { refusal: affordability }
-    QuoteNotPriceableWithoutDuration { obligation: why } =>
+    product.fabric.supply.QuoteNotPriceableWithoutDuration { obligation: why } =>
       DemandNotRankableWithoutDuration { obligation: why }
-    Affordable =>
+    product.fabric.supply.Affordable =>
       admit_screened_pair(demand: demand, offer: offer, duration: duration, affordability: affordability)
-    AffordableUnderEstimate { duration_seconds: _, projected_total: _ } =>
+    product.fabric.supply.AffordableUnderEstimate { duration_seconds: _, projected_total: _ } =>
       admit_screened_pair(demand: demand, offer: offer, duration: duration, affordability: affordability)
   }
 }
 
 fn admit_screened_pair<P>(
-  demand: Demand<P>,
-  offer: SupplierOffer<P>,
-  duration: GrantDuration,
-  affordability: DemandOfferAffordability,
+  demand: product.fabric.demand.Demand<P>,
+  offer: product.fabric.supply.SupplierOffer<P>,
+  duration: product.fabric.supply.GrantDuration,
+  affordability: product.fabric.supply.DemandOfferAffordability,
 ) -> DemandAdmission<P> {
   match grant_duration_observation(duration: duration) {
     DurationUnobserved { obligation: why } =>
       DemandNotRankableWithoutDuration { obligation: why }
     DurationObserved { seconds: s, basis: b } =>
-      match offer_quoted_total_for_grant(
+      match product.fabric.supply.offer_quoted_total_for_grant(
         quote: offer.quote,
         duration: duration,
         quantum: offer.billing_quantum,
       ) {
-        QuotedTotalNeedsDuration { obligation: why } =>
+        product.fabric.supply.QuotedTotalNeedsDuration { obligation: why } =>
           DemandNotRankableWithoutDuration { obligation: why }
-        QuotedTotalDerived { amount: projected } =>
+        product.fabric.supply.QuotedTotalDerived { amount: projected } =>
           admit_priced_pair(
             demand: demand,
             offer: offer,
@@ -169,21 +145,21 @@ fn admit_screened_pair<P>(
 }
 
 fn admit_priced_pair<P>(
-  demand: Demand<P>,
-  offer: SupplierOffer<P>,
-  observed_seconds: Second,
+  demand: product.fabric.demand.Demand<P>,
+  offer: product.fabric.supply.SupplierOffer<P>,
+  observed_seconds: std.measure.Second,
   basis: OccupancyBasis,
-  projected: MoneyAmountMicro,
-  affordability: DemandOfferAffordability,
+  projected: std.measure.MoneyAmountMicro,
+  affordability: product.fabric.supply.DemandOfferAffordability,
 ) -> DemandAdmission<P> {
   let reservation = demand.admission.buy.reservation_price
-  let occupancy = second(count: billed_seconds(
-    seconds: second_count(s: observed_seconds),
-    quantum_seconds: second_count(s: offer.billing_quantum),
+  let occupancy = std.measure.second(count: product.fabric.supply.billed_seconds(
+    seconds: std.measure.second_count(s: observed_seconds),
+    quantum_seconds: std.measure.second_count(s: offer.billing_quantum),
   ))
-  if money_amount_micro_count(m: projected) > money_amount_micro_count(m: reservation) {
+  if std.measure.money_amount_micro_count(m: projected) > std.measure.money_amount_micro_count(m: reservation) {
     QuoteExceedsReservationPrice { quoted: projected, reservation: reservation }
-  } else if second_count(s: occupancy) == 0 {
+  } else if std.measure.second_count(s: occupancy) == 0 {
     GrantOccupiesNoBilledTime { duration: observed_seconds }
   } else {
     DemandAdmitted {
@@ -191,8 +167,8 @@ fn admit_priced_pair<P>(
         demand: demand,
         offer: offer.id,
         projected_total: projected,
-        buyer_headroom: money_amount_micro(
-          count: money_amount_micro_count(m: reservation) - money_amount_micro_count(m: projected),
+        buyer_headroom: std.measure.money_amount_micro(
+          count: std.measure.money_amount_micro_count(m: reservation) - std.measure.money_amount_micro_count(m: projected),
         ),
         billed_occupancy: occupancy,
         occupancy_basis: basis,
@@ -202,15 +178,15 @@ fn admit_priced_pair<P>(
   }
 }
 
-fn admitted_demand<P>(a: AdmittedDemand<P>) -> Demand<P> {
+fn admitted_demand<P>(a: AdmittedDemand<P>) -> product.fabric.demand.Demand<P> {
   a.demand
 }
 
-fn admitted_buyer_headroom<P>(a: AdmittedDemand<P>) -> MoneyAmountMicro {
+fn admitted_buyer_headroom<P>(a: AdmittedDemand<P>) -> std.measure.MoneyAmountMicro {
   a.buyer_headroom
 }
 
-fn admitted_billed_occupancy<P>(a: AdmittedDemand<P>) -> Second {
+fn admitted_billed_occupancy<P>(a: AdmittedDemand<P>) -> std.measure.Second {
   a.billed_occupancy
 }
 
@@ -218,15 +194,15 @@ fn admitted_occupancy_basis<P>(a: AdmittedDemand<P>) -> OccupancyBasis {
   a.occupancy_basis
 }
 
-fn admitted_projected_total<P>(a: AdmittedDemand<P>) -> MoneyAmountMicro {
+fn admitted_projected_total<P>(a: AdmittedDemand<P>) -> std.measure.MoneyAmountMicro {
   a.projected_total
 }
 
-fn admitted_affordability<P>(a: AdmittedDemand<P>) -> DemandOfferAffordability {
+fn admitted_affordability<P>(a: AdmittedDemand<P>) -> product.fabric.supply.DemandOfferAffordability {
   a.affordability
 }
 
-fn admitted_identity<P>(a: AdmittedDemand<P>) -> FabricIdentity<P, DemandKey> {
+fn admitted_identity<P>(a: AdmittedDemand<P>) -> product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey> {
   a.demand.id
 }
 
@@ -247,29 +223,29 @@ fn compare_admitted<P>(left: AdmittedDemand<P>, right: AdmittedDemand<P>) -> Dem
 }
 
 type ContentionRefusal<P>
-  = DemandsIndistinguishable { tied: List<FabricIdentity<P, DemandKey>> }
-  | DuplicateCandidateIdentity { duplicated: List<FabricIdentity<P, DemandKey>> }
+  = DemandsIndistinguishable { tied: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>> }
+  | DuplicateCandidateIdentity { duplicated: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>> }
   | CandidatesJudgedAgainstDifferentOffers {
-      contended: FabricIdentity<P, OfferKey>
-      mismatched: List<FabricIdentity<P, DemandKey>>
+      contended: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
+      mismatched: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>>
     }
   | OrderingContingentOnUnreadOpportunityCost {
-      leads_on_rate: FabricIdentity<P, DemandKey>
-      outbid_on_total: List<FabricIdentity<P, DemandKey>>
+      leads_on_rate: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+      outbid_on_total: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>>
     }
 
 fn candidate_occurrences<P>(
-  candidates: List<AdmittedDemand<P>>,
-  wanted: FabricIdentity<P, DemandKey>,
+  candidates: std.types.List<AdmittedDemand<P>>,
+  wanted: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
 ) -> Int {
   fold(candidates, init: 0, f: fn(acc, c) {
-    if fabric_identity_eq(left: admitted_identity(a: c), right: wanted) { acc + 1 } else { acc }
+    if product.fabric.identity.fabric_identity_eq(left: admitted_identity(a: c), right: wanted) { acc + 1 } else { acc }
   })
 }
 
 fn duplicated_candidates<P>(
-  candidates: List<AdmittedDemand<P>>,
-) -> List<FabricIdentity<P, DemandKey>> {
+  candidates: std.types.List<AdmittedDemand<P>>,
+) -> std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>> {
   candidates
     |> filter(c => candidate_occurrences(candidates: candidates, wanted: admitted_identity(a: c)) > 1)
     |> map(c => admitted_identity(a: c))
@@ -277,11 +253,11 @@ fn duplicated_candidates<P>(
 
 fn candidates_with_greater_total_headroom<P>(
   winner: AdmittedDemand<P>,
-  field: List<AdmittedDemand<P>>,
-) -> List<FabricIdentity<P, DemandKey>> {
+  field: std.types.List<AdmittedDemand<P>>,
+) -> std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>> {
   field
-    |> filter(c => money_amount_micro_count(m: c.buyer_headroom)
-                     > money_amount_micro_count(m: winner.buyer_headroom))
+    |> filter(c => std.measure.money_amount_micro_count(m: c.buyer_headroom)
+                     > std.measure.money_amount_micro_count(m: winner.buyer_headroom))
     |> map(c => admitted_identity(a: c))
 }
 
@@ -290,18 +266,18 @@ type ContentionOutcome<P>
   | DemandSelected { winner: AdmittedDemand<P>, basis: OccupancyBasis }
   | ContentionRefused { refusal: ContentionRefusal<P> }
 
-fn field_occupancy_basis<P>(field: List<AdmittedDemand<P>>) -> OccupancyBasis {
+fn field_occupancy_basis<P>(field: std.types.List<AdmittedDemand<P>>) -> OccupancyBasis {
   fold(field, init: occupancy_basis_bounded_lattice.top, f: fn(acc, c) {
     occupancy_basis_bounded_lattice.meet(acc, c.occupancy_basis)
   })
 }
 
 fn candidates_for_other_offers<P>(
-  contended: FabricIdentity<P, OfferKey>,
-  candidates: List<AdmittedDemand<P>>,
-) -> List<FabricIdentity<P, DemandKey>> {
+  contended: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+  candidates: std.types.List<AdmittedDemand<P>>,
+) -> std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>> {
   candidates
-    |> filter(c => !fabric_identity_eq(left: c.offer, right: contended))
+    |> filter(c => !product.fabric.identity.fabric_identity_eq(left: c.offer, right: contended))
     |> map(c => admitted_identity(a: c))
 }
 
@@ -315,10 +291,10 @@ fn leader_step<P>(leader: AdmittedDemand<P>, challenger: AdmittedDemand<P>) -> A
 
 fn ties_with_leader<P>(
   leader: AdmittedDemand<P>,
-  field: List<AdmittedDemand<P>>,
-) -> List<FabricIdentity<P, DemandKey>> {
+  field: std.types.List<AdmittedDemand<P>>,
+) -> std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>> {
   field
-    |> filter(c => !fabric_identity_eq(left: admitted_identity(a: c), right: admitted_identity(a: leader)))
+    |> filter(c => !product.fabric.identity.fabric_identity_eq(left: admitted_identity(a: c), right: admitted_identity(a: leader)))
     |> filter(c => match compare_admitted(left: leader, right: c) {
          LeftPrecedes => false
          RightPrecedes => true
@@ -327,10 +303,10 @@ fn ties_with_leader<P>(
     |> map(c => admitted_identity(a: c))
 }
 
-fn select_from_field<P>(field: List<AdmittedDemand<P>>) -> ContentionOutcome<P> {
+fn select_from_field<P>(field: std.types.List<AdmittedDemand<P>>) -> ContentionOutcome<P> {
   match field {
-    Empty {} => NoAdmissibleDemand
-    Cons { head: first, tail: rest } => {
+    std.algebra.Empty {} => NoAdmissibleDemand
+    std.algebra.Cons { head: first, tail: rest } => {
       let leader = fold(rest, init: first, f: fn(acc, c) { leader_step(leader: acc, challenger: c) })
       let tied = ties_with_leader(leader: leader, field: field)
       if (tied |> count) > 0 {
@@ -341,14 +317,14 @@ fn select_from_field<P>(field: List<AdmittedDemand<P>>) -> ContentionOutcome<P> 
         }
       } else {
         match candidates_with_greater_total_headroom(winner: leader, field: field) {
-          Cons { head: h, tail: t } =>
+          std.algebra.Cons { head: h, tail: t } =>
             ContentionRefused {
               refusal: OrderingContingentOnUnreadOpportunityCost {
                 leads_on_rate: admitted_identity(a: leader),
                 outbid_on_total: concat([h], t),
               },
             }
-          Empty {} =>
+          std.algebra.Empty {} =>
             DemandSelected { winner: leader, basis: field_occupancy_basis(field: field) }
         }
       }
@@ -357,8 +333,8 @@ fn select_from_field<P>(field: List<AdmittedDemand<P>>) -> ContentionOutcome<P> 
 }
 
 fn select_demand_for_offer<P>(
-  contended: FabricIdentity<P, OfferKey>,
-  candidates: List<AdmittedDemand<P>>,
+  contended: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+  candidates: std.types.List<AdmittedDemand<P>>,
 ) -> ContentionOutcome<P> {
   let mismatched = candidates_for_other_offers(contended: contended, candidates: candidates)
   let duplicated = duplicated_candidates(candidates: candidates)

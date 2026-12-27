@@ -1,22 +1,11 @@
 module v2.compiler.generated_head_demand
 
-import std.types { List }
-import std.algebra { list_snoc_item, concat_roster_signature }
-import std.list { list_member }
-import std.optional { Absent, Present }
-import v2.std.node { Node }
-import v2.std.qualified_name { QualifiedName }
-import v2.std.list_introduction { list_introduction_head_path }
-import v2.std.map_introduction { map_introduction_entry_path, map_introduction_head_path }
-import v2.extdeps.languages.dag { string_template_optional }
-import v2.compiler.fold_lowering { collection_concat_declaration_path }
-import v2.std.compilers.sugar { sugar_field_init_is_string_keyed, sugar_list_literal_items_capture_optional }
 
-fn generated_head_demand(root: Node) -> List<QualifiedName> {
+fn generated_head_demand(root: v2.std.node.Node) -> std.types.List<v2.std.qualified_name.QualifiedName> {
   generated_head_demand_in_node(acc: [], node: root)
 }
 
-fn generated_head_demand_in_node(acc: List<QualifiedName>, node: Node) -> List<QualifiedName> {
+fn generated_head_demand_in_node(acc: std.types.List<v2.std.qualified_name.QualifiedName>, node: v2.std.node.Node) -> std.types.List<v2.std.qualified_name.QualifiedName> {
   fold(
     node.children,
     init: generated_head_demand_add_all(acc: acc, paths: generated_head_paths_of(node: node)),
@@ -24,17 +13,17 @@ fn generated_head_demand_in_node(acc: List<QualifiedName>, node: Node) -> List<Q
   )
 }
 
-fn generated_head_demand_add_all(acc: List<QualifiedName>, paths: List<QualifiedName>) -> List<QualifiedName> {
+fn generated_head_demand_add_all(acc: std.types.List<v2.std.qualified_name.QualifiedName>, paths: std.types.List<v2.std.qualified_name.QualifiedName>) -> std.types.List<v2.std.qualified_name.QualifiedName> {
   fold(paths, init: acc, f: fn(walk, path) {
-    if list_member(xs: walk, x: path, eq: fn(held, wanted) { held == wanted }) {
+    if std.list.list_member(xs: walk, x: path, eq: fn(held, wanted) { held == wanted }) {
       walk
     } else {
-      list_snoc_item(xs: walk, item: path)
+      std.algebra.list_snoc_item(xs: walk, item: path)
     }
   })
 }
 
-fn generated_head_paths_of(node: Node) -> List<QualifiedName> {
+fn generated_head_paths_of(node: v2.std.node.Node) -> std.types.List<v2.std.qualified_name.QualifiedName> {
   concat(
     generated_list_head_paths(node: node),
     generated_map_head_paths(node: node),
@@ -42,24 +31,25 @@ fn generated_head_paths_of(node: Node) -> List<QualifiedName> {
   )
 }
 
-fn generated_list_head_paths(node: Node) -> List<QualifiedName> {
-  match sugar_list_literal_items_capture_optional(captured: node) {
-    Present { value: _ } => [list_introduction_head_path()]
-    Absent => []
+fn generated_list_head_paths(node: v2.std.node.Node) -> std.types.List<v2.std.qualified_name.QualifiedName> {
+  match v2.std.compilers.sugar.sugar_list_literal_items_capture_optional(captured: node) {
+    std.optional.Present { value: _ } => [v2.std.list_introduction.list_introduction_head_path()]
+    std.optional.Absent => []
   }
 }
 
-fn generated_map_head_paths(node: Node) -> List<QualifiedName> {
-  if sugar_field_init_is_string_keyed(item: node) {
-    [map_introduction_head_path(), map_introduction_entry_path()]
+fn generated_map_head_paths(node: v2.std.node.Node) -> std.types.List<v2.std.qualified_name.QualifiedName> {
+  let no_paths: std.types.List<v2.std.qualified_name.QualifiedName> = []
+  if v2.std.compilers.sugar.sugar_field_init_is_string_keyed(item: node) {
+    [v2.std.map_introduction.map_introduction_head_path(), v2.std.map_introduction.map_introduction_entry_path()]
   } else {
-    []
+    no_paths
   }
 }
 
-fn generated_template_head_paths(node: Node) -> List<QualifiedName> {
-  match string_template_optional(node: node) {
-    Present { value: _ } => [collection_concat_declaration_path()]
-    Absent => []
+fn generated_template_head_paths(node: v2.std.node.Node) -> std.types.List<v2.std.qualified_name.QualifiedName> {
+  match v2.extdeps.languages.dag.string_template_optional(node: node) {
+    std.optional.Present { value: _ } => [v2.compiler.fold_lowering.collection_concat_declaration_path()]
+    std.optional.Absent => []
   }
 }

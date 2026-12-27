@@ -1,157 +1,66 @@
 module gunbc.package_delivery
 
-import extdeps.tools.gnu_coreutils { ln_symbolic_force_command }
-import std.types { String, NonEmptyStr, List, FilePath, Bool, Int, Set }
-import std.algebra { trim }
-import std.content_hash {
-  Sha512Digest,
-  Sha1Digest,
-  content_hash_of_value,
-  content_hash_atom,
-  ContentHash,
-  as_content_hash_sha512,
-  Sha512Hash,
-  Sha256Hash,
-  Sha1Hash,
-  Fnv1a64,
-}
-import extdeps.npm {
-  NpmRegistryIntegrity,
-  NpmRegistrySha512Integrity,
-  NpmRegistrySha1Integrity,
-  NpmPackageLockParsed,
-  NpmPackageLockParseRefused,
-  npm_decode_package_lock_text,
-  NpmLockPathKey,
-  NpmLockNodeSelection,
-  NpmRegistrySelected,
-  NpmRootProject,
-  NpmRegistryArtifact,
-  NpmPackageLockManager,
-  NpmLockNodeMetadata,
-  NpmDependencyKind,
-  NpmLockNodeFormUnsupportedCarrier,
-  NpmRelativeLockPath,
-  NpmRootLockPath,
-}
-import extdeps.package {
-  PackageLockGraph,
-  PackageLockGraphAdmission,
-  PackageLockGraphAdmitted,
-  package_lock_admit_graph,
-  PackageLockNode,
-  package_lock_lookup_node,
-  PackageLockNodeUnique,
-  PackageLockNodeAbsent,
-  PackageLockNodeDuplicate,
-}
-import extdeps.version { VersionIdentity }
-import extdeps.http.client
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.llm.codex_app_server { CodexAppServerExecutable }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.npm
-import gunbc.host.host_cli_dependency {
-  observe_host_cli_dependency,
-  host_dependency_absent_wire,
-  first_absent_codex_wet_materialization_host_cli_dependency,
-}
-import extdeps.tools.sha512sum {
-  sha512sum_observe_file,
-  Sha512FileObserved,
-  Sha512FileObservationRefused,
-}
-import extdeps.tools.node
-import std.process { ExitSuccess, ExitFailure }
-import gunbc.command_runner { run_shell_commands, LocalExec }
-import gunbc.codex_runtime_paths {
-  codex_runtime_current_link_path,
-  codex_bundled_executable_at_current_link,
-  srv1_codex_runtime_release_root,
-}
-import extdeps.languages.json.emit {
-  JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject,
-  JsonKeyValue, serialize_json,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-}
-import extdeps.ollama.binary_release {
-  OllamaBinaryRelease,
-  ollama_required_release,
-  ollama_binary_release_download_locator,
-  ollama_binary_release_asset_name,
-}
-import extdeps.tools.sha256sum {
-  sha256sum_verify_via_shell,
-  Sha256Matches,
-  Sha256Mismatch,
-  Sha256VerifyInfraFailure,
-}
 
 data package_delivery_placement_note: String = "FIRST CONSUMED package materializer for gunbc. Lives here — not in std — until a second real consumer proves a shared abstraction. Owns Codex (and later other) product policy over upstream package facts from extdeps.npm / extdeps.package. Every production effect boundary RE-ADJUDICATES raw graphs via package_lock_admit_graph — never trusts a freely constructed PackageLockGraphAdmitted. Decoding lock SRI text is NOT artifact verification."
 
-data codex_runtime_lock_path: NonEmptyStr = "provider-runtime/codex/package-lock.json"
+data codex_runtime_lock_path: std.types.NonEmptyStr = "provider-runtime/codex/package-lock.json"
 
-data codex_runtime_manifest_path: NonEmptyStr = "provider-runtime/codex/package.json"
+data codex_runtime_manifest_path: std.types.NonEmptyStr = "provider-runtime/codex/package.json"
 
-data codex_required_package_name: NonEmptyStr = "@openai/codex"
+data codex_required_package_name: std.types.NonEmptyStr = "@openai/codex"
 
-data codex_required_package_version: VersionIdentity = "0.146.0" as VersionIdentity
+data codex_required_package_version: extdeps.version.VersionIdentity = "0.146.0" as extdeps.version.VersionIdentity
 
-data codex_wrapper_lock_path_key: NonEmptyStr = "node_modules/@openai/codex"
+data codex_wrapper_lock_path_key: std.types.NonEmptyStr = "node_modules/@openai/codex"
 
-data codex_bundle_executable_rel: NonEmptyStr = "node_modules/@openai/codex/bin/codex.js"
+data codex_bundle_executable_rel: std.types.NonEmptyStr = "node_modules/@openai/codex/bin/codex.js"
 
 type CodexNpmIntegrityAdmission
   = CodexNpmIntegrityAdmitted {
-      digest: Sha512Digest
+      digest: std.content_hash.Sha512Digest
     }
   | CodexNpmIntegritySha1Unsupported {
-      digest: Sha1Digest
+      digest: std.content_hash.Sha1Digest
     }
 
 fn codex_admit_npm_integrity(
-  integrity: NpmRegistryIntegrity,
+  integrity: extdeps.npm.NpmRegistryIntegrity,
 ) -> CodexNpmIntegrityAdmission {
   match integrity {
-    NpmRegistrySha512Integrity { digest } =>
+    extdeps.npm.NpmRegistrySha512Integrity { digest } =>
       CodexNpmIntegrityAdmitted { digest: digest }
-    NpmRegistrySha1Integrity { digest } =>
+    extdeps.npm.NpmRegistrySha1Integrity { digest } =>
       CodexNpmIntegritySha1Unsupported { digest: digest }
   }
 }
 
 type PackageArchiveDigestObservation
   = PackageArchiveDigestObserved {
-      locator: NonEmptyStr
-      observed: Sha512Digest
+      locator: std.types.NonEmptyStr
+      observed: std.content_hash.Sha512Digest
     }
   | PackageArchiveDigestObservationRefused {
-      locator: NonEmptyStr
-      cause: NonEmptyStr
+      locator: std.types.NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
 type PackageArchiveDigestAdmission
   = PackageArchiveDigestMatched {
-      locator: NonEmptyStr
-      digest: Sha512Digest
+      locator: std.types.NonEmptyStr
+      digest: std.content_hash.Sha512Digest
     }
   | PackageArchiveDigestMismatch {
-      locator: NonEmptyStr
-      expected: Sha512Digest
-      observed: Sha512Digest
+      locator: std.types.NonEmptyStr
+      expected: std.content_hash.Sha512Digest
+      observed: std.content_hash.Sha512Digest
     }
   | PackageArchiveDigestObservationFailed {
-      locator: NonEmptyStr
-      cause: NonEmptyStr
+      locator: std.types.NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
 fn admit_observed_archive_digest(
-  expected: Sha512Digest,
+  expected: std.content_hash.Sha512Digest,
   observation: PackageArchiveDigestObservation,
 ) -> PackageArchiveDigestAdmission {
   match observation {
@@ -171,13 +80,13 @@ fn admit_observed_archive_digest(
 }
 
 fn observe_package_archive_at_path(
-  locator: NonEmptyStr,
-  path: FilePath,
+  locator: std.types.NonEmptyStr,
+  path: std.types.FilePath,
 ) -> PackageArchiveDigestObservation {
-  match sha512sum_observe_file(path: path) {
-    Sha512FileObserved { digest } =>
+  match extdeps.tools.sha512sum.sha512sum_observe_file(path: path) {
+    extdeps.tools.sha512sum.Sha512FileObserved { digest } =>
       PackageArchiveDigestObserved { locator: locator, observed: digest }
-    Sha512FileObservationRefused { cause } =>
+    extdeps.tools.sha512sum.Sha512FileObservationRefused { cause } =>
       PackageArchiveDigestObservationRefused { locator: locator, cause: cause }
   }
 }
@@ -186,22 +95,22 @@ data codex_npm_registry_https_prefix: String = "https://registry.npmjs.org/"
 
 type CodexRegistryLocatorAdmission
   = CodexRegistryLocatorAdmitted {
-      locator: NonEmptyStr
+      locator: std.types.NonEmptyStr
     }
   | CodexRegistryLocatorRefused {
-      locator: NonEmptyStr
-      cause: NonEmptyStr
+      locator: std.types.NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
 fn admit_codex_registry_artifact_locator(
-  locator: NonEmptyStr,
+  locator: std.types.NonEmptyStr,
 ) -> CodexRegistryLocatorAdmission {
   let s = locator as String
   if s.starts_with(prefix: codex_npm_registry_https_prefix) {
     if s.contains("..") {
       CodexRegistryLocatorRefused {
         locator: locator,
-        cause: "registry locator contains path traversal" as NonEmptyStr,
+        cause: "registry locator contains path traversal" as std.types.NonEmptyStr,
       }
     } else {
       CodexRegistryLocatorAdmitted { locator: locator }
@@ -209,30 +118,30 @@ fn admit_codex_registry_artifact_locator(
   } else {
     CodexRegistryLocatorRefused {
       locator: locator,
-      cause: "locator is not an HTTPS registry.npmjs.org artifact URL" as NonEmptyStr,
+      cause: "locator is not an HTTPS registry.npmjs.org artifact URL" as std.types.NonEmptyStr,
     }
   }
 }
 
-fn staging_archive_name_from_lock_key(lock_node_key: NonEmptyStr) -> NonEmptyStr {
+fn staging_archive_name_from_lock_key(lock_node_key: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   concat(
     (lock_node_key as String).replace(from: "/", to: "__"),
     ".tgz",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 type AdmittedPackageArtifactReceipt {
-  lock_node_key: NonEmptyStr
-  package_name: NonEmptyStr
-  version: VersionIdentity
-  source_locator: NonEmptyStr
-  expected_digest: Sha512Digest
-  observed_digest: Sha512Digest
+  lock_node_key: std.types.NonEmptyStr
+  package_name: std.types.NonEmptyStr
+  version: extdeps.version.VersionIdentity
+  source_locator: std.types.NonEmptyStr
+  expected_digest: std.content_hash.Sha512Digest
+  observed_digest: std.content_hash.Sha512Digest
 }
 
 type StagedAdmittedPackageArtifact {
   receipt: AdmittedPackageArtifactReceipt
-  local_artifact_path: FilePath
+  local_artifact_path: std.types.FilePath
 }
 
 type RegistryArtifactAcquisition
@@ -243,19 +152,19 @@ type RegistryArtifactAcquisition
       admission: CodexRegistryLocatorAdmission
     }
   | RegistryArtifactDownloadRefused {
-      locator: NonEmptyStr
+      locator: std.types.NonEmptyStr
     }
   | RegistryArtifactIntegrityRefused {
       admission: PackageArchiveDigestAdmission
     }
   | RegistryArtifactSha1Unsupported {
-      digest: Sha1Digest
+      digest: std.content_hash.Sha1Digest
     }
 
 fn acquire_and_admit_registry_artifact(
-  artifact: NpmRegistryArtifact,
-  lock_node_key: NonEmptyStr,
-  dest_dir: FilePath,
+  artifact: extdeps.npm.NpmRegistryArtifact,
+  lock_node_key: std.types.NonEmptyStr,
+  dest_dir: std.types.FilePath,
 ) -> RegistryArtifactAcquisition {
   match admit_codex_registry_artifact_locator(locator: artifact.resolved.locator) {
     CodexRegistryLocatorRefused { locator, cause } =>
@@ -270,10 +179,10 @@ fn acquire_and_admit_registry_artifact(
           let dest = concat(
             dest_dir as String,
             concat("/", staging_archive_name_from_lock_key(lock_node_key: lock_node_key) as String),
-          ) as FilePath
-          let downloaded = http.Client.DownloadToFile(
+          ) as std.types.FilePath
+          let downloaded = extdeps.http.client.http.Client.DownloadToFile(
             url: artifact.resolved.locator,
-            destination: dest as NonEmptyStr,
+            destination: dest as std.types.NonEmptyStr,
           )
           if downloaded.success == false {
             RegistryArtifactDownloadRefused { locator: artifact.resolved.locator }
@@ -308,56 +217,56 @@ fn acquire_and_admit_registry_artifact(
 }
 
 fn admit_codex_package_lock_graph<ManagerIdentity, NodeKey, Selection, Metadata, EdgeKind>(
-  raw_graph: PackageLockGraph<ManagerIdentity, NodeKey, Selection, Metadata, EdgeKind>,
-) -> PackageLockGraphAdmission<ManagerIdentity, NodeKey, Selection, Metadata, EdgeKind> {
-  package_lock_admit_graph(graph: raw_graph)
+  raw_graph: extdeps.package.PackageLockGraph<ManagerIdentity, NodeKey, Selection, Metadata, EdgeKind>,
+) -> extdeps.package.PackageLockGraphAdmission<ManagerIdentity, NodeKey, Selection, Metadata, EdgeKind> {
+  extdeps.package.package_lock_admit_graph(graph: raw_graph)
 }
 
-type CodexPackageLockGraph = PackageLockGraph<NpmPackageLockManager, NpmLockPathKey, NpmLockNodeSelection, NpmLockNodeMetadata, NpmDependencyKind>
+type CodexPackageLockGraph = extdeps.package.PackageLockGraph<extdeps.npm.NpmPackageLockManager, extdeps.npm.NpmLockPathKey, extdeps.npm.NpmLockNodeSelection, extdeps.npm.NpmLockNodeMetadata, extdeps.npm.NpmDependencyKind>
 
-type CodexPackageLockGraphAdmission = PackageLockGraphAdmission<NpmPackageLockManager, NpmLockPathKey, NpmLockNodeSelection, NpmLockNodeMetadata, NpmDependencyKind>
+type CodexPackageLockGraphAdmission = extdeps.package.PackageLockGraphAdmission<extdeps.npm.NpmPackageLockManager, extdeps.npm.NpmLockPathKey, extdeps.npm.NpmLockNodeSelection, extdeps.npm.NpmLockNodeMetadata, extdeps.npm.NpmDependencyKind>
 
-type CodexPackageLockNode = PackageLockNode<NpmLockPathKey, NpmLockNodeSelection, NpmLockNodeMetadata>
+type CodexPackageLockNode = extdeps.package.PackageLockNode<extdeps.npm.NpmLockPathKey, extdeps.npm.NpmLockNodeSelection, extdeps.npm.NpmLockNodeMetadata>
 
 type CodexPackageLockAdmission
   = CodexPackageLockAdmitted {
       graph: CodexPackageLockGraph
-      nodes: List<CodexPackageLockNode>
-      registry_artifacts: List<NpmRegistryArtifact>
+      nodes: std.types.List<CodexPackageLockNode>
+      registry_artifacts: std.types.List<extdeps.npm.NpmRegistryArtifact>
     }
   | CodexPackageLockParseFailed {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
   | CodexPackageLockUnsupportedNodes {
-      unsupported: List<NpmLockNodeFormUnsupportedCarrier>
+      unsupported: std.types.List<extdeps.npm.NpmLockNodeFormUnsupportedCarrier>
     }
   | CodexPackageLockGraphRefused {
       admission: CodexPackageLockGraphAdmission
     }
 
 fn codex_registry_artifacts_from_nodes(
-  nodes: List<CodexPackageLockNode>,
-) -> List<NpmRegistryArtifact> {
+  nodes: std.types.List<CodexPackageLockNode>,
+) -> std.types.List<extdeps.npm.NpmRegistryArtifact> {
   fold(
     nodes,
     init: [],
     f: (acc, node) => match node.selection {
-      NpmRegistrySelected { artifact } => acc |> list_push(artifact)
-      NpmRootProject { manifest_identity: _ } => acc
+      extdeps.npm.NpmRegistrySelected { artifact } => acc |> list_push(artifact)
+      extdeps.npm.NpmRootProject { manifest_identity: _ } => acc
     },
   )
 }
 
 fn admit_codex_package_lock_text(text: String) -> CodexPackageLockAdmission {
-  match npm_decode_package_lock_text(text: text) {
-    NpmPackageLockParseRefused { cause } =>
+  match extdeps.npm.npm_decode_package_lock_text(text: text) {
+    extdeps.npm.NpmPackageLockParseRefused { cause } =>
       CodexPackageLockParseFailed { cause: cause }
-    NpmPackageLockParsed { manager: _, nodes, unsupported, graph } =>
+    extdeps.npm.NpmPackageLockParsed { manager: _, nodes, unsupported, graph } =>
       if count(unsupported) > 0 {
         CodexPackageLockUnsupportedNodes { unsupported: unsupported }
       } else {
         match admit_codex_package_lock_graph(raw_graph: graph) {
-          PackageLockGraphAdmitted { graph: admitted } =>
+          extdeps.package.PackageLockGraphAdmitted { graph: admitted } =>
             CodexPackageLockAdmitted {
               graph: admitted,
               nodes: nodes,
@@ -370,9 +279,9 @@ fn admit_codex_package_lock_text(text: String) -> CodexPackageLockAdmission {
 }
 
 fn codex_artifact_named(
-  artifacts: List<NpmRegistryArtifact>,
-  name: NonEmptyStr,
-) -> NpmRegistryArtifact? {
+  artifacts: std.types.List<extdeps.npm.NpmRegistryArtifact>,
+  name: std.types.NonEmptyStr,
+) -> extdeps.npm.NpmRegistryArtifact? {
   fold(
     artifacts,
     init: none,
@@ -390,46 +299,46 @@ fn codex_artifact_named(
 
 type CodexWrapperLookup
   = CodexWrapperAbsent {
-      key: NonEmptyStr
+      key: std.types.NonEmptyStr
     }
   | CodexWrapperUnique {
       node: CodexPackageLockNode
-      artifact: NpmRegistryArtifact
+      artifact: extdeps.npm.NpmRegistryArtifact
     }
   | CodexWrapperDuplicate {
-      key: NonEmptyStr
+      key: std.types.NonEmptyStr
       count: Int
     }
   | CodexWrapperWrongForm {
-      key: NonEmptyStr
+      key: std.types.NonEmptyStr
     }
 
 fn codex_wrapper_lookup(
   graph: CodexPackageLockGraph,
 ) -> CodexWrapperLookup {
-  let key = NpmRelativeLockPath { key: codex_wrapper_lock_path_key }
-  match package_lock_lookup_node(graph: graph, key: key) {
-    PackageLockNodeAbsent { key: _ } =>
+  let key = extdeps.npm.NpmRelativeLockPath { key: codex_wrapper_lock_path_key }
+  match extdeps.package.package_lock_lookup_node(graph: graph, key: key) {
+    extdeps.package.PackageLockNodeAbsent { key: _ } =>
       CodexWrapperAbsent { key: codex_wrapper_lock_path_key }
-    PackageLockNodeDuplicate { key: _, count } =>
+    extdeps.package.PackageLockNodeDuplicate { key: _, count } =>
       CodexWrapperDuplicate { key: codex_wrapper_lock_path_key, count: count }
-    PackageLockNodeUnique { node } =>
+    extdeps.package.PackageLockNodeUnique { node } =>
       match node.selection {
-        NpmRegistrySelected { artifact } =>
+        extdeps.npm.NpmRegistrySelected { artifact } =>
           CodexWrapperUnique { node: node, artifact: artifact }
-        NpmRootProject { manifest_identity: _ } =>
+        extdeps.npm.NpmRootProject { manifest_identity: _ } =>
           CodexWrapperWrongForm { key: codex_wrapper_lock_path_key }
       }
   }
 }
 
 type CodexNpmRuntimeTarget {
-  os: NonEmptyStr
-  cpu: NonEmptyStr
+  os: std.types.NonEmptyStr
+  cpu: std.types.NonEmptyStr
 }
 
-fn codex_expected_wrapper_version() -> NonEmptyStr {
-  (codex_required_package_version as String) as NonEmptyStr
+fn codex_expected_wrapper_version() -> std.types.NonEmptyStr {
+  (codex_required_package_version as String) as std.types.NonEmptyStr
 }
 
 fn codex_runtime_version_identity_marker() -> String {
@@ -437,7 +346,7 @@ fn codex_runtime_version_identity_marker() -> String {
 }
 
 fn codex_runtime_version_identity_line_exact(line: String) -> Bool {
-  trim(s: line) == codex_runtime_version_identity_marker()
+  std.algebra.trim(s: line) == codex_runtime_version_identity_marker()
 }
 
 fn codex_runtime_version_identity_satisfied(combined_output: String) -> Bool {
@@ -449,29 +358,29 @@ fn codex_runtime_version_identity_satisfied(combined_output: String) -> Bool {
 }
 
 fn publish_codex_runtime_current_link(
-  release_parent: FilePath,
-  release_root: FilePath,
+  release_parent: std.types.FilePath,
+  release_root: std.types.FilePath,
 ) -> Bool {
-  let link = codex_runtime_current_link_path(release_parent: release_parent)
-  match run_shell_commands(
-    commands: [ln_symbolic_force_command(target: release_root as String, link_name: link as String)],
-    transport: LocalExec,
+  let link = gunbc.codex_runtime_paths.codex_runtime_current_link_path(release_parent: release_parent)
+  match gunbc.command_runner.run_shell_commands(
+    commands: [extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: release_root as String, link_name: link as String)],
+    transport: extdeps.exec.command.LocalExec,
   ) {
-    ExitSuccess => true
-    ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
   }
 }
 
-fn codex_expected_platform_version(target: CodexNpmRuntimeTarget) -> NonEmptyStr {
+fn codex_expected_platform_version(target: CodexNpmRuntimeTarget) -> std.types.NonEmptyStr {
   concat(
     codex_required_package_version as String,
     concat("-", concat(target.os as String, concat("-", target.cpu as String))),
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn codex_registry_locator_matches_version(
-  locator: NonEmptyStr,
-  version: NonEmptyStr,
+  locator: std.types.NonEmptyStr,
+  version: std.types.NonEmptyStr,
 ) -> Bool {
   (locator as String).contains(
     concat("/@openai/codex/-/codex-", concat(version as String, ".tgz")),
@@ -483,7 +392,7 @@ type CodexNpmRuntimeTargetObservation
       target: CodexNpmRuntimeTarget
     }
   | CodexNpmRuntimeTargetObservationRefused {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
 fn codex_map_uname_to_npm_target(
@@ -493,29 +402,29 @@ fn codex_map_uname_to_npm_target(
   let k = kernel.trim()
   let m = machine.trim()
   let os = if k == "Linux" {
-    Present { value: "linux" as NonEmptyStr }
+    Present { value: "linux" as std.types.NonEmptyStr }
   } else if k == "Darwin" {
-    Present { value: "darwin" as NonEmptyStr }
+    Present { value: "darwin" as std.types.NonEmptyStr }
   } else {
     none
   }
   let cpu = if m == "x86_64" || m == "amd64" {
-    Present { value: "x64" as NonEmptyStr }
+    Present { value: "x64" as std.types.NonEmptyStr }
   } else if m == "aarch64" || m == "arm64" {
-    Present { value: "arm64" as NonEmptyStr }
+    Present { value: "arm64" as std.types.NonEmptyStr }
   } else {
     none
   }
   match os {
     Absent =>
       CodexNpmRuntimeTargetObservationRefused {
-        cause: "unsupported uname kernel for npm platform" as NonEmptyStr,
+        cause: "unsupported uname kernel for npm platform" as std.types.NonEmptyStr,
       }
     Present { value: os_v } =>
       match cpu {
         Absent =>
           CodexNpmRuntimeTargetObservationRefused {
-            cause: "unsupported uname machine for npm platform" as NonEmptyStr,
+            cause: "unsupported uname machine for npm platform" as std.types.NonEmptyStr,
           }
         Present { value: cpu_v } =>
           CodexNpmRuntimeTargetObserved {
@@ -526,77 +435,77 @@ fn codex_map_uname_to_npm_target(
 }
 
 fn observe_codex_npm_runtime_target() -> CodexNpmRuntimeTargetObservation {
-  let kernel = shell.Uname.KernelName()
-  let machine = shell.Uname.Machine()
+  let kernel = extdeps.shell.shell.Uname.KernelName()
+  let machine = extdeps.shell.shell.Uname.Machine()
   if kernel.success == false {
     CodexNpmRuntimeTargetObservationRefused {
-      cause: "uname -s failed" as NonEmptyStr,
+      cause: "uname -s failed" as std.types.NonEmptyStr,
     }
   } else if machine.success == false {
     CodexNpmRuntimeTargetObservationRefused {
-      cause: "uname -m failed" as NonEmptyStr,
+      cause: "uname -m failed" as std.types.NonEmptyStr,
     }
   } else {
     codex_map_uname_to_npm_target(kernel: kernel.name, machine: machine.machine)
   }
 }
 
-fn codex_platform_lock_path_key(target: CodexNpmRuntimeTarget) -> NonEmptyStr? {
+fn codex_platform_lock_path_key(target: CodexNpmRuntimeTarget) -> std.types.NonEmptyStr? {
   if (target.os as String) == "linux" && (target.cpu as String) == "arm64" {
-    Present { value: "node_modules/@openai/codex-linux-arm64" as NonEmptyStr }
+    Present { value: "node_modules/@openai/codex-linux-arm64" as std.types.NonEmptyStr }
   } else if (target.os as String) == "linux" && (target.cpu as String) == "x64" {
-    Present { value: "node_modules/@openai/codex-linux-x64" as NonEmptyStr }
+    Present { value: "node_modules/@openai/codex-linux-x64" as std.types.NonEmptyStr }
   } else if (target.os as String) == "darwin" && (target.cpu as String) == "arm64" {
-    Present { value: "node_modules/@openai/codex-darwin-arm64" as NonEmptyStr }
+    Present { value: "node_modules/@openai/codex-darwin-arm64" as std.types.NonEmptyStr }
   } else if (target.os as String) == "darwin" && (target.cpu as String) == "x64" {
-    Present { value: "node_modules/@openai/codex-darwin-x64" as NonEmptyStr }
+    Present { value: "node_modules/@openai/codex-darwin-x64" as std.types.NonEmptyStr }
   } else if (target.os as String) == "win32" && (target.cpu as String) == "arm64" {
-    Present { value: "node_modules/@openai/codex-win32-arm64" as NonEmptyStr }
+    Present { value: "node_modules/@openai/codex-win32-arm64" as std.types.NonEmptyStr }
   } else if (target.os as String) == "win32" && (target.cpu as String) == "x64" {
-    Present { value: "node_modules/@openai/codex-win32-x64" as NonEmptyStr }
+    Present { value: "node_modules/@openai/codex-win32-x64" as std.types.NonEmptyStr }
   } else {
     none
   }
 }
 
-fn codex_native_executable_rel(target: CodexNpmRuntimeTarget) -> NonEmptyStr? {
+fn codex_native_executable_rel(target: CodexNpmRuntimeTarget) -> std.types.NonEmptyStr? {
   if (target.os as String) == "linux" && (target.cpu as String) == "arm64" {
     Present {
-      value: "node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/bin/codex" as NonEmptyStr,
+      value: "node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/bin/codex" as std.types.NonEmptyStr,
     }
   } else if (target.os as String) == "linux" && (target.cpu as String) == "x64" {
     Present {
-      value: "node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex" as NonEmptyStr,
+      value: "node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex" as std.types.NonEmptyStr,
     }
   } else if (target.os as String) == "darwin" && (target.cpu as String) == "arm64" {
     Present {
-      value: "node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex" as NonEmptyStr,
+      value: "node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex" as std.types.NonEmptyStr,
     }
   } else if (target.os as String) == "darwin" && (target.cpu as String) == "x64" {
     Present {
-      value: "node_modules/@openai/codex-darwin-x64/vendor/x86_64-apple-darwin/bin/codex" as NonEmptyStr,
+      value: "node_modules/@openai/codex-darwin-x64/vendor/x86_64-apple-darwin/bin/codex" as std.types.NonEmptyStr,
     }
   } else {
     none
   }
 }
 
-fn codex_linux_arm64_native_executable_rel() -> NonEmptyStr? {
+fn codex_linux_arm64_native_executable_rel() -> std.types.NonEmptyStr? {
   codex_native_executable_rel(
     target: CodexNpmRuntimeTarget {
-      os: "linux" as NonEmptyStr,
-      cpu: "arm64" as NonEmptyStr,
+      os: "linux" as std.types.NonEmptyStr,
+      cpu: "arm64" as std.types.NonEmptyStr,
     },
   )
 }
 
-fn codex_bundled_executable_for_srv1() -> FilePath? {
+fn codex_bundled_executable_for_srv1() -> std.types.FilePath? {
   match codex_linux_arm64_native_executable_rel() {
     Absent => none
     Present { value: rel } =>
       Present {
-        value: codex_bundled_executable_at_current_link(
-          release_parent: srv1_codex_runtime_release_root,
+        value: gunbc.codex_runtime_paths.codex_bundled_executable_at_current_link(
+          release_parent: gunbc.codex_runtime_paths.srv1_codex_runtime_release_root,
           native_executable_rel: rel,
         )
       }
@@ -605,19 +514,19 @@ fn codex_bundled_executable_for_srv1() -> FilePath? {
 
 type CodexTargetPackageLookup
   = CodexTargetPackageAbsent {
-      key: NonEmptyStr
+      key: std.types.NonEmptyStr
     }
   | CodexTargetPackageUnique {
       node: CodexPackageLockNode
-      artifact: NpmRegistryArtifact
+      artifact: extdeps.npm.NpmRegistryArtifact
     }
   | CodexTargetPackageDuplicate {
-      key: NonEmptyStr
+      key: std.types.NonEmptyStr
       count: Int
     }
   | CodexTargetPackageWrongMetadata {
-      key: NonEmptyStr
-      cause: NonEmptyStr
+      key: std.types.NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
 fn codex_target_package_lookup(
@@ -627,24 +536,24 @@ fn codex_target_package_lookup(
   match codex_platform_lock_path_key(target: target) {
     Absent =>
       CodexTargetPackageWrongMetadata {
-        key: "unsupported-target" as NonEmptyStr,
-        cause: "no exact platform lock-node key for observed os/cpu" as NonEmptyStr,
+        key: "unsupported-target" as std.types.NonEmptyStr,
+        cause: "no exact platform lock-node key for observed os/cpu" as std.types.NonEmptyStr,
       }
     Present { value: path_key } => {
-      let key = NpmRelativeLockPath { key: path_key }
-      match package_lock_lookup_node(graph: graph, key: key) {
-        PackageLockNodeAbsent { key: _ } =>
+      let key = extdeps.npm.NpmRelativeLockPath { key: path_key }
+      match extdeps.package.package_lock_lookup_node(graph: graph, key: key) {
+        extdeps.package.PackageLockNodeAbsent { key: _ } =>
           CodexTargetPackageAbsent { key: path_key }
-        PackageLockNodeDuplicate { key: _, count } =>
+        extdeps.package.PackageLockNodeDuplicate { key: _, count } =>
           CodexTargetPackageDuplicate { key: path_key, count: count }
-        PackageLockNodeUnique { node } =>
+        extdeps.package.PackageLockNodeUnique { node } =>
           match node.selection {
-            NpmRootProject { manifest_identity: _ } =>
+            extdeps.npm.NpmRootProject { manifest_identity: _ } =>
               CodexTargetPackageWrongMetadata {
                 key: path_key,
-                cause: "platform lock-node is root project, not registry artifact" as NonEmptyStr,
+                cause: "platform lock-node is root project, not registry artifact" as std.types.NonEmptyStr,
               }
-            NpmRegistrySelected { artifact } =>
+            extdeps.npm.NpmRegistrySelected { artifact } =>
               CodexTargetPackageUnique { node: node, artifact: artifact }
           }
       }
@@ -655,46 +564,46 @@ fn codex_target_package_lookup(
 type CodexSelectedNodeAdmission
   = CodexSelectedNodeAdmitted {
       node: CodexPackageLockNode
-      artifact: NpmRegistryArtifact
-      lock_node_key: NonEmptyStr
+      artifact: extdeps.npm.NpmRegistryArtifact
+      lock_node_key: std.types.NonEmptyStr
     }
   | CodexSelectedNodeInstallScriptRefused {
-      lock_node_key: NonEmptyStr
+      lock_node_key: std.types.NonEmptyStr
     }
   | CodexSelectedNodeIdentityRefused {
-      lock_node_key: NonEmptyStr
-      cause: NonEmptyStr
+      lock_node_key: std.types.NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
-fn list_contains_str(xs: List<NonEmptyStr>, needle: NonEmptyStr) -> Bool {
+fn list_contains_str(xs: std.types.List<std.types.NonEmptyStr>, needle: std.types.NonEmptyStr) -> Bool {
   xs |> any(x => (x as String) == (needle as String))
 }
 
 fn admit_codex_selected_node(
   node: CodexPackageLockNode,
-  artifact: NpmRegistryArtifact,
-  lock_node_key: NonEmptyStr,
+  artifact: extdeps.npm.NpmRegistryArtifact,
+  lock_node_key: std.types.NonEmptyStr,
   expect_optional: Bool,
-  expect_version: NonEmptyStr,
-  expect_os: NonEmptyStr?,
-  expect_cpu: NonEmptyStr?,
+  expect_version: std.types.NonEmptyStr,
+  expect_os: std.types.NonEmptyStr?,
+  expect_cpu: std.types.NonEmptyStr?,
 ) -> CodexSelectedNodeAdmission {
   if node.metadata.flags.has_install_script {
     CodexSelectedNodeInstallScriptRefused { lock_node_key: lock_node_key }
   } else if artifact.package.name != codex_required_package_name {
     CodexSelectedNodeIdentityRefused {
       lock_node_key: lock_node_key,
-      cause: "package name is not @openai/codex" as NonEmptyStr,
+      cause: "package name is not @openai/codex" as std.types.NonEmptyStr,
     }
   } else if node.metadata.flags.optional != expect_optional {
     CodexSelectedNodeIdentityRefused {
       lock_node_key: lock_node_key,
-      cause: "optional flag does not match first-profile expectation" as NonEmptyStr,
+      cause: "optional flag does not match first-profile expectation" as std.types.NonEmptyStr,
     }
   } else if (artifact.version as String) != (expect_version as String) {
     CodexSelectedNodeIdentityRefused {
       lock_node_key: lock_node_key,
-      cause: "package version is not the pinned Codex 0.146.0 profile identity" as NonEmptyStr,
+      cause: "package version is not the pinned Codex 0.146.0 profile identity" as std.types.NonEmptyStr,
     }
   } else if codex_registry_locator_matches_version(
     locator: artifact.resolved.locator,
@@ -702,7 +611,7 @@ fn admit_codex_selected_node(
   ) == false {
     CodexSelectedNodeIdentityRefused {
       lock_node_key: lock_node_key,
-      cause: "resolved locator does not match expected Codex registry tarball identity" as NonEmptyStr,
+      cause: "resolved locator does not match expected Codex registry tarball identity" as std.types.NonEmptyStr,
     }
   } else {
       match expect_os {
@@ -717,18 +626,18 @@ fn admit_codex_selected_node(
             Absent =>
               CodexSelectedNodeIdentityRefused {
                 lock_node_key: lock_node_key,
-                cause: "platform cpu expectation missing" as NonEmptyStr,
+                cause: "platform cpu expectation missing" as std.types.NonEmptyStr,
               }
             Present { value: cpu_v } =>
               if list_contains_str(xs: node.metadata.platform.os, needle: os_v) == false {
                 CodexSelectedNodeIdentityRefused {
                   lock_node_key: lock_node_key,
-                  cause: "platform os metadata does not match selected target" as NonEmptyStr,
+                  cause: "platform os metadata does not match selected target" as std.types.NonEmptyStr,
                 }
               } else if list_contains_str(xs: node.metadata.platform.cpu, needle: cpu_v) == false {
                 CodexSelectedNodeIdentityRefused {
                   lock_node_key: lock_node_key,
-                  cause: "platform cpu metadata does not match selected target" as NonEmptyStr,
+                  cause: "platform cpu metadata does not match selected target" as std.types.NonEmptyStr,
                 }
               } else {
                 CodexSelectedNodeAdmitted {
@@ -747,8 +656,8 @@ type CodexExactTargetClosure
       wrapper: CodexSelectedNodeAdmission
       platform: CodexSelectedNodeAdmission
       target: CodexNpmRuntimeTarget
-      platform_lock_key: NonEmptyStr
-      native_executable_rel: NonEmptyStr
+      platform_lock_key: std.types.NonEmptyStr
+      native_executable_rel: std.types.NonEmptyStr
     }
   | CodexExactTargetClosureWrapperRefused {
       lookup: CodexWrapperLookup
@@ -757,11 +666,11 @@ type CodexExactTargetClosure
       lookup: CodexTargetPackageLookup
     }
   | CodexExactTargetClosureInstallScriptRefused {
-      lock_node_key: NonEmptyStr
+      lock_node_key: std.types.NonEmptyStr
     }
   | CodexExactTargetClosureIdentityRefused {
-      lock_node_key: NonEmptyStr
-      cause: NonEmptyStr
+      lock_node_key: std.types.NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
   | CodexExactTargetClosureNativePathAbsent {
       target: CodexNpmRuntimeTarget
@@ -802,8 +711,8 @@ fn select_codex_exact_target_closure(
                 Absent =>
                   CodexExactTargetClosurePlatformRefused {
                     lookup: CodexTargetPackageWrongMetadata {
-                      key: "platform" as NonEmptyStr,
-                      cause: "platform node key is root" as NonEmptyStr,
+                      key: "platform" as std.types.NonEmptyStr,
+                      cause: "platform node key is root" as std.types.NonEmptyStr,
                     },
                   }
                 Present { value: plat_key } =>
@@ -859,16 +768,16 @@ fn select_codex_exact_target_closure(
   }
 }
 
-fn lock_path_key_rel(key: NpmLockPathKey) -> NonEmptyStr? {
+fn lock_path_key_rel(key: extdeps.npm.NpmLockPathKey) -> std.types.NonEmptyStr? {
   match key {
-    NpmRootLockPath => none
-    NpmRelativeLockPath { key: rel } => Present { value: rel }
+    extdeps.npm.NpmRootLockPath => none
+    extdeps.npm.NpmRelativeLockPath { key: rel } => Present { value: rel }
   }
 }
 
-data codex_runtime_release_parent: FilePath = srv1_codex_runtime_release_root
+data codex_runtime_release_parent: std.types.FilePath = gunbc.codex_runtime_paths.srv1_codex_runtime_release_root
 
-data codex_runtime_receipt_sidecar_name: NonEmptyStr = ".gunbc-codex-runtime-receipt" as NonEmptyStr
+data codex_runtime_receipt_sidecar_name: std.types.NonEmptyStr = ".gunbc-codex-runtime-receipt" as std.types.NonEmptyStr
 
 type AdmittedCodexRuntimeSource {
   manifest_bytes: String
@@ -884,49 +793,49 @@ fn admitted_and_executed_lock_bytes_agree(
 
 type PackageTreeEntryKind
   = PackageTreeRegularFile {
-      content_digest: Sha512Digest
+      content_digest: std.content_hash.Sha512Digest
     }
   | PackageTreeSymlink {
-      target: NonEmptyStr
+      target: std.types.NonEmptyStr
     }
 
 type PackageTreeEntryReceipt {
-  rel_path: NonEmptyStr
-  mode_octal: NonEmptyStr
+  rel_path: std.types.NonEmptyStr
+  mode_octal: std.types.NonEmptyStr
   kind: PackageTreeEntryKind
 }
 
 type PackageMaterializedTreeReceipt {
-  entries: List<PackageTreeEntryReceipt>
-  tree_identity: ContentHash
+  entries: std.types.List<PackageTreeEntryReceipt>
+  tree_identity: std.content_hash.ContentHash
 }
 
 type CodexBuildToolchainReceipt {
-  npm_cli_version: NonEmptyStr
-  node_version: NonEmptyStr
+  npm_cli_version: std.types.NonEmptyStr
+  node_version: std.types.NonEmptyStr
 }
 
 type CodexRuntimeBundleReceipt {
-  manifest_digest: Sha512Digest
-  lock_digest: Sha512Digest
+  manifest_digest: std.content_hash.Sha512Digest
+  lock_digest: std.content_hash.Sha512Digest
   target: CodexNpmRuntimeTarget
-  admitted_packages: List<AdmittedPackageArtifactReceipt>
-  admitted_package_set_identity: ContentHash
+  admitted_packages: std.types.List<AdmittedPackageArtifactReceipt>
+  admitted_package_set_identity: std.content_hash.ContentHash
   materialized_tree: PackageMaterializedTreeReceipt
-  native_executable_digest: Sha512Digest
+  native_executable_digest: std.content_hash.Sha512Digest
   toolchain: CodexBuildToolchainReceipt
-  protocol_schema_identity: ContentHash
-  receipt_identity: ContentHash
+  protocol_schema_identity: std.content_hash.ContentHash
+  receipt_identity: std.content_hash.ContentHash
 }
 
 type CodexRuntimeBundle {
-  root: FilePath
-  native_executable_rel: NonEmptyStr
-  wrapper_executable_rel: NonEmptyStr
-  platform_package_rel: NonEmptyStr
+  root: std.types.FilePath
+  native_executable_rel: std.types.NonEmptyStr
+  wrapper_executable_rel: std.types.NonEmptyStr
+  platform_package_rel: std.types.NonEmptyStr
   target: CodexNpmRuntimeTarget
-  admitted_packages: List<AdmittedPackageArtifactReceipt>
-  admitted_package_set_identity: ContentHash
+  admitted_packages: std.types.List<AdmittedPackageArtifactReceipt>
+  admitted_package_set_identity: std.content_hash.ContentHash
   receipt: CodexRuntimeBundleReceipt
 }
 
@@ -952,10 +861,10 @@ fn admitted_package_receipt_canonical_line(
 }
 
 fn sort_admitted_packages_by_lock_key(
-  receipts: List<AdmittedPackageArtifactReceipt>,
-) -> List<AdmittedPackageArtifactReceipt> {
+  receipts: std.types.List<AdmittedPackageArtifactReceipt>,
+) -> std.types.List<AdmittedPackageArtifactReceipt> {
   match receipts.skip(n: 0).first() {
-    Absent => [] as List<AdmittedPackageArtifactReceipt>
+    Absent => [] as std.types.List<AdmittedPackageArtifactReceipt>
     Present { value: a } =>
       match receipts.skip(n: 1).first() {
         Absent => [a]
@@ -970,13 +879,13 @@ fn sort_admitted_packages_by_lock_key(
 }
 
 fn observe_admitted_package_set_identity(
-  receipts: List<AdmittedPackageArtifactReceipt>,
-  staging_dir: FilePath,
-) -> ContentHash? {
+  receipts: std.types.List<AdmittedPackageArtifactReceipt>,
+  staging_dir: std.types.FilePath,
+) -> std.content_hash.ContentHash? {
   let ordered = sort_admitted_packages_by_lock_key(receipts: receipts)
   let lines = fold(
     ordered,
-    init: [] as List<String>,
+    init: [] as std.types.List<String>,
     f: (acc, receipt) =>
       acc |> list_push(
         concat(admitted_package_receipt_canonical_line(receipt: receipt), "\n"),
@@ -984,36 +893,36 @@ fn observe_admitted_package_set_identity(
   )
   let body = join(lines, "")
   let path = concat(staging_dir as String, "/admitted-package-set.canonical")
-  let wrote = Filesystem.Write(path: path, content: body)
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: body)
   if wrote.success == false {
     none
   } else {
-    match sha512sum_observe_file(path: path as FilePath) {
-      Sha512FileObserved { digest } =>
-        Present { value: as_content_hash_sha512(digest: digest) }
-      Sha512FileObservationRefused { cause: _ } => none
+    match extdeps.tools.sha512sum.sha512sum_observe_file(path: path as std.types.FilePath) {
+      extdeps.tools.sha512sum.Sha512FileObserved { digest } =>
+        Present { value: std.content_hash.as_content_hash_sha512(digest: digest) }
+      extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: _ } => none
     }
   }
 }
 
-fn observe_file_sha512(path: FilePath) -> Sha512Digest? {
-  match sha512sum_observe_file(path: path) {
-    Sha512FileObserved { digest } => Present { value: digest }
-    Sha512FileObservationRefused { cause: _ } => none
+fn observe_file_sha512(path: std.types.FilePath) -> std.content_hash.Sha512Digest? {
+  match extdeps.tools.sha512sum.sha512sum_observe_file(path: path) {
+    extdeps.tools.sha512sum.Sha512FileObserved { digest } => Present { value: digest }
+    extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: _ } => none
   }
 }
 
-fn content_hash_sha512_hex(hash: ContentHash) -> String? {
+fn content_hash_sha512_hex(hash: std.content_hash.ContentHash) -> String? {
   match hash {
-    Sha512Hash(digest) => Present { value: digest.hex as String }
-    Fnv1a64(_) => none
-    Sha256Hash(_) => none
-    Sha1Hash(_) => none
+    std.content_hash.Sha512Hash(digest) => Present { value: digest.hex as String }
+    std.content_hash.Fnv1a64(_) => none
+    std.content_hash.Sha256Hash(_) => none
+    std.content_hash.Sha1Hash(_) => none
   }
 }
 
-fn observe_npm_cli_version() -> NonEmptyStr? {
-  let observed = npm.Cli.Version()
+fn observe_npm_cli_version() -> std.types.NonEmptyStr? {
+  let observed = extdeps.tools.npm.npm.Cli.Version()
   if observed.success == false {
     none
   } else {
@@ -1021,13 +930,13 @@ fn observe_npm_cli_version() -> NonEmptyStr? {
     if trimmed == "" {
       none
     } else {
-      Present { value: trimmed as NonEmptyStr }
+      Present { value: trimmed as std.types.NonEmptyStr }
     }
   }
 }
 
-fn observe_node_cli_version() -> NonEmptyStr? {
-  let observed = nodejs.Cli.Version()
+fn observe_node_cli_version() -> std.types.NonEmptyStr? {
+  let observed = extdeps.tools.node.nodejs.Cli.Version()
   if observed.success == false {
     none
   } else {
@@ -1035,7 +944,7 @@ fn observe_node_cli_version() -> NonEmptyStr? {
     if trimmed == "" {
       none
     } else {
-      Present { value: trimmed as NonEmptyStr }
+      Present { value: trimmed as std.types.NonEmptyStr }
     }
   }
 }
@@ -1086,21 +995,21 @@ fn package_tree_entry_canonical_line(entry: PackageTreeEntryReceipt) -> String {
 
 type PackageMaterializedTreeObservation
   = PackageMaterializedTreeObserved { receipt: PackageMaterializedTreeReceipt }
-  | PackageMaterializedTreeObservationRefused { cause: NonEmptyStr }
+  | PackageMaterializedTreeObservationRefused { cause: std.types.NonEmptyStr }
 
 fn observe_package_materialized_tree(
-  root: FilePath,
-  work_dir: FilePath,
+  root: std.types.FilePath,
+  work_dir: std.types.FilePath,
 ) -> PackageMaterializedTreeObservation {
-  let listed = shell.Find.FilesAndSymlinksWithMode(root: root)
+  let listed = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: root)
   if listed.success == false {
     PackageMaterializedTreeObservationRefused {
-      cause: "installed-tree enumeration command failed" as NonEmptyStr,
+      cause: "installed-tree enumeration command failed" as std.types.NonEmptyStr,
     }
   } else {
     let rows = fold(
       split(s: listed.stdout, delimiter: "\n"),
-      init: [] as List<String>,
+      init: [] as std.types.List<String>,
       f: (acc, line) =>
         if line == "" {
           acc
@@ -1108,9 +1017,10 @@ fn observe_package_materialized_tree(
           acc |> list_push(line)
         },
     )
+    let entries_start: std.types.List<gunbc.package_delivery.PackageTreeEntryReceipt>? = std.optional.Present { value: [] }
     let entries_acc = fold(
       rows,
-      init: Present { value: [] as List<PackageTreeEntryReceipt> },
+      init: entries_start,
       f: (acc, row) => match acc {
         Absent => none
         Present { value: so_far } => {
@@ -1128,14 +1038,14 @@ fn observe_package_materialized_tree(
                         Present { value: so_far }
                       } else if kind_ch == "f" {
                         let abs = concat(root as String, concat("/", rel))
-                        match observe_file_sha512(path: abs as FilePath) {
+                        match observe_file_sha512(path: abs as std.types.FilePath) {
                           Absent => none
                           Present { value: digest } =>
                             Present {
                               value: so_far |> list_push(
                                 PackageTreeEntryReceipt {
-                                  rel_path: rel as NonEmptyStr,
-                                  mode_octal: mode as NonEmptyStr,
+                                  rel_path: rel as std.types.NonEmptyStr,
+                                  mode_octal: mode as std.types.NonEmptyStr,
                                   kind: PackageTreeRegularFile { content_digest: digest },
                                 },
                               ),
@@ -1151,10 +1061,10 @@ fn observe_package_materialized_tree(
                               Present {
                                 value: so_far |> list_push(
                                   PackageTreeEntryReceipt {
-                                    rel_path: rel as NonEmptyStr,
-                                    mode_octal: mode as NonEmptyStr,
+                                    rel_path: rel as std.types.NonEmptyStr,
+                                    mode_octal: mode as std.types.NonEmptyStr,
                                     kind: PackageTreeSymlink {
-                                      target: target as NonEmptyStr,
+                                      target: target as std.types.NonEmptyStr,
                                     },
                                   },
                                 ),
@@ -1173,7 +1083,7 @@ fn observe_package_materialized_tree(
     match entries_acc {
       Absent =>
         PackageMaterializedTreeObservationRefused {
-          cause: "installed-tree row could not be interpreted" as NonEmptyStr,
+          cause: "installed-tree row could not be interpreted" as std.types.NonEmptyStr,
         }
       Present { value: entries } => {
         let body = fold(
@@ -1183,21 +1093,21 @@ fn observe_package_materialized_tree(
             concat(acc, concat(package_tree_entry_canonical_line(entry: entry), "\n")),
         )
         let path = concat(work_dir as String, "/materialized-tree.canonical")
-        let wrote = Filesystem.Write(path: path, content: body)
+        let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: body)
         if wrote.success == false {
           PackageMaterializedTreeObservationRefused {
-            cause: "canonical installed-tree listing could not be written" as NonEmptyStr,
+            cause: "canonical installed-tree listing could not be written" as std.types.NonEmptyStr,
           }
         } else {
-          match sha512sum_observe_file(path: path as FilePath) {
-            Sha512FileObserved { digest } =>
+          match extdeps.tools.sha512sum.sha512sum_observe_file(path: path as std.types.FilePath) {
+            extdeps.tools.sha512sum.Sha512FileObserved { digest } =>
               PackageMaterializedTreeObserved {
                 receipt: PackageMaterializedTreeReceipt {
                   entries: entries,
-                  tree_identity: as_content_hash_sha512(digest: digest),
+                  tree_identity: std.content_hash.as_content_hash_sha512(digest: digest),
                 },
               }
-            Sha512FileObservationRefused { cause: digest_cause } =>
+            extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: digest_cause } =>
               PackageMaterializedTreeObservationRefused { cause: digest_cause }
           }
         }
@@ -1206,10 +1116,11 @@ fn observe_package_materialized_tree(
   }
 }
 
-fn json_object_keys_unique(members: List<JsonKeyValue>) -> Bool {
+fn json_object_keys_unique(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> Bool {
+  let seen_start: std.types.Set<String>? = std.optional.Present { value: empty_set() }
   match fold(
     members,
-    init: Present { value: empty_set() as Set<String> },
+    init: seen_start,
     f: (acc, m) => match acc {
       Absent => none
       Present { value: seen } =>
@@ -1225,20 +1136,20 @@ fn json_object_keys_unique(members: List<JsonKeyValue>) -> Bool {
   }
 }
 
-fn sort_json_members_by_key(members: List<JsonKeyValue>) -> List<JsonKeyValue> {
+fn sort_json_members_by_key(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   sort_by(members, m => m.key)
 }
 
-fn canonicalize_json_value(v: JsonValue) -> JsonValue? {
+fn canonicalize_json_value(v: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue? {
   match v {
-    JsonNull => Present { value: JsonNull }
-    JsonBool { value: b } => Present { value: JsonBool { value: b } }
-    JsonNumber { lexeme: l } => Present { value: JsonNumber { lexeme: l } }
-    JsonString { value: s } => Present { value: JsonString { value: s } }
-    JsonArray { elements } => {
+    extdeps.languages.json.emit.JsonNull => Present { value: extdeps.languages.json.emit.JsonNull }
+    extdeps.languages.json.emit.JsonBool { value: b } => Present { value: extdeps.languages.json.emit.JsonBool { value: b } }
+    extdeps.languages.json.emit.JsonNumber { lexeme: l } => Present { value: extdeps.languages.json.emit.JsonNumber { lexeme: l } }
+    extdeps.languages.json.emit.JsonString { value: s } => Present { value: extdeps.languages.json.emit.JsonString { value: s } }
+    extdeps.languages.json.emit.JsonArray { elements } => {
       let mapped = fold(
         elements,
-        init: Present { value: [] as List<JsonValue> },
+        init: Present { value: [] as std.types.List<extdeps.languages.json.emit.JsonValue> },
         f: (acc, el) => match acc {
           Absent => none
           Present { value: so_far } =>
@@ -1250,17 +1161,17 @@ fn canonicalize_json_value(v: JsonValue) -> JsonValue? {
       )
       match mapped {
         Absent => none
-        Present { value: els } => Present { value: JsonArray { elements: els } }
+        Present { value: els } => Present { value: extdeps.languages.json.emit.JsonArray { elements: els } }
       }
     }
-    JsonObject { members } => {
+    extdeps.languages.json.emit.JsonObject { members } => {
       if json_object_keys_unique(members: members) == false {
         none
       } else {
         let sorted = sort_json_members_by_key(members: members)
         let mapped = fold(
           sorted,
-          init: Present { value: [] as List<JsonKeyValue> },
+          init: Present { value: [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue> },
           f: (acc, m) => match acc {
             Absent => none
             Present { value: so_far } =>
@@ -1270,7 +1181,7 @@ fn canonicalize_json_value(v: JsonValue) -> JsonValue? {
                   Present {
                     value: list_push(
                       so_far,
-                      JsonKeyValue { key: m.key, value: cv },
+                      extdeps.languages.json.emit.JsonKeyValue { key: m.key, value: cv },
                     ),
                   }
               }
@@ -1278,7 +1189,7 @@ fn canonicalize_json_value(v: JsonValue) -> JsonValue? {
         )
         match mapped {
           Absent => none
-          Present { value: ms } => Present { value: JsonObject { members: ms } }
+          Present { value: ms } => Present { value: extdeps.languages.json.emit.JsonObject { members: ms } }
         }
       }
     }
@@ -1298,27 +1209,27 @@ fn protocol_schema_relative_path(abs_s: String, schema_prefix: String) -> String
 }
 
 fn protocol_schema_canonical_staging_path(
-  work_dir: FilePath,
+  work_dir: std.types.FilePath,
   rel: String,
-) -> FilePath {
+) -> std.types.FilePath {
   concat(
     work_dir as String,
     concat(
       "/schema-canonical/",
       concat(
-        content_hash_atom(value: rel as NonEmptyStr).digest as String,
+        std.content_hash.content_hash_atom(value: rel as std.types.NonEmptyStr).digest as String,
         ".canonical.json",
       ),
     ),
-  ) as FilePath
+  ) as std.types.FilePath
 }
 
 fn append_text_to_file(path: String, extra: String) -> Bool {
-  let existing = Filesystem.Read(path: path)
+  let existing = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if existing.success == false {
     false
   } else {
-    Filesystem.Write(path: path, content: concat(existing.content, extra)).success
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: concat(existing.content, extra)).success
   }
 }
 
@@ -1347,34 +1258,34 @@ fn protocol_schema_bundle_file_standing_text(standing: ProtocolSchemaBundleFileS
 fn protocol_schema_process_file_for_bundle(
   abs_s: String,
   schema_prefix: String,
-  work_dir: FilePath,
+  work_dir: std.types.FilePath,
   manifest_path: String,
 ) -> ProtocolSchemaBundleFileStanding {
   let rel = protocol_schema_relative_path(abs_s: abs_s, schema_prefix: schema_prefix)
-  let raw = Filesystem.Read(path: abs_s)
+  let raw = extdeps.filesystem.filesystem_io.Filesystem.Read(path: abs_s)
   if raw.success == false {
     BundleFileUnreadable { path: abs_s }
   } else {
-    match parse_json_document(s: raw.content) {
-      JsonDocumentUnreadable { gap: _ } => BundleFileNotDecodable { path: abs_s }
-      JsonDocumentParsed { value: parsed } =>
+    match extdeps.languages.json.parse.parse_json_document(s: raw.content) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => BundleFileNotDecodable { path: abs_s }
+      extdeps.languages.json.parse.JsonDocumentParsed { value: parsed } =>
         match canonicalize_json_value(v: parsed) {
           Absent => BundleFileNotCanonicalizable { path: abs_s }
           Present { value: canon } => {
-            let canon_body = serialize_json(v: canon)
+            let canon_body = extdeps.languages.json.emit.serialize_json(v: canon)
             let canon_path = protocol_schema_canonical_staging_path(
               work_dir: work_dir,
               rel: rel,
             )
-            let wrote_canon = Filesystem.Write(
+            let wrote_canon = extdeps.filesystem.filesystem_io.Filesystem.Write(
               path: canon_path as String,
               content: canon_body,
             ).success
             if wrote_canon == false {
               BundleFileCanonicalWriteRefused { path: canon_path as String }
             } else {
-              match sha512sum_observe_file(path: canon_path) {
-                Sha512FileObserved { digest } =>
+              match extdeps.tools.sha512sum.sha512sum_observe_file(path: canon_path) {
+                extdeps.tools.sha512sum.Sha512FileObserved { digest } =>
                   if append_text_to_file(
                     path: manifest_path,
                     extra: concat(
@@ -1386,7 +1297,7 @@ fn protocol_schema_process_file_for_bundle(
                   } else {
                     BundleFileManifestAppendRefused { path: manifest_path }
                   }
-                Sha512FileObservationRefused { cause: _ } =>
+                extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: _ } =>
                   BundleFileDigestRefused { path: canon_path as String }
               }
             }
@@ -1396,36 +1307,36 @@ fn protocol_schema_process_file_for_bundle(
   }
 }
 type ProtocolSchemaIdentityObservation
-  = ProtocolSchemaIdentified { identity: ContentHash }
-  | ProtocolSchemaObservationRefused { cause: NonEmptyStr }
+  = ProtocolSchemaIdentified { identity: std.content_hash.ContentHash }
+  | ProtocolSchemaObservationRefused { cause: std.types.NonEmptyStr }
 
 fn observe_protocol_schema_identity(
-  native_executable: FilePath,
-  work_dir: FilePath,
+  native_executable: std.types.FilePath,
+  work_dir: std.types.FilePath,
 ) -> ProtocolSchemaIdentityObservation {
-  let schema_dir = concat(work_dir as String, "/protocol-schema") as FilePath
-  let made = shell.Mkdir.Parents(path: schema_dir)
+  let schema_dir = concat(work_dir as String, "/protocol-schema") as std.types.FilePath
+  let made = extdeps.shell.shell.Mkdir.Parents(path: schema_dir)
   if made.success == false {
     ProtocolSchemaObservationRefused {
-      cause: "protocol schema staging directory could not be created" as NonEmptyStr,
+      cause: "protocol schema staging directory could not be created" as std.types.NonEmptyStr,
     }
   } else {
-    let gen = codex_app_server.Cli.GenerateJsonSchema(
-      executable: CodexAppServerExecutable { path: native_executable },
+    let gen = extdeps.llm.codex_app_server.codex_app_server.Cli.GenerateJsonSchema(
+      executable: extdeps.llm.codex_app_server.CodexAppServerExecutable { path: native_executable },
       output_dir: schema_dir,
     )
     if gen.success == false {
       ProtocolSchemaObservationRefused {
-        cause: "the vendored executable refused to generate its protocol schema" as NonEmptyStr,
+        cause: "the vendored executable refused to generate its protocol schema" as std.types.NonEmptyStr,
       }
     } else {
-      let listed = shell.Find.FilesByNameSorted(
+      let listed = extdeps.shell.shell.Find.FilesByNameSorted(
         root: schema_dir,
-        name_glob: "*.json" as NonEmptyStr,
+        name_glob: "*.json" as std.types.NonEmptyStr,
       )
       if listed.success == false {
         ProtocolSchemaObservationRefused {
-          cause: "the generated protocol schema directory could not be listed" as NonEmptyStr,
+          cause: "the generated protocol schema directory could not be listed" as std.types.NonEmptyStr,
         }
       } else {
         let abs_paths = filter(
@@ -1434,25 +1345,25 @@ fn observe_protocol_schema_identity(
         )
         if count(abs_paths) == 0 {
           ProtocolSchemaObservationRefused {
-            cause: "the vendored executable generated no protocol schema files" as NonEmptyStr,
+            cause: "the vendored executable generated no protocol schema files" as std.types.NonEmptyStr,
           }
         } else {
           let schema_prefix = concat(schema_dir as String, "/")
-          let canon_staging_dir = concat(work_dir as String, "/schema-canonical") as FilePath
-          let made_canon = shell.Mkdir.Parents(path: canon_staging_dir)
+          let canon_staging_dir = concat(work_dir as String, "/schema-canonical") as std.types.FilePath
+          let made_canon = extdeps.shell.shell.Mkdir.Parents(path: canon_staging_dir)
           let manifest_path = concat(
             work_dir as String,
             "/protocol-schema-bundle.manifest",
           )
           if made_canon.success == false {
             ProtocolSchemaObservationRefused {
-              cause: "the canonical staging directory could not be created" as NonEmptyStr,
+              cause: "the canonical staging directory could not be created" as std.types.NonEmptyStr,
             }
           } else {
-            let init_manifest = Filesystem.Write(path: manifest_path, content: "")
+            let init_manifest = extdeps.filesystem.filesystem_io.Filesystem.Write(path: manifest_path, content: "")
             if init_manifest.success == false {
               ProtocolSchemaObservationRefused {
-                cause: "the bundle manifest could not be initialized" as NonEmptyStr,
+                cause: "the bundle manifest could not be initialized" as std.types.NonEmptyStr,
               }
             } else {
               let bundle_standing = fold(
@@ -1480,14 +1391,14 @@ fn observe_protocol_schema_identity(
               )
               match bundle_standing {
                 BundleFileAdmitted =>
-                  match sha512sum_observe_file(path: manifest_path as FilePath) {
-                    Sha512FileObserved { digest } =>
+                  match extdeps.tools.sha512sum.sha512sum_observe_file(path: manifest_path as std.types.FilePath) {
+                    extdeps.tools.sha512sum.Sha512FileObserved { digest } =>
                       ProtocolSchemaIdentified {
-                        identity: as_content_hash_sha512(digest: digest),
+                        identity: std.content_hash.as_content_hash_sha512(digest: digest),
                       }
-                    Sha512FileObservationRefused { cause: _ } =>
+                    extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: _ } =>
                       ProtocolSchemaObservationRefused {
-                        cause: "the bundle manifest digest could not be observed" as NonEmptyStr,
+                        cause: "the bundle manifest digest could not be observed" as std.types.NonEmptyStr,
                       }
                   }
                 BundleFileUnreadable { path: _ } =>
@@ -1495,42 +1406,42 @@ fn observe_protocol_schema_identity(
                     cause: concat(
                       "protocol schema bundle refused: ",
                       protocol_schema_bundle_file_standing_text(standing: bundle_standing),
-                    ) as NonEmptyStr,
+                    ) as std.types.NonEmptyStr,
                   }
                 BundleFileNotDecodable { path: _ } =>
                   ProtocolSchemaObservationRefused {
                     cause: concat(
                       "protocol schema bundle refused: ",
                       protocol_schema_bundle_file_standing_text(standing: bundle_standing),
-                    ) as NonEmptyStr,
+                    ) as std.types.NonEmptyStr,
                   }
                 BundleFileNotCanonicalizable { path: _ } =>
                   ProtocolSchemaObservationRefused {
                     cause: concat(
                       "protocol schema bundle refused: ",
                       protocol_schema_bundle_file_standing_text(standing: bundle_standing),
-                    ) as NonEmptyStr,
+                    ) as std.types.NonEmptyStr,
                   }
                 BundleFileCanonicalWriteRefused { path: _ } =>
                   ProtocolSchemaObservationRefused {
                     cause: concat(
                       "protocol schema bundle refused: ",
                       protocol_schema_bundle_file_standing_text(standing: bundle_standing),
-                    ) as NonEmptyStr,
+                    ) as std.types.NonEmptyStr,
                   }
                 BundleFileDigestRefused { path: _ } =>
                   ProtocolSchemaObservationRefused {
                     cause: concat(
                       "protocol schema bundle refused: ",
                       protocol_schema_bundle_file_standing_text(standing: bundle_standing),
-                    ) as NonEmptyStr,
+                    ) as std.types.NonEmptyStr,
                   }
                 BundleFileManifestAppendRefused { path: _ } =>
                   ProtocolSchemaObservationRefused {
                     cause: concat(
                       "protocol schema bundle refused: ",
                       protocol_schema_bundle_file_standing_text(standing: bundle_standing),
-                    ) as NonEmptyStr,
+                    ) as std.types.NonEmptyStr,
                   }
               }
             }
@@ -1614,41 +1525,41 @@ fn codex_runtime_bundle_receipt_canonical_body(
 
 fn observe_codex_runtime_bundle_receipt_identity(
   receipt_without_identity: CodexRuntimeBundleReceipt,
-  staging_dir: FilePath,
-) -> ContentHash? {
+  staging_dir: std.types.FilePath,
+) -> std.content_hash.ContentHash? {
   match codex_runtime_bundle_receipt_canonical_body(receipt: receipt_without_identity) {
     Absent => none
     Present { value: body } => {
       let path = concat(staging_dir as String, "/codex-runtime-bundle.receipt.canonical")
-      let wrote = Filesystem.Write(path: path, content: body)
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: body)
       if wrote.success == false {
         none
       } else {
-        match sha512sum_observe_file(path: path as FilePath) {
-          Sha512FileObserved { digest } =>
-            Present { value: as_content_hash_sha512(digest: digest) }
-          Sha512FileObservationRefused { cause: _ } => none
+        match extdeps.tools.sha512sum.sha512sum_observe_file(path: path as std.types.FilePath) {
+          extdeps.tools.sha512sum.Sha512FileObserved { digest } =>
+            Present { value: std.content_hash.as_content_hash_sha512(digest: digest) }
+          extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: _ } => none
         }
       }
     }
   }
 }
 
-fn codex_runtime_receipt_sidecar_path(release_root: FilePath) -> FilePath {
+fn codex_runtime_receipt_sidecar_path(release_root: std.types.FilePath) -> std.types.FilePath {
   concat(
     release_root as String,
     concat("/", codex_runtime_receipt_sidecar_name as String),
-  ) as FilePath
+  ) as std.types.FilePath
 }
 
 fn write_codex_runtime_receipt_sidecar(
-  release_root: FilePath,
-  receipt_identity: ContentHash,
+  release_root: std.types.FilePath,
+  receipt_identity: std.content_hash.ContentHash,
 ) -> Bool {
   match content_hash_sha512_hex(hash: receipt_identity) {
     Absent => false
     Present { value: hex } => {
-      let wrote = Filesystem.Write(
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: codex_runtime_receipt_sidecar_path(release_root: release_root) as String,
         content: hex,
       )
@@ -1657,8 +1568,8 @@ fn write_codex_runtime_receipt_sidecar(
   }
 }
 
-fn read_codex_runtime_receipt_sidecar(release_root: FilePath) -> String? {
-  let read = Filesystem.Read(
+fn read_codex_runtime_receipt_sidecar(release_root: std.types.FilePath) -> String? {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(
     path: codex_runtime_receipt_sidecar_path(release_root: release_root) as String,
   )
   if read.success == false {
@@ -1675,59 +1586,59 @@ fn read_codex_runtime_receipt_sidecar(release_root: FilePath) -> String? {
 
 type CodexRuntimeReleaseOutcome
   = CodexRuntimeReleaseReady {
-      root: FilePath
+      root: std.types.FilePath
     }
   | CodexRuntimeReleaseFailed {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
   | CodexRuntimeReleaseReuseMismatch {
-      existing_root: FilePath
-      cause: NonEmptyStr
+      existing_root: std.types.FilePath
+      cause: std.types.NonEmptyStr
     }
 
 fn validate_existing_codex_runtime_release(
-  existing_root: FilePath,
+  existing_root: std.types.FilePath,
   receipt: CodexRuntimeBundleReceipt,
-  native_executable_rel: NonEmptyStr,
+  native_executable_rel: std.types.NonEmptyStr,
   expected_hex: String,
-  scratch_dir: FilePath,
+  scratch_dir: std.types.FilePath,
 ) -> CodexRuntimeReleaseOutcome {
   match read_codex_runtime_receipt_sidecar(release_root: existing_root) {
     Absent =>
       CodexRuntimeReleaseReuseMismatch {
         existing_root: existing_root,
-        cause: "existing release missing receipt sidecar" as NonEmptyStr,
+        cause: "existing release missing receipt sidecar" as std.types.NonEmptyStr,
       }
     Present { value: side_hex } =>
       if side_hex != expected_hex {
         CodexRuntimeReleaseReuseMismatch {
           existing_root: existing_root,
-          cause: "existing release sidecar identity mismatch" as NonEmptyStr,
+          cause: "existing release sidecar identity mismatch" as std.types.NonEmptyStr,
         }
       } else {
         let existing_native = concat(
           existing_root as String,
           concat("/", native_executable_rel as String),
-        ) as FilePath
+        ) as std.types.FilePath
         match observe_file_sha512(path: existing_native) {
           Absent =>
             CodexRuntimeReleaseReuseMismatch {
               existing_root: existing_root,
-              cause: "existing release native digest observation refused" as NonEmptyStr,
+              cause: "existing release native digest observation refused" as std.types.NonEmptyStr,
             }
           Present { value: observed } =>
             if observed.hex != receipt.native_executable_digest.hex {
               CodexRuntimeReleaseReuseMismatch {
                 existing_root: existing_root,
-                cause: "existing release native digest mismatch" as NonEmptyStr,
+                cause: "existing release native digest mismatch" as std.types.NonEmptyStr,
               }
             } else {
-              let native_file = shell.Test.IsFile(path: existing_native)
-              let native_exec = shell.Test.IsExecutable(path: existing_native)
+              let native_file = extdeps.shell.shell.Test.IsFile(path: existing_native)
+              let native_exec = extdeps.shell.shell.Test.IsExecutable(path: existing_native)
               if native_file.is_file == false || native_exec.executable == false {
                 CodexRuntimeReleaseReuseMismatch {
                   existing_root: existing_root,
-                  cause: "existing release native entry is not a regular executable file" as NonEmptyStr,
+                  cause: "existing release native entry is not a regular executable file" as std.types.NonEmptyStr,
                 }
               } else {
                 match observe_package_materialized_tree(
@@ -1744,7 +1655,7 @@ fn validate_existing_codex_runtime_release(
                       Absent =>
                         CodexRuntimeReleaseReuseMismatch {
                           existing_root: existing_root,
-                          cause: "existing release tree identity is not SHA-512" as NonEmptyStr,
+                          cause: "existing release tree identity is not SHA-512" as std.types.NonEmptyStr,
                         }
                       Present { value: tree_hex } =>
                         match content_hash_sha512_hex(
@@ -1753,13 +1664,13 @@ fn validate_existing_codex_runtime_release(
                           Absent =>
                             CodexRuntimeReleaseReuseMismatch {
                               existing_root: existing_root,
-                              cause: "expected receipt tree identity is not SHA-512" as NonEmptyStr,
+                              cause: "expected receipt tree identity is not SHA-512" as std.types.NonEmptyStr,
                             }
                           Present { value: expected_tree_hex } =>
                             if tree_hex != expected_tree_hex {
                               CodexRuntimeReleaseReuseMismatch {
                                 existing_root: existing_root,
-                                cause: "existing release tree identity mismatch" as NonEmptyStr,
+                                cause: "existing release tree identity mismatch" as std.types.NonEmptyStr,
                               }
                             } else {
                               CodexRuntimeReleaseReady { root: existing_root }
@@ -1776,31 +1687,31 @@ fn validate_existing_codex_runtime_release(
 
 type UniquePublishingRelocateOutcome
   = UniquePublishingRelocateReady {
-      path: FilePath
+      path: std.types.FilePath
     }
   | UniquePublishingPlaceholderNotEmpty
   | UniquePublishingRelocateRefused
 
 fn relocate_build_root_to_unique_publishing(
-  build_root: FilePath,
-  parent: FilePath,
+  build_root: std.types.FilePath,
+  parent: std.types.FilePath,
   hex: String,
 ) -> UniquePublishingRelocateOutcome {
   let template = concat(
     parent as String,
     concat("/.", concat(hex, ".publishing.XXXXXX")),
-  ) as FilePath
-  let staged = shell.Mktemp.DirWithTemplate(template: template)
+  ) as std.types.FilePath
+  let staged = extdeps.shell.shell.Mktemp.DirWithTemplate(template: template)
   if staged.success == false {
     UniquePublishingRelocateRefused
   } else {
-    let emptied = shell.Remove.EmptyDirectory(path: staged.path)
+    let emptied = extdeps.shell.shell.Remove.EmptyDirectory(path: staged.path)
     if emptied.success == false {
       UniquePublishingPlaceholderNotEmpty
     } else {
-      let moved = shell.Move.NoReplaceDirectory(source: build_root, destination: staged.path)
+      let moved = extdeps.shell.shell.Move.NoReplaceDirectory(source: build_root, destination: staged.path)
       if moved.success == false {
-        let _ = shell.Remove.RecursiveForce(path: staged.path)
+        let _ = extdeps.shell.shell.Remove.RecursiveForce(path: staged.path)
         UniquePublishingRelocateRefused
       } else {
         UniquePublishingRelocateReady { path: staged.path }
@@ -1810,15 +1721,15 @@ fn relocate_build_root_to_unique_publishing(
 }
 
 fn rename_publishing_noreplace(
-  publishing: FilePath,
-  dest: FilePath,
+  publishing: std.types.FilePath,
+  dest: std.types.FilePath,
 ) -> Bool {
-  shell.Move.NoReplaceDirectory(source: publishing, destination: dest).success
+  extdeps.shell.shell.Move.NoReplaceDirectory(source: publishing, destination: dest).success
 }
 
 fn codex_runtime_release_ready_with_current_link(
-  release_parent: FilePath,
-  root: FilePath,
+  release_parent: std.types.FilePath,
+  root: std.types.FilePath,
 ) -> CodexRuntimeReleaseOutcome {
   if publish_codex_runtime_current_link(
     release_parent: release_parent,
@@ -1827,33 +1738,33 @@ fn codex_runtime_release_ready_with_current_link(
     CodexRuntimeReleaseReady { root: root }
   } else {
     CodexRuntimeReleaseFailed {
-      cause: "codex runtime current symlink publish refused" as NonEmptyStr,
+      cause: "codex runtime current symlink publish refused" as std.types.NonEmptyStr,
     }
   }
 }
 
 fn release_codex_runtime_bundle_immutable(
-  build_root: FilePath,
+  build_root: std.types.FilePath,
   receipt: CodexRuntimeBundleReceipt,
-  native_executable_rel: NonEmptyStr,
-  scratch_dir: FilePath,
-  release_parent: FilePath,
+  native_executable_rel: std.types.NonEmptyStr,
+  scratch_dir: std.types.FilePath,
+  release_parent: std.types.FilePath,
 ) -> CodexRuntimeReleaseOutcome {
   match content_hash_sha512_hex(hash: receipt.receipt_identity) {
     Absent =>
       CodexRuntimeReleaseFailed {
-        cause: "receipt identity is not SHA-512" as NonEmptyStr,
+        cause: "receipt identity is not SHA-512" as std.types.NonEmptyStr,
       }
     Present { value: hex } => {
       let parent = release_parent
-      let made = shell.Mkdir.Parents(path: parent)
+      let made = extdeps.shell.shell.Mkdir.Parents(path: parent)
       if made.success == false {
         CodexRuntimeReleaseFailed {
-          cause: "release parent mkdir refused" as NonEmptyStr,
+          cause: "release parent mkdir refused" as std.types.NonEmptyStr,
         }
       } else {
-        let dest = concat(parent as String, concat("/", hex)) as FilePath
-        let already = shell.Test.IsDirectory(path: dest)
+        let dest = concat(parent as String, concat("/", hex)) as std.types.FilePath
+        let already = extdeps.shell.shell.Test.IsDirectory(path: dest)
         if already.is_directory {
           let validated = validate_existing_codex_runtime_release(
             existing_root: dest,
@@ -1864,7 +1775,7 @@ fn release_codex_runtime_bundle_immutable(
           )
           match validated {
             CodexRuntimeReleaseReady { root } => {
-              let _ = shell.Remove.RecursiveForce(path: build_root)
+              let _ = extdeps.shell.shell.Remove.RecursiveForce(path: build_root)
               codex_runtime_release_ready_with_current_link(
                 release_parent: parent,
                 root: root,
@@ -1886,20 +1797,20 @@ fn release_codex_runtime_bundle_immutable(
           ) {
             UniquePublishingPlaceholderNotEmpty =>
               CodexRuntimeReleaseFailed {
-                cause: "unique publishing staging placeholder was not empty (exclusivity violation, not swept)" as NonEmptyStr,
+                cause: "unique publishing staging placeholder was not empty (exclusivity violation, not swept)" as std.types.NonEmptyStr,
               }
             UniquePublishingRelocateRefused =>
               CodexRuntimeReleaseFailed {
-                cause: "unique publishing staging relocate refused" as NonEmptyStr,
+                cause: "unique publishing staging relocate refused" as std.types.NonEmptyStr,
               }
             UniquePublishingRelocateReady { path: publishing } =>
               if write_codex_runtime_receipt_sidecar(
                 release_root: publishing,
                 receipt_identity: receipt.receipt_identity,
               ) == false {
-                let _ = shell.Remove.RecursiveForce(path: publishing)
+                let _ = extdeps.shell.shell.Remove.RecursiveForce(path: publishing)
                 CodexRuntimeReleaseFailed {
-                  cause: "receipt sidecar write refused on publishing staging" as NonEmptyStr,
+                  cause: "receipt sidecar write refused on publishing staging" as std.types.NonEmptyStr,
                 }
               } else {
                 match validate_existing_codex_runtime_release(
@@ -1919,8 +1830,8 @@ fn release_codex_runtime_bundle_immutable(
                         root: dest,
                       )
                     } else {
-                      let winner = shell.Test.IsDirectory(path: dest)
-                      let _ = shell.Remove.RecursiveForce(path: publishing)
+                      let winner = extdeps.shell.shell.Test.IsDirectory(path: dest)
+                      let _ = extdeps.shell.shell.Remove.RecursiveForce(path: publishing)
                       if winner.is_directory {
                         match validate_existing_codex_runtime_release(
                           existing_root: dest,
@@ -1938,13 +1849,13 @@ fn release_codex_runtime_bundle_immutable(
                         }
                       } else {
                         CodexRuntimeReleaseFailed {
-                          cause: "atomic no-replace rename to content-addressed release refused" as NonEmptyStr,
+                          cause: "atomic no-replace rename to content-addressed release refused" as std.types.NonEmptyStr,
                         }
                       }
                     }
                   }
                   mismatch => {
-                    let _ = shell.Remove.RecursiveForce(path: publishing)
+                    let _ = extdeps.shell.shell.Remove.RecursiveForce(path: publishing)
                     mismatch
                   }
                 }
@@ -1973,39 +1884,39 @@ type CodexRuntimeMaterialization
       acquisition: RegistryArtifactAcquisition
     }
   | CodexRuntimeWorkspaceRefused {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
   | CodexRuntimeCacheSeedRefused {
-      path: FilePath
+      path: std.types.FilePath
       stderr: String
     }
   | CodexRuntimeNpmCiOfflineRefused {
       stderr: String
     }
   | CodexRuntimeExecutableAbsent {
-      path: FilePath
+      path: std.types.FilePath
     }
   | CodexRuntimePlatformPackageAbsent {
-      path: FilePath
+      path: std.types.FilePath
     }
   | CodexRuntimeIdentityObservationRefused
   | CodexRuntimeReceiptObservationRefused {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
   | CodexRuntimeReleaseRefused {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
   | CodexRuntimeMaterializationReuseMismatch {
-      existing_root: FilePath
-      cause: NonEmptyStr
+      existing_root: std.types.FilePath
+      cause: std.types.NonEmptyStr
     }
   | CodexRuntimeHostDependencyRefused {
-      tool: NonEmptyStr
+      tool: std.types.NonEmptyStr
       hint: String
     }
 
 fn require_npm_host_dependency_for_materialization() -> CodexRuntimeMaterialization? {
-  match first_absent_codex_wet_materialization_host_cli_dependency() {
+  match gunbc.host.host_cli_dependency.first_absent_codex_wet_materialization_host_cli_dependency() {
     Present { value: absence } =>
       Present {
         value: CodexRuntimeHostDependencyRefused {
@@ -2026,7 +1937,7 @@ fn codex_runtime_materialization_failure_receipt(
   }
   match outcome {
     CodexRuntimeHostDependencyRefused { tool, hint } =>
-      host_dependency_absent_wire(tool: tool, hint: hint)
+      gunbc.host.host_cli_dependency.host_dependency_absent_wire(tool: tool, hint: hint)
     CodexRuntimeMaterialized { bundle: _ } => generic
     CodexRuntimeLockRefused { admission: _ } => generic
     CodexRuntimeExactClosureRefused { closure: _ } => generic
@@ -2046,39 +1957,39 @@ fn codex_runtime_materialization_failure_receipt(
 
 fn codex_runtime_materialization_refusal_reason(
   outcome: CodexRuntimeMaterialization,
-) -> NonEmptyStr? {
+) -> std.types.NonEmptyStr? {
   match outcome {
     CodexRuntimeMaterialized { bundle: _ } => none
     CodexRuntimeLockRefused { admission: _ } =>
-      Present { value: "codex package-lock admission refused" as NonEmptyStr }
+      Present { value: "codex package-lock admission refused" as std.types.NonEmptyStr }
     CodexRuntimeExactClosureRefused { closure: _ } =>
-      Present { value: "codex exact target closure refused" as NonEmptyStr }
+      Present { value: "codex exact target closure refused" as std.types.NonEmptyStr }
     CodexRuntimeTargetObservationRefused { observation: _ } =>
-      Present { value: "codex npm runtime target observation refused" as NonEmptyStr }
+      Present { value: "codex npm runtime target observation refused" as std.types.NonEmptyStr }
     CodexRuntimeAcquisitionRefused { acquisition: _ } =>
-      Present { value: "codex registry artifact acquisition refused" as NonEmptyStr }
+      Present { value: "codex registry artifact acquisition refused" as std.types.NonEmptyStr }
     CodexRuntimeWorkspaceRefused { cause } => Present { value: cause }
     CodexRuntimeCacheSeedRefused { path: _, stderr: _ } =>
-      Present { value: "codex isolated npm cache seed refused" as NonEmptyStr }
+      Present { value: "codex isolated npm cache seed refused" as std.types.NonEmptyStr }
     CodexRuntimeNpmCiOfflineRefused { stderr: _ } =>
-      Present { value: "codex npm ci --offline --ignore-scripts refused" as NonEmptyStr }
+      Present { value: "codex npm ci --offline --ignore-scripts refused" as std.types.NonEmptyStr }
     CodexRuntimeExecutableAbsent { path: _ } =>
-      Present { value: "codex native executable absent after offline install" as NonEmptyStr }
+      Present { value: "codex native executable absent after offline install" as std.types.NonEmptyStr }
     CodexRuntimePlatformPackageAbsent { path: _ } =>
-      Present { value: "codex platform package directory absent after offline install" as NonEmptyStr }
+      Present { value: "codex platform package directory absent after offline install" as std.types.NonEmptyStr }
     CodexRuntimeIdentityObservationRefused =>
-      Present { value: "codex admitted-package-set identity observation refused" as NonEmptyStr }
+      Present { value: "codex admitted-package-set identity observation refused" as std.types.NonEmptyStr }
     CodexRuntimeReceiptObservationRefused { cause } => Present { value: cause }
     CodexRuntimeReleaseRefused { cause } => Present { value: cause }
     CodexRuntimeMaterializationReuseMismatch { existing_root: _, cause } => Present { value: cause }
     CodexRuntimeHostDependencyRefused { tool: _, hint: _ } =>
-      Present { value: "codex runtime host dependency refused" as NonEmptyStr }
+      Present { value: "codex runtime host dependency refused" as std.types.NonEmptyStr }
   }
 }
 
 type TargetClosureAcquisitionAcc
   = TargetClosureAcquisitionOk {
-      admitted: List<StagedAdmittedPackageArtifact>
+      admitted: std.types.List<StagedAdmittedPackageArtifact>
     }
   | TargetClosureAcquisitionFailed {
       acquisition: RegistryArtifactAcquisition
@@ -2087,19 +1998,19 @@ type TargetClosureAcquisitionAcc
 fn acquire_and_admit_selected_pair(
   wrapper: CodexSelectedNodeAdmission,
   platform: CodexSelectedNodeAdmission,
-  dest_dir: FilePath,
+  dest_dir: std.types.FilePath,
 ) -> TargetClosureAcquisitionAcc {
   match wrapper {
     CodexSelectedNodeInstallScriptRefused { lock_node_key: _ } =>
       TargetClosureAcquisitionFailed {
         acquisition: RegistryArtifactDownloadRefused {
-          locator: "install-script-refused" as NonEmptyStr,
+          locator: "install-script-refused" as std.types.NonEmptyStr,
         },
       }
     CodexSelectedNodeIdentityRefused { lock_node_key: _, cause: _ } =>
       TargetClosureAcquisitionFailed {
         acquisition: RegistryArtifactDownloadRefused {
-          locator: "identity-refused" as NonEmptyStr,
+          locator: "identity-refused" as std.types.NonEmptyStr,
         },
       }
     CodexSelectedNodeAdmitted { node: _, artifact: w_art, lock_node_key: w_key } =>
@@ -2113,13 +2024,13 @@ fn acquire_and_admit_selected_pair(
             CodexSelectedNodeInstallScriptRefused { lock_node_key: _ } =>
               TargetClosureAcquisitionFailed {
                 acquisition: RegistryArtifactDownloadRefused {
-                  locator: "install-script-refused" as NonEmptyStr,
+                  locator: "install-script-refused" as std.types.NonEmptyStr,
                 },
               }
             CodexSelectedNodeIdentityRefused { lock_node_key: _, cause: _ } =>
               TargetClosureAcquisitionFailed {
                 acquisition: RegistryArtifactDownloadRefused {
-                  locator: "identity-refused" as NonEmptyStr,
+                  locator: "identity-refused" as std.types.NonEmptyStr,
                 },
               }
             CodexSelectedNodeAdmitted {
@@ -2145,16 +2056,16 @@ fn acquire_and_admit_selected_pair(
 }
 
 fn seed_npm_cache_from_admitted(
-  cache: FilePath,
-  admitted: List<StagedAdmittedPackageArtifact>,
-) -> FilePath? {
+  cache: std.types.FilePath,
+  admitted: std.types.List<StagedAdmittedPackageArtifact>,
+) -> std.types.FilePath? {
   fold(
     admitted,
     init: none,
     f: (fail, staged) => match fail {
       Present { value: _ } => fail
       Absent => {
-        let added = npm.Cache.Add(
+        let added = extdeps.tools.npm.npm.Cache.Add(
           cache: cache,
           tarball: staged.local_artifact_path,
         )
@@ -2169,10 +2080,10 @@ fn seed_npm_cache_from_admitted(
 }
 
 fn durable_admitted_receipts(
-  staged: List<StagedAdmittedPackageArtifact>,
-) -> List<AdmittedPackageArtifactReceipt> {
+  staged: std.types.List<StagedAdmittedPackageArtifact>,
+) -> std.types.List<AdmittedPackageArtifactReceipt> {
   match staged.skip(n: 0).first() {
-    Absent => [] as List<AdmittedPackageArtifactReceipt>
+    Absent => [] as std.types.List<AdmittedPackageArtifactReceipt>
     Present { value: a } =>
       match staged.skip(n: 1).first() {
         Absent => [a.receipt]
@@ -2182,17 +2093,17 @@ fn durable_admitted_receipts(
 }
 
 fn finish_codex_runtime_materialization_after_install(
-  build_root: FilePath,
-  staging_dir: FilePath,
-  cache_dir: FilePath,
-  man_dest: FilePath,
-  lock_dest: FilePath,
-  native_path: FilePath,
-  native_executable_rel: NonEmptyStr,
-  platform_lock_key: NonEmptyStr,
+  build_root: std.types.FilePath,
+  staging_dir: std.types.FilePath,
+  cache_dir: std.types.FilePath,
+  man_dest: std.types.FilePath,
+  lock_dest: std.types.FilePath,
+  native_path: std.types.FilePath,
+  native_executable_rel: std.types.NonEmptyStr,
+  platform_lock_key: std.types.NonEmptyStr,
   selected_target: CodexNpmRuntimeTarget,
-  staged_admitted: List<StagedAdmittedPackageArtifact>,
-  release_parent: FilePath,
+  staged_admitted: std.types.List<StagedAdmittedPackageArtifact>,
+  release_parent: std.types.FilePath,
 ) -> CodexRuntimeMaterialization {
   let durable = durable_admitted_receipts(staged: staged_admitted)
   match observe_admitted_package_set_identity(
@@ -2204,25 +2115,25 @@ fn finish_codex_runtime_materialization_after_install(
       match observe_file_sha512(path: man_dest) {
         Absent =>
           CodexRuntimeReceiptObservationRefused {
-            cause: "installed manifest digest observation refused" as NonEmptyStr,
+            cause: "installed manifest digest observation refused" as std.types.NonEmptyStr,
           }
         Present { value: man_digest } =>
           match observe_file_sha512(path: lock_dest) {
             Absent =>
               CodexRuntimeReceiptObservationRefused {
-                cause: "installed lock digest observation refused" as NonEmptyStr,
+                cause: "installed lock digest observation refused" as std.types.NonEmptyStr,
               }
             Present { value: lock_digest } =>
               match observe_file_sha512(path: native_path) {
                 Absent =>
                   CodexRuntimeReceiptObservationRefused {
-                    cause: "native executable digest observation refused" as NonEmptyStr,
+                    cause: "native executable digest observation refused" as std.types.NonEmptyStr,
                   }
                 Present { value: native_digest } =>
                   match observe_codex_build_toolchain() {
                     Absent =>
                       CodexRuntimeReceiptObservationRefused {
-                        cause: "npm/node toolchain observation refused" as NonEmptyStr,
+                        cause: "npm/node toolchain observation refused" as std.types.NonEmptyStr,
                       }
                     Present { value: toolchain } =>
                       match observe_protocol_schema_identity(
@@ -2260,7 +2171,7 @@ fn finish_codex_runtime_materialization_after_install(
                               ) {
                                 Absent =>
                                   CodexRuntimeReceiptObservationRefused {
-                                    cause: "receipt identity observation refused" as NonEmptyStr,
+                                    cause: "receipt identity observation refused" as std.types.NonEmptyStr,
                                   }
                                 Present { value: receipt_id } => {
                                   let receipt = CodexRuntimeBundleReceipt {
@@ -2283,8 +2194,8 @@ fn finish_codex_runtime_materialization_after_install(
                                     release_parent: release_parent,
                                   ) {
                                     CodexRuntimeReleaseReady { root: release_root } => {
-                                      let _ = shell.Remove.RecursiveForce(path: staging_dir)
-                                      let _ = shell.Remove.RecursiveForce(path: cache_dir)
+                                      let _ = extdeps.shell.shell.Remove.RecursiveForce(path: staging_dir)
+                                      let _ = extdeps.shell.shell.Remove.RecursiveForce(path: cache_dir)
                                       CodexRuntimeMaterialized {
                                         bundle: CodexRuntimeBundle {
                                           root: release_root,
@@ -2327,8 +2238,8 @@ type CodexRuntimeClosurePrepareOutcome
       wrapper: CodexSelectedNodeAdmission
       platform: CodexSelectedNodeAdmission
       selected_target: CodexNpmRuntimeTarget
-      platform_lock_key: NonEmptyStr
-      native_executable_rel: NonEmptyStr
+      platform_lock_key: std.types.NonEmptyStr
+      native_executable_rel: std.types.NonEmptyStr
     }
   | CodexRuntimeClosurePrepareLockRefused {
       admission: CodexPackageLockAdmission
@@ -2340,14 +2251,14 @@ type CodexRuntimeClosurePrepareOutcome
       closure: CodexExactTargetClosure
     }
   | CodexRuntimeClosurePrepareHostDependencyRefused {
-      tool: NonEmptyStr
+      tool: std.types.NonEmptyStr
       hint: String
     }
 
 fn prepare_codex_runtime_closure(
   source: AdmittedCodexRuntimeSource,
 ) -> CodexRuntimeClosurePrepareOutcome {
-  match first_absent_codex_wet_materialization_host_cli_dependency() {
+  match gunbc.host.host_cli_dependency.first_absent_codex_wet_materialization_host_cli_dependency() {
     Present { value: absence } =>
       CodexRuntimeClosurePrepareHostDependencyRefused {
         tool: absence.tool,
@@ -2406,16 +2317,16 @@ fn materialize_codex_runtime_bundle_through_prepare(
 }
 
 type CodexRuntimePostInstallContext {
-  build_root: FilePath
-  staging_dir: FilePath
-  cache_dir: FilePath
-  man_dest: FilePath
-  lock_dest: FilePath
-  native_path: FilePath
-  native_executable_rel: NonEmptyStr
-  platform_lock_key: NonEmptyStr
+  build_root: std.types.FilePath
+  staging_dir: std.types.FilePath
+  cache_dir: std.types.FilePath
+  man_dest: std.types.FilePath
+  lock_dest: std.types.FilePath
+  native_path: std.types.FilePath
+  native_executable_rel: std.types.NonEmptyStr
+  platform_lock_key: std.types.NonEmptyStr
   selected_target: CodexNpmRuntimeTarget
-  staged_admitted: List<StagedAdmittedPackageArtifact>
+  staged_admitted: std.types.List<StagedAdmittedPackageArtifact>
 }
 
 fn codex_runtime_install_from_prepared(
@@ -2430,7 +2341,7 @@ fn codex_runtime_install_from_prepared(
       platform_lock_key: platform_lock_key,
       native_executable_rel: native_executable_rel,
     } => {
-      let staging = shell.Mktemp.Dir()
+      let staging = extdeps.shell.shell.Mktemp.Dir()
       if staging.success == false {
         none
       } else {
@@ -2441,7 +2352,7 @@ fn codex_runtime_install_from_prepared(
         ) {
           TargetClosureAcquisitionFailed { acquisition: _ } => none
           TargetClosureAcquisitionOk { admitted } => {
-            let cache = shell.Mktemp.Dir()
+            let cache = extdeps.shell.shell.Mktemp.Dir()
             if cache.success == false {
               none
             } else {
@@ -2451,23 +2362,23 @@ fn codex_runtime_install_from_prepared(
               ) {
                 Present { value: _ } => none
                 Absent => {
-                  let build = shell.Mktemp.Dir()
+                  let build = extdeps.shell.shell.Mktemp.Dir()
                   if build.success == false {
                     none
                   } else {
                     let man_dest = concat(
                       build.path as String,
                       "/package.json",
-                    ) as FilePath
+                    ) as std.types.FilePath
                     let lock_dest = concat(
                       build.path as String,
                       "/package-lock.json",
-                    ) as FilePath
-                    let wrote_man = Filesystem.Write(
+                    ) as std.types.FilePath
+                    let wrote_man = extdeps.filesystem.filesystem_io.Filesystem.Write(
                       path: man_dest as String,
                       content: admitted_source.manifest_bytes,
                     )
-                    let wrote_lock = Filesystem.Write(
+                    let wrote_lock = extdeps.filesystem.filesystem_io.Filesystem.Write(
                       path: lock_dest as String,
                       content: admitted_source.lock_bytes,
                     )
@@ -2476,7 +2387,7 @@ fn codex_runtime_install_from_prepared(
                     } else if wrote_lock.success == false {
                       none
                     } else {
-                      let installed = npm.Ci.IgnoreScriptsOffline(
+                      let installed = extdeps.tools.npm.npm.Ci.IgnoreScriptsOffline(
                         workdir: build.path,
                         cache: cache.path,
                       )
@@ -2486,13 +2397,13 @@ fn codex_runtime_install_from_prepared(
                         let native_path = concat(
                           build.path as String,
                           concat("/", native_executable_rel as String),
-                        ) as FilePath
+                        ) as std.types.FilePath
                         let plat_path = concat(
                           build.path as String,
                           concat("/", platform_lock_key as String),
-                        ) as FilePath
-                        let native_present = shell.Test.IsFile(path: native_path)
-                        let plat_present = shell.Test.IsDirectory(path: plat_path)
+                        ) as std.types.FilePath
+                        let native_present = extdeps.shell.shell.Test.IsFile(path: native_path)
+                        let plat_present = extdeps.shell.shell.Test.IsDirectory(path: plat_path)
                         if native_present.is_file == false {
                           none
                         } else if plat_present.is_directory == false {
@@ -2559,9 +2470,9 @@ fn codex_runtime_install_context_from_source(
   }
 }
 
-data protocol_schema_largest_file_rel: NonEmptyStr = "codex_app_server_protocol.schemas.json"
+data protocol_schema_largest_file_rel: std.types.NonEmptyStr = "codex_app_server_protocol.schemas.json"
 
-fn finish_bisect_observe_sha512_file(path: FilePath) -> Bool {
+fn finish_bisect_observe_sha512_file(path: std.types.FilePath) -> Bool {
   match observe_file_sha512(path: path) {
     Present { value: _ } => true
     Absent => false
@@ -2601,16 +2512,16 @@ fn finish_bisect_observe_protocol_schema_identity(
 }
 
 fn finish_bisect_generate_protocol_schema_dir(
-  native_executable: FilePath,
-  work_dir: FilePath,
+  native_executable: std.types.FilePath,
+  work_dir: std.types.FilePath,
 ) -> Bool {
-  let schema_dir = concat(work_dir as String, "/protocol-schema") as FilePath
-  let made = shell.Mkdir.Parents(path: schema_dir)
+  let schema_dir = concat(work_dir as String, "/protocol-schema") as std.types.FilePath
+  let made = extdeps.shell.shell.Mkdir.Parents(path: schema_dir)
   if made.success == false {
     false
   } else {
-    codex_app_server.Cli.GenerateJsonSchema(
-      executable: CodexAppServerExecutable { path: native_executable },
+    extdeps.llm.codex_app_server.codex_app_server.Cli.GenerateJsonSchema(
+      executable: extdeps.llm.codex_app_server.CodexAppServerExecutable { path: native_executable },
       output_dir: schema_dir,
     ).success
   }
@@ -2622,28 +2533,28 @@ type ProtocolSchemaFileStanding
   | SchemaFileNotCanonicalizable
   | SchemaFileUnreadable
 
-fn finish_bisect_parse_protocol_schema_file(path: FilePath) -> ProtocolSchemaFileStanding {
-  let raw = Filesystem.Read(path: path as String)
+fn finish_bisect_parse_protocol_schema_file(path: std.types.FilePath) -> ProtocolSchemaFileStanding {
+  let raw = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
   if raw.success == false {
     SchemaFileUnreadable
   } else {
-    match parse_json_document(s: raw.content) {
-      JsonDocumentUnreadable { gap: _ } => SchemaFileNotDecodable
-      JsonDocumentParsed { value: _ } => SchemaFileConforms
+    match extdeps.languages.json.parse.parse_json_document(s: raw.content) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => SchemaFileNotDecodable
+      extdeps.languages.json.parse.JsonDocumentParsed { value: _ } => SchemaFileConforms
     }
   }
 }
 
 fn finish_bisect_parse_canonicalize_protocol_schema_file(
-  path: FilePath,
+  path: std.types.FilePath,
 ) -> ProtocolSchemaFileStanding {
-  let raw = Filesystem.Read(path: path as String)
+  let raw = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
   if raw.success == false {
     SchemaFileUnreadable
   } else {
-    match parse_json_document(s: raw.content) {
-      JsonDocumentUnreadable { gap: _ } => SchemaFileNotDecodable
-      JsonDocumentParsed { value: parsed } =>
+    match extdeps.languages.json.parse.parse_json_document(s: raw.content) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => SchemaFileNotDecodable
+      extdeps.languages.json.parse.JsonDocumentParsed { value: parsed } =>
         match canonicalize_json_value(v: parsed) {
           Absent => SchemaFileNotCanonicalizable
           Present { value: _ } => SchemaFileConforms
@@ -2653,8 +2564,8 @@ fn finish_bisect_parse_canonicalize_protocol_schema_file(
 }
 
 fn finish_bisect_parse_canonicalize_largest_protocol_schema_file(
-  native_executable: FilePath,
-  work_dir: FilePath,
+  native_executable: std.types.FilePath,
+  work_dir: std.types.FilePath,
 ) -> ProtocolSchemaFileStanding {
   if finish_bisect_generate_protocol_schema_dir(
     native_executable: native_executable,
@@ -2668,14 +2579,14 @@ fn finish_bisect_parse_canonicalize_largest_protocol_schema_file(
         "/protocol-schema/",
         protocol_schema_largest_file_rel as String,
       ),
-    ) as FilePath
+    ) as std.types.FilePath
     finish_bisect_parse_canonicalize_protocol_schema_file(path: schema_path)
   }
 }
 
 fn finish_bisect_parse_largest_protocol_schema_file(
-  native_executable: FilePath,
-  work_dir: FilePath,
+  native_executable: std.types.FilePath,
+  work_dir: std.types.FilePath,
 ) -> ProtocolSchemaFileStanding {
   if finish_bisect_generate_protocol_schema_dir(
     native_executable: native_executable,
@@ -2689,7 +2600,7 @@ fn finish_bisect_parse_largest_protocol_schema_file(
         "/protocol-schema/",
         protocol_schema_largest_file_rel as String,
       ),
-    ) as FilePath
+    ) as std.types.FilePath
     finish_bisect_parse_protocol_schema_file(path: schema_path)
   }
 }
@@ -2707,15 +2618,15 @@ fn finish_bisect_observe_package_materialized_tree(
 }
 
 fn finish_bisect_observe_package_materialized_tree_tiny_fixture() -> Bool {
-  let root = shell.Mktemp.Dir()
-  let work = shell.Mktemp.Dir()
+  let root = extdeps.shell.shell.Mktemp.Dir()
+  let work = extdeps.shell.shell.Mktemp.Dir()
   if root.success == false || work.success == false {
     false
   } else {
-    let path_a = concat(root.path as String, "/tiny-a.txt") as FilePath
-    let path_b = concat(root.path as String, "/tiny-b.txt") as FilePath
-    let wrote_a = Filesystem.Write(path: path_a as String, content: "a")
-    let wrote_b = Filesystem.Write(path: path_b as String, content: "bb")
+    let path_a = concat(root.path as String, "/tiny-a.txt") as std.types.FilePath
+    let path_b = concat(root.path as String, "/tiny-b.txt") as std.types.FilePath
+    let wrote_a = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path_a as String, content: "a")
+    let wrote_b = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path_b as String, content: "bb")
     if wrote_a.success == false || wrote_b.success == false {
       false
     } else {
@@ -2915,7 +2826,7 @@ fn materialize_codex_runtime_bundle_through_pair_acquire(
       platform_lock_key: _,
       native_executable_rel: _,
     } => {
-      let staging = shell.Mktemp.Dir()
+      let staging = extdeps.shell.shell.Mktemp.Dir()
       if staging.success == false {
         false
       } else {
@@ -2970,7 +2881,7 @@ fn materialize_codex_runtime_bundle_through_npm_ci_offline(
 
 fn materialize_codex_runtime_bundle_finish_after_install(
   source: AdmittedCodexRuntimeSource,
-  release_parent: FilePath,
+  release_parent: std.types.FilePath,
 ) -> Bool {
   match prepare_codex_runtime_closure(source: source) {
     CodexRuntimeClosurePrepared {
@@ -3032,7 +2943,7 @@ fn materialize_codex_runtime_bundle_finish_after_install(
 
 fn materialize_codex_runtime_bundle(
   source: AdmittedCodexRuntimeSource,
-  release_parent: FilePath,
+  release_parent: std.types.FilePath,
 ) -> CodexRuntimeMaterialization {
   match prepare_codex_runtime_closure(source: source) {
     CodexRuntimeClosurePrepared {
@@ -3043,10 +2954,10 @@ fn materialize_codex_runtime_bundle(
       platform_lock_key: platform_lock_key,
       native_executable_rel: native_executable_rel,
     } => {
-      let staging = shell.Mktemp.Dir()
+      let staging = extdeps.shell.shell.Mktemp.Dir()
       if staging.success == false {
         CodexRuntimeWorkspaceRefused {
-          cause: "staging mktemp failed" as NonEmptyStr,
+          cause: "staging mktemp failed" as std.types.NonEmptyStr,
         }
       } else {
         match acquire_and_admit_selected_pair(
@@ -3057,10 +2968,10 @@ fn materialize_codex_runtime_bundle(
           TargetClosureAcquisitionFailed { acquisition } =>
             CodexRuntimeAcquisitionRefused { acquisition: acquisition }
           TargetClosureAcquisitionOk { admitted } => {
-            let cache = shell.Mktemp.Dir()
+            let cache = extdeps.shell.shell.Mktemp.Dir()
             if cache.success == false {
               CodexRuntimeWorkspaceRefused {
-                cause: "cache mktemp failed" as NonEmptyStr,
+                cause: "cache mktemp failed" as std.types.NonEmptyStr,
               }
             } else {
               match seed_npm_cache_from_admitted(
@@ -3073,38 +2984,38 @@ fn materialize_codex_runtime_bundle(
                     stderr: "npm cache add refused" as String,
                   }
                 Absent => {
-                  let build = shell.Mktemp.Dir()
+                  let build = extdeps.shell.shell.Mktemp.Dir()
                   if build.success == false {
                     CodexRuntimeWorkspaceRefused {
-                      cause: "build mktemp failed" as NonEmptyStr,
+                      cause: "build mktemp failed" as std.types.NonEmptyStr,
                     }
                   } else {
                     let man_dest = concat(
                       build.path as String,
                       "/package.json",
-                    ) as FilePath
+                    ) as std.types.FilePath
                     let lock_dest = concat(
                       build.path as String,
                       "/package-lock.json",
-                    ) as FilePath
-                    let wrote_man = Filesystem.Write(
+                    ) as std.types.FilePath
+                    let wrote_man = extdeps.filesystem.filesystem_io.Filesystem.Write(
                       path: man_dest as String,
                       content: admitted_source.manifest_bytes,
                     )
-                    let wrote_lock = Filesystem.Write(
+                    let wrote_lock = extdeps.filesystem.filesystem_io.Filesystem.Write(
                       path: lock_dest as String,
                       content: admitted_source.lock_bytes,
                     )
                     if wrote_man.success == false {
                       CodexRuntimeWorkspaceRefused {
-                        cause: "write admitted package.json bytes failed" as NonEmptyStr,
+                        cause: "write admitted package.json bytes failed" as std.types.NonEmptyStr,
                       }
                     } else if wrote_lock.success == false {
                       CodexRuntimeWorkspaceRefused {
-                        cause: "write admitted package-lock.json bytes failed" as NonEmptyStr,
+                        cause: "write admitted package-lock.json bytes failed" as std.types.NonEmptyStr,
                       }
                     } else {
-                      let installed = npm.Ci.IgnoreScriptsOffline(
+                      let installed = extdeps.tools.npm.npm.Ci.IgnoreScriptsOffline(
                         workdir: build.path,
                         cache: cache.path,
                       )
@@ -3116,13 +3027,13 @@ fn materialize_codex_runtime_bundle(
                         let native_path = concat(
                           build.path as String,
                           concat("/", native_executable_rel as String),
-                        ) as FilePath
+                        ) as std.types.FilePath
                         let plat_path = concat(
                           build.path as String,
                           concat("/", platform_lock_key as String),
-                        ) as FilePath
-                        let native_present = shell.Test.IsFile(path: native_path)
-                        let plat_present = shell.Test.IsDirectory(path: plat_path)
+                        ) as std.types.FilePath
+                        let native_present = extdeps.shell.shell.Test.IsFile(path: native_path)
+                        let plat_present = extdeps.shell.shell.Test.IsDirectory(path: plat_path)
                         if native_present.is_file == false {
                           CodexRuntimeExecutableAbsent { path: native_path }
                         } else if plat_present.is_directory == false {

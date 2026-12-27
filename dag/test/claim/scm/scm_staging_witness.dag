@@ -1,94 +1,20 @@
 module test.claim.scm.scm_staging_witness
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.minted_identity { MintedId, MintedIdAllocator }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.write_spine {
-  StageIngress, Staged, StageCandidateRefused, StageSourceLocatorCollision,
-  StageManifestLocatorCollision, stage_source_at_path,
-}
-import gunbc.scm.object_store {
-  ObjectStore, ObjectId, empty_store, object_id_eq,
-  CorpusManifestEntry, CorpusManifestObjectRef, CorpusManifestTarget,
-  CorpusManifestStored, CorpusManifestDuplicatePath, CorpusManifestLocatorCollision,
-  store_corpus_manifest,
-  SourceStored, SourceLocatorCollision, store_authored_source,
-  AuthoredSourceTarget,
-  CorpusManifestFound, CorpusManifestAbsent,
-  CorpusManifestIsAuthoredSource, CorpusManifestIsSemanticNode,
-  find_corpus_manifest_record, find_authored_source_record,
-  AuthoredSourceFound, AuthoredSourceAbsent,
-  AuthoredSourceIsSemanticNode, AuthoredSourceIsCorpusManifest,
-  AuthoredSourceEmpty, AuthoredSourceText,
-}
-import gunbc.scm.integration { CommitIntegration, NoSquashIntegration, SquashIntegrated }
-import gunbc.scm.ancestry { RepositoryCommitRef, RootCommit, DescendsFrom }
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  RepositoryCommitMinted,
-  RepositoryCommitMintAllocatorInvalid,
-  RepositoryCommitMintRootIsAuthoredSource,
-  RepositoryCommitMintRootIsSemanticNode,
-  RepositoryCommitMintRootMissing,
-  RepositoryCommitMintParentMissing,
-  mint_repository_commit,
-  commit_at_reference,
-  encode_repository_checked,
-  RepositoryEncoded,
-  RepositoryEncodeRefused,
-  decode_repository,
-  RepositoryDecoded,
-  RepositoryDecodeRefused,
-}
-import gunbc.scm.staging {
-  StagingRefusal,
-  StageBaseUnresolved,
-  StageManifestMissingFromStore,
-  StagedEntries,
-  StagedEntriesRefused,
-  staged_entries,
-  EffectiveCandidate,
-  CandidateFromStage,
-  CandidateInheritedFromBase,
-  CandidateEmptyCorpus,
-  CandidateRefused,
-  effective_candidate,
-  StageStanding,
-  StageMatchesBase,
-  StageDiffersFromBase,
-  StageWithNoBase,
-  NoCandidateAndNoBase,
-  StageStandingRefused,
-  stage_standing,
-}
-import gunbc.scm.checkout {
-  RepositoryCheckout,
-  RepositoryCheckedOut,
-  CheckoutWouldDiscardStagedWork,
-  CheckoutCandidateUnreadable,
-  CheckoutReferenceUnresolved,
-  CheckoutSnapshotMissingFromStore,
-  CheckoutSnapshotIsAuthoredSource,
-  CheckoutSnapshotIsSemanticNode,
-  CheckoutCorpusUnrecoverable,
-  checkout_repository_at,
-  RecoveredSourceFile,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn stg_empty_repository() -> RepositoryEnvelope {
-  RepositoryEnvelope {
-    store: empty_store(),
+fn stg_empty_repository() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
+    store: gunbc.scm.object_store.empty_store(),
     commits: [],
-    commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
     checked_out: none,
     staged: none,
   }
 }
 
 type StgBuild
-  = StgBuilt { repository: RepositoryEnvelope }
+  = StgBuilt { repository: gunbc.scm.repository_envelope.RepositoryEnvelope }
   | StgSetupFailed
 
 fn stg_start() -> StgBuild {
@@ -99,11 +25,11 @@ fn stg_stage(build: StgBuild, path: String, text: String) -> StgBuild {
   match build {
     StgSetupFailed => StgSetupFailed
     StgBuilt { repository: repository } =>
-      match stage_source_at_path(repository: repository, path: path as NonEmptyStr, text: text) {
-        Staged { repository: staged, manifest: _, source: _ } => StgBuilt { repository: staged }
-        StageCandidateRefused { cause: _ } => StgSetupFailed
-        StageSourceLocatorCollision { identity: _ } => StgSetupFailed
-        StageManifestLocatorCollision { identity: _ } => StgSetupFailed
+      match gunbc.scm.write_spine.stage_source_at_path(repository: repository, path: path as std.types.NonEmptyStr, text: text) {
+        gunbc.scm.write_spine.Staged { repository: staged, manifest: _, source: _ } => StgBuilt { repository: staged }
+        gunbc.scm.write_spine.StageCandidateRefused { cause: _ } => StgSetupFailed
+        gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } => StgSetupFailed
+        gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } => StgSetupFailed
       }
   }
 }
@@ -112,31 +38,31 @@ fn stg_commit(build: StgBuild, message: String) -> StgBuild {
   match build {
     StgSetupFailed => StgSetupFailed
     StgBuilt { repository: repository } =>
-      match effective_candidate(repository: repository) {
-        CandidateRefused { cause: _ } => StgSetupFailed
-        CandidateEmptyCorpus => StgSetupFailed
-        CandidateFromStage { candidate: c } =>
+      match gunbc.scm.staging.effective_candidate(repository: repository) {
+        gunbc.scm.staging.CandidateRefused { cause: _ } => StgSetupFailed
+        gunbc.scm.staging.CandidateEmptyCorpus => StgSetupFailed
+        gunbc.scm.staging.CandidateFromStage { candidate: c } =>
           stg_mint(repository: repository, candidate: c.record.identity, message: message)
-        CandidateInheritedFromBase { candidate: c } =>
+        gunbc.scm.staging.CandidateInheritedFromBase { candidate: c } =>
           stg_mint(repository: repository, candidate: c.record.identity, message: message)
       }
   }
 }
 
 fn stg_mint(
-  repository: RepositoryEnvelope,
-  candidate: CorpusManifestObjectRef,
+  repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
+  candidate: gunbc.scm.object_store.CorpusManifestObjectRef,
   message: String,
 ) -> StgBuild {
-  match mint_repository_commit(
+  match gunbc.scm.repository_envelope.mint_repository_commit(
     repository: repository,
-    root: CorpusManifestTarget { locator: candidate.locator },
+    root: (gunbc.scm.object_store.CorpusManifestTarget { locator: candidate.locator }),
     message: message,
     parent: repository.checked_out,
   ) {
-    RepositoryCommitMinted { repository: minted, reference: reference } =>
+    gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: minted, reference: reference } =>
       StgBuilt {
-        repository: RepositoryEnvelope {
+        repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
           store: minted.store,
           commits: minted.commits,
           commit_allocator: minted.commit_allocator,
@@ -144,11 +70,11 @@ fn stg_mint(
           staged: Present { value: candidate },
         }
       }
-    RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => StgSetupFailed
-    RepositoryCommitMintRootMissing { root: _ } => StgSetupFailed
-    RepositoryCommitMintRootIsAuthoredSource { root: _ } => StgSetupFailed
-    RepositoryCommitMintRootIsSemanticNode { root: _ } => StgSetupFailed
-    RepositoryCommitMintParentMissing { parent: _ } => StgSetupFailed
+    gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => StgSetupFailed
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => StgSetupFailed
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => StgSetupFailed
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsSemanticNode { root: _ } => StgSetupFailed
+    gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => StgSetupFailed
   }
 }
 
@@ -157,7 +83,7 @@ fn stg_without_override(build: StgBuild) -> StgBuild {
     StgSetupFailed => StgSetupFailed
     StgBuilt { repository: r } =>
       StgBuilt {
-        repository: RepositoryEnvelope {
+        repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
           store: r.store,
           commits: r.commits,
           commit_allocator: r.commit_allocator,
@@ -168,31 +94,31 @@ fn stg_without_override(build: StgBuild) -> StgBuild {
   }
 }
 
-fn stg_text_at(repository: RepositoryEnvelope, path: String) -> String {
-  match staged_entries(repository: repository) {
-    StagedEntriesRefused { cause: _ } => "<candidate unreadable>"
-    StagedEntries { entries: entries } =>
+fn stg_text_at(repository: gunbc.scm.repository_envelope.RepositoryEnvelope, path: String) -> String {
+  match gunbc.scm.staging.staged_entries(repository: repository) {
+    gunbc.scm.staging.StagedEntriesRefused { cause: _ } => "<candidate unreadable>"
+    gunbc.scm.staging.StagedEntries { entries: entries } =>
       fold(entries, init: "<not bound>", f: fn(found, e) {
         if (e.path as String) == path {
-          match find_authored_source_record(store: repository.store, identity: e.source.locator) {
-            AuthoredSourceFound(record) =>
+          match gunbc.scm.object_store.find_authored_source_record(store: repository.store, identity: e.source.locator) {
+            gunbc.scm.object_store.AuthoredSourceFound(record) =>
               match record.content {
-                AuthoredSourceEmpty => ""
-                AuthoredSourceText(t) => t as String
+                gunbc.scm.object_store.AuthoredSourceEmpty => ""
+                gunbc.scm.object_store.AuthoredSourceText(t) => t as String
               }
-            AuthoredSourceAbsent { identity: _ } => "<source missing>"
-            AuthoredSourceIsSemanticNode { identity: _ } => "<source is a node>"
-            AuthoredSourceIsCorpusManifest { identity: _ } => "<source is a manifest>"
+            gunbc.scm.object_store.AuthoredSourceAbsent { identity: _ } => "<source missing>"
+            gunbc.scm.object_store.AuthoredSourceIsSemanticNode { identity: _ } => "<source is a node>"
+            gunbc.scm.object_store.AuthoredSourceIsCorpusManifest { identity: _ } => "<source is a manifest>"
           }
         } else { found }
       })
   }
 }
 
-fn stg_bound_path_count(repository: RepositoryEnvelope) -> Int {
-  match staged_entries(repository: repository) {
-    StagedEntriesRefused { cause: _ } => 0 - 1
-    StagedEntries { entries: entries } => count(entries)
+fn stg_bound_path_count(repository: gunbc.scm.repository_envelope.RepositoryEnvelope) -> Int {
+  match gunbc.scm.staging.staged_entries(repository: repository) {
+    gunbc.scm.staging.StagedEntriesRefused { cause: _ } => 0 - 1
+    gunbc.scm.staging.StagedEntries { entries: entries } => count(entries)
   }
 }
 
@@ -226,8 +152,8 @@ test fn scm_stg_no_override_over_a_commit_reads_as_clean_not_empty() -> Bool {
     StgBuilt { repository: no_override } =>
       stg_bound_path_count(repository: no_override) == 1
         && stg_text_at(repository: no_override, path: "a.dag") == "A0"
-        && match stage_standing(repository: no_override) {
-          StageMatchesBase { candidate: _ } => true
+        && match gunbc.scm.staging.stage_standing(repository: no_override) {
+          gunbc.scm.staging.StageMatchesBase { candidate: _ } => true
           _ => false
         }
   }
@@ -240,16 +166,16 @@ test fn scm_stg_a_repository_standing_on_its_last_commit_reports_no_difference()
   ) {
     StgSetupFailed => false
     StgBuilt { repository: first } =>
-      match stage_standing(repository: first) {
-        StageMatchesBase { candidate: _ } => count(first.commits) == 1
+      match gunbc.scm.staging.stage_standing(repository: first) {
+        gunbc.scm.staging.StageMatchesBase { candidate: _ } => count(first.commits) == 1
         _ => false
       }
   }
 }
 
 test fn scm_stg_an_empty_repository_has_neither_a_candidate_nor_a_base() -> Bool {
-  match stage_standing(repository: stg_empty_repository()) {
-    NoCandidateAndNoBase => true
+  match gunbc.scm.staging.stage_standing(repository: stg_empty_repository()) {
+    gunbc.scm.staging.NoCandidateAndNoBase => true
     _ => false
   }
 }
@@ -258,8 +184,8 @@ test fn scm_stg_a_candidate_over_no_history_stands_with_no_base() -> Bool {
   match stg_stage(build: stg_start(), path: "a.dag", text: "A0") {
     StgSetupFailed => false
     StgBuilt { repository: staged } =>
-      match stage_standing(repository: staged) {
-        StageWithNoBase { candidate: _ } => count(staged.commits) == 0
+      match gunbc.scm.staging.stage_standing(repository: staged) {
+        gunbc.scm.staging.StageWithNoBase { candidate: _ } => count(staged.commits) == 0
         _ => false
       }
   }
@@ -276,29 +202,29 @@ test fn scm_stg_an_edit_after_a_commit_differs_from_its_base() -> Bool {
   ) {
     StgSetupFailed => false
     StgBuilt { repository: edited } =>
-      match stage_standing(repository: edited) {
-        StageDiffersFromBase { candidate: candidate, committed: committed } =>
-          !object_id_eq(left: candidate.root.locator, right: committed.locator)
+      match gunbc.scm.staging.stage_standing(repository: edited) {
+        gunbc.scm.staging.StageDiffersFromBase { candidate: candidate, committed: committed } =>
+          !gunbc.scm.object_store.object_id_eq(left: candidate.root.locator, right: committed.locator)
         _ => false
       }
   }
 }
 
 test fn scm_stg_an_unresolvable_base_refuses_rather_than_inheriting_nothing() -> Bool {
-  let dangling = RepositoryEnvelope {
-    store: empty_store(),
+  let dangling = gunbc.scm.repository_envelope.RepositoryEnvelope {
+    store: gunbc.scm.object_store.empty_store(),
     commits: [],
-    commit_allocator: MintedIdAllocator { next_ordinal: 4 },
-    checked_out: Present { value: RepositoryCommitRef { identity: MintedId { ordinal: 2 } } },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 4 },
+    checked_out: Present { value: gunbc.scm.ancestry.RepositoryCommitRef { identity: std.minted_identity.MintedId { ordinal: 2 } } },
     staged: none,
   }
-  match staged_entries(repository: dangling) {
-    StagedEntriesRefused { cause: cause } =>
+  match gunbc.scm.staging.staged_entries(repository: dangling) {
+    gunbc.scm.staging.StagedEntriesRefused { cause: cause } =>
       match cause {
-        StageBaseUnresolved { reference: reference } => reference.identity.ordinal == 2
+        gunbc.scm.staging.StageBaseUnresolved { reference: reference } => reference.identity.ordinal == 2
         _ => false
       }
-    StagedEntries { entries: _ } => false
+    gunbc.scm.staging.StagedEntries { entries: _ } => false
   }
 }
 
@@ -313,9 +239,9 @@ test fn scm_stg_an_empty_file_stages_as_itself() -> Bool {
 
 type StgTwoCommits
   = StgTwoCommitsBuilt {
-      repository: RepositoryEnvelope,
-      first: RepositoryCommitRef,
-      second: RepositoryCommitRef,
+      repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
+      first: gunbc.scm.ancestry.RepositoryCommitRef,
+      second: gunbc.scm.ancestry.RepositoryCommitRef,
     }
   | StgTwoCommitsUnavailable
 
@@ -347,16 +273,16 @@ fn stg_two_commits() -> StgTwoCommits {
 }
 
 fn stg_roots_differ(
-  repository: RepositoryEnvelope,
-  left: RepositoryCommitRef,
-  right: RepositoryCommitRef,
+  repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
+  left: gunbc.scm.ancestry.RepositoryCommitRef,
+  right: gunbc.scm.ancestry.RepositoryCommitRef,
 ) -> Bool {
-  match commit_at_reference(commits: repository.commits, reference: left) {
+  match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: left) {
     Absent => false
     Present { value: l } =>
-      match commit_at_reference(commits: repository.commits, reference: right) {
+      match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: right) {
         Absent => false
-        Present { value: r } => !object_id_eq(left: l.root.locator, right: r.root.locator)
+        Present { value: r } => !gunbc.scm.object_store.object_id_eq(left: l.root.locator, right: r.root.locator)
       }
   }
 }
@@ -368,8 +294,8 @@ test fn scm_stg_a_checkout_that_would_discard_staged_work_refuses() -> Bool {
       match stg_stage(build: StgBuilt { repository: two }, path: "c.dag", text: "C0") {
         StgSetupFailed => false
         StgBuilt { repository: dirty } =>
-          match checkout_repository_at(repo: dirty, reference: first) {
-            CheckoutWouldDiscardStagedWork { reference: r, candidate: _, committed: committed } =>
+          match gunbc.scm.checkout.checkout_repository_at(repo: dirty, reference: first) {
+            gunbc.scm.checkout.CheckoutWouldDiscardStagedWork { reference: r, candidate: _, committed: committed } =>
               r.identity.ordinal == first.identity.ordinal
                 && match committed {
                   Present { value: _ } => true
@@ -388,8 +314,8 @@ test fn scm_stg_a_clean_checkout_re_derives_the_candidate_from_the_new_base() ->
       match stg_without_override(build: StgBuilt { repository: two }) {
         StgSetupFailed => false
         StgBuilt { repository: clean } =>
-          match checkout_repository_at(repo: clean, reference: first) {
-            RepositoryCheckedOut { repository: moved, corpus: _ } =>
+          match gunbc.scm.checkout.checkout_repository_at(repo: clean, reference: first) {
+            gunbc.scm.checkout.RepositoryCheckedOut { repository: moved, corpus: _ } =>
               match moved.checked_out {
                 Absent => false
                 Present { value: selected } =>
@@ -408,15 +334,15 @@ test fn scm_stg_the_standing_after_moving_the_base_does_not_report_a_revert() ->
   match stg_two_commits() {
     StgTwoCommitsUnavailable => false
     StgTwoCommitsBuilt { repository: two, first: first, second: _ } =>
-      match checkout_repository_at(repo: two, reference: first) {
-        RepositoryCheckedOut { repository: moved, corpus: _ } =>
+      match gunbc.scm.checkout.checkout_repository_at(repo: two, reference: first) {
+        gunbc.scm.checkout.RepositoryCheckedOut { repository: moved, corpus: _ } =>
           match moved.checked_out {
             Absent => false
             Present { value: selected } =>
               selected.identity.ordinal == first.identity.ordinal
                 && count(moved.commits) == 2
-                && match stage_standing(repository: moved) {
-                  StageMatchesBase { candidate: _ } => true
+                && match gunbc.scm.staging.stage_standing(repository: moved) {
+                  gunbc.scm.staging.StageMatchesBase { candidate: _ } => true
                   _ => false
                 }
           }
@@ -433,12 +359,12 @@ test fn scm_stg_a_staged_candidate_survives_a_document_round_trip() -> Bool {
   ) {
     StgSetupFailed => false
     StgBuilt { repository: staged } =>
-  match encode_repository_checked(repo: staged) {
-    RepositoryEncodeRefused { cause: _ } => false
-    RepositoryEncoded { value: wire } =>
-      match decode_repository(v: wire) {
-        RepositoryDecodeRefused { cause: _ } => false
-        RepositoryDecoded { envelope: restored } =>
+  match gunbc.scm.repository_envelope.encode_repository_checked(repo: staged) {
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: _ } => false
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: wire } =>
+      match gunbc.scm.repository_envelope.decode_repository(v: wire) {
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+        gunbc.scm.repository_envelope.RepositoryDecoded { envelope: restored } =>
           stg_bound_path_count(repository: restored) == 2
             && stg_text_at(repository: restored, path: "a.dag") == "A0"
             && stg_text_at(repository: restored, path: "b.dag") == "B0"
@@ -448,7 +374,7 @@ test fn scm_stg_a_staged_candidate_survives_a_document_round_trip() -> Bool {
                 match staged.staged {
                   Absent => false
                   Present { value: original } =>
-                    object_id_eq(left: restored_candidate.locator, right: original.locator)
+                    gunbc.scm.object_store.object_id_eq(left: restored_candidate.locator, right: original.locator)
                 }
             }
       }
@@ -457,12 +383,12 @@ test fn scm_stg_a_staged_candidate_survives_a_document_round_trip() -> Bool {
 }
 
 test fn scm_stg_an_absent_candidate_survives_as_absent() -> Bool {
-  match encode_repository_checked(repo: stg_empty_repository()) {
-    RepositoryEncodeRefused { cause: _ } => false
-    RepositoryEncoded { value: wire } =>
-      match decode_repository(v: wire) {
-        RepositoryDecodeRefused { cause: _ } => false
-        RepositoryDecoded { envelope: restored } =>
+  match gunbc.scm.repository_envelope.encode_repository_checked(repo: stg_empty_repository()) {
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: _ } => false
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: wire } =>
+      match gunbc.scm.repository_envelope.decode_repository(v: wire) {
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+        gunbc.scm.repository_envelope.RepositoryDecoded { envelope: restored } =>
           match restored.staged {
             Absent => true
             Present { value: _ } => false
@@ -478,14 +404,14 @@ test fn scm_stg_a_committed_repository_reads_back_clean() -> Bool {
   ) {
     StgSetupFailed => false
     StgBuilt { repository: committed } =>
-  match encode_repository_checked(repo: committed) {
-    RepositoryEncodeRefused { cause: _ } => false
-    RepositoryEncoded { value: wire } =>
-      match decode_repository(v: wire) {
-        RepositoryDecodeRefused { cause: _ } => false
-        RepositoryDecoded { envelope: restored } =>
-          match stage_standing(repository: restored) {
-            StageMatchesBase { candidate: _ } => stg_text_at(repository: restored, path: "a.dag") == "A0"
+  match gunbc.scm.repository_envelope.encode_repository_checked(repo: committed) {
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: _ } => false
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: wire } =>
+      match gunbc.scm.repository_envelope.decode_repository(v: wire) {
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+        gunbc.scm.repository_envelope.RepositoryDecoded { envelope: restored } =>
+          match gunbc.scm.staging.stage_standing(repository: restored) {
+            gunbc.scm.staging.StageMatchesBase { candidate: _ } => stg_text_at(repository: restored, path: "a.dag") == "A0"
             _ => false
           }
       }

@@ -1,24 +1,20 @@
 module gunbc.runner.runner_microvm_stop_propagation_probe
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.systemd { SystemdUnitProperty, SliceProperty, PartOf, ActiveState }
 
-data runner_microvm_stop_propagation_probe_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_stop_propagation_probe_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type StopPropagationProbeScope
   = | PropagationAcrossPartOfOnly
 
 data runner_microvm_stop_propagation_probe_scope: StopPropagationProbeScope = PropagationAcrossPartOfOnly
 
-data runner_microvm_stop_propagation_probe_is_not_the_external_stop_receipt: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: the external-stop receipt owed by gunbc#12011's lifetime-edge repair. TRIGGER: a WET run against a REAL attempt -- a live Firecracker under a jailer chroot with mounted state, the controller's unit stopped EXTERNALLY, and afterwards the attempt unit inactive, the cell subtree quiescent, and the teardown readbacks either complete or the slot QUARANTINED rather than released. SUFFICIENT FOR deleting this row. NOT satisfied by this probe: a stand-in transient unit has no VMM to survive a signal, no chroot to come apart and no readbacks to leave incomplete, so a green here is evidence about systemd and not about an attempt." as NonEmptyStr,
+data runner_microvm_stop_propagation_probe_is_not_the_external_stop_receipt: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: the external-stop receipt owed by gunbc#12011's lifetime-edge repair. TRIGGER: a WET run against a REAL attempt -- a live Firecracker under a jailer chroot with mounted state, the controller's unit stopped EXTERNALLY, and afterwards the attempt unit inactive, the cell subtree quiescent, and the teardown readbacks either complete or the slot QUARANTINED rather than released. SUFFICIENT FOR deleting this row. NOT satisfied by this probe: a stand-in transient unit has no VMM to survive a signal, no chroot to come apart and no readbacks to leave incomplete, so a green here is evidence about systemd and not about an attempt." as std.types.NonEmptyStr,
 )
 
-data stop_propagation_probe_supervisor_unit: NonEmptyStr = "gunbc-stop-propagation-probe-supervisor.service" as NonEmptyStr
+data stop_propagation_probe_supervisor_unit: std.types.NonEmptyStr = "gunbc-stop-propagation-probe-supervisor.service" as std.types.NonEmptyStr
 
-data stop_propagation_probe_stand_in_unit: NonEmptyStr = "gunbc-stop-propagation-probe-stand-in.service" as NonEmptyStr
+data stop_propagation_probe_stand_in_unit: std.types.NonEmptyStr = "gunbc-stop-propagation-probe-stand-in.service" as std.types.NonEmptyStr
 
 type StopPropagationArm
   = StopJob

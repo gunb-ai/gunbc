@@ -1,63 +1,29 @@
 module gunbc.public_workload_census
 
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_of_wire }
-import std.types { Bool, CommitSha, Int, List, NonEmptyStr, String }
-import extdeps.external_authority { CitedFigureStanding }
-import std.measure { HardwareThreadCount, hardware_thread_count }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.toolchain.types { Architecture }
-import extdeps.github.workflow_runs {
-  WorkflowJobRun,
-  WorkflowRunConclusion,
-  Completed,
-  Success,
-  Failure,
-  Cancelled,
-  Neutral,
-  Skipped,
-  TimedOut,
-  ActionRequired,
-  StartupFailure,
-  workflow_job_name_matrix_value_parenthetical,
-  workflow_job_name_matrix_parenthetical_standing,
-}
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import gunbc.runner.runner_label_resolution {
-  resolve_runner_label,
-  arm_standing,
-  ArmStanding,
-  ArmConfirmed,
-  NotArmConfirmed,
-  ArmUndetermined,
-  provider_reading,
-  ProviderReading,
-  ProviderFromCatalog,
-  ProviderUnresolved,
-}
 
 type DeclaredRunner
   = DeclaredLabel { label: String }
-  | DeclaredExpression { expression: String, alternatives: List<String> }
+  | DeclaredExpression { expression: String, alternatives: std.types.List<String> }
 
 type DeclaredArchitectureStanding
   = DeclaredArm { via: DeclaredRunner }
-  | DeclaredNotArm { via: DeclaredRunner, architecture: Architecture }
-  | DeclaredArchitectureUnresolved { via: DeclaredRunner, cause: NonEmptyStr }
+  | DeclaredNotArm { via: DeclaredRunner, architecture: extdeps.toolchain.types.Architecture }
+  | DeclaredArchitectureUnresolved { via: DeclaredRunner, cause: std.types.NonEmptyStr }
 
 type DeclaredProviderStanding
-  = DeclaredProviderKnown { via: DeclaredRunner, provider_module: NonEmptyStr }
-  | DeclaredProviderUnresolved { via: DeclaredRunner, cause: NonEmptyStr }
+  = DeclaredProviderKnown { via: DeclaredRunner, provider_module: std.types.NonEmptyStr }
+  | DeclaredProviderUnresolved { via: DeclaredRunner, cause: std.types.NonEmptyStr }
 
 fn alternative_arm_standings(
-  alternatives: List<String>,
-  observed_at: Rfc3339Timestamp,
-) -> List<ArmStanding> {
-  map(alternatives, l => arm_standing(r: resolve_runner_label(label: l, observed_at: observed_at)))
+  alternatives: std.types.List<String>,
+  observed_at: extdeps.time.rfc3339.Rfc3339Timestamp,
+) -> std.types.List<gunbc.runner.runner_label_resolution.ArmStanding> {
+  map(alternatives, l => gunbc.runner.runner_label_resolution.arm_standing(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: l, observed_at: observed_at)))
 }
 
 fn declared_architecture_standing(
   spec: DeclaredRunner,
-  observed_at: Rfc3339Timestamp,
+  observed_at: extdeps.time.rfc3339.Rfc3339Timestamp,
 ) -> DeclaredArchitectureStanding {
   match spec {
     DeclaredLabel { label } =>
@@ -67,11 +33,11 @@ fn declared_architecture_standing(
           cause: "declared runs-on is an empty string; emptiness is not a catalog label",
         }
       } else {
-        match arm_standing(r: resolve_runner_label(label: label, observed_at: observed_at)) {
-          ArmConfirmed { label, snapshot } => DeclaredArm { via: spec }
-          NotArmConfirmed { label, architecture, snapshot } =>
+        match gunbc.runner.runner_label_resolution.arm_standing(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: label, observed_at: observed_at)) {
+          gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => DeclaredArm { via: spec }
+          gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture, snapshot } =>
             DeclaredNotArm { via: spec, architecture: architecture }
-          ArmUndetermined { label, cause } =>
+          gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } =>
             DeclaredArchitectureUnresolved { via: spec, cause: cause }
         }
       }
@@ -84,40 +50,40 @@ fn declared_architecture_standing(
         }
         Present { value: first_standing } =>
           if any(standings, s => match s {
-            ArmUndetermined { label, cause } => true
-            ArmConfirmed { label, snapshot } => false
-            NotArmConfirmed { label, architecture, snapshot } => false
+            gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } => true
+            gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => false
+            gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture, snapshot } => false
           }) {
             DeclaredArchitectureUnresolved {
               via: spec,
               cause: "at least one declared alternative is absent from the surveyed runner catalogs, so architecture is not established by the workflow file alone",
             }
           } else if any(standings, s => match s {
-            ArmConfirmed { label, snapshot } => true
-            NotArmConfirmed { label, architecture, snapshot } => false
-            ArmUndetermined { label, cause } => false
+            gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => true
+            gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture, snapshot } => false
+            gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } => false
           }) && any(standings, s => match s {
-            NotArmConfirmed { label, architecture, snapshot } => true
-            ArmConfirmed { label, snapshot } => false
-            ArmUndetermined { label, cause } => false
+            gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture, snapshot } => true
+            gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => false
+            gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } => false
           }) {
             DeclaredArchitectureUnresolved {
               via: spec,
               cause: "declared alternatives mix catalog Arm and not-Arm labels; the workflow does not establish a single architecture",
             }
           } else if any(standings, s => match s {
-            ArmConfirmed { label, snapshot } => true
-            NotArmConfirmed { label, architecture, snapshot } => false
-            ArmUndetermined { label, cause } => false
+            gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => true
+            gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture, snapshot } => false
+            gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } => false
           }) {
             DeclaredArm { via: spec }
           } else {
             match first_standing {
-              NotArmConfirmed { label, architecture, snapshot } =>
+              gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture, snapshot } =>
                 if all(standings, s => match s {
-                  NotArmConfirmed { label, architecture: other, snapshot } => architecture == other
-                  ArmConfirmed { label, snapshot } => false
-                  ArmUndetermined { label, cause } => false
+                  gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture: other, snapshot } => architecture == other
+                  gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => false
+                  gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } => false
                 }) {
                   DeclaredNotArm { via: spec, architecture: architecture }
                 } else {
@@ -126,8 +92,8 @@ fn declared_architecture_standing(
                     cause: "declared alternatives resolve to more than one catalog architecture, so the workflow file does not establish a single architecture",
                   }
                 }
-              ArmConfirmed { label, snapshot } => DeclaredArm { via: spec }
-              ArmUndetermined { label, cause } =>
+              gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => DeclaredArm { via: spec }
+              gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } =>
                 DeclaredArchitectureUnresolved { via: spec, cause: cause }
             }
           }
@@ -136,26 +102,26 @@ fn declared_architecture_standing(
 }
 
 fn alternative_provider_readings(
-  alternatives: List<String>,
-  observed_at: Rfc3339Timestamp,
-) -> List<ProviderReading> {
-  map(alternatives, l => provider_reading(r: resolve_runner_label(label: l, observed_at: observed_at)))
+  alternatives: std.types.List<String>,
+  observed_at: extdeps.time.rfc3339.Rfc3339Timestamp,
+) -> std.types.List<gunbc.runner.runner_label_resolution.ProviderReading> {
+  map(alternatives, l => gunbc.runner.runner_label_resolution.provider_reading(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: l, observed_at: observed_at)))
 }
 
 fn remaining_readings_share_catalog_provider(
-  first_provider: DeclarationRef,
-  readings: List<ProviderReading>,
+  first_provider: std.decl_ref.DeclarationRef,
+  readings: std.types.List<gunbc.runner.runner_label_resolution.ProviderReading>,
 ) -> Bool {
   all(readings, r => match r {
-    ProviderFromCatalog { provider, label, snapshot } =>
-      declaration_ref_eq(a: provider, b: first_provider)
-    ProviderUnresolved { label, cause } => false
+    gunbc.runner.runner_label_resolution.ProviderFromCatalog { provider, label, snapshot } =>
+      std.decl_ref.declaration_ref_eq(a: provider, b: first_provider)
+    gunbc.runner.runner_label_resolution.ProviderUnresolved { label, cause } => false
   })
 }
 
 fn declared_provider_standing(
   spec: DeclaredRunner,
-  observed_at: Rfc3339Timestamp,
+  observed_at: extdeps.time.rfc3339.Rfc3339Timestamp,
 ) -> DeclaredProviderStanding {
   match spec {
     DeclaredLabel { label } =>
@@ -165,10 +131,10 @@ fn declared_provider_standing(
           cause: "declared runs-on is an empty string; emptiness is not a catalog label",
         }
       } else {
-        match provider_reading(r: resolve_runner_label(label: label, observed_at: observed_at)) {
-          ProviderFromCatalog { provider, label, snapshot } =>
-            DeclaredProviderKnown { via: spec, provider_module: provider.module_path as NonEmptyStr }
-          ProviderUnresolved { label, cause } =>
+        match gunbc.runner.runner_label_resolution.provider_reading(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: label, observed_at: observed_at)) {
+          gunbc.runner.runner_label_resolution.ProviderFromCatalog { provider, label, snapshot } =>
+            DeclaredProviderKnown { via: spec, provider_module: provider.module_path as std.types.NonEmptyStr }
+          gunbc.runner.runner_label_resolution.ProviderUnresolved { label, cause } =>
             DeclaredProviderUnresolved { via: spec, cause: cause }
         }
       }
@@ -181,8 +147,8 @@ fn declared_provider_standing(
         }
         Present { value: first_reading } =>
           if any(readings, r => match r {
-            ProviderUnresolved { label, cause } => true
-            ProviderFromCatalog { provider, label, snapshot } => false
+            gunbc.runner.runner_label_resolution.ProviderUnresolved { label, cause } => true
+            gunbc.runner.runner_label_resolution.ProviderFromCatalog { provider, label, snapshot } => false
           }) {
             DeclaredProviderUnresolved {
               via: spec,
@@ -190,16 +156,16 @@ fn declared_provider_standing(
             }
           } else {
             match first_reading {
-              ProviderFromCatalog { provider, label, snapshot } =>
+              gunbc.runner.runner_label_resolution.ProviderFromCatalog { provider, label, snapshot } =>
                 if remaining_readings_share_catalog_provider(first_provider: provider, readings: readings) {
-                  DeclaredProviderKnown { via: spec, provider_module: provider.module_path as NonEmptyStr }
+                  DeclaredProviderKnown { via: spec, provider_module: provider.module_path as std.types.NonEmptyStr }
                 } else {
                   DeclaredProviderUnresolved {
                     via: spec,
                     cause: "declared alternatives resolve to more than one surveyed provider, so the workflow file does not establish which one will run",
                   }
                 }
-              ProviderUnresolved { label, cause } =>
+              gunbc.runner.runner_label_resolution.ProviderUnresolved { label, cause } =>
                 DeclaredProviderUnresolved { via: spec, cause: cause }
             }
           }
@@ -208,41 +174,41 @@ fn declared_provider_standing(
 }
 
 type CorrectnessObservation
-  = TestsExecuted { step: NonEmptyStr }
-  | NoTestsExecuted { note: NonEmptyStr }
+  = TestsExecuted { step: std.types.NonEmptyStr }
+  | NoTestsExecuted { note: std.types.NonEmptyStr }
 
 type ObservedExecution
-  = NoRunObserved { obligation: NonEmptyStr }
+  = NoRunObserved { obligation: std.types.NonEmptyStr }
   | JobRunObserved {
-      job: WorkflowJobRun
-      repository: NonEmptyStr
-      workflow_path: NonEmptyStr
-      workflow_blob_sha_at_head: NonEmptyStr
-      head_sha: CommitSha
+      job: extdeps.github.workflow_runs.WorkflowJobRun
+      repository: std.types.NonEmptyStr
+      workflow_path: std.types.NonEmptyStr
+      workflow_blob_sha_at_head: std.types.NonEmptyStr
+      head_sha: std.types.CommitSha
       correctness: CorrectnessObservation
     }
 
-fn observed_job_labels(job: WorkflowJobRun) -> List<String> {
+fn observed_job_labels(job: extdeps.github.workflow_runs.WorkflowJobRun) -> std.types.List<String> {
   job.labels
 }
 
-fn observed_job_run_attempt(job: WorkflowJobRun) -> Int {
+fn observed_job_run_attempt(job: extdeps.github.workflow_runs.WorkflowJobRun) -> Int {
   job.run_attempt
 }
 
 type ObservedLabelStanding
   = ObservedLabel { label: String }
-  | NoRunObservedForLabel { obligation: NonEmptyStr }
+  | NoRunObservedForLabel { obligation: std.types.NonEmptyStr }
   | JobResourceCarriedNoLabels { job_id: Int }
-  | JobResourceCarriedMultipleLabels { labels: List<String> }
+  | JobResourceCarriedMultipleLabels { labels: std.types.List<String> }
 
-fn observed_label_set_rendering(labels: List<String>) -> String {
+fn observed_label_set_rendering(labels: std.types.List<String>) -> String {
   join(labels, ", ")
 }
 
 type ObservedSingleLabelOrUnresolved
   = ObservedSingleLabel { label: String }
-  | ObservedLabelUnresolved { label: String, cause: NonEmptyStr }
+  | ObservedLabelUnresolved { label: String, cause: std.types.NonEmptyStr }
 
 fn observed_single_label_or_unresolved(s: ObservedLabelStanding) -> ObservedSingleLabelOrUnresolved {
   match s {
@@ -267,12 +233,12 @@ fn observed_single_label_or_unresolved(s: ObservedLabelStanding) -> ObservedSing
 
 fn observed_provider_standing(
   o: ObservedExecution,
-  observed_at: Rfc3339Timestamp,
-) -> ProviderReading {
+  observed_at: extdeps.time.rfc3339.Rfc3339Timestamp,
+) -> gunbc.runner.runner_label_resolution.ProviderReading {
   match observed_single_label_or_unresolved(s: observed_label_standing(o: o)) {
     ObservedSingleLabel { label } =>
-      provider_reading(r: resolve_runner_label(label: label, observed_at: observed_at))
-    ObservedLabelUnresolved { label, cause } => ProviderUnresolved {
+      gunbc.runner.runner_label_resolution.provider_reading(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: label, observed_at: observed_at))
+    ObservedLabelUnresolved { label, cause } => gunbc.runner.runner_label_resolution.ProviderUnresolved {
       label: label,
       cause: cause,
     }
@@ -296,42 +262,42 @@ fn observed_label_standing(o: ObservedExecution) -> ObservedLabelStanding {
 type BaselineAdmission
   = BaselineAdmitted {
       job_id: Int
-      run_id: GitHubWorkflowRunId
+      run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId
       run_attempt: Int
-      head_sha: CommitSha
-      test_step: NonEmptyStr
+      head_sha: std.types.CommitSha
+      test_step: std.types.NonEmptyStr
       observed_label: String
     }
-  | BaselineRefused { cause: NonEmptyStr }
+  | BaselineRefused { cause: std.types.NonEmptyStr }
 
 type MatrixAxisAssignment {
-  axis: NonEmptyStr
-  value: NonEmptyStr
+  axis: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type JobMatrixIdentity
   = NoMatrix
-  | MatrixCombination { axes: List<MatrixAxisAssignment> }
+  | MatrixCombination { axes: std.types.List<MatrixAxisAssignment> }
 
 type InspectedYamlJobNameFact
-  = AuthoredName { prefix: NonEmptyStr }
+  = AuthoredName { prefix: std.types.NonEmptyStr }
   | NameUnset
 
 type InspectedYamlJobName {
-  repository: NonEmptyStr
-  workflow_path: NonEmptyStr
-  job_key: NonEmptyStr
+  repository: std.types.NonEmptyStr
+  workflow_path: std.types.NonEmptyStr
+  job_key: std.types.NonEmptyStr
   name: InspectedYamlJobNameFact
 }
 
 type InspectedJobMatrixAxes {
-  repository: NonEmptyStr
-  workflow_path: NonEmptyStr
-  job_key: NonEmptyStr
-  axes: List<NonEmptyStr>
+  repository: std.types.NonEmptyStr
+  workflow_path: std.types.NonEmptyStr
+  job_key: std.types.NonEmptyStr
+  axes: std.types.List<std.types.NonEmptyStr>
 }
 
-data inspected_job_matrix_axes: List<InspectedJobMatrixAxes> = [
+data inspected_job_matrix_axes: std.types.List<InspectedJobMatrixAxes> = [
   InspectedJobMatrixAxes {
     repository: "biomejs/biome",
     workflow_path: ".github/workflows/main.yml",
@@ -371,14 +337,14 @@ data inspected_job_matrix_axes: List<InspectedJobMatrixAxes> = [
 ]
 
 type InspectedMatrixAxesJoin
-  = InspectedMatrixAxesBound { axes: List<NonEmptyStr> }
-  | InspectedMatrixAxesUninspected { cause: NonEmptyStr }
+  = InspectedMatrixAxesBound { axes: std.types.List<std.types.NonEmptyStr> }
+  | InspectedMatrixAxesUninspected { cause: std.types.NonEmptyStr }
 
 fn inspected_job_matrix_axes_join(
-  rows: List<InspectedJobMatrixAxes>,
-  repository: NonEmptyStr,
-  workflow_path: NonEmptyStr,
-  job_key: NonEmptyStr,
+  rows: std.types.List<InspectedJobMatrixAxes>,
+  repository: std.types.NonEmptyStr,
+  workflow_path: std.types.NonEmptyStr,
+  job_key: std.types.NonEmptyStr,
 ) -> InspectedMatrixAxesJoin {
   let matches = filter(rows, r =>
     (r.repository as String) == (repository as String)
@@ -403,7 +369,7 @@ fn inspected_job_matrix_axes_join(
   }
 }
 
-data inspected_yaml_job_names: List<InspectedYamlJobName> = [
+data inspected_yaml_job_names: std.types.List<InspectedYamlJobName> = [
   InspectedYamlJobName {
     repository: "biomejs/biome",
     workflow_path: ".github/workflows/main.yml",
@@ -444,13 +410,13 @@ data inspected_yaml_job_names: List<InspectedYamlJobName> = [
 
 type YamlJobNameJoin
   = YamlJobNameBound { prefix: String }
-  | YamlJobNameUninspected { cause: NonEmptyStr }
+  | YamlJobNameUninspected { cause: std.types.NonEmptyStr }
 
 fn inspected_yaml_job_name_join(
-  rows: List<InspectedYamlJobName>,
-  repository: NonEmptyStr,
-  workflow_path: NonEmptyStr,
-  job_key: NonEmptyStr,
+  rows: std.types.List<InspectedYamlJobName>,
+  repository: std.types.NonEmptyStr,
+  workflow_path: std.types.NonEmptyStr,
+  job_key: std.types.NonEmptyStr,
 ) -> YamlJobNameJoin {
   let matches = filter(rows, r =>
     (r.repository as String) == (repository as String)
@@ -481,17 +447,17 @@ fn inspected_yaml_job_name_join(
 }
 
 type MatrixValueProjection
-  = MatrixValuesProjected { values: List<NonEmptyStr> }
+  = MatrixValuesProjected { values: std.types.List<std.types.NonEmptyStr> }
   | MatrixValueLookupRefused
 
 fn assignments_for_declared_axis(
-  axes: List<MatrixAxisAssignment>,
-  name: NonEmptyStr,
-) -> List<MatrixAxisAssignment> {
+  axes: std.types.List<MatrixAxisAssignment>,
+  name: std.types.NonEmptyStr,
+) -> std.types.List<MatrixAxisAssignment> {
   filter(axes, a => (a.axis as String) == (name as String))
 }
 
-fn selector_assignments(matrix: JobMatrixIdentity) -> List<MatrixAxisAssignment> {
+fn selector_assignments(matrix: JobMatrixIdentity) -> std.types.List<MatrixAxisAssignment> {
   match matrix {
     NoMatrix => []
     MatrixCombination { axes } => axes
@@ -499,8 +465,8 @@ fn selector_assignments(matrix: JobMatrixIdentity) -> List<MatrixAxisAssignment>
 }
 
 fn matrix_values_in_declared_axis_order(
-  declared: List<NonEmptyStr>,
-  axes: List<MatrixAxisAssignment>,
+  declared: std.types.List<std.types.NonEmptyStr>,
+  axes: std.types.List<MatrixAxisAssignment>,
 ) -> MatrixValueProjection {
   if count(declared) != count(axes) {
     MatrixValueLookupRefused
@@ -526,20 +492,20 @@ fn matrix_values_in_declared_axis_order(
 
 type InspectedJobsNameJoin
   = JobsNamePrefixOnly
-  | JobsNameMatrixParenthetical { standing: CitedFigureStanding }
+  | JobsNameMatrixParenthetical { standing: extdeps.external_authority.CitedFigureStanding }
 
 type InspectedLegBinding
   = InspectedLegBound { jobs_name_join: InspectedJobsNameJoin }
-  | InspectedLegUninspected { cause: NonEmptyStr }
+  | InspectedLegUninspected { cause: std.types.NonEmptyStr }
   | InspectedLegAxisMismatch
   | InspectedLegNameMismatch
 
 fn inspected_leg_binding(
   job_name: String,
-  job_key: NonEmptyStr,
+  job_key: std.types.NonEmptyStr,
   matrix: JobMatrixIdentity,
-  repository: NonEmptyStr,
-  workflow_path: NonEmptyStr,
+  repository: std.types.NonEmptyStr,
+  workflow_path: std.types.NonEmptyStr,
 ) -> InspectedLegBinding {
   match inspected_yaml_job_name_join(
     rows: inspected_yaml_job_names,
@@ -575,11 +541,11 @@ fn inspected_leg_binding(
                     InspectedLegNameMismatch
                   } else if job_name == concat(
                     prefix,
-                    workflow_job_name_matrix_value_parenthetical(values: values),
+                    extdeps.github.workflow_runs.workflow_job_name_matrix_value_parenthetical(values: values),
                   ) {
                     InspectedLegBound {
                       jobs_name_join: JobsNameMatrixParenthetical {
-                        standing: workflow_job_name_matrix_parenthetical_standing,
+                        standing: extdeps.github.workflow_runs.workflow_job_name_matrix_parenthetical_standing,
                       },
                     }
                   } else {
@@ -593,27 +559,27 @@ fn inspected_leg_binding(
 
 type RunIdentityStanding
   = ObservedAtInspectedRevision {
-      repository: NonEmptyStr
-      revision: CommitSha
-      workflow_path: NonEmptyStr
-      job_key: NonEmptyStr
+      repository: std.types.NonEmptyStr
+      revision: std.types.CommitSha
+      workflow_path: std.types.NonEmptyStr
+      job_key: std.types.NonEmptyStr
       matrix_selector: JobMatrixIdentity
       jobs_name_join: InspectedJobsNameJoin
     }
   | WorkflowEquivalentOnly {
-      inspected: CommitSha
-      observed: CommitSha
-      blob: NonEmptyStr
+      inspected: std.types.CommitSha
+      observed: std.types.CommitSha
+      blob: std.types.NonEmptyStr
       jobs_name_join: InspectedJobsNameJoin
     }
-  | RunIdentityMismatched { cause: NonEmptyStr }
-  | RunIdentityUnresolved { cause: NonEmptyStr }
+  | RunIdentityMismatched { cause: std.types.NonEmptyStr }
+  | RunIdentityUnresolved { cause: std.types.NonEmptyStr }
 
-fn observed_arm_standing(o: ObservedExecution, observed_at: Rfc3339Timestamp) -> ArmStanding {
+fn observed_arm_standing(o: ObservedExecution, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> gunbc.runner.runner_label_resolution.ArmStanding {
   match observed_single_label_or_unresolved(s: observed_label_standing(o: o)) {
     ObservedSingleLabel { label } =>
-      arm_standing(r: resolve_runner_label(label: label, observed_at: observed_at))
-    ObservedLabelUnresolved { label, cause } => ArmUndetermined {
+      gunbc.runner.runner_label_resolution.arm_standing(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: label, observed_at: observed_at))
+    ObservedLabelUnresolved { label, cause } => gunbc.runner.runner_label_resolution.ArmUndetermined {
       label: label,
       cause: cause,
     }
@@ -621,20 +587,20 @@ fn observed_arm_standing(o: ObservedExecution, observed_at: Rfc3339Timestamp) ->
 }
 
 type CacheObservation
-  = CacheUnobserved { obligation: NonEmptyStr }
-  | CacheMissConfirmed { evidence: NonEmptyStr }
-  | CacheHitConfirmed { evidence: NonEmptyStr }
+  = CacheUnobserved { obligation: std.types.NonEmptyStr }
+  | CacheMissConfirmed { evidence: std.types.NonEmptyStr }
+  | CacheHitConfirmed { evidence: std.types.NonEmptyStr }
 
 type CacheMechanism {
-  name: NonEmptyStr
-  layer: NonEmptyStr
+  name: std.types.NonEmptyStr
+  layer: std.types.NonEmptyStr
   observation: CacheObservation
 }
 
 type CacheCondition
-  = LogicalCold { evidence: NonEmptyStr }
-  | RemoteWarmOnFreshWorker { evidence: NonEmptyStr }
-  | CacheConditionUnestablished { cause: NonEmptyStr }
+  = LogicalCold { evidence: std.types.NonEmptyStr }
+  | RemoteWarmOnFreshWorker { evidence: std.types.NonEmptyStr }
+  | CacheConditionUnestablished { cause: std.types.NonEmptyStr }
 
 fn cache_condition(m: CacheMechanism) -> CacheCondition {
   match m.observation {
@@ -646,21 +612,21 @@ fn cache_condition(m: CacheMechanism) -> CacheCondition {
   }
 }
 
-data cache_read_obligation: NonEmptyStr = "this census read workflow YAML and the job-run resource (labels, conclusion, step names); no cache log line was read, so hit or miss is unobserved"
+data cache_read_obligation: std.types.NonEmptyStr = "this census read workflow YAML and the job-run resource (labels, conclusion, step names); no cache log line was read, so hit or miss is unobserved"
 
 type ExternalEffectKind
-  = RegistryPush { registry: NonEmptyStr }
-  | CloudRoleAssumption { role: NonEmptyStr }
-  | CoverageUpload { service: NonEmptyStr }
-  | WorkflowArtifactUpload { artifact: NonEmptyStr }
+  = RegistryPush { registry: std.types.NonEmptyStr }
+  | CloudRoleAssumption { role: std.types.NonEmptyStr }
+  | CoverageUpload { service: std.types.NonEmptyStr }
+  | WorkflowArtifactUpload { artifact: std.types.NonEmptyStr }
 
 type EffectDisposition
-  = RemovedFromBothRealizations { cause: NonEmptyStr }
-  | RetainedAndTimed { cause: NonEmptyStr }
+  = RemovedFromBothRealizations { cause: std.types.NonEmptyStr }
+  | RetainedAndTimed { cause: std.types.NonEmptyStr }
 
 type ExternalEffect {
   kind: ExternalEffectKind
-  step: NonEmptyStr
+  step: std.types.NonEmptyStr
 }
 
 fn effect_disposition(kind: ExternalEffectKind) -> EffectDisposition {
@@ -681,22 +647,22 @@ fn effect_disposition(kind: ExternalEffectKind) -> EffectDisposition {
 }
 
 type ReplayAdmission
-  = ReplayAdmitted { note: NonEmptyStr }
-  | ReplayRefusedLicense { cause: NonEmptyStr }
-  | ReplayRefusedArchitecture { cause: NonEmptyStr }
-  | ReplayRefusedWorkload { cause: NonEmptyStr }
+  = ReplayAdmitted { note: std.types.NonEmptyStr }
+  | ReplayRefusedLicense { cause: std.types.NonEmptyStr }
+  | ReplayRefusedArchitecture { cause: std.types.NonEmptyStr }
+  | ReplayRefusedWorkload { cause: std.types.NonEmptyStr }
 
-data replay_derivation_note: NonEmptyStr = "public visibility is not a licence; source SPDX was read from GitHub's license API. External mutations named on the row are removed from both realizations, so a replay is a derived build/test (or build-only) contract, not an execution of the published pipeline"
+data replay_derivation_note: std.types.NonEmptyStr = "public visibility is not a licence; source SPDX was read from GitHub's license API. External mutations named on the row are removed from both realizations, so a replay is a derived build/test (or build-only) contract, not an execution of the published pipeline"
 
 type SpendStanding
-  = SpendUnobserved { obligation: NonEmptyStr }
+  = SpendUnobserved { obligation: std.types.NonEmptyStr }
 
-data spend_unobserved_note: NonEmptyStr = "a runner label establishes provider USE, not spend; no customer bill was observed, and this census does not treat GitHub-hosted public minutes as a measured zero"
+data spend_unobserved_note: std.types.NonEmptyStr = "a runner label establishes provider USE, not spend; no customer bill was observed, and this census does not treat GitHub-hosted public minutes as a measured zero"
 
 type TrialAuthorization
-  = TrialUnauthorized { cause: NonEmptyStr }
+  = TrialUnauthorized { cause: std.types.NonEmptyStr }
 
-data trial_refusal_note: NonEmptyStr = "a census is not a mandate: nothing in this item authorizes a trial, a migration PR, or outreach"
+data trial_refusal_note: std.types.NonEmptyStr = "a census is not a mandate: nothing in this item authorizes a trial, a migration PR, or outreach"
 
 fn trial_authorization_from_census() -> TrialAuthorization {
   TrialUnauthorized { cause: trial_refusal_note }
@@ -704,31 +670,31 @@ fn trial_authorization_from_census() -> TrialAuthorization {
 
 type ResourceRequirements
   = ResourceRequirementsObserved {
-      hardware_threads: HardwareThreadCount
+      hardware_threads: std.measure.HardwareThreadCount
       uses_container: Bool
     }
-  | ResourceRequirementsUnobserved { obligation: NonEmptyStr }
+  | ResourceRequirementsUnobserved { obligation: std.types.NonEmptyStr }
 
 type CandidateSelection
-  = SelectedWorkload { rank: Int, complementarity: NonEmptyStr }
-  | CandidateRejected { reason: NonEmptyStr }
-  | CandidateUnresolved { obligation: NonEmptyStr }
+  = SelectedWorkload { rank: Int, complementarity: std.types.NonEmptyStr }
+  | CandidateRejected { reason: std.types.NonEmptyStr }
+  | CandidateUnresolved { obligation: std.types.NonEmptyStr }
 
 type WorkloadCandidate {
-  repository: NonEmptyStr
-  license_spdx: NonEmptyStr
-  inspected_commit: CommitSha
-  workflow_path: NonEmptyStr
-  workflow_blob_sha: NonEmptyStr
-  job_key: NonEmptyStr
+  repository: std.types.NonEmptyStr
+  license_spdx: std.types.NonEmptyStr
+  inspected_commit: std.types.CommitSha
+  workflow_path: std.types.NonEmptyStr
+  workflow_blob_sha: std.types.NonEmptyStr
+  job_key: std.types.NonEmptyStr
   matrix_selector: JobMatrixIdentity
   declared_runner: DeclaredRunner
   observed: ObservedExecution
-  observation_time: Rfc3339Timestamp
-  workload_commands: List<NonEmptyStr>
+  observation_time: extdeps.time.rfc3339.Rfc3339Timestamp
+  workload_commands: std.types.List<std.types.NonEmptyStr>
   resource_requirements: ResourceRequirements
-  caches: List<CacheMechanism>
-  external_effects: List<ExternalEffect>
+  caches: std.types.List<CacheMechanism>
+  external_effects: std.types.List<ExternalEffect>
   replay: ReplayAdmission
   spend: SpendStanding
   trial: TrialAuthorization
@@ -743,11 +709,11 @@ fn candidate_declared_provider(c: WorkloadCandidate) -> DeclaredProviderStanding
   declared_provider_standing(spec: c.declared_runner, observed_at: c.observation_time)
 }
 
-fn candidate_observed_architecture(c: WorkloadCandidate) -> ArmStanding {
+fn candidate_observed_architecture(c: WorkloadCandidate) -> gunbc.runner.runner_label_resolution.ArmStanding {
   observed_arm_standing(o: c.observed, observed_at: c.observation_time)
 }
 
-fn candidate_observed_provider(c: WorkloadCandidate) -> ProviderReading {
+fn candidate_observed_provider(c: WorkloadCandidate) -> gunbc.runner.runner_label_resolution.ProviderReading {
   observed_provider_standing(o: c.observed, observed_at: c.observation_time)
 }
 
@@ -803,7 +769,7 @@ fn candidate_run_identity(c: WorkloadCandidate) -> RunIdentityStanding {
   }
 }
 
-data observed_job_did_not_conclude_success: NonEmptyStr = "the observed job did not conclude success; a failed, cancelled or unconcluded job is not a baseline"
+data observed_job_did_not_conclude_success: std.types.NonEmptyStr = "the observed job did not conclude success; a failed, cancelled or unconcluded job is not a baseline"
 
 fn baseline_from_observed_correctness(c: WorkloadCandidate) -> BaselineAdmission {
   match c.observed {
@@ -819,11 +785,11 @@ fn baseline_from_observed_correctness(c: WorkloadCandidate) -> BaselineAdmission
             }
           } else {
             match conclusion {
-          Success => match correctness {
+          extdeps.github.workflow_runs.Success => match correctness {
             TestsExecuted { step } => match observed_label_standing(o: c.observed) {
               ObservedLabel { label } => BaselineAdmitted {
                 job_id: job.id,
-                run_id: github_workflow_run_id_of_wire(n: job.run_id),
+                run_id: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: job.run_id),
                 run_attempt: observed_job_run_attempt(job: job),
                 head_sha: head_sha,
                 test_step: step,
@@ -845,13 +811,13 @@ fn baseline_from_observed_correctness(c: WorkloadCandidate) -> BaselineAdmission
             NoTestsExecuted { note } =>
               BaselineRefused { cause: concat("job succeeded but executed no correctness check: ", note) }
           }
-          Failure => BaselineRefused { cause: observed_job_did_not_conclude_success }
-          Cancelled => BaselineRefused { cause: observed_job_did_not_conclude_success }
-          Neutral => BaselineRefused { cause: observed_job_did_not_conclude_success }
-          Skipped => BaselineRefused { cause: observed_job_did_not_conclude_success }
-          TimedOut => BaselineRefused { cause: observed_job_did_not_conclude_success }
-          ActionRequired => BaselineRefused { cause: observed_job_did_not_conclude_success }
-          StartupFailure => BaselineRefused { cause: observed_job_did_not_conclude_success }
+          extdeps.github.workflow_runs.Failure => BaselineRefused { cause: observed_job_did_not_conclude_success }
+          extdeps.github.workflow_runs.Cancelled => BaselineRefused { cause: observed_job_did_not_conclude_success }
+          extdeps.github.workflow_runs.Neutral => BaselineRefused { cause: observed_job_did_not_conclude_success }
+          extdeps.github.workflow_runs.Skipped => BaselineRefused { cause: observed_job_did_not_conclude_success }
+          extdeps.github.workflow_runs.TimedOut => BaselineRefused { cause: observed_job_did_not_conclude_success }
+          extdeps.github.workflow_runs.ActionRequired => BaselineRefused { cause: observed_job_did_not_conclude_success }
+          extdeps.github.workflow_runs.StartupFailure => BaselineRefused { cause: observed_job_did_not_conclude_success }
             }
           }
       }
@@ -876,11 +842,11 @@ fn baseline_admission(c: WorkloadCandidate) -> BaselineAdmission {
 type ArchitectureJoinStanding
   = ArchitectureJoinOnInspectedRevision
   | ArchitectureJoinOnWorkflowEquivalentOnly {
-      inspected: CommitSha
-      observed: CommitSha
-      blob: NonEmptyStr
+      inspected: std.types.CommitSha
+      observed: std.types.CommitSha
+      blob: std.types.NonEmptyStr
     }
-  | ArchitectureJoinRefused { cause: NonEmptyStr }
+  | ArchitectureJoinRefused { cause: std.types.NonEmptyStr }
 
 fn architecture_join_standing(c: WorkloadCandidate) -> ArchitectureJoinStanding {
   match candidate_run_identity(c: c) {
@@ -917,13 +883,13 @@ data candidate_biome_test: WorkloadCandidate = WorkloadCandidate {
   },
   declared_runner: DeclaredLabel { label: "depot-ubuntu-24.04-arm-16" },
   observed: JobRunObserved {
-    job: WorkflowJobRun {
+    job: extdeps.github.workflow_runs.WorkflowJobRun {
       id: 101088906536,
       run_id: 33892992396,
       run_attempt: 1,
       name: "Test (depot-ubuntu-24.04-arm-16)",
-      status: Completed,
-      conclusion: Present { value: Success },
+      status: extdeps.github.workflow_runs.Completed,
+      conclusion: Present { value: extdeps.github.workflow_runs.Success },
       labels: ["depot-ubuntu-24.04-arm-16"],
       runner_id: none,
       runner_name: none,
@@ -943,7 +909,7 @@ data candidate_biome_test: WorkloadCandidate = WorkloadCandidate {
   observation_time: "2026-09-04T16:03:32Z",
   workload_commands: ["cargo test --workspace --features=js_plugin"],
   resource_requirements: ResourceRequirementsObserved {
-    hardware_threads: hardware_thread_count(count: 16),
+    hardware_threads: std.measure.hardware_thread_count(count: 16),
     uses_container: false,
   },
   caches: [
@@ -982,13 +948,13 @@ data candidate_pdns_dnsdist_arm: WorkloadCandidate = WorkloadCandidate {
     alternatives: ["ubicloud-standard-4-arm-ubuntu-2404", "ubuntu-24.04-arm"],
   },
   observed: JobRunObserved {
-    job: WorkflowJobRun {
+    job: extdeps.github.workflow_runs.WorkflowJobRun {
       id: 100984779675,
       run_id: 33860869079,
       run_attempt: 1,
       name: "build dnsdist (asan+ubsan, full, -arm)",
-      status: Completed,
-      conclusion: Present { value: Success },
+      status: extdeps.github.workflow_runs.Completed,
+      conclusion: Present { value: extdeps.github.workflow_runs.Success },
       labels: ["ubuntu-24.04-arm"],
       runner_id: none,
       runner_name: none,
@@ -1013,7 +979,7 @@ data candidate_pdns_dnsdist_arm: WorkloadCandidate = WorkloadCandidate {
     "inv ci-dnsdist-run-unit-tests",
   ],
   resource_requirements: ResourceRequirementsObserved {
-    hardware_threads: hardware_thread_count(count: 4),
+    hardware_threads: std.measure.hardware_thread_count(count: 4),
     uses_container: true,
   },
   caches: [
@@ -1052,13 +1018,13 @@ data candidate_openobserve_arm_build: WorkloadCandidate = WorkloadCandidate {
   matrix_selector: NoMatrix,
   declared_runner: DeclaredLabel { label: "ubicloud-standard-16-arm" },
   observed: JobRunObserved {
-    job: WorkflowJobRun {
+    job: extdeps.github.workflow_runs.WorkflowJobRun {
       id: 99815950414,
       run_id: 33495218702,
       run_attempt: 1,
       name: "build_pr_image_arm64",
-      status: Completed,
-      conclusion: Present { value: Success },
+      status: extdeps.github.workflow_runs.Completed,
+      conclusion: Present { value: extdeps.github.workflow_runs.Success },
       labels: ["ubicloud-standard-16-arm"],
       runner_id: none,
       runner_name: none,
@@ -1080,7 +1046,7 @@ data candidate_openobserve_arm_build: WorkloadCandidate = WorkloadCandidate {
     "cargo build --features mimalloc --profile release-profiling --target aarch64-unknown-linux-gnu",
   ],
   resource_requirements: ResourceRequirementsObserved {
-    hardware_threads: hardware_thread_count(count: 16),
+    hardware_threads: std.measure.hardware_thread_count(count: 16),
     uses_container: false,
   },
   caches: [
@@ -1124,13 +1090,13 @@ data candidate_openobserve_amd64: WorkloadCandidate = WorkloadCandidate {
   matrix_selector: NoMatrix,
   declared_runner: DeclaredLabel { label: "ubicloud-standard-8" },
   observed: JobRunObserved {
-    job: WorkflowJobRun {
+    job: extdeps.github.workflow_runs.WorkflowJobRun {
       id: 99815950381,
       run_id: 33495218702,
       run_attempt: 1,
       name: "build_pr_image_amd64",
-      status: Completed,
-      conclusion: Present { value: Success },
+      status: extdeps.github.workflow_runs.Completed,
+      conclusion: Present { value: extdeps.github.workflow_runs.Success },
       labels: ["ubicloud-standard-8"],
       runner_id: none,
       runner_name: none,
@@ -1150,7 +1116,7 @@ data candidate_openobserve_amd64: WorkloadCandidate = WorkloadCandidate {
     "cargo build --features mimalloc --profile release-profiling --target x86_64-unknown-linux-gnu",
   ],
   resource_requirements: ResourceRequirementsObserved {
-    hardware_threads: hardware_thread_count(count: 8),
+    hardware_threads: std.measure.hardware_thread_count(count: 8),
     uses_container: false,
   },
   caches: [],
@@ -1180,13 +1146,13 @@ data candidate_openobserve_manifest: WorkloadCandidate = WorkloadCandidate {
   matrix_selector: NoMatrix,
   declared_runner: DeclaredLabel { label: "ubicloud-standard-16-arm" },
   observed: JobRunObserved {
-    job: WorkflowJobRun {
+    job: extdeps.github.workflow_runs.WorkflowJobRun {
       id: 99823027605,
       run_id: 33495218702,
       run_attempt: 1,
       name: "build",
-      status: Completed,
-      conclusion: Present { value: Success },
+      status: extdeps.github.workflow_runs.Completed,
+      conclusion: Present { value: extdeps.github.workflow_runs.Success },
       labels: ["ubicloud-standard-16-arm"],
       runner_id: none,
       runner_name: none,
@@ -1204,7 +1170,7 @@ data candidate_openobserve_manifest: WorkloadCandidate = WorkloadCandidate {
   observation_time: "2026-09-01T10:28:12Z",
   workload_commands: [],
   resource_requirements: ResourceRequirementsObserved {
-    hardware_threads: hardware_thread_count(count: 16),
+    hardware_threads: std.measure.hardware_thread_count(count: 16),
     uses_container: false,
   },
   caches: [],
@@ -1236,13 +1202,13 @@ data candidate_biome_test_windows: WorkloadCandidate = WorkloadCandidate {
   },
   declared_runner: DeclaredLabel { label: "depot-windows-2022-16" },
   observed: JobRunObserved {
-    job: WorkflowJobRun {
+    job: extdeps.github.workflow_runs.WorkflowJobRun {
       id: 101088906483,
       run_id: 33892992396,
       run_attempt: 1,
       name: "Test (depot-windows-2022-16)",
-      status: Completed,
-      conclusion: Present { value: Success },
+      status: extdeps.github.workflow_runs.Completed,
+      conclusion: Present { value: extdeps.github.workflow_runs.Success },
       labels: ["depot-windows-2022-16"],
       runner_id: none,
       runner_name: none,
@@ -1286,13 +1252,13 @@ data candidate_biome_test_macos: WorkloadCandidate = WorkloadCandidate {
   },
   declared_runner: DeclaredLabel { label: "depot-macos-latest" },
   observed: JobRunObserved {
-    job: WorkflowJobRun {
+    job: extdeps.github.workflow_runs.WorkflowJobRun {
       id: 101088906732,
       run_id: 33892992396,
       run_attempt: 1,
       name: "Test (depot-macos-latest)",
-      status: Completed,
-      conclusion: Present { value: Success },
+      status: extdeps.github.workflow_runs.Completed,
+      conclusion: Present { value: extdeps.github.workflow_runs.Success },
       labels: ["depot-macos-latest"],
       runner_id: none,
       runner_name: none,
@@ -1334,13 +1300,13 @@ data candidate_openobserve_summary: WorkloadCandidate = WorkloadCandidate {
   matrix_selector: NoMatrix,
   declared_runner: DeclaredLabel { label: "ubuntu-latest" },
   observed: JobRunObserved {
-    job: WorkflowJobRun {
+    job: extdeps.github.workflow_runs.WorkflowJobRun {
       id: 99823407729,
       run_id: 33495218702,
       run_attempt: 1,
       name: "build_pr_image_summary",
-      status: Completed,
-      conclusion: Present { value: Success },
+      status: extdeps.github.workflow_runs.Completed,
+      conclusion: Present { value: extdeps.github.workflow_runs.Success },
       labels: ["ubuntu-latest"],
       runner_id: none,
       runner_name: none,
@@ -1372,7 +1338,7 @@ data candidate_openobserve_summary: WorkloadCandidate = WorkloadCandidate {
   },
 }
 
-data workload_census: List<WorkloadCandidate> = [
+data workload_census: std.types.List<WorkloadCandidate> = [
   candidate_biome_test,
   candidate_pdns_dnsdist_arm,
   candidate_openobserve_arm_build,
@@ -1383,7 +1349,7 @@ data workload_census: List<WorkloadCandidate> = [
   candidate_openobserve_summary,
 ]
 
-fn census_contains_subject(rows: List<WorkloadCandidate>, needle: WorkloadCandidate) -> Bool {
+fn census_contains_subject(rows: std.types.List<WorkloadCandidate>, needle: WorkloadCandidate) -> Bool {
   count(filter(rows, r =>
     (r.repository as String) == (needle.repository as String)
       && (r.job_key as String) == (needle.job_key as String)
@@ -1406,7 +1372,7 @@ fn census_contains_subject(rows: List<WorkloadCandidate>, needle: WorkloadCandid
   )) == 1
 }
 
-fn selected_workloads() -> List<WorkloadCandidate> {
+fn selected_workloads() -> std.types.List<WorkloadCandidate> {
   filter(workload_census, c => match c.selection {
     SelectedWorkload { rank, complementarity } => match candidate_run_identity(c: c) {
       ObservedAtInspectedRevision { repository, revision, workflow_path, job_key, matrix_selector, jobs_name_join } => true
@@ -1419,14 +1385,14 @@ fn selected_workloads() -> List<WorkloadCandidate> {
   })
 }
 
-fn correctness_admitted_workloads() -> List<WorkloadCandidate> {
+fn correctness_admitted_workloads() -> std.types.List<WorkloadCandidate> {
   filter(selected_workloads(), c => match baseline_admission(c: c) {
     BaselineAdmitted { job_id, run_id, run_attempt, head_sha, test_step, observed_label } => true
     BaselineRefused { cause } => false
   })
 }
 
-fn rejected_candidates() -> List<WorkloadCandidate> {
+fn rejected_candidates() -> std.types.List<WorkloadCandidate> {
   filter(workload_census, c => match c.selection {
     CandidateRejected { reason } => true
     SelectedWorkload { rank, complementarity } => false
@@ -1434,7 +1400,7 @@ fn rejected_candidates() -> List<WorkloadCandidate> {
   })
 }
 
-fn unresolved_candidates() -> List<WorkloadCandidate> {
+fn unresolved_candidates() -> std.types.List<WorkloadCandidate> {
   filter(workload_census, c => match c.selection {
     CandidateUnresolved { obligation } => true
     SelectedWorkload { rank, complementarity } => false

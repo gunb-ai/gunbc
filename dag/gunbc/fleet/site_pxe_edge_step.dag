@@ -1,39 +1,28 @@
 module gunbc.fleet.site_pxe_edge_step
 
-import std.types { String }
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_for_target,
-}
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
-import gunbc.fleet.site_pxe_edge_converge { site_pxe_edge_converge_receipt_path }
-import v2.std.diagnostic { Outcome }
 
-data gunbc_ci_site_pxe_edge_observe_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_site_pxe_edge_observe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.site_pxe_edge_converge",
   function: "site_pxe_edge_observe_ci_wet",
 )
 
-data gunbc_ci_site_pxe_edge_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_site_pxe_edge_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.site_pxe_edge_converge",
   function: "site_pxe_edge_converge_ci_wet",
 )
 
-fn gunbc_ci_site_pxe_edge_observe_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_site_pxe_edge_observe_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_site_pxe_edge_observe_target,
-    receipt_rel: site_pxe_edge_converge_receipt_path
+    receipt_rel: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path
   )
 }
 
-fn gunbc_ci_site_pxe_edge_converge_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_site_pxe_edge_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_site_pxe_edge_converge_target,
-    receipt_rel: site_pxe_edge_converge_receipt_path
+    receipt_rel: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path
   )
 }

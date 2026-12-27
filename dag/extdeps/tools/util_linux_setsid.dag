@@ -1,21 +1,16 @@
 module extdeps.tools.util_linux_setsid
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-import std.types { NonEmptyStr, String, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man1/setsid.1.html"
   }
 }
 
-fn setsid_program() -> ProgramIdentity = uncataloged_program(invocation: "setsid")
+fn setsid_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "setsid")
 
-fn setsid_fork_command(command: List<String>) -> ArgvCommand {
-  argv_command(program: setsid_program(), arguments: concat(["--fork"], command))
+fn setsid_fork_command(command: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: setsid_program(), arguments: concat(["--fork"], command))
 }

@@ -1,43 +1,39 @@
 module gunbc.auth.mac_keyring
 
-import std.types { String, NonEmptyStr, Secret, Int, Bool }
-import extdeps.numeric.base16 { base16_is_lower_digit_code_point }
-import extdeps.crypto.mac { MacKey, MacKeyId, MacSuite, HmacSha256, mac_key_material_hex_length }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized, filesystem_exact_read }
 
-data approval_mac_key_suite: MacSuite = HmacSha256
+data approval_mac_key_suite: extdeps.crypto.mac.MacSuite = extdeps.crypto.mac.HmacSha256
 
 type ApprovalKeyringRefusal
-  = ApprovalKeyFileAbsent { path: NonEmptyStr }
-  | ApprovalKeyFileUnreadable { path: NonEmptyStr, error: String }
-  | ApprovalKeyMalformed { path: NonEmptyStr, length: Int }
+  = ApprovalKeyFileAbsent { path: std.types.NonEmptyStr }
+  | ApprovalKeyFileUnreadable { path: std.types.NonEmptyStr, error: String }
+  | ApprovalKeyMalformed { path: std.types.NonEmptyStr, length: Int }
 
 type ApprovalKeyringRead
-  = ApprovalKeyLoaded { key: MacKey }
+  = ApprovalKeyLoaded { key: extdeps.crypto.mac.MacKey }
   | ApprovalKeyringRefused { cause: ApprovalKeyringRefusal }
 
 fn is_lower_hex(s: String) -> Bool {
-  all(s.chars(), cp => base16_is_lower_digit_code_point(cp: cp))
+  all(s.chars(), cp => extdeps.numeric.base16.base16_is_lower_digit_code_point(cp: cp))
 }
 
-fn approval_keyring_from_content(path: NonEmptyStr, key_id: MacKeyId, content: String) -> ApprovalKeyringRead {
-  if content.length() != mac_key_material_hex_length(s: approval_mac_key_suite) || !is_lower_hex(s: content) {
+fn approval_keyring_from_content(path: std.types.NonEmptyStr, key_id: extdeps.crypto.mac.MacKeyId, content: String) -> ApprovalKeyringRead {
+  if content.length() != extdeps.crypto.mac.mac_key_material_hex_length(s: approval_mac_key_suite) || !is_lower_hex(s: content) {
     ApprovalKeyringRefused { cause: ApprovalKeyMalformed { path: path, length: content.length() } }
   } else {
-    ApprovalKeyLoaded { key: MacKey { id: key_id, suite: approval_mac_key_suite, material: content as Secret } }
+    ApprovalKeyLoaded { key: extdeps.crypto.mac.MacKey { id: key_id, suite: approval_mac_key_suite, material: content as Secret } }
   }
 }
 
-fn approval_keyring_from_exact_read(path: NonEmptyStr, key_id: MacKeyId, exact: FilesystemExactRead) -> ApprovalKeyringRead {
+fn approval_keyring_from_exact_read(path: std.types.NonEmptyStr, key_id: extdeps.crypto.mac.MacKeyId, exact: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> ApprovalKeyringRead {
   match exact {
-    FilesystemExactPathRead { path: _, content: c } => approval_keyring_from_content(path: path, key_id: key_id, content: c)
-    FilesystemExactPathAbsent { path: _ } => ApprovalKeyringRefused { cause: ApprovalKeyFileAbsent { path: path } }
-    FilesystemExactPathUnreadable { path: _, kind: _, error: e } => ApprovalKeyringRefused { cause: ApprovalKeyFileUnreadable { path: path, error: e } }
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => ApprovalKeyringRefused { cause: ApprovalKeyFileUnreadable { path: path, error: concat(o, concat(": ", e)) } }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } => approval_keyring_from_content(path: path, key_id: key_id, content: c)
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => ApprovalKeyringRefused { cause: ApprovalKeyFileAbsent { path: path } }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: e } => ApprovalKeyringRefused { cause: ApprovalKeyFileUnreadable { path: path, error: e } }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => ApprovalKeyringRefused { cause: ApprovalKeyFileUnreadable { path: path, error: concat(o, concat(": ", e)) } }
   }
 }
 
-fn read_mac_keyring(path: NonEmptyStr, key_id: MacKeyId) -> ApprovalKeyringRead {
-  let read = Filesystem.Read(path: path as String)
-  approval_keyring_from_exact_read(path: path, key_id: key_id, exact: filesystem_exact_read(path: path as String, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind))
+fn read_mac_keyring(path: std.types.NonEmptyStr, key_id: extdeps.crypto.mac.MacKeyId) -> ApprovalKeyringRead {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
+  approval_keyring_from_exact_read(path: path, key_id: key_id, exact: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path as String, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind))
 }

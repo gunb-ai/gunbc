@@ -1,33 +1,21 @@
 module product.training.readback
 
-import product.training.resolution { TrainingRunDesired, TrainingResolvedManifest }
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.identity {
-  FabricIdentity,
-  DemandKey,
-  WorkKey,
-  ExecutionAttemptKey,
-  fabric_identity_eq,
-}
-import std.content_hash { Sha256Digest }
-import std.nat { Nat }
-import std.types { NonEmptyStr, List, Bool }
 
 type TrainingRunSubject<P> sole_constructor {
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
 }
 
 fn training_run_subject_seal<P>(
-  demand: FabricIdentity<P, DemandKey>,
-  work: FabricIdentity<P, WorkKey>,
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
 ) -> TrainingRunSubject<P>
   admit_callers: [
     decl_ref(module_path: "product.training.readback", decl_name: "subject_of_desired"),
   ]
   = TrainingRunSubject { demand: demand, work: work }
 
-fn subject_of_desired<P>(desired: TrainingRunDesired<P>) -> TrainingRunSubject<P> {
+fn subject_of_desired<P>(desired: product.training.resolution.TrainingRunDesired<P>) -> TrainingRunSubject<P> {
   training_run_subject_seal(demand: desired.demand.id, work: desired.demand.work)
 }
 
@@ -35,59 +23,59 @@ fn training_run_subject_eq<P>(
   left: TrainingRunSubject<P>,
   right: TrainingRunSubject<P>,
 ) -> Bool {
-  fabric_identity_eq(left: left.demand, right: right.demand)
-    && fabric_identity_eq(left: left.work, right: right.work)
+  product.fabric.identity.fabric_identity_eq(left: left.demand, right: right.demand)
+    && product.fabric.identity.fabric_identity_eq(left: left.work, right: right.work)
 }
 
 type TrainingPopulationObservation<T>
   = TrainingPopulationObserved {
-      members: List<T>,
-      enumeration_receipt: ObservationReceiptRef,
+      members: std.types.List<T>,
+      enumeration_receipt: product.fabric.demand.ObservationReceiptRef,
     }
-  | TrainingPopulationNotAttempted { obligation: NonEmptyStr }
+  | TrainingPopulationNotAttempted { obligation: std.types.NonEmptyStr }
   | TrainingPopulationObservationRefused {
-      attempt_receipt: ObservationReceiptRef,
-      cause: NonEmptyStr,
+      attempt_receipt: product.fabric.demand.ObservationReceiptRef,
+      cause: std.types.NonEmptyStr,
     }
 
 type TrainingProcessObservation<P> {
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
   liveness: TrainingProcessLiveness
-  receipt: ObservationReceiptRef
+  receipt: product.fabric.demand.ObservationReceiptRef
 }
 
 type TrainingProcessLiveness
   = TrainingProcessRunning
-  | TrainingProcessExited { detail: NonEmptyStr }
+  | TrainingProcessExited { detail: std.types.NonEmptyStr }
 
 type TrainingCheckpointObservation<P> {
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
-  global_step: Nat
-  artifact: Sha256Digest
-  receipt: ObservationReceiptRef
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
+  global_step: std.nat.Nat
+  artifact: std.content_hash.Sha256Digest
+  receipt: product.fabric.demand.ObservationReceiptRef
 }
 
 type TrainingAttemptTerminalReceipt<P> {
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
   standing: TrainingTerminalStanding
-  receipt: ObservationReceiptRef
+  receipt: product.fabric.demand.ObservationReceiptRef
 }
 
 type TrainingTerminalStanding
   = TrainingAttemptSucceeded
-  | TrainingAttemptFailed { detail: NonEmptyStr }
+  | TrainingAttemptFailed { detail: std.types.NonEmptyStr }
 
 type TrainingOutputArtifactReceipt<P> {
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
-  artifact: Sha256Digest
-  materialization: NonEmptyStr
-  receipt: ObservationReceiptRef
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
+  artifact: std.content_hash.Sha256Digest
+  materialization: std.types.NonEmptyStr
+  receipt: product.fabric.demand.ObservationReceiptRef
 }
 
 type TrainingEffectiveManifestReceipt<P> {
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
-  manifest: TrainingResolvedManifest
-  receipt: ObservationReceiptRef
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
+  manifest: product.training.resolution.TrainingResolvedManifest
+  receipt: product.fabric.demand.ObservationReceiptRef
 }
 
 type TrainingSubjectBoundPopulation<P, T> {
@@ -121,17 +109,17 @@ type TrainingRunReadbackAdmission<P>
   = TrainingRunReadbackAdmitted { readback: TrainingRunReadback<P> }
   | TrainingRunReadbackRefused {
       first: TrainingRunReadbackSubjectMismatch<P>,
-      more: List<TrainingRunReadbackSubjectMismatch<P>>,
+      more: std.types.List<TrainingRunReadbackSubjectMismatch<P>>,
     }
 
 type MismatchSplit<P> {
   head_taken: Bool
-  more: List<TrainingRunReadbackSubjectMismatch<P>>
+  more: std.types.List<TrainingRunReadbackSubjectMismatch<P>>
 }
 
 fn mismatches_after_head<P>(
-  ms: List<TrainingRunReadbackSubjectMismatch<P>>,
-) -> List<TrainingRunReadbackSubjectMismatch<P>> {
+  ms: std.types.List<TrainingRunReadbackSubjectMismatch<P>>,
+) -> std.types.List<TrainingRunReadbackSubjectMismatch<P>> {
   ms
     .fold(
       MismatchSplit { head_taken: false, more: [] },
@@ -149,7 +137,7 @@ fn mismatch_for<P, T>(
   axis: TrainingReadbackAxis,
   expected: TrainingRunSubject<P>,
   supplied: TrainingSubjectBoundPopulation<P, T>,
-) -> List<TrainingRunReadbackSubjectMismatch<P>> {
+) -> std.types.List<TrainingRunReadbackSubjectMismatch<P>> {
   if training_run_subject_eq(left: expected, right: supplied.subject) {
     []
   } else {
@@ -184,7 +172,7 @@ fn training_run_readback_seal<P>(
     }
 
 fn bind_training_run_readback<P>(
-  desired: TrainingRunDesired<P>,
+  desired: product.training.resolution.TrainingRunDesired<P>,
   execution: TrainingSubjectBoundPopulation<P, TrainingProcessObservation<P>>,
   checkpoints: TrainingSubjectBoundPopulation<P, TrainingCheckpointObservation<P>>,
   terminals: TrainingSubjectBoundPopulation<P, TrainingAttemptTerminalReceipt<P>>,

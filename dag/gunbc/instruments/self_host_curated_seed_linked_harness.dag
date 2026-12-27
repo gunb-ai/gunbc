@@ -1,43 +1,6 @@
 module gunbc.instruments.self_host_curated_seed_linked_harness
 
-import gunbc.instruments.claim_operand {
-  ClaimOperand,
-  ClaimOperandUnnameable,
-  claim_identity_operand,
-}
-import std.types { List }
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.rust.cargo { cargo_default_release_dir, cargo_default_target_dir }
-import extdeps.rust.cargo_build
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import std.algebra { fold_list, length }
-import v2.std.text { String }
-import gunbc.rust_emitted_edge { rust_module_emit_filename }
-import gunbc.instruments.emitted_crate_harness_manifest {
-  derive_harness_manifest_in_place,
-  harness_manifest_derived,
-  WitnessBinTarget,
-  SeedLinked
-}
-import gunbc.instruments.host_prelude {
-  witness_bin,
-  witness_bin_release_path,
-  witness_bin_ensure_built_typed,
-  witness_bin_artifact_readiness,
-  WitnessBinReadiness,
-  WitnessBinReady,
-  WitnessBinRefused,
-  WitnessBinRefusalReason,
-  WitnessBinNotEnrolled,
-  WitnessBinBuildFailed,
-  WitnessBinArtifactAbsent,
-  WitnessBinArtifactNotExecutable,
-  WitnessBinArtifactEmpty,
-}
 
 fn cssl_repo_path(root: String, rel: String) -> String {
   concat(root, concat("/", rel))
@@ -49,7 +12,7 @@ fn cssl_run_generic_closure_assembly(
   source_rel: String,
   cssl_assemble_bin: String
 ) -> Bool {
-  let assemble = gunbc.WitnessBin.Run(
+  let assemble = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: cssl_assemble_bin,
     args: [
@@ -71,10 +34,10 @@ fn cssl_supplemental_claim_run_ok(
   gunbc_bin: String,
   run: CuratedSeedLinkedClaimRun
 ) -> Bool {
-  match claim_identity_operand(entry: run.entry_rel, function: run.function) {
-    ClaimOperandUnnameable { entry: _, function: _, reason: _ } => false
-    ClaimOperand { label: label } => {
-      let eval = gunbc.WitnessBin.Run(
+  match gunbc.instruments.claim_operand.claim_identity_operand(entry: run.entry_rel, function: run.function) {
+    gunbc.instruments.claim_operand.ClaimOperandUnnameable { entry: _, function: _, reason: _ } => false
+    gunbc.instruments.claim_operand.ClaimOperand { label: label } => {
+      let eval = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: root,
         bin_path: gunbc_bin,
         args: concat(["test", "--source-root", "dag", "--source-root", "src/v2"], [label])
@@ -87,9 +50,9 @@ fn cssl_supplemental_claim_run_ok(
 fn cssl_supplemental_claims_ok(
   root: String,
   gunbc_bin: String,
-  claim_runs: List<CuratedSeedLinkedClaimRun>
+  claim_runs: std.types.List<CuratedSeedLinkedClaimRun>
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: claim_runs,
     empty: true,
     cons: fn(ok, run) {
@@ -125,26 +88,26 @@ type CsslReceiptOutcome
   | CsslBehaviorDiverged { observed: String }
   | CsslSetupRefused { step: String }
 
-fn cssl_refusal_reason_word(reason: WitnessBinRefusalReason) -> String {
+fn cssl_refusal_reason_word(reason: gunbc.instruments.host_prelude.WitnessBinRefusalReason) -> String {
   match reason {
-    WitnessBinNotEnrolled => "not enrolled"
-    WitnessBinBuildFailed => "build failed"
-    WitnessBinArtifactAbsent => "artifact absent"
-    WitnessBinArtifactNotExecutable => "artifact not executable"
-    WitnessBinArtifactEmpty => "artifact empty"
+    gunbc.instruments.host_prelude.WitnessBinNotEnrolled => "not enrolled"
+    gunbc.instruments.host_prelude.WitnessBinBuildFailed => "build failed"
+    gunbc.instruments.host_prelude.WitnessBinArtifactAbsent => "artifact absent"
+    gunbc.instruments.host_prelude.WitnessBinArtifactNotExecutable => "artifact not executable"
+    gunbc.instruments.host_prelude.WitnessBinArtifactEmpty => "artifact empty"
   }
 }
 
-fn cssl_readiness_refusal(readiness: WitnessBinReadiness) -> String {
+fn cssl_readiness_refusal(readiness: gunbc.instruments.host_prelude.WitnessBinReadiness) -> String {
   match readiness {
-    WitnessBinReady { path: _ } => ""
-    WitnessBinRefused { bin_name, path, reason } =>
+    gunbc.instruments.host_prelude.WitnessBinReady { path: _ } => ""
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name, path, reason } =>
       concat(concat(concat(concat(concat("binary ", bin_name), ": "), cssl_refusal_reason_word(reason: reason)), " at "), path)
   }
 }
 
-fn cssl_first_setup_refusal(steps: List<CsslStep>) -> String {
-  fold_list(
+fn cssl_first_setup_refusal(steps: std.types.List<CsslStep>) -> String {
+  std.algebra.fold_list(
     xs: steps,
     empty: "",
     cons: fn(acc, st) { if acc != "" { acc } else if st.ok { "" } else { st.name } }
@@ -184,7 +147,7 @@ fn cssl_contract_driver_main_source(
   concat(
     "fn main() \{\n    let inject_fault = std::env::args().any(|a| a == \"--inject-fault\");\n    let holds = v1_compiled::",
     concat(
-      rust_module_emit_filename(module_name: contract_module),
+      gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: contract_module),
       concat(
         "::",
         concat(
@@ -214,8 +177,8 @@ fn cssl_contract_interpreted_claim_function(contract_function: String) -> String
 
 fn cssl_driver_claim_runs(
   driver: CsslWitnessDriver,
-  claim_runs: List<CuratedSeedLinkedClaimRun>
-) -> List<CuratedSeedLinkedClaimRun> {
+  claim_runs: std.types.List<CuratedSeedLinkedClaimRun>
+) -> std.types.List<CuratedSeedLinkedClaimRun> {
   concat(
     [CuratedSeedLinkedClaimRun {
       entry_rel: driver.contract_entry_rel,
@@ -229,19 +192,19 @@ fn cssl_seed_linked_behavioral_receipt(
   source_rel: String,
   driver: CsslWitnessDriver,
   pass_marker: String,
-  claim_runs: List<CuratedSeedLinkedClaimRun>
+  claim_runs: std.types.List<CuratedSeedLinkedClaimRun>
 ) -> CsslReceiptOutcome {
-  let root = git.Inspect.Toplevel()
-  let module_read = Filesystem.Read(path: cssl_repo_path(root: root.path, rel: source_rel))
-  let contract_read = Filesystem.Read(path: cssl_repo_path(root: root.path, rel: driver.contract_entry_rel))
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  let module_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: cssl_repo_path(root: root.path, rel: source_rel))
+  let contract_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: cssl_repo_path(root: root.path, rel: driver.contract_entry_rel))
   let emit_entry_rel = driver.contract_entry_rel
 
-  let out_dir = shell.Mktemp.Dir()
-  let gunbc_ready = witness_bin_ensure_built_typed(root: root.path, bin: witness_bin(var_name: "GUNBC", bin_name: "gunbc"))
-  let cssl_assemble_ready = witness_bin_ensure_built_typed(root: root.path, bin: witness_bin(var_name: "CSSL_ASSEMBLE", bin_name: "cssl_assemble"))
-  let gunbc_bin = witness_bin_release_path(root: root.path, bin_name: "gunbc")
-  let cssl_assemble_bin = witness_bin_release_path(root: root.path, bin_name: "cssl_assemble")
-  let emit = gunbc.WitnessBin.Run(
+  let out_dir = extdeps.shell.shell.Mktemp.Dir()
+  let gunbc_ready = gunbc.instruments.host_prelude.witness_bin_ensure_built_typed(root: root.path, bin: gunbc.instruments.host_prelude.witness_bin(var_name: "GUNBC", bin_name: "gunbc"))
+  let cssl_assemble_ready = gunbc.instruments.host_prelude.witness_bin_ensure_built_typed(root: root.path, bin: gunbc.instruments.host_prelude.witness_bin(var_name: "CSSL_ASSEMBLE", bin_name: "cssl_assemble"))
+  let gunbc_bin = gunbc.instruments.host_prelude.witness_bin_release_path(root: root.path, bin_name: "gunbc")
+  let cssl_assemble_bin = gunbc.instruments.host_prelude.witness_bin_release_path(root: root.path, bin_name: "cssl_assemble")
+  let emit = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root.path,
     bin_path: gunbc_bin,
     args: [
@@ -255,36 +218,36 @@ fn cssl_seed_linked_behavioral_receipt(
     ]
   )
 
-  let src_dir = shell.Mkdir.Parents(path: concat(out_dir.path, "/src"))
+  let src_dir = extdeps.shell.shell.Mkdir.Parents(path: concat(out_dir.path, "/src"))
   let generic_assembly_ok = cssl_run_generic_closure_assembly(
     root: root.path,
     out_dir: out_dir.path,
     source_rel: emit_entry_rel,
     cssl_assemble_bin: cssl_assemble_bin
   )
-  let manifest = derive_harness_manifest_in_place(
+  let manifest = gunbc.instruments.emitted_crate_harness_manifest.derive_harness_manifest_in_place(
     crate_dir: out_dir.path,
-    target: WitnessBinTarget,
-    linkage: SeedLinked { root: root.path }
+    target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget,
+    linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: root.path }
   )
-  let main_rs = Filesystem.Write(path: concat(out_dir.path, "/src/main.rs"), content: cssl_contract_driver_main_source(
+  let main_rs = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(out_dir.path, "/src/main.rs"), content: cssl_contract_driver_main_source(
       contract_module: driver.contract_module,
       contract_function: driver.contract_function,
       pass_marker: pass_marker
     )
   )
 
-  let build = cargo.Build.BuildManifest(
+  let build = extdeps.rust.cargo_build.cargo.Build.BuildManifest(
     workdir: out_dir.path,
     manifest_path: concat(out_dir.path, "/Cargo.toml"),
-    target_dir: cargo_default_target_dir(build_root: out_dir.path),
+    target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: out_dir.path),
     extra_args: ["--release"]
   )
 
-  let witness_bin_path = concat(cargo_default_release_dir(build_root: out_dir.path), "/witness")
-  let witness_ready = witness_bin_artifact_readiness(bin_name: "witness", path: witness_bin_path)
-  let pass_run = gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path)
-  let fault_run = gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path, args: ["--inject-fault"])
+  let witness_bin_path = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: out_dir.path), "/witness")
+  let witness_ready = gunbc.instruments.host_prelude.witness_bin_artifact_readiness(bin_name: "witness", path: witness_bin_path)
+  let pass_run = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path)
+  let fault_run = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path, args: ["--inject-fault"])
   let fault_detected = cssl_fault_run_detected_the_planted_fault(
     fault_exit_ok: fault_run.success,
     fault_stdout: fault_run.stdout,
@@ -296,7 +259,7 @@ fn cssl_seed_linked_behavioral_receipt(
     claim_runs: cssl_driver_claim_runs(driver: driver, claim_runs: claim_runs)
   )
 
-  let cleanup_out = shell.Remove.RecursiveForce(path: out_dir.path)
+  let cleanup_out = extdeps.shell.shell.Remove.RecursiveForce(path: out_dir.path)
 
   let gunbc_refusal = cssl_readiness_refusal(readiness: gunbc_ready)
   let cssl_assemble_refusal = cssl_readiness_refusal(readiness: cssl_assemble_ready)
@@ -310,7 +273,7 @@ fn cssl_seed_linked_behavioral_receipt(
     CsslStep { name: concat("emit ", emit_entry_rel), ok: emit.success },
     CsslStep { name: "make src directory", ok: src_dir.success },
     CsslStep { name: "assemble the emitted closure", ok: generic_assembly_ok },
-    CsslStep { name: "derive Cargo.toml from the emitted manifest", ok: harness_manifest_derived(derivation: manifest) },
+    CsslStep { name: "derive Cargo.toml from the emitted manifest", ok: gunbc.instruments.emitted_crate_harness_manifest.harness_manifest_derived(derivation: manifest) },
     CsslStep { name: "write the witness driver", ok: main_rs.success },
     CsslStep { name: "cargo build of the emitted crate", ok: build.success },
     CsslStep { name: witness_refusal, ok: witness_refusal == "" },

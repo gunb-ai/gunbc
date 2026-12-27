@@ -1,26 +1,19 @@
 module extdeps.linux.sysfs_pci
 
-import std.types { Bool, List, String, NonEmptyStr }
-import std.algebra { trim }
-import std.optional { Present }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.pci.identity { PciAddress }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.kernel.org/doc/Documentation/ABI/testing/sysfs-bus-pci"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.sysfs_pci",
       decl_name: "sysfs_pci_devices_dir",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -29,27 +22,27 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 data sysfs_pci_devices_dir: String = "/sys/bus/pci/devices"
 
-fn sysfs_pci_function_dir(address: PciAddress) -> String {
+fn sysfs_pci_function_dir(address: extdeps.pci.identity.PciAddress) -> String {
   concat(sysfs_pci_devices_dir, concat("/", address as String))
 }
 
-fn sysfs_pci_attribute_path(address: PciAddress, attribute: String) -> String {
+fn sysfs_pci_attribute_path(address: extdeps.pci.identity.PciAddress, attribute: String) -> String {
   concat(sysfs_pci_function_dir(address: address), concat("/", attribute))
 }
 
-fn sysfs_pci_vendor_path(address: PciAddress) -> String {
+fn sysfs_pci_vendor_path(address: extdeps.pci.identity.PciAddress) -> String {
   sysfs_pci_attribute_path(address: address, attribute: "vendor")
 }
 
-fn sysfs_pci_device_path(address: PciAddress) -> String {
+fn sysfs_pci_device_path(address: extdeps.pci.identity.PciAddress) -> String {
   sysfs_pci_attribute_path(address: address, attribute: "device")
 }
 
-fn sysfs_pci_remove_path(address: PciAddress) -> String {
+fn sysfs_pci_remove_path(address: extdeps.pci.identity.PciAddress) -> String {
   sysfs_pci_attribute_path(address: address, attribute: "remove")
 }
 
-data sysfs_pci_remove_value: NonEmptyStr = "1"
+data sysfs_pci_remove_value: std.types.NonEmptyStr = "1"
 
 fn sysfs_pci_is_function_address(name: String) -> Bool {
   string_length(s: name) == 12
@@ -58,14 +51,14 @@ fn sysfs_pci_is_function_address(name: String) -> Bool {
     && substring(s: name, start: 10, end: 11) == "."
 }
 
-fn sysfs_pci_child_functions(entries: List<String>) -> List<String> {
+fn sysfs_pci_child_functions(entries: std.types.List<String>) -> std.types.List<String> {
   filter(entries, n => sysfs_pci_is_function_address(name: n))
 }
 
 fn sysfs_pci_id_digits(content: String) -> String? {
-  let t = trim(s: content)
+  let t = std.algebra.trim(s: content)
   if string_length(s: t) == 6 && substring(s: t, start: 0, end: 2) == "0x" {
-    Present { value: substring(s: t, start: 2, end: 6) }
+    std.optional.Present { value: substring(s: t, start: 2, end: 6) }
   } else {
     none
   }

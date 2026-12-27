@@ -1,30 +1,28 @@
 module std.dissolution
 
-import std.decl_ref { DeclarationRef, declaration_ref_in_list, declaration_ref_display_key }
-import std.types { NonEmptyStr, List }
 
 type DissolutionTrigger
-  = DeclarationAppears { ref: DeclarationRef }
-  | DeclarationRetires { ref: DeclarationRef }
+  = DeclarationAppears { ref: std.decl_ref.DeclarationRef }
+  | DeclarationRetires { ref: std.decl_ref.DeclarationRef }
 
 type DissolutionCondition
   = BoundDissolution { trigger: DissolutionTrigger }
-  | UnboundDissolution { description: NonEmptyStr }
+  | UnboundDissolution { description: std.types.NonEmptyStr }
 
 type DissolutionStatus
   = DissolutionUnbound
   | DissolutionPending
   | DissolutionFired
 
-fn dissolution_trigger_ref(trigger: DissolutionTrigger) -> DeclarationRef {
+fn dissolution_trigger_ref(trigger: DissolutionTrigger) -> std.decl_ref.DeclarationRef {
   match trigger {
     DeclarationAppears { ref: r } => r
     DeclarationRetires { ref: r } => r
   }
 }
 
-fn dissolution_trigger_fired(trigger: DissolutionTrigger, present_decls: List<DeclarationRef>) -> Bool {
-  let present = declaration_ref_in_list(target: dissolution_trigger_ref(trigger: trigger), refs: present_decls)
+fn dissolution_trigger_fired(trigger: DissolutionTrigger, present_decls: std.types.List<std.decl_ref.DeclarationRef>) -> Bool {
+  let present = std.decl_ref.declaration_ref_in_list(target: dissolution_trigger_ref(trigger: trigger), refs: present_decls)
   match trigger {
     DeclarationAppears { ref: _ } => present
     DeclarationRetires { ref: _ } => !present
@@ -33,7 +31,7 @@ fn dissolution_trigger_fired(trigger: DissolutionTrigger, present_decls: List<De
 
 fn dissolution_status(
   condition: DissolutionCondition,
-  present_decls: List<DeclarationRef>,
+  present_decls: std.types.List<std.decl_ref.DeclarationRef>,
 ) -> DissolutionStatus {
   match condition {
     BoundDissolution { trigger: t } =>
@@ -48,15 +46,15 @@ fn dissolution_status(
   }
 }
 
-fn bound_dissolution(ref: DeclarationRef) -> DissolutionCondition {
+fn bound_dissolution(ref: std.decl_ref.DeclarationRef) -> DissolutionCondition {
   BoundDissolution { trigger: DeclarationAppears { ref: ref } }
 }
 
-fn retires_dissolution(ref: DeclarationRef) -> DissolutionCondition {
+fn retires_dissolution(ref: std.decl_ref.DeclarationRef) -> DissolutionCondition {
   BoundDissolution { trigger: DeclarationRetires { ref: ref } }
 }
 
-fn unbound_dissolution(description: NonEmptyStr) -> DissolutionCondition {
+fn unbound_dissolution(description: std.types.NonEmptyStr) -> DissolutionCondition {
   UnboundDissolution { description: description }
 }
 
@@ -71,7 +69,7 @@ fn dissolution_is_bound(condition: DissolutionCondition) -> Bool {
 fn dissolution_description(condition: DissolutionCondition) -> String {
   match condition {
     BoundDissolution { trigger: t } =>
-      declaration_ref_display_key(ref: dissolution_trigger_ref(trigger: t))
+      std.decl_ref.declaration_ref_display_key(ref: dissolution_trigger_ref(trigger: t))
     UnboundDissolution { description: d } => d as String
   }
 }

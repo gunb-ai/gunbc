@@ -1,54 +1,10 @@
 module gunbc.machine_intake.mtcollins1_platform_observation
 
-import std.types { Bool, FilePath, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import std.measure { minute, rpm, watt }
-import gunbc.machine_intake.power_supply { PowerSupplyStanding, both_supplies_have_ac }
-import gunbc.machine_intake.ethernet {
-  AttachmentUnobserved,
-  BaseboardOnboard,
-  BmcDedicated,
-  ConfiguredLink,
-  HostData,
-  EthernetPortUnit,
-  FunctionObserved,
-  FunctionUnobserved,
-  LanAddressUnobserved,
-  LanAddressesDistinct,
-  LanAddressesSame,
-  ObservedEthernetLan,
-  EthernetFunctionBinding,
-  PhysicalEthernetPort,
-  PortOnUnit,
-  PortUnitUnobserved,
-  ethernet_ports_are_distinct,
-  lan_configured_address,
-  observed_lans_have_distinct_addresses,
-  InterfaceReadingProvenance,
-  BootstrapFactoryCredentialUnrotated,
-  BootpChaddr,
-  BootpClientEthernetAddress,
-  BootpPacketCapture,
-  InBandSegmentSniff,
-  IpmiLanPrint,
-  IpmiMacAddressField,
-  OutOfBandController,
-  ReadAtMinute,
-  ReadingMoment,
-  WorkspaceCaptureFile,
-}
-import gunbc.machine_intake.mtcollins1_bmc_secure_observation { mtcollins1_unit_key_standing }
-import gunbc.machine_intake.mtcollins1_netboot_client_observation { mtcollins1_host_nic_mac }
-import gunbc.machine_intake.subject { UnitKeyBound, UnitKeyRefused }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import extdeps.network.mac { mac_address, mac_addresses_are_equal }
 
 type AcceptedPowerRisk {
-  accepted_at: NonEmptyStr
-  accepted_condition: NonEmptyStr
-  revisit_trigger: NonEmptyStr
+  accepted_at: std.types.NonEmptyStr
+  accepted_condition: std.types.NonEmptyStr
+  revisit_trigger: std.types.NonEmptyStr
 }
 
 data mtcollins1_single_ac_path_accepted: AcceptedPowerRisk = AcceptedPowerRisk {
@@ -57,24 +13,24 @@ data mtcollins1_single_ac_path_accepted: AcceptedPowerRisk = AcceptedPowerRisk {
   revisit_trigger: "this unit acquiring dependents — becoming a boot or serving dependency for other machines, at which point its availability becomes theirs",
 }
 
-data mtcollins1_psu1_standing: PowerSupplyStanding = PowerSupplyStanding {
+data mtcollins1_psu1_standing: gunbc.machine_intake.power_supply.PowerSupplyStanding = gunbc.machine_intake.power_supply.PowerSupplyStanding {
   sensor_name: "PSU1_Status",
   present: true,
   ac_input_present: true,
-  output: watt(count: 160),
-  fan_speed: rpm(count: 5000),
+  output: std.measure.watt(count: 160),
+  fan_speed: std.measure.rpm(count: 5000),
 }
 
-data mtcollins1_psu2_standing: PowerSupplyStanding = PowerSupplyStanding {
+data mtcollins1_psu2_standing: gunbc.machine_intake.power_supply.PowerSupplyStanding = gunbc.machine_intake.power_supply.PowerSupplyStanding {
   sensor_name: "PSU2_Status",
   present: true,
   ac_input_present: false,
-  output: watt(count: 0),
-  fan_speed: rpm(count: 0),
+  output: std.measure.watt(count: 0),
+  fan_speed: std.measure.rpm(count: 0),
 }
 
 type SupplyAcLossCause
-  = SupplyUncabledOperatorReported { reported_at: NonEmptyStr, statement: NonEmptyStr }
+  = SupplyUncabledOperatorReported { reported_at: std.types.NonEmptyStr, statement: std.types.NonEmptyStr }
   | SupplyAcLossUnexplained
 
 data mtcollins1_psu2_ac_loss_cause: SupplyAcLossCause = SupplyUncabledOperatorReported {
@@ -82,164 +38,164 @@ data mtcollins1_psu2_ac_loss_cause: SupplyAcLossCause = SupplyUncabledOperatorRe
   statement: "only PSU1 is connected; PSU2 is installed without an AC cord",
 }
 
-fn supply_ac_loss_cause_text(cause: SupplyAcLossCause) -> NonEmptyStr {
+fn supply_ac_loss_cause_text(cause: SupplyAcLossCause) -> std.types.NonEmptyStr {
   match cause {
     SupplyUncabledOperatorReported { reported_at: at, statement: st } =>
-      join(["operator report ", at as String, ": ", st as String], "") as NonEmptyStr
+      join(["operator report ", at as String, ": ", st as String], "") as std.types.NonEmptyStr
     SupplyAcLossUnexplained => "no report explains the AC loss"
   }
 }
 
-data mtcollins1_controller_readings_taken: ReadingMoment = ReadAtMinute {
-  date: Iso8601CivilDate { year: 2026, month: 9, day: 6 },
-  since_midnight: minute(count: 150),
+data mtcollins1_controller_readings_taken: gunbc.machine_intake.ethernet.ReadingMoment = gunbc.machine_intake.ethernet.ReadAtMinute {
+  date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 9, day: 6 },
+  since_midnight: std.measure.minute(count: 150),
 }
 
-data mtcollins1_dedicated_bmc_address: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 228)
-data mtcollins1_srv2_sniffer_address: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 188)
+data mtcollins1_dedicated_bmc_address: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 228)
+data mtcollins1_srv2_sniffer_address: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 188)
 
-fn mtcollins1_observed_port_unit() -> EthernetPortUnit {
-  match mtcollins1_unit_key_standing {
-    UnitKeyBound { key: k } => PortOnUnit { key: k }
-    UnitKeyRefused { cause: _ } =>
-      PortUnitUnobserved {
+fn mtcollins1_observed_port_unit() -> gunbc.machine_intake.ethernet.EthernetPortUnit {
+  match gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_unit_key_standing {
+    gunbc.machine_intake.subject.UnitKeyBound { key: k } => gunbc.machine_intake.ethernet.PortOnUnit { key: k }
+    gunbc.machine_intake.subject.UnitKeyRefused { cause: _ } =>
+      gunbc.machine_intake.ethernet.PortUnitUnobserved {
         discriminator: "mtcollins1 unit key refused; BMC ports cannot share a fabricated unit",
       }
   }
 }
 
-data mtcollins1_dedicated_mgmt_port: PhysicalEthernetPort = PhysicalEthernetPort {
+data mtcollins1_dedicated_mgmt_port: gunbc.machine_intake.ethernet.PhysicalEthernetPort = gunbc.machine_intake.ethernet.PhysicalEthernetPort {
   unit: mtcollins1_observed_port_unit(),
   panel_label: "dedicated BMC management RJ45",
   connector_label: "RJ45",
-  attachment: BaseboardOnboard,
+  attachment: gunbc.machine_intake.ethernet.BaseboardOnboard,
 }
 
-data mtcollins1_second_bmc_port: PhysicalEthernetPort = PhysicalEthernetPort {
+data mtcollins1_second_bmc_port: gunbc.machine_intake.ethernet.PhysicalEthernetPort = gunbc.machine_intake.ethernet.PhysicalEthernetPort {
   unit: mtcollins1_observed_port_unit(),
   panel_label: "second BMC controller interface",
   connector_label: "RJ45",
-  attachment: AttachmentUnobserved {
+  attachment: gunbc.machine_intake.ethernet.AttachmentUnobserved {
     discriminator: "Second BMC IP on the same controller. NCSI versus a second PHY is unobserved; it is not the host PXE NIC.",
   },
 }
 
-data mtcollins1_dedicated_bmc_lan: ObservedEthernetLan = ObservedEthernetLan {
-  binding: EthernetFunctionBinding {
+data mtcollins1_dedicated_bmc_lan: gunbc.machine_intake.ethernet.ObservedEthernetLan = gunbc.machine_intake.ethernet.ObservedEthernetLan {
+  binding: gunbc.machine_intake.ethernet.EthernetFunctionBinding {
     port: mtcollins1_dedicated_mgmt_port,
-    function: FunctionObserved { function: BmcDedicated },
+    function: gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.BmcDedicated },
   },
-  network_address: Present { value: mtcollins1_dedicated_bmc_address },
-  link: ConfiguredLink {
-    configured: mac_address(octet1: 40, octet2: 193, octet3: 60, octet4: 138, octet5: 214, octet6: 76),
+  network_address: std.optional.Present { value: mtcollins1_dedicated_bmc_address },
+  link: gunbc.machine_intake.ethernet.ConfiguredLink {
+    configured: extdeps.network.mac.mac_address(octet1: 40, octet2: 193, octet3: 60, octet4: 138, octet5: 214, octet6: 76),
   },
   provenance: mtcollins1_dedicated_bmc_lan_reading,
 }
 
-data mtcollins1_second_bmc_lan: ObservedEthernetLan = ObservedEthernetLan {
-  binding: EthernetFunctionBinding {
+data mtcollins1_second_bmc_lan: gunbc.machine_intake.ethernet.ObservedEthernetLan = gunbc.machine_intake.ethernet.ObservedEthernetLan {
+  binding: gunbc.machine_intake.ethernet.EthernetFunctionBinding {
     port: mtcollins1_second_bmc_port,
-    function: FunctionUnobserved {
+    function: gunbc.machine_intake.ethernet.FunctionUnobserved {
       discriminator: "Second BMC IP on the same controller. Not classified as dedicated management. NCSI versus a second PHY is unobserved.",
     },
   },
-  network_address: Present { value: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 231) },
-  link: ConfiguredLink {
-    configured: mac_address(octet1: 40, octet2: 193, octet3: 60, octet4: 138, octet5: 214, octet6: 77),
+  network_address: std.optional.Present { value: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 231) },
+  link: gunbc.machine_intake.ethernet.ConfiguredLink {
+    configured: extdeps.network.mac.mac_address(octet1: 40, octet2: 193, octet3: 60, octet4: 138, octet5: 214, octet6: 77),
   },
   provenance: mtcollins1_second_bmc_lan_reading,
 }
 
-data mtcollins1_dedicated_bmc_lan_reading: InterfaceReadingProvenance = InterfaceReadingProvenance {
-  instrument: IpmiLanPrint { channel: 1, output_field: IpmiMacAddressField },
-  channel: OutOfBandController {
+data mtcollins1_dedicated_bmc_lan_reading: gunbc.machine_intake.ethernet.InterfaceReadingProvenance = gunbc.machine_intake.ethernet.InterfaceReadingProvenance {
+  instrument: gunbc.machine_intake.ethernet.IpmiLanPrint { channel: 1, output_field: gunbc.machine_intake.ethernet.IpmiMacAddressField },
+  channel: gunbc.machine_intake.ethernet.OutOfBandController {
     controller_address: mtcollins1_dedicated_bmc_address,
-    credential: BootstrapFactoryCredentialUnrotated,
+    credential: gunbc.machine_intake.ethernet.BootstrapFactoryCredentialUnrotated,
   },
-  artifact: WorkspaceCaptureFile { path: "artifacts/bmc/mtcollins1-intake-ipmi.json" as FilePath, field: "endpoint_mac" },
+  artifact: gunbc.machine_intake.ethernet.WorkspaceCaptureFile { path: "artifacts/bmc/mtcollins1-intake-ipmi.json" as std.types.FilePath, field: "endpoint_mac" },
   moment: mtcollins1_controller_readings_taken,
   reading: "ipmi lan print 1 on the dedicated management port",
 }
 
-data mtcollins1_second_bmc_lan_reading: InterfaceReadingProvenance = InterfaceReadingProvenance {
-  instrument: BootpPacketCapture { fields: [BootpChaddr] },
-  channel: InBandSegmentSniff { sniffer_address: none },
-  artifact: WorkspaceCaptureFile { path: "artifacts/bmc/mtcollins1-intake-write-exercise.json" as FilePath, field: "second_controller_nic.mac" },
+data mtcollins1_second_bmc_lan_reading: gunbc.machine_intake.ethernet.InterfaceReadingProvenance = gunbc.machine_intake.ethernet.InterfaceReadingProvenance {
+  instrument: gunbc.machine_intake.ethernet.BootpPacketCapture { fields: [gunbc.machine_intake.ethernet.BootpChaddr] },
+  channel: gunbc.machine_intake.ethernet.InBandSegmentSniff { sniffer_address: none },
+  artifact: gunbc.machine_intake.ethernet.WorkspaceCaptureFile { path: "artifacts/bmc/mtcollins1-intake-write-exercise.json" as std.types.FilePath, field: "second_controller_nic.mac" },
   moment: mtcollins1_controller_readings_taken,
   reading: "DHCP lease observed at the second controller address, vendor class udhcp 1.21.1; identity of the answering device established by mc info at both addresses",
 }
 
-data mtcollins1_host_data_port: PhysicalEthernetPort = PhysicalEthernetPort {
+data mtcollins1_host_data_port: gunbc.machine_intake.ethernet.PhysicalEthernetPort = gunbc.machine_intake.ethernet.PhysicalEthernetPort {
   unit: mtcollins1_observed_port_unit(),
   panel_label: "host on-board NIC (which RJ45 is unobserved)",
   connector_label: "RJ45",
-  attachment: BaseboardOnboard,
+  attachment: gunbc.machine_intake.ethernet.BaseboardOnboard,
 }
 
-data mtcollins1_host_nic_interface: ObservedEthernetLan = ObservedEthernetLan {
-  binding: EthernetFunctionBinding {
+data mtcollins1_host_nic_interface: gunbc.machine_intake.ethernet.ObservedEthernetLan = gunbc.machine_intake.ethernet.ObservedEthernetLan {
+  binding: gunbc.machine_intake.ethernet.EthernetFunctionBinding {
     port: mtcollins1_host_data_port,
-    function: FunctionObserved { function: HostData },
+    function: gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.HostData },
   },
-  network_address: Present { value: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 230) },
-  link: ConfiguredLink { configured: mtcollins1_host_nic_mac },
+  network_address: std.optional.Present { value: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 230) },
+  link: gunbc.machine_intake.ethernet.ConfiguredLink { configured: gunbc.machine_intake.mtcollins1_netboot_client_observation.mtcollins1_host_nic_mac },
   provenance: mtcollins1_host_nic_reading,
 }
 
-data mtcollins1_host_nic_reading: InterfaceReadingProvenance = InterfaceReadingProvenance {
-  instrument: BootpPacketCapture { fields: [BootpClientEthernetAddress, BootpChaddr] },
-  channel: InBandSegmentSniff { sniffer_address: Present { value: mtcollins1_srv2_sniffer_address } },
-  artifact: WorkspaceCaptureFile { path: "artifacts/bmc/mtcollins1-host-pxe-client.json" as FilePath, field: "observed.client_mac, observed.chaddr" },
-  moment: ReadAtMinute {
-    date: Iso8601CivilDate { year: 2026, month: 9, day: 5 },
-    since_midnight: minute(count: 894),
+data mtcollins1_host_nic_reading: gunbc.machine_intake.ethernet.InterfaceReadingProvenance = gunbc.machine_intake.ethernet.InterfaceReadingProvenance {
+  instrument: gunbc.machine_intake.ethernet.BootpPacketCapture { fields: [gunbc.machine_intake.ethernet.BootpClientEthernetAddress, gunbc.machine_intake.ethernet.BootpChaddr] },
+  channel: gunbc.machine_intake.ethernet.InBandSegmentSniff { sniffer_address: std.optional.Present { value: mtcollins1_srv2_sniffer_address } },
+  artifact: gunbc.machine_intake.ethernet.WorkspaceCaptureFile { path: "artifacts/bmc/mtcollins1-host-pxe-client.json" as std.types.FilePath, field: "observed.client_mac, observed.chaddr" },
+  moment: gunbc.machine_intake.ethernet.ReadAtMinute {
+    date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 9, day: 5 },
+    since_midnight: std.measure.minute(count: 894),
   },
   reading: "the PXE Discover whose vendor class is PXEClient:Arch:00002:UNDI:003016",
 }
 
 fn mtcollins1_host_nic_is_host_data_port() -> Bool {
-  mtcollins1_host_nic_interface.binding.function == FunctionObserved { function: HostData }
-    && mac_addresses_are_equal(
-      left: lan_configured_address(lan: mtcollins1_host_nic_interface),
-      right: lan_configured_address(lan: mtcollins1_dedicated_bmc_lan),
+  mtcollins1_host_nic_interface.binding.function == gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.HostData }
+    && extdeps.network.mac.mac_addresses_are_equal(
+      left: gunbc.machine_intake.ethernet.lan_configured_address(lan: mtcollins1_host_nic_interface),
+      right: gunbc.machine_intake.ethernet.lan_configured_address(lan: mtcollins1_dedicated_bmc_lan),
     ) == false
-    && mac_addresses_are_equal(
-      left: lan_configured_address(lan: mtcollins1_host_nic_interface),
-      right: lan_configured_address(lan: mtcollins1_second_bmc_lan),
+    && extdeps.network.mac.mac_addresses_are_equal(
+      left: gunbc.machine_intake.ethernet.lan_configured_address(lan: mtcollins1_host_nic_interface),
+      right: gunbc.machine_intake.ethernet.lan_configured_address(lan: mtcollins1_second_bmc_lan),
     ) == false
 }
 
 fn mtcollins1_bmc_interfaces_are_distinct_ports() -> Bool {
-  ethernet_ports_are_distinct(
+  gunbc.machine_intake.ethernet.ethernet_ports_are_distinct(
     a: mtcollins1_dedicated_bmc_lan.binding.port,
     b: mtcollins1_second_bmc_lan.binding.port,
   )
-    && match observed_lans_have_distinct_addresses(a: mtcollins1_dedicated_bmc_lan, b: mtcollins1_second_bmc_lan) {
-      LanAddressesDistinct => true
-      LanAddressesSame => false
-      LanAddressUnobserved { discriminator: _ } => false
+    && match gunbc.machine_intake.ethernet.observed_lans_have_distinct_addresses(a: mtcollins1_dedicated_bmc_lan, b: mtcollins1_second_bmc_lan) {
+      gunbc.machine_intake.ethernet.LanAddressesDistinct => true
+      gunbc.machine_intake.ethernet.LanAddressesSame => false
+      gunbc.machine_intake.ethernet.LanAddressUnobserved { discriminator: _ } => false
     }
-    && mtcollins1_dedicated_bmc_lan.binding.function == FunctionObserved { function: BmcDedicated }
+    && mtcollins1_dedicated_bmc_lan.binding.function == gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.BmcDedicated }
     && match mtcollins1_second_bmc_lan.binding.function {
-      FunctionUnobserved { discriminator: _ } => true
-      FunctionObserved { function: _ } => false
+      gunbc.machine_intake.ethernet.FunctionUnobserved { discriminator: _ } => true
+      gunbc.machine_intake.ethernet.FunctionObserved { function: _ } => false
     }
 }
 
-data mtcollins1_psu2_if_corded: PowerSupplyStanding = PowerSupplyStanding {
+data mtcollins1_psu2_if_corded: gunbc.machine_intake.power_supply.PowerSupplyStanding = gunbc.machine_intake.power_supply.PowerSupplyStanding {
   sensor_name: "PSU2_Status",
   present: true,
   ac_input_present: true,
-  output: watt(count: 80),
-  fan_speed: rpm(count: 4800),
+  output: std.measure.watt(count: 80),
+  fan_speed: std.measure.rpm(count: 4800),
 }
 
-fn mtcollins1_power_redundancy_probe() -> ProcessExit {
-  if both_supplies_have_ac(a: mtcollins1_psu1_standing, b: mtcollins1_psu2_standing) {
-    return exit_failure(reason: concat("both-AC probe: the measured rows were reported as both having AC, but PSU2 asserts [Power Supply AC lost] with 0 W output and 0 RPM (", supply_ac_loss_cause_text(cause: mtcollins1_psu2_ac_loss_cause) as String, ")"))
+fn mtcollins1_power_redundancy_probe() -> std.process.ProcessExit {
+  if gunbc.machine_intake.power_supply.both_supplies_have_ac(a: mtcollins1_psu1_standing, b: mtcollins1_psu2_standing) {
+    return std.process.exit_failure(reason: concat("both-AC probe: the measured rows were reported as both having AC, but PSU2 asserts [Power Supply AC lost] with 0 W output and 0 RPM (", supply_ac_loss_cause_text(cause: mtcollins1_psu2_ac_loss_cause) as String, ")"))
   }
-  if both_supplies_have_ac(a: mtcollins1_psu1_standing, b: mtcollins1_psu2_if_corded) == false {
-    return exit_failure(reason: "both-AC probe: two present, powered supplies were NOT reported as both having AC, so the check cannot distinguish the corded case and its verdict on the live rows carries no information")
+  if gunbc.machine_intake.power_supply.both_supplies_have_ac(a: mtcollins1_psu1_standing, b: mtcollins1_psu2_if_corded) == false {
+    return std.process.exit_failure(reason: "both-AC probe: two present, powered supplies were NOT reported as both having AC, so the check cannot distinguish the corded case and its verdict on the live rows carries no information")
   }
-  return ExitSuccess
+  return std.process.ExitSuccess
 }

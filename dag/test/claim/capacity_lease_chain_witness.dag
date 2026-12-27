@@ -1,122 +1,101 @@
 module test.claim.capacity_lease_chain_witness
 
-import std.types { Bool, Int, NonEmptyStr, List, String, EpochSecs }
-import std.nat { Nat }
-import std.measure { Measure, Count, One }
-import product.capacity.pool { Pool, NoReplenishment, pool_of, pool_reading_at, PoolReading, PoolRead, PoolReadingRefused, pool_acquire, PoolOutcome, PoolAdvanced, PoolRefused }
-import product.capacity.event_chain {
-  PartitionId, EventId, ChainEvent, ChainEnvelope, HeadExpectation, HeadAbsent, HeadAt,
-  AppendDecision, AppendAdmitted, AppendStale, decide_append, chain_from_head, ChainWalk, ChainWalked, ChainIncomplete, ChainBudgetExhausted,
-  EventDecoded, EventUndecodable,
-}
-import std.optional { Present, Absent }
-import std.durable_compare_and_set { cas_generation, cas_generation_first, cas_generation_count }
-import std.durable_exclusive_hold { DurableHoldHolderLiveness, HolderObservedDead, HolderLivenessUnobservable }
-import std.resource_release_law { ReleaseLaw, FencedResource, QuiescenceRequired, LeaseNotExpired, CapacityFreed, CapacityHeldPendingQuiescence }
-import product.capacity.lease { lease_fence_of, LeasePolicy, LeaseGrant, lease_grant, capacity_after_expiry, quiescence_as_holder_liveness }
-import std.durable_fence { fence_verdict, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope }
-import product.capacity.pool_events {
-  PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved,
-  PoolFold, PoolFolded, PoolFoldRefused, pool_fold,
-  SeatRequest, SeatProposal, SeatProposed, SeatRefused, propose_acquire, pool_event_wire_text, pool_event_decode,
-  grant_from_admission,
-}
 
-fn w_partition() -> PartitionId { "group-a-seats" as PartitionId }
-fn w_id(s: String) -> EventId { s as EventId }
-fn w_seats(n: Nat) -> Measure<Count, One, Nat> { Measure { count: n } }
+fn w_partition() -> product.capacity.event_chain.PartitionId { "group-a-seats" as product.capacity.event_chain.PartitionId }
+fn w_id(s: String) -> product.capacity.event_chain.EventId { s as product.capacity.event_chain.EventId }
+fn w_seats(n: std.nat.Nat) -> std.measure.Measure<std.measure.Count, std.measure.One, std.nat.Nat> { std.measure.Measure { count: n } }
 
-fn w_env(id: String, parent: String, payload: PoolEvent, at: EpochSecs) -> ChainEnvelope<PoolEvent> {
-  ChainEnvelope {
+fn w_env(id: String, parent: String, payload: product.capacity.pool_events.PoolEvent, at: std.types.EpochSecs) -> product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent> {
+  product.capacity.event_chain.ChainEnvelope {
     id: w_id(s: id),
-    event: ChainEvent {
+    event: product.capacity.event_chain.ChainEvent {
       partition: w_partition(),
-      parent: if parent == "" { none } else { Present { value: w_id(s: parent) } },
+      parent: if parent == "" { none } else { std.optional.Present { value: w_id(s: parent) } },
       recorded_at: at,
-      actor: "srv1-harness" as NonEmptyStr,
+      actor: "srv1-harness" as std.types.NonEmptyStr,
       payload: payload,
     },
   }
 }
 
-fn w_root() -> Pool<Count, One> {
-  pool_of(identity: "group-a-seats" as NonEmptyStr, ceiling: w_seats(n: 2), replenishment: NoReplenishment, release_law: FencedResource)
+fn w_root() -> product.capacity.pool.Pool<std.measure.Count, std.measure.One> {
+  product.capacity.pool.pool_of(identity: "group-a-seats" as std.types.NonEmptyStr, ceiling: w_seats(n: 2), replenishment: product.capacity.pool.NoReplenishment, release_law: std.resource_release_law.FencedResource)
 }
 
-fn w_headroom(p: Pool<Count, One>, at: EpochSecs) -> Int {
-  match pool_reading_at(pool: p, at: at) {
-    PoolRead { committed: _, ceiling: _, headroom: h, over_committed: _ } => h.count
-    PoolReadingRefused { at: _, anchor: _ } => -1
+fn w_headroom(p: product.capacity.pool.Pool<std.measure.Count, std.measure.One>, at: std.types.EpochSecs) -> Int {
+  match product.capacity.pool.pool_reading_at(pool: p, at: at) {
+    product.capacity.pool.PoolRead { committed: _, ceiling: _, headroom: h, over_committed: _ } => h.count
+    product.capacity.pool.PoolReadingRefused { at: _, anchor: _ } => -1
   }
 }
 
-fn w_policy() -> LeasePolicy { LeasePolicy { maximum_duration_seconds: 300, release_law: FencedResource } }
+fn w_policy() -> product.capacity.lease.LeasePolicy { product.capacity.lease.LeasePolicy { maximum_duration_seconds: 300, release_law: std.resource_release_law.FencedResource } }
 
 test fn the_chain_walks_oldest_first_and_the_fold_reproduces_the_pool() -> Bool {
-  let e1 = w_env(id: "e1", parent: "", payload: PoolAcquired { reference: "turn-1" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
-  let e2 = w_env(id: "e2", parent: "e1", payload: PoolAcquired { reference: "turn-2" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1005)
-  let e3 = w_env(id: "e3", parent: "e2", payload: PoolReleased { reference: "turn-1" as NonEmptyStr, reason: "done" as NonEmptyStr }, at: 1050)
+  let e1 = w_env(id: "e1", parent: "", payload: product.capacity.pool_events.PoolAcquired { reference: "turn-1" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
+  let e2 = w_env(id: "e2", parent: "e1", payload: product.capacity.pool_events.PoolAcquired { reference: "turn-2" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1005)
+  let e3 = w_env(id: "e3", parent: "e2", payload: product.capacity.pool_events.PoolReleased { reference: "turn-1" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr }, at: 1050)
   let envs = [e3, e1, e2]
-  (match chain_from_head(envs: envs, head: HeadAt { id: w_id(s: "e3") }, budget: 10) {
-     ChainWalked { oldest_first: xs } =>
-       length(xs) == 3 && (match first(xs) { Present { value: x } => (x.id as String) == "e1"  Absent => false })
-         && (match pool_fold(root: w_root(), oldest_first: xs) {
-              PoolFolded { pool: p, generation: g } => g == 3 && w_headroom(p: p, at: 1050) == 1 && w_headroom(p: p, at: 1004) == 1
-              PoolFoldRefused { at_event: _, wire: _ } => false
+  (match product.capacity.event_chain.chain_from_head(envs: envs, head: (product.capacity.event_chain.HeadAt { id: w_id(s: "e3") }), budget: 10) {
+     product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+       length(xs) == 3 && (match first(xs) { std.optional.Present { value: x } => (x.id as String) == "e1"  std.optional.Absent => false })
+         && (match product.capacity.pool_events.pool_fold(root: w_root(), oldest_first: xs) {
+              product.capacity.pool_events.PoolFolded { pool: p, generation: g } => g == 3 && w_headroom(p: p, at: 1050) == 1 && w_headroom(p: p, at: 1004) == 1
+              product.capacity.pool_events.PoolFoldRefused { at_event: _, wire: _ } => false
             })
-     ChainIncomplete { missing: _, newest_first_so_far: _ } => false
-     ChainBudgetExhausted { at: _ } => false
+     product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => false
+     product.capacity.event_chain.ChainBudgetExhausted { at: _ } => false
    })
-    && (match chain_from_head(envs: [e3, e2], head: HeadAt { id: w_id(s: "e3") }, budget: 10) {
-         ChainIncomplete { missing: m, newest_first_so_far: _ } => (m as String) == "e1"
-         ChainWalked { oldest_first: _ } => false
-         ChainBudgetExhausted { at: _ } => false
+    && (match product.capacity.event_chain.chain_from_head(envs: [e3, e2], head: (product.capacity.event_chain.HeadAt { id: w_id(s: "e3") }), budget: 10) {
+         product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } => (m as String) == "e1"
+         product.capacity.event_chain.ChainWalked { oldest_first: _ } => false
+         product.capacity.event_chain.ChainBudgetExhausted { at: _ } => false
        })
-    && (match chain_from_head(envs: envs, head: HeadAt { id: w_id(s: "e3") }, budget: 2) {
-         ChainBudgetExhausted { at: a } => (a as String) == "e1"
-         ChainWalked { oldest_first: _ } => false
-         ChainIncomplete { missing: _, newest_first_so_far: _ } => false
+    && (match product.capacity.event_chain.chain_from_head(envs: envs, head: (product.capacity.event_chain.HeadAt { id: w_id(s: "e3") }), budget: 2) {
+         product.capacity.event_chain.ChainBudgetExhausted { at: a } => (a as String) == "e1"
+         product.capacity.event_chain.ChainWalked { oldest_first: _ } => false
+         product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => false
        })
 }
 
 test fn two_writers_from_one_head_produce_one_admission_one_stale_and_then_a_full_refusal() -> Bool {
-  let e1 = w_env(id: "e1", parent: "", payload: PoolAcquired { reference: "turn-1" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
-  let head = HeadAt { id: w_id(s: "e1") }
-  match chain_from_head(envs: [e1], head: head, budget: 10) {
-    ChainIncomplete { missing: _, newest_first_so_far: _ } => false
-    ChainBudgetExhausted { at: _ } => false
-    ChainWalked { oldest_first: xs } =>
-      match pool_fold(root: w_root(), oldest_first: xs) {
-        PoolFoldRefused { at_event: _, wire: _ } => false
-        PoolFolded { pool: p, generation: g } => {
-          let a = propose_acquire(pool: p, generation: g, head: head, partition: w_partition(), actor: "srv1-harness" as NonEmptyStr,
-            request: SeatRequest { reference: "srv1-turn-7" as NonEmptyStr, amount: Measure { count: 1 }, at: 1100, term_seconds: 300 })
-          let b = propose_acquire(pool: p, generation: g, head: head, partition: w_partition(), actor: "srv2-harness" as NonEmptyStr,
-            request: SeatRequest { reference: "srv2-turn-3" as NonEmptyStr, amount: Measure { count: 1 }, at: 1100, term_seconds: 300 })
+  let e1 = w_env(id: "e1", parent: "", payload: product.capacity.pool_events.PoolAcquired { reference: "turn-1" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
+  let head = product.capacity.event_chain.HeadAt { id: w_id(s: "e1") }
+  match product.capacity.event_chain.chain_from_head(envs: [e1], head: head, budget: 10) {
+    product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => false
+    product.capacity.event_chain.ChainBudgetExhausted { at: _ } => false
+    product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+      match product.capacity.pool_events.pool_fold(root: w_root(), oldest_first: xs) {
+        product.capacity.pool_events.PoolFoldRefused { at_event: _, wire: _ } => false
+        product.capacity.pool_events.PoolFolded { pool: p, generation: g } => {
+          let a = product.capacity.pool_events.propose_acquire(pool: p, generation: g, head: head, partition: w_partition(), actor: "srv1-harness" as std.types.NonEmptyStr,
+            request: product.capacity.pool_events.SeatRequest { reference: "srv1-turn-7" as std.types.NonEmptyStr, amount: std.measure.Measure { count: 1 }, at: 1100, term_seconds: 300 })
+          let b = product.capacity.pool_events.propose_acquire(pool: p, generation: g, head: head, partition: w_partition(), actor: "srv2-harness" as std.types.NonEmptyStr,
+            request: product.capacity.pool_events.SeatRequest { reference: "srv2-turn-3" as std.types.NonEmptyStr, amount: std.measure.Measure { count: 1 }, at: 1100, term_seconds: 300 })
           match a {
-            SeatRefused { wire: _ } => false
-            SeatProposed { event: ea, expected_head: xa } =>
+            product.capacity.pool_events.SeatRefused { wire: _ } => false
+            product.capacity.pool_events.SeatProposed { event: ea, expected_head: xa } =>
               match b {
-                SeatRefused { wire: _ } => false
-                SeatProposed { event: eb, expected_head: xb } => {
-                  let a_admitted = decide_append(expected: xa, observed: head, new_head: w_id(s: "e2"), generation_before: g)
-                  let b_after_a = decide_append(expected: xb, observed: HeadAt { id: w_id(s: "e2") }, new_head: w_id(s: "e3"), generation_before: g + 1)
-                  (match a_admitted { AppendAdmitted { new_head: h, generation: gen } => (h as String) == "e2" && gen == 2  AppendStale { expected: _, observed: _ } => false })
-                    && (match b_after_a { AppendStale { expected: _, observed: o } => (match o { HeadAt { id: i } => (i as String) == "e2"  HeadAbsent => false })  AppendAdmitted { new_head: _, generation: _ } => false })
-                    && (match chain_from_head(envs: [e1, ChainEnvelope { id: w_id(s: "e2"), event: ea }], head: HeadAt { id: w_id(s: "e2") }, budget: 10) {
-                         ChainWalked { oldest_first: ys } =>
-                           match pool_fold(root: w_root(), oldest_first: ys) {
-                             PoolFolded { pool: p2, generation: g2 } =>
+                product.capacity.pool_events.SeatRefused { wire: _ } => false
+                product.capacity.pool_events.SeatProposed { event: eb, expected_head: xb } => {
+                  let a_admitted = product.capacity.event_chain.decide_append(expected: xa, observed: head, new_head: w_id(s: "e2"), generation_before: g)
+                  let b_after_a = product.capacity.event_chain.decide_append(expected: xb, observed: product.capacity.event_chain.HeadAt { id: w_id(s: "e2") }, new_head: w_id(s: "e3"), generation_before: g + 1)
+                  (match a_admitted { product.capacity.event_chain.AppendAdmitted { new_head: h, generation: gen } => (h as String) == "e2" && gen == 2  product.capacity.event_chain.AppendStale { expected: _, observed: _ } => false })
+                    && (match b_after_a { product.capacity.event_chain.AppendStale { expected: _, observed: o } => (match o { product.capacity.event_chain.HeadAt { id: i } => (i as String) == "e2"  product.capacity.event_chain.HeadAbsent => false })  product.capacity.event_chain.AppendAdmitted { new_head: _, generation: _ } => false })
+                    && (match product.capacity.event_chain.chain_from_head(envs: [e1, (product.capacity.event_chain.ChainEnvelope { id: w_id(s: "e2"), event: ea })], head: (product.capacity.event_chain.HeadAt { id: w_id(s: "e2") }), budget: 10) {
+                         product.capacity.event_chain.ChainWalked { oldest_first: ys } =>
+                           match product.capacity.pool_events.pool_fold(root: w_root(), oldest_first: ys) {
+                             product.capacity.pool_events.PoolFolded { pool: p2, generation: g2 } =>
                                g2 == 2 && w_headroom(p: p2, at: 1100) == 0
-                                 && (match propose_acquire(pool: p2, generation: g2, head: HeadAt { id: w_id(s: "e2") }, partition: w_partition(), actor: "srv2-harness" as NonEmptyStr,
-                                                            request: SeatRequest { reference: "srv2-turn-3" as NonEmptyStr, amount: Measure { count: 1 }, at: 1101, term_seconds: 300 }) {
-                                      SeatRefused { wire: w } => w == "pool-full"
-                                      SeatProposed { event: _, expected_head: _ } => false
+                                 && (match product.capacity.pool_events.propose_acquire(pool: p2, generation: g2, head: (product.capacity.event_chain.HeadAt { id: w_id(s: "e2") }), partition: w_partition(), actor: "srv2-harness" as std.types.NonEmptyStr,
+                                                            request: (product.capacity.pool_events.SeatRequest { reference: "srv2-turn-3" as std.types.NonEmptyStr, amount: (std.measure.Measure { count: 1 }), at: 1101, term_seconds: 300 })) {
+                                      product.capacity.pool_events.SeatRefused { wire: w } => w == "pool-full"
+                                      product.capacity.pool_events.SeatProposed { event: _, expected_head: _ } => false
                                     })
-                             PoolFoldRefused { at_event: _, wire: _ } => false
+                             product.capacity.pool_events.PoolFoldRefused { at_event: _, wire: _ } => false
                            }
-                         ChainIncomplete { missing: _, newest_first_so_far: _ } => false
-                         ChainBudgetExhausted { at: _ } => false
+                         product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => false
+                         product.capacity.event_chain.ChainBudgetExhausted { at: _ } => false
                        })
                 }
               }
@@ -127,177 +106,177 @@ test fn two_writers_from_one_head_produce_one_admission_one_stale_and_then_a_ful
 }
 
 test fn the_fence_rejects_obsolete_and_foreign_grants_and_expiry_frees_only_under_a_fence() -> Bool {
-  let current = lease_fence_of(admitting_event: w_id(s: "e5"), generation: match cas_generation(n: 5) { Present { value: g } => g  Absent => cas_generation_first() })
-  let older = lease_fence_of(admitting_event: w_id(s: "e5"), generation: match cas_generation(n: 3) { Present { value: g } => g  Absent => cas_generation_first() })
-  let foreign = lease_fence_of(admitting_event: w_id(s: "e5x"), generation: match cas_generation(n: 5) { Present { value: g } => g  Absent => cas_generation_first() })
-  let newer = lease_fence_of(admitting_event: w_id(s: "e5"), generation: match cas_generation(n: 7) { Present { value: g } => g  Absent => cas_generation_first() })
-  let grant = lease_grant(reference: "turn-1" as NonEmptyStr, fence: current, granted_at: 1000, policy: w_policy())
-  let unobserved = quiescence_as_holder_liveness(quiescent: false, evidence: "unobserved" as NonEmptyStr)
-  let dead = quiescence_as_holder_liveness(quiescent: true, evidence: "quiescent" as NonEmptyStr)
-  (match fence_verdict(current: current, presented: current) { FenceCurrent => true  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false  FenceGenerationStale { presented: _, current: _ } => false })
-    && (match fence_verdict(current: current, presented: older) { FenceGenerationStale { presented: p, current: c } => p == 3 && c == 5  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false })
-    && (match fence_verdict(current: current, presented: foreign) { FenceForeignResource { presented: _, current: _ } => true  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceGenerationStale { presented: _, current: _ } => false })
-    && (match fence_verdict(current: current, presented: newer) { FenceGenerationStale { presented: p, current: c } => p == 7 && c == 5  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false })
+  let current = product.capacity.lease.lease_fence_of(admitting_event: w_id(s: "e5"), generation: match std.durable_compare_and_set.cas_generation(n: 5) { std.optional.Present { value: g } => g  std.optional.Absent => std.durable_compare_and_set.cas_generation_first() })
+  let older = product.capacity.lease.lease_fence_of(admitting_event: w_id(s: "e5"), generation: match std.durable_compare_and_set.cas_generation(n: 3) { std.optional.Present { value: g } => g  std.optional.Absent => std.durable_compare_and_set.cas_generation_first() })
+  let foreign = product.capacity.lease.lease_fence_of(admitting_event: w_id(s: "e5x"), generation: match std.durable_compare_and_set.cas_generation(n: 5) { std.optional.Present { value: g } => g  std.optional.Absent => std.durable_compare_and_set.cas_generation_first() })
+  let newer = product.capacity.lease.lease_fence_of(admitting_event: w_id(s: "e5"), generation: match std.durable_compare_and_set.cas_generation(n: 7) { std.optional.Present { value: g } => g  std.optional.Absent => std.durable_compare_and_set.cas_generation_first() })
+  let grant = product.capacity.lease.lease_grant(reference: "turn-1" as std.types.NonEmptyStr, fence: current, granted_at: 1000, policy: w_policy())
+  let unobserved = product.capacity.lease.quiescence_as_holder_liveness(quiescent: false, evidence: "unobserved" as std.types.NonEmptyStr)
+  let dead = product.capacity.lease.quiescence_as_holder_liveness(quiescent: true, evidence: "quiescent" as std.types.NonEmptyStr)
+  (match std.durable_fence.fence_verdict(current: current, presented: current) { std.durable_fence.FenceCurrent => true  std.durable_fence.FenceForeignScope { presented: _, current: _ } => false  std.durable_fence.FenceForeignResource { presented: _, current: _ } => false  std.durable_fence.FenceGenerationStale { presented: _, current: _ } => false })
+    && (match std.durable_fence.fence_verdict(current: current, presented: older) { std.durable_fence.FenceGenerationStale { presented: p, current: c } => p == 3 && c == 5  std.durable_fence.FenceCurrent => false  std.durable_fence.FenceForeignScope { presented: _, current: _ } => false  std.durable_fence.FenceForeignResource { presented: _, current: _ } => false })
+    && (match std.durable_fence.fence_verdict(current: current, presented: foreign) { std.durable_fence.FenceForeignResource { presented: _, current: _ } => true  std.durable_fence.FenceCurrent => false  std.durable_fence.FenceForeignScope { presented: _, current: _ } => false  std.durable_fence.FenceGenerationStale { presented: _, current: _ } => false })
+    && (match std.durable_fence.fence_verdict(current: current, presented: newer) { std.durable_fence.FenceGenerationStale { presented: p, current: c } => p == 7 && c == 5  std.durable_fence.FenceCurrent => false  std.durable_fence.FenceForeignScope { presented: _, current: _ } => false  std.durable_fence.FenceForeignResource { presented: _, current: _ } => false })
     && grant.expires_at == 1300
-    && (match capacity_after_expiry(law: FencedResource, grant: grant, at: 1299, holder: unobserved) { LeaseNotExpired { until: u } => u == 1300  CapacityFreed => false  CapacityHeldPendingQuiescence => false })
-    && (match capacity_after_expiry(law: FencedResource, grant: grant, at: 1300, holder: unobserved) { CapacityFreed => true  LeaseNotExpired { until: _ } => false  CapacityHeldPendingQuiescence => false })
-    && (match capacity_after_expiry(law: QuiescenceRequired, grant: grant, at: 1300, holder: unobserved) { CapacityHeldPendingQuiescence => true  CapacityFreed => false  LeaseNotExpired { until: _ } => false })
-    && (match capacity_after_expiry(law: QuiescenceRequired, grant: grant, at: 1300, holder: dead) { CapacityFreed => true  CapacityHeldPendingQuiescence => false  LeaseNotExpired { until: _ } => false })
+    && (match product.capacity.lease.capacity_after_expiry(law: std.resource_release_law.FencedResource, grant: grant, at: 1299, holder: unobserved) { std.resource_release_law.LeaseNotExpired { until: u } => u == 1300  std.resource_release_law.CapacityFreed => false  std.resource_release_law.CapacityHeldPendingQuiescence => false })
+    && (match product.capacity.lease.capacity_after_expiry(law: std.resource_release_law.FencedResource, grant: grant, at: 1300, holder: unobserved) { std.resource_release_law.CapacityFreed => true  std.resource_release_law.LeaseNotExpired { until: _ } => false  std.resource_release_law.CapacityHeldPendingQuiescence => false })
+    && (match product.capacity.lease.capacity_after_expiry(law: std.resource_release_law.QuiescenceRequired, grant: grant, at: 1300, holder: unobserved) { std.resource_release_law.CapacityHeldPendingQuiescence => true  std.resource_release_law.CapacityFreed => false  std.resource_release_law.LeaseNotExpired { until: _ } => false })
+    && (match product.capacity.lease.capacity_after_expiry(law: std.resource_release_law.QuiescenceRequired, grant: grant, at: 1300, holder: dead) { std.resource_release_law.CapacityFreed => true  std.resource_release_law.CapacityHeldPendingQuiescence => false  std.resource_release_law.LeaseNotExpired { until: _ } => false })
 }
 
 test fn a_grant_carries_the_admitted_event_as_its_fence_and_the_declared_deadline() -> Bool {
-  let req = SeatRequest { reference: "srv1-turn-7" as NonEmptyStr, amount: Measure { count: 1 }, at: 1100, term_seconds: 300 }
-  match grant_from_admission(request: req, admission: AppendAdmitted { new_head: w_id(s: "e2"), generation: 2 }, policy: w_policy()) {
-    Absent => false
-    Present { value: g } =>
-      (g.fence.resource as String) == "e2" && cas_generation_count(g: g.fence.generation) == 2 && g.granted_at == 1100 && g.expires_at == 1400
-        && (match grant_from_admission(request: req, admission: AppendStale { expected: HeadAbsent, observed: HeadAbsent }, policy: w_policy()) { Absent => true  Present { value: _ } => false })
+  let req = product.capacity.pool_events.SeatRequest { reference: "srv1-turn-7" as std.types.NonEmptyStr, amount: std.measure.Measure { count: 1 }, at: 1100, term_seconds: 300 }
+  match product.capacity.pool_events.grant_from_admission(request: req, admission: (product.capacity.event_chain.AppendAdmitted { new_head: w_id(s: "e2"), generation: 2 }), policy: w_policy()) {
+    std.optional.Absent => false
+    std.optional.Present { value: g } =>
+      (g.fence.resource as String) == "e2" && std.durable_compare_and_set.cas_generation_count(g: g.fence.generation) == 2 && g.granted_at == 1100 && g.expires_at == 1400
+        && (match product.capacity.pool_events.grant_from_admission(request: req, admission: (product.capacity.event_chain.AppendStale { expected: product.capacity.event_chain.HeadAbsent, observed: product.capacity.event_chain.HeadAbsent }), policy: w_policy()) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
   }
 }
 
 test fn every_pool_event_kind_round_trips_through_its_wire_and_junk_is_refused() -> Bool {
   let kinds = [
-    PoolAcquired { reference: "r" as NonEmptyStr, amount: 3, term_seconds: 60 },
-    PoolSettled { reference: "r" as NonEmptyStr, actual: 2 },
-    PoolReleased { reference: "r" as NonEmptyStr, reason: "done" as NonEmptyStr },
-    PoolLapsed,
-    PoolUpstreamObserved { remaining: 500, term_seconds: 3300 },
-    PoolResetObserved { reset_at: 7200 },
+    product.capacity.pool_events.PoolAcquired { reference: "r" as std.types.NonEmptyStr, amount: 3, term_seconds: 60 },
+    product.capacity.pool_events.PoolSettled { reference: "r" as std.types.NonEmptyStr, actual: 2 },
+    product.capacity.pool_events.PoolReleased { reference: "r" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr },
+    product.capacity.pool_events.PoolLapsed,
+    product.capacity.pool_events.PoolUpstreamObserved { remaining: 500, term_seconds: 3300 },
+    product.capacity.pool_events.PoolResetObserved { reset_at: 7200 },
   ]
   all(kinds, k => {
     let env = w_env(id: "x", parent: "p", payload: k, at: 42)
-    match pool_event_decode(text: pool_event_wire_text(event: env.event)) {
-      EventDecoded { event: e } => pool_event_wire_text(event: e) == pool_event_wire_text(event: env.event) && e.recorded_at == 42
-      EventUndecodable { reason: _ } => false
+    match product.capacity.pool_events.pool_event_decode(text: product.capacity.pool_events.pool_event_wire_text(event: env.event)) {
+      product.capacity.event_chain.EventDecoded { event: e } => product.capacity.pool_events.pool_event_wire_text(event: e) == product.capacity.pool_events.pool_event_wire_text(event: env.event) && e.recorded_at == 42
+      product.capacity.event_chain.EventUndecodable { reason: _ } => false
     }
   })
-    && (match pool_event_decode(text: "{\"schema\":\"nope\"}") { EventUndecodable { reason: _ } => true  EventDecoded { event: _ } => false })
+    && (match product.capacity.pool_events.pool_event_decode(text: "{\"schema\":\"nope\"}") { product.capacity.event_chain.EventUndecodable { reason: _ } => true  product.capacity.event_chain.EventDecoded { event: _ } => false })
 }
 
-fn w_over_ceiling_chain() -> List<ChainEnvelope<PoolEvent>> {
-  [ w_env(id: "o1", parent: "", payload: PoolAcquired { reference: "seat-1" as NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1000),
-    w_env(id: "o2", parent: "o1", payload: PoolAcquired { reference: "seat-2" as NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1001),
-    w_env(id: "o3", parent: "o2", payload: PoolAcquired { reference: "seat-3" as NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1002),
-    w_env(id: "o4", parent: "o3", payload: PoolAcquired { reference: "seat-4" as NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1003) ]
+fn w_over_ceiling_chain() -> std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>> {
+  [ w_env(id: "o1", parent: "", payload: product.capacity.pool_events.PoolAcquired { reference: "seat-1" as std.types.NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1000),
+    w_env(id: "o2", parent: "o1", payload: product.capacity.pool_events.PoolAcquired { reference: "seat-2" as std.types.NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1001),
+    w_env(id: "o3", parent: "o2", payload: product.capacity.pool_events.PoolAcquired { reference: "seat-3" as std.types.NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1002),
+    w_env(id: "o4", parent: "o3", payload: product.capacity.pool_events.PoolAcquired { reference: "seat-4" as std.types.NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1003) ]
 }
 
 test fn a_chain_admitted_under_a_higher_ceiling_still_folds_after_the_ceiling_drops() -> Bool {
-  match pool_fold(root: w_root(), oldest_first: w_over_ceiling_chain()) {
-    PoolFoldRefused { at_event: _, wire: _ } => false
-    PoolFolded { pool: p, generation: g } =>
+  match product.capacity.pool_events.pool_fold(root: w_root(), oldest_first: w_over_ceiling_chain()) {
+    product.capacity.pool_events.PoolFoldRefused { at_event: _, wire: _ } => false
+    product.capacity.pool_events.PoolFolded { pool: p, generation: g } =>
       g == 4
-      && (match pool_reading_at(pool: p, at: 1100) {
-            PoolReadingRefused { at: _, anchor: _ } => false
-            PoolRead { committed: c, ceiling: cl, headroom: h, over_committed: over } =>
+      && (match product.capacity.pool.pool_reading_at(pool: p, at: 1100) {
+            product.capacity.pool.PoolReadingRefused { at: _, anchor: _ } => false
+            product.capacity.pool.PoolRead { committed: c, ceiling: cl, headroom: h, over_committed: over } =>
               c.count == 4 && cl.count == 2 && h.count == 0 && over
           })
   }
 }
 
 test fn an_over_committed_pool_still_refuses_a_new_acquire() -> Bool {
-  match pool_fold(root: w_root(), oldest_first: w_over_ceiling_chain()) {
-    PoolFoldRefused { at_event: _, wire: _ } => false
-    PoolFolded { pool: p, generation: g } =>
-      match propose_acquire(pool: p, generation: g, head: HeadAt { id: w_id(s: "o4") }, partition: w_partition(),
-                            actor: "srv1-harness" as NonEmptyStr,
-                            request: SeatRequest { reference: "seat-5" as NonEmptyStr, amount: Measure { count: 1 }, at: 1100, term_seconds: 300 }) {
-        SeatProposed { event: _, expected_head: _ } => false
-        SeatRefused { wire: w } => w == "pool-full"
+  match product.capacity.pool_events.pool_fold(root: w_root(), oldest_first: w_over_ceiling_chain()) {
+    product.capacity.pool_events.PoolFoldRefused { at_event: _, wire: _ } => false
+    product.capacity.pool_events.PoolFolded { pool: p, generation: g } =>
+      match product.capacity.pool_events.propose_acquire(pool: p, generation: g, head: (product.capacity.event_chain.HeadAt { id: w_id(s: "o4") }), partition: w_partition(),
+                            actor: "srv1-harness" as std.types.NonEmptyStr,
+                            request: (product.capacity.pool_events.SeatRequest { reference: "seat-5" as std.types.NonEmptyStr, amount: (std.measure.Measure { count: 1 }), at: 1100, term_seconds: 300 })) {
+        product.capacity.pool_events.SeatProposed { event: _, expected_head: _ } => false
+        product.capacity.pool_events.SeatRefused { wire: w } => w == "pool-full"
       }
   }
 }
 
 test fn a_duplicate_reference_still_refuses_the_fold() -> Bool {
-  let dup = [ w_env(id: "d1", parent: "", payload: PoolAcquired { reference: "seat-1" as NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1000),
-              w_env(id: "d2", parent: "d1", payload: PoolAcquired { reference: "seat-1" as NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1001) ]
-  match pool_fold(root: w_root(), oldest_first: dup) {
-    PoolFolded { pool: _, generation: _ } => false
-    PoolFoldRefused { at_event: e, wire: _ } => (e as String) == "d2"
+  let dup = [ w_env(id: "d1", parent: "", payload: product.capacity.pool_events.PoolAcquired { reference: "seat-1" as std.types.NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1000),
+              w_env(id: "d2", parent: "d1", payload: product.capacity.pool_events.PoolAcquired { reference: "seat-1" as std.types.NonEmptyStr, amount: 1, term_seconds: 600 }, at: 1001) ]
+  match product.capacity.pool_events.pool_fold(root: w_root(), oldest_first: dup) {
+    product.capacity.pool_events.PoolFolded { pool: _, generation: _ } => false
+    product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: _ } => (e as String) == "d2"
   }
 }
 
-fn w_root_law(law: ReleaseLaw) -> Pool<Count, One> {
-  pool_of(identity: "group-a-seats" as NonEmptyStr, ceiling: w_seats(n: 1), replenishment: NoReplenishment, release_law: law)
+fn w_root_law(law: std.resource_release_law.ReleaseLaw) -> product.capacity.pool.Pool<std.measure.Count, std.measure.One> {
+  product.capacity.pool.pool_of(identity: "group-a-seats" as std.types.NonEmptyStr, ceiling: w_seats(n: 1), replenishment: product.capacity.pool.NoReplenishment, release_law: law)
 }
 
-fn w_after_expiry(law: ReleaseLaw) -> Int {
-  match pool_acquire(pool: w_root_law(law: law), reference: "turn-stalled" as NonEmptyStr, amount: w_seats(n: 1), at: 1000, term_seconds: 300) {
-    PoolAdvanced { pool: p } => w_headroom(p: p, at: 2000)
-    PoolRefused { refusal: _ } => -2
+fn w_after_expiry(law: std.resource_release_law.ReleaseLaw) -> Int {
+  match product.capacity.pool.pool_acquire(pool: w_root_law(law: law), reference: "turn-stalled" as std.types.NonEmptyStr, amount: w_seats(n: 1), at: 1000, term_seconds: 300) {
+    product.capacity.pool.PoolAdvanced { pool: p } => w_headroom(p: p, at: 2000)
+    product.capacity.pool.PoolRefused { refusal: _ } => -2
   }
 }
 
 test fn an_expired_unquiesced_seat_still_consumes_the_ceiling() -> Bool {
-  w_after_expiry(law: FencedResource) == 1 && w_after_expiry(law: QuiescenceRequired) == 0
+  w_after_expiry(law: std.resource_release_law.FencedResource) == 1 && w_after_expiry(law: std.resource_release_law.QuiescenceRequired) == 0
 }
 
 test fn a_second_seat_is_refused_while_an_expired_holder_is_unquiesced() -> Bool {
-  match pool_acquire(pool: w_root_law(law: QuiescenceRequired), reference: "turn-stalled" as NonEmptyStr, amount: w_seats(n: 1), at: 1000, term_seconds: 300) {
-    PoolRefused { refusal: _ } => false
-    PoolAdvanced { pool: held } =>
-      match pool_acquire(pool: held, reference: "turn-arriving" as NonEmptyStr, amount: w_seats(n: 1), at: 2000, term_seconds: 300) {
-        PoolRefused { refusal: _ } => true
-        PoolAdvanced { pool: _ } => false
+  match product.capacity.pool.pool_acquire(pool: w_root_law(law: std.resource_release_law.QuiescenceRequired), reference: "turn-stalled" as std.types.NonEmptyStr, amount: w_seats(n: 1), at: 1000, term_seconds: 300) {
+    product.capacity.pool.PoolRefused { refusal: _ } => false
+    product.capacity.pool.PoolAdvanced { pool: held } =>
+      match product.capacity.pool.pool_acquire(pool: held, reference: "turn-arriving" as std.types.NonEmptyStr, amount: w_seats(n: 1), at: 2000, term_seconds: 300) {
+        product.capacity.pool.PoolRefused { refusal: _ } => true
+        product.capacity.pool.PoolAdvanced { pool: _ } => false
       }
   }
 }
 
-fn w_lapse_chain() -> List<ChainEnvelope<PoolEvent>> {
-  [ w_env(id: "l1", parent: "", payload: PoolAcquired { reference: "seat-stalled" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000),
-    w_env(id: "l2", parent: "l1", payload: PoolLapsed, at: 2000) ]
+fn w_lapse_chain() -> std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>> {
+  [ w_env(id: "l1", parent: "", payload: product.capacity.pool_events.PoolAcquired { reference: "seat-stalled" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000),
+    w_env(id: "l2", parent: "l1", payload: product.capacity.pool_events.PoolLapsed, at: 2000) ]
 }
 
-fn w_headroom_after_lapse(law: ReleaseLaw) -> Int {
-  match pool_fold(root: w_root_law(law: law), oldest_first: w_lapse_chain()) {
-    PoolFoldRefused { at_event: _, wire: _ } => -3
-    PoolFolded { pool: p, generation: _ } => w_headroom(p: p, at: 2000)
+fn w_headroom_after_lapse(law: std.resource_release_law.ReleaseLaw) -> Int {
+  match product.capacity.pool_events.pool_fold(root: w_root_law(law: law), oldest_first: w_lapse_chain()) {
+    product.capacity.pool_events.PoolFoldRefused { at_event: _, wire: _ } => -3
+    product.capacity.pool_events.PoolFolded { pool: p, generation: _ } => w_headroom(p: p, at: 2000)
   }
 }
 
 test fn a_lapse_event_does_not_release_a_quiescence_required_holder() -> Bool {
-  w_headroom_after_lapse(law: FencedResource) == 1 && w_headroom_after_lapse(law: QuiescenceRequired) == 0
+  w_headroom_after_lapse(law: std.resource_release_law.FencedResource) == 1 && w_headroom_after_lapse(law: std.resource_release_law.QuiescenceRequired) == 0
 }
 
 test fn a_lapsed_quiescence_required_partition_still_refuses_the_next_seat() -> Bool {
-  match pool_fold(root: w_root_law(law: QuiescenceRequired), oldest_first: w_lapse_chain()) {
-    PoolFoldRefused { at_event: _, wire: _ } => false
-    PoolFolded { pool: p, generation: g } =>
-      match propose_acquire(pool: p, generation: g, head: HeadAt { id: w_id(s: "l2") }, partition: w_partition(),
-                            actor: "srv1-harness" as NonEmptyStr,
-                            request: SeatRequest { reference: "seat-arriving" as NonEmptyStr, amount: Measure { count: 1 }, at: 2001, term_seconds: 300 }) {
-        SeatProposed { event: _, expected_head: _ } => false
-        SeatRefused { wire: w } => w == "pool-full"
+  match product.capacity.pool_events.pool_fold(root: w_root_law(law: std.resource_release_law.QuiescenceRequired), oldest_first: w_lapse_chain()) {
+    product.capacity.pool_events.PoolFoldRefused { at_event: _, wire: _ } => false
+    product.capacity.pool_events.PoolFolded { pool: p, generation: g } =>
+      match product.capacity.pool_events.propose_acquire(pool: p, generation: g, head: (product.capacity.event_chain.HeadAt { id: w_id(s: "l2") }), partition: w_partition(),
+                            actor: "srv1-harness" as std.types.NonEmptyStr,
+                            request: (product.capacity.pool_events.SeatRequest { reference: "seat-arriving" as std.types.NonEmptyStr, amount: (std.measure.Measure { count: 1 }), at: 2001, term_seconds: 300 })) {
+        product.capacity.pool_events.SeatProposed { event: _, expected_head: _ } => false
+        product.capacity.pool_events.SeatRefused { wire: w } => w == "pool-full"
       }
   }
 }
 
 test fn an_explicit_release_frees_a_quiescence_required_seat() -> Bool {
-  let released = concat(w_lapse_chain(), [w_env(id: "l3", parent: "l2", payload: PoolReleased { reference: "seat-stalled" as NonEmptyStr, reason: "turn ended" as NonEmptyStr }, at: 2002)])
-  match pool_fold(root: w_root_law(law: QuiescenceRequired), oldest_first: released) {
-    PoolFoldRefused { at_event: _, wire: _ } => false
-    PoolFolded { pool: p, generation: _ } => w_headroom(p: p, at: 2003) == 1
+  let released = concat(w_lapse_chain(), [w_env(id: "l3", parent: "l2", payload: product.capacity.pool_events.PoolReleased { reference: "seat-stalled" as std.types.NonEmptyStr, reason: "turn ended" as std.types.NonEmptyStr }, at: 2002)])
+  match product.capacity.pool_events.pool_fold(root: w_root_law(law: std.resource_release_law.QuiescenceRequired), oldest_first: released) {
+    product.capacity.pool_events.PoolFoldRefused { at_event: _, wire: _ } => false
+    product.capacity.pool_events.PoolFolded { pool: p, generation: _ } => w_headroom(p: p, at: 2003) == 1
   }
 }
 
 test fn a_parent_cycle_exhausts_the_walk_budget_instead_of_walking() -> Bool {
-  let x = w_env(id: "x", parent: "y", payload: PoolAcquired { reference: "turn-1" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
-  let y = w_env(id: "y", parent: "x", payload: PoolAcquired { reference: "turn-2" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1005)
-  match chain_from_head(envs: [y, x], head: HeadAt { id: w_id(s: "x") }, budget: 10) {
-    ChainBudgetExhausted { at: a } => (a as String) == "x"
-    ChainWalked { oldest_first: _ } => false
-    ChainIncomplete { missing: _, newest_first_so_far: _ } => false
+  let x = w_env(id: "x", parent: "y", payload: product.capacity.pool_events.PoolAcquired { reference: "turn-1" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
+  let y = w_env(id: "y", parent: "x", payload: product.capacity.pool_events.PoolAcquired { reference: "turn-2" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1005)
+  match product.capacity.event_chain.chain_from_head(envs: [y, x], head: (product.capacity.event_chain.HeadAt { id: w_id(s: "x") }), budget: 10) {
+    product.capacity.event_chain.ChainBudgetExhausted { at: a } => (a as String) == "x"
+    product.capacity.event_chain.ChainWalked { oldest_first: _ } => false
+    product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => false
   }
 }
 
 test fn a_duplicated_event_id_walks_the_first_envelope_listed_under_it() -> Bool {
-  let e1 = w_env(id: "e1", parent: "", payload: PoolAcquired { reference: "turn-1" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
-  let e2_first = w_env(id: "e2", parent: "e1", payload: PoolAcquired { reference: "turn-2" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1005)
-  let e2_later = w_env(id: "e2", parent: "", payload: PoolAcquired { reference: "turn-9" as NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1006)
-  let e3 = w_env(id: "e3", parent: "e2", payload: PoolReleased { reference: "turn-1" as NonEmptyStr, reason: "done" as NonEmptyStr }, at: 1050)
-  match chain_from_head(envs: [e3, e2_first, e2_later, e1], head: HeadAt { id: w_id(s: "e3") }, budget: 10) {
-    ChainWalked { oldest_first: xs } =>
-      length(xs) == 3 && (match first(xs) { Present { value: x } => (x.id as String) == "e1"  Absent => false })
-    ChainIncomplete { missing: _, newest_first_so_far: _ } => false
-    ChainBudgetExhausted { at: _ } => false
+  let e1 = w_env(id: "e1", parent: "", payload: product.capacity.pool_events.PoolAcquired { reference: "turn-1" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1000)
+  let e2_first = w_env(id: "e2", parent: "e1", payload: product.capacity.pool_events.PoolAcquired { reference: "turn-2" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1005)
+  let e2_later = w_env(id: "e2", parent: "", payload: product.capacity.pool_events.PoolAcquired { reference: "turn-9" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }, at: 1006)
+  let e3 = w_env(id: "e3", parent: "e2", payload: product.capacity.pool_events.PoolReleased { reference: "turn-1" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr }, at: 1050)
+  match product.capacity.event_chain.chain_from_head(envs: [e3, e2_first, e2_later, e1], head: (product.capacity.event_chain.HeadAt { id: w_id(s: "e3") }), budget: 10) {
+    product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+      length(xs) == 3 && (match first(xs) { std.optional.Present { value: x } => (x.id as String) == "e1"  std.optional.Absent => false })
+    product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => false
+    product.capacity.event_chain.ChainBudgetExhausted { at: _ } => false
   }
 }

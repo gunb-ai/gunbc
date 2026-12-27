@@ -1,29 +1,5 @@
 module gunbc.instruments.self_host_logic_seed_unavailable_transport
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.rust.cargo { cargo_default_release_dir, cargo_default_target_dir }
-import extdeps.rust.cargo_build
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import std.types { NonEmptyStr }
-import std.integer { Int }
-import std.algebra { fold_list, length }
-import v2.std.subject_evidence { EvidenceInstrumentRefused, EvidenceSubjectCompleted, SubjectEvidence }
-import gunbc.instruments.emitted_crate_harness_manifest {
-  derive_harness_manifest_in_place,
-  harness_manifest_derived,
-  WitnessBinTarget,
-  SeedAbsent
-}
-import gunbc.instruments.host_prelude {
-  witness_bin,
-  witness_bin_ensure_built_typed,
-  WitnessBinReady,
-  WitnessBinRefused,
-  WitnessBinRefusal
-}
 
 data slbu_logic_source_rel: String = "dag/std/logic.dag"
 
@@ -44,52 +20,52 @@ fn slbu_repo_path(root: String, rel: String) -> String {
 }
 
 fn slbu_check_no_seed_crate_refs(src_dir: String, writes_ok: Bool) -> Bool {
-  let found = shell.Find.FilesByNameSorted(root: src_dir, name_glob: "*.rs" as NonEmptyStr)
+  let found = extdeps.shell.shell.Find.FilesByNameSorted(root: src_dir, name_glob: "*.rs" as std.types.NonEmptyStr)
   let ok = found.success
   let files = filter(split(s: found.stdout, delimiter: "\n"), p: fn(s) { s != "" })
-  let subject_present = length(xs: filter(files, p: fn(f) { string_contains(s: f, pattern: "std_logic.rs") })) > 0
-  fold_list(
+  let subject_present = std.algebra.length(xs: filter(files, p: fn(f) { string_contains(s: f, pattern: "std_logic.rs") })) > 0
+  std.algebra.fold_list(
     xs: files,
     empty: true,
     cons: fn(ok, path) {
       if string_contains(s: path, pattern: "/v1_rt.rs") || path == "v1_rt.rs" {
         ok
       } else {
-        let read = Filesystem.Read(path: path)
+        let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
         ok && read.success && !string_contains(s: read.content, pattern: "v1_compiler::")
       }
     }
   ) && writes_ok && ok && subject_present
 }
 
-fn slbu_seed_unavailable_receipt() -> SubjectEvidence<WitnessBinRefusal, Bool> {
-  let root = git.Inspect.Toplevel()
-  match witness_bin_ensure_built_typed(root: root.path, bin: witness_bin(var_name: "GUNBC", bin_name: "gunbc")) {
-    WitnessBinRefused { bin_name: b, path: p, reason: r } =>
-      EvidenceInstrumentRefused { cause: WitnessBinRefusal { bin_name: b, path: p, reason: r } }
-    WitnessBinReady { path: gunbc_bin } =>
-      EvidenceSubjectCompleted { outcome: slbu_seed_unavailable_run(root: root.path, gunbc_bin: gunbc_bin) }
+fn slbu_seed_unavailable_receipt() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  match gunbc.instruments.host_prelude.witness_bin_ensure_built_typed(root: root.path, bin: gunbc.instruments.host_prelude.witness_bin(var_name: "GUNBC", bin_name: "gunbc")) {
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: b, path: p, reason: r } =>
+      v2.std.subject_evidence.EvidenceInstrumentRefused { cause: gunbc.instruments.host_prelude.WitnessBinRefusal { bin_name: b, path: p, reason: r } }
+    gunbc.instruments.host_prelude.WitnessBinReady { path: gunbc_bin } =>
+      v2.std.subject_evidence.EvidenceSubjectCompleted { outcome: slbu_seed_unavailable_run(root: root.path, gunbc_bin: gunbc_bin) }
   }
 }
 
 fn slbu_seed_unavailable_run(root: String, gunbc_bin: String) -> Bool {
-  let logic_read = Filesystem.Read(path: slbu_repo_path(root: root, rel: slbu_logic_source_rel))
+  let logic_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: slbu_repo_path(root: root, rel: slbu_logic_source_rel))
 
-  let stage_root = shell.Mkdir.Parents(path: concat(cargo_default_target_dir(build_root: root), "/wet-stage-seed-unavail"))
-  let scratch_src = shell.Mktemp.DirWithTemplate(
-    template: concat(cargo_default_target_dir(build_root: root), "/wet-stage-seed-unavail/logic-src-XXXXXX")
+  let stage_root = extdeps.shell.shell.Mkdir.Parents(path: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/wet-stage-seed-unavail"))
+  let scratch_src = extdeps.shell.shell.Mktemp.DirWithTemplate(
+    template: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/wet-stage-seed-unavail/logic-src-XXXXXX")
   )
-  let scratch_src_std = shell.Mkdir.Parents(path: concat(scratch_src.path, "/std"))
-  let logic_written = Filesystem.Write(
+  let scratch_src_std = extdeps.shell.shell.Mkdir.Parents(path: concat(scratch_src.path, "/std"))
+  let logic_written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: concat(scratch_src.path, "/std/logic.dag"),
     content: logic_read.content
   )
 
-  let out_dir = shell.Mktemp.Dir()
+  let out_dir = extdeps.shell.shell.Mktemp.Dir()
 
   let emitted_src_dir = concat(out_dir.path, "/src")
 
-  let emit = gunbc.WitnessBin.Run(
+  let emit = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: gunbc_bin,
     args: [
@@ -102,26 +78,26 @@ fn slbu_seed_unavailable_run(root: String, gunbc_bin: String) -> Bool {
     ]
   )
 
-  let cargo_toml = harness_manifest_derived(
-    derivation: derive_harness_manifest_in_place(crate_dir: out_dir.path, target: WitnessBinTarget, linkage: SeedAbsent)
+  let cargo_toml = gunbc.instruments.emitted_crate_harness_manifest.harness_manifest_derived(
+    derivation: gunbc.instruments.emitted_crate_harness_manifest.derive_harness_manifest_in_place(crate_dir: out_dir.path, target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent)
   )
 
-  let main_rs = Filesystem.Write(
+  let main_rs = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: concat(out_dir.path, "/src/main.rs"),
     content: slbu_driver_main_source
   )
 
   let no_seed_crate_refs = slbu_check_no_seed_crate_refs(src_dir: emitted_src_dir, writes_ok: cargo_toml && main_rs.success)
 
-  let build = cargo.Build.BuildManifest(
+  let build = extdeps.rust.cargo_build.cargo.Build.BuildManifest(
     workdir: out_dir.path,
     manifest_path: concat(out_dir.path, "/Cargo.toml"),
-    target_dir: cargo_default_target_dir(build_root: out_dir.path),
+    target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: out_dir.path),
     extra_args: ["--release"]
   )
 
-  let witness_bin_path = concat(cargo_default_release_dir(build_root: out_dir.path), "/witness")
-  let pass_run = gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path)
+  let witness_bin_path = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: out_dir.path), "/witness")
+  let pass_run = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path)
 
   let staged = logic_read.success
     && stage_root.success
@@ -136,8 +112,8 @@ fn slbu_seed_unavailable_run(root: String, gunbc_bin: String) -> Bool {
     && pass_run.success
     && string_contains(s: pass_run.stdout, pattern: slbu_pass_marker)
 
-  let cleanup_out = shell.Remove.RecursiveForce(path: out_dir.path).success
-  let cleanup_src = shell.Remove.RecursiveForce(path: scratch_src.path).success
+  let cleanup_out = extdeps.shell.shell.Remove.RecursiveForce(path: out_dir.path).success
+  let cleanup_src = extdeps.shell.shell.Remove.RecursiveForce(path: scratch_src.path).success
 
   verdict && cleanup_out && cleanup_src
 }

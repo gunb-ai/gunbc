@@ -1,20 +1,5 @@
 module v2.test.claim.self_host.crate_layout_witness
 
-import std.types { List }
-import gunbc.stage0.stage0_crate_layout_generated {
-  generated_pub_mod_basenames,
-  generated_pub_mod_block,
-  generated_stage0_dirs,
-  generated_stage0_filenames
-}
-import v2.compiler.self_host.stage0_crate_layout {
-  emit_stage0_lib_pub_mod_block,
-  stage0_plain_pub_mod_basenames,
-  hand_maintained_stage0_dirs,
-  hand_maintained_stage0_filenames
-}
-import std.algebra { fold_list, length }
-import v2.std.text { String }
 
 data witness_red_control_note: String = "Discriminating RED, both directions: (1) OMIT — drop a basename from generated_pub_mod_basenames while its registration row stands, and witness_generated_basenames_match_registrations_holds goes false on the length comparison; (2) INCLUDE — append phantom_module to generated_pub_mod_basenames with no registration row, and witness_generated_has_no_phantom_registration_holds goes false. A third RED sits outside this file: perturb a suffix in dag/gunbc/stage0/stage0_crate_layout_generated.dag and the generated-artifact drift gate reds on bytes."
 
@@ -24,43 +9,43 @@ The parity witness transition_parity_host_index_agrees_with_hand_rows is deleted
 
 What remains is the part that was never about self-host progress: the committed generated artifact must match the registration rows it is generated from, on basenames, filenames, directories and the rendered pub-mod block."
 
-fn string_list_contains(xs: List<String>, needle: String) -> Bool {
+fn string_list_contains(xs: std.types.List<String>, needle: String) -> Bool {
   xs |> any(x => x == needle)
 }
 
-fn lists_have_same_members(a: List<String>, b: List<String>) -> Bool {
-  (length(xs: a) == length(xs: b))
-    && fold_list(xs: a, empty: true, cons: fn(ok, x) { ok && string_list_contains(xs: b, needle: x) })
+fn lists_have_same_members(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
+  (std.algebra.length(xs: a) == std.algebra.length(xs: b))
+    && std.algebra.fold_list(xs: a, empty: true, cons: fn(ok, x) { ok && string_list_contains(xs: b, needle: x) })
 }
 
 fn witness_generated_pub_mod_block_matches_registrations_holds() -> Bool {
-  generated_pub_mod_block == emit_stage0_lib_pub_mod_block()
+  gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_block == v2.compiler.self_host.stage0_crate_layout.emit_stage0_lib_pub_mod_block()
 }
 
 fn witness_generated_basenames_match_registrations_holds() -> Bool {
   lists_have_same_members(
-    a: generated_pub_mod_basenames,
-    b: stage0_plain_pub_mod_basenames()
+    a: gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames,
+    b: v2.compiler.self_host.stage0_crate_layout.stage0_plain_pub_mod_basenames()
   )
 }
 
 fn witness_generated_filenames_match_registrations_holds() -> Bool {
   lists_have_same_members(
-    a: generated_stage0_filenames,
-    b: hand_maintained_stage0_filenames()
+    a: gunbc.stage0.stage0_crate_layout_generated.generated_stage0_filenames,
+    b: v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames()
   )
 }
 
 fn witness_generated_dirs_match_registrations_holds() -> Bool {
-  lists_have_same_members(a: generated_stage0_dirs, b: hand_maintained_stage0_dirs())
+  lists_have_same_members(a: gunbc.stage0.stage0_crate_layout_generated.generated_stage0_dirs, b: v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_dirs())
 }
 
 fn witness_generated_has_no_phantom_registration_holds() -> Bool {
-  fold_list(
-    xs: generated_pub_mod_basenames,
+  std.algebra.fold_list(
+    xs: gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames,
     empty: true,
     cons: fn(ok, basename) {
-      ok && string_list_contains(xs: stage0_plain_pub_mod_basenames(), needle: basename)
+      ok && string_list_contains(xs: v2.compiler.self_host.stage0_crate_layout.stage0_plain_pub_mod_basenames(), needle: basename)
     }
   )
 }

@@ -1,33 +1,24 @@
 module gunbc.durable_append_log_store
 
-import std.types { NonEmptyStr, String, Bool, List }
-import std.durable_exclusive_hold { DurableHoldOwnerRef }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.durable_cas_file_store { cas_key_generation_of_name }
-import std.durable_append_log {
-  AppendFraming, RecordPerGeneration, NewlineDelimitedStream, InPlaceRecordFile,
-  MemberWriterPolicy, HostOnly, HostCreatesThenSandboxWrites,
-}
 
 type AppendLogSlot {
-  member: NonEmptyStr
-  framing: AppendFraming
-  writers: MemberWriterPolicy
+  member: std.types.NonEmptyStr
+  framing: std.durable_append_log.AppendFraming
+  writers: std.durable_append_log.MemberWriterPolicy
 }
 
 type AppendLogParent {
-  directory: NonEmptyStr
+  directory: std.types.NonEmptyStr
 }
 
 type AppendLogStore {
-  parent: NonEmptyStr
+  parent: std.types.NonEmptyStr
   slot: AppendLogSlot
 }
 
 type AppendLogLegacyCause
   = LegacyFramingMismatch { entry: String }
-  | LegacyDuplicateClaim { entries: List<String> }
+  | LegacyDuplicateClaim { entries: std.types.List<String> }
 
 type AppendLogMinting
   = AppendLogReady { store: AppendLogStore }
@@ -39,17 +30,17 @@ fn append_log_entry_claims(slot: AppendLogSlot, entry: String) -> Bool {
 }
 
 fn append_log_entry_is_generation_file(slot: AppendLogSlot, entry: String) -> Bool {
-  match cas_key_generation_of_name(key: slot.member, name: entry) {
-    Present { value: _ } => true
-    Absent => false
+  match gunbc.durable_cas_file_store.cas_key_generation_of_name(key: slot.member, name: entry) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn append_log_entry_is_other_framing(slot: AppendLogSlot, entry: String) -> Bool {
   match slot.framing {
-    NewlineDelimitedStream => append_log_entry_is_generation_file(slot: slot, entry: entry)
-    InPlaceRecordFile => append_log_entry_is_generation_file(slot: slot, entry: entry)
-    RecordPerGeneration => entry == (slot.member as String)
+    std.durable_append_log.NewlineDelimitedStream => append_log_entry_is_generation_file(slot: slot, entry: entry)
+    std.durable_append_log.InPlaceRecordFile => append_log_entry_is_generation_file(slot: slot, entry: entry)
+    std.durable_append_log.RecordPerGeneration => entry == (slot.member as String)
   }
 }
 
@@ -58,14 +49,14 @@ type AppendLogListingVerdict
   | ListingUnlisted
   | ListingLegacy { cause: AppendLogLegacyCause }
 
-fn append_log_listing_verdict(slot: AppendLogSlot, listing: List<String>?) -> AppendLogListingVerdict {
+fn append_log_listing_verdict(slot: AppendLogSlot, listing: std.types.List<String>?) -> AppendLogListingVerdict {
   match listing {
-    Absent => ListingUnlisted
-    Present { value: entries } => append_log_listed_verdict(slot: slot, entries: entries)
+    std.optional.Absent => ListingUnlisted
+    std.optional.Present { value: entries } => append_log_listed_verdict(slot: slot, entries: entries)
   }
 }
 
-fn append_log_listed_verdict(slot: AppendLogSlot, entries: List<String>) -> AppendLogListingVerdict {
+fn append_log_listed_verdict(slot: AppendLogSlot, entries: std.types.List<String>) -> AppendLogListingVerdict {
   let mismatched = filter(entries, e => append_log_entry_is_other_framing(slot: slot, entry: e))
   let claimants = filter(entries, e => append_log_entry_claims(slot: slot, entry: e))
   match mismatched {
@@ -77,7 +68,7 @@ fn append_log_listed_verdict(slot: AppendLogSlot, entries: List<String>) -> Appe
   }
 }
 
-fn append_log_store_mint(parent: AppendLogParent, slot: AppendLogSlot, listing: List<String>?) -> AppendLogMinting {
+fn append_log_store_mint(parent: AppendLogParent, slot: AppendLogSlot, listing: std.types.List<String>?) -> AppendLogMinting {
   match append_log_listing_verdict(slot: slot, listing: listing) {
     ListingUnlisted => AppendLogUnready { detail: "parent directory did not list" }
     ListingLegacy { cause: c } => AppendLogLegacyRefused { cause: c }
@@ -86,93 +77,93 @@ fn append_log_store_mint(parent: AppendLogParent, slot: AppendLogSlot, listing: 
 }
 
 type MemberDisposition
-  = MigrateToLogStore { framing: AppendFraming, principal: DurableHoldOwnerRef }
+  = MigrateToLogStore { framing: std.durable_append_log.AppendFraming, principal: std.durable_exclusive_hold.DurableHoldOwnerRef }
   | MigrateToCreateOnceMember {}
-  | BlockedOnCapability { journal: DeclarationRef }
-  | StaysSharedByAgreement { drop: DeclarationRef }
+  | BlockedOnCapability { journal: std.decl_ref.DeclarationRef }
+  | StaysSharedByAgreement { drop: std.decl_ref.DeclarationRef }
 
 type MemberCensusRow {
-  row_id: NonEmptyStr
-  member: NonEmptyStr
+  row_id: std.types.NonEmptyStr
+  member: std.types.NonEmptyStr
   disposition: MemberDisposition
 }
 
-fn sandbox_provider(owner: NonEmptyStr) -> DurableHoldOwnerRef {
-  owner as DurableHoldOwnerRef
+fn sandbox_provider(owner: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  owner as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-data attempt_worker_principal_role: NonEmptyStr = "attempt-worker-unit" as NonEmptyStr
+data attempt_worker_principal_role: std.types.NonEmptyStr = "attempt-worker-unit" as std.types.NonEmptyStr
 
-data append_log_member_census: List<MemberCensusRow> = [
+data append_log_member_census: std.types.List<MemberCensusRow> = [
   MemberCensusRow {
-    row_id: "Seeadecb2" as NonEmptyStr, member: "AttemptDirectoryWire" as NonEmptyStr,
+    row_id: "Seeadecb2" as std.types.NonEmptyStr, member: "AttemptDirectoryWire" as std.types.NonEmptyStr,
     disposition: MigrateToLogStore {
-      framing: InPlaceRecordFile {}, principal: sandbox_provider(owner: attempt_worker_principal_role),
+      framing: std.durable_append_log.InPlaceRecordFile {}, principal: sandbox_provider(owner: attempt_worker_principal_role),
     },
   },
   MemberCensusRow {
-    row_id: "Seeadecb2" as NonEmptyStr, member: "AttemptWorkerRequestScratch" as NonEmptyStr,
+    row_id: "Seeadecb2" as std.types.NonEmptyStr, member: "AttemptWorkerRequestScratch" as std.types.NonEmptyStr,
     disposition: MigrateToCreateOnceMember {},
   },
   MemberCensusRow {
-    row_id: "Seeadecb2" as NonEmptyStr, member: "AttemptReviewRequestScratch" as NonEmptyStr,
+    row_id: "Seeadecb2" as std.types.NonEmptyStr, member: "AttemptReviewRequestScratch" as std.types.NonEmptyStr,
     disposition: MigrateToCreateOnceMember {},
   },
   MemberCensusRow {
-    row_id: "Seeadecb2" as NonEmptyStr, member: "AttemptAuditRequestScratch" as NonEmptyStr,
+    row_id: "Seeadecb2" as std.types.NonEmptyStr, member: "AttemptAuditRequestScratch" as std.types.NonEmptyStr,
     disposition: MigrateToCreateOnceMember {},
   },
   MemberCensusRow {
-    row_id: "Seeadecb2" as NonEmptyStr, member: "AttemptReviewVerdict" as NonEmptyStr,
+    row_id: "Seeadecb2" as std.types.NonEmptyStr, member: "AttemptReviewVerdict" as std.types.NonEmptyStr,
     disposition: MigrateToCreateOnceMember {},
   },
   MemberCensusRow {
-    row_id: "Seeadecb2" as NonEmptyStr, member: "AttemptAuditVerdict" as NonEmptyStr,
+    row_id: "Seeadecb2" as std.types.NonEmptyStr, member: "AttemptAuditVerdict" as std.types.NonEmptyStr,
     disposition: MigrateToCreateOnceMember {},
   },
   MemberCensusRow {
-    row_id: "S88241eea" as NonEmptyStr, member: "gcp_iam_bootstrap_intent" as NonEmptyStr,
-    disposition: BlockedOnCapability { journal: DeclarationRef { module_path: "gunbc.auth.gcp_iam_bootstrap_journal" as NonEmptyStr, decl_name: "gcp_iam_bootstrap_journal" as NonEmptyStr, field: WholeDeclaration {} } },
+    row_id: "S88241eea" as std.types.NonEmptyStr, member: "gcp_iam_bootstrap_intent" as std.types.NonEmptyStr,
+    disposition: BlockedOnCapability { journal: std.decl_ref.DeclarationRef { module_path: "gunbc.auth.gcp_iam_bootstrap_journal" as std.types.NonEmptyStr, decl_name: "gcp_iam_bootstrap_journal" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration {} } },
   },
   MemberCensusRow {
-    row_id: "S88241eea" as NonEmptyStr, member: "gcp_iam_bootstrap_elected" as NonEmptyStr,
-    disposition: BlockedOnCapability { journal: DeclarationRef { module_path: "gunbc.auth.gcp_iam_bootstrap_journal" as NonEmptyStr, decl_name: "gcp_iam_bootstrap_journal" as NonEmptyStr, field: WholeDeclaration {} } },
+    row_id: "S88241eea" as std.types.NonEmptyStr, member: "gcp_iam_bootstrap_elected" as std.types.NonEmptyStr,
+    disposition: BlockedOnCapability { journal: std.decl_ref.DeclarationRef { module_path: "gunbc.auth.gcp_iam_bootstrap_journal" as std.types.NonEmptyStr, decl_name: "gcp_iam_bootstrap_journal" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration {} } },
   },
   MemberCensusRow {
-    row_id: "S88241eea" as NonEmptyStr, member: "gcp_iam_bootstrap_closed" as NonEmptyStr,
-    disposition: BlockedOnCapability { journal: DeclarationRef { module_path: "gunbc.auth.gcp_iam_bootstrap_journal" as NonEmptyStr, decl_name: "gcp_iam_bootstrap_journal" as NonEmptyStr, field: WholeDeclaration {} } },
+    row_id: "S88241eea" as std.types.NonEmptyStr, member: "gcp_iam_bootstrap_closed" as std.types.NonEmptyStr,
+    disposition: BlockedOnCapability { journal: std.decl_ref.DeclarationRef { module_path: "gunbc.auth.gcp_iam_bootstrap_journal" as std.types.NonEmptyStr, decl_name: "gcp_iam_bootstrap_journal" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration {} } },
   },
   MemberCensusRow {
-    row_id: "S88241eea" as NonEmptyStr, member: "gcp_iam_bootstrap_retired" as NonEmptyStr,
-    disposition: BlockedOnCapability { journal: DeclarationRef { module_path: "gunbc.auth.gcp_iam_bootstrap_journal" as NonEmptyStr, decl_name: "gcp_iam_bootstrap_journal" as NonEmptyStr, field: WholeDeclaration {} } },
+    row_id: "S88241eea" as std.types.NonEmptyStr, member: "gcp_iam_bootstrap_retired" as std.types.NonEmptyStr,
+    disposition: BlockedOnCapability { journal: std.decl_ref.DeclarationRef { module_path: "gunbc.auth.gcp_iam_bootstrap_journal" as std.types.NonEmptyStr, decl_name: "gcp_iam_bootstrap_journal" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration {} } },
   },
   MemberCensusRow {
-    row_id: "approval_decision_store" as NonEmptyStr, member: "approval_decision_store" as NonEmptyStr,
-    disposition: StaysSharedByAgreement { drop: DeclarationRef { module_path: "gunbc.rung_drop.approval_store_single_writer_by_agreement" as NonEmptyStr, decl_name: "approval_store_single_writer_by_agreement" as NonEmptyStr, field: WholeDeclaration {} } },
+    row_id: "approval_decision_store" as std.types.NonEmptyStr, member: "approval_decision_store" as std.types.NonEmptyStr,
+    disposition: StaysSharedByAgreement { drop: std.decl_ref.DeclarationRef { module_path: "gunbc.rung_drop.approval_store_single_writer_by_agreement" as std.types.NonEmptyStr, decl_name: "approval_store_single_writer_by_agreement" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration {} } },
   },
   MemberCensusRow {
-    row_id: "approval_decision_store" as NonEmptyStr, member: "approval_store_receipt" as NonEmptyStr,
-    disposition: StaysSharedByAgreement { drop: DeclarationRef { module_path: "gunbc.rung_drop.approval_store_single_writer_by_agreement" as NonEmptyStr, decl_name: "approval_store_single_writer_by_agreement" as NonEmptyStr, field: WholeDeclaration {} } },
+    row_id: "approval_decision_store" as std.types.NonEmptyStr, member: "approval_store_receipt" as std.types.NonEmptyStr,
+    disposition: StaysSharedByAgreement { drop: std.decl_ref.DeclarationRef { module_path: "gunbc.rung_drop.approval_store_single_writer_by_agreement" as std.types.NonEmptyStr, decl_name: "approval_store_single_writer_by_agreement" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration {} } },
   },
 ]
 
-fn append_log_census_slots() -> List<AppendLogSlot> {
+fn append_log_census_slots() -> std.types.List<AppendLogSlot> {
   append_log_census_slots_of(rows: append_log_member_census)
 }
 
-fn append_log_census_slots_of(rows: List<MemberCensusRow>) -> List<AppendLogSlot> {
+fn append_log_census_slots_of(rows: std.types.List<MemberCensusRow>) -> std.types.List<AppendLogSlot> {
   match rows {
     Empty {} => []
     Cons { head: r, tail: rest } => match append_log_census_slot(row: r) {
-      Present { value: slot } => Cons { head: slot, tail: append_log_census_slots_of(rows: rest) }
-      Absent => append_log_census_slots_of(rows: rest)
+      std.optional.Present { value: slot } => Cons { head: slot, tail: append_log_census_slots_of(rows: rest) }
+      std.optional.Absent => append_log_census_slots_of(rows: rest)
     }
   }
 }
 
 fn append_log_census_slot(row: MemberCensusRow) -> AppendLogSlot? {
   match row.disposition {
-    MigrateToLogStore { framing: f, principal: p } => Present { value: AppendLogSlot { member: row.member, framing: f, writers: HostCreatesThenSandboxWrites { principal: p } } }
-    _ => Absent
+    MigrateToLogStore { framing: f, principal: p } => std.optional.Present { value: AppendLogSlot { member: row.member, framing: f, writers: std.durable_append_log.HostCreatesThenSandboxWrites { principal: p } } }
+    _ => std.optional.Absent
   }
 }

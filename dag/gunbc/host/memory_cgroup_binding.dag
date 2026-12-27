@@ -1,83 +1,66 @@
 module gunbc.host.memory_cgroup_binding
 
-import gunbc.host.memory_policy {
-  CgroupBindRequest, CgroupBindRequested, CgroupBindRequestUnreadable,
-  CgroupBindRefusalCause, CgroupBindDecision,
-  BindNotRequested, BindApplicable, BindRefused, BindUnnecessaryLimitAlreadyBinds,
-  decide_binding, binding_cause_text, binding_refusal_text, binding_note,
-}
-import std.optional { Present, Absent }
-import std.types { NonEmptyStr, String, Bool }
-import std.measure { ByteSize, byte_size_count }
-import std.disposition { Disposition, Terminal }
-import gunbc.host.host_budget_source {
-  HostBudgetSource,
-  HostBudgetObservation,
-  HostBudgetObserved,
-  host_budget_source_label,
-  host_budget_source_bounds_this_process,
-}
 
-data memory_cgroup_binding_authority_disposition: Disposition = Terminal {
+data memory_cgroup_binding_authority_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Single authority for the decision to CREATE the memory bound this process runs under, which is the question gunbc.host.host_budget_source cannot ask. That module answers what limit is OBSERVED and refuses when none is; this one answers whether an executor holding no limit may bind itself one before it begins. The two are strictly ordered and must not be conflated: binding happens first and supplies no number to anybody, and every consumer afterwards still reads its budget through host_budget_source's ordinary cgroup read. A bind that succeeded is therefore invisible except as an observation that now exists."
 }
 
-fn cgroup_bind_request_is_unreadable(r: CgroupBindRequest<ByteSize>) -> Bool {
+fn cgroup_bind_request_is_unreadable(r: gunbc.host.memory_policy.CgroupBindRequest<std.measure.ByteSize>) -> Bool {
   match r {
-    CgroupBindRequested { bound: _ } => false
-    CgroupBindRequestUnreadable { raw: _ } => true
+    gunbc.host.memory_policy.CgroupBindRequested { bound: _ } => false
+    gunbc.host.memory_policy.CgroupBindRequestUnreadable { raw: _ } => true
   }
 }
 
 fn cgroup_bind_decision(
-  request: CgroupBindRequest<ByteSize>?,
-  existing: HostBudgetObservation?,
-  machine_memory: ByteSize?,
-  current_usage: ByteSize?,
+  request: gunbc.host.memory_policy.CgroupBindRequest<std.measure.ByteSize>?,
+  existing: gunbc.host.host_budget_source.HostBudgetObservation?,
+  machine_memory: std.measure.ByteSize?,
+  current_usage: std.measure.ByteSize?,
   memory_controller_available: Bool,
   cgroup_tree_writable: Bool
-) -> CgroupBindDecision<ByteSize, HostBudgetSource> {
-  let source: HostBudgetSource? = match existing {
-    Absent => Absent
-    Present { value: observed } => match observed {
-      HostBudgetObserved { source: s, bytes: _ } => Present { value: s }
+) -> gunbc.host.memory_policy.CgroupBindDecision<std.measure.ByteSize, gunbc.host.host_budget_source.HostBudgetSource> {
+  let source: gunbc.host.host_budget_source.HostBudgetSource? = match existing {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: observed } => match observed {
+      gunbc.host.host_budget_source.HostBudgetObserved { source: s, bytes: _ } => std.optional.Present { value: s }
     }
   }
-  let bounds: fn(HostBudgetSource) -> Bool = fn(s) { host_budget_source_bounds_this_process(s: s) }
-  let smaller: fn(ByteSize, ByteSize) -> Bool = fn(a, b) { byte_size_count(b: a) < byte_size_count(b: b) }
-  decide_binding(
+  let bounds: fn(gunbc.host.host_budget_source.HostBudgetSource) -> Bool = fn(s) { gunbc.host.host_budget_source.host_budget_source_bounds_this_process(s: s) }
+  let smaller: fn(std.measure.ByteSize, std.measure.ByteSize) -> Bool = fn(a, b) { std.measure.byte_size_count(b: a) < std.measure.byte_size_count(b: b) }
+  gunbc.host.memory_policy.decide_binding(
     request: request, existing: source, machine_memory: machine_memory, current_usage: current_usage,
     memory_controller_available: memory_controller_available, cgroup_tree_writable: cgroup_tree_writable,
     bounds_process: bounds, less: smaller
   )
 }
 
-fn cgroup_bind_decision_refuses(d: CgroupBindDecision<ByteSize, HostBudgetSource>) -> Bool {
+fn cgroup_bind_decision_refuses(d: gunbc.host.memory_policy.CgroupBindDecision<std.measure.ByteSize, gunbc.host.host_budget_source.HostBudgetSource>) -> Bool {
   match d {
-    BindNotRequested => false
-    BindUnnecessaryLimitAlreadyBinds { source: _ } => false
-    BindApplicable { bound: _ } => false
-    BindRefused { cause: _ } => true
+    gunbc.host.memory_policy.BindNotRequested => false
+    gunbc.host.memory_policy.BindUnnecessaryLimitAlreadyBinds { source: _ } => false
+    gunbc.host.memory_policy.BindApplicable { bound: _ } => false
+    gunbc.host.memory_policy.BindRefused { cause: _ } => true
   }
 }
 
-fn cgroup_bind_decision_writes(d: CgroupBindDecision<ByteSize, HostBudgetSource>) -> Bool {
+fn cgroup_bind_decision_writes(d: gunbc.host.memory_policy.CgroupBindDecision<std.measure.ByteSize, gunbc.host.host_budget_source.HostBudgetSource>) -> Bool {
   match d {
-    BindNotRequested => false
-    BindUnnecessaryLimitAlreadyBinds { source: _ } => false
-    BindApplicable { bound: _ } => true
-    BindRefused { cause: _ } => false
+    gunbc.host.memory_policy.BindNotRequested => false
+    gunbc.host.memory_policy.BindUnnecessaryLimitAlreadyBinds { source: _ } => false
+    gunbc.host.memory_policy.BindApplicable { bound: _ } => true
+    gunbc.host.memory_policy.BindRefused { cause: _ } => false
   }
 }
 
-fn cgroup_bind_refusal_cause_text(c: CgroupBindRefusalCause<ByteSize>) -> NonEmptyStr {
-  binding_cause_text(c: c, decimal: b => to_string(byte_size_count(b: b)))
+fn cgroup_bind_refusal_cause_text(c: gunbc.host.memory_policy.CgroupBindRefusalCause<std.measure.ByteSize>) -> std.types.NonEmptyStr {
+  gunbc.host.memory_policy.binding_cause_text(c: c, decimal: b => to_string(std.measure.byte_size_count(b: b)))
 }
 
-fn cgroup_bind_decision_refusal_text(d: CgroupBindDecision<ByteSize, HostBudgetSource>) -> String {
-  binding_refusal_text(d: d, decimal: b => to_string(byte_size_count(b: b)))
+fn cgroup_bind_decision_refusal_text(d: gunbc.host.memory_policy.CgroupBindDecision<std.measure.ByteSize, gunbc.host.host_budget_source.HostBudgetSource>) -> String {
+  gunbc.host.memory_policy.binding_refusal_text(d: d, decimal: b => to_string(std.measure.byte_size_count(b: b)))
 }
 
-fn cgroup_bind_decision_note(d: CgroupBindDecision<ByteSize, HostBudgetSource>) -> String {
-  binding_note(d: d, decimal: b => to_string(byte_size_count(b: b)), label: s => host_budget_source_label(s: s) as String)
+fn cgroup_bind_decision_note(d: gunbc.host.memory_policy.CgroupBindDecision<std.measure.ByteSize, gunbc.host.host_budget_source.HostBudgetSource>) -> String {
+  gunbc.host.memory_policy.binding_note(d: d, decimal: b => to_string(std.measure.byte_size_count(b: b)), label: s => gunbc.host.host_budget_source.host_budget_source_label(s: s) as String)
 }

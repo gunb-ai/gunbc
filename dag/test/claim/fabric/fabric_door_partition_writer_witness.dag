@@ -1,68 +1,53 @@
 module test.claim.fabric.fabric_door_partition_writer_witness
 
-import std.types { String, NonEmptyStr, List }
-import std.optional { Present, Absent }
-import std.fabric_storage { WriterPeerOutsidePartition, WriterPeerUnrostered }
-import extdeps.github.rate_limits { github_core_rate_limit }
-import product.capacity.quota { quota_partition }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user, fleet_posix_ci_runner_user, fleet_posix_publication_principal_label }
-import gunbc.fabric.fabric_storage_placement {
-  FabricDoorLocalWriter, DoorWritesEveryHead, DoorWritesOnlyHead,
-  fabric_storage_door_local_writers, fabric_storage_door_connectors, fabric_storage_door_dependents,
-}
-import gunbc.fabric.fabric_writer_admission {
-  fabric_door_write_admission_over, fabric_door_whole_door_locals,
-  FabricDoorWriterAdmission, FabricDoorWriterAdmitted, FabricDoorWriterRefused,
-}
-import gunbc.fabric.fabric_storage_wire { DoorLocalPeer }
 
-fn quota_head() -> String { quota_partition(limit: github_core_rate_limit) as String }
+fn quota_head() -> String { product.capacity.quota.quota_partition(limit: extdeps.github.rate_limits.github_core_rate_limit) as String }
 
-fn publication() -> String { fleet_posix_publication_principal_label as String }
+fn publication() -> String { gunbc.fleet.fleet_posix_accounts.fleet_posix_publication_principal_label as String }
 
-fn admitted(a: FabricDoorWriterAdmission) -> Bool {
+fn admitted(a: gunbc.fabric.fabric_writer_admission.FabricDoorWriterAdmission) -> Bool {
   match a {
-    FabricDoorWriterAdmitted { principal: _ } => true
-    FabricDoorWriterRefused { refusal: _ } => false
+    gunbc.fabric.fabric_writer_admission.FabricDoorWriterAdmitted { principal: _ } => true
+    gunbc.fabric.fabric_writer_admission.FabricDoorWriterRefused { refusal: _ } => false
   }
 }
 
-fn local_write(account: String, head: String) -> FabricDoorWriterAdmission {
-  fabric_door_write_admission_over(logins: [], locals: fabric_storage_door_local_writers(), principal: DoorLocalPeer { user: account as NonEmptyStr }, head: head as NonEmptyStr)
+fn local_write(account: String, head: String) -> gunbc.fabric.fabric_writer_admission.FabricDoorWriterAdmission {
+  gunbc.fabric.fabric_writer_admission.fabric_door_write_admission_over(logins: [], locals: gunbc.fabric.fabric_storage_placement.fabric_storage_door_local_writers(), principal: gunbc.fabric.fabric_storage_wire.DoorLocalPeer { user: account as std.types.NonEmptyStr }, head: head as std.types.NonEmptyStr)
 }
 
-fn writes_every_head(w: FabricDoorLocalWriter) -> Bool {
+fn writes_every_head(w: gunbc.fabric.fabric_storage_placement.FabricDoorLocalWriter) -> Bool {
   match w.grant {
-    DoorWritesEveryHead => true
-    DoorWritesOnlyHead { head: _ } => false
+    gunbc.fabric.fabric_storage_placement.DoorWritesEveryHead => true
+    gunbc.fabric.fabric_storage_placement.DoorWritesOnlyHead { head: _ } => false
   }
 }
 
 test fn the_door_dependents_keep_every_head_and_the_publication_principal_writes_one() -> Bool {
-  let writers = fabric_storage_door_local_writers()
-  let dependents = map(fabric_storage_door_dependents(), d => d.who.name as String)
-  let whole = map(fabric_door_whole_door_locals(locals: writers), n => n as String)
+  let writers = gunbc.fabric.fabric_storage_placement.fabric_storage_door_local_writers()
+  let dependents = map(gunbc.fabric.fabric_storage_placement.fabric_storage_door_dependents(), d => d.who.name as String)
+  let whole = map(gunbc.fabric.fabric_writer_admission.fabric_door_whole_door_locals(locals: writers), n => n as String)
   let pub = filter(writers, w => (w.account as String) == publication())
   count(whole) == count(dependents)
     && all(dependents, d => any(whole, w => w == d))
     && all(filter(writers, w => any(dependents, d => d == (w.account as String))), w => writes_every_head(w: w))
     && count(pub) == 1
-    && all(pub, w => match w.grant { DoorWritesOnlyHead { head: h } => (h as String) == quota_head()  DoorWritesEveryHead => false })
-    && any(fabric_storage_door_connectors(), c => (c as String) == publication())
-    && all(writers, w => any(fabric_storage_door_connectors(), c => (c as String) == (w.account as String)))
+    && all(pub, w => match w.grant { gunbc.fabric.fabric_storage_placement.DoorWritesOnlyHead { head: h } => (h as String) == quota_head()  gunbc.fabric.fabric_storage_placement.DoorWritesEveryHead => false })
+    && any(gunbc.fabric.fabric_storage_placement.fabric_storage_door_connectors(), c => (c as String) == publication())
+    && all(writers, w => any(gunbc.fabric.fabric_storage_placement.fabric_storage_door_connectors(), c => (c as String) == (w.account as String)))
 }
 
 test fn a_partition_writer_advances_only_its_head() -> Bool {
   let other = "attempt-identity"
   admitted(a: local_write(account: publication(), head: quota_head()))
     && match local_write(account: publication(), head: other) {
-      FabricDoorWriterRefused { refusal: r } => match r { WriterPeerOutsidePartition { account: a, head: h } => (a as String) == publication() && (h as String) == other  _ => false }
-      FabricDoorWriterAdmitted { principal: _ } => false
+      gunbc.fabric.fabric_writer_admission.FabricDoorWriterRefused { refusal: r } => match r { std.fabric_storage.WriterPeerOutsidePartition { account: a, head: h } => (a as String) == publication() && (h as String) == other  _ => false }
+      gunbc.fabric.fabric_writer_admission.FabricDoorWriterAdmitted { principal: _ } => false
     }
-    && admitted(a: local_write(account: fleet_posix_operator_user.name as String, head: other))
-    && admitted(a: local_write(account: fleet_posix_ci_runner_user.name as String, head: other))
+    && admitted(a: local_write(account: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name as String, head: other))
+    && admitted(a: local_write(account: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_user.name as String, head: other))
     && match local_write(account: "fabric-outsider", head: other) {
-      FabricDoorWriterRefused { refusal: r } => match r { WriterPeerUnrostered { account: _ } => true  _ => false }
-      FabricDoorWriterAdmitted { principal: _ } => false
+      gunbc.fabric.fabric_writer_admission.FabricDoorWriterRefused { refusal: r } => match r { std.fabric_storage.WriterPeerUnrostered { account: _ } => true  _ => false }
+      gunbc.fabric.fabric_writer_admission.FabricDoorWriterAdmitted { principal: _ } => false
     }
 }

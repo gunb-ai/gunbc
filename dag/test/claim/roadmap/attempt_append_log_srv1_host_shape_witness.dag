@@ -1,55 +1,37 @@
 module test.claim.roadmap.attempt_append_log_srv1_host_shape_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { Bool, Int, NonEmptyStr, String, FilePath }
-import std.optional { Present, Absent }
-import extdeps.shell
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, isolated_dashboard_instance,
-  DashboardActuating, DashboardLocalProvision, dashboard_home_provision_parent_root,
-
-}
-import gunbc.roadmap.roadmap_attempt_state_store {
-  AttemptStateProvision, AttemptDirectoryRoot, AttemptDirectoryWorker, AttemptDirectoryReview,
-  AttemptWorkerEvents, AttemptAuditEvents, AttemptAuditLog,
-  attempt_state_provision, attempt_state_provision_directory, attempt_log_provision_path,
-  attempt_append_log_store_open, attempt_append_log_member_slot, AttemptAppendLogReading, AttemptAppendLogReady, AttemptAppendLogUnready, AttemptAppendLogLegacyRefused,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
 
 fn fresh_root() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_srv1shape.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_srv1shape.XXXXXX").path
 }
 
-fn instance_service_at(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "srv1shape-wet" as NonEmptyStr),
-    instance_id: "srv1shape-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: root as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn instance_service_at(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "srv1shape-wet" as std.types.NonEmptyStr),
+    instance_id: "srv1shape-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18121,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn build_attempt_tree(instance: HostDashboardInstance, with_events: Bool) -> Bool {
-  let prov = attempt_state_provision(instance: instance, node: "wet-node", attempt_key: "wet-key")
-  let rootp = attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryRoot)
-  let workerp = attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryWorker)
-  let reviewp = attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryReview)
-  let made_root = shell.Mkdir.Parents(path: rootp as FilePath).success
-  let made_worker = shell.Mkdir.Parents(path: workerp as FilePath).success
-  let made_review = shell.Mkdir.Parents(path: reviewp as FilePath).success
-  let foreign_out = Filesystem.Write(path: join([workerp, "/job-123.out"], ""), content: "job stdout bytes")
-  let foreign_err = Filesystem.Write(path: join([workerp, "/job-123.err"], ""), content: "job stderr bytes")
+fn build_attempt_tree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, with_events: Bool) -> Bool {
+  let prov = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: instance, node: "wet-node", attempt_key: "wet-key")
+  let rootp = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision_directory(provision: prov, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot)
+  let workerp = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision_directory(provision: prov, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker)
+  let reviewp = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision_directory(provision: prov, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryReview)
+  let made_root = extdeps.shell.shell.Mkdir.Parents(path: rootp as std.types.FilePath).success
+  let made_worker = extdeps.shell.shell.Mkdir.Parents(path: workerp as std.types.FilePath).success
+  let made_review = extdeps.shell.shell.Mkdir.Parents(path: reviewp as std.types.FilePath).success
+  let foreign_out = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([workerp, "/job-123.out"], ""), content: "job stdout bytes")
+  let foreign_err = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([workerp, "/job-123.err"], ""), content: "job stderr bytes")
   let events = if with_events {
-    Filesystem.Write(path: attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents), content: "{\"srv1\":1}\n").success
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_provision_path(provision: prov, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents), content: "{\"srv1\":1}\n").success
   } else {
     true
   }
@@ -60,14 +42,14 @@ test fn the_worker_events_store_is_ready_over_the_shared_parent_with_foreign_fil
   let root = fresh_root()
   let inst = instance_service_at(root: root)
   let built = build_attempt_tree(instance: inst, with_events: true)
-  let prov = attempt_state_provision(instance: inst, node: "wet-node", attempt_key: "wet-key")
-  let mpath = attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents)
-  let ok = match attempt_append_log_store_open(instance: inst, node: "wet-node", attempt_key: "wet-key", member: AttemptWorkerEvents) {
-    AttemptAppendLogReady { store: _ } => built && Filesystem.Read(path: mpath).success && Filesystem.Read(path: mpath).content == "{\"srv1\":1}\n"
-    AttemptAppendLogUnready { detail: _ } => false
-    AttemptAppendLogLegacyRefused { cause: _ } => false
+  let prov = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: inst, node: "wet-node", attempt_key: "wet-key")
+  let mpath = gunbc.roadmap.roadmap_attempt_state_store.attempt_log_provision_path(provision: prov, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents)
+  let ok = match gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_store_open(instance: inst, node: "wet-node", attempt_key: "wet-key", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents) {
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogReady { store: _ } => built && extdeps.filesystem.filesystem_io.Filesystem.Read(path: mpath).success && extdeps.filesystem.filesystem_io.Filesystem.Read(path: mpath).content == "{\"srv1\":1}\n"
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogUnready { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogLegacyRefused { cause: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -75,14 +57,14 @@ test fn a_missing_member_in_a_listed_directory_is_typed_absent_not_refused() -> 
   let root = fresh_root()
   let inst = instance_service_at(root: root)
   let built = build_attempt_tree(instance: inst, with_events: false)
-  let prov = attempt_state_provision(instance: inst, node: "wet-node", attempt_key: "wet-key")
-  let mpath = attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents)
-  let ok = match attempt_append_log_store_open(instance: inst, node: "wet-node", attempt_key: "wet-key", member: AttemptWorkerEvents) {
-    AttemptAppendLogReady { store: _ } => built && !(Filesystem.Read(path: mpath).success)
-    AttemptAppendLogUnready { detail: _ } => false
-    AttemptAppendLogLegacyRefused { cause: _ } => false
+  let prov = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: inst, node: "wet-node", attempt_key: "wet-key")
+  let mpath = gunbc.roadmap.roadmap_attempt_state_store.attempt_log_provision_path(provision: prov, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents)
+  let ok = match gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_store_open(instance: inst, node: "wet-node", attempt_key: "wet-key", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents) {
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogReady { store: _ } => built && !(extdeps.filesystem.filesystem_io.Filesystem.Read(path: mpath).success)
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogUnready { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogLegacyRefused { cause: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -90,41 +72,41 @@ test fn an_absent_member_directory_is_typed_absent_ready_not_unready() -> Bool {
   let root = fresh_root()
   let inst = instance_service_at(root: root)
   let built = build_attempt_tree(instance: inst, with_events: true)
-  let ok = match attempt_append_log_store_open(instance: inst, node: "wet-node", attempt_key: "wet-key", member: AttemptAuditEvents { head_sha: "h" }) {
-    AttemptAppendLogReady { store: _ } => built
-    AttemptAppendLogUnready { detail: _ } => false
-    AttemptAppendLogLegacyRefused { cause: _ } => false
+  let ok = match gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_store_open(instance: inst, node: "wet-node", attempt_key: "wet-key", member: (gunbc.roadmap.roadmap_attempt_state_store.AttemptAuditEvents { head_sha: "h" })) {
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogReady { store: _ } => built
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogUnready { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogLegacyRefused { cause: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 test fn a_middle_census_member_is_found_not_only_the_first() -> Bool {
-  attempt_append_log_member_slot(member: AttemptAuditEvents { head_sha: "test" }).member
-    == ("test.provider-events.jsonl" as NonEmptyStr)
+  gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_member_slot(member: gunbc.roadmap.roadmap_attempt_state_store.AttemptAuditEvents { head_sha: "test" }).member
+    == ("test.provider-events.jsonl" as std.types.NonEmptyStr)
 }
 
 test fn the_last_census_member_is_found_not_only_the_first() -> Bool {
-  attempt_append_log_member_slot(member: AttemptAuditLog).member
-    == ("auditor-stdout.log" as NonEmptyStr)
+  gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_member_slot(member: gunbc.roadmap.roadmap_attempt_state_store.AttemptAuditLog).member
+    == ("auditor-stdout.log" as std.types.NonEmptyStr)
 }
 
 test fn an_existing_multirecord_worker_log_reads_back_its_bytes_intact() -> Bool {
   let root = fresh_root()
   let inst = instance_service_at(root: root)
-  let prov = attempt_state_provision(instance: inst, node: "wet-node", attempt_key: "wet-key")
-  let worker_dir = attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryWorker)
-  let mpath = attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents)
+  let prov = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: inst, node: "wet-node", attempt_key: "wet-key")
+  let worker_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision_directory(provision: prov, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker)
+  let mpath = gunbc.roadmap.roadmap_attempt_state_store.attempt_log_provision_path(provision: prov, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents)
   let legacy = "{\"type\":\"thread.started\",\"thread_id\":\"00000000-0000-0000-0000-000000000000\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"agent_message\",\"text\":\"ok\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":15923,\"cached_input_tokens\":13056,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0}}\n"
-  let made_dir = shell.Mkdir.Parents(path: worker_dir as FilePath).success
-  let wrote = Filesystem.Write(path: mpath, content: legacy).success
-  let opened = match attempt_append_log_store_open(instance: inst, node: "wet-node", attempt_key: "wet-key", member: AttemptWorkerEvents) {
-    AttemptAppendLogReady { store: _ } => true
-    AttemptAppendLogUnready { detail: _ } => false
-    AttemptAppendLogLegacyRefused { cause: _ } => false
+  let made_dir = extdeps.shell.shell.Mkdir.Parents(path: worker_dir as std.types.FilePath).success
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: mpath, content: legacy).success
+  let opened = match gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_store_open(instance: inst, node: "wet-node", attempt_key: "wet-key", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents) {
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogReady { store: _ } => true
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogUnready { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogLegacyRefused { cause: _ } => false
   }
-  let back = Filesystem.Read(path: mpath)
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mpath)
   let ok = made_dir && wrote && opened && back.success && back.content == legacy
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }

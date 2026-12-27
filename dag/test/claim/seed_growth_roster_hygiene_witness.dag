@@ -1,59 +1,48 @@
 module test.claim.seed_growth_roster_hygiene_witness
 
-import gunbc.seed_growth { SeedGrowthJustification }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.seed_growth_admission {
-  seed_growth_declaration_key_is_published,
-  seed_growth_justification_roster,
-  seed_growth_roster_declaration_key_counts
-}
-import gunbc.class_b_import_closure_overlay { class_b_accidental_coverage_seed_growth_justification }
-import gunbc.host.memory_cgroup_binding_seed_growth { memory_cgroup_binding_seed_growth_justification }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.algebra { length }
 
-fn unenrolled_justifications(population: List<SeedGrowthJustification>) -> List<SeedGrowthJustification> {
-  let published = seed_growth_roster_declaration_key_counts()
+fn unenrolled_justifications(population: List<gunbc.seed_growth.SeedGrowthJustification>) -> List<gunbc.seed_growth.SeedGrowthJustification> {
+  let published = gunbc.seed_growth_admission.seed_growth_roster_declaration_key_counts()
   population |> filter(j =>
-    length(xs: j.hand_authored_declarations) > 0
+    std.algebra.length(xs: j.hand_authored_declarations) > 0
       && (j.hand_authored_declarations |> any(d =>
-        !(seed_growth_declaration_key_is_published(counts: published, ref: d)))))
+        !(gunbc.seed_growth_admission.seed_growth_declaration_key_is_published(counts: published, ref: d)))))
 }
 
-fn planted_unenrolled_justification() -> SeedGrowthJustification {
-  SeedGrowthJustification {
+fn planted_unenrolled_justification() -> gunbc.seed_growth.SeedGrowthJustification {
+  gunbc.seed_growth.SeedGrowthJustification {
     hand_authored_declarations: [
-      DeclarationRef {
+      std.decl_ref.DeclarationRef {
         module_path: "v1_compiler.cli_run",
         decl_name: "roster_hygiene_witness_planted_hand_rust",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       },
-      DeclarationRef {
+      std.decl_ref.DeclarationRef {
         module_path: "v1_compiler.cli_run.roster_hygiene",
         decl_name: "planted_second_hand_rust",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       },
     ],
     reason: "Planted by the roster hygiene witness so the completeness arm keeps discriminating after the orphans it was written for are dispositioned: a justification the roster does not publish must be refused.",
-    owning_dissolution_lane: "debt-seed-growth-orphan-justifications" as RoadmapNodeId,
+    owning_dissolution_lane: "debt-seed-growth-orphan-justifications" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
     trigger: "None. This row is a witness fixture and it is deleted with the witness.",
     current_boundary: "test.claim.seed_growth_roster_hygiene_witness :: planted_unenrolled_justification",
   }
 }
 
 test fn a_justification_outside_the_roster_is_refused() -> Bool {
-  length(xs: unenrolled_justifications(population: [planted_unenrolled_justification()])) == 1
+  std.algebra.length(xs: unenrolled_justifications(population: [planted_unenrolled_justification()])) == 1
 }
 
 test fn the_dispositioned_orphans_are_enrolled() -> Bool {
-  length(xs: unenrolled_justifications(population: [
-    class_b_accidental_coverage_seed_growth_justification,
-    memory_cgroup_binding_seed_growth_justification
+  std.algebra.length(xs: unenrolled_justifications(population: [
+    gunbc.class_b_import_closure_overlay.class_b_accidental_coverage_seed_growth_justification,
+    gunbc.host.memory_cgroup_binding_seed_growth.memory_cgroup_binding_seed_growth_justification
   ])) == 0
 }
 
 test fn the_retired_runtime_body_row_is_not_enrolled_again() -> Bool {
-  !(seed_growth_justification_roster()
+  !(gunbc.seed_growth_admission.seed_growth_justification_roster()
     |> any(j => j.hand_authored_declarations
       |> any(d => d.decl_name == "run_required_primitive_runtime_body")))
 }

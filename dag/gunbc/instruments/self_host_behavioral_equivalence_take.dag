@@ -1,75 +1,40 @@
 module gunbc.instruments.self_host_behavioral_equivalence_take
 
-import std.types { Bool, Int, String, NonEmptyStr, CommitSha }
-import std.process { ExitSuccess, ExitFailure }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.subject_evidence {
-  EvidenceInstrumentRefused,
-  EvidenceSubjectUnreached,
-  EvidenceSubjectCompleted,
-}
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.bazel.label { render_label }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.instrument_targets { self_host_behavioral_equivalence_label }
-import gunbc.instruments.self_host_module_behavioral_transport_roster {
-  ModuleBehavioralTransportConfig,
-  compiler_module_behavioral_transport_roster,
-  compiler_module_behavioral_receipt_evidence,
-  BehavioralReceiptHeld,
-  BehavioralReceiptRefuted,
-  CompilerModuleReceiptNoVerdict,
-  BehavioralTransportConfigAbsent,
-  BehavioralReceiptSetupRefused,
-}
-import gunbc.self_host_behavioral_equivalence_receipt {
-  BehavioralRowVerdict,
-  BehavioralRowHeld,
-  BehavioralRowRefuted,
-  BehavioralRowNoVerdict,
-  BehavioralEquivalenceRow,
-  BehavioralEquivalenceReceipt,
-  behavioral_equivalence_outstanding,
-  self_host_behavioral_equivalence_receipts,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn no_verdict_cause(cause: CompilerModuleReceiptNoVerdict) -> String {
+fn no_verdict_cause(cause: gunbc.instruments.self_host_module_behavioral_transport_roster.CompilerModuleReceiptNoVerdict) -> String {
   match cause {
-    BehavioralTransportConfigAbsent { module_path: _ } => "behavioral transport config absent"
-    BehavioralReceiptSetupRefused { module_path: _, step: refused_step } => concat("setup refused: ", refused_step)
+    gunbc.instruments.self_host_module_behavioral_transport_roster.BehavioralTransportConfigAbsent { module_path: _ } => "behavioral transport config absent"
+    gunbc.instruments.self_host_module_behavioral_transport_roster.BehavioralReceiptSetupRefused { module_path: _, step: refused_step } => concat("setup refused: ", refused_step)
   }
 }
 
-fn behavioral_row_of(cfg: ModuleBehavioralTransportConfig) -> BehavioralEquivalenceRow {
-  let verdict = match compiler_module_behavioral_receipt_evidence(module_path: cfg.module_path) {
-    EvidenceSubjectCompleted { outcome } => match outcome {
-      BehavioralReceiptHeld => BehavioralRowHeld
-      BehavioralReceiptRefuted { observed } => BehavioralRowRefuted { observed: observed }
+fn behavioral_row_of(cfg: gunbc.instruments.self_host_module_behavioral_transport_roster.ModuleBehavioralTransportConfig) -> gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceRow {
+  let verdict = match gunbc.instruments.self_host_module_behavioral_transport_roster.compiler_module_behavioral_receipt_evidence(module_path: cfg.module_path) {
+    v2.std.subject_evidence.EvidenceSubjectCompleted { outcome } => match outcome {
+      gunbc.instruments.self_host_module_behavioral_transport_roster.BehavioralReceiptHeld => gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld
+      gunbc.instruments.self_host_module_behavioral_transport_roster.BehavioralReceiptRefuted { observed } => gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowRefuted { observed: observed }
     }
-    EvidenceInstrumentRefused { cause } => BehavioralRowNoVerdict { cause: no_verdict_cause(cause: cause) }
-    EvidenceSubjectUnreached { cause } => BehavioralRowNoVerdict { cause: no_verdict_cause(cause: cause) }
+    v2.std.subject_evidence.EvidenceInstrumentRefused { cause } => gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowNoVerdict { cause: no_verdict_cause(cause: cause) }
+    v2.std.subject_evidence.EvidenceSubjectUnreached { cause } => gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowNoVerdict { cause: no_verdict_cause(cause: cause) }
   }
-  BehavioralEquivalenceRow { module_path: cfg.module_path, verdict: verdict }
+  gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceRow { module_path: cfg.module_path, verdict: verdict }
 }
 
-fn verdict_source(v: BehavioralRowVerdict) -> String {
+fn verdict_source(v: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowVerdict) -> String {
   match v {
-    BehavioralRowHeld => "BehavioralRowHeld"
-    BehavioralRowRefuted { observed } => concat(concat("BehavioralRowRefuted { observed: \"", observed), "\" }")
-    BehavioralRowNoVerdict { cause } => concat(concat("BehavioralRowNoVerdict { cause: \"", cause), "\" }")
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld => "BehavioralRowHeld"
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowRefuted { observed } => concat(concat("BehavioralRowRefuted { observed: \"", observed), "\" }")
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowNoVerdict { cause } => concat(concat("BehavioralRowNoVerdict { cause: \"", cause), "\" }")
   }
 }
 
-fn row_source(r: BehavioralEquivalenceRow) -> String {
+fn row_source(r: gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceRow) -> String {
   concat(concat(concat(concat("    BehavioralEquivalenceRow { module_path: \"", r.module_path), "\", verdict: "), verdict_source(v: r.verdict)), " },")
 }
 
-fn receipt_source(r: BehavioralEquivalenceReceipt) -> String {
+fn receipt_source(r: gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceReceipt) -> String {
   let name = concat(concat(concat("behavioral_equivalence_receipt_", to_string(r.sequence)), "_"), substring(s: r.main_sha as String, start: 0, end: 8))
   let rows = r.rows |> map(x => row_source(r: x)) |> join(separator: "\n")
   [
@@ -86,40 +51,40 @@ fn receipt_source(r: BehavioralEquivalenceReceipt) -> String {
   ] |> join(separator: "\n")
 }
 
-fn refused(reason: String) -> CliWireResponse {
-  CliWirePrintable {
+fn refused(reason: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable {
     bytes: concat(concat("self-host-behavioral-equivalence: refused: ", reason), "\n"),
-    exit: ExitFailure { code: 2, reason: reason }
+    exit: std.process.ExitFailure { code: 2, reason: reason }
   }
 }
 
-fn take_self_host_behavioral_equivalence_receipt() -> CliWireResponse {
-  let head = git.Inspect.HeadCommit()
-  let top = git.Inspect.Toplevel()
-  let status = git.Inspect.WorkingTreeStatus(repository_path: top.path)
+fn take_self_host_behavioral_equivalence_receipt() -> gunbc.cli_wire.CliWireResponse {
+  let head = extdeps.git.inspect.git.Inspect.HeadCommit()
+  let top = extdeps.git.inspect.git.Inspect.Toplevel()
+  let status = extdeps.git.inspect.git.Inspect.WorkingTreeStatus(repository_path: top.path)
   if !head.success {
     refused(reason: "HEAD is unreadable, so the receipt could not name its revision")
   } else if !status.success || status.entries_nul != "" {
     refused(reason: "the working tree is not clean, so the rows would describe bytes no revision holds")
   } else {
-    match clock_now_probed_at() {
-      Absent => refused(reason: "the clock is unreadable")
-      Present { value: now } => {
-        let receipt = BehavioralEquivalenceReceipt {
-          sequence: count(self_host_behavioral_equivalence_receipts) + 1,
+    match gunbc.clock_read.clock_now_probed_at() {
+      std.optional.Absent => refused(reason: "the clock is unreadable")
+      std.optional.Present { value: now } => {
+        let receipt = gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceReceipt {
+          sequence: count(gunbc.self_host_behavioral_equivalence_receipt.self_host_behavioral_equivalence_receipts) + 1,
           main_sha: head.sha,
-          instrument: render_label(l: self_host_behavioral_equivalence_label()) as NonEmptyStr,
+          instrument: extdeps.bazel.label.render_label(l: gunbc.instrument_targets.self_host_behavioral_equivalence_label()) as std.types.NonEmptyStr,
           observed_at: now,
-          rows: compiler_module_behavioral_transport_roster |> map(c => behavioral_row_of(cfg: c))
+          rows: gunbc.instruments.self_host_module_behavioral_transport_roster.compiler_module_behavioral_transport_roster |> map(c => behavioral_row_of(cfg: c))
         }
-        let outstanding = behavioral_equivalence_outstanding(receipt: receipt, roster: compiler_module_behavioral_transport_roster)
+        let outstanding = gunbc.self_host_behavioral_equivalence_receipt.behavioral_equivalence_outstanding(receipt: receipt, roster: gunbc.instruments.self_host_module_behavioral_transport_roster.compiler_module_behavioral_transport_roster)
         let bytes = concat(concat(receipt_source(r: receipt), "\n"), concat(outstanding |> map(o => concat("outstanding ", o)) |> join(separator: "\n"), "\n"))
         if count(outstanding) == 0 {
-          CliWirePrintable { bytes: bytes, exit: ExitSuccess }
+          gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitSuccess }
         } else {
-          CliWirePrintable {
+          gunbc.cli_wire.CliWirePrintable {
             bytes: bytes,
-            exit: ExitFailure { code: 1, reason: concat(concat("self-host-behavioral-equivalence: outstanding: ", to_string(count(outstanding))), " (listed above)") }
+            exit: std.process.ExitFailure { code: 1, reason: concat(concat("self-host-behavioral-equivalence: outstanding: ", to_string(count(outstanding))), " (listed above)") }
           }
         }
       }

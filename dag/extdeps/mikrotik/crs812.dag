@@ -1,83 +1,75 @@
 module extdeps.mikrotik.crs812
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.nat { Nat }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.ethernet.link_mode {
-  LinkMode, link_mode_eq,
-  ieee_50gbase_cr2, ieee_100gbase_cr2, ieee_100gbase_cr4, ieee_200gbase_cr4,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "mikrotik.com/product/crs812_8ds_2dq_2ddq_rm"
   },
 }
 
-data crs812_board_name: NonEmptyStr = "CRS812-8DS-2DQ-2DDQ" as NonEmptyStr
-data crs812_routeros_version_observed: NonEmptyStr = "7.20.8 (long-term)" as NonEmptyStr
-data crs812_management_interface: NonEmptyStr = "ether1" as NonEmptyStr
-data crs812_default_bridge: NonEmptyStr = "bridge" as NonEmptyStr
-data crs812_factory_address: NonEmptyStr = "192.168.88.1/24" as NonEmptyStr
+data crs812_board_name: std.types.NonEmptyStr = "CRS812-8DS-2DQ-2DDQ" as std.types.NonEmptyStr
+data crs812_routeros_version_observed: std.types.NonEmptyStr = "7.20.8 (long-term)" as std.types.NonEmptyStr
+data crs812_management_interface: std.types.NonEmptyStr = "ether1" as std.types.NonEmptyStr
+data crs812_default_bridge: std.types.NonEmptyStr = "bridge" as std.types.NonEmptyStr
+data crs812_factory_address: std.types.NonEmptyStr = "192.168.88.1/24" as std.types.NonEmptyStr
 
 type Crs812CagePort {
-  prefix: NonEmptyStr
-  cage_count: Nat
-  lanes_per_cage: Nat
-  lane_speed_gbps: Nat
+  prefix: std.types.NonEmptyStr
+  cage_count: std.nat.Nat
+  lanes_per_cage: std.nat.Nat
+  lane_speed_gbps: std.nat.Nat
 }
 
-data crs812_qsfp56_dd_ports: Crs812CagePort = Crs812CagePort { prefix: "qsfp56-dd" as NonEmptyStr, cage_count: 2, lanes_per_cage: 8, lane_speed_gbps: 50 }
-data crs812_qsfp56_ports: Crs812CagePort = Crs812CagePort { prefix: "qsfp56" as NonEmptyStr, cage_count: 2, lanes_per_cage: 4, lane_speed_gbps: 50 }
-data crs812_sfp56_ports: Crs812CagePort = Crs812CagePort { prefix: "sfp56" as NonEmptyStr, cage_count: 8, lanes_per_cage: 1, lane_speed_gbps: 50 }
+data crs812_qsfp56_dd_ports: Crs812CagePort = Crs812CagePort { prefix: "qsfp56-dd" as std.types.NonEmptyStr, cage_count: 2, lanes_per_cage: 8, lane_speed_gbps: 50 }
+data crs812_qsfp56_ports: Crs812CagePort = Crs812CagePort { prefix: "qsfp56" as std.types.NonEmptyStr, cage_count: 2, lanes_per_cage: 4, lane_speed_gbps: 50 }
+data crs812_sfp56_ports: Crs812CagePort = Crs812CagePort { prefix: "sfp56" as std.types.NonEmptyStr, cage_count: 8, lanes_per_cage: 1, lane_speed_gbps: 50 }
 
-fn crs812_lane_interface(port: Crs812CagePort, cage: Nat, lane: Nat) -> NonEmptyStr {
-  join([port.prefix as String, "-", to_string(cage), "-", to_string(lane)], "") as NonEmptyStr
+fn crs812_lane_interface(port: Crs812CagePort, cage: std.nat.Nat, lane: std.nat.Nat) -> std.types.NonEmptyStr {
+  join([port.prefix as String, "-", to_string(cage), "-", to_string(lane)], "") as std.types.NonEmptyStr
 }
 
-data crs812_factory_credential_location: NonEmptyStr = "printed on the product label on the underside of the chassis, beside the serial number; user admin" as NonEmptyStr
+data crs812_factory_credential_location: std.types.NonEmptyStr = "printed on the product label on the underside of the chassis, beside the serial number; user admin" as std.types.NonEmptyStr
 
 type Crs812LaneSpeed = Lane50GCr2 | Lane100GCr2 | Lane100GCr4 | Lane200GCr4 | Lane400GCr8
 
-fn crs812_lane_speed_wire(s: Crs812LaneSpeed) -> NonEmptyStr {
+fn crs812_lane_speed_wire(s: Crs812LaneSpeed) -> std.types.NonEmptyStr {
   match s {
-    Lane50GCr2 => "50G-baseCR2" as NonEmptyStr
-    Lane100GCr2 => "100G-baseCR2" as NonEmptyStr
-    Lane100GCr4 => "100G-baseCR4" as NonEmptyStr
-    Lane200GCr4 => "200G-baseCR4" as NonEmptyStr
-    Lane400GCr8 => "400G-baseCR8" as NonEmptyStr
+    Lane50GCr2 => "50G-baseCR2" as std.types.NonEmptyStr
+    Lane100GCr2 => "100G-baseCR2" as std.types.NonEmptyStr
+    Lane100GCr4 => "100G-baseCR4" as std.types.NonEmptyStr
+    Lane200GCr4 => "200G-baseCR4" as std.types.NonEmptyStr
+    Lane400GCr8 => "400G-baseCR8" as std.types.NonEmptyStr
   }
 }
 
 type Crs812LaneSpeedForMode
   = LaneSpeedForMode { speed: Crs812LaneSpeed }
-  | NoLaneSpeedForMode { mode: LinkMode }
+  | NoLaneSpeedForMode { mode: extdeps.ethernet.link_mode.LinkMode }
 
-fn crs812_lane_speed_for_link_mode(m: LinkMode) -> Crs812LaneSpeedForMode {
-  if link_mode_eq(a: m, b: ieee_50gbase_cr2) { LaneSpeedForMode { speed: Lane50GCr2 } }
-  else if link_mode_eq(a: m, b: ieee_100gbase_cr2) { LaneSpeedForMode { speed: Lane100GCr2 } }
-  else if link_mode_eq(a: m, b: ieee_100gbase_cr4) { LaneSpeedForMode { speed: Lane100GCr4 } }
-  else if link_mode_eq(a: m, b: ieee_200gbase_cr4) { LaneSpeedForMode { speed: Lane200GCr4 } }
+fn crs812_lane_speed_for_link_mode(m: extdeps.ethernet.link_mode.LinkMode) -> Crs812LaneSpeedForMode {
+  if extdeps.ethernet.link_mode.link_mode_eq(a: m, b: extdeps.ethernet.link_mode.ieee_50gbase_cr2) { LaneSpeedForMode { speed: Lane50GCr2 } }
+  else if extdeps.ethernet.link_mode.link_mode_eq(a: m, b: extdeps.ethernet.link_mode.ieee_100gbase_cr2) { LaneSpeedForMode { speed: Lane100GCr2 } }
+  else if extdeps.ethernet.link_mode.link_mode_eq(a: m, b: extdeps.ethernet.link_mode.ieee_100gbase_cr4) { LaneSpeedForMode { speed: Lane100GCr4 } }
+  else if extdeps.ethernet.link_mode.link_mode_eq(a: m, b: extdeps.ethernet.link_mode.ieee_200gbase_cr4) { LaneSpeedForMode { speed: Lane200GCr4 } }
   else { NoLaneSpeedForMode { mode: m } }
 }
 
 type Crs812FecMode = FecAuto | FecOff | Fec74 | Fec91
 
-fn crs812_fec_mode_wire(f: Crs812FecMode) -> NonEmptyStr {
+fn crs812_fec_mode_wire(f: Crs812FecMode) -> std.types.NonEmptyStr {
   match f {
-    FecAuto => "auto" as NonEmptyStr
-    FecOff => "off" as NonEmptyStr
-    Fec74 => "fec74" as NonEmptyStr
-    Fec91 => "fec91" as NonEmptyStr
+    FecAuto => "auto" as std.types.NonEmptyStr
+    FecOff => "off" as std.types.NonEmptyStr
+    Fec74 => "fec74" as std.types.NonEmptyStr
+    Fec91 => "fec91" as std.types.NonEmptyStr
   }
 }
 
 data crs812_passive_dac_requires_forced_mode: Bool = true
 
 type Crs812EthernetWire {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   speed: String
   fec_mode: String
   disabled: String

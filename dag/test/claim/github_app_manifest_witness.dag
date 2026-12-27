@@ -1,236 +1,12 @@
 module test.claim.github_app_manifest_witness
 
-import std.types { NonEmptyStr, String, Bool, List, Map, Int, Secret }
-import std.delivery { Answered, Uncertain, ProvenNotSent }
-import std.upsert_decision {
-  UpsertClassification,
-  Converged,
-  Absent,
-  Drifted,
-  Conflict,
-  Inaccessible,
-  Noop,
-  Apply,
-  Refuse,
-}
-import gunbc.ensure { EnsureObserveOnly, EnsureMayApply }
-import extdeps.uri { Uri, Https, uri_wire, uri_from_wire }
-import std.list { first_duplicate_by_key }
 
-import extdeps.github.github { GitHubUser, Organization }
-import std.page_fold {
-  PageBound,
-  PageObservation,
-  OffsetPage,
-  ContinuationClosed,
-  ContinuationNext,
-  PageFoldSubject,
-  page_fold_run,
-}
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestStatusRefused,
-  RestTransportRefused,
-  RestBodyUndecodable,
-  rest_credential_absent,
-}
-import extdeps.github.app {
-  GitHubAppId,
-  GitHubAppInstallation,
-  GitHubAppInstallationId,
-  GitHubAppPermission,
-  AppAccessRead,
-  AppAccessWrite,
-  ContentsAxis,
-  AdministrationAxis,
-  ObservedGitHubPermission,
-  ObservedGitHubPermissionName,
-  GitHubAppManifest,
-  AppPublic,
-  AppPrivateToOwner,
-  app_visibility_wire_bool,
-  GitHubWebhookEvent,
-  WebhookInstallationRepositories,
-  WebhookPush,
-  WebhookCheckRun,
-  MetadataAxis,
-  WorkflowsAxis,
-  IdTokenAxis,
-  webhook_event_wire_name,
-  webhook_event_from_wire,
-  permission_access_wire_name,
-  permission_access_from_wire,
-  ObservedPermissionsDecoded,
-  ObservedPermissionAccessUnreadable,
-  ObservedPermissionKeyUnanswered,
-  observed_permissions_from_wire_map,
-  ManifestAdmitted,
-  ManifestDuplicatePermission,
-  ManifestDuplicateEvent,
-  ManifestAccessNotAdmittedOnAxis,
-  permission_axis_access_verdict,
-  AxisAccessAdmitted,
-  AxisAccessRefusedByAuthority,
-  AxisAccessUnjudged,
-  permission_axis_level_read_obligation,
-  ManifestEventNotSubscribable,
-  admit_app_manifest,
-  AppManifestRendered,
-  AppManifestNotRenderable,
-  render_app_manifest,
-  RegistrationUrlBuilt,
-  RegistrationUrlStateUnencodable,
-  app_manifest_registration_url,
-  app_manifest_registration_base_uri,
-  RegisterUnderAuthenticatedUser,
-  RegisterUnderOrganization,
-  GitHubAppManifestCode,
-  GitHubAppManifestConversion,
-  GitHubAppPublicRecord,
-  GitHubAppInstallationRecord,
-  InstallationDecoded,
-  InstallationSelectionUnreadable,
-  InstallationPermissionsUnreadable,
-  InstallationSlugEmpty,
-  InstallationHtmlUrlUnreadable,
-  installation_from_record,
-  SelectionAll,
-  GitHubAppRepositorySelectionMode,
-  SelectionSelected,
-  as_observed_permission,
-  repository_selection_wire_name,
-  GitHubInstallationTokenRequest,
-  RepositoryNarrowingOmitted,
-  SelectedRepositoryNames,
-  PermissionNarrowingOmitted,
-  SelectedPermissions,
-  installation_token_request_body,
-  installation_token_request_url,
-  IssuanceRead,
-  IssuanceSlugEmpty,
-  IssuanceClientIdEmpty,
-  GitHubAppCredentialIssuance,
-  CredentialIssuedOnce,
-}
-import gunbc.github_app_acquisition {
-  GitHubAppAcquisitionRecord,
-  AppNeverAcquired,
-  AppAcquired,
-  census_app_manifest,
-  census_app_permissions,
-  census_app_name,
-  AppRecordObserved,
-  AppRecordAbsent,
-  AppRecordUnreadable,
-  AppNotYetAddressable,
-  observe_census_app,
-  classify_census_app,
-  AppAgreesWithManifest,
-  AppPermissionDrift,
-  AppPermissionsUnreadable,
-  AppIdentityDrift,
-  PermissionsAgree,
-  PermissionAxisMissing,
-  PermissionAxisWeaker,
-  permission_agreement,
-  ExchangeIssued,
-  ExchangeCodeNotLive,
-  ExchangeRefused,
-  ExchangeReplyIncomplete,
-  classify_census_app_exchange,
-  ReadbackConverged,
-  ReadbackDisagrees,
-  ReadbackUnavailable,
-  census_app_readback,
-  ReadAddressedAt,
-  ReadNotAddressable,
-  census_app_read_address,
-  RegistrationInstructionReady,
-  RegistrationInstructionUnavailable,
-  census_app_registration_instruction,
-  CustodyAddressed,
-  CustodyNameNotPathSafe,
-  custody_handoff_addressing,
-  custody_identity_document,
-  custody_name_is_path_safe,
-  census_app_custody_handoff_directory,
-  census_app_private_key_custody,
-  AcquisitionRecordRead,
-  AcquisitionRecordConflict,
-  AcquisitionRecordUnparseable,
-  acquisition_record_from_document,
-  reconcile_acquisition_record,
-  app_registration_submit_intervention,
-  app_registration_capture_intervention,
-  app_key_supply_intervention,
-  app_installation_consent_intervention,
-  AppInstallationInstruction,
-  InstallationInstructionReady,
-  InstallationInstructionUnavailable,
-  census_app_installation_instruction,
-  RegistrationStanding,
-  RegistrationEstablished,
-  RegistrationNotEstablished,
-  registration_standing,
-  InstallationAdmissionDisposition,
-  InstallationAdmissible,
-  census_app_installation_subject,
-  InstallationNotEstablished,
-  InstallationUnreadable,
-  InstallationInsufficient,
-  InstallationAmbiguous,
-  InstallationPopulation,
-  PopulationWalked,
-  PopulationUnreadable,
-  installation_admission_disposition,
-  CustodyStanding,
-  CustodyAtHandoff,
-  CustodyAtHandoffOnly,
-  CustodyNotEstablished,
-  CensusAppAcquisitionStanding,
-  CensusAppAcquired,
-  AcquisitionIncomplete,
-  AcquisitionFactMissing,
-  RegistrationMissing,
-  InstallationConsentMissing,
-  InstallationConsentInsufficient,
-  InstallationReadingAmbiguous,
-  InstallationReadingUnavailable,
-  CustodyMissing,
-  AcquisitionJudgment,
-  AcquisitionFactsHold,
-  AcquisitionFactsMissing,
-  census_app_acquisition_judgment,
-  acquisition_receipt_line,
-  acquisition_missing_line,
-  HandoffValueRead,
-  HandoffValueMissing,
-  ManifestCodeAdmitted,
-  ManifestCodeStateMismatch,
-  ManifestCodeUnavailable,
-  admit_manifest_code,
-  census_app_identity,
-  GitHubAppDeclaredIdentity,
-  census_app_registration_target,
-}
-import std.human_intervention { EveryProvision, human_intervention_frequency_eq }
-import gunbc.instruments.github_app_acquire {
-  census_app_state_path,
-  census_app_code_path,
-  census_app_observed_state_path,
-  installations_report,
-  installations_report_path,
-  next_acquisition_step,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data probe_owner: GitHubUser = GitHubUser { login: "gunb-ai", id: 1, type: Organization }
+data probe_owner: extdeps.github.github.GitHubUser = extdeps.github.github.GitHubUser { login: "gunb-ai", id: 1, type: extdeps.github.github.Organization }
 
-data declared_permission_wire_map: Map<String, String> = {
+data declared_permission_wire_map: std.types.Map<String, String> = {
   "metadata": "read",
   "contents": "read",
   "issues": "read",
@@ -239,41 +15,41 @@ data declared_permission_wire_map: Map<String, String> = {
   "actions": "read",
 }
 
-data declared_event_wire_list: List<String> = []
+data declared_event_wire_list: std.types.List<String> = []
 
-data census_slug: NonEmptyStr = "gunbc-global-census"
+data census_slug: std.types.NonEmptyStr = "gunbc-global-census"
 
 fn public_record(
   slug: String,
-  permissions: Map<String, String>,
-  events: List<String>,
-) -> GitHubAppPublicRecord {
-  GitHubAppPublicRecord {
+  permissions: std.types.Map<String, String>,
+  events: std.types.List<String>,
+) -> extdeps.github.app.GitHubAppPublicRecord {
+  extdeps.github.app.GitHubAppPublicRecord {
     id: 4242,
     slug: slug,
     node_id: "MDM6QXBwNDI0Mg==",
-    name: census_app_name as String,
+    name: gunbc.github_app_acquisition.census_app_name as String,
     html_url: "https://github.com/apps/gunbc-global-census",
     permissions: permissions,
     events: events,
   }
 }
 
-data agreeing_record: GitHubAppPublicRecord = public_record(
+data agreeing_record: extdeps.github.app.GitHubAppPublicRecord = public_record(
   slug: "gunbc-global-census",
   permissions: declared_permission_wire_map,
   events: declared_event_wire_list,
 )
 
-data acquired_record: GitHubAppAcquisitionRecord = AppAcquired {
-  app_id: GitHubAppId { value: 4242 },
+data acquired_record: gunbc.github_app_acquisition.GitHubAppAcquisitionRecord = gunbc.github_app_acquisition.AppAcquired {
+  app_id: extdeps.github.app.GitHubAppId { value: 4242 },
   slug: census_slug,
 }
 
 test fn w_manifest_renders_every_declared_permission_at_its_wire_name() -> Bool {
-  match render_app_manifest(m: census_app_manifest) {
-    AppManifestNotRenderable { admission: _ } => false
-    AppManifestRendered { document: d } =>
+  match extdeps.github.app.render_app_manifest(m: gunbc.github_app_acquisition.census_app_manifest) {
+    extdeps.github.app.AppManifestNotRenderable { admission: _ } => false
+    extdeps.github.app.AppManifestRendered { document: d } =>
       string_contains(s: d, pattern: "\"default_permissions\": {")
         && string_contains(s: d, pattern: "\"metadata\": \"read\"")
         && string_contains(s: d, pattern: "\"pull_requests\": \"read\"")
@@ -286,9 +62,9 @@ test fn w_manifest_renders_every_declared_permission_at_its_wire_name() -> Bool 
 }
 
 test fn w_manifest_renders_hook_events_visibility_and_redirect() -> Bool {
-  match render_app_manifest(m: census_app_manifest) {
-    AppManifestNotRenderable { admission: _ } => false
-    AppManifestRendered { document: d } =>
+  match extdeps.github.app.render_app_manifest(m: gunbc.github_app_acquisition.census_app_manifest) {
+    extdeps.github.app.AppManifestNotRenderable { admission: _ } => false
+    extdeps.github.app.AppManifestRendered { document: d } =>
       string_contains(s: d, pattern: "\"name\": \"gunbc-global-census\"")
         && string_contains(s: d, pattern: "\"hook_attributes\": {\"url\": \"https://github.com/gunb-ai/gunbc/blob/main/DESIGN.md\", \"active\": false}")
         && string_contains(s: d, pattern: "\"default_events\": []")
@@ -298,179 +74,179 @@ test fn w_manifest_renders_hook_events_visibility_and_redirect() -> Bool {
   }
 }
 
-fn manifest_with_permissions(perms: List<GitHubAppPermission>) -> GitHubAppManifest {
-  GitHubAppManifest {
-    name: census_app_manifest.name,
-    url: census_app_manifest.url,
-    hook_attributes: census_app_manifest.hook_attributes,
-    redirect_url: census_app_manifest.redirect_url,
-    callback_urls: census_app_manifest.callback_urls,
-    setup_url: census_app_manifest.setup_url,
-    description: census_app_manifest.description,
-    public: census_app_manifest.public,
-    default_events: census_app_manifest.default_events,
-    request_oauth_on_install: census_app_manifest.request_oauth_on_install,
-    setup_on_update: census_app_manifest.setup_on_update,
+fn manifest_with_permissions(perms: std.types.List<extdeps.github.app.GitHubAppPermission>) -> extdeps.github.app.GitHubAppManifest {
+  extdeps.github.app.GitHubAppManifest {
+    name: gunbc.github_app_acquisition.census_app_manifest.name,
+    url: gunbc.github_app_acquisition.census_app_manifest.url,
+    hook_attributes: gunbc.github_app_acquisition.census_app_manifest.hook_attributes,
+    redirect_url: gunbc.github_app_acquisition.census_app_manifest.redirect_url,
+    callback_urls: gunbc.github_app_acquisition.census_app_manifest.callback_urls,
+    setup_url: gunbc.github_app_acquisition.census_app_manifest.setup_url,
+    description: gunbc.github_app_acquisition.census_app_manifest.description,
+    public: gunbc.github_app_acquisition.census_app_manifest.public,
+    default_events: gunbc.github_app_acquisition.census_app_manifest.default_events,
+    request_oauth_on_install: gunbc.github_app_acquisition.census_app_manifest.request_oauth_on_install,
+    setup_on_update: gunbc.github_app_acquisition.census_app_manifest.setup_on_update,
     default_permissions: perms,
   }
 }
 
-fn manifest_with_events(events: List<GitHubWebhookEvent>) -> GitHubAppManifest {
-  GitHubAppManifest {
-    name: census_app_manifest.name,
-    url: census_app_manifest.url,
-    hook_attributes: census_app_manifest.hook_attributes,
-    redirect_url: census_app_manifest.redirect_url,
-    callback_urls: census_app_manifest.callback_urls,
-    setup_url: census_app_manifest.setup_url,
-    description: census_app_manifest.description,
-    public: census_app_manifest.public,
+fn manifest_with_events(events: std.types.List<extdeps.github.app.GitHubWebhookEvent>) -> extdeps.github.app.GitHubAppManifest {
+  extdeps.github.app.GitHubAppManifest {
+    name: gunbc.github_app_acquisition.census_app_manifest.name,
+    url: gunbc.github_app_acquisition.census_app_manifest.url,
+    hook_attributes: gunbc.github_app_acquisition.census_app_manifest.hook_attributes,
+    redirect_url: gunbc.github_app_acquisition.census_app_manifest.redirect_url,
+    callback_urls: gunbc.github_app_acquisition.census_app_manifest.callback_urls,
+    setup_url: gunbc.github_app_acquisition.census_app_manifest.setup_url,
+    description: gunbc.github_app_acquisition.census_app_manifest.description,
+    public: gunbc.github_app_acquisition.census_app_manifest.public,
     default_events: events,
-    request_oauth_on_install: census_app_manifest.request_oauth_on_install,
-    setup_on_update: census_app_manifest.setup_on_update,
-    default_permissions: census_app_manifest.default_permissions,
+    request_oauth_on_install: gunbc.github_app_acquisition.census_app_manifest.request_oauth_on_install,
+    setup_on_update: gunbc.github_app_acquisition.census_app_manifest.setup_on_update,
+    default_permissions: gunbc.github_app_acquisition.census_app_manifest.default_permissions,
   }
 }
 
-fn manifest_with_name(name: NonEmptyStr) -> GitHubAppManifest {
-  GitHubAppManifest {
+fn manifest_with_name(name: std.types.NonEmptyStr) -> extdeps.github.app.GitHubAppManifest {
+  extdeps.github.app.GitHubAppManifest {
     name: name,
-    url: census_app_manifest.url,
-    hook_attributes: census_app_manifest.hook_attributes,
-    redirect_url: census_app_manifest.redirect_url,
-    callback_urls: census_app_manifest.callback_urls,
-    setup_url: census_app_manifest.setup_url,
-    description: census_app_manifest.description,
-    public: census_app_manifest.public,
-    default_events: census_app_manifest.default_events,
-    request_oauth_on_install: census_app_manifest.request_oauth_on_install,
-    setup_on_update: census_app_manifest.setup_on_update,
-    default_permissions: census_app_manifest.default_permissions,
+    url: gunbc.github_app_acquisition.census_app_manifest.url,
+    hook_attributes: gunbc.github_app_acquisition.census_app_manifest.hook_attributes,
+    redirect_url: gunbc.github_app_acquisition.census_app_manifest.redirect_url,
+    callback_urls: gunbc.github_app_acquisition.census_app_manifest.callback_urls,
+    setup_url: gunbc.github_app_acquisition.census_app_manifest.setup_url,
+    description: gunbc.github_app_acquisition.census_app_manifest.description,
+    public: gunbc.github_app_acquisition.census_app_manifest.public,
+    default_events: gunbc.github_app_acquisition.census_app_manifest.default_events,
+    request_oauth_on_install: gunbc.github_app_acquisition.census_app_manifest.request_oauth_on_install,
+    setup_on_update: gunbc.github_app_acquisition.census_app_manifest.setup_on_update,
+    default_permissions: gunbc.github_app_acquisition.census_app_manifest.default_permissions,
   }
 }
 
 test fn w_manifest_refuses_a_duplicated_permission_axis() -> Bool {
-  match admit_app_manifest(m: manifest_with_permissions(perms: [
-    GitHubAppPermission { name: ContentsAxis, access: AppAccessRead },
-    GitHubAppPermission { name: ContentsAxis, access: AppAccessWrite },
+  match extdeps.github.app.admit_app_manifest(m: manifest_with_permissions(perms: [
+    (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessRead }),
+    (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessWrite }),
   ])) {
-    ManifestDuplicatePermission { axis: a } => a == ContentsAxis
-    ManifestAdmitted { manifest: _ } => false
-    ManifestDuplicateEvent { event: _ } => false
-    ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
-    ManifestEventNotSubscribable { event: _ } => false
+    extdeps.github.app.ManifestDuplicatePermission { axis: a } => a == extdeps.github.app.ContentsAxis
+    extdeps.github.app.ManifestAdmitted { manifest: _ } => false
+    extdeps.github.app.ManifestDuplicateEvent { event: _ } => false
+    extdeps.github.app.ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
+    extdeps.github.app.ManifestEventNotSubscribable { event: _ } => false
   }
 }
 
 test fn w_manifest_refuses_a_duplicated_event() -> Bool {
-  match admit_app_manifest(m: manifest_with_events(events: [WebhookPush, WebhookCheckRun, WebhookPush])) {
-    ManifestDuplicateEvent { event: e } => e == WebhookPush
-    ManifestAdmitted { manifest: _ } => false
-    ManifestDuplicatePermission { axis: _ } => false
-    ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
-    ManifestEventNotSubscribable { event: _ } => false
+  match extdeps.github.app.admit_app_manifest(m: manifest_with_events(events: [extdeps.github.app.WebhookPush, extdeps.github.app.WebhookCheckRun, extdeps.github.app.WebhookPush])) {
+    extdeps.github.app.ManifestDuplicateEvent { event: e } => e == extdeps.github.app.WebhookPush
+    extdeps.github.app.ManifestAdmitted { manifest: _ } => false
+    extdeps.github.app.ManifestDuplicatePermission { axis: _ } => false
+    extdeps.github.app.ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
+    extdeps.github.app.ManifestEventNotSubscribable { event: _ } => false
   }
 }
 
 test fn w_manifest_refuses_read_on_the_write_only_workflows_axis() -> Bool {
-  match admit_app_manifest(m: manifest_with_permissions(perms: [
-    GitHubAppPermission { name: MetadataAxis, access: AppAccessRead },
-    GitHubAppPermission { name: WorkflowsAxis, access: AppAccessRead },
+  match extdeps.github.app.admit_app_manifest(m: manifest_with_permissions(perms: [
+    (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.MetadataAxis, access: extdeps.github.app.AppAccessRead }),
+    (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.WorkflowsAxis, access: extdeps.github.app.AppAccessRead }),
   ])) {
-    ManifestAccessNotAdmittedOnAxis { axis: a, access: ac } => a == WorkflowsAxis && ac == AppAccessRead
-    ManifestAdmitted { manifest: _ } => false
-    ManifestDuplicatePermission { axis: _ } => false
-    ManifestDuplicateEvent { event: _ } => false
-    ManifestEventNotSubscribable { event: _ } => false
+    extdeps.github.app.ManifestAccessNotAdmittedOnAxis { axis: a, access: ac } => a == extdeps.github.app.WorkflowsAxis && ac == extdeps.github.app.AppAccessRead
+    extdeps.github.app.ManifestAdmitted { manifest: _ } => false
+    extdeps.github.app.ManifestDuplicatePermission { axis: _ } => false
+    extdeps.github.app.ManifestDuplicateEvent { event: _ } => false
+    extdeps.github.app.ManifestEventNotSubscribable { event: _ } => false
   }
 }
 
 test fn w_manifest_admits_write_on_workflows_and_refuses_write_on_metadata() -> Bool {
-  let write_ok = match admit_app_manifest(m: manifest_with_permissions(perms: [
-    GitHubAppPermission { name: WorkflowsAxis, access: AppAccessWrite },
+  let write_ok = match extdeps.github.app.admit_app_manifest(m: manifest_with_permissions(perms: [
+    (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.WorkflowsAxis, access: extdeps.github.app.AppAccessWrite }),
   ])) {
-    ManifestAdmitted { manifest: _ } => true
-    ManifestDuplicatePermission { axis: _ } => false
-    ManifestDuplicateEvent { event: _ } => false
-    ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
-    ManifestEventNotSubscribable { event: _ } => false
+    extdeps.github.app.ManifestAdmitted { manifest: _ } => true
+    extdeps.github.app.ManifestDuplicatePermission { axis: _ } => false
+    extdeps.github.app.ManifestDuplicateEvent { event: _ } => false
+    extdeps.github.app.ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
+    extdeps.github.app.ManifestEventNotSubscribable { event: _ } => false
   }
-  let metadata_write_refused = match admit_app_manifest(m: manifest_with_permissions(perms: [
-    GitHubAppPermission { name: MetadataAxis, access: AppAccessWrite },
+  let metadata_write_refused = match extdeps.github.app.admit_app_manifest(m: manifest_with_permissions(perms: [
+    (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.MetadataAxis, access: extdeps.github.app.AppAccessWrite }),
   ])) {
-    ManifestAccessNotAdmittedOnAxis { axis: a, access: ac } => a == MetadataAxis && ac == AppAccessWrite
-    ManifestAdmitted { manifest: _ } => false
-    ManifestDuplicatePermission { axis: _ } => false
-    ManifestDuplicateEvent { event: _ } => false
-    ManifestEventNotSubscribable { event: _ } => false
+    extdeps.github.app.ManifestAccessNotAdmittedOnAxis { axis: a, access: ac } => a == extdeps.github.app.MetadataAxis && ac == extdeps.github.app.AppAccessWrite
+    extdeps.github.app.ManifestAdmitted { manifest: _ } => false
+    extdeps.github.app.ManifestDuplicatePermission { axis: _ } => false
+    extdeps.github.app.ManifestDuplicateEvent { event: _ } => false
+    extdeps.github.app.ManifestEventNotSubscribable { event: _ } => false
   }
   write_ok && metadata_write_refused
 }
 
 test fn w_an_unread_axis_is_unjudged_rather_than_admitted() -> Bool {
-  let grounded_refusal = match permission_axis_access_verdict(axis: WorkflowsAxis, access: AppAccessRead) {
-    AxisAccessRefusedByAuthority { authority: _ } => true
-    AxisAccessAdmitted { authority: _ } => false
-    AxisAccessUnjudged { read_obligation: _ } => false
+  let grounded_refusal = match extdeps.github.app.permission_axis_access_verdict(axis: extdeps.github.app.WorkflowsAxis, access: extdeps.github.app.AppAccessRead) {
+    extdeps.github.app.AxisAccessRefusedByAuthority { authority: _ } => true
+    extdeps.github.app.AxisAccessAdmitted { authority: _ } => false
+    extdeps.github.app.AxisAccessUnjudged { read_obligation: _ } => false
   }
-  let grounded_admission = match permission_axis_access_verdict(axis: WorkflowsAxis, access: AppAccessWrite) {
-    AxisAccessAdmitted { authority: _ } => true
-    AxisAccessRefusedByAuthority { authority: _ } => false
-    AxisAccessUnjudged { read_obligation: _ } => false
+  let grounded_admission = match extdeps.github.app.permission_axis_access_verdict(axis: extdeps.github.app.WorkflowsAxis, access: extdeps.github.app.AppAccessWrite) {
+    extdeps.github.app.AxisAccessAdmitted { authority: _ } => true
+    extdeps.github.app.AxisAccessRefusedByAuthority { authority: _ } => false
+    extdeps.github.app.AxisAccessUnjudged { read_obligation: _ } => false
   }
-  let unread_is_unjudged = match permission_axis_access_verdict(axis: IdTokenAxis, access: AppAccessRead) {
-    AxisAccessUnjudged { read_obligation: o } => (o as String) == (permission_axis_level_read_obligation as String)
-    AxisAccessAdmitted { authority: _ } => false
-    AxisAccessRefusedByAuthority { authority: _ } => false
+  let unread_is_unjudged = match extdeps.github.app.permission_axis_access_verdict(axis: extdeps.github.app.IdTokenAxis, access: extdeps.github.app.AppAccessRead) {
+    extdeps.github.app.AxisAccessUnjudged { read_obligation: o } => (o as String) == (extdeps.github.app.permission_axis_level_read_obligation as String)
+    extdeps.github.app.AxisAccessAdmitted { authority: _ } => false
+    extdeps.github.app.AxisAccessRefusedByAuthority { authority: _ } => false
   }
   grounded_refusal && grounded_admission && unread_is_unjudged
 }
 
 test fn w_a_manifest_naming_an_unread_axis_is_admitted_here() -> Bool {
-  match admit_app_manifest(m: manifest_with_permissions(perms: [
-    GitHubAppPermission { name: IdTokenAxis, access: AppAccessRead },
+  match extdeps.github.app.admit_app_manifest(m: manifest_with_permissions(perms: [
+    (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.IdTokenAxis, access: extdeps.github.app.AppAccessRead }),
   ])) {
-    ManifestAdmitted { manifest: _ } => true
-    ManifestDuplicatePermission { axis: _ } => false
-    ManifestDuplicateEvent { event: _ } => false
-    ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
-    ManifestEventNotSubscribable { event: _ } => false
+    extdeps.github.app.ManifestAdmitted { manifest: _ } => true
+    extdeps.github.app.ManifestDuplicatePermission { axis: _ } => false
+    extdeps.github.app.ManifestDuplicateEvent { event: _ } => false
+    extdeps.github.app.ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
+    extdeps.github.app.ManifestEventNotSubscribable { event: _ } => false
   }
 }
 
 test fn w_manifest_refuses_an_installation_event_as_a_subscription() -> Bool {
-  match admit_app_manifest(m: manifest_with_events(events: [WebhookPush, WebhookInstallationRepositories])) {
-    ManifestEventNotSubscribable { event: e } => e == WebhookInstallationRepositories
-    ManifestAdmitted { manifest: _ } => false
-    ManifestDuplicatePermission { axis: _ } => false
-    ManifestDuplicateEvent { event: _ } => false
-    ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
+  match extdeps.github.app.admit_app_manifest(m: manifest_with_events(events: [extdeps.github.app.WebhookPush, extdeps.github.app.WebhookInstallationRepositories])) {
+    extdeps.github.app.ManifestEventNotSubscribable { event: e } => e == extdeps.github.app.WebhookInstallationRepositories
+    extdeps.github.app.ManifestAdmitted { manifest: _ } => false
+    extdeps.github.app.ManifestDuplicatePermission { axis: _ } => false
+    extdeps.github.app.ManifestDuplicateEvent { event: _ } => false
+    extdeps.github.app.ManifestAccessNotAdmittedOnAxis { axis: _, access: _ } => false
   }
 }
 
 
-fn manifest_with_redirect(uri: Uri?) -> GitHubAppManifest {
-  GitHubAppManifest {
-    name: census_app_manifest.name,
-    url: census_app_manifest.url,
-    hook_attributes: census_app_manifest.hook_attributes,
+fn manifest_with_redirect(uri: extdeps.uri.Uri?) -> extdeps.github.app.GitHubAppManifest {
+  extdeps.github.app.GitHubAppManifest {
+    name: gunbc.github_app_acquisition.census_app_manifest.name,
+    url: gunbc.github_app_acquisition.census_app_manifest.url,
+    hook_attributes: gunbc.github_app_acquisition.census_app_manifest.hook_attributes,
     redirect_url: uri,
-    callback_urls: census_app_manifest.callback_urls,
-    setup_url: census_app_manifest.setup_url,
-    description: census_app_manifest.description,
-    public: census_app_manifest.public,
-    default_events: census_app_manifest.default_events,
-    request_oauth_on_install: census_app_manifest.request_oauth_on_install,
-    setup_on_update: census_app_manifest.setup_on_update,
-    default_permissions: census_app_manifest.default_permissions,
+    callback_urls: gunbc.github_app_acquisition.census_app_manifest.callback_urls,
+    setup_url: gunbc.github_app_acquisition.census_app_manifest.setup_url,
+    description: gunbc.github_app_acquisition.census_app_manifest.description,
+    public: gunbc.github_app_acquisition.census_app_manifest.public,
+    default_events: gunbc.github_app_acquisition.census_app_manifest.default_events,
+    request_oauth_on_install: gunbc.github_app_acquisition.census_app_manifest.request_oauth_on_install,
+    setup_on_update: gunbc.github_app_acquisition.census_app_manifest.setup_on_update,
+    default_permissions: gunbc.github_app_acquisition.census_app_manifest.default_permissions,
   }
 }
 
 
 test fn w_a_quote_in_a_manifest_field_is_escaped_not_injected() -> Bool {
-  match render_app_manifest(m: manifest_with_name(name: "evil\",\"public\":false,\"x\":\"" as NonEmptyStr)) {
-    AppManifestNotRenderable { admission: _ } => false
-    AppManifestRendered { document: d } =>
+  match extdeps.github.app.render_app_manifest(m: manifest_with_name(name: "evil\",\"public\":false,\"x\":\"" as std.types.NonEmptyStr)) {
+    extdeps.github.app.AppManifestNotRenderable { admission: _ } => false
+    extdeps.github.app.AppManifestRendered { document: d } =>
       string_contains(s: d, pattern: "\\\"public\\\":false")
         && string_contains(s: d, pattern: "\"public\": true")
         && !string_contains(s: d, pattern: "\"public\": false")
@@ -478,101 +254,101 @@ test fn w_a_quote_in_a_manifest_field_is_escaped_not_injected() -> Bool {
 }
 
 test fn w_an_optional_url_is_escaped_on_the_same_path() -> Bool {
-  match render_app_manifest(m: manifest_with_redirect(
-    uri: Present { value: Uri { scheme: Https, locator: "gunb.ai/x\",\"public\":false" as NonEmptyStr } },
+  match extdeps.github.app.render_app_manifest(m: manifest_with_redirect(
+    uri: Present { value: (extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "gunb.ai/x\",\"public\":false" as std.types.NonEmptyStr }) },
   )) {
-    AppManifestNotRenderable { admission: _ } => false
-    AppManifestRendered { document: d } =>
+    extdeps.github.app.AppManifestNotRenderable { admission: _ } => false
+    extdeps.github.app.AppManifestRendered { document: d } =>
       string_contains(s: d, pattern: "\\\"public\\\":false")
         && !string_contains(s: d, pattern: "\"public\": false")
   }
 }
 
 test fn w_registration_url_targets_the_organization_and_carries_the_state() -> Bool {
-  match app_manifest_registration_url(
-    target: RegisterUnderOrganization { organization: "gunb-ai" as NonEmptyStr },
-    state: "abc 123" as NonEmptyStr,
+  match extdeps.github.app.app_manifest_registration_url(
+    target: (extdeps.github.app.RegisterUnderOrganization { organization: "gunb-ai" as std.types.NonEmptyStr }),
+    state: "abc 123" as std.types.NonEmptyStr,
   ) {
-    RegistrationUrlStateUnencodable { cause: _ } => false
-    RegistrationUrlBuilt { url: u } =>
+    extdeps.github.app.RegistrationUrlStateUnencodable { cause: _ } => false
+    extdeps.github.app.RegistrationUrlBuilt { url: u } =>
       u == "https://github.com/organizations/gunb-ai/settings/apps/new?state=abc%20123"
   }
 }
 
 test fn w_registration_url_for_a_user_is_a_different_path() -> Bool {
-  match app_manifest_registration_url(target: RegisterUnderAuthenticatedUser, state: "s1" as NonEmptyStr) {
-    RegistrationUrlStateUnencodable { cause: _ } => false
-    RegistrationUrlBuilt { url: u } => u == "https://github.com/settings/apps/new?state=s1"
+  match extdeps.github.app.app_manifest_registration_url(target: extdeps.github.app.RegisterUnderAuthenticatedUser, state: "s1" as std.types.NonEmptyStr) {
+    extdeps.github.app.RegistrationUrlStateUnencodable { cause: _ } => false
+    extdeps.github.app.RegistrationUrlBuilt { url: u } => u == "https://github.com/settings/apps/new?state=s1"
   }
 }
 
 fn installation_of(
   app_id: Int,
   installation_id: Int,
-  account: GitHubUser,
-  selection: GitHubAppRepositorySelectionMode,
-  permissions: List<ObservedGitHubPermission>,
-) -> GitHubAppInstallation {
-  GitHubAppInstallation {
-    installation_id: GitHubAppInstallationId { value: installation_id },
-    app_id: GitHubAppId { value: app_id },
-    app_slug: "gunbc-global-census" as NonEmptyStr,
-    html_url: Uri { scheme: Https, locator: "github.com/settings/installations/991" as NonEmptyStr },
+  account: extdeps.github.github.GitHubUser,
+  selection: extdeps.github.app.GitHubAppRepositorySelectionMode,
+  permissions: std.types.List<extdeps.github.app.ObservedGitHubPermission>,
+) -> extdeps.github.app.GitHubAppInstallation {
+  extdeps.github.app.GitHubAppInstallation {
+    installation_id: extdeps.github.app.GitHubAppInstallationId { value: installation_id },
+    app_id: extdeps.github.app.GitHubAppId { value: app_id },
+    app_slug: "gunbc-global-census" as std.types.NonEmptyStr,
+    html_url: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/settings/installations/991" as std.types.NonEmptyStr },
     account: account,
     repository_selection: selection,
     permissions: permissions,
-    subscribed_events: ["installation" as NonEmptyStr, "installation_repositories" as NonEmptyStr],
+    subscribed_events: ["installation" as std.types.NonEmptyStr, "installation_repositories" as std.types.NonEmptyStr],
   }
 }
 
-fn usable_installation(app_id: Int, installation_id: Int) -> GitHubAppInstallation {
+fn usable_installation(app_id: Int, installation_id: Int) -> extdeps.github.app.GitHubAppInstallation {
   installation_of(
     app_id: app_id,
     installation_id: installation_id,
     account: probe_owner,
-    selection: SelectionSelected,
-    permissions: map(census_app_permissions, p => as_observed_permission(p: p)),
+    selection: extdeps.github.app.SelectionSelected,
+    permissions: map(gunbc.github_app_acquisition.census_app_permissions, p => extdeps.github.app.as_observed_permission(p: p)),
   )
 }
 
-data foreign_owner: GitHubUser = GitHubUser { login: "someone-else", id: 2, type: Organization }
+data foreign_owner: extdeps.github.github.GitHubUser = extdeps.github.github.GitHubUser { login: "someone-else", id: 2, type: extdeps.github.github.Organization }
 
-data census_registration: RegistrationStanding = RegistrationEstablished {
-  app_id: GitHubAppId { value: 7 },
-  slug: "gunbc-global-census" as NonEmptyStr,
+data census_registration: gunbc.github_app_acquisition.RegistrationStanding = gunbc.github_app_acquisition.RegistrationEstablished {
+  app_id: extdeps.github.app.GitHubAppId { value: 7 },
+  slug: "gunbc-global-census" as std.types.NonEmptyStr,
 }
 
-data installation_walk_subject: PageFoldSubject = PageFoldSubject { operation: "GET /app/installations" as NonEmptyStr }
+data installation_walk_subject: std.page_fold.PageFoldSubject = std.page_fold.PageFoldSubject { operation: "GET /app/installations" as std.types.NonEmptyStr }
 
-fn walked(pages: List<PageObservation<GitHubAppInstallation>>) -> InstallationPopulation {
-  PopulationWalked {
-    outcome: page_fold_run(
+fn walked(pages: std.types.List<std.page_fold.PageObservation<extdeps.github.app.GitHubAppInstallation>>) -> gunbc.github_app_acquisition.InstallationPopulation {
+  gunbc.github_app_acquisition.PopulationWalked {
+    outcome: std.page_fold.page_fold_run(
       subject: installation_walk_subject,
-      bound: PageBound { max_pages: 10 },
-      first: OffsetPage { page: 1 },
+      bound: std.page_fold.PageBound { max_pages: 10 },
+      first: std.page_fold.OffsetPage { page: 1 },
       pages: pages,
     )
   }
 }
 
-fn closed_population(installations: List<GitHubAppInstallation>) -> InstallationPopulation {
-  walked(pages: [PageObservation { items: installations, continuation: ContinuationClosed }])
+fn closed_population(installations: std.types.List<extdeps.github.app.GitHubAppInstallation>) -> gunbc.github_app_acquisition.InstallationPopulation {
+  walked(pages: [std.page_fold.PageObservation { items: installations, continuation: std.page_fold.ContinuationClosed }])
 }
 
 test fn w_an_installation_admitted_for_another_app_does_not_hold_the_facts() -> Bool {
-  let foreign = InstallationAdmissible {
+  let foreign = gunbc.github_app_acquisition.InstallationAdmissible {
     installation: usable_installation(app_id: 7, installation_id: 991),
-    subject: census_app_installation_subject(app_id: GitHubAppId { value: 8 }),
+    subject: gunbc.github_app_acquisition.census_app_installation_subject(app_id: extdeps.github.app.GitHubAppId { value: 8 }),
   }
-  match census_app_acquisition_judgment(
+  match gunbc.github_app_acquisition.census_app_acquisition_judgment(
     registration: census_registration,
     installation: foreign,
-    custody: CustodyAtHandoffOnly { custody: CustodyAtHandoff { path: ".gunbc/k.pem", destination: census_app_private_key_custody } },
+    custody: (gunbc.github_app_acquisition.CustodyAtHandoffOnly { custody: (gunbc.github_app_acquisition.CustodyAtHandoff { path: ".gunbc/k.pem", destination: gunbc.github_app_acquisition.census_app_private_key_custody }) }),
   ) {
-    AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
-    AcquisitionFactsMissing { missing: m } =>
+    gunbc.github_app_acquisition.AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
+    gunbc.github_app_acquisition.AcquisitionFactsMissing { missing: m } =>
       match m {
-        InstallationReadingUnavailable { reason: r } =>
+        gunbc.github_app_acquisition.InstallationReadingUnavailable { reason: r } =>
           string_contains(s: r as String, pattern: "app id 8")
             && string_contains(s: r as String, pattern: "registration names app id 7")
         _ => false
@@ -580,18 +356,18 @@ test fn w_an_installation_admitted_for_another_app_does_not_hold_the_facts() -> 
   }
 }
 
-fn admit(installations: List<GitHubAppInstallation>) -> InstallationAdmissionDisposition {
-  installation_admission_disposition(registration: census_registration, population: closed_population(installations: installations))
+fn admit(installations: std.types.List<extdeps.github.app.GitHubAppInstallation>) -> gunbc.github_app_acquisition.InstallationAdmissionDisposition {
+  gunbc.github_app_acquisition.installation_admission_disposition(registration: census_registration, population: closed_population(installations: installations))
 }
 
-fn admitted_installation(installation_id: Int) -> InstallationAdmissionDisposition {
+fn admitted_installation(installation_id: Int) -> gunbc.github_app_acquisition.InstallationAdmissionDisposition {
   admit(installations: [usable_installation(app_id: 7, installation_id: installation_id)])
 }
 
 test fn w_the_registration_artifact_is_a_form_that_posts_the_manifest_parameter() -> Bool {
-  match census_app_registration_instruction(state: "nonce-1" as NonEmptyStr) {
-    RegistrationInstructionUnavailable { reason: _ } => false
-    RegistrationInstructionReady { intervention: _, artifact_path: _, artifact_html: html } =>
+  match gunbc.github_app_acquisition.census_app_registration_instruction(state: "nonce-1" as std.types.NonEmptyStr) {
+    gunbc.github_app_acquisition.RegistrationInstructionUnavailable { reason: _ } => false
+    gunbc.github_app_acquisition.RegistrationInstructionReady { intervention: _, artifact_path: _, artifact_html: html } =>
       string_contains(s: html, pattern: "<form")
         && string_contains(s: html, pattern: "method=\"post\"")
         && string_contains(s: html, pattern: "action=\"https://github.com/organizations/gunb-ai/settings/apps/new?state=nonce-1\"")
@@ -601,9 +377,9 @@ test fn w_the_registration_artifact_is_a_form_that_posts_the_manifest_parameter(
 }
 
 test fn w_the_manifest_is_attribute_escaped_into_the_form_field() -> Bool {
-  match census_app_registration_instruction(state: "nonce-1" as NonEmptyStr) {
-    RegistrationInstructionUnavailable { reason: _ } => false
-    RegistrationInstructionReady { intervention: _, artifact_path: _, artifact_html: html } =>
+  match gunbc.github_app_acquisition.census_app_registration_instruction(state: "nonce-1" as std.types.NonEmptyStr) {
+    gunbc.github_app_acquisition.RegistrationInstructionUnavailable { reason: _ } => false
+    gunbc.github_app_acquisition.RegistrationInstructionReady { intervention: _, artifact_path: _, artifact_html: html } =>
       string_contains(s: html, pattern: "value=\"{&quot;name&quot;: &quot;gunbc-global-census&quot;")
         && !string_contains(s: html, pattern: "value=\"{\"")
         && string_contains(s: html, pattern: "&quot;default_permissions&quot;")
@@ -611,35 +387,35 @@ test fn w_the_manifest_is_attribute_escaped_into_the_form_field() -> Bool {
 }
 
 test fn w_the_registration_instruction_names_the_artifact_and_not_a_field_that_does_not_exist() -> Bool {
-  match census_app_registration_instruction(state: "nonce-1" as NonEmptyStr) {
-    RegistrationInstructionUnavailable { reason: _ } => false
-    RegistrationInstructionReady { intervention: i, artifact_path: path, artifact_html: _ } =>
+  match gunbc.github_app_acquisition.census_app_registration_instruction(state: "nonce-1" as std.types.NonEmptyStr) {
+    gunbc.github_app_acquisition.RegistrationInstructionUnavailable { reason: _ } => false
+    gunbc.github_app_acquisition.RegistrationInstructionReady { intervention: i, artifact_path: path, artifact_html: _ } =>
       (path == ".gunbc/github-app-gunbc-global-census-register.html")
         && string_contains(s: i.instruction as String, pattern: path)
         && string_contains(s: i.instruction as String, pattern: "DO NOT open the registration URL directly")
         && !string_contains(s: i.instruction as String, pattern: "paste the manifest")
         && !string_contains(s: i.instruction as String, pattern: "manifest field")
-        && ((i.subject as String) == (census_app_name as String))
+        && ((i.subject as String) == (gunbc.github_app_acquisition.census_app_name as String))
   }
 }
 
 test fn w_an_unsafe_app_name_refuses_the_submission_artifact_instead_of_writing_it() -> Bool {
-  let unsafe_name = "../../etc/gunbc" as NonEmptyStr
-  let refused = match custody_handoff_addressing(name: unsafe_name) {
-    CustodyAddressed { paths: _ } => false
-    CustodyNameNotPathSafe { name: n } => (n as String) == (unsafe_name as String)
+  let unsafe_name = "../../etc/gunbc" as std.types.NonEmptyStr
+  let refused = match gunbc.github_app_acquisition.custody_handoff_addressing(name: unsafe_name) {
+    gunbc.github_app_acquisition.CustodyAddressed { paths: _ } => false
+    gunbc.github_app_acquisition.CustodyNameNotPathSafe { name: n } => (n as String) == (unsafe_name as String)
   }
   let step_refuses = string_contains(
-    s: app_registration_submit_intervention(
-      identity: GitHubAppDeclaredIdentity { name: unsafe_name, target: census_app_registration_target },
-      addressing: custody_handoff_addressing(name: unsafe_name),
+    s: gunbc.github_app_acquisition.app_registration_submit_intervention(
+      identity: gunbc.github_app_acquisition.GitHubAppDeclaredIdentity { name: unsafe_name, target: gunbc.github_app_acquisition.census_app_registration_target },
+      addressing: gunbc.github_app_acquisition.custody_handoff_addressing(name: unsafe_name),
     ).instruction as String,
     pattern: "NO SUBMISSION DOCUMENT WAS WRITTEN",
   )
   let safe_step_names_the_addressed_path = string_contains(
-    s: app_registration_submit_intervention(
-      identity: census_app_identity,
-      addressing: custody_handoff_addressing(name: census_app_identity.name),
+    s: gunbc.github_app_acquisition.app_registration_submit_intervention(
+      identity: gunbc.github_app_acquisition.census_app_identity,
+      addressing: gunbc.github_app_acquisition.custody_handoff_addressing(name: gunbc.github_app_acquisition.census_app_identity.name),
     ).instruction as String,
     pattern: ".gunbc/github-app-gunbc-global-census-register.html",
   )
@@ -647,26 +423,26 @@ test fn w_an_unsafe_app_name_refuses_the_submission_artifact_instead_of_writing_
 }
 
 test fn w_the_registration_form_is_one_of_the_addressed_handoff_paths() -> Bool {
-  match custody_handoff_addressing(name: census_app_identity.name) {
-    CustodyNameNotPathSafe { name: _ } => false
-    CustodyAddressed { paths: p } =>
+  match gunbc.github_app_acquisition.custody_handoff_addressing(name: gunbc.github_app_acquisition.census_app_identity.name) {
+    gunbc.github_app_acquisition.CustodyNameNotPathSafe { name: _ } => false
+    gunbc.github_app_acquisition.CustodyAddressed { paths: p } =>
       (p.registration_form == ".gunbc/github-app-gunbc-global-census-register.html")
-        && starts_with(p.registration_form, prefix: concat(census_app_custody_handoff_directory, "/"))
+        && starts_with(p.registration_form, prefix: concat(gunbc.github_app_acquisition.census_app_custody_handoff_directory, "/"))
         && (p.registration_form != p.pem)
   }
 }
 
 test fn w_the_installation_step_refuses_before_registration_and_addresses_the_slug_after() -> Bool {
-  let before = match census_app_installation_instruction(record: AppNeverAcquired) {
-    InstallationInstructionReady { intervention: _, install_url: _ } => false
-    InstallationInstructionUnavailable { reason: r } =>
+  let before = match gunbc.github_app_acquisition.census_app_installation_instruction(record: gunbc.github_app_acquisition.AppNeverAcquired) {
+    gunbc.github_app_acquisition.InstallationInstructionReady { intervention: _, install_url: _ } => false
+    gunbc.github_app_acquisition.InstallationInstructionUnavailable { reason: r } =>
       string_contains(s: r as String, pattern: "not registered")
   }
-  let after = match census_app_installation_instruction(
-    record: AppAcquired { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr }
+  let after = match gunbc.github_app_acquisition.census_app_installation_instruction(
+    record: (gunbc.github_app_acquisition.AppAcquired { app_id: (extdeps.github.app.GitHubAppId { value: 7 }), slug: "gunbc-global-census" as std.types.NonEmptyStr })
   ) {
-    InstallationInstructionUnavailable { reason: _ } => false
-    InstallationInstructionReady { intervention: i, install_url: url } =>
+    gunbc.github_app_acquisition.InstallationInstructionUnavailable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationInstructionReady { intervention: i, install_url: url } =>
       (url == "https://github.com/apps/gunbc-global-census/installations/new")
         && string_contains(s: i.instruction as String, pattern: "is NOT the registration step")
   }
@@ -674,60 +450,60 @@ test fn w_the_installation_step_refuses_before_registration_and_addresses_the_sl
 }
 
 test fn w_an_installation_and_a_key_do_not_establish_a_registration() -> Bool {
-  match census_app_acquisition_judgment(
-    registration: RegistrationNotEstablished { reason: "the public read found no App" as NonEmptyStr },
+  match gunbc.github_app_acquisition.census_app_acquisition_judgment(
+    registration: (gunbc.github_app_acquisition.RegistrationNotEstablished { reason: "the public read found no App" as std.types.NonEmptyStr }),
     installation: admitted_installation(installation_id: 991),
-    custody: CustodyAtHandoffOnly { custody: CustodyAtHandoff { path: ".gunbc/k.pem", destination: census_app_private_key_custody } },
+    custody: (gunbc.github_app_acquisition.CustodyAtHandoffOnly { custody: (gunbc.github_app_acquisition.CustodyAtHandoff { path: ".gunbc/k.pem", destination: gunbc.github_app_acquisition.census_app_private_key_custody }) }),
   ) {
-    AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
-    AcquisitionFactsMissing { missing: m } =>
+    gunbc.github_app_acquisition.AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
+    gunbc.github_app_acquisition.AcquisitionFactsMissing { missing: m } =>
       match m {
-        RegistrationMissing { reason: r } => string_contains(s: r as String, pattern: "found no App")
-        InstallationConsentMissing { reason: _ } => false
-        InstallationConsentInsufficient { reason: _ } => false
-        InstallationReadingAmbiguous { reason: _ } => false
-        InstallationReadingUnavailable { reason: _ } => false
-        CustodyMissing { reason: _ } => false
+        gunbc.github_app_acquisition.RegistrationMissing { reason: r } => string_contains(s: r as String, pattern: "found no App")
+        gunbc.github_app_acquisition.InstallationConsentMissing { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationConsentInsufficient { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationReadingAmbiguous { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationReadingUnavailable { reason: _ } => false
+        gunbc.github_app_acquisition.CustodyMissing { reason: _ } => false
       }
   }
 }
 
 test fn w_an_installation_of_another_app_does_not_install_this_one() -> Bool {
   let foreign_refuses = match admit(installations: [usable_installation(app_id: 8, installation_id: 991)]) {
-    InstallationNotEstablished { reason: r } => string_contains(s: r as String, pattern: "0 of this App")
-    InstallationAdmissible { installation: _ } => false
-    InstallationInsufficient { reason: _ } => false
-    InstallationAmbiguous { reason: _ } => false
-    InstallationUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: r } => string_contains(s: r as String, pattern: "0 of this App")
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: _ } => false
   }
   let empty_says_consent_is_missing = match admit(installations: []) {
-    InstallationNotEstablished { reason: r } => string_contains(s: r as String, pattern: "grants it access to nothing")
-    InstallationAdmissible { installation: _ } => false
-    InstallationInsufficient { reason: _ } => false
-    InstallationAmbiguous { reason: _ } => false
-    InstallationUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: r } => string_contains(s: r as String, pattern: "grants it access to nothing")
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: _ } => false
   }
   foreign_refuses && empty_says_consent_is_missing
 }
 
-fn judgment_line(j: AcquisitionJudgment) -> String {
+fn judgment_line(j: gunbc.github_app_acquisition.AcquisitionJudgment) -> String {
   match j {
-    AcquisitionFactsHold { app_id: id, slug: s, installation: i, key_custody: c } =>
-      acquisition_receipt_line(app_id: id, slug: s, installation: i, key_custody: c)
-    AcquisitionFactsMissing { missing: m } => acquisition_missing_line(missing: m)
+    gunbc.github_app_acquisition.AcquisitionFactsHold { app_id: id, slug: s, installation: i, key_custody: c } =>
+      gunbc.github_app_acquisition.acquisition_receipt_line(app_id: id, slug: s, installation: i, key_custody: c)
+    gunbc.github_app_acquisition.AcquisitionFactsMissing { missing: m } => gunbc.github_app_acquisition.acquisition_missing_line(missing: m)
   }
 }
 
 test fn w_an_authored_closed_population_cannot_mint_the_acquisition_receipt() -> Bool {
-  let custody = CustodyAtHandoffOnly { custody: CustodyAtHandoff { path: ".gunbc/k.pem", destination: census_app_private_key_custody } }
+  let custody = gunbc.github_app_acquisition.CustodyAtHandoffOnly { custody: gunbc.github_app_acquisition.CustodyAtHandoff { path: ".gunbc/k.pem", destination: gunbc.github_app_acquisition.census_app_private_key_custody } }
   let authored = admit(installations: [usable_installation(app_id: 7, installation_id: 991)])
-  match census_app_acquisition_judgment(
+  match gunbc.github_app_acquisition.census_app_acquisition_judgment(
     registration: census_registration,
     installation: authored,
     custody: custody,
   ) {
-    AcquisitionFactsHold { app_id: _, slug: _, installation: i, key_custody: _ } => i.installation_id.value == 991
-    AcquisitionFactsMissing { missing: _ } => false
+    gunbc.github_app_acquisition.AcquisitionFactsHold { app_id: _, slug: _, installation: i, key_custody: _ } => i.installation_id.value == 991
+    gunbc.github_app_acquisition.AcquisitionFactsMissing { missing: _ } => false
   }
 }
 
@@ -737,65 +513,65 @@ test fn w_an_installation_on_a_foreign_account_is_refused() -> Bool {
       app_id: 7,
       installation_id: 992,
       account: foreign_owner,
-      selection: SelectionSelected,
-      permissions: map(census_app_permissions, p => as_observed_permission(p: p)),
+      selection: extdeps.github.app.SelectionSelected,
+      permissions: map(gunbc.github_app_acquisition.census_app_permissions, p => extdeps.github.app.as_observed_permission(p: p)),
     )
   ]) {
-    InstallationNotEstablished { reason: r } =>
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: r } =>
       string_contains(s: r as String, pattern: "1 of this App) holds none on account gunb-ai")
-    InstallationAdmissible { installation: _ } => false
-    InstallationInsufficient { reason: _ } => false
-    InstallationAmbiguous { reason: _ } => false
-    InstallationUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: _ } => false
   }
 }
 
 test fn w_an_installation_granting_less_than_the_manifest_is_refused() -> Bool {
   let lacking = map(
-    filter(census_app_permissions, p => p.name != ContentsAxis),
-    p => as_observed_permission(p: p),
+    filter(gunbc.github_app_acquisition.census_app_permissions, p => p.name != extdeps.github.app.ContentsAxis),
+    p => extdeps.github.app.as_observed_permission(p: p),
   )
   let missing_axis = match admit(installations: [
-    installation_of(app_id: 7, installation_id: 993, account: probe_owner, selection: SelectionSelected, permissions: lacking)
+    installation_of(app_id: 7, installation_id: 993, account: probe_owner, selection: extdeps.github.app.SelectionSelected, permissions: lacking)
   ]) {
-    InstallationInsufficient { reason: r } => string_contains(s: r as String, pattern: "does not hold contents:read")
-    InstallationAdmissible { installation: _ } => false
-    InstallationNotEstablished { reason: _ } => false
-    InstallationAmbiguous { reason: _ } => false
-    InstallationUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: r } => string_contains(s: r as String, pattern: "does not hold contents:read")
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: _ } => false
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: _ } => false
   }
   let wrong_selection = match admit(installations: [
     installation_of(
       app_id: 7,
       installation_id: 994,
       account: probe_owner,
-      selection: SelectionAll,
-      permissions: map(census_app_permissions, p => as_observed_permission(p: p)),
+      selection: extdeps.github.app.SelectionAll,
+      permissions: map(gunbc.github_app_acquisition.census_app_permissions, p => extdeps.github.app.as_observed_permission(p: p)),
     )
   ]) {
-    InstallationInsufficient { reason: r } => string_contains(s: r as String, pattern: "repository selection all")
-    InstallationAdmissible { installation: _ } => false
-    InstallationNotEstablished { reason: _ } => false
-    InstallationAmbiguous { reason: _ } => false
-    InstallationUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: r } => string_contains(s: r as String, pattern: "repository selection all")
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: _ } => false
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: _ } => false
   }
   let stronger_is_admitted = match admit(installations: [
     installation_of(
       app_id: 7,
       installation_id: 995,
       account: probe_owner,
-      selection: SelectionSelected,
+      selection: extdeps.github.app.SelectionSelected,
       permissions: concat(
-        [ObservedGitHubPermission { name: ObservedGitHubPermissionName { wire_name: "contents" }, access: AppAccessWrite }],
-        map(filter(census_app_permissions, p => p.name != ContentsAxis), p => as_observed_permission(p: p)),
+        [(extdeps.github.app.ObservedGitHubPermission { name: (extdeps.github.app.ObservedGitHubPermissionName { wire_name: "contents" }), access: extdeps.github.app.AppAccessWrite })],
+        map(filter(gunbc.github_app_acquisition.census_app_permissions, p => p.name != extdeps.github.app.ContentsAxis), p => extdeps.github.app.as_observed_permission(p: p)),
       ),
     )
   ]) {
-    InstallationAdmissible { installation: a } => a.installation_id.value == 995
-    InstallationNotEstablished { reason: _ } => false
-    InstallationInsufficient { reason: _ } => false
-    InstallationAmbiguous { reason: _ } => false
-    InstallationUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: a } => a.installation_id.value == 995
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: _ } => false
   }
   missing_axis && wrong_selection && stronger_is_admitted
 }
@@ -805,94 +581,94 @@ test fn w_two_matches_of_the_app_are_ambiguous_unless_the_subject_separates_them
     usable_installation(app_id: 7, installation_id: 996),
     usable_installation(app_id: 7, installation_id: 997),
   ]) {
-    InstallationAmbiguous { reason: r } => string_contains(s: r as String, pattern: "holds 2 installations of app id 7")
-    InstallationAdmissible { installation: _ } => false
-    InstallationNotEstablished { reason: _ } => false
-    InstallationInsufficient { reason: _ } => false
-    InstallationUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: r } => string_contains(s: r as String, pattern: "holds 2 installations of app id 7")
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: _ } => false
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: _ } => false
   }
   let separated = match admit(installations: [
     installation_of(
       app_id: 7,
       installation_id: 998,
       account: foreign_owner,
-      selection: SelectionSelected,
-      permissions: map(census_app_permissions, p => as_observed_permission(p: p)),
+      selection: extdeps.github.app.SelectionSelected,
+      permissions: map(gunbc.github_app_acquisition.census_app_permissions, p => extdeps.github.app.as_observed_permission(p: p)),
     ),
     usable_installation(app_id: 7, installation_id: 999),
   ]) {
-    InstallationAdmissible { installation: a } => a.installation_id.value == 999
-    InstallationNotEstablished { reason: _ } => false
-    InstallationInsufficient { reason: _ } => false
-    InstallationAmbiguous { reason: _ } => false
-    InstallationUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: a } => a.installation_id.value == 999
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: _ } => false
   }
   doubled && separated
 }
 
 test fn w_an_incomplete_installation_walk_is_unreadable_and_never_absent() -> Bool {
-  let truncated = installation_admission_disposition(
+  let truncated = gunbc.github_app_acquisition.installation_admission_disposition(
     registration: census_registration,
     population: walked(pages: [
-      PageObservation {
+      std.page_fold.PageObservation {
         items: [usable_installation(app_id: 8, installation_id: 900)],
-        continuation: ContinuationNext { cursor: OffsetPage { page: 2 } },
+        continuation: std.page_fold.ContinuationNext { cursor: std.page_fold.OffsetPage { page: 2 } },
       }
     ]),
   )
   let unreadable = match truncated {
-    InstallationUnreadable { reason: r } => string_contains(s: r as String, pattern: "not read to exhaustion")
-    InstallationNotEstablished { reason: _ } => false
-    InstallationAdmissible { installation: _ } => false
-    InstallationInsufficient { reason: _ } => false
-    InstallationAmbiguous { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: r } => string_contains(s: r as String, pattern: "not read to exhaustion")
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: _ } => false
   }
-  let prescribed = match census_app_acquisition_judgment(
+  let prescribed = match gunbc.github_app_acquisition.census_app_acquisition_judgment(
     registration: census_registration,
     installation: truncated,
-    custody: CustodyAtHandoffOnly { custody: CustodyAtHandoff { path: ".gunbc/k.pem", destination: census_app_private_key_custody } },
+    custody: (gunbc.github_app_acquisition.CustodyAtHandoffOnly { custody: (gunbc.github_app_acquisition.CustodyAtHandoff { path: ".gunbc/k.pem", destination: gunbc.github_app_acquisition.census_app_private_key_custody }) }),
   ) {
-    AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
-    AcquisitionFactsMissing { missing: m } => {
-      let step = next_acquisition_step(
-        record: AppAcquired { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr },
+    gunbc.github_app_acquisition.AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
+    gunbc.github_app_acquisition.AcquisitionFactsMissing { missing: m } => {
+      let step = gunbc.instruments.github_app_acquire.next_acquisition_step(
+        record: gunbc.github_app_acquisition.AppAcquired { app_id: extdeps.github.app.GitHubAppId { value: 7 }, slug: "gunbc-global-census" as std.types.NonEmptyStr },
         missing: m,
       )
       !string_contains(s: step, pattern: "installations/new") && !string_contains(s: step, pattern: "choose the repositories")
     }
   }
-  let closed_later = match installation_admission_disposition(
+  let closed_later = match gunbc.github_app_acquisition.installation_admission_disposition(
     registration: census_registration,
     population: walked(pages: [
-      PageObservation {
+      (std.page_fold.PageObservation {
         items: [usable_installation(app_id: 8, installation_id: 900)],
-        continuation: ContinuationNext { cursor: OffsetPage { page: 2 } },
-      },
-      PageObservation { items: [usable_installation(app_id: 7, installation_id: 991)], continuation: ContinuationClosed },
+        continuation: (std.page_fold.ContinuationNext { cursor: (std.page_fold.OffsetPage { page: 2 }) }),
+      }),
+      (std.page_fold.PageObservation { items: [usable_installation(app_id: 7, installation_id: 991)], continuation: std.page_fold.ContinuationClosed }),
     ]),
   ) {
-    InstallationAdmissible { installation: a } => a.installation_id.value == 991
-    InstallationNotEstablished { reason: _ } => false
-    InstallationInsufficient { reason: _ } => false
-    InstallationAmbiguous { reason: _ } => false
-    InstallationUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAdmissible { installation: a } => a.installation_id.value == 991
+    gunbc.github_app_acquisition.InstallationNotEstablished { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationInsufficient { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationAmbiguous { reason: _ } => false
+    gunbc.github_app_acquisition.InstallationUnreadable { reason: _ } => false
   }
   unreadable && prescribed && closed_later
 }
 
 test fn w_one_exact_usable_installation_is_admitted_into_the_receipt() -> Bool {
-  let standing = census_app_acquisition_judgment(
+  let standing = gunbc.github_app_acquisition.census_app_acquisition_judgment(
     registration: census_registration,
     installation: admit(installations: [
       usable_installation(app_id: 8, installation_id: 990),
       usable_installation(app_id: 7, installation_id: 991),
     ]),
-    custody: CustodyAtHandoffOnly { custody: CustodyAtHandoff { path: ".gunbc/k.pem", destination: census_app_private_key_custody } },
+    custody: gunbc.github_app_acquisition.CustodyAtHandoffOnly { custody: gunbc.github_app_acquisition.CustodyAtHandoff { path: ".gunbc/k.pem", destination: gunbc.github_app_acquisition.census_app_private_key_custody } },
   )
   let line = judgment_line(j: standing)
   match standing {
-    AcquisitionFactsMissing { missing: _ } => false
-    AcquisitionFactsHold { app_id: app_id, slug: slug, installation: inst, key_custody: kc } =>
+    gunbc.github_app_acquisition.AcquisitionFactsMissing { missing: _ } => false
+    gunbc.github_app_acquisition.AcquisitionFactsHold { app_id: app_id, slug: slug, installation: inst, key_custody: kc } =>
       (inst.installation_id.value == 991)
         && (inst.account.login == "gunb-ai")
         && string_contains(s: line, pattern: "installation_id=991 account=gunb-ai")
@@ -900,9 +676,9 @@ test fn w_one_exact_usable_installation_is_admitted_into_the_receipt() -> Bool {
 }
 
 test fn w_an_insufficient_or_ambiguous_installation_prescribes_neither_a_new_install_nor_a_credential() -> Bool {
-  let record = AppAcquired { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr }
-  let widen = next_acquisition_step(record: record, missing: InstallationConsentInsufficient { reason: "lacks contents:read" as NonEmptyStr })
-  let reread = next_acquisition_step(record: record, missing: InstallationReadingAmbiguous { reason: "two installations" as NonEmptyStr })
+  let record = gunbc.github_app_acquisition.AppAcquired { app_id: extdeps.github.app.GitHubAppId { value: 7 }, slug: "gunbc-global-census" as std.types.NonEmptyStr }
+  let widen = gunbc.instruments.github_app_acquire.next_acquisition_step(record: record, missing: gunbc.github_app_acquisition.InstallationConsentInsufficient { reason: "lacks contents:read" as std.types.NonEmptyStr })
+  let reread = gunbc.instruments.github_app_acquire.next_acquisition_step(record: record, missing: gunbc.github_app_acquisition.InstallationReadingAmbiguous { reason: "two installations" as std.types.NonEmptyStr })
   string_contains(s: widen, pattern: "approve every permission")
     && !string_contains(s: widen, pattern: "installations/new")
     && !string_contains(s: widen, pattern: "GITHUB_APP_JWT")
@@ -911,35 +687,35 @@ test fn w_an_insufficient_or_ambiguous_installation_prescribes_neither_a_new_ins
 }
 
 test fn w_an_unreadable_installation_list_is_not_an_absent_installation() -> Bool {
-  match census_app_acquisition_judgment(
-    registration: RegistrationEstablished { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr },
-    installation: InstallationUnreadable { reason: "GET /app/installations refused with status 401" as NonEmptyStr },
-    custody: CustodyAtHandoffOnly { custody: CustodyAtHandoff { path: ".gunbc/k.pem", destination: census_app_private_key_custody } },
+  match gunbc.github_app_acquisition.census_app_acquisition_judgment(
+    registration: (gunbc.github_app_acquisition.RegistrationEstablished { app_id: (extdeps.github.app.GitHubAppId { value: 7 }), slug: "gunbc-global-census" as std.types.NonEmptyStr }),
+    installation: (gunbc.github_app_acquisition.InstallationUnreadable { reason: "GET /app/installations refused with status 401" as std.types.NonEmptyStr }),
+    custody: (gunbc.github_app_acquisition.CustodyAtHandoffOnly { custody: (gunbc.github_app_acquisition.CustodyAtHandoff { path: ".gunbc/k.pem", destination: gunbc.github_app_acquisition.census_app_private_key_custody }) }),
   ) {
-    AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
-    AcquisitionFactsMissing { missing: m } =>
+    gunbc.github_app_acquisition.AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
+    gunbc.github_app_acquisition.AcquisitionFactsMissing { missing: m } =>
       match m {
-        InstallationReadingUnavailable { reason: r } =>
+        gunbc.github_app_acquisition.InstallationReadingUnavailable { reason: r } =>
           string_contains(s: r as String, pattern: "401")
             && !string_contains(s: r as String, pattern: "grants it access to nothing")
-        InstallationConsentMissing { reason: _ } => false
-        InstallationConsentInsufficient { reason: _ } => false
-        InstallationReadingAmbiguous { reason: _ } => false
-        RegistrationMissing { reason: _ } => false
-        CustodyMissing { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationConsentMissing { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationConsentInsufficient { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationReadingAmbiguous { reason: _ } => false
+        gunbc.github_app_acquisition.RegistrationMissing { reason: _ } => false
+        gunbc.github_app_acquisition.CustodyMissing { reason: _ } => false
       }
   }
 }
 
 test fn w_an_unreadable_installation_prescribes_the_credential_and_never_the_consent() -> Bool {
-  let record = AppAcquired { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr }
-  let unreadable_step = next_acquisition_step(
+  let record = gunbc.github_app_acquisition.AppAcquired { app_id: extdeps.github.app.GitHubAppId { value: 7 }, slug: "gunbc-global-census" as std.types.NonEmptyStr }
+  let unreadable_step = gunbc.instruments.github_app_acquire.next_acquisition_step(
     record: record,
-    missing: InstallationReadingUnavailable { reason: "GET /app/installations refused with status 401" as NonEmptyStr },
+    missing: gunbc.github_app_acquisition.InstallationReadingUnavailable { reason: "GET /app/installations refused with status 401" as std.types.NonEmptyStr },
   )
-  let consent_step = next_acquisition_step(
+  let consent_step = gunbc.instruments.github_app_acquire.next_acquisition_step(
     record: record,
-    missing: InstallationConsentMissing { reason: "the App has no installations" as NonEmptyStr },
+    missing: gunbc.github_app_acquisition.InstallationConsentMissing { reason: "the App has no installations" as std.types.NonEmptyStr },
   )
   let unreadable_sends_them_to_the_credential =
     string_contains(s: unreadable_step, pattern: "GITHUB_APP_JWT")
@@ -955,40 +731,40 @@ test fn w_an_unreadable_installation_prescribes_the_credential_and_never_the_con
 }
 
 test fn w_a_registered_and_installed_app_with_no_key_is_not_acquired() -> Bool {
-  let standing = census_app_acquisition_judgment(
-    registration: RegistrationEstablished { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr },
+  let standing = gunbc.github_app_acquisition.census_app_acquisition_judgment(
+    registration: gunbc.github_app_acquisition.RegistrationEstablished { app_id: extdeps.github.app.GitHubAppId { value: 7 }, slug: "gunbc-global-census" as std.types.NonEmptyStr },
     installation: admitted_installation(installation_id: 991),
-    custody: CustodyNotEstablished { reason: "no private key at .gunbc/github-app-gunbc-global-census.pem" as NonEmptyStr },
+    custody: gunbc.github_app_acquisition.CustodyNotEstablished { reason: "no private key at .gunbc/github-app-gunbc-global-census.pem" as std.types.NonEmptyStr },
   )
   let refused = match standing {
-    AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
-    AcquisitionFactsMissing { missing: m } =>
+    gunbc.github_app_acquisition.AcquisitionFactsHold { app_id: _, slug: _, installation: _, key_custody: _ } => false
+    gunbc.github_app_acquisition.AcquisitionFactsMissing { missing: m } =>
       match m {
-        CustodyMissing { reason: r } => string_contains(s: r as String, pattern: "no private key at")
-        RegistrationMissing { reason: _ } => false
-        InstallationConsentMissing { reason: _ } => false
-        InstallationConsentInsufficient { reason: _ } => false
-        InstallationReadingAmbiguous { reason: _ } => false
-        InstallationReadingUnavailable { reason: _ } => false
+        gunbc.github_app_acquisition.CustodyMissing { reason: r } => string_contains(s: r as String, pattern: "no private key at")
+        gunbc.github_app_acquisition.RegistrationMissing { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationConsentMissing { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationConsentInsufficient { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationReadingAmbiguous { reason: _ } => false
+        gunbc.github_app_acquisition.InstallationReadingUnavailable { reason: _ } => false
       }
   }
   refused && string_contains(s: judgment_line(j: standing), pattern: "KEY CUSTODY is missing")
 }
 
 test fn w_all_three_facts_established_is_a_receipt_naming_all_three() -> Bool {
-  let standing = census_app_acquisition_judgment(
-    registration: RegistrationEstablished { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr },
+  let standing = gunbc.github_app_acquisition.census_app_acquisition_judgment(
+    registration: gunbc.github_app_acquisition.RegistrationEstablished { app_id: extdeps.github.app.GitHubAppId { value: 7 }, slug: "gunbc-global-census" as std.types.NonEmptyStr },
     installation: admitted_installation(installation_id: 991),
-    custody: CustodyAtHandoffOnly {
-      custody: CustodyAtHandoff {
+    custody: gunbc.github_app_acquisition.CustodyAtHandoffOnly {
+      custody: gunbc.github_app_acquisition.CustodyAtHandoff {
         path: ".gunbc/github-app-gunbc-global-census.pem",
-        destination: census_app_private_key_custody,
+        destination: gunbc.github_app_acquisition.census_app_private_key_custody,
       }
     },
   )
   let acquired = match standing {
-    AcquisitionFactsMissing { missing: _ } => false
-    AcquisitionFactsHold { app_id: app_id, slug: slug, installation: inst, key_custody: kc } =>
+    gunbc.github_app_acquisition.AcquisitionFactsMissing { missing: _ } => false
+    gunbc.github_app_acquisition.AcquisitionFactsHold { app_id: app_id, slug: slug, installation: inst, key_custody: kc } =>
       (app_id.value == 7)
         && ((slug as String) == "gunbc-global-census")
         && (inst.installation_id.value == 991)
@@ -998,53 +774,53 @@ test fn w_all_three_facts_established_is_a_receipt_naming_all_three() -> Bool {
     && string_contains(s: line, pattern: "app_id=7")
     && string_contains(s: line, pattern: "installation_id=991")
     && string_contains(s: line, pattern: ".gunbc/github-app-gunbc-global-census.pem")
-    && string_contains(s: line, pattern: (census_app_private_key_custody.secret as String))
+    && string_contains(s: line, pattern: (gunbc.github_app_acquisition.census_app_private_key_custody.secret as String))
     && string_contains(s: line, pattern: "second hop into the fleet custody roster is pending")
 }
 
 test fn w_only_a_converged_classification_establishes_registration() -> Bool {
-  let record = AppAcquired { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr }
-  let converged = registration_standing(
+  let record = gunbc.github_app_acquisition.AppAcquired { app_id: extdeps.github.app.GitHubAppId { value: 7 }, slug: "gunbc-global-census" as std.types.NonEmptyStr }
+  let converged = gunbc.github_app_acquisition.registration_standing(
     record: record,
-    classification: UpsertClassification { verdict: Converged, decision: Noop },
+    classification: std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Converged, decision: std.upsert_decision.Noop },
   )
-  let drifted = registration_standing(
+  let drifted = gunbc.github_app_acquisition.registration_standing(
     record: record,
-    classification: UpsertClassification {
-      verdict: Drifted,
-      decision: Refuse { reason: "census App does not hold declared permission contents" as NonEmptyStr },
+    classification: std.upsert_decision.UpsertClassification {
+      verdict: std.upsert_decision.Drifted,
+      decision: std.upsert_decision.Refuse { reason: "census App does not hold declared permission contents" as std.types.NonEmptyStr },
     },
   )
   let established = match converged {
-    RegistrationEstablished { app_id: id, slug: s } => (id.value == 7) && ((s as String) == "gunbc-global-census")
-    RegistrationNotEstablished { reason: _ } => false
+    gunbc.github_app_acquisition.RegistrationEstablished { app_id: id, slug: s } => (id.value == 7) && ((s as String) == "gunbc-global-census")
+    gunbc.github_app_acquisition.RegistrationNotEstablished { reason: _ } => false
   }
   let refused = match drifted {
-    RegistrationEstablished { app_id: _, slug: _ } => false
-    RegistrationNotEstablished { reason: r } => string_contains(s: r as String, pattern: "declared permission")
+    gunbc.github_app_acquisition.RegistrationEstablished { app_id: _, slug: _ } => false
+    gunbc.github_app_acquisition.RegistrationNotEstablished { reason: r } => string_contains(s: r as String, pattern: "declared permission")
   }
   established && refused
 }
 
-fn public_record_of_id(id: Int, slug: String) -> GitHubAppPublicRecord {
-  GitHubAppPublicRecord {
+fn public_record_of_id(id: Int, slug: String) -> extdeps.github.app.GitHubAppPublicRecord {
+  extdeps.github.app.GitHubAppPublicRecord {
     id: id,
     slug: slug,
     node_id: "MDM6QXBwNDI0Mg==",
-    name: census_app_name as String,
+    name: gunbc.github_app_acquisition.census_app_name as String,
     html_url: "https://github.com/apps/gunbc-global-census",
     permissions: declared_permission_wire_map,
     events: declared_event_wire_list,
   }
 }
 
-fn registration_over_public_record(record: GitHubAppAcquisitionRecord, observed: GitHubAppPublicRecord) -> RegistrationStanding {
-  registration_standing(
+fn registration_over_public_record(record: gunbc.github_app_acquisition.GitHubAppAcquisitionRecord, observed: extdeps.github.app.GitHubAppPublicRecord) -> gunbc.github_app_acquisition.RegistrationStanding {
+  gunbc.github_app_acquisition.registration_standing(
     record: record,
-    classification: classify_census_app(
-      policy: EnsureObserveOnly,
+    classification: gunbc.github_app_acquisition.classify_census_app(
+      policy: gunbc.ensure.EnsureObserveOnly,
       record: record,
-      observation: AppRecordObserved { record: observed },
+      observation: gunbc.github_app_acquisition.AppRecordObserved { record: observed },
       code: none,
     ),
   )
@@ -1052,11 +828,11 @@ fn registration_over_public_record(record: GitHubAppAcquisitionRecord, observed:
 
 test fn w_a_public_app_at_the_recorded_slug_with_another_id_does_not_establish_registration() -> Bool {
   match registration_over_public_record(
-    record: AppAcquired { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr },
+    record: (gunbc.github_app_acquisition.AppAcquired { app_id: (extdeps.github.app.GitHubAppId { value: 7 }), slug: "gunbc-global-census" as std.types.NonEmptyStr }),
     observed: public_record_of_id(id: 8, slug: "gunbc-global-census"),
   ) {
-    RegistrationEstablished { app_id: _, slug: _ } => false
-    RegistrationNotEstablished { reason: r } =>
+    gunbc.github_app_acquisition.RegistrationEstablished { app_id: _, slug: _ } => false
+    gunbc.github_app_acquisition.RegistrationNotEstablished { reason: r } =>
       string_contains(s: r as String, pattern: "app id 8")
         && string_contains(s: r as String, pattern: "recorded app id 7")
   }
@@ -1064,281 +840,281 @@ test fn w_a_public_app_at_the_recorded_slug_with_another_id_does_not_establish_r
 
 test fn w_a_public_app_with_the_recorded_id_and_slug_establishes_registration() -> Bool {
   match registration_over_public_record(
-    record: AppAcquired { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr },
+    record: (gunbc.github_app_acquisition.AppAcquired { app_id: (extdeps.github.app.GitHubAppId { value: 7 }), slug: "gunbc-global-census" as std.types.NonEmptyStr }),
     observed: public_record_of_id(id: 7, slug: "gunbc-global-census"),
   ) {
-    RegistrationEstablished { app_id: id, slug: s } => (id.value == 7) && ((s as String) == "gunbc-global-census")
-    RegistrationNotEstablished { reason: _ } => false
+    gunbc.github_app_acquisition.RegistrationEstablished { app_id: id, slug: s } => (id.value == 7) && ((s as String) == "gunbc-global-census")
+    gunbc.github_app_acquisition.RegistrationNotEstablished { reason: _ } => false
   }
 }
 
 test fn w_an_adoption_row_and_a_handoff_with_one_slug_and_different_app_ids_conflict() -> Bool {
-  let handoff = acquisition_record_from_document(
+  let handoff = gunbc.github_app_acquisition.acquisition_record_from_document(
     path: ".gunbc/probe.identity",
-    content_document: custody_identity_document(issuance: probe_issuance),
+    content_document: gunbc.github_app_acquisition.custody_identity_document(issuance: probe_issuance),
   )
-  match reconcile_acquisition_record(
-    declared: AppAcquired { app_id: GitHubAppId { value: 9 }, slug: "gunbc-global-census" as NonEmptyStr },
+  match gunbc.github_app_acquisition.reconcile_acquisition_record(
+    declared: (gunbc.github_app_acquisition.AppAcquired { app_id: (extdeps.github.app.GitHubAppId { value: 9 }), slug: "gunbc-global-census" as std.types.NonEmptyStr }),
     from_handoff: Present { value: handoff },
   ) {
-    AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
       (da.value == 9) && (ha.value == 4242) && ((d as String) == (h as String))
-    AcquisitionRecordRead { record: _, source: _ } => false
-    AcquisitionRecordUnparseable { path: _, cause: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: _, source: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: _, cause: _ } => false
   }
 }
 
 test fn w_permission_access_round_trips_and_refuses_a_foreign_access() -> Bool {
-  match permission_access_from_wire(name: permission_access_wire_name(access: AppAccessWrite) as String) {
-    Absent => false
+  match extdeps.github.app.permission_access_from_wire(name: extdeps.github.app.permission_access_wire_name(access: extdeps.github.app.AppAccessWrite) as String) {
+    std.optional.Absent => false
     Present { value: v } =>
-      (v == AppAccessWrite)
-        && match permission_access_from_wire(name: "admin") { Absent => true  Present { value: _ } => false }
+      (v == extdeps.github.app.AppAccessWrite)
+        && match extdeps.github.app.permission_access_from_wire(name: "admin") { std.optional.Absent => true  Present { value: _ } => false }
   }
 }
 
 test fn w_permission_map_decode_refuses_an_unreadable_access() -> Bool {
-  match observed_permissions_from_wire_map(m: { "contents": "read", "administration": "admin" }) {
-    ObservedPermissionAccessUnreadable { wire_name: n, access: a } =>
+  match extdeps.github.app.observed_permissions_from_wire_map(m: { "contents": "read", "administration": "admin" }) {
+    extdeps.github.app.ObservedPermissionAccessUnreadable { wire_name: n, access: a } =>
       ((n as String) == "administration") && (a == "admin")
-    ObservedPermissionsDecoded { permissions: _ } => false
-    ObservedPermissionKeyUnanswered { wire_name: _ } => false
+    extdeps.github.app.ObservedPermissionsDecoded { permissions: _ } => false
+    extdeps.github.app.ObservedPermissionKeyUnanswered { wire_name: _ } => false
   }
 }
 
 test fn w_permission_map_decode_reads_every_declared_axis() -> Bool {
-  match observed_permissions_from_wire_map(m: declared_permission_wire_map) {
-    ObservedPermissionsDecoded { permissions: ps } =>
-      (count(ps) == count(census_app_permissions))
-        && match permission_agreement(declared: census_app_permissions, observed: ps) {
-          PermissionsAgree => true
-          PermissionAxisMissing { axis: _ } => false
-          PermissionAxisWeaker { axis: _, declared: _, observed: _ } => false
+  match extdeps.github.app.observed_permissions_from_wire_map(m: declared_permission_wire_map) {
+    extdeps.github.app.ObservedPermissionsDecoded { permissions: ps } =>
+      (count(ps) == count(gunbc.github_app_acquisition.census_app_permissions))
+        && match gunbc.github_app_acquisition.permission_agreement(declared: gunbc.github_app_acquisition.census_app_permissions, observed: ps) {
+          gunbc.github_app_acquisition.PermissionsAgree => true
+          gunbc.github_app_acquisition.PermissionAxisMissing { axis: _ } => false
+          gunbc.github_app_acquisition.PermissionAxisWeaker { axis: _, declared: _, observed: _ } => false
         }
-    ObservedPermissionAccessUnreadable { wire_name: _, access: _ } => false
-    ObservedPermissionKeyUnanswered { wire_name: _ } => false
+    extdeps.github.app.ObservedPermissionAccessUnreadable { wire_name: _, access: _ } => false
+    extdeps.github.app.ObservedPermissionKeyUnanswered { wire_name: _ } => false
   }
 }
 
 test fn w_permission_agreement_is_directional() -> Bool {
-  let extra_is_not_drift = match permission_agreement(
-    declared: [GitHubAppPermission { name: ContentsAxis, access: AppAccessRead }],
+  let extra_is_not_drift = match gunbc.github_app_acquisition.permission_agreement(
+    declared: [(extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessRead })],
     observed: [
-      ObservedGitHubPermission { name: ObservedGitHubPermissionName { wire_name: "contents" }, access: AppAccessWrite },
-      ObservedGitHubPermission { name: ObservedGitHubPermissionName { wire_name: "issues" }, access: AppAccessRead },
+      (extdeps.github.app.ObservedGitHubPermission { name: (extdeps.github.app.ObservedGitHubPermissionName { wire_name: "contents" }), access: extdeps.github.app.AppAccessWrite }),
+      (extdeps.github.app.ObservedGitHubPermission { name: (extdeps.github.app.ObservedGitHubPermissionName { wire_name: "issues" }), access: extdeps.github.app.AppAccessRead }),
     ],
   ) {
-    PermissionsAgree => true
-    PermissionAxisMissing { axis: _ } => false
-    PermissionAxisWeaker { axis: _, declared: _, observed: _ } => false
+    gunbc.github_app_acquisition.PermissionsAgree => true
+    gunbc.github_app_acquisition.PermissionAxisMissing { axis: _ } => false
+    gunbc.github_app_acquisition.PermissionAxisWeaker { axis: _, declared: _, observed: _ } => false
   }
-  let weaker_is_drift = match permission_agreement(
-    declared: [GitHubAppPermission { name: ContentsAxis, access: AppAccessWrite }],
-    observed: [ObservedGitHubPermission { name: ObservedGitHubPermissionName { wire_name: "contents" }, access: AppAccessRead }],
+  let weaker_is_drift = match gunbc.github_app_acquisition.permission_agreement(
+    declared: [(extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessWrite })],
+    observed: [(extdeps.github.app.ObservedGitHubPermission { name: (extdeps.github.app.ObservedGitHubPermissionName { wire_name: "contents" }), access: extdeps.github.app.AppAccessRead })],
   ) {
-    PermissionAxisWeaker { axis: a, declared: d, observed: o } =>
-      (a == ContentsAxis) && (d == AppAccessWrite) && (o == AppAccessRead)
-    PermissionsAgree => false
-    PermissionAxisMissing { axis: _ } => false
+    gunbc.github_app_acquisition.PermissionAxisWeaker { axis: a, declared: d, observed: o } =>
+      (a == extdeps.github.app.ContentsAxis) && (d == extdeps.github.app.AppAccessWrite) && (o == extdeps.github.app.AppAccessRead)
+    gunbc.github_app_acquisition.PermissionsAgree => false
+    gunbc.github_app_acquisition.PermissionAxisMissing { axis: _ } => false
   }
-  let missing_is_drift = match permission_agreement(
-    declared: [GitHubAppPermission { name: AdministrationAxis, access: AppAccessRead }],
+  let missing_is_drift = match gunbc.github_app_acquisition.permission_agreement(
+    declared: [(extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.AdministrationAxis, access: extdeps.github.app.AppAccessRead })],
     observed: [],
   ) {
-    PermissionAxisMissing { axis: a } => a == AdministrationAxis
-    PermissionsAgree => false
-    PermissionAxisWeaker { axis: _, declared: _, observed: _ } => false
+    gunbc.github_app_acquisition.PermissionAxisMissing { axis: a } => a == extdeps.github.app.AdministrationAxis
+    gunbc.github_app_acquisition.PermissionsAgree => false
+    gunbc.github_app_acquisition.PermissionAxisWeaker { axis: _, declared: _, observed: _ } => false
   }
   extra_is_not_drift && weaker_is_drift && missing_is_drift
 }
 
 test fn w_webhook_event_round_trips_and_refuses_an_unmodeled_event() -> Bool {
-  match webhook_event_from_wire(name: webhook_event_wire_name(event: WebhookInstallationRepositories) as String) {
-    Absent => false
+  match extdeps.github.app.webhook_event_from_wire(name: extdeps.github.app.webhook_event_wire_name(event: extdeps.github.app.WebhookInstallationRepositories) as String) {
+    std.optional.Absent => false
     Present { value: v } =>
-      (v == WebhookInstallationRepositories)
-        && match webhook_event_from_wire(name: "package") { Absent => true  Present { value: _ } => false }
+      (v == extdeps.github.app.WebhookInstallationRepositories)
+        && match extdeps.github.app.webhook_event_from_wire(name: "package") { std.optional.Absent => true  Present { value: _ } => false }
   }
 }
 
 test fn w_visibility_folds_to_the_wire_bool_in_both_directions() -> Bool {
-  app_visibility_wire_bool(v: AppPublic) && !app_visibility_wire_bool(v: AppPrivateToOwner)
+  extdeps.github.app.app_visibility_wire_bool(v: extdeps.github.app.AppPublic) && !extdeps.github.app.app_visibility_wire_bool(v: extdeps.github.app.AppPrivateToOwner)
 }
 
 test fn w_acquired_and_agreeing_is_noop_which_is_the_adoption() -> Bool {
-  let classified = classify_census_app(
-    policy: EnsureMayApply,
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureMayApply,
     record: acquired_record,
-    observation: AppRecordObserved { record: agreeing_record },
-    code: Present { value: "a-live-code" as GitHubAppManifestCode },
+    observation: gunbc.github_app_acquisition.AppRecordObserved { record: agreeing_record },
+    code: Present { value: "a-live-code" as extdeps.github.app.GitHubAppManifestCode },
   )
   match classified.decision {
-    Noop => classified.verdict == Converged
-    Apply { plan: _ } => false
-    Refuse { reason: _ } => false
+    std.upsert_decision.Noop => classified.verdict == std.upsert_decision.Converged
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: _ } => false
   }
 }
 
 test fn w_acquired_but_absent_refuses_rather_than_minting_a_second_app() -> Bool {
-  let classified = classify_census_app(
-    policy: EnsureMayApply,
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureMayApply,
     record: acquired_record,
-    observation: AppRecordAbsent,
-    code: Present { value: "a-live-code" as GitHubAppManifestCode },
+    observation: gunbc.github_app_acquisition.AppRecordAbsent,
+    code: Present { value: "a-live-code" as extdeps.github.app.GitHubAppManifestCode },
   )
   match classified.decision {
-    Refuse { reason: r } =>
-      (classified.verdict == Conflict)
+    std.upsert_decision.Refuse { reason: r } =>
+      (classified.verdict == std.upsert_decision.Conflict)
         && string_contains(s: r as String, pattern: "would mint a SECOND App")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
 test fn w_never_acquired_but_a_public_app_answers_is_a_conflict() -> Bool {
-  let classified = classify_census_app(
-    policy: EnsureMayApply,
-    record: AppNeverAcquired,
-    observation: AppRecordObserved { record: agreeing_record },
-    code: Present { value: "a-live-code" as GitHubAppManifestCode },
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureMayApply,
+    record: gunbc.github_app_acquisition.AppNeverAcquired,
+    observation: gunbc.github_app_acquisition.AppRecordObserved { record: agreeing_record },
+    code: Present { value: "a-live-code" as extdeps.github.app.GitHubAppManifestCode },
   )
   match classified.decision {
-    Refuse { reason: _ } => classified.verdict == Conflict
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Refuse { reason: _ } => classified.verdict == std.upsert_decision.Conflict
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
 test fn w_never_acquired_with_a_code_applies_and_carries_the_custody_sites() -> Bool {
-  let classified = classify_census_app(
-    policy: EnsureMayApply,
-    record: AppNeverAcquired,
-    observation: AppNotYetAddressable,
-    code: Present { value: "a-live-code" as GitHubAppManifestCode },
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureMayApply,
+    record: gunbc.github_app_acquisition.AppNeverAcquired,
+    observation: gunbc.github_app_acquisition.AppNotYetAddressable,
+    code: Present { value: "a-live-code" as extdeps.github.app.GitHubAppManifestCode },
   )
   match classified.decision {
-    Apply { plan: p } =>
-      (classified.verdict == Absent)
+    std.upsert_decision.Apply { plan: p } =>
+      (classified.verdict == std.upsert_decision.Absent)
         && ((p.code as String) == "a-live-code")
-        && ((p.custody_name as String) == (census_app_identity.name as String))
+        && ((p.custody_name as String) == (gunbc.github_app_acquisition.census_app_identity.name as String))
         && ((p.custody.pem.secret as String) == "github-app-gunbc-global-census-pem")
         && ((p.custody.webhook_secret.secret as String) == "github-app-gunbc-global-census-webhook-secret")
-    Noop => false
-    Refuse { reason: _ } => false
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Refuse { reason: _ } => false
   }
 }
 
 test fn w_never_acquired_without_a_code_refuses_and_names_the_human_step() -> Bool {
-  let classified = classify_census_app(
-    policy: EnsureMayApply,
-    record: AppNeverAcquired,
-    observation: AppNotYetAddressable,
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureMayApply,
+    record: gunbc.github_app_acquisition.AppNeverAcquired,
+    observation: gunbc.github_app_acquisition.AppNotYetAddressable,
     code: none,
   )
   match classified.decision {
-    Refuse { reason: r } =>
-      (classified.verdict == Absent)
+    std.upsert_decision.Refuse { reason: r } =>
+      (classified.verdict == std.upsert_decision.Absent)
         && string_contains(s: r as String, pattern: "app_registration_submit_intervention")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
 test fn w_observe_only_never_applies() -> Bool {
-  let classified = classify_census_app(
-    policy: EnsureObserveOnly,
-    record: AppNeverAcquired,
-    observation: AppNotYetAddressable,
-    code: Present { value: "a-live-code" as GitHubAppManifestCode },
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureObserveOnly,
+    record: gunbc.github_app_acquisition.AppNeverAcquired,
+    observation: gunbc.github_app_acquisition.AppNotYetAddressable,
+    code: Present { value: "a-live-code" as extdeps.github.app.GitHubAppManifestCode },
   )
   match classified.decision {
-    Refuse { reason: _ } => true
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Refuse { reason: _ } => true
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
 test fn w_permission_drift_on_a_live_app_refuses_and_says_why() -> Bool {
-  let classified = classify_census_app(
-    policy: EnsureMayApply,
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureMayApply,
     record: acquired_record,
-    observation: AppRecordObserved {
+    observation: gunbc.github_app_acquisition.AppRecordObserved {
       record: public_record(
         slug: "gunbc-global-census",
         permissions: { "metadata": "read", "contents": "read", "issues": "read", "pull_requests": "read", "checks": "read" },
         events: declared_event_wire_list,
       )
     },
-    code: Present { value: "a-live-code" as GitHubAppManifestCode },
+    code: Present { value: "a-live-code" as extdeps.github.app.GitHubAppManifestCode },
   )
   match classified.decision {
-    Refuse { reason: r } =>
-      (classified.verdict == Drifted)
+    std.upsert_decision.Refuse { reason: r } =>
+      (classified.verdict == std.upsert_decision.Drifted)
         && string_contains(s: r as String, pattern: "does not hold declared permission actions")
         && string_contains(s: r as String, pattern: "cannot edit one")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
 test fn w_an_unreadable_public_read_is_inaccessible_not_absent() -> Bool {
-  let classified = classify_census_app(
-    policy: EnsureMayApply,
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureMayApply,
     record: acquired_record,
-    observation: AppRecordUnreadable { reason: "network" as NonEmptyStr },
-    code: Present { value: "a-live-code" as GitHubAppManifestCode },
+    observation: gunbc.github_app_acquisition.AppRecordUnreadable { reason: "network" as std.types.NonEmptyStr },
+    code: Present { value: "a-live-code" as extdeps.github.app.GitHubAppManifestCode },
   )
   match classified.decision {
-    Refuse { reason: _ } => classified.verdict == Inaccessible
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Refuse { reason: _ } => classified.verdict == std.upsert_decision.Inaccessible
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
 test fn w_a_404_becomes_absent_and_a_401_becomes_unreadable() -> Bool {
-  let absent = match observe_census_app(
-    outcome: RestRefused { refusal: RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" } },
+  let absent = match gunbc.github_app_acquisition.observe_census_app(
+    outcome: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" }) }),
   ) {
-    AppRecordAbsent => true
-    AppRecordObserved { record: _ } => false
-    AppRecordUnreadable { reason: _ } => false
-    AppNotYetAddressable => false
+    gunbc.github_app_acquisition.AppRecordAbsent => true
+    gunbc.github_app_acquisition.AppRecordObserved { record: _ } => false
+    gunbc.github_app_acquisition.AppRecordUnreadable { reason: _ } => false
+    gunbc.github_app_acquisition.AppNotYetAddressable => false
   }
-  let unreadable = match observe_census_app(
-    outcome: RestRefused { refusal: RestStatusRefused { status: 401, body: "{\"message\":\"Bad credentials\"}" } },
+  let unreadable = match gunbc.github_app_acquisition.observe_census_app(
+    outcome: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 401, body: "{\"message\":\"Bad credentials\"}" }) }),
   ) {
-    AppRecordUnreadable { reason: r } => string_contains(s: r as String, pattern: "401")
-    AppRecordAbsent => false
-    AppRecordObserved { record: _ } => false
-    AppNotYetAddressable => false
+    gunbc.github_app_acquisition.AppRecordUnreadable { reason: r } => string_contains(s: r as String, pattern: "401")
+    gunbc.github_app_acquisition.AppRecordAbsent => false
+    gunbc.github_app_acquisition.AppRecordObserved { record: _ } => false
+    gunbc.github_app_acquisition.AppNotYetAddressable => false
   }
-  let reached = match observe_census_app(outcome: RestRefused { refusal: RestTransportRefused { cause: "dns" as NonEmptyStr } }) {
-    AppRecordUnreadable { reason: _ } => true
-    AppRecordAbsent => false
-    AppRecordObserved { record: _ } => false
-    AppNotYetAddressable => false
+  let reached = match gunbc.github_app_acquisition.observe_census_app(outcome: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestTransportRefused { cause: "dns" as std.types.NonEmptyStr }) })) {
+    gunbc.github_app_acquisition.AppRecordUnreadable { reason: _ } => true
+    gunbc.github_app_acquisition.AppRecordAbsent => false
+    gunbc.github_app_acquisition.AppRecordObserved { record: _ } => false
+    gunbc.github_app_acquisition.AppNotYetAddressable => false
   }
   absent && unreadable && reached
 }
 
 test fn w_read_address_is_absent_before_the_first_acquisition() -> Bool {
-  let before = match census_app_read_address(record: AppNeverAcquired) {
-    ReadNotAddressable => true
-    ReadAddressedAt { slug: _ } => false
+  let before = match gunbc.github_app_acquisition.census_app_read_address(record: gunbc.github_app_acquisition.AppNeverAcquired) {
+    gunbc.github_app_acquisition.ReadNotAddressable => true
+    gunbc.github_app_acquisition.ReadAddressedAt { slug: _ } => false
   }
-  let after = match census_app_read_address(record: acquired_record) {
-    ReadAddressedAt { slug: s } => (s as String) == "gunbc-global-census"
-    ReadNotAddressable => false
+  let after = match gunbc.github_app_acquisition.census_app_read_address(record: acquired_record) {
+    gunbc.github_app_acquisition.ReadAddressedAt { slug: s } => (s as String) == "gunbc-global-census"
+    gunbc.github_app_acquisition.ReadNotAddressable => false
   }
   before && after
 }
 
-fn conversion(slug: String, client_id: String) -> GitHubAppManifestConversion {
-  GitHubAppManifestConversion {
+fn conversion(slug: String, client_id: String) -> extdeps.github.app.GitHubAppManifestConversion {
+  extdeps.github.app.GitHubAppManifestConversion {
     id: 4242,
     slug: slug,
     node_id: "MDM6QXBwNDI0Mg==",
-    name: census_app_name as String,
+    name: gunbc.github_app_acquisition.census_app_name as String,
     owner: probe_owner,
     html_url: "https://github.com/apps/gunbc-global-census",
     permissions: declared_permission_wire_map,
@@ -1351,185 +1127,185 @@ fn conversion(slug: String, client_id: String) -> GitHubAppManifestConversion {
   }
 }
 
-data issued_conversion: GitHubAppManifestConversion = conversion(slug: "gunbc-global-census", client_id: "Iv1.deadbeef")
+data issued_conversion: extdeps.github.app.GitHubAppManifestConversion = conversion(slug: "gunbc-global-census", client_id: "Iv1.deadbeef")
 
 test fn w_a_404_on_the_conversion_is_a_spent_code_not_a_missing_app() -> Bool {
-  match classify_census_app_exchange(
-    outcome: RestRefused { refusal: RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" } },
+  match gunbc.github_app_acquisition.classify_census_app_exchange(
+    outcome: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" }) }),
   ) {
-    Answered { answer: ExchangeCodeNotLive { body: b }, running: _ } => string_contains(s: b, pattern: "Not Found")
-    Answered { answer: ExchangeIssued { issuance: _ }, running: _ } => false
-    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
-    Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
-    Uncertain { cause: _ } => false
-    ProvenNotSent { cause: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeCodeNotLive { body: b }, running: _ } => string_contains(s: b, pattern: "Not Found")
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeIssued { issuance: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeRefused { reason: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
+    std.delivery.Uncertain { cause: _ } => false
+    std.delivery.ProvenNotSent { cause: _ } => false
   }
 }
 
 test fn w_an_unreached_conversion_is_commit_ambiguous_and_warns_about_the_key() -> Bool {
-  match classify_census_app_exchange(
-    outcome: RestRefused { refusal: RestTransportRefused { cause: "connection reset" as NonEmptyStr } },
+  match gunbc.github_app_acquisition.classify_census_app_exchange(
+    outcome: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestTransportRefused { cause: "connection reset" as std.types.NonEmptyStr }) }),
   ) {
-    Uncertain { cause: d } =>
+    std.delivery.Uncertain { cause: d } =>
       string_contains(s: d as String, pattern: "may or may not have landed")
         && string_contains(s: d as String, pattern: "READ THE ACCOUNT'S GitHub Apps SETTINGS BEFORE RETRYING")
         && string_contains(s: d as String, pattern: "connection reset")
-    Answered { answer: ExchangeIssued { issuance: _ }, running: _ } => false
-    Answered { answer: ExchangeCodeNotLive { body: _ }, running: _ } => false
-    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
-    Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
-    ProvenNotSent { cause: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeIssued { issuance: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeCodeNotLive { body: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeRefused { reason: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
+    std.delivery.ProvenNotSent { cause: _ } => false
   }
 }
 
 test fn w_an_undecodable_conversion_body_warns_that_the_key_was_in_it() -> Bool {
-  match classify_census_app_exchange(
-    outcome: RestRefused { refusal: RestBodyUndecodable { status: 201, cause: "unexpected field" as NonEmptyStr } },
+  match gunbc.github_app_acquisition.classify_census_app_exchange(
+    outcome: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestBodyUndecodable { status: 201, cause: "unexpected field" as std.types.NonEmptyStr }) }),
   ) {
-    Uncertain { cause: d } =>
+    std.delivery.Uncertain { cause: d } =>
       string_contains(s: d as String, pattern: "no endpoint will return it again")
         && string_contains(s: d as String, pattern: "unexpected field")
-    Answered { answer: ExchangeIssued { issuance: _ }, running: _ } => false
-    Answered { answer: ExchangeCodeNotLive { body: _ }, running: _ } => false
-    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
-    Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
-    ProvenNotSent { cause: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeIssued { issuance: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeCodeNotLive { body: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeRefused { reason: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
+    std.delivery.ProvenNotSent { cause: _ } => false
   }
 }
 
 test fn w_a_credential_refusal_before_dispatch_is_a_proven_non_dispatch() -> Bool {
-  match classify_census_app_exchange(
-    outcome: RestRefused { refusal: rest_credential_absent(evidence: "GITHUB_APP_PRIVATE_KEY" as NonEmptyStr, profile: "test", action: "convert the manifest code") },
+  match gunbc.github_app_acquisition.classify_census_app_exchange(
+    outcome: (extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.rest_credential_absent(evidence: "GITHUB_APP_PRIVATE_KEY" as std.types.NonEmptyStr, profile: "test", action: "convert the manifest code") }),
   ) {
-    ProvenNotSent { cause: _ } => true
-    Answered { answer: _, running: _ } => false
-    Uncertain { cause: _ } => false
+    std.delivery.ProvenNotSent { cause: _ } => true
+    std.delivery.Answered { answer: _, running: _ } => false
+    std.delivery.Uncertain { cause: _ } => false
   }
 }
 
 test fn w_a_201_with_no_slug_is_incomplete_rather_than_issued() -> Bool {
-  match classify_census_app_exchange(outcome: RestAnswered { answer: conversion(slug: "", client_id: "Iv1.x") }) {
-    Answered { answer: ExchangeReplyIncomplete { issuance: i }, running: _ } =>
+  match gunbc.github_app_acquisition.classify_census_app_exchange(outcome: (extdeps.transports.rest.RestAnswered { answer: conversion(slug: "", client_id: "Iv1.x") })) {
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeReplyIncomplete { issuance: i }, running: _ } =>
       match i {
-        IssuanceSlugEmpty => true
-        IssuanceRead { issuance: _ } => false
-        IssuanceClientIdEmpty => false
+        extdeps.github.app.IssuanceSlugEmpty => true
+        extdeps.github.app.IssuanceRead { issuance: _ } => false
+        extdeps.github.app.IssuanceClientIdEmpty => false
       }
-    Answered { answer: ExchangeIssued { issuance: _ }, running: _ } => false
-    Answered { answer: ExchangeCodeNotLive { body: _ }, running: _ } => false
-    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
-    Uncertain { cause: _ } => false
-    ProvenNotSent { cause: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeIssued { issuance: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeCodeNotLive { body: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeRefused { reason: _ }, running: _ } => false
+    std.delivery.Uncertain { cause: _ } => false
+    std.delivery.ProvenNotSent { cause: _ } => false
   }
 }
 
 test fn w_a_201_issues_the_credential_once_with_its_app_id_and_slug() -> Bool {
-  match classify_census_app_exchange(outcome: RestAnswered { answer: issued_conversion }) {
-    Answered { answer: ExchangeIssued { issuance: i }, running: _ } =>
+  match gunbc.github_app_acquisition.classify_census_app_exchange(outcome: (extdeps.transports.rest.RestAnswered { answer: issued_conversion })) {
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeIssued { issuance: i }, running: _ } =>
       match i {
-        CredentialIssuedOnce { app_id: id, slug: s, pem: _, webhook_secret: ws, client_id: cid, client_secret: _ } =>
+        extdeps.github.app.CredentialIssuedOnce { app_id: id, slug: s, pem: _, webhook_secret: ws, client_id: cid, client_secret: _ } =>
           (id.value == 4242)
             && ((s as String) == "gunbc-global-census")
             && ((cid as String) == "Iv1.deadbeef")
-            && match ws { Present { value: _ } => true  Absent => false }
+            && match ws { Present { value: _ } => true  std.optional.Absent => false }
       }
-    Answered { answer: ExchangeCodeNotLive { body: _ }, running: _ } => false
-    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
-    Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
-    Uncertain { cause: _ } => false
-    ProvenNotSent { cause: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeCodeNotLive { body: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeRefused { reason: _ }, running: _ } => false
+    std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
+    std.delivery.Uncertain { cause: _ } => false
+    std.delivery.ProvenNotSent { cause: _ } => false
   }
 }
 
-data probe_issuance: GitHubAppCredentialIssuance = CredentialIssuedOnce {
-  app_id: GitHubAppId { value: 4242 },
+data probe_issuance: extdeps.github.app.GitHubAppCredentialIssuance = extdeps.github.app.CredentialIssuedOnce {
+  app_id: extdeps.github.app.GitHubAppId { value: 4242 },
   slug: census_slug,
   pem: "-----BEGIN RSA PRIVATE KEY-----" as Secret,
   webhook_secret: Present { value: "WEBHOOK-SECRET-BYTES" as Secret },
-  client_id: "Iv1.deadbeef" as NonEmptyStr,
+  client_id: "Iv1.deadbeef" as std.types.NonEmptyStr,
   client_secret: "CLIENT-SECRET-BYTES" as Secret,
 }
 
 test fn w_a_successful_exchange_does_not_converge_without_the_readback() -> Bool {
-  match census_app_readback(issuance: probe_issuance, observation: AppRecordAbsent) {
-    ReadbackUnavailable { reason: r } =>
+  match gunbc.github_app_acquisition.census_app_readback(issuance: probe_issuance, observation: gunbc.github_app_acquisition.AppRecordAbsent) {
+    gunbc.github_app_acquisition.ReadbackUnavailable { reason: r } =>
       string_contains(s: r as String, pattern: "not evidence that it landed")
-    ReadbackConverged { record: _ } => false
-    ReadbackDisagrees { agreement: _ } => false
+    gunbc.github_app_acquisition.ReadbackConverged { record: _ } => false
+    gunbc.github_app_acquisition.ReadbackDisagrees { agreement: _ } => false
   }
 }
 
 test fn w_a_readback_that_agrees_converges_onto_the_acquisition_record() -> Bool {
-  match census_app_readback(issuance: probe_issuance, observation: AppRecordObserved { record: agreeing_record }) {
-    ReadbackConverged { record: r } =>
+  match gunbc.github_app_acquisition.census_app_readback(issuance: probe_issuance, observation: (gunbc.github_app_acquisition.AppRecordObserved { record: agreeing_record })) {
+    gunbc.github_app_acquisition.ReadbackConverged { record: r } =>
       match r {
-        AppAcquired { app_id: id, slug: s } => (id.value == 4242) && ((s as String) == "gunbc-global-census")
-        AppNeverAcquired => false
+        gunbc.github_app_acquisition.AppAcquired { app_id: id, slug: s } => (id.value == 4242) && ((s as String) == "gunbc-global-census")
+        gunbc.github_app_acquisition.AppNeverAcquired => false
       }
-    ReadbackDisagrees { agreement: _ } => false
-    ReadbackUnavailable { reason: _ } => false
+    gunbc.github_app_acquisition.ReadbackDisagrees { agreement: _ } => false
+    gunbc.github_app_acquisition.ReadbackUnavailable { reason: _ } => false
   }
 }
 
 test fn w_a_readback_at_a_different_slug_disagrees() -> Bool {
-  match census_app_readback(
+  match gunbc.github_app_acquisition.census_app_readback(
     issuance: probe_issuance,
-    observation: AppRecordObserved {
+    observation: (gunbc.github_app_acquisition.AppRecordObserved {
       record: public_record(slug: "someone-elses-app", permissions: declared_permission_wire_map, events: declared_event_wire_list)
-    },
+    }),
   ) {
-    ReadbackDisagrees { agreement: a } =>
+    gunbc.github_app_acquisition.ReadbackDisagrees { agreement: a } =>
       match a {
-        AppIdentityDrift { expected_app_id: ei, observed_app_id: oi, expected_slug: e, observed_slug: o } =>
+        gunbc.github_app_acquisition.AppIdentityDrift { expected_app_id: ei, observed_app_id: oi, expected_slug: e, observed_slug: o } =>
           (ei.value == 4242) && (oi == 4242) && ((e as String) == "gunbc-global-census") && (o == "someone-elses-app")
-        AppAgreesWithManifest => false
-        AppPermissionDrift { agreement: _ } => false
-        AppPermissionsUnreadable { decode: _ } => false
+        gunbc.github_app_acquisition.AppAgreesWithManifest => false
+        gunbc.github_app_acquisition.AppPermissionDrift { agreement: _ } => false
+        gunbc.github_app_acquisition.AppPermissionsUnreadable { decode: _ } => false
       }
-    ReadbackConverged { record: _ } => false
-    ReadbackUnavailable { reason: _ } => false
+    gunbc.github_app_acquisition.ReadbackConverged { record: _ } => false
+    gunbc.github_app_acquisition.ReadbackUnavailable { reason: _ } => false
   }
 }
 
 test fn w_a_code_returned_with_a_foreign_state_is_refused_not_spent() -> Bool {
-  match admit_manifest_code(
-    issued: HandoffValueRead { value: "issued-nonce" as NonEmptyStr },
-    observed: HandoffValueRead { value: "someone-elses-nonce" as NonEmptyStr },
-    code: HandoffValueRead { value: "a-live-code" as NonEmptyStr },
+  match gunbc.github_app_acquisition.admit_manifest_code(
+    issued: (gunbc.github_app_acquisition.HandoffValueRead { value: "issued-nonce" as std.types.NonEmptyStr }),
+    observed: (gunbc.github_app_acquisition.HandoffValueRead { value: "someone-elses-nonce" as std.types.NonEmptyStr }),
+    code: (gunbc.github_app_acquisition.HandoffValueRead { value: "a-live-code" as std.types.NonEmptyStr }),
   ) {
-    ManifestCodeStateMismatch { issued: i, observed: o } =>
+    gunbc.github_app_acquisition.ManifestCodeStateMismatch { issued: i, observed: o } =>
       ((i as String) == "issued-nonce") && ((o as String) == "someone-elses-nonce")
-    ManifestCodeAdmitted { code: _ } => false
-    ManifestCodeUnavailable { reason: _ } => false
+    gunbc.github_app_acquisition.ManifestCodeAdmitted { code: _ } => false
+    gunbc.github_app_acquisition.ManifestCodeUnavailable { reason: _ } => false
   }
 }
 
 test fn w_a_code_returned_with_the_issued_state_is_admitted() -> Bool {
-  match admit_manifest_code(
-    issued: HandoffValueRead { value: "issued-nonce" as NonEmptyStr },
-    observed: HandoffValueRead { value: "issued-nonce" as NonEmptyStr },
-    code: HandoffValueRead { value: "a-live-code" as NonEmptyStr },
+  match gunbc.github_app_acquisition.admit_manifest_code(
+    issued: (gunbc.github_app_acquisition.HandoffValueRead { value: "issued-nonce" as std.types.NonEmptyStr }),
+    observed: (gunbc.github_app_acquisition.HandoffValueRead { value: "issued-nonce" as std.types.NonEmptyStr }),
+    code: (gunbc.github_app_acquisition.HandoffValueRead { value: "a-live-code" as std.types.NonEmptyStr }),
   ) {
-    ManifestCodeAdmitted { code: c } => (c as String) == "a-live-code"
-    ManifestCodeStateMismatch { issued: _, observed: _ } => false
-    ManifestCodeUnavailable { reason: _ } => false
+    gunbc.github_app_acquisition.ManifestCodeAdmitted { code: c } => (c as String) == "a-live-code"
+    gunbc.github_app_acquisition.ManifestCodeStateMismatch { issued: _, observed: _ } => false
+    gunbc.github_app_acquisition.ManifestCodeUnavailable { reason: _ } => false
   }
 }
 
 test fn w_a_missing_handoff_file_is_unavailable_rather_than_a_match() -> Bool {
-  match admit_manifest_code(
-    issued: HandoffValueRead { value: "issued-nonce" as NonEmptyStr },
-    observed: HandoffValueMissing { path: ".gunbc/observed", cause: "No such file" },
-    code: HandoffValueRead { value: "a-live-code" as NonEmptyStr },
+  match gunbc.github_app_acquisition.admit_manifest_code(
+    issued: (gunbc.github_app_acquisition.HandoffValueRead { value: "issued-nonce" as std.types.NonEmptyStr }),
+    observed: (gunbc.github_app_acquisition.HandoffValueMissing { path: ".gunbc/observed", cause: "No such file" }),
+    code: (gunbc.github_app_acquisition.HandoffValueRead { value: "a-live-code" as std.types.NonEmptyStr }),
   ) {
-    ManifestCodeUnavailable { reason: r } => string_contains(s: r, pattern: ".gunbc/observed")
-    ManifestCodeAdmitted { code: _ } => false
-    ManifestCodeStateMismatch { issued: _, observed: _ } => false
+    gunbc.github_app_acquisition.ManifestCodeUnavailable { reason: r } => string_contains(s: r, pattern: ".gunbc/observed")
+    gunbc.github_app_acquisition.ManifestCodeAdmitted { code: _ } => false
+    gunbc.github_app_acquisition.ManifestCodeStateMismatch { issued: _, observed: _ } => false
   }
 }
 
-fn installation_record(selection: String, permissions: Map<String, String>) -> GitHubAppInstallationRecord {
-  GitHubAppInstallationRecord {
+fn installation_record(selection: String, permissions: std.types.Map<String, String>) -> extdeps.github.app.GitHubAppInstallationRecord {
+  extdeps.github.app.GitHubAppInstallationRecord {
     id: 77,
     app_id: 4242,
     app_slug: "gunbc-global-census",
@@ -1542,75 +1318,75 @@ fn installation_record(selection: String, permissions: Map<String, String>) -> G
 }
 
 test fn w_installation_decode_reads_selection_permissions_and_url() -> Bool {
-  match installation_from_record(record: installation_record(selection: "selected", permissions: declared_permission_wire_map)) {
-    InstallationDecoded { installation: i } =>
+  match extdeps.github.app.installation_from_record(record: installation_record(selection: "selected", permissions: declared_permission_wire_map)) {
+    extdeps.github.app.InstallationDecoded { installation: i } =>
       (i.installation_id.value == 77)
         && (i.app_id.value == 4242)
-        && (i.repository_selection == SelectionSelected)
-        && (count(i.permissions) == count(census_app_permissions))
+        && (i.repository_selection == extdeps.github.app.SelectionSelected)
+        && (count(i.permissions) == count(gunbc.github_app_acquisition.census_app_permissions))
         && ((i.html_url.locator as String) == "github.com/settings/installations/77")
-    InstallationSelectionUnreadable { raw: _ } => false
-    InstallationPermissionsUnreadable { decode: _ } => false
-    InstallationSlugEmpty => false
-    InstallationHtmlUrlUnreadable { raw: _ } => false
+    extdeps.github.app.InstallationSelectionUnreadable { raw: _ } => false
+    extdeps.github.app.InstallationPermissionsUnreadable { decode: _ } => false
+    extdeps.github.app.InstallationSlugEmpty => false
+    extdeps.github.app.InstallationHtmlUrlUnreadable { raw: _ } => false
   }
 }
 
 test fn w_an_unreadable_repository_selection_refuses_rather_than_widening() -> Bool {
-  match installation_from_record(record: installation_record(selection: "some-new-mode", permissions: declared_permission_wire_map)) {
-    InstallationSelectionUnreadable { raw: r } => r == "some-new-mode"
-    InstallationDecoded { installation: _ } => false
-    InstallationPermissionsUnreadable { decode: _ } => false
-    InstallationSlugEmpty => false
-    InstallationHtmlUrlUnreadable { raw: _ } => false
+  match extdeps.github.app.installation_from_record(record: installation_record(selection: "some-new-mode", permissions: declared_permission_wire_map)) {
+    extdeps.github.app.InstallationSelectionUnreadable { raw: r } => r == "some-new-mode"
+    extdeps.github.app.InstallationDecoded { installation: _ } => false
+    extdeps.github.app.InstallationPermissionsUnreadable { decode: _ } => false
+    extdeps.github.app.InstallationSlugEmpty => false
+    extdeps.github.app.InstallationHtmlUrlUnreadable { raw: _ } => false
   }
 }
 
 test fn w_repository_selection_wire_names_are_the_documented_two() -> Bool {
-  ((repository_selection_wire_name(mode: SelectionAll) as String) == "all")
-    && ((repository_selection_wire_name(mode: SelectionSelected) as String) == "selected")
+  ((extdeps.github.app.repository_selection_wire_name(mode: extdeps.github.app.SelectionAll) as String) == "all")
+    && ((extdeps.github.app.repository_selection_wire_name(mode: extdeps.github.app.SelectionSelected) as String) == "selected")
 }
 
 test fn w_installation_token_request_renders_its_narrowings_and_names_its_endpoint() -> Bool {
-  let narrowed = GitHubInstallationTokenRequest {
-    installation_id: GitHubAppInstallationId { value: 77 },
-    repositories: SelectedRepositoryNames { names: ["gunbc" as NonEmptyStr] },
-    permissions: SelectedPermissions { permissions: [GitHubAppPermission { name: ContentsAxis, access: AppAccessRead }] },
+  let narrowed = extdeps.github.app.GitHubInstallationTokenRequest {
+    installation_id: extdeps.github.app.GitHubAppInstallationId { value: 77 },
+    repositories: extdeps.github.app.SelectedRepositoryNames { names: ["gunbc" as std.types.NonEmptyStr] },
+    permissions: extdeps.github.app.SelectedPermissions { permissions: [extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessRead }] },
   }
-  let omitted = GitHubInstallationTokenRequest {
-    installation_id: GitHubAppInstallationId { value: 77 },
-    repositories: RepositoryNarrowingOmitted,
-    permissions: PermissionNarrowingOmitted,
+  let omitted = extdeps.github.app.GitHubInstallationTokenRequest {
+    installation_id: extdeps.github.app.GitHubAppInstallationId { value: 77 },
+    repositories: extdeps.github.app.RepositoryNarrowingOmitted,
+    permissions: extdeps.github.app.PermissionNarrowingOmitted,
   }
-  (installation_token_request_body(request: narrowed)
+  (extdeps.github.app.installation_token_request_body(request: narrowed)
      == "{\"repositories\": [\"gunbc\"], \"permissions\": {\"contents\": \"read\"}}")
-    && (installation_token_request_body(request: omitted) == "{}")
-    && (installation_token_request_url(request: omitted)
+    && (extdeps.github.app.installation_token_request_body(request: omitted) == "{}")
+    && (extdeps.github.app.installation_token_request_url(request: omitted)
           == "https://api.github.com/app/installations/77/access_tokens")
 }
 
 test fn w_a_slug_that_escapes_the_handoff_directory_is_refused() -> Bool {
-  let traversal = match custody_handoff_addressing(name: "../../etc/evil" as NonEmptyStr) {
-    CustodyNameNotPathSafe { name: s } => (s as String) == "../../etc/evil"
-    CustodyAddressed { paths: _ } => false
+  let traversal = match gunbc.github_app_acquisition.custody_handoff_addressing(name: "../../etc/evil" as std.types.NonEmptyStr) {
+    gunbc.github_app_acquisition.CustodyNameNotPathSafe { name: s } => (s as String) == "../../etc/evil"
+    gunbc.github_app_acquisition.CustodyAddressed { paths: _ } => false
   }
-  let separator = match custody_handoff_addressing(name: "org/app" as NonEmptyStr) {
-    CustodyNameNotPathSafe { name: _ } => true
-    CustodyAddressed { paths: _ } => false
+  let separator = match gunbc.github_app_acquisition.custody_handoff_addressing(name: "org/app" as std.types.NonEmptyStr) {
+    gunbc.github_app_acquisition.CustodyNameNotPathSafe { name: _ } => true
+    gunbc.github_app_acquisition.CustodyAddressed { paths: _ } => false
   }
-  let dotted = !custody_name_is_path_safe(name: "app.name" as NonEmptyStr)
-  let ordinary = custody_name_is_path_safe(name: "gunbc-global-census" as NonEmptyStr)
+  let dotted = !gunbc.github_app_acquisition.custody_name_is_path_safe(name: "app.name" as std.types.NonEmptyStr)
+  let ordinary = gunbc.github_app_acquisition.custody_name_is_path_safe(name: "gunbc-global-census" as std.types.NonEmptyStr)
   traversal && separator && dotted && ordinary
 }
 
 test fn w_every_custody_path_sits_under_the_ignored_handoff_directory() -> Bool {
-  match custody_handoff_addressing(name: "gunbc-global-census" as NonEmptyStr) {
-    CustodyNameNotPathSafe { name: _ } => false
-    CustodyAddressed { paths: p } =>
-      starts_with(p.pem, prefix: concat(census_app_custody_handoff_directory, "/"))
-        && starts_with(p.client_secret, prefix: concat(census_app_custody_handoff_directory, "/"))
-        && starts_with(p.webhook_secret, prefix: concat(census_app_custody_handoff_directory, "/"))
-        && starts_with(p.identity, prefix: concat(census_app_custody_handoff_directory, "/"))
+  match gunbc.github_app_acquisition.custody_handoff_addressing(name: "gunbc-global-census" as std.types.NonEmptyStr) {
+    gunbc.github_app_acquisition.CustodyNameNotPathSafe { name: _ } => false
+    gunbc.github_app_acquisition.CustodyAddressed { paths: p } =>
+      starts_with(p.pem, prefix: concat(gunbc.github_app_acquisition.census_app_custody_handoff_directory, "/"))
+        && starts_with(p.client_secret, prefix: concat(gunbc.github_app_acquisition.census_app_custody_handoff_directory, "/"))
+        && starts_with(p.webhook_secret, prefix: concat(gunbc.github_app_acquisition.census_app_custody_handoff_directory, "/"))
+        && starts_with(p.identity, prefix: concat(gunbc.github_app_acquisition.census_app_custody_handoff_directory, "/"))
         && (p.pem != p.client_secret)
         && (p.pem != p.webhook_secret)
         && (p.pem != p.identity)
@@ -1618,78 +1394,78 @@ test fn w_every_custody_path_sits_under_the_ignored_handoff_directory() -> Bool 
 }
 
 test fn w_the_custody_identity_document_carries_the_record_edit_and_no_secret() -> Bool {
-  let doc = custody_identity_document(issuance: probe_issuance)
+  let doc = gunbc.github_app_acquisition.custody_identity_document(issuance: probe_issuance)
   string_contains(s: doc, pattern: "record=AppAcquired { app_id: GitHubAppId { value: 4242 }, slug: \"gunbc-global-census\" }")
     && string_contains(s: doc, pattern: "client_id=Iv1.deadbeef")
-    && string_contains(s: doc, pattern: concat("destination_pem_secret=", census_app_private_key_custody.secret as String))
+    && string_contains(s: doc, pattern: concat("destination_pem_secret=", gunbc.github_app_acquisition.census_app_private_key_custody.secret as String))
     && !string_contains(s: doc, pattern: "BEGIN RSA PRIVATE KEY")
     && !string_contains(s: doc, pattern: "CLIENT-SECRET-BYTES")
     && !string_contains(s: doc, pattern: "WEBHOOK-SECRET-BYTES")
 }
 
 test fn w_the_written_identity_document_parses_back_into_the_acquisition_record() -> Bool {
-  match acquisition_record_from_document(
+  match gunbc.github_app_acquisition.acquisition_record_from_document(
     path: ".gunbc/probe.identity",
-    content_document: custody_identity_document(issuance: probe_issuance),
+    content_document: gunbc.github_app_acquisition.custody_identity_document(issuance: probe_issuance),
   ) {
-    AcquisitionRecordRead { record: r, source: _ } =>
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: r, source: _ } =>
       match r {
-        AppAcquired { app_id: id, slug: s } =>
+        gunbc.github_app_acquisition.AppAcquired { app_id: id, slug: s } =>
           (id.value == 4242) && ((s as String) == "gunbc-global-census")
-        AppNeverAcquired => false
+        gunbc.github_app_acquisition.AppNeverAcquired => false
       }
-    AcquisitionRecordConflict { declared_app_id: _, declared_slug: _, handoff_app_id: _, handoff_slug: _ } => false
-    AcquisitionRecordUnparseable { path: _, cause: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: _, declared_slug: _, handoff_app_id: _, handoff_slug: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: _, cause: _ } => false
   }
 }
 
 test fn w_a_handoff_missing_its_app_id_refuses_rather_than_reading_as_never_acquired() -> Bool {
-  match acquisition_record_from_document(path: ".gunbc/probe.identity", content_document: "slug=gunbc-global-census\n") {
-    AcquisitionRecordUnparseable { path: _, cause: c } =>
+  match gunbc.github_app_acquisition.acquisition_record_from_document(path: ".gunbc/probe.identity", content_document: "slug=gunbc-global-census\n") {
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: _, cause: c } =>
       string_contains(s: c as String, pattern: "app_id")
-    AcquisitionRecordRead { record: _, source: _ } => false
-    AcquisitionRecordConflict { declared_app_id: _, declared_slug: _, handoff_app_id: _, handoff_slug: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: _, source: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: _, declared_slug: _, handoff_app_id: _, handoff_slug: _ } => false
   }
 }
 
 test fn w_an_adoption_row_and_a_handoff_naming_different_apps_conflict() -> Bool {
-  let handoff = acquisition_record_from_document(
+  let handoff = gunbc.github_app_acquisition.acquisition_record_from_document(
     path: ".gunbc/probe.identity",
-    content_document: custody_identity_document(issuance: probe_issuance),
+    content_document: gunbc.github_app_acquisition.custody_identity_document(issuance: probe_issuance),
   )
-  let conflicting = match reconcile_acquisition_record(
-    declared: AppAcquired { app_id: GitHubAppId { value: 9 }, slug: "some-other-app" as NonEmptyStr },
+  let conflicting = match gunbc.github_app_acquisition.reconcile_acquisition_record(
+    declared: (gunbc.github_app_acquisition.AppAcquired { app_id: (extdeps.github.app.GitHubAppId { value: 9 }), slug: "some-other-app" as std.types.NonEmptyStr }),
     from_handoff: Present { value: handoff },
   ) {
-    AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
       (da.value == 9) && ((d as String) == "some-other-app") && (ha.value == 4242) && ((h as String) == "gunbc-global-census")
-    AcquisitionRecordRead { record: _, source: _ } => false
-    AcquisitionRecordUnparseable { path: _, cause: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: _, source: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: _, cause: _ } => false
   }
-  let adoption_alone = match reconcile_acquisition_record(
-    declared: AppAcquired { app_id: GitHubAppId { value: 9 }, slug: "adopted-app" as NonEmptyStr },
+  let adoption_alone = match gunbc.github_app_acquisition.reconcile_acquisition_record(
+    declared: (gunbc.github_app_acquisition.AppAcquired { app_id: (extdeps.github.app.GitHubAppId { value: 9 }), slug: "adopted-app" as std.types.NonEmptyStr }),
     from_handoff: none,
   ) {
-    AcquisitionRecordRead { record: r, source: _ } =>
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: r, source: _ } =>
       match r {
-        AppAcquired { app_id: _, slug: s } => (s as String) == "adopted-app"
-        AppNeverAcquired => false
+        gunbc.github_app_acquisition.AppAcquired { app_id: _, slug: s } => (s as String) == "adopted-app"
+        gunbc.github_app_acquisition.AppNeverAcquired => false
       }
-    AcquisitionRecordConflict { declared_app_id: _, declared_slug: _, handoff_app_id: _, handoff_slug: _ } => false
-    AcquisitionRecordUnparseable { path: _, cause: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: _, declared_slug: _, handoff_app_id: _, handoff_slug: _ } => false
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: _, cause: _ } => false
   }
   conflicting && adoption_alone
 }
 
 test fn w_the_human_steps_are_separate_identities_keyed_on_the_app() -> Bool {
-  let submit = app_registration_submit_intervention(
-    identity: census_app_identity,
-    addressing: custody_handoff_addressing(name: census_app_identity.name),
+  let submit = gunbc.github_app_acquisition.app_registration_submit_intervention(
+    identity: gunbc.github_app_acquisition.census_app_identity,
+    addressing: gunbc.github_app_acquisition.custody_handoff_addressing(name: gunbc.github_app_acquisition.census_app_identity.name),
   )
-  let capture = app_registration_capture_intervention(identity: census_app_identity)
-  let supply = app_key_supply_intervention(identity: census_app_identity)
-  let install = app_installation_consent_intervention(
-    identity: census_app_identity,
+  let capture = gunbc.github_app_acquisition.app_registration_capture_intervention(identity: gunbc.github_app_acquisition.census_app_identity)
+  let supply = gunbc.github_app_acquisition.app_key_supply_intervention(identity: gunbc.github_app_acquisition.census_app_identity)
+  let install = gunbc.github_app_acquisition.app_installation_consent_intervention(
+    identity: gunbc.github_app_acquisition.census_app_identity,
     install_url: "https://github.com/apps/gunbc-global-census/installations/new",
   )
   ((install.identity as String) == "github-app-install-gunbc-global-census")
@@ -1698,17 +1474,17 @@ test fn w_the_human_steps_are_separate_identities_keyed_on_the_app() -> Bool {
     && ((capture.identity as String) == "github-app-capture-code-gunbc-global-census")
     && ((supply.identity as String) == "github-app-supply-pem-gunbc-global-census")
     && ((submit.identity as String) != (capture.identity as String))
-    && human_intervention_frequency_eq(a: submit.frequency, b: EveryProvision)
-    && human_intervention_frequency_eq(a: capture.frequency, b: EveryProvision)
+    && std.human_intervention.human_intervention_frequency_eq(a: submit.frequency, b: std.human_intervention.EveryProvision)
+    && std.human_intervention.human_intervention_frequency_eq(a: capture.frequency, b: std.human_intervention.EveryProvision)
     && ((submit.subject as String) == "gunbc-global-census")
 }
 
 test fn w_the_capture_step_declares_itself_a_choice_and_submit_declares_the_consent() -> Bool {
-  let capture = app_registration_capture_intervention(identity: census_app_identity)
-  let supply = app_key_supply_intervention(identity: census_app_identity)
-  let submit = app_registration_submit_intervention(
-    identity: census_app_identity,
-    addressing: custody_handoff_addressing(name: census_app_identity.name),
+  let capture = gunbc.github_app_acquisition.app_registration_capture_intervention(identity: gunbc.github_app_acquisition.census_app_identity)
+  let supply = gunbc.github_app_acquisition.app_key_supply_intervention(identity: gunbc.github_app_acquisition.census_app_identity)
+  let submit = gunbc.github_app_acquisition.app_registration_submit_intervention(
+    identity: gunbc.github_app_acquisition.census_app_identity,
+    addressing: gunbc.github_app_acquisition.custody_handoff_addressing(name: gunbc.github_app_acquisition.census_app_identity.name),
   )
   string_contains(s: capture.instruction as String, pattern: "A DECLARED CHOICE, NOT A LIMIT")
     && string_contains(s: capture.instruction as String, pattern: "redirect catcher")
@@ -1717,7 +1493,7 @@ test fn w_the_capture_step_declares_itself_a_choice_and_submit_declares_the_cons
 }
 
 test fn w_the_key_supply_step_asserts_no_provenance_only_the_observed_absence() -> Bool {
-  let supply = app_key_supply_intervention(identity: census_app_identity)
+  let supply = gunbc.github_app_acquisition.app_key_supply_intervention(identity: gunbc.github_app_acquisition.census_app_identity)
   let text = supply.instruction as String
   !string_contains(s: text, pattern: "created outside this converge")
     && !string_contains(s: text, pattern: "This App was created")
@@ -1727,79 +1503,79 @@ test fn w_the_key_supply_step_asserts_no_provenance_only_the_observed_absence() 
 }
 
 test fn w_every_handoff_path_derives_from_the_declared_custody_directory() -> Bool {
-  let prefix = concat(census_app_custody_handoff_directory, "/")
-  starts_with(census_app_state_path, prefix: prefix)
-    && starts_with(census_app_code_path, prefix: prefix)
-    && starts_with(census_app_observed_state_path, prefix: prefix)
-    && starts_with(installations_report_path(), prefix: prefix)
-    && (census_app_state_path != census_app_code_path)
-    && (census_app_code_path != census_app_observed_state_path)
+  let prefix = concat(gunbc.github_app_acquisition.census_app_custody_handoff_directory, "/")
+  starts_with(gunbc.instruments.github_app_acquire.census_app_state_path, prefix: prefix)
+    && starts_with(gunbc.instruments.github_app_acquire.census_app_code_path, prefix: prefix)
+    && starts_with(gunbc.instruments.github_app_acquire.census_app_observed_state_path, prefix: prefix)
+    && starts_with(gunbc.instruments.github_app_acquire.installations_report_path(), prefix: prefix)
+    && (gunbc.instruments.github_app_acquire.census_app_state_path != gunbc.instruments.github_app_acquire.census_app_code_path)
+    && (gunbc.instruments.github_app_acquire.census_app_code_path != gunbc.instruments.github_app_acquire.census_app_observed_state_path)
 }
 
 test fn w_the_installations_report_carries_the_count_and_a_token_request_per_installation() -> Bool {
-  let one = GitHubAppInstallation {
-    installation_id: GitHubAppInstallationId { value: 77 },
-    app_id: GitHubAppId { value: 4242 },
-    app_slug: "gunbc-global-census" as NonEmptyStr,
-    html_url: Uri { scheme: Https, locator: "github.com/settings/installations/77" as NonEmptyStr },
+  let one = extdeps.github.app.GitHubAppInstallation {
+    installation_id: extdeps.github.app.GitHubAppInstallationId { value: 77 },
+    app_id: extdeps.github.app.GitHubAppId { value: 4242 },
+    app_slug: "gunbc-global-census" as std.types.NonEmptyStr,
+    html_url: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/settings/installations/77" as std.types.NonEmptyStr },
     account: probe_owner,
-    repository_selection: SelectionAll,
+    repository_selection: extdeps.github.app.SelectionAll,
     permissions: [],
     subscribed_events: [],
   }
-  let report = installations_report(installations: [one])
+  let report = gunbc.instruments.github_app_acquire.installations_report(installations: [one])
   string_contains(s: report, pattern: "installations_on_first_page=1")
     && string_contains(s: report, pattern: "this is not the population")
     && string_contains(s: report, pattern: "https://api.github.com/app/installations/77/access_tokens")
     && string_contains(s: report, pattern: "selection all")
     && string_contains(s: report, pattern: "account gunb-ai")
-    && starts_with(installations_report(installations: []), prefix: "installations_on_first_page=0 ")
+    && starts_with(gunbc.instruments.github_app_acquire.installations_report(installations: []), prefix: "installations_on_first_page=0 ")
 }
 
 test fn w_uri_from_wire_refuses_a_bare_scheme_and_round_trips_a_real_url() -> Bool {
-  let bare = match uri_from_wire(url: "https://") { Absent => true  Present { value: _ } => false }
-  let relative = match uri_from_wire(url: "/apps/x") { Absent => true  Present { value: _ } => false }
-  let round_trip = match uri_from_wire(url: "https://github.com/gunb-ai/gunbc") {
-    Absent => false
+  let bare = match extdeps.uri.uri_from_wire(url: "https://") { std.optional.Absent => true  Present { value: _ } => false }
+  let relative = match extdeps.uri.uri_from_wire(url: "/apps/x") { std.optional.Absent => true  Present { value: _ } => false }
+  let round_trip = match extdeps.uri.uri_from_wire(url: "https://github.com/gunb-ai/gunbc") {
+    std.optional.Absent => false
     Present { value: u } =>
       ((u.locator as String) == "github.com/gunb-ai/gunbc")
-        && ((uri_wire(uri: u) as String) == "https://github.com/gunb-ai/gunbc")
+        && ((extdeps.uri.uri_wire(uri: u) as String) == "https://github.com/gunb-ai/gunbc")
   }
-  let scheme_text_inside_locator = match uri_from_wire(url: "https://x.example/redirect?to=https://y") {
-    Absent => false
-    Present { value: u } => (uri_wire(uri: u) as String) == "https://x.example/redirect?to=https://y"
+  let scheme_text_inside_locator = match extdeps.uri.uri_from_wire(url: "https://x.example/redirect?to=https://y") {
+    std.optional.Absent => false
+    Present { value: u } => (extdeps.uri.uri_wire(uri: u) as String) == "https://x.example/redirect?to=https://y"
   }
   bare && relative && round_trip && scheme_text_inside_locator
 }
 
 test fn w_first_duplicate_by_key_finds_the_second_occurrence_and_nothing_in_a_unique_list() -> Bool {
-  let found = match first_duplicate_by_key(xs: ["a", "b", "c", "b", "a"], key: x => x) {
+  let found = match std.list.first_duplicate_by_key(xs: ["a", "b", "c", "b", "a"], key: x => x) {
     Present { value: v } => v == "b"
-    Absent => false
+    std.optional.Absent => false
   }
-  let none_in_unique = match first_duplicate_by_key(xs: ["a", "b", "c"], key: x => x) {
-    Absent => true
+  let none_in_unique = match std.list.first_duplicate_by_key(xs: ["a", "b", "c"], key: x => x) {
+    std.optional.Absent => true
     Present { value: _ } => false
   }
-  let none_in_empty = match first_duplicate_by_key(xs: [], key: x => x) {
-    Absent => true
+  let none_in_empty = match std.list.first_duplicate_by_key(xs: [], key: x => x) {
+    std.optional.Absent => true
     Present { value: _ } => false
   }
-  let distinct_keys_are_not_duplicates = match first_duplicate_by_key(
-    xs: [GitHubAppPermission { name: ContentsAxis, access: AppAccessRead },
-         GitHubAppPermission { name: ContentsAxis, access: AppAccessWrite }],
-    key: p => permission_access_wire_name(access: p.access) as String,
+  let distinct_keys_are_not_duplicates = match std.list.first_duplicate_by_key(
+    xs: [(extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessRead }),
+         (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessWrite })],
+    key: p => extdeps.github.app.permission_access_wire_name(access: p.access) as String,
   ) {
-    Absent => true
+    std.optional.Absent => true
     Present { value: _ } => false
   }
   found && none_in_unique && none_in_empty && distinct_keys_are_not_duplicates
 }
 
 test fn w_registration_base_urls_are_built_from_uri_values() -> Bool {
-  ((uri_wire(uri: app_manifest_registration_base_uri(target: RegisterUnderAuthenticatedUser)) as String)
+  ((extdeps.uri.uri_wire(uri: extdeps.github.app.app_manifest_registration_base_uri(target: extdeps.github.app.RegisterUnderAuthenticatedUser)) as String)
      == "https://github.com/settings/apps/new")
-    && ((uri_wire(uri: app_manifest_registration_base_uri(
-          target: RegisterUnderOrganization { organization: "gunb-ai" as NonEmptyStr })) as String)
+    && ((extdeps.uri.uri_wire(uri: extdeps.github.app.app_manifest_registration_base_uri(
+          target: extdeps.github.app.RegisterUnderOrganization { organization: "gunb-ai" as std.types.NonEmptyStr })) as String)
      == "https://github.com/organizations/gunb-ai/settings/apps/new")
 }

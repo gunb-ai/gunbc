@@ -1,43 +1,19 @@
 module extdeps.rust.cargo_diagnostic
 
-import std.types { Bool, Int, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.rust.cargo_message { cargo_message_lines }
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonNull,
-  JsonBool,
-  JsonNumber,
-  JsonString,
-  JsonArray,
-  JsonObject
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/cargo/reference/external-tools.html#json-messages"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.rust.cargo_diagnostic",
       decl_name: "cargo_compiler_message_reason",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.rust.cargo_diagnostic.extdeps_external_authority_anchor,
@@ -93,36 +69,36 @@ type CargoDiagnosticScan
   | CargoDiagnosticCodeNotReadable { line_number: Int }
   | CargoDiagnosticSpanUnreadable { line_number: Int }
 
-fn cargo_diagnostic_string_value(v: JsonValue) -> String? {
+fn cargo_diagnostic_string_value(v: extdeps.languages.json.emit.JsonValue) -> String? {
   match v {
-    JsonString { value: s } => Present { value: s }
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonNumber { lexeme: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonString { value: s } => Present { value: s }
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn cargo_diagnostic_int_value(v: JsonValue) -> Int? {
+fn cargo_diagnostic_int_value(v: extdeps.languages.json.emit.JsonValue) -> Int? {
   match v {
-    JsonNumber { lexeme: l } => parse_int(s: l as String)
-    JsonString { value: _ } => none
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: l } => parse_int(s: l as String)
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn cargo_diagnostic_bool_value(v: JsonValue) -> Bool? {
+fn cargo_diagnostic_bool_value(v: extdeps.languages.json.emit.JsonValue) -> Bool? {
   match v {
-    JsonBool { value: b } => Present { value: b }
-    JsonString { value: _ } => none
-    JsonNull => none
-    JsonNumber { lexeme: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonBool { value: b } => Present { value: b }
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
@@ -130,29 +106,29 @@ type RustcCodeRead
   = RustcCodeRead { identity: RustcDiagnosticIdentity }
   | RustcCodeUnreadable
 
-fn cargo_diagnostic_identity(message: JsonValue) -> RustcCodeRead {
-  match json_object_unique_member(v: message, key: cargo_message_code_member) {
-    JsonMemberAbsent => RustcCodeRead { identity: RustcUncoded }
-    JsonMemberDuplicated { count: _ } => RustcCodeUnreadable
-    JsonMemberNotAnObject => RustcCodeUnreadable
-    JsonMemberFound { value: code_value } =>
+fn cargo_diagnostic_identity(message: extdeps.languages.json.emit.JsonValue) -> RustcCodeRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: message, key: cargo_message_code_member) {
+    extdeps.languages.json.parse.JsonMemberAbsent => RustcCodeRead { identity: RustcUncoded }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => RustcCodeUnreadable
+    extdeps.languages.json.parse.JsonMemberNotAnObject => RustcCodeUnreadable
+    extdeps.languages.json.parse.JsonMemberFound { value: code_value } =>
       match code_value {
-        JsonNull => RustcCodeRead { identity: RustcUncoded }
-        JsonObject { members: _ } =>
-          match json_object_unique_member(v: code_value, key: cargo_message_code_member) {
-            JsonMemberAbsent => RustcCodeUnreadable
-            JsonMemberDuplicated { count: _ } => RustcCodeUnreadable
-            JsonMemberNotAnObject => RustcCodeUnreadable
-            JsonMemberFound { value: inner } =>
+        extdeps.languages.json.emit.JsonNull => RustcCodeRead { identity: RustcUncoded }
+        extdeps.languages.json.emit.JsonObject { members: _ } =>
+          match extdeps.languages.json.parse.json_object_unique_member(v: code_value, key: cargo_message_code_member) {
+            extdeps.languages.json.parse.JsonMemberAbsent => RustcCodeUnreadable
+            extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => RustcCodeUnreadable
+            extdeps.languages.json.parse.JsonMemberNotAnObject => RustcCodeUnreadable
+            extdeps.languages.json.parse.JsonMemberFound { value: inner } =>
               match cargo_diagnostic_string_value(v: inner) {
                 Absent => RustcCodeUnreadable
                 Present { value: c } => RustcCodeRead { identity: RustcCoded { code: c } }
               }
           }
-        JsonString { value: _ } => RustcCodeUnreadable
-        JsonBool { value: _ } => RustcCodeUnreadable
-        JsonNumber { lexeme: _ } => RustcCodeUnreadable
-        JsonArray { elements: _ } => RustcCodeUnreadable
+        extdeps.languages.json.emit.JsonString { value: _ } => RustcCodeUnreadable
+        extdeps.languages.json.emit.JsonBool { value: _ } => RustcCodeUnreadable
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => RustcCodeUnreadable
+        extdeps.languages.json.emit.JsonArray { elements: _ } => RustcCodeUnreadable
       }
   }
 }
@@ -161,7 +137,7 @@ type RustcSpanRead
   = RustcSpanRead { location: RustcDiagnosticLocation }
   | RustcSpanUnreadable
 
-fn cargo_diagnostic_span_of(element: JsonValue) -> RustcSpanRead {
+fn cargo_diagnostic_span_of(element: extdeps.languages.json.emit.JsonValue) -> RustcSpanRead {
   match cargo_diagnostic_bool_value(v: span_member_or_null(element: element, key: cargo_span_primary_member)) {
     Absent => RustcSpanUnreadable
     Present { value: is_primary } =>
@@ -184,16 +160,16 @@ fn cargo_diagnostic_span_of(element: JsonValue) -> RustcSpanRead {
   }
 }
 
-fn span_member_or_null(element: JsonValue, key: String) -> JsonValue {
-  match json_object_unique_member(v: element, key: key) {
-    JsonMemberFound { value: v } => v
-    JsonMemberAbsent => JsonNull
-    JsonMemberDuplicated { count: _ } => JsonNull
-    JsonMemberNotAnObject => JsonNull
+fn span_member_or_null(element: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.json_object_unique_member(v: element, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } => v
+    extdeps.languages.json.parse.JsonMemberAbsent => extdeps.languages.json.emit.JsonNull
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => extdeps.languages.json.emit.JsonNull
+    extdeps.languages.json.parse.JsonMemberNotAnObject => extdeps.languages.json.emit.JsonNull
   }
 }
 
-fn cargo_diagnostic_fold_span(acc: RustcSpanRead, element: JsonValue) -> RustcSpanRead {
+fn cargo_diagnostic_fold_span(acc: RustcSpanRead, element: extdeps.languages.json.emit.JsonValue) -> RustcSpanRead {
   match acc {
     RustcSpanUnreadable => RustcSpanUnreadable
     RustcSpanRead { location: found } =>
@@ -204,41 +180,41 @@ fn cargo_diagnostic_fold_span(acc: RustcSpanRead, element: JsonValue) -> RustcSp
   }
 }
 
-fn cargo_diagnostic_location(message: JsonValue) -> RustcSpanRead {
-  match json_object_unique_member(v: message, key: cargo_message_spans_member) {
-    JsonMemberAbsent => RustcSpanRead { location: RustcSpanAbsent }
-    JsonMemberDuplicated { count: _ } => RustcSpanUnreadable
-    JsonMemberNotAnObject => RustcSpanUnreadable
-    JsonMemberFound { value: spans } =>
+fn cargo_diagnostic_location(message: extdeps.languages.json.emit.JsonValue) -> RustcSpanRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: message, key: cargo_message_spans_member) {
+    extdeps.languages.json.parse.JsonMemberAbsent => RustcSpanRead { location: RustcSpanAbsent }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => RustcSpanUnreadable
+    extdeps.languages.json.parse.JsonMemberNotAnObject => RustcSpanUnreadable
+    extdeps.languages.json.parse.JsonMemberFound { value: spans } =>
       match spans {
-        JsonArray { elements: els } =>
+        extdeps.languages.json.emit.JsonArray { elements: els } =>
           fold(
             els,
             init: RustcSpanRead { location: RustcSpanAbsent },
             f: (acc, element) => cargo_diagnostic_fold_span(acc: acc, element: element)
           )
-        JsonNull => RustcSpanUnreadable
-        JsonString { value: _ } => RustcSpanUnreadable
-        JsonBool { value: _ } => RustcSpanUnreadable
-        JsonNumber { lexeme: _ } => RustcSpanUnreadable
-        JsonObject { members: _ } => RustcSpanUnreadable
+        extdeps.languages.json.emit.JsonNull => RustcSpanUnreadable
+        extdeps.languages.json.emit.JsonString { value: _ } => RustcSpanUnreadable
+        extdeps.languages.json.emit.JsonBool { value: _ } => RustcSpanUnreadable
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => RustcSpanUnreadable
+        extdeps.languages.json.emit.JsonObject { members: _ } => RustcSpanUnreadable
       }
   }
 }
 
 fn cargo_diagnostic_member(
   scanned: CargoDiagnosticScan,
-  message: JsonValue,
+  message: extdeps.languages.json.emit.JsonValue,
   line_number: Int
 ) -> CargoDiagnosticScan {
   match scanned {
     CargoDiagnosticsRead { diagnostics: ds, lines_scanned: n, build_succeeded: ok, terminal_seen: seen } =>
-      match json_object_unique_member(v: message, key: cargo_message_level_member) {
-        JsonMemberAbsent => CargoDiagnosticLevelAbsent { line_number: line_number }
-        JsonMemberDuplicated { count: _ } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: message, key: cargo_message_level_member) {
+        extdeps.languages.json.parse.JsonMemberAbsent => CargoDiagnosticLevelAbsent { line_number: line_number }
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
           CargoDiagnosticMemberDuplicated { line_number: line_number, key: cargo_message_level_member }
-        JsonMemberNotAnObject => CargoDiagnosticLineNotAnObject { line_number: line_number }
-        JsonMemberFound { value: level_value } =>
+        extdeps.languages.json.parse.JsonMemberNotAnObject => CargoDiagnosticLineNotAnObject { line_number: line_number }
+        extdeps.languages.json.parse.JsonMemberFound { value: level_value } =>
           match cargo_diagnostic_string_value(v: level_value) {
             Absent => CargoDiagnosticLevelNotAString { line_number: line_number }
             Present { value: level } =>
@@ -248,11 +224,11 @@ fn cargo_diagnostic_member(
                   match cargo_diagnostic_location(message: message) {
                     RustcSpanUnreadable => CargoDiagnosticSpanUnreadable { line_number: line_number }
                     RustcSpanRead { location: location } =>
-                      match json_object_unique_member(v: message, key: cargo_message_message_member) {
-                        JsonMemberAbsent => CargoDiagnosticMessageAbsent { line_number: line_number }
-                        JsonMemberDuplicated { count: _ } => CargoDiagnosticMemberDuplicated { line_number: line_number, key: cargo_message_message_member }
-                        JsonMemberNotAnObject => CargoDiagnosticLineNotAnObject { line_number: line_number }
-                        JsonMemberFound { value: message_value } =>
+                      match extdeps.languages.json.parse.json_object_unique_member(v: message, key: cargo_message_message_member) {
+                        extdeps.languages.json.parse.JsonMemberAbsent => CargoDiagnosticMessageAbsent { line_number: line_number }
+                        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => CargoDiagnosticMemberDuplicated { line_number: line_number, key: cargo_message_message_member }
+                        extdeps.languages.json.parse.JsonMemberNotAnObject => CargoDiagnosticLineNotAnObject { line_number: line_number }
+                        extdeps.languages.json.parse.JsonMemberFound { value: message_value } =>
                           match cargo_diagnostic_string_value(v: message_value) {
                             Absent => CargoDiagnosticMessageAbsent { line_number: line_number }
                             Present { value: message_text } => CargoDiagnosticsRead {
@@ -291,29 +267,29 @@ fn cargo_diagnostic_member(
 }
 
 fn cargo_diagnostic_terminal(
-  doc: JsonValue,
+  doc: extdeps.languages.json.emit.JsonValue,
   diagnostics: List<RustcCodedDiagnostic>,
   lines_scanned: Int,
   line_number: Int
 ) -> CargoDiagnosticScan {
-  match json_object_unique_member(v: doc, key: cargo_build_finished_success_member) {
-    JsonMemberAbsent => CargoDiagnosticTerminalNotReadable { line_number: line_number }
-    JsonMemberDuplicated { count: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
-    JsonMemberNotAnObject => CargoDiagnosticTerminalNotReadable { line_number: line_number }
-    JsonMemberFound { value: v } =>
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: cargo_build_finished_success_member) {
+    extdeps.languages.json.parse.JsonMemberAbsent => CargoDiagnosticTerminalNotReadable { line_number: line_number }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => CargoDiagnosticTerminalNotReadable { line_number: line_number }
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonBool { value: b } =>
+        extdeps.languages.json.emit.JsonBool { value: b } =>
           CargoDiagnosticsRead {
             diagnostics: diagnostics,
             lines_scanned: lines_scanned,
             build_succeeded: b,
             terminal_seen: true
           }
-        JsonNull => CargoDiagnosticTerminalNotReadable { line_number: line_number }
-        JsonString { value: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
-        JsonNumber { lexeme: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
-        JsonArray { elements: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
-        JsonObject { members: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
+        extdeps.languages.json.emit.JsonNull => CargoDiagnosticTerminalNotReadable { line_number: line_number }
+        extdeps.languages.json.emit.JsonString { value: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
+        extdeps.languages.json.emit.JsonObject { members: _ } => CargoDiagnosticTerminalNotReadable { line_number: line_number }
       }
   }
 }
@@ -322,16 +298,16 @@ fn cargo_diagnostic_scan_line(state: CargoDiagnosticScan, line: String) -> Cargo
   match state {
     CargoDiagnosticsRead { diagnostics: ds, lines_scanned: n, build_succeeded: ok, terminal_seen: seen } => {
       let line_number = n + 1
-      match parse_json_document(s: line) {
-        JsonDocumentUnreadable { gap: _ } =>
+      match extdeps.languages.json.parse.parse_json_document(s: line) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } =>
           CargoDiagnosticLineUnparseable { line_number: line_number }
-        JsonDocumentParsed { value: doc } =>
-          match json_object_unique_member(v: doc, key: cargo_message_reason_member) {
-            JsonMemberNotAnObject => CargoDiagnosticLineNotAnObject { line_number: line_number }
-            JsonMemberAbsent => CargoDiagnosticReasonAbsent { line_number: line_number }
-            JsonMemberDuplicated { count: _ } =>
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+          match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: cargo_message_reason_member) {
+            extdeps.languages.json.parse.JsonMemberNotAnObject => CargoDiagnosticLineNotAnObject { line_number: line_number }
+            extdeps.languages.json.parse.JsonMemberAbsent => CargoDiagnosticReasonAbsent { line_number: line_number }
+            extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
               CargoDiagnosticMemberDuplicated { line_number: line_number, key: cargo_message_reason_member }
-            JsonMemberFound { value: reason_value } =>
+            extdeps.languages.json.parse.JsonMemberFound { value: reason_value } =>
               match cargo_diagnostic_string_value(v: reason_value) {
                 Absent => CargoDiagnosticReasonNotAString { line_number: line_number }
                 Present { value: reason } =>
@@ -350,12 +326,12 @@ fn cargo_diagnostic_scan_line(state: CargoDiagnosticScan, line: String) -> Cargo
                       terminal_seen: seen
                     }
                   } else {
-                    match json_object_unique_member(v: doc, key: cargo_message_message_member) {
-                      JsonMemberAbsent => CargoDiagnosticMessageAbsent { line_number: line_number }
-                      JsonMemberDuplicated { count: _ } =>
+                    match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: cargo_message_message_member) {
+                      extdeps.languages.json.parse.JsonMemberAbsent => CargoDiagnosticMessageAbsent { line_number: line_number }
+                      extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
                         CargoDiagnosticMemberDuplicated { line_number: line_number, key: cargo_message_message_member }
-                      JsonMemberNotAnObject => CargoDiagnosticLineNotAnObject { line_number: line_number }
-                      JsonMemberFound { value: message } =>
+                      extdeps.languages.json.parse.JsonMemberNotAnObject => CargoDiagnosticLineNotAnObject { line_number: line_number }
+                      extdeps.languages.json.parse.JsonMemberFound { value: message } =>
                         cargo_diagnostic_member(
                           scanned: CargoDiagnosticsRead {
                             diagnostics: ds,
@@ -394,7 +370,7 @@ fn cargo_scan_diagnostics(stdout: String) -> CargoDiagnosticScan {
   } else {
     cargo_scan_require_terminal(
       scanned: fold(
-        cargo_message_lines(stdout: stdout),
+        extdeps.rust.cargo_message.cargo_message_lines(stdout: stdout),
         init: CargoDiagnosticsRead {
           diagnostics: [],
           lines_scanned: 0,

@@ -1,80 +1,44 @@
 module test.claim.witness_exclusion_reconciliation
 
-import std.types { NonEmptyStr, List, bool_text }
 
-import std.witness_admission {
-  DiscoverySelection,
-  FalsifierSelfHostWet,
-  witness_cadence_has_scheduled_route
-}
-import gunbc.ci.ci_layer_roots {
-  WitnessExclusionRow,
-  BinWitnessWet,
-  QuarantineProbeExpectRed,
-  FalsifierRehomedBinWet,
-  FalsifierSubstrateLongLane,
-  NoConsumer,
-  OfflineLocalRecipe,
-  falsifier_self_host_wet_dark_lane_unclassified_rows,
-  falsifier_self_host_wet_dark_lane_population,
-  falsifier_self_host_wet_dark_lane_waiting_rows,
-  falsifier_self_host_wet_dark_lane_waiting_patterns,
-  witness_exclusion_row_mentions_wet_lane_dark_state,
-  witness_exclusion_row_waits_on_wet_lane_undarken
-}
-import v2.compiler.self_host.wet_receipt_enrollment {
-  dispatch_bijection_real_roster_red_enrolled_on_falsifier_self_host_wet
-}
-import v2.workflow.witness_admission {
-  witness_exclusion_rows_well_formed,
-  witness_exclusion_rows_well_formed_holds,
-  witness_exclusion_explicit_roster_rows_consistent,
-  witness_exclusion_explicit_roster_rows_consistent_holds,
-  witness_exclusion_falsifier_rows_consistent_holds,
-  witness_whole_tree_resolve_exclusion_concat_authority_holds,
-  witness_exclusion_frontier_carries_no_admission_holds
-}
-import std.realization_schedule { ScheduleWitnessEntry, CorpusWitnessKind }
-import v2.std.text { String }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 test fn witness_exclusion_frontier_reconciliation_holds() -> Bool {
-  witness_exclusion_rows_well_formed_holds()
-    && witness_exclusion_explicit_roster_rows_consistent_holds()
-    && witness_exclusion_falsifier_rows_consistent_holds()
-    && witness_whole_tree_resolve_exclusion_concat_authority_holds()
+  v2.workflow.witness_admission.witness_exclusion_rows_well_formed_holds()
+    && v2.workflow.witness_admission.witness_exclusion_explicit_roster_rows_consistent_holds()
+    && v2.workflow.witness_admission.witness_exclusion_falsifier_rows_consistent_holds()
+    && v2.workflow.witness_admission.witness_whole_tree_resolve_exclusion_concat_authority_holds()
 }
 
-fn synthetic_nonliteral_text(text: String) -> NonEmptyStr {
+fn synthetic_nonliteral_text(text: String) -> std.types.NonEmptyStr {
   concat(text, "")
 }
 
-fn synthetic_empty_condition(text: String) -> DissolutionCondition {
-  unbound_dissolution(description: synthetic_nonliteral_text(text: text))
+fn synthetic_empty_condition(text: String) -> std.dissolution.DissolutionCondition {
+  std.dissolution.unbound_dissolution(description: synthetic_nonliteral_text(text: text))
 }
 
-fn synthetic_row(pattern: String) -> WitnessExclusionRow {
-  WitnessExclusionRow {
+fn synthetic_row(pattern: String) -> gunbc.ci.ci_layer_roots.WitnessExclusionRow {
+  gunbc.ci.ci_layer_roots.WitnessExclusionRow {
     pattern: pattern,
-    classification: DiscoverySelection,
+    classification: std.witness_admission.DiscoverySelection,
     reason: "synthetic",
-    dissolution: unbound_dissolution(description: "synthetic")
+    dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
   }
 }
 
 test fn witness_exclusion_red_control_discovery_selection_row_reds() -> Bool {
-  let verdict = witness_exclusion_rows_well_formed(
+  let verdict = v2.workflow.witness_admission.witness_exclusion_rows_well_formed(
     rows: [synthetic_row(pattern: "synthetic_row.dag")]
   )
   verdict == false
 }
 
 test fn witness_exclusion_red_control_bare_nickname_row_reds() -> Bool {
-  witness_exclusion_rows_well_formed(
+  v2.workflow.witness_admission.witness_exclusion_rows_well_formed(
     rows: [
-      WitnessExclusionRow {
+      gunbc.ci.ci_layer_roots.WitnessExclusionRow {
         pattern: "synthetic_nickname.dag",
-        classification: OfflineLocalRecipe,
+        classification: std.witness_admission.OfflineLocalRecipe,
         reason: "",
         dissolution: synthetic_empty_condition(text: "")
       }
@@ -83,13 +47,13 @@ test fn witness_exclusion_red_control_bare_nickname_row_reds() -> Bool {
 }
 
 test fn witness_exclusion_red_control_unbacked_bin_wet_row_reds() -> Bool {
-  witness_exclusion_explicit_roster_rows_consistent(
+  v2.workflow.witness_admission.witness_exclusion_explicit_roster_rows_consistent(
     rows: [
-      WitnessExclusionRow {
+      gunbc.ci.ci_layer_roots.WitnessExclusionRow {
         pattern: "no_such_entry_anywhere.dag",
-        classification: BinWitnessWet,
+        classification: std.witness_admission.BinWitnessWet,
         reason: "synthetic",
-        dissolution: unbound_dissolution(description: "synthetic")
+        dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
       }
     ],
     bin_entries: [],
@@ -99,13 +63,13 @@ test fn witness_exclusion_red_control_unbacked_bin_wet_row_reds() -> Bool {
 }
 
 test fn witness_exclusion_red_control_unbacked_rehomed_row_reds() -> Bool {
-  witness_exclusion_explicit_roster_rows_consistent(
+  v2.workflow.witness_admission.witness_exclusion_explicit_roster_rows_consistent(
     rows: [
-      WitnessExclusionRow {
+      gunbc.ci.ci_layer_roots.WitnessExclusionRow {
         pattern: "no_such_rehomed_entry.dag",
-        classification: FalsifierRehomedBinWet,
+        classification: std.witness_admission.FalsifierRehomedBinWet,
         reason: "synthetic",
-        dissolution: unbound_dissolution(description: "synthetic")
+        dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
       }
     ],
     bin_entries: [],
@@ -115,13 +79,13 @@ test fn witness_exclusion_red_control_unbacked_rehomed_row_reds() -> Bool {
 }
 
 test fn witness_exclusion_red_control_unbacked_substrate_long_lane_row_reds() -> Bool {
-  witness_exclusion_explicit_roster_rows_consistent(
+  v2.workflow.witness_admission.witness_exclusion_explicit_roster_rows_consistent(
     rows: [
-      WitnessExclusionRow {
+      gunbc.ci.ci_layer_roots.WitnessExclusionRow {
         pattern: "no_such_substrate_long_entry.dag",
-        classification: FalsifierSubstrateLongLane,
+        classification: std.witness_admission.FalsifierSubstrateLongLane,
         reason: "synthetic",
-        dissolution: unbound_dissolution(description: "synthetic")
+        dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
       }
     ],
     bin_entries: [],
@@ -131,46 +95,46 @@ test fn witness_exclusion_red_control_unbacked_substrate_long_lane_row_reds() ->
 }
 
 test fn witness_exclusion_frontier_carries_no_quarantine_row_holds() -> Bool {
-  witness_exclusion_frontier_carries_no_admission_holds()
+  v2.workflow.witness_admission.witness_exclusion_frontier_carries_no_admission_holds()
 }
 
 test fn witness_exclusion_red_control_quarantine_row_in_path_carrier_reds() -> Bool {
-  witness_exclusion_rows_well_formed(
+  v2.workflow.witness_admission.witness_exclusion_rows_well_formed(
     rows: [
-      WitnessExclusionRow {
+      gunbc.ci.ci_layer_roots.WitnessExclusionRow {
         pattern: "synthetic_quarantined_file_test.dag",
-        classification: QuarantineProbeExpectRed,
+        classification: std.witness_admission.QuarantineProbeExpectRed,
         reason: "synthetic",
-        dissolution: unbound_dissolution(description: "synthetic")
+        dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
       }
     ]
   ) == false
 }
 
 test fn falsifier_self_host_wet_dark_lane_unclassified_rows_empty_holds() -> Bool {
-  falsifier_self_host_wet_dark_lane_unclassified_rows().length() == 0
+  gunbc.ci.ci_layer_roots.falsifier_self_host_wet_dark_lane_unclassified_rows().length() == 0
 }
 
 test fn falsifier_self_host_wet_dark_lane_population_matches_waiting_rows_holds() -> Bool {
-  falsifier_self_host_wet_dark_lane_population() == falsifier_self_host_wet_dark_lane_waiting_rows().length()
+  gunbc.ci.ci_layer_roots.falsifier_self_host_wet_dark_lane_population() == gunbc.ci.ci_layer_roots.falsifier_self_host_wet_dark_lane_waiting_rows().length()
 }
 
 test fn dispatch_bijection_real_roster_red_enrolled_on_falsifier_self_host_wet_holds() -> Bool {
-  dispatch_bijection_real_roster_red_enrolled_on_falsifier_self_host_wet()
+  v2.compiler.self_host.wet_receipt_enrollment.dispatch_bijection_real_roster_red_enrolled_on_falsifier_self_host_wet()
 }
 
 fn dispatch_bijection_real_roster_red_falsifier_self_host_wet_dark_note() -> String {
   concat(
     "R1 real-crate bijection enrollment (Lane D, gunbc#7825): falsifier_self_host_wet_has_scheduled_route=",
     concat(
-      bool_text(witness_cadence_has_scheduled_route(cadence: FalsifierSelfHostWet)),
+      std.types.bool_text(std.witness_admission.witness_cadence_has_scheduled_route(cadence: std.witness_admission.FalsifierSelfHostWet)),
       concat(
         " template_enrolled=",
         concat(
-          bool_text(dispatch_bijection_real_roster_red_enrolled_on_falsifier_self_host_wet()),
+          std.types.bool_text(v2.compiler.self_host.wet_receipt_enrollment.dispatch_bijection_real_roster_red_enrolled_on_falsifier_self_host_wet()),
           concat(
             " witness_identity=dag/test/claim/interpreter_dispatch_bijection_real_roster_witness.dag::interpreter_dispatch_bijection_real_roster_red_holds dark_lane_waiting_patterns=",
-            join(falsifier_self_host_wet_dark_lane_waiting_patterns(), ", ")
+            join(gunbc.ci.ci_layer_roots.falsifier_self_host_wet_dark_lane_waiting_patterns(), ", ")
           )
         )
       )
@@ -185,23 +149,23 @@ test fn dispatch_bijection_real_roster_red_falsifier_self_host_wet_note_names_wi
   )
 }
 
-fn synthetic_wet_lane_row(dissolution: DissolutionCondition) -> WitnessExclusionRow {
-  WitnessExclusionRow {
+fn synthetic_wet_lane_row(dissolution: std.dissolution.DissolutionCondition) -> gunbc.ci.ci_layer_roots.WitnessExclusionRow {
+  gunbc.ci.ci_layer_roots.WitnessExclusionRow {
     pattern: "synthetic_wet_lane_third_spelling_test.dag",
-    classification: OfflineLocalRecipe,
+    classification: std.witness_admission.OfflineLocalRecipe,
     reason: "synthetic",
     dissolution: dissolution
   }
 }
 
 test fn witness_exclusion_red_control_third_spelling_row_is_unclassified() -> Bool {
-  let row = synthetic_wet_lane_row(dissolution: unbound_dissolution(description: "falsifier_self_host_wet lane activates for this trigger"))
-  witness_exclusion_row_mentions_wet_lane_dark_state(row: row)
-    && !witness_exclusion_row_waits_on_wet_lane_undarken(row: row)
+  let row = synthetic_wet_lane_row(dissolution: std.dissolution.unbound_dissolution(description: "falsifier_self_host_wet lane activates for this trigger"))
+  gunbc.ci.ci_layer_roots.witness_exclusion_row_mentions_wet_lane_dark_state(row: row)
+    && !gunbc.ci.ci_layer_roots.witness_exclusion_row_waits_on_wet_lane_undarken(row: row)
 }
 
 test fn witness_exclusion_control_matched_row_is_not_flagged_unclassified() -> Bool {
-  let row = synthetic_wet_lane_row(dissolution: unbound_dissolution(description: "witness_cadence_has_scheduled_route(FalsifierSelfHostWet) returns true"))
-  witness_exclusion_row_mentions_wet_lane_dark_state(row: row)
-    && witness_exclusion_row_waits_on_wet_lane_undarken(row: row)
+  let row = synthetic_wet_lane_row(dissolution: std.dissolution.unbound_dissolution(description: "witness_cadence_has_scheduled_route(FalsifierSelfHostWet) returns true"))
+  gunbc.ci.ci_layer_roots.witness_exclusion_row_mentions_wet_lane_dark_state(row: row)
+    && gunbc.ci.ci_layer_roots.witness_exclusion_row_waits_on_wet_lane_undarken(row: row)
 }

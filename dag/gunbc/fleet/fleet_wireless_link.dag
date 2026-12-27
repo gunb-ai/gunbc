@@ -1,75 +1,39 @@
 module gunbc.fleet.fleet_wireless_link
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.algebra { trim }
-import std.optional { Present, Absent }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.iw {
-  IwPowerSave, IwPowerSaveOn, IwPowerSaveOff, iw_power_save_word,
-  IwPowerSaveRead, IwPowerSaveReadValue, IwPowerSaveUnreadable,
-  iw_power_save_of_getter, iw_power_save_get_argv, iw_power_save_set_argv,
-  IwLinkRead, IwLinkConnected, IwLinkNotConnected, IwLinkUnreadable,
-  iw_link_argv, iw_link_of_stdout,
-}
-import extdeps.networkmanager.nmcli {
-  NmWirelessPowersave, NmPowersaveDisable, NmPowersaveEnable, NmPowersaveDefault, nm_wireless_powersave_nick,
-  NmPowersaveRead, NmPowersaveReadValue, NmPowersaveUnreadable,
-  nm_wireless_powersave_property, nm_wireless_powersave_of_getter,
-  nmcli_connection_property_get_argv, nmcli_wireless_powersave_modify_argv,
-  NmRetryBudget, NmRetryGlobalDefault, NmRetryIndefinitely, NmRetryCount, nm_retry_budget_numeric,
-  NmRetryBudgetRead, NmRetryBudgetReadValue, NmRetryBudgetUnreadable,
-  nm_connection_auth_retries_property, nm_connection_autoconnect_retries_property,
-  nm_retry_budget_of_getter, nmcli_retry_budget_modify_argv,
-  NmActiveConnection, NmActiveConnectionRead, NmActiveConnectionOn, NmNoActiveConnection, NmActiveConnectionUnreadable,
-  nmcli_active_connections_argv, nm_active_connection_on,
-  NmDeviceStateRead, NmDeviceActivated, NmDeviceDisconnected, NmDeviceOtherState, NmDeviceStateUnreadable,
-  nmcli_device_state_get_argv, nm_device_state_of_getter,
-  nm_wireless_powersave_numeric, nm_keyfile_wireless_powersave_key, nm_wireless_ssid_property,
-  NmConnectionFilename, NmConnectionFilenameUnreadable, nmcli_connection_filenames_argv, nm_connection_filename_of,
-}
-import extdeps.netplan.netplan {
-  NmProfilePersistence, PersistedByNetplanYaml, PersistedByKeyfile, PersistedNowhere, nm_profile_persistence,
-  netplan_get_wifi_access_point_passthrough_argv, netplan_get_missing_path_answer, netplan_key_segment_addressable,
-  NetplanPassthroughRead, PassthroughValue, PassthroughKeyAbsent, netplan_passthrough_value,
-}
-import extdeps.systemd.journalctl { journalctl_kernel_current_boot_argv, journalctl_unit_current_boot_argv }
-import gunbc.spark.dgx_procurement { dgx_spark_procurement_intent }
-import gunbc.spark.host_effect_quiescence { ArgvRun, ArgvRan, ArgvLegDidNotRun, ArgvLegMayHaveRun }
 
 type WirelessPowerSaveIntent = PowerSaveDisabled | PowerSaveEnabled
 
-fn wireless_runtime_power_save_of(intent: WirelessPowerSaveIntent) -> IwPowerSave {
+fn wireless_runtime_power_save_of(intent: WirelessPowerSaveIntent) -> extdeps.iw.IwPowerSave {
   match intent {
-    PowerSaveDisabled => IwPowerSaveOff
-    PowerSaveEnabled => IwPowerSaveOn
+    PowerSaveDisabled => extdeps.iw.IwPowerSaveOff
+    PowerSaveEnabled => extdeps.iw.IwPowerSaveOn
   }
 }
 
-fn wireless_persisted_power_save_of(intent: WirelessPowerSaveIntent) -> NmWirelessPowersave {
+fn wireless_persisted_power_save_of(intent: WirelessPowerSaveIntent) -> extdeps.networkmanager.nmcli.NmWirelessPowersave {
   match intent {
-    PowerSaveDisabled => NmPowersaveDisable
-    PowerSaveEnabled => NmPowersaveEnable
+    PowerSaveDisabled => extdeps.networkmanager.nmcli.NmPowersaveDisable
+    PowerSaveEnabled => extdeps.networkmanager.nmcli.NmPowersaveEnable
   }
 }
 
 type WirelessLinkDesired {
-  host: HostIdentity
-  interface: NonEmptyStr
-  connection: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  interface: std.types.NonEmptyStr
+  connection: std.types.NonEmptyStr
   power_save: WirelessPowerSaveIntent
-  auth_retries: NmRetryBudget
-  autoconnect_retries: NmRetryBudget
+  auth_retries: extdeps.networkmanager.nmcli.NmRetryBudget
+  autoconnect_retries: extdeps.networkmanager.nmcli.NmRetryBudget
 }
 
-data spark_wireless_auth_retries: NmRetryBudget = NmRetryIndefinitely
+data spark_wireless_auth_retries: extdeps.networkmanager.nmcli.NmRetryBudget = extdeps.networkmanager.nmcli.NmRetryIndefinitely
 
-data spark_wireless_autoconnect_retries: NmRetryBudget = NmRetryIndefinitely
+data spark_wireless_autoconnect_retries: extdeps.networkmanager.nmcli.NmRetryBudget = extdeps.networkmanager.nmcli.NmRetryIndefinitely
 
-data dgx_spark_wireless_interface: NonEmptyStr = "wlP9s9" as NonEmptyStr
-data spark_lan_wireless_connection: NonEmptyStr = "Verizon_39TTYV" as NonEmptyStr
+data dgx_spark_wireless_interface: std.types.NonEmptyStr = "wlP9s9" as std.types.NonEmptyStr
+data spark_lan_wireless_connection: std.types.NonEmptyStr = "Verizon_39TTYV" as std.types.NonEmptyStr
 
-fn spark_wireless_link_desired(host: HostIdentity) -> WirelessLinkDesired {
+fn spark_wireless_link_desired(host: product.host_identity.HostIdentity) -> WirelessLinkDesired {
   WirelessLinkDesired {
     host: host,
     interface: dgx_spark_wireless_interface,
@@ -80,16 +44,16 @@ fn spark_wireless_link_desired(host: HostIdentity) -> WirelessLinkDesired {
   }
 }
 
-data wireless_link_desired_rows: List<WirelessLinkDesired> = []
+data wireless_link_desired_rows: std.types.List<WirelessLinkDesired> = []
 
-fn wireless_link_desired_for(host: HostIdentity) -> WirelessLinkDesired? {
-  first(filter(wireless_link_desired_rows, d => host_identity_eq(a: d.host, b: host)))
+fn wireless_link_desired_for(host: product.host_identity.HostIdentity) -> WirelessLinkDesired? {
+  first(filter(wireless_link_desired_rows, d => product.host_identity.host_identity_eq(a: d.host, b: host)))
 }
 
-fn wireless_link_uncovered_spark_hosts() -> List<HostIdentity> {
-  filter(dgx_spark_procurement_intent.reserved_identities, h => match wireless_link_desired_for(host: h) {
-    Present { value: _ } => false
-    Absent => true
+fn wireless_link_uncovered_spark_hosts() -> std.types.List<product.host_identity.HostIdentity> {
+  filter(gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.reserved_identities, h => match wireless_link_desired_for(host: h) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   })
 }
 
@@ -102,22 +66,22 @@ type JournalLineCount
   | JournalLineCountUnreadable { cause: String }
 
 type WirelessLinkObservation {
-  runtime: IwPowerSaveRead
-  persisted: NmPowersaveRead
-  active: NmActiveConnectionRead
-  auth_retries: NmRetryBudgetRead
-  autoconnect_retries: NmRetryBudgetRead
-  link: IwLinkRead
-  device: NmDeviceStateRead
+  runtime: extdeps.iw.IwPowerSaveRead
+  persisted: extdeps.networkmanager.nmcli.NmPowersaveRead
+  active: extdeps.networkmanager.nmcli.NmActiveConnectionRead
+  auth_retries: extdeps.networkmanager.nmcli.NmRetryBudgetRead
+  autoconnect_retries: extdeps.networkmanager.nmcli.NmRetryBudgetRead
+  link: extdeps.iw.IwLinkRead
+  device: extdeps.networkmanager.nmcli.NmDeviceStateRead
   disconnects: KernelDisconnectCount
   no_secrets_failures: JournalLineCount
   persistence: PersistedAuthorityRead
 }
 
 type PersistedAuthorityRead
-  = AuthorityNetplanMerged { provenance: NonEmptyStr, definition: NonEmptyStr, passthrough: String }
-  | AuthorityKeyfileUnmodeled { path: NonEmptyStr }
-  | AuthorityRuntimeOnly { path: NonEmptyStr }
+  = AuthorityNetplanMerged { provenance: std.types.NonEmptyStr, definition: std.types.NonEmptyStr, passthrough: String }
+  | AuthorityKeyfileUnmodeled { path: std.types.NonEmptyStr }
+  | AuthorityRuntimeOnly { path: std.types.NonEmptyStr }
   | AuthorityUnreadable { cause: String }
 
 type WirelessLinkStanding
@@ -129,10 +93,10 @@ type WirelessLinkStanding
 
 fn wireless_link_standing(o: WirelessLinkObservation) -> WirelessLinkStanding {
   match o.device {
-    NmDeviceStateUnreadable { text: t } => LinkStandingUnreadable { cause: t }
-    NmDeviceActivated => LinkActivated
-    NmDeviceOtherState { code: c } => LinkInOtherState { code: c }
-    NmDeviceDisconnected =>
+    extdeps.networkmanager.nmcli.NmDeviceStateUnreadable { text: t } => LinkStandingUnreadable { cause: t }
+    extdeps.networkmanager.nmcli.NmDeviceActivated => LinkActivated
+    extdeps.networkmanager.nmcli.NmDeviceOtherState { code: c } => LinkInOtherState { code: c }
+    extdeps.networkmanager.nmcli.NmDeviceDisconnected =>
       match o.no_secrets_failures {
         JournalLineCountUnreadable { cause: why } => LinkStandingUnreadable { cause: join(["device disconnected; NetworkManager journal unreadable: ", why], "") }
         JournalLineCountRead { count: n } => if n > 0 { LinkDisconnectedNoSecrets { failures: n } } else { LinkDisconnected }
@@ -140,85 +104,85 @@ fn wireless_link_standing(o: WirelessLinkObservation) -> WirelessLinkStanding {
   }
 }
 
-data networkmanager_unit: NonEmptyStr = "NetworkManager" as NonEmptyStr
+data networkmanager_unit: std.types.NonEmptyStr = "NetworkManager" as std.types.NonEmptyStr
 
 fn networkmanager_no_secrets_line_count(journal: String) -> Int {
   length(filter(split(s: journal, delimiter: "\n"), l => string_contains(s: l, pattern: "no secrets: No agents were available")))
 }
 
-fn argv_run_failure(run: ArgvRun) -> String? {
+fn argv_run_failure(run: gunbc.spark.host_effect_quiescence.ArgvRun) -> String? {
   match run {
-    ArgvLegDidNotRun { cause: c } => Present { value: join(["leg did not run: ", c], "") }
-    ArgvLegMayHaveRun { cause: c } => Present { value: join(["leg may have run, no result received (read back before retrying): ", c], "") }
-    ArgvRan { exit_code: code, stdout: _, stderr: err } =>
-      if code != 0 { Present { value: join(["exit=", to_string(code), " stderr=", trim(s: err)], "") } } else { none }
+    gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: c } => std.optional.Present { value: join(["leg did not run: ", c], "") }
+    gunbc.spark.host_effect_quiescence.ArgvLegMayHaveRun { cause: c } => std.optional.Present { value: join(["leg may have run, no result received (read back before retrying): ", c], "") }
+    gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: code, stdout: _, stderr: err } =>
+      if code != 0 { std.optional.Present { value: join(["exit=", to_string(code), " stderr=", std.algebra.trim(s: err)], "") } } else { none }
   }
 }
 
-fn argv_run_stdout(run: ArgvRun) -> String {
+fn argv_run_stdout(run: gunbc.spark.host_effect_quiescence.ArgvRun) -> String {
   match run {
-    ArgvLegDidNotRun { cause: _ } => ""
-    ArgvLegMayHaveRun { cause: _ } => ""
-    ArgvRan { exit_code: _, stdout: o, stderr: _ } => o
+    gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: _ } => ""
+    gunbc.spark.host_effect_quiescence.ArgvLegMayHaveRun { cause: _ } => ""
+    gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: _, stdout: o, stderr: _ } => o
   }
 }
 
-fn kernel_disconnect_line_count(interface: NonEmptyStr, kernel_log: String) -> Int {
+fn kernel_disconnect_line_count(interface: std.types.NonEmptyStr, kernel_log: String) -> Int {
   let pattern = join([interface as String, ": disconnect"], "")
   length(filter(split(s: kernel_log, delimiter: "\n"), l => string_contains(s: l, pattern: pattern)))
 }
 
-fn governing_profile(desired: WirelessLinkDesired, active: NmActiveConnectionRead) -> NmActiveConnection? {
+fn governing_profile(desired: WirelessLinkDesired, active: extdeps.networkmanager.nmcli.NmActiveConnectionRead) -> extdeps.networkmanager.nmcli.NmActiveConnection? {
   match active {
-    NmActiveConnectionOn { connection: c } => if c.name == (desired.connection as String) { Present { value: c } } else { none }
-    NmNoActiveConnection => none
-    NmActiveConnectionUnreadable { text: _ } => none
+    extdeps.networkmanager.nmcli.NmActiveConnectionOn { connection: c } => if c.name == (desired.connection as String) { std.optional.Present { value: c } } else { none }
+    extdeps.networkmanager.nmcli.NmNoActiveConnection => none
+    extdeps.networkmanager.nmcli.NmActiveConnectionUnreadable { text: _ } => none
   }
 }
 
-fn active_connection_text(r: NmActiveConnectionRead) -> String {
+fn active_connection_text(r: extdeps.networkmanager.nmcli.NmActiveConnectionRead) -> String {
   match r {
-    NmActiveConnectionOn { connection: c } => join([c.name, " (", c.uuid as String, ")"], "")
-    NmNoActiveConnection => "none"
-    NmActiveConnectionUnreadable { text: t } => join(["unreadable(", t, ")"], "")
+    extdeps.networkmanager.nmcli.NmActiveConnectionOn { connection: c } => join([c.name, " (", c.uuid as String, ")"], "")
+    extdeps.networkmanager.nmcli.NmNoActiveConnection => "none"
+    extdeps.networkmanager.nmcli.NmActiveConnectionUnreadable { text: t } => join(["unreadable(", t, ")"], "")
   }
 }
 
-fn persisted_property_run(profile: NmActiveConnection?, active: NmActiveConnectionRead, property: NonEmptyStr, run: fn(List<String>) -> ArgvRun) -> ArgvRun {
+fn persisted_property_run(profile: extdeps.networkmanager.nmcli.NmActiveConnection?, active: extdeps.networkmanager.nmcli.NmActiveConnectionRead, property: std.types.NonEmptyStr, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun) -> gunbc.spark.host_effect_quiescence.ArgvRun {
   match profile {
-    Present { value: c } => run(nmcli_connection_property_get_argv(connection: c.uuid, property: property))
-    Absent => ArgvLegDidNotRun { cause: join(["no governing profile to read: active on the interface is ", active_connection_text(r: active)], "") }
+    std.optional.Present { value: c } => run(extdeps.networkmanager.nmcli.nmcli_connection_property_get_argv(connection: c.uuid, property: property))
+    std.optional.Absent => gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: join(["no governing profile to read: active on the interface is ", active_connection_text(r: active)], "") }
   }
 }
 
-fn observe_persisted_authority(profile: NmActiveConnection?, active: NmActiveConnectionRead, run: fn(List<String>) -> ArgvRun) -> PersistedAuthorityRead {
+fn observe_persisted_authority(profile: extdeps.networkmanager.nmcli.NmActiveConnection?, active: extdeps.networkmanager.nmcli.NmActiveConnectionRead, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun) -> PersistedAuthorityRead {
   match profile {
-    Absent => AuthorityUnreadable { cause: join(["no governing profile: active on the interface is ", active_connection_text(r: active)], "") }
-    Present { value: c } => {
-      let listing = run(nmcli_connection_filenames_argv())
+    std.optional.Absent => AuthorityUnreadable { cause: join(["no governing profile: active on the interface is ", active_connection_text(r: active)], "") }
+    std.optional.Present { value: c } => {
+      let listing = run(extdeps.networkmanager.nmcli.nmcli_connection_filenames_argv())
       match argv_run_failure(run: listing) {
-        Present { value: why } => AuthorityUnreadable { cause: join(["profile FILENAME unreadable: ", why], "") }
-        Absent =>
-          match nm_connection_filename_of(uuid: c.uuid, stdout: argv_run_stdout(run: listing)) {
-            NmConnectionFilenameUnreadable { text: t } => AuthorityUnreadable { cause: join(["profile FILENAME unreadable: ", t], "") }
-            NmConnectionFilename { path: f } =>
-              match nm_profile_persistence(uuid: c.uuid, filename: f) {
-                PersistedByKeyfile { path: k } => AuthorityKeyfileUnmodeled { path: k }
-                PersistedNowhere { path: r } => AuthorityRuntimeOnly { path: r }
-                PersistedByNetplanYaml { yaml: y, definition: d } => {
-                  let ssid_run = run(nmcli_connection_property_get_argv(connection: c.uuid, property: nm_wireless_ssid_property))
+        std.optional.Present { value: why } => AuthorityUnreadable { cause: join(["profile FILENAME unreadable: ", why], "") }
+        std.optional.Absent =>
+          match extdeps.networkmanager.nmcli.nm_connection_filename_of(uuid: c.uuid, stdout: argv_run_stdout(run: listing)) {
+            extdeps.networkmanager.nmcli.NmConnectionFilenameUnreadable { text: t } => AuthorityUnreadable { cause: join(["profile FILENAME unreadable: ", t], "") }
+            extdeps.networkmanager.nmcli.NmConnectionFilename { path: f } =>
+              match extdeps.netplan.netplan.nm_profile_persistence(uuid: c.uuid, filename: f) {
+                extdeps.netplan.netplan.PersistedByKeyfile { path: k } => AuthorityKeyfileUnmodeled { path: k }
+                extdeps.netplan.netplan.PersistedNowhere { path: r } => AuthorityRuntimeOnly { path: r }
+                extdeps.netplan.netplan.PersistedByNetplanYaml { yaml: y, definition: d } => {
+                  let ssid_run = run(extdeps.networkmanager.nmcli.nmcli_connection_property_get_argv(connection: c.uuid, property: extdeps.networkmanager.nmcli.nm_wireless_ssid_property))
                   match argv_run_failure(run: ssid_run) {
-                    Present { value: why } => AuthorityUnreadable { cause: join(["SSID of ", c.uuid as String, " unreadable: ", why], "") }
-                    Absent => {
-                      let ssid = trim(s: argv_run_stdout(run: ssid_run))
-                      if !netplan_key_segment_addressable(segment: ssid) { AuthorityUnreadable { cause: join(["SSID `", ssid, "` of ", c.uuid as String, " is not addressable as one netplan key segment"], "") } }
+                    std.optional.Present { value: why } => AuthorityUnreadable { cause: join(["SSID of ", c.uuid as String, " unreadable: ", why], "") }
+                    std.optional.Absent => {
+                      let ssid = std.algebra.trim(s: argv_run_stdout(run: ssid_run))
+                      if !extdeps.netplan.netplan.netplan_key_segment_addressable(segment: ssid) { AuthorityUnreadable { cause: join(["SSID `", ssid, "` of ", c.uuid as String, " is not addressable as one netplan key segment"], "") } }
                       else {
-                        let read = run(netplan_get_wifi_access_point_passthrough_argv(definition: d, ssid: ssid as NonEmptyStr))
+                        let read = run(extdeps.netplan.netplan.netplan_get_wifi_access_point_passthrough_argv(definition: d, ssid: ssid as std.types.NonEmptyStr))
                         match argv_run_failure(run: read) {
-                          Present { value: why } => AuthorityUnreadable { cause: join(["netplan get for ", d as String, " failed: ", why], "") }
-                          Absent => {
-                            let out = trim(s: argv_run_stdout(run: read))
-                            if out == "" || out == (netplan_get_missing_path_answer as String) { AuthorityUnreadable { cause: join(["netplan get printed `", out, "` for the passthrough of ", d as String, " access point ", ssid, ": a wrong path and an absent map read alike, so this is unread, not defaults (profile written by ", y as String, ")"], "") } }
+                          std.optional.Present { value: why } => AuthorityUnreadable { cause: join(["netplan get for ", d as String, " failed: ", why], "") }
+                          std.optional.Absent => {
+                            let out = std.algebra.trim(s: argv_run_stdout(run: read))
+                            if out == "" || out == (extdeps.netplan.netplan.netplan_get_missing_path_answer as String) { AuthorityUnreadable { cause: join(["netplan get printed `", out, "` for the passthrough of ", d as String, " access point ", ssid, ": a wrong path and an absent map read alike, so this is unread, not defaults (profile written by ", y as String, ")"], "") } }
                             else { AuthorityNetplanMerged { provenance: y, definition: d, passthrough: argv_run_stdout(run: read) } }
                           }
                         }
@@ -233,127 +197,127 @@ fn observe_persisted_authority(profile: NmActiveConnection?, active: NmActiveCon
   }
 }
 
-fn persisted_authority_refusal(profile: NmActiveConnection, r: PersistedAuthorityRead) -> String? {
+fn persisted_authority_refusal(profile: extdeps.networkmanager.nmcli.NmActiveConnection, r: PersistedAuthorityRead) -> String? {
   match r {
-    AuthorityUnreadable { cause: why } => Present { value: join(["where profile ", profile.uuid as String, " persists is unreadable: ", why], "") }
-    AuthorityRuntimeOnly { path: f } => Present { value: join(["profile ", profile.uuid as String, " is loaded from ", f as String, ", which nothing regenerates or persists, so a converged setting would be lost at reboot"], "") }
-    AuthorityKeyfileUnmodeled { path: k } => Present { value: join(["profile ", profile.uuid as String, " persists in the keyfile ", k as String, ", a backend whose file is not read here, so the active profile agreeing does not establish the file on disk"], "") }
+    AuthorityUnreadable { cause: why } => std.optional.Present { value: join(["where profile ", profile.uuid as String, " persists is unreadable: ", why], "") }
+    AuthorityRuntimeOnly { path: f } => std.optional.Present { value: join(["profile ", profile.uuid as String, " is loaded from ", f as String, ", which nothing regenerates or persists, so a converged setting would be lost at reboot"], "") }
+    AuthorityKeyfileUnmodeled { path: k } => std.optional.Present { value: join(["profile ", profile.uuid as String, " persists in the keyfile ", k as String, ", a backend whose file is not read here, so the active profile agreeing does not establish the file on disk"], "") }
     AuthorityNetplanMerged { provenance: _, definition: _, passthrough: _ } => none
   }
 }
 
-fn persisted_authority_holds(r: PersistedAuthorityRead, key: NonEmptyStr, want: Int, upstream_default: Int) -> Bool {
+fn persisted_authority_holds(r: PersistedAuthorityRead, key: std.types.NonEmptyStr, want: Int, upstream_default: Int) -> Bool {
   match r {
     AuthorityKeyfileUnmodeled { path: _ } => false
     AuthorityNetplanMerged { provenance: _, definition: _, passthrough: t } =>
-      match netplan_passthrough_value(yaml: t, key: key) {
-        PassthroughValue { word: w } => w == to_string(want)
-        PassthroughKeyAbsent => want == upstream_default
+      match extdeps.netplan.netplan.netplan_passthrough_value(yaml: t, key: key) {
+        extdeps.netplan.netplan.PassthroughValue { word: w } => w == to_string(want)
+        extdeps.netplan.netplan.PassthroughKeyAbsent => want == upstream_default
       }
     AuthorityRuntimeOnly { path: _ } => false
     AuthorityUnreadable { cause: _ } => false
   }
 }
 
-fn observe_wireless_link(desired: WirelessLinkDesired, run: fn(List<String>) -> ArgvRun) -> WirelessLinkObservation {
-  let active_run = run(nmcli_active_connections_argv())
+fn observe_wireless_link(desired: WirelessLinkDesired, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun) -> WirelessLinkObservation {
+  let active_run = run(extdeps.networkmanager.nmcli.nmcli_active_connections_argv())
   let active = match argv_run_failure(run: active_run) {
-    Present { value: why } => NmActiveConnectionUnreadable { text: why }
-    Absent => nm_active_connection_on(interface: desired.interface, stdout: argv_run_stdout(run: active_run))
+    std.optional.Present { value: why } => extdeps.networkmanager.nmcli.NmActiveConnectionUnreadable { text: why }
+    std.optional.Absent => extdeps.networkmanager.nmcli.nm_active_connection_on(interface: desired.interface, stdout: argv_run_stdout(run: active_run))
   }
   let profile = governing_profile(desired: desired, active: active)
-  let runtime_run = run(iw_power_save_get_argv(interface: desired.interface))
-  let persisted_run = persisted_property_run(profile: profile, active: active, property: nm_wireless_powersave_property, run: run)
-  let auth_run = persisted_property_run(profile: profile, active: active, property: nm_connection_auth_retries_property, run: run)
-  let autoconnect_run = persisted_property_run(profile: profile, active: active, property: nm_connection_autoconnect_retries_property, run: run)
-  let link_run = run(iw_link_argv(interface: desired.interface))
-  let kernel_run = run(journalctl_kernel_current_boot_argv())
-  let device_run = run(nmcli_device_state_get_argv(interface: desired.interface))
-  let nm_journal_run = run(journalctl_unit_current_boot_argv(unit: networkmanager_unit))
+  let runtime_run = run(extdeps.iw.iw_power_save_get_argv(interface: desired.interface))
+  let persisted_run = persisted_property_run(profile: profile, active: active, property: extdeps.networkmanager.nmcli.nm_wireless_powersave_property, run: run)
+  let auth_run = persisted_property_run(profile: profile, active: active, property: extdeps.networkmanager.nmcli.nm_connection_auth_retries_property, run: run)
+  let autoconnect_run = persisted_property_run(profile: profile, active: active, property: extdeps.networkmanager.nmcli.nm_connection_autoconnect_retries_property, run: run)
+  let link_run = run(extdeps.iw.iw_link_argv(interface: desired.interface))
+  let kernel_run = run(extdeps.systemd.journalctl.journalctl_kernel_current_boot_argv())
+  let device_run = run(extdeps.networkmanager.nmcli.nmcli_device_state_get_argv(interface: desired.interface))
+  let nm_journal_run = run(extdeps.systemd.journalctl.journalctl_unit_current_boot_argv(unit: networkmanager_unit))
   let persistence = observe_persisted_authority(profile: profile, active: active, run: run)
   WirelessLinkObservation {
     persistence: persistence,
     active: active,
     auth_retries: match argv_run_failure(run: auth_run) {
-      Present { value: why } => NmRetryBudgetUnreadable { text: why }
-      Absent => nm_retry_budget_of_getter(stdout: argv_run_stdout(run: auth_run))
+      std.optional.Present { value: why } => extdeps.networkmanager.nmcli.NmRetryBudgetUnreadable { text: why }
+      std.optional.Absent => extdeps.networkmanager.nmcli.nm_retry_budget_of_getter(stdout: argv_run_stdout(run: auth_run))
     },
     autoconnect_retries: match argv_run_failure(run: autoconnect_run) {
-      Present { value: why } => NmRetryBudgetUnreadable { text: why }
-      Absent => nm_retry_budget_of_getter(stdout: argv_run_stdout(run: autoconnect_run))
+      std.optional.Present { value: why } => extdeps.networkmanager.nmcli.NmRetryBudgetUnreadable { text: why }
+      std.optional.Absent => extdeps.networkmanager.nmcli.nm_retry_budget_of_getter(stdout: argv_run_stdout(run: autoconnect_run))
     },
     device: match argv_run_failure(run: device_run) {
-      Present { value: why } => NmDeviceStateUnreadable { text: why }
-      Absent => nm_device_state_of_getter(stdout: argv_run_stdout(run: device_run))
+      std.optional.Present { value: why } => extdeps.networkmanager.nmcli.NmDeviceStateUnreadable { text: why }
+      std.optional.Absent => extdeps.networkmanager.nmcli.nm_device_state_of_getter(stdout: argv_run_stdout(run: device_run))
     },
     no_secrets_failures: match argv_run_failure(run: nm_journal_run) {
-      Present { value: why } => JournalLineCountUnreadable { cause: why }
-      Absent => JournalLineCountRead { count: networkmanager_no_secrets_line_count(journal: argv_run_stdout(run: nm_journal_run)) }
+      std.optional.Present { value: why } => JournalLineCountUnreadable { cause: why }
+      std.optional.Absent => JournalLineCountRead { count: networkmanager_no_secrets_line_count(journal: argv_run_stdout(run: nm_journal_run)) }
     },
     runtime: match argv_run_failure(run: runtime_run) {
-      Present { value: why } => IwPowerSaveUnreadable { text: why }
-      Absent => iw_power_save_of_getter(stdout: argv_run_stdout(run: runtime_run))
+      std.optional.Present { value: why } => extdeps.iw.IwPowerSaveUnreadable { text: why }
+      std.optional.Absent => extdeps.iw.iw_power_save_of_getter(stdout: argv_run_stdout(run: runtime_run))
     },
     persisted: match argv_run_failure(run: persisted_run) {
-      Present { value: why } => NmPowersaveUnreadable { text: why }
-      Absent => nm_wireless_powersave_of_getter(stdout: argv_run_stdout(run: persisted_run))
+      std.optional.Present { value: why } => extdeps.networkmanager.nmcli.NmPowersaveUnreadable { text: why }
+      std.optional.Absent => extdeps.networkmanager.nmcli.nm_wireless_powersave_of_getter(stdout: argv_run_stdout(run: persisted_run))
     },
     link: match argv_run_failure(run: link_run) {
-      Present { value: why } => IwLinkUnreadable { text: why }
-      Absent => iw_link_of_stdout(stdout: argv_run_stdout(run: link_run))
+      std.optional.Present { value: why } => extdeps.iw.IwLinkUnreadable { text: why }
+      std.optional.Absent => extdeps.iw.iw_link_of_stdout(stdout: argv_run_stdout(run: link_run))
     },
     disconnects: match argv_run_failure(run: kernel_run) {
-      Present { value: why } => DisconnectCountUnreadable { cause: why }
-      Absent => DisconnectCountRead { count: kernel_disconnect_line_count(interface: desired.interface, kernel_log: argv_run_stdout(run: kernel_run)) }
+      std.optional.Present { value: why } => DisconnectCountUnreadable { cause: why }
+      std.optional.Absent => DisconnectCountRead { count: kernel_disconnect_line_count(interface: desired.interface, kernel_log: argv_run_stdout(run: kernel_run)) }
     },
   }
 }
 
 type WirelessLinkPlan {
-  profile: NonEmptyStr
-  runtime: IwPowerSave?
-  persisted: NmWirelessPowersave?
-  auth_retries: NmRetryBudget?
-  autoconnect_retries: NmRetryBudget?
+  profile: std.types.NonEmptyStr
+  runtime: extdeps.iw.IwPowerSave?
+  persisted: extdeps.networkmanager.nmcli.NmWirelessPowersave?
+  auth_retries: extdeps.networkmanager.nmcli.NmRetryBudget?
+  autoconnect_retries: extdeps.networkmanager.nmcli.NmRetryBudget?
 }
 
-fn retry_budget_step(observed: NmRetryBudget, want: NmRetryBudget, authority_holds: Bool) -> NmRetryBudget? {
-  if nm_retry_budget_numeric(v: observed) == nm_retry_budget_numeric(v: want) && authority_holds { none } else { Present { value: want } }
+fn retry_budget_step(observed: extdeps.networkmanager.nmcli.NmRetryBudget, want: extdeps.networkmanager.nmcli.NmRetryBudget, authority_holds: Bool) -> extdeps.networkmanager.nmcli.NmRetryBudget? {
+  if extdeps.networkmanager.nmcli.nm_retry_budget_numeric(v: observed) == extdeps.networkmanager.nmcli.nm_retry_budget_numeric(v: want) && authority_holds { none } else { std.optional.Present { value: want } }
 }
 
-fn wireless_link_decide(desired: WirelessLinkDesired, observed: WirelessLinkObservation) -> UpsertDecision<WirelessLinkPlan> {
+fn wireless_link_decide(desired: WirelessLinkDesired, observed: WirelessLinkObservation) -> std.upsert_decision.UpsertDecision<WirelessLinkPlan> {
   let want_runtime = wireless_runtime_power_save_of(intent: desired.power_save)
   let want_persisted = wireless_persisted_power_save_of(intent: desired.power_save)
   match observed.active {
-    NmActiveConnectionUnreadable { text: t } => Refuse { reason: join(["the active profile on ", desired.interface as String, " is unreadable: ", t], "") as NonEmptyStr }
-    NmNoActiveConnection => Refuse { reason: join(["no profile is active on ", desired.interface as String, ", so the profile governing the link is unobservable"], "") as NonEmptyStr }
-    NmActiveConnectionOn { connection: c } =>
+    extdeps.networkmanager.nmcli.NmActiveConnectionUnreadable { text: t } => std.upsert_decision.Refuse { reason: join(["the active profile on ", desired.interface as String, " is unreadable: ", t], "") as std.types.NonEmptyStr }
+    extdeps.networkmanager.nmcli.NmNoActiveConnection => std.upsert_decision.Refuse { reason: join(["no profile is active on ", desired.interface as String, ", so the profile governing the link is unobservable"], "") as std.types.NonEmptyStr }
+    extdeps.networkmanager.nmcli.NmActiveConnectionOn { connection: c } =>
       if c.name != (desired.connection as String) {
-        Refuse { reason: join(["profile ", c.name, " (", c.uuid as String, ") governs ", desired.interface as String, ", not the desired ", desired.connection as String], "") as NonEmptyStr }
+        std.upsert_decision.Refuse { reason: join(["profile ", c.name, " (", c.uuid as String, ") governs ", desired.interface as String, ", not the desired ", desired.connection as String], "") as std.types.NonEmptyStr }
       } else {
         match persisted_authority_refusal(profile: c, r: observed.persistence) {
-          Present { value: why } => Refuse { reason: why as NonEmptyStr }
-          Absent =>
+          std.optional.Present { value: why } => std.upsert_decision.Refuse { reason: why as std.types.NonEmptyStr }
+          std.optional.Absent =>
         match observed.runtime {
-          IwPowerSaveUnreadable { text: t } => Refuse { reason: join(["runtime power save unreadable: ", t], "") as NonEmptyStr }
-          IwPowerSaveReadValue { value: rt } =>
+          extdeps.iw.IwPowerSaveUnreadable { text: t } => std.upsert_decision.Refuse { reason: join(["runtime power save unreadable: ", t], "") as std.types.NonEmptyStr }
+          extdeps.iw.IwPowerSaveReadValue { value: rt } =>
             match observed.persisted {
-              NmPowersaveUnreadable { text: t } => Refuse { reason: join(["persisted ", nm_wireless_powersave_property as String, " unreadable: ", t], "") as NonEmptyStr }
-              NmPowersaveReadValue { value: ps } =>
+              extdeps.networkmanager.nmcli.NmPowersaveUnreadable { text: t } => std.upsert_decision.Refuse { reason: join(["persisted ", extdeps.networkmanager.nmcli.nm_wireless_powersave_property as String, " unreadable: ", t], "") as std.types.NonEmptyStr }
+              extdeps.networkmanager.nmcli.NmPowersaveReadValue { value: ps } =>
                 match observed.auth_retries {
-                  NmRetryBudgetUnreadable { text: t } => Refuse { reason: join(["persisted ", nm_connection_auth_retries_property as String, " unreadable: ", t], "") as NonEmptyStr }
-                  NmRetryBudgetReadValue { value: ar } =>
+                  extdeps.networkmanager.nmcli.NmRetryBudgetUnreadable { text: t } => std.upsert_decision.Refuse { reason: join(["persisted ", extdeps.networkmanager.nmcli.nm_connection_auth_retries_property as String, " unreadable: ", t], "") as std.types.NonEmptyStr }
+                  extdeps.networkmanager.nmcli.NmRetryBudgetReadValue { value: ar } =>
                     match observed.autoconnect_retries {
-                      NmRetryBudgetUnreadable { text: t } => Refuse { reason: join(["persisted ", nm_connection_autoconnect_retries_property as String, " unreadable: ", t], "") as NonEmptyStr }
-                      NmRetryBudgetReadValue { value: acr } => {
+                      extdeps.networkmanager.nmcli.NmRetryBudgetUnreadable { text: t } => std.upsert_decision.Refuse { reason: join(["persisted ", extdeps.networkmanager.nmcli.nm_connection_autoconnect_retries_property as String, " unreadable: ", t], "") as std.types.NonEmptyStr }
+                      extdeps.networkmanager.nmcli.NmRetryBudgetReadValue { value: acr } => {
                         let plan = WirelessLinkPlan {
                           profile: c.uuid,
-                          runtime: if rt == want_runtime { none } else { Present { value: want_runtime } },
-                          persisted: if ps == want_persisted && persisted_authority_holds(r: observed.persistence, key: nm_keyfile_wireless_powersave_key, want: nm_wireless_powersave_numeric(v: want_persisted), upstream_default: nm_wireless_powersave_numeric(v: NmPowersaveDefault)) { none } else { Present { value: want_persisted } },
-                          auth_retries: retry_budget_step(observed: ar, want: desired.auth_retries, authority_holds: persisted_authority_holds(r: observed.persistence, key: nm_connection_auth_retries_property, want: nm_retry_budget_numeric(v: desired.auth_retries), upstream_default: nm_retry_budget_numeric(v: NmRetryGlobalDefault))),
-                          autoconnect_retries: retry_budget_step(observed: acr, want: desired.autoconnect_retries, authority_holds: persisted_authority_holds(r: observed.persistence, key: nm_connection_autoconnect_retries_property, want: nm_retry_budget_numeric(v: desired.autoconnect_retries), upstream_default: nm_retry_budget_numeric(v: NmRetryGlobalDefault))),
+                          runtime: if rt == want_runtime { none } else { std.optional.Present { value: want_runtime } },
+                          persisted: if ps == want_persisted && persisted_authority_holds(r: observed.persistence, key: extdeps.networkmanager.nmcli.nm_keyfile_wireless_powersave_key, want: extdeps.networkmanager.nmcli.nm_wireless_powersave_numeric(v: want_persisted), upstream_default: extdeps.networkmanager.nmcli.nm_wireless_powersave_numeric(v: extdeps.networkmanager.nmcli.NmPowersaveDefault)) { none } else { std.optional.Present { value: want_persisted } },
+                          auth_retries: retry_budget_step(observed: ar, want: desired.auth_retries, authority_holds: persisted_authority_holds(r: observed.persistence, key: extdeps.networkmanager.nmcli.nm_connection_auth_retries_property, want: extdeps.networkmanager.nmcli.nm_retry_budget_numeric(v: desired.auth_retries), upstream_default: extdeps.networkmanager.nmcli.nm_retry_budget_numeric(v: extdeps.networkmanager.nmcli.NmRetryGlobalDefault))),
+                          autoconnect_retries: retry_budget_step(observed: acr, want: desired.autoconnect_retries, authority_holds: persisted_authority_holds(r: observed.persistence, key: extdeps.networkmanager.nmcli.nm_connection_autoconnect_retries_property, want: extdeps.networkmanager.nmcli.nm_retry_budget_numeric(v: desired.autoconnect_retries), upstream_default: extdeps.networkmanager.nmcli.nm_retry_budget_numeric(v: extdeps.networkmanager.nmcli.NmRetryGlobalDefault))),
                         }
-                        if wireless_link_plan_is_empty(plan: plan) { Noop } else { Apply { plan: plan } }
+                        if wireless_link_plan_is_empty(plan: plan) { std.upsert_decision.Noop } else { std.upsert_decision.Apply { plan: plan } }
                       }
                     }
                 }
@@ -365,70 +329,70 @@ fn wireless_link_decide(desired: WirelessLinkDesired, observed: WirelessLinkObse
 }
 
 fn wireless_link_plan_is_empty(plan: WirelessLinkPlan) -> Bool {
-  let no_runtime = match plan.runtime { Present { value: _ } => false Absent => true }
-  let no_persisted = match plan.persisted { Present { value: _ } => false Absent => true }
-  let no_auth = match plan.auth_retries { Present { value: _ } => false Absent => true }
-  let no_autoconnect = match plan.autoconnect_retries { Present { value: _ } => false Absent => true }
+  let no_runtime = match plan.runtime { std.optional.Present { value: _ } => false std.optional.Absent => true }
+  let no_persisted = match plan.persisted { std.optional.Present { value: _ } => false std.optional.Absent => true }
+  let no_auth = match plan.auth_retries { std.optional.Present { value: _ } => false std.optional.Absent => true }
+  let no_autoconnect = match plan.autoconnect_retries { std.optional.Present { value: _ } => false std.optional.Absent => true }
   no_runtime && no_persisted && no_auth && no_autoconnect
 }
 
 type WirelessLinkConvergeOutcome
   = WirelessLinkAlreadyConverged { observed: WirelessLinkObservation }
   | WirelessLinkApplied { before: WirelessLinkObservation, plan: WirelessLinkPlan, after: WirelessLinkObservation }
-  | WirelessLinkRefused { stage: NonEmptyStr, cause: String }
+  | WirelessLinkRefused { stage: std.types.NonEmptyStr, cause: String }
 
-fn retry_budget_apply(plan: WirelessLinkPlan, property: NonEmptyStr, value: NmRetryBudget?, run: fn(List<String>) -> ArgvRun) -> String? {
+fn retry_budget_apply(plan: WirelessLinkPlan, property: std.types.NonEmptyStr, value: extdeps.networkmanager.nmcli.NmRetryBudget?, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun) -> String? {
   match value {
-    Absent => none
-    Present { value: v } => match argv_run_failure(run: run(nmcli_retry_budget_modify_argv(connection: plan.profile, property: property, value: v))) {
-      Present { value: why } => Present { value: join(["nmcli connection modify ", property as String, ": ", why], "") }
-      Absent => none
+    std.optional.Absent => none
+    std.optional.Present { value: v } => match argv_run_failure(run: run(extdeps.networkmanager.nmcli.nmcli_retry_budget_modify_argv(connection: plan.profile, property: property, value: v))) {
+      std.optional.Present { value: why } => std.optional.Present { value: join(["nmcli connection modify ", property as String, ": ", why], "") }
+      std.optional.Absent => none
     }
   }
 }
 
-fn apply_wireless_link_plan(desired: WirelessLinkDesired, plan: WirelessLinkPlan, run: fn(List<String>) -> ArgvRun) -> String? {
-  let persisted_failure = match retry_budget_apply(plan: plan, property: nm_connection_auth_retries_property, value: plan.auth_retries, run: run) {
-    Present { value: why } => Present { value: why }
-    Absent => match retry_budget_apply(plan: plan, property: nm_connection_autoconnect_retries_property, value: plan.autoconnect_retries, run: run) {
-      Present { value: why } => Present { value: why }
-      Absent => match plan.persisted {
-        Absent => none
-        Present { value: v } => match argv_run_failure(run: run(nmcli_wireless_powersave_modify_argv(connection: plan.profile, value: v))) {
-          Present { value: why } => Present { value: join(["nmcli connection modify ", nm_wireless_powersave_property as String, ": ", why], "") }
-          Absent => none
+fn apply_wireless_link_plan(desired: WirelessLinkDesired, plan: WirelessLinkPlan, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun) -> String? {
+  let persisted_failure = match retry_budget_apply(plan: plan, property: extdeps.networkmanager.nmcli.nm_connection_auth_retries_property, value: plan.auth_retries, run: run) {
+    std.optional.Present { value: why } => std.optional.Present { value: why }
+    std.optional.Absent => match retry_budget_apply(plan: plan, property: extdeps.networkmanager.nmcli.nm_connection_autoconnect_retries_property, value: plan.autoconnect_retries, run: run) {
+      std.optional.Present { value: why } => std.optional.Present { value: why }
+      std.optional.Absent => match plan.persisted {
+        std.optional.Absent => none
+        std.optional.Present { value: v } => match argv_run_failure(run: run(extdeps.networkmanager.nmcli.nmcli_wireless_powersave_modify_argv(connection: plan.profile, value: v))) {
+          std.optional.Present { value: why } => std.optional.Present { value: join(["nmcli connection modify ", extdeps.networkmanager.nmcli.nm_wireless_powersave_property as String, ": ", why], "") }
+          std.optional.Absent => none
         }
       }
     }
   }
   match persisted_failure {
-    Present { value: why } => Present { value: why }
-    Absent =>
+    std.optional.Present { value: why } => std.optional.Present { value: why }
+    std.optional.Absent =>
       match plan.runtime {
-        Absent => none
-        Present { value: v } =>
-          match argv_run_failure(run: run(iw_power_save_set_argv(interface: desired.interface, value: v))) {
-            Present { value: why } => Present { value: join(["iw set power_save: ", why], "") }
-            Absent => none
+        std.optional.Absent => none
+        std.optional.Present { value: v } =>
+          match argv_run_failure(run: run(extdeps.iw.iw_power_save_set_argv(interface: desired.interface, value: v))) {
+            std.optional.Present { value: why } => std.optional.Present { value: join(["iw set power_save: ", why], "") }
+            std.optional.Absent => none
           }
       }
   }
 }
 
-fn wireless_link_converge(desired: WirelessLinkDesired, run: fn(List<String>) -> ArgvRun) -> WirelessLinkConvergeOutcome {
+fn wireless_link_converge(desired: WirelessLinkDesired, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun) -> WirelessLinkConvergeOutcome {
   let before = observe_wireless_link(desired: desired, run: run)
   match wireless_link_decide(desired: desired, observed: before) {
-    Refuse { reason: why } => WirelessLinkRefused { stage: "observe" as NonEmptyStr, cause: why as String }
-    Noop => WirelessLinkAlreadyConverged { observed: before }
-    Apply { plan: plan } =>
+    std.upsert_decision.Refuse { reason: why } => WirelessLinkRefused { stage: "observe" as std.types.NonEmptyStr, cause: why as String }
+    std.upsert_decision.Noop => WirelessLinkAlreadyConverged { observed: before }
+    std.upsert_decision.Apply { plan: plan } =>
       match apply_wireless_link_plan(desired: desired, plan: plan, run: run) {
-        Present { value: why } => WirelessLinkRefused { stage: "apply" as NonEmptyStr, cause: why }
-        Absent => {
+        std.optional.Present { value: why } => WirelessLinkRefused { stage: "apply" as std.types.NonEmptyStr, cause: why }
+        std.optional.Absent => {
           let after = observe_wireless_link(desired: desired, run: run)
           match wireless_link_decide(desired: desired, observed: after) {
-            Noop => WirelessLinkApplied { before: before, plan: plan, after: after }
-            Refuse { reason: why } => WirelessLinkRefused { stage: "readback" as NonEmptyStr, cause: why as String }
-            Apply { plan: _ } => WirelessLinkRefused { stage: "readback" as NonEmptyStr, cause: "the host still reports drift after the apply exited 0" }
+            std.upsert_decision.Noop => WirelessLinkApplied { before: before, plan: plan, after: after }
+            std.upsert_decision.Refuse { reason: why } => WirelessLinkRefused { stage: "readback" as std.types.NonEmptyStr, cause: why as String }
+            std.upsert_decision.Apply { plan: _ } => WirelessLinkRefused { stage: "readback" as std.types.NonEmptyStr, cause: "the host still reports drift after the apply exited 0" }
           }
         }
       }
@@ -443,26 +407,26 @@ fn wireless_link_converged(o: WirelessLinkConvergeOutcome) -> Bool {
   }
 }
 
-fn iw_power_save_read_text(r: IwPowerSaveRead) -> String {
+fn iw_power_save_read_text(r: extdeps.iw.IwPowerSaveRead) -> String {
   match r {
-    IwPowerSaveReadValue { value: v } => iw_power_save_word(v: v)
-    IwPowerSaveUnreadable { text: t } => join(["unreadable(", t, ")"], "")
+    extdeps.iw.IwPowerSaveReadValue { value: v } => extdeps.iw.iw_power_save_word(v: v)
+    extdeps.iw.IwPowerSaveUnreadable { text: t } => join(["unreadable(", t, ")"], "")
   }
 }
 
-fn nm_powersave_read_text(r: NmPowersaveRead) -> String {
+fn nm_powersave_read_text(r: extdeps.networkmanager.nmcli.NmPowersaveRead) -> String {
   match r {
-    NmPowersaveReadValue { value: v } => nm_wireless_powersave_nick(v: v)
-    NmPowersaveUnreadable { text: t } => join(["unreadable(", t, ")"], "")
+    extdeps.networkmanager.nmcli.NmPowersaveReadValue { value: v } => extdeps.networkmanager.nmcli.nm_wireless_powersave_nick(v: v)
+    extdeps.networkmanager.nmcli.NmPowersaveUnreadable { text: t } => join(["unreadable(", t, ")"], "")
   }
 }
 
-fn iw_link_read_text(r: IwLinkRead) -> String {
+fn iw_link_read_text(r: extdeps.iw.IwLinkRead) -> String {
   match r {
-    IwLinkConnected { bssid: b, freq_mhz: f, signal_dbm: s } =>
+    extdeps.iw.IwLinkConnected { bssid: b, freq_mhz: f, signal_dbm: s } =>
       join(["bssid=", b as String, " freq_mhz=", to_string(f), " signal_dbm=", to_string(s)], "")
-    IwLinkNotConnected => "not-connected"
-    IwLinkUnreadable { text: t } => join(["unreadable(", t, ")"], "")
+    extdeps.iw.IwLinkNotConnected => "not-connected"
+    extdeps.iw.IwLinkUnreadable { text: t } => join(["unreadable(", t, ")"], "")
   }
 }
 
@@ -473,23 +437,23 @@ fn disconnect_count_text(c: KernelDisconnectCount) -> String {
   }
 }
 
-fn nm_retry_budget_read_text(r: NmRetryBudgetRead) -> String {
+fn nm_retry_budget_read_text(r: extdeps.networkmanager.nmcli.NmRetryBudgetRead) -> String {
   match r {
-    NmRetryBudgetReadValue { value: v } => to_string(nm_retry_budget_numeric(v: v))
-    NmRetryBudgetUnreadable { text: t } => join(["unreadable(", t, ")"], "")
+    extdeps.networkmanager.nmcli.NmRetryBudgetReadValue { value: v } => to_string(extdeps.networkmanager.nmcli.nm_retry_budget_numeric(v: v))
+    extdeps.networkmanager.nmcli.NmRetryBudgetUnreadable { text: t } => join(["unreadable(", t, ")"], "")
   }
 }
 
-fn passthrough_text(yaml: String, key: NonEmptyStr) -> String {
-  match netplan_passthrough_value(yaml: yaml, key: key) {
-    PassthroughValue { word: w } => join([key as String, "=", w], "")
-    PassthroughKeyAbsent => join([key as String, "=absent(default)"], "")
+fn passthrough_text(yaml: String, key: std.types.NonEmptyStr) -> String {
+  match extdeps.netplan.netplan.netplan_passthrough_value(yaml: yaml, key: key) {
+    extdeps.netplan.netplan.PassthroughValue { word: w } => join([key as String, "=", w], "")
+    extdeps.netplan.netplan.PassthroughKeyAbsent => join([key as String, "=absent(default)"], "")
   }
 }
 
 fn persisted_authority_text(r: PersistedAuthorityRead) -> String {
   match r {
-    AuthorityNetplanMerged { provenance: y, definition: d, passthrough: t } => join(["netplan-merged(", d as String, " from ", y as String, " ", passthrough_text(yaml: t, key: nm_keyfile_wireless_powersave_key), " ", passthrough_text(yaml: t, key: nm_connection_auth_retries_property), " ", passthrough_text(yaml: t, key: nm_connection_autoconnect_retries_property), ")"], "")
+    AuthorityNetplanMerged { provenance: y, definition: d, passthrough: t } => join(["netplan-merged(", d as String, " from ", y as String, " ", passthrough_text(yaml: t, key: extdeps.networkmanager.nmcli.nm_keyfile_wireless_powersave_key), " ", passthrough_text(yaml: t, key: extdeps.networkmanager.nmcli.nm_connection_auth_retries_property), " ", passthrough_text(yaml: t, key: extdeps.networkmanager.nmcli.nm_connection_autoconnect_retries_property), ")"], "")
     AuthorityKeyfileUnmodeled { path: k } => join(["keyfile-unmodeled(", k as String, ")"], "")
     AuthorityRuntimeOnly { path: f } => join(["runtime-only(", f as String, ")"], "")
     AuthorityUnreadable { cause: c } => join(["unreadable(", c, ")"], "")
@@ -525,10 +489,10 @@ fn wireless_link_receipt_body(desired: WirelessLinkDesired, outcome: WirelessLin
     "wireless link converge host=", desired.host as String,
     " interface=", desired.interface as String,
     " connection=", desired.connection as String,
-    " power_save_runtime_desired=", iw_power_save_word(v: wireless_runtime_power_save_of(intent: desired.power_save)),
-    " power_save_persisted_desired=", nm_wireless_powersave_nick(v: wireless_persisted_power_save_of(intent: desired.power_save)),
-    " auth_retries_desired=", to_string(nm_retry_budget_numeric(v: desired.auth_retries)),
-    " autoconnect_retries_desired=", to_string(nm_retry_budget_numeric(v: desired.autoconnect_retries)), "\n",
+    " power_save_runtime_desired=", extdeps.iw.iw_power_save_word(v: wireless_runtime_power_save_of(intent: desired.power_save)),
+    " power_save_persisted_desired=", extdeps.networkmanager.nmcli.nm_wireless_powersave_nick(v: wireless_persisted_power_save_of(intent: desired.power_save)),
+    " auth_retries_desired=", to_string(extdeps.networkmanager.nmcli.nm_retry_budget_numeric(v: desired.auth_retries)),
+    " autoconnect_retries_desired=", to_string(extdeps.networkmanager.nmcli.nm_retry_budget_numeric(v: desired.autoconnect_retries)), "\n",
   ], "")
   match outcome {
     WirelessLinkAlreadyConverged { observed: o } => join([head, "decision=noop\n", wireless_link_observation_line(label: "observed", o: o)], "")

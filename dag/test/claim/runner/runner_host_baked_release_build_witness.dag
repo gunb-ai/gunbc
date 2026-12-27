@@ -1,29 +1,23 @@
 module test.claim.runner.runner_host_baked_release_build_witness
 
-import std.types { Bool, NonEmptyStr, String, List }
-import std.optional { Optional, Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.posix.identity { PosixOwnerNames }
-import extdeps.access.posix { FileMode, PermissionBits, file_mode_of_octal_text }
-import gunbc.host.host_effect_realize { TreeMetadataEntry, TreeRegular, TreeLink, tree_staged_archive_disagreement }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn staged_manifest() -> List<TreeMetadataEntry> {
+fn staged_manifest() -> std.types.List<gunbc.host.host_effect_realize.TreeMetadataEntry> {
   [
-    TreeMetadataEntry { path: "dag/a.dag", kind: TreeRegular, mode: mode_of(text: "644"), owner: PosixOwnerNames { user: "gunbc-runner" as NonEmptyStr, group: "gunbc-runner" as NonEmptyStr } },
-    TreeMetadataEntry { path: "dag/link", kind: TreeLink { link_target: "a.dag" as NonEmptyStr }, mode: mode_of(text: "777"), owner: PosixOwnerNames { user: "gunbc-runner" as NonEmptyStr, group: "gunbc-runner" as NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/a.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: mode_of(text: "644"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc-runner" as std.types.NonEmptyStr, group: "gunbc-runner" as std.types.NonEmptyStr } },
+    gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "a.dag" as std.types.NonEmptyStr }, mode: mode_of(text: "777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc-runner" as std.types.NonEmptyStr, group: "gunbc-runner" as std.types.NonEmptyStr } },
   ]
 }
 
-fn mode_of(text: String) -> FileMode {
-  match file_mode_of_octal_text(text: text) {
-    Present { value: m } => m
-    Absent => FileMode { owner: PermissionBits { read: false, write: false, execute: false }, group: PermissionBits { read: false, write: false, execute: false }, other: PermissionBits { read: false, write: false, execute: false }, setuid: false, setgid: false, sticky: false }
+fn mode_of(text: String) -> extdeps.access.posix.FileMode {
+  match extdeps.access.posix.file_mode_of_octal_text(text: text) {
+    std.optional.Present { value: m } => m
+    std.optional.Absent => extdeps.access.posix.FileMode { owner: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false }, group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false }, other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false }, setuid: false, setgid: false, sticky: false }
   }
 }
 
-fn listing_of(lines: List<String>) -> String {
+fn listing_of(lines: std.types.List<String>) -> String {
   concat(join(lines, "\n"), "\n")
 }
 
@@ -33,14 +27,14 @@ data member_a: String = "-rw-r--r-- 0/0           9 1970-01-01 00:00:00 ./dag/a.
 data member_link: String = "lrwxrwxrwx 0/0           0 1970-01-01 00:00:00 ./dag/link -> a.dag"
 
 test fn the_archive_readback_names_a_foreign_owner_a_widened_mode_and_an_unread_line() -> Bool {
-  let agrees = tree_staged_archive_disagreement(archive_owner: "root" as NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, member_dag, member_a, member_link]))
-  let foreign = tree_staged_archive_disagreement(archive_owner: "root" as NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, member_dag, "-rw-r--r-- 1000/1000       9 1970-01-01 00:00:00 ./dag/a.dag", member_link]))
-  let widened = tree_staged_archive_disagreement(archive_owner: "root" as NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, member_dag, "-rw-rw-r-- 0/0           9 1970-01-01 00:00:00 ./dag/a.dag", member_link]))
-  let unread = tree_staged_archive_disagreement(archive_owner: "root" as NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, "garbage", member_a, member_link]))
-  let materialized = tree_staged_archive_disagreement(archive_owner: "root" as NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, member_dag, member_a, "-rw-r--r-- 0/0           9 1970-01-01 00:00:00 ./dag/link"]))
-  (match agrees { Absent => true  Present { value: _w } => false })
-    && (match foreign { Present { value: w } => string_contains(s: w, pattern: "1000/1000")  Absent => false })
-    && (match widened { Present { value: w } => string_contains(s: w, pattern: "dag/a.dag")  Absent => false })
-    && (match unread { Present { value: w } => string_contains(s: w, pattern: "garbage")  Absent => false })
-    && (match materialized { Present { value: w } => string_contains(s: w, pattern: "dag/link")  Absent => false })
+  let agrees = gunbc.host.host_effect_realize.tree_staged_archive_disagreement(archive_owner: "root" as std.types.NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, member_dag, member_a, member_link]))
+  let foreign = gunbc.host.host_effect_realize.tree_staged_archive_disagreement(archive_owner: "root" as std.types.NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, member_dag, "-rw-r--r-- 1000/1000       9 1970-01-01 00:00:00 ./dag/a.dag", member_link]))
+  let widened = gunbc.host.host_effect_realize.tree_staged_archive_disagreement(archive_owner: "root" as std.types.NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, member_dag, "-rw-rw-r-- 0/0           9 1970-01-01 00:00:00 ./dag/a.dag", member_link]))
+  let unread = gunbc.host.host_effect_realize.tree_staged_archive_disagreement(archive_owner: "root" as std.types.NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, "garbage", member_a, member_link]))
+  let materialized = gunbc.host.host_effect_realize.tree_staged_archive_disagreement(archive_owner: "root" as std.types.NonEmptyStr, staged: staged_manifest(), listing: listing_of(lines: [member_root, member_dag, member_a, "-rw-r--r-- 0/0           9 1970-01-01 00:00:00 ./dag/link"]))
+  (match agrees { std.optional.Absent => true  std.optional.Present { value: _w } => false })
+    && (match foreign { std.optional.Present { value: w } => string_contains(s: w, pattern: "1000/1000")  std.optional.Absent => false })
+    && (match widened { std.optional.Present { value: w } => string_contains(s: w, pattern: "dag/a.dag")  std.optional.Absent => false })
+    && (match unread { std.optional.Present { value: w } => string_contains(s: w, pattern: "garbage")  std.optional.Absent => false })
+    && (match materialized { std.optional.Present { value: w } => string_contains(s: w, pattern: "dag/link")  std.optional.Absent => false })
 }

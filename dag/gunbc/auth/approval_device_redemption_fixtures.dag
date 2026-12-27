@@ -1,213 +1,184 @@
 module gunbc.auth.approval_device_redemption_fixtures
 
-import std.types { NonEmptyStr, String, Timestamp, List }
-import std.algebra { list_append }
-import extdeps.languages.json.emit { JsonValue, serialize_json, json_object, json_kv, json_string, json_array }
-import extdeps.crypto.signature { VerifyingKey, EcdsaP256Sha256, Sec1Uncompressed }
-import gunbc.auth.approval_capability { ProposedDecision, ProposeApprove, ProposeDeny, proposed_decision_name, signing_field_separator }
-import gunbc.auth.approval_google_enrolment { google_enrolment_transcript, google_enrolment_nonce }
-import extdeps.apple.app_attest { AttestKeyId }
-import gunbc.auth.approval_device_wire {
-  DeviceRedemptionSigningInput, RedemptionChallenge, MobilePlatform, MobileIos, MobileAndroid, PushRegistration,
-  device_redemption_signing_input, platform_wire, approval_device_audience,
-  device_read_client_data, approval_device_pending_path, approval_device_request_path_prefix,
-  GoogleEnrolmentRequest, ApnsRegistration, SignedRedemption, IosAppAttestAssertion,
-  EnrolmentGrant, PendingApproval, VerbCapability, FetchedRequest, EnrolmentReadback, EnrolmentStandingActive,
-  google_enrolment_request_json, signed_redemption_json, push_update_json, enrolment_grant_json, pending_list_json,
-  fetched_request_json, enrolment_readback_json, redemption_response_json, device_push_update_client_data,
-  device_request_path, device_enrollment_path, path_segment,
-  ReadAuthentication, read_authentication_json, PushUpdateRequest, push_update_request_json,
-  GoogleEnrolmentRefusalWire, google_enrolment_refusal_kinds, google_enrolment_refusal_wire_label, google_enrolment_refusal_json,
-  decode_push_update, WireDecode, WireDecoded, WireRefused,
-  approval_device_enrol_path, approval_device_redeem_path, approval_device_enrollment_path_prefix, approval_device_push_path,
-}
-import extdeps.crypto.signature { SignatureBytes, P1363FixedWidth }
-import extdeps.apple.apns { ApnsProduction }
-import gunbc.auth.approval_decision_store { StoredApprovalRequest, stored_request_json, approval_mac_key_id }
-import std.scoped_authorization { AttemptIdentity }
-import extdeps.languages.json.emit { json_bool }
-import gunbc.auth.approval_device_redemption { redemption_response_of, DeviceLostTheRace, DeviceChallengeExpired, DeviceSignedForAnotherRequest, DeviceEnrollmentRevoked, DeviceEnrollmentUnknown }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { ApprovalDeviceVectorsArtifact }
 
 type RedemptionVector {
-  name: NonEmptyStr
-  input: DeviceRedemptionSigningInput
+  name: std.types.NonEmptyStr
+  input: gunbc.auth.approval_device_wire.DeviceRedemptionSigningInput
 }
 
 type EnrolmentVector {
-  name: NonEmptyStr
-  attest_key_id: NonEmptyStr
-  platform: MobilePlatform
-  point_b64url: NonEmptyStr
+  name: std.types.NonEmptyStr
+  attest_key_id: std.types.NonEmptyStr
+  platform: gunbc.auth.approval_device_wire.MobilePlatform
+  point_b64url: std.types.NonEmptyStr
 }
 
-fn redemption_vector(name: NonEmptyStr, decision: ProposedDecision, stored_request_text: NonEmptyStr) -> RedemptionVector {
+fn redemption_vector(name: std.types.NonEmptyStr, decision: gunbc.auth.approval_capability.ProposedDecision, stored_request_text: std.types.NonEmptyStr) -> RedemptionVector {
   RedemptionVector {
     name: name,
-    input: DeviceRedemptionSigningInput {
-      audience: approval_device_audience,
+    input: gunbc.auth.approval_device_wire.DeviceRedemptionSigningInput {
+      audience: gunbc.auth.approval_device_wire.approval_device_audience,
       enrollment_id: "enr-7f3a",
-      challenge: RedemptionChallenge {
-        expires_at: "2026-09-18T12:05:00Z" as Timestamp,
+      challenge: gunbc.auth.approval_device_wire.RedemptionChallenge {
+        expires_at: "2026-09-18T12:05:00Z" as std.types.Timestamp,
         nonce_hex: "9c1d2e3f4a5b6c7d8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1c2d3e4f5",
       },
       escalation_id: "esc-mtc1-boot-1",
       request_revision: "sha256:abababababababababababababababababababababababababababababababab",
       stored_request_text: stored_request_text,
       decision: decision,
-      capability_text: join(["gunbc.approval-capability.v1", "gunbc.roadmap_serve", "gunbc.auth.approval_broker"], signing_field_separator) as NonEmptyStr,
+      capability_text: join(["gunbc.approval-capability.v1", "gunbc.roadmap_serve", "gunbc.auth.approval_broker"], gunbc.auth.approval_capability.signing_field_separator) as std.types.NonEmptyStr,
       capability_tag_b64url: "0fHxA0NwMC8UBb0LzXHpB8B56tW_kS2glcvhENeHZmM=",
     },
   }
 }
 
-data redemption_vectors: List<RedemptionVector> = [
-  redemption_vector(name: "approve-plain", decision: ProposeApprove, stored_request_text: "{\"kind\":\"request\",\"escalation_id\":\"esc-mtc1-boot-1\",\"destructive\":true}"),
-  redemption_vector(name: "deny-plain", decision: ProposeDeny, stored_request_text: "{\"kind\":\"request\",\"escalation_id\":\"esc-mtc1-boot-1\",\"destructive\":true}"),
-  redemption_vector(name: "approve-escapes", decision: ProposeApprove, stored_request_text: "{\"purpose\":\"Boot Mt. Collins \\\\ unit 1 — été\nline two\"}"),
+data redemption_vectors: std.types.List<RedemptionVector> = [
+  redemption_vector(name: "approve-plain", decision: gunbc.auth.approval_capability.ProposeApprove, stored_request_text: "{\"kind\":\"request\",\"escalation_id\":\"esc-mtc1-boot-1\",\"destructive\":true}"),
+  redemption_vector(name: "deny-plain", decision: gunbc.auth.approval_capability.ProposeDeny, stored_request_text: "{\"kind\":\"request\",\"escalation_id\":\"esc-mtc1-boot-1\",\"destructive\":true}"),
+  redemption_vector(name: "approve-escapes", decision: gunbc.auth.approval_capability.ProposeApprove, stored_request_text: "{\"purpose\":\"Boot Mt. Collins \\\\ unit 1 — été\nline two\"}"),
 ]
 
-data enrolment_vectors: List<EnrolmentVector> = [
-  EnrolmentVector { name: "ios", attest_key_id: "attest-key-1", platform: MobileIos, point_b64url: "BHt2Zm9vYmFyYmF6cXV4" },
-  EnrolmentVector { name: "android", attest_key_id: "attest-key-1", platform: MobileAndroid, point_b64url: "BHt2Zm9vYmFyYmF6cXV4" },
+data enrolment_vectors: std.types.List<EnrolmentVector> = [
+  EnrolmentVector { name: "ios", attest_key_id: "attest-key-1", platform: gunbc.auth.approval_device_wire.MobileIos, point_b64url: "BHt2Zm9vYmFyYmF6cXV4" },
+  EnrolmentVector { name: "android", attest_key_id: "attest-key-1", platform: gunbc.auth.approval_device_wire.MobileAndroid, point_b64url: "BHt2Zm9vYmFyYmF6cXV4" },
 ]
 
-fn enrolment_expected(v: EnrolmentVector) -> NonEmptyStr {
-  google_enrolment_transcript(
-    attest_key_id: v.attest_key_id as AttestKeyId,
-    decision_key: VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: v.point_b64url },
+fn enrolment_expected(v: EnrolmentVector) -> std.types.NonEmptyStr {
+  gunbc.auth.approval_google_enrolment.google_enrolment_transcript(
+    attest_key_id: v.attest_key_id as extdeps.apple.app_attest.AttestKeyId,
+    decision_key: extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: v.point_b64url },
     platform: v.platform,
   )
 }
 
-fn redemption_vector_json(v: RedemptionVector) -> JsonValue {
+fn redemption_vector_json(v: RedemptionVector) -> extdeps.languages.json.emit.JsonValue {
   let i = v.input
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: v.name as String)),
-    json_kv(key: "input", value: json_object(members: [
-      json_kv(key: "audience", value: json_string(s: i.audience as String)),
-      json_kv(key: "enrollment_id", value: json_string(s: i.enrollment_id as String)),
-      json_kv(key: "challenge_expires_at", value: json_string(s: i.challenge.expires_at)),
-      json_kv(key: "nonce_hex", value: json_string(s: i.challenge.nonce_hex as String)),
-      json_kv(key: "escalation_id", value: json_string(s: i.escalation_id as String)),
-      json_kv(key: "request_revision", value: json_string(s: i.request_revision as String)),
-      json_kv(key: "stored_request_text", value: json_string(s: i.stored_request_text as String)),
-      json_kv(key: "decision", value: json_string(s: proposed_decision_name(d: i.decision) as String)),
-      json_kv(key: "capability_text", value: json_string(s: i.capability_text as String)),
-      json_kv(key: "capability_tag_b64url", value: json_string(s: i.capability_tag_b64url as String)),
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: v.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "input", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "audience", value: extdeps.languages.json.emit.json_string(s: i.audience as String)),
+      extdeps.languages.json.emit.json_kv(key: "enrollment_id", value: extdeps.languages.json.emit.json_string(s: i.enrollment_id as String)),
+      extdeps.languages.json.emit.json_kv(key: "challenge_expires_at", value: extdeps.languages.json.emit.json_string(s: i.challenge.expires_at)),
+      extdeps.languages.json.emit.json_kv(key: "nonce_hex", value: extdeps.languages.json.emit.json_string(s: i.challenge.nonce_hex as String)),
+      extdeps.languages.json.emit.json_kv(key: "escalation_id", value: extdeps.languages.json.emit.json_string(s: i.escalation_id as String)),
+      extdeps.languages.json.emit.json_kv(key: "request_revision", value: extdeps.languages.json.emit.json_string(s: i.request_revision as String)),
+      extdeps.languages.json.emit.json_kv(key: "stored_request_text", value: extdeps.languages.json.emit.json_string(s: i.stored_request_text as String)),
+      extdeps.languages.json.emit.json_kv(key: "decision", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.approval_capability.proposed_decision_name(d: i.decision) as String)),
+      extdeps.languages.json.emit.json_kv(key: "capability_text", value: extdeps.languages.json.emit.json_string(s: i.capability_text as String)),
+      extdeps.languages.json.emit.json_kv(key: "capability_tag_b64url", value: extdeps.languages.json.emit.json_string(s: i.capability_tag_b64url as String)),
     ])),
-    json_kv(key: "expected", value: json_string(s: device_redemption_signing_input(i: i) as String)),
+    extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.approval_device_wire.device_redemption_signing_input(i: i) as String)),
   ])
 }
 
-fn enrolment_vector_json(v: EnrolmentVector) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: v.name as String)),
-    json_kv(key: "input", value: json_object(members: [
-      json_kv(key: "attest_key_id", value: json_string(s: v.attest_key_id as String)),
-      json_kv(key: "platform", value: json_string(s: platform_wire(p: v.platform) as String)),
-      json_kv(key: "point_b64url", value: json_string(s: v.point_b64url as String)),
+fn enrolment_vector_json(v: EnrolmentVector) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: v.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "input", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "attest_key_id", value: extdeps.languages.json.emit.json_string(s: v.attest_key_id as String)),
+      extdeps.languages.json.emit.json_kv(key: "platform", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.approval_device_wire.platform_wire(p: v.platform) as String)),
+      extdeps.languages.json.emit.json_kv(key: "point_b64url", value: extdeps.languages.json.emit.json_string(s: v.point_b64url as String)),
     ])),
-    json_kv(key: "expected", value: json_string(s: enrolment_expected(v: v) as String)),
-    json_kv(key: "nonce", value: json_string(s: google_enrolment_nonce(transcript: enrolment_expected(v: v)) as String)),
+    extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: enrolment_expected(v: v) as String)),
+    extdeps.languages.json.emit.json_kv(key: "nonce", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.approval_google_enrolment.google_enrolment_nonce(transcript: enrolment_expected(v: v)) as String)),
   ])
 }
 
 type ReadVector {
-  name: NonEmptyStr
-  path: NonEmptyStr
-  enrollment_id: NonEmptyStr
-  requested_at: Timestamp
+  name: std.types.NonEmptyStr
+  path: std.types.NonEmptyStr
+  enrollment_id: std.types.NonEmptyStr
+  requested_at: std.types.Timestamp
 }
 
-data read_vectors: List<ReadVector> = [
-  ReadVector { name: "pending", path: approval_device_pending_path, enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as Timestamp },
-  ReadVector { name: "request", path: device_request_path(escalation_id: "esc-mtc1-boot-1"), enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as Timestamp },
-  ReadVector { name: "enrollment_readback", path: device_enrollment_path(enrollment_id: "genr-fixture" as NonEmptyStr), enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as Timestamp },
+data read_vectors: std.types.List<ReadVector> = [
+  ReadVector { name: "pending", path: gunbc.auth.approval_device_wire.approval_device_pending_path, enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as std.types.Timestamp },
+  ReadVector { name: "request", path: gunbc.auth.approval_device_wire.device_request_path(escalation_id: "esc-mtc1-boot-1"), enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as std.types.Timestamp },
+  ReadVector { name: "enrollment_readback", path: gunbc.auth.approval_device_wire.device_enrollment_path(enrollment_id: "genr-fixture" as std.types.NonEmptyStr), enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as std.types.Timestamp },
 ]
 
-fn read_vector_json(v: ReadVector) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: v.name as String)),
-    json_kv(key: "input", value: json_object(members: [
-      json_kv(key: "path", value: json_string(s: v.path as String)),
-      json_kv(key: "enrollment_id", value: json_string(s: v.enrollment_id as String)),
-      json_kv(key: "requested_at", value: json_string(s: v.requested_at)),
+fn read_vector_json(v: ReadVector) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: v.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "input", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: v.path as String)),
+      extdeps.languages.json.emit.json_kv(key: "enrollment_id", value: extdeps.languages.json.emit.json_string(s: v.enrollment_id as String)),
+      extdeps.languages.json.emit.json_kv(key: "requested_at", value: extdeps.languages.json.emit.json_string(s: v.requested_at)),
     ])),
-    json_kv(key: "expected", value: json_string(s: device_read_client_data(path: v.path, enrollment_id: v.enrollment_id, requested_at: v.requested_at) as String)),
+    extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.approval_device_wire.device_read_client_data(path: v.path, enrollment_id: v.enrollment_id, requested_at: v.requested_at) as String)),
   ])
 }
 
-data fx_point: NonEmptyStr = "BHt2Zm9vYmFyYmF6cXV4"
-data fx_push: PushRegistration = ApnsRegistration { environment: ApnsProduction, topic: "ai.gunb.approve", token: "a1b2c3d4e5f6" }
-data fx_read_auth: ReadAuthentication = ReadAuthentication { enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as Timestamp, assertion_b64: "omlzaWduYXR1cmU" }
+data fx_point: std.types.NonEmptyStr = "BHt2Zm9vYmFyYmF6cXV4"
+data fx_push: gunbc.auth.approval_device_wire.PushRegistration = gunbc.auth.approval_device_wire.ApnsRegistration { environment: extdeps.apple.apns.ApnsProduction, topic: "ai.gunb.approve", token: "a1b2c3d4e5f6" }
+data fx_read_auth: gunbc.auth.approval_device_wire.ReadAuthentication = gunbc.auth.approval_device_wire.ReadAuthentication { enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as std.types.Timestamp, assertion_b64: "omlzaWduYXR1cmU" }
 
-fn fx_signing_input() -> DeviceRedemptionSigningInput {
-  match first(redemption_vectors) { Present { value: v } => v.input  Absent => redemption_vector(name: "approve-plain", decision: ProposeApprove, stored_request_text: "{}").input }
+fn fx_signing_input() -> gunbc.auth.approval_device_wire.DeviceRedemptionSigningInput {
+  match first(redemption_vectors) { Present { value: v } => v.input  Absent => redemption_vector(name: "approve-plain", decision: gunbc.auth.approval_capability.ProposeApprove, stored_request_text: "{}").input }
 }
 
 type EnvelopeVector {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   body: String
 }
 
-fn enrolment_refusal_vector(k: GoogleEnrolmentRefusalWire) -> EnvelopeVector {
-  EnvelopeVector { name: ("enrolment_refusal_" + (google_enrolment_refusal_wire_label(k: k) as String)) as NonEmptyStr, body: google_enrolment_refusal_json(reason: "fixture refusal", kind: k) }
+fn enrolment_refusal_vector(k: gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire) -> EnvelopeVector {
+  EnvelopeVector { name: ("enrolment_refusal_" + (gunbc.auth.approval_device_wire.google_enrolment_refusal_wire_label(k: k) as String)) as std.types.NonEmptyStr, body: gunbc.auth.approval_device_wire.google_enrolment_refusal_json(reason: "fixture refusal", kind: k) }
 }
 
-data envelope_vectors: List<EnvelopeVector> = list_append(left: envelope_vectors_fixed, right: map(google_enrolment_refusal_kinds(), k => enrolment_refusal_vector(k: k)))
+data envelope_vectors: std.types.List<EnvelopeVector> = std.algebra.list_append(left: envelope_vectors_fixed, right: map(gunbc.auth.approval_device_wire.google_enrolment_refusal_kinds(), k => enrolment_refusal_vector(k: k)))
 
-data fx_env_enrolment_request: EnvelopeVector = EnvelopeVector { name: "enrolment_request", body: google_enrolment_request_json(r: GoogleEnrolmentRequest {
-      platform: MobileIos,
-      decision_key: VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: fx_point },
+data fx_env_enrolment_request: EnvelopeVector = EnvelopeVector { name: "enrolment_request", body: gunbc.auth.approval_device_wire.google_enrolment_request_json(r: gunbc.auth.approval_device_wire.GoogleEnrolmentRequest {
+      platform: gunbc.auth.approval_device_wire.MobileIos,
+      decision_key: extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: fx_point },
       attest_key_id: "attest-key-1", attestation_b64: "o2NmbXRvYXBwbGUtYXBwYXR0ZXN0", id_token: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln",
     }) }
 
-data fx_env_signed_redemption: EnvelopeVector = EnvelopeVector { name: "signed_redemption", body: signed_redemption_json(r: SignedRedemption {
+data fx_env_signed_redemption: EnvelopeVector = EnvelopeVector { name: "signed_redemption", body: gunbc.auth.approval_device_wire.signed_redemption_json(r: gunbc.auth.approval_device_wire.SignedRedemption {
       signing_input: fx_signing_input(),
-      signature: SignatureBytes { suite: EcdsaP256Sha256, encoding: P1363FixedWidth, b64url: "c2lnbmF0dXJl" },
-      platform_proof: IosAppAttestAssertion { assertion_b64: "omlzaWduYXR1cmU" },
+      signature: extdeps.crypto.signature.SignatureBytes { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.P1363FixedWidth, b64url: "c2lnbmF0dXJl" },
+      platform_proof: gunbc.auth.approval_device_wire.IosAppAttestAssertion { assertion_b64: "omlzaWduYXR1cmU" },
     }) }
 
-data fx_env_push_update: EnvelopeVector = EnvelopeVector { name: "push_update", body: push_update_json(p: fx_push) }
+data fx_env_push_update: EnvelopeVector = EnvelopeVector { name: "push_update", body: gunbc.auth.approval_device_wire.push_update_json(p: fx_push) }
 
-data fx_env_read_authentication: EnvelopeVector = EnvelopeVector { name: "read_authentication", body: read_authentication_json(a: fx_read_auth) }
+data fx_env_read_authentication: EnvelopeVector = EnvelopeVector { name: "read_authentication", body: gunbc.auth.approval_device_wire.read_authentication_json(a: fx_read_auth) }
 
-data fx_env_push_update_request: EnvelopeVector = EnvelopeVector { name: "push_update_request", body: push_update_request_json(r: PushUpdateRequest { auth: fx_read_auth, push: fx_push }) }
+data fx_env_push_update_request: EnvelopeVector = EnvelopeVector { name: "push_update_request", body: gunbc.auth.approval_device_wire.push_update_request_json(r: gunbc.auth.approval_device_wire.PushUpdateRequest { auth: fx_read_auth, push: fx_push }) }
 
-data fx_env_enrolment_grant: EnvelopeVector = EnvelopeVector { name: "enrolment_grant", body: enrolment_grant_json(g: EnrolmentGrant { enrollment_id: "enr-482913" }) }
+data fx_env_enrolment_grant: EnvelopeVector = EnvelopeVector { name: "enrolment_grant", body: gunbc.auth.approval_device_wire.enrolment_grant_json(g: gunbc.auth.approval_device_wire.EnrolmentGrant { enrollment_id: "enr-482913" }) }
 
-data fx_env_pending_list: EnvelopeVector = EnvelopeVector { name: "pending_list", body: pending_list_json(rows: [PendingApproval { escalation_id: "esc-mtc1-boot-1", request_revision: "sha256:abab" }]) }
+data fx_env_pending_list: EnvelopeVector = EnvelopeVector { name: "pending_list", body: gunbc.auth.approval_device_wire.pending_list_json(rows: [gunbc.auth.approval_device_wire.PendingApproval { escalation_id: "esc-mtc1-boot-1", request_revision: "sha256:abab" }]) }
 
-data fx_env_fetched_request: EnvelopeVector = EnvelopeVector { name: "fetched_request", body: fetched_request_json(f: FetchedRequest {
+data fx_env_fetched_request: EnvelopeVector = EnvelopeVector { name: "fetched_request", body: gunbc.auth.approval_device_wire.fetched_request_json(f: gunbc.auth.approval_device_wire.FetchedRequest {
       escalation_id: "esc-mtc1-boot-1", request_revision: "sha256:abab", stored_request_text: "{\"kind\":\"request\"}",
-      challenge: RedemptionChallenge { expires_at: "2026-09-18T12:05:00Z" as Timestamp, nonce_hex: "9c1d" },
-      approve: VerbCapability { capability_text: "approve-text", capability_tag_b64url: "0fHxA0NwMC8UBb0LzXHpB8B56tW_kS2glcvhENeHZmM=" },
-      deny: VerbCapability { capability_text: "deny-text", capability_tag_b64url: "DfEI-CJIvDgDxhGnedEBCKWBrsxopGkEpUqVsl6enGg=" },
+      challenge: gunbc.auth.approval_device_wire.RedemptionChallenge { expires_at: "2026-09-18T12:05:00Z" as std.types.Timestamp, nonce_hex: "9c1d" },
+      approve: gunbc.auth.approval_device_wire.VerbCapability { capability_text: "approve-text", capability_tag_b64url: "0fHxA0NwMC8UBb0LzXHpB8B56tW_kS2glcvhENeHZmM=" },
+      deny: gunbc.auth.approval_device_wire.VerbCapability { capability_text: "deny-text", capability_tag_b64url: "DfEI-CJIvDgDxhGnedEBCKWBrsxopGkEpUqVsl6enGg=" },
     }) }
 
-data fx_env_enrolment_readback: EnvelopeVector = EnvelopeVector { name: "enrolment_readback", body: enrolment_readback_json(r: EnrolmentReadback { enrollment_id: "enr-482913", standing: EnrolmentStandingActive }) }
+data fx_env_enrolment_readback: EnvelopeVector = EnvelopeVector { name: "enrolment_readback", body: gunbc.auth.approval_device_wire.enrolment_readback_json(r: gunbc.auth.approval_device_wire.EnrolmentReadback { enrollment_id: "enr-482913", standing: gunbc.auth.approval_device_wire.EnrolmentStandingActive }) }
 
-data fx_env_redemption_response_lost_the_race: EnvelopeVector = EnvelopeVector { name: "redemption_response_lost_the_race", body: redemption_response_json(r: redemption_response_of(o: DeviceLostTheRace)) }
+data fx_env_redemption_response_lost_the_race: EnvelopeVector = EnvelopeVector { name: "redemption_response_lost_the_race", body: gunbc.auth.approval_device_wire.redemption_response_json(r: gunbc.auth.approval_device_redemption.redemption_response_of(o: gunbc.auth.approval_device_redemption.DeviceLostTheRace)) }
 
-data fx_env_redemption_response_challenge_expired: EnvelopeVector = EnvelopeVector { name: "redemption_response_challenge_expired", body: redemption_response_json(r: redemption_response_of(o: DeviceChallengeExpired { expires_at: "2026-09-18T12:05:00Z" as Timestamp, observed_at: "2026-09-18T12:06:00Z" as Timestamp })) }
+data fx_env_redemption_response_challenge_expired: EnvelopeVector = EnvelopeVector { name: "redemption_response_challenge_expired", body: gunbc.auth.approval_device_wire.redemption_response_json(r: gunbc.auth.approval_device_redemption.redemption_response_of(o: gunbc.auth.approval_device_redemption.DeviceChallengeExpired { expires_at: "2026-09-18T12:05:00Z" as std.types.Timestamp, observed_at: "2026-09-18T12:06:00Z" as std.types.Timestamp })) }
 
-data fx_env_redemption_response_signed_for_another_request: EnvelopeVector = EnvelopeVector { name: "redemption_response_signed_for_another_request", body: redemption_response_json(r: redemption_response_of(o: DeviceSignedForAnotherRequest { field: "stored_request_text" })) }
+data fx_env_redemption_response_signed_for_another_request: EnvelopeVector = EnvelopeVector { name: "redemption_response_signed_for_another_request", body: gunbc.auth.approval_device_wire.redemption_response_json(r: gunbc.auth.approval_device_redemption.redemption_response_of(o: gunbc.auth.approval_device_redemption.DeviceSignedForAnotherRequest { field: "stored_request_text" })) }
 
-data fx_env_redemption_response_enrollment_revoked: EnvelopeVector = EnvelopeVector { name: "redemption_response_enrollment_revoked", body: redemption_response_json(r: redemption_response_of(o: DeviceEnrollmentRevoked { enrollment_id: "enr-482913" })) }
+data fx_env_redemption_response_enrollment_revoked: EnvelopeVector = EnvelopeVector { name: "redemption_response_enrollment_revoked", body: gunbc.auth.approval_device_wire.redemption_response_json(r: gunbc.auth.approval_device_redemption.redemption_response_of(o: gunbc.auth.approval_device_redemption.DeviceEnrollmentRevoked { enrollment_id: "enr-482913" })) }
 
-data fx_env_redemption_response_enrollment_unknown: EnvelopeVector = EnvelopeVector { name: "redemption_response_enrollment_unknown", body: redemption_response_json(r: redemption_response_of(o: DeviceEnrollmentUnknown)) }
+data fx_env_redemption_response_enrollment_unknown: EnvelopeVector = EnvelopeVector { name: "redemption_response_enrollment_unknown", body: gunbc.auth.approval_device_wire.redemption_response_json(r: gunbc.auth.approval_device_redemption.redemption_response_of(o: gunbc.auth.approval_device_redemption.DeviceEnrollmentUnknown)) }
 
-data fx_env_push_update_client_data: EnvelopeVector = EnvelopeVector { name: "push_update_client_data", body: device_push_update_client_data(enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as Timestamp, push: fx_push) as String }
+data fx_env_push_update_client_data: EnvelopeVector = EnvelopeVector { name: "push_update_client_data", body: gunbc.auth.approval_device_wire.device_push_update_client_data(enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z" as std.types.Timestamp, push: fx_push) as String }
 
-data fx_env_request_path: EnvelopeVector = EnvelopeVector { name: "request_path", body: device_request_path(escalation_id: "esc-mtc1-boot-1") as String }
+data fx_env_request_path: EnvelopeVector = EnvelopeVector { name: "request_path", body: gunbc.auth.approval_device_wire.device_request_path(escalation_id: "esc-mtc1-boot-1") as String }
 
 data fx_env_enrollment_id_fixture: EnvelopeVector = EnvelopeVector { name: "enrollment_id_fixture", body: "genr-fixture" }
 
-data fx_env_enrollment_path: EnvelopeVector = EnvelopeVector { name: "enrollment_path", body: device_enrollment_path(enrollment_id: "genr-fixture" as NonEmptyStr) as String }
+data fx_env_enrollment_path: EnvelopeVector = EnvelopeVector { name: "enrollment_path", body: gunbc.auth.approval_device_wire.device_enrollment_path(enrollment_id: "genr-fixture" as std.types.NonEmptyStr) as String }
 
-data envelope_vectors_fixed: List<EnvelopeVector> = [
+data envelope_vectors_fixed: std.types.List<EnvelopeVector> = [
   fx_env_enrolment_request,
   fx_env_signed_redemption,
   fx_env_push_update,
@@ -235,19 +206,19 @@ fn envelope_vector_body(name: String) -> String? {
   }
 }
 
-fn envelope_vector_json(v: EnvelopeVector) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: v.name as String)),
-    json_kv(key: "body", value: json_string(s: v.body)),
+fn envelope_vector_json(v: EnvelopeVector) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: v.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: v.body)),
   ])
 }
 
 type RefusalVector {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   body: String
 }
 
-data refusal_vectors: List<RefusalVector> = [
+data refusal_vectors: std.types.List<RefusalVector> = [
   RefusalVector { name: "push_kind_fcm", body: "{\"kind\":\"fcm\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\"}" },
   RefusalVector { name: "push_missing_token", body: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\"}" },
   RefusalVector { name: "push_empty_topic", body: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"\",\"token\":\"x\"}" },
@@ -255,136 +226,136 @@ data refusal_vectors: List<RefusalVector> = [
   RefusalVector { name: "push_not_an_object", body: "[]" },
 ]
 
-fn refusal_vector_json(v: RefusalVector) -> JsonValue {
-  match decode_push_update(text: v.body) {
-    WireRefused { at: a, cause: c } => refusal_vector_object(v: v, at: a as String, cause: c as String)
-    WireDecoded { value: _ } => refusal_vector_object(v: v, at: "accepted", cause: "")
+fn refusal_vector_json(v: RefusalVector) -> extdeps.languages.json.emit.JsonValue {
+  match gunbc.auth.approval_device_wire.decode_push_update(text: v.body) {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => refusal_vector_object(v: v, at: a as String, cause: c as String)
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => refusal_vector_object(v: v, at: "accepted", cause: "")
   }
 }
 
-fn refusal_vector_object(v: RefusalVector, at: String, cause: String) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: v.name as String)),
-    json_kv(key: "body", value: json_string(s: v.body)),
-    json_kv(key: "at", value: json_string(s: at)),
-    json_kv(key: "cause", value: json_string(s: cause)),
+fn refusal_vector_object(v: RefusalVector, at: String, cause: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: v.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: v.body)),
+    extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: at)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause)),
   ])
 }
 
 type SurfaceVector {
-  name: NonEmptyStr
-  value: NonEmptyStr
+  name: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
-data surface_vectors: List<SurfaceVector> = [
+data surface_vectors: std.types.List<SurfaceVector> = [
   SurfaceVector { name: "method_every_device_operation", value: "POST" },
-  SurfaceVector { name: "route_enrol", value: approval_device_enrol_path },
-  SurfaceVector { name: "route_pending", value: approval_device_pending_path },
-  SurfaceVector { name: "route_request_prefix", value: approval_device_request_path_prefix },
-  SurfaceVector { name: "route_redeem", value: approval_device_redeem_path },
-  SurfaceVector { name: "route_enrollment_prefix", value: approval_device_enrollment_path_prefix },
-  SurfaceVector { name: "route_push", value: approval_device_push_path },
+  SurfaceVector { name: "route_enrol", value: gunbc.auth.approval_device_wire.approval_device_enrol_path },
+  SurfaceVector { name: "route_pending", value: gunbc.auth.approval_device_wire.approval_device_pending_path },
+  SurfaceVector { name: "route_request_prefix", value: gunbc.auth.approval_device_wire.approval_device_request_path_prefix },
+  SurfaceVector { name: "route_redeem", value: gunbc.auth.approval_device_wire.approval_device_redeem_path },
+  SurfaceVector { name: "route_enrollment_prefix", value: gunbc.auth.approval_device_wire.approval_device_enrollment_path_prefix },
+  SurfaceVector { name: "route_push", value: gunbc.auth.approval_device_wire.approval_device_push_path },
 ]
 
 type SegmentVector {
-  input: NonEmptyStr
-  encoded: NonEmptyStr
+  input: std.types.NonEmptyStr
+  encoded: std.types.NonEmptyStr
 }
 
-data segment_specimens: List<NonEmptyStr> = ["esc-mtc1_boot~1", "482?913", "a%2Fb", "a#b", "a/b", "..", ".", "sp ace", "café", "☃", "🔒"]
+data segment_specimens: std.types.List<std.types.NonEmptyStr> = ["esc-mtc1_boot~1", "482?913", "a%2Fb", "a#b", "a/b", "..", ".", "sp ace", "café", "☃", "🔒"]
 
-fn segment_vector_json(input: NonEmptyStr) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "input", value: json_string(s: input as String)),
-    json_kv(key: "encoded", value: json_string(s: path_segment(s: input) as String)),
+fn segment_vector_json(input: std.types.NonEmptyStr) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "input", value: extdeps.languages.json.emit.json_string(s: input as String)),
+    extdeps.languages.json.emit.json_kv(key: "encoded", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.approval_device_wire.path_segment(s: input) as String)),
   ])
 }
 
-data escape_specimens: List<String> = list_append(
-  left: list_append(
-    left: [signing_field_separator],
+data escape_specimens: std.types.List<String> = std.algebra.list_append(
+  left: std.algebra.list_append(
+    left: [gunbc.auth.approval_capability.signing_field_separator],
     right: map(segment_specimens, x => x as String)
   ),
   right: map(stored_request_specimens, r => r.purpose as String)
 )
 
-fn escape_vector_json(input: String) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "input", value: json_string(s: input)),
-    json_kv(key: "string_json", value: json_string(s: serialize_json(v: json_string(s: input)))),
-    json_kv(
+fn escape_vector_json(input: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "input", value: extdeps.languages.json.emit.json_string(s: input)),
+    extdeps.languages.json.emit.json_kv(key: "string_json", value: extdeps.languages.json.emit.json_string(s: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_string(s: input)))),
+    extdeps.languages.json.emit.json_kv(
       key: "object_json",
-      value: json_string(s: serialize_json(v: json_object(members: [
-        json_kv(key: "k", value: json_array(elements: [json_string(s: input)])),
+      value: extdeps.languages.json.emit.json_string(s: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "k", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: input)])),
       ])))
     ),
   ])
 }
 
-fn surface_vector_json(v: SurfaceVector) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: v.name as String)),
-    json_kv(key: "value", value: json_string(s: v.value as String)),
+fn surface_vector_json(v: SurfaceVector) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: v.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "value", value: extdeps.languages.json.emit.json_string(s: v.value as String)),
   ])
 }
 
-fn stored_request_specimen(escalation_id: NonEmptyStr, requester: NonEmptyStr, purpose: NonEmptyStr, destructive: Bool, expires_at: Timestamp) -> StoredApprovalRequest {
-  StoredApprovalRequest {
+fn stored_request_specimen(escalation_id: std.types.NonEmptyStr, requester: std.types.NonEmptyStr, purpose: std.types.NonEmptyStr, destructive: Bool, expires_at: std.types.Timestamp) -> gunbc.auth.approval_decision_store.StoredApprovalRequest {
+  gunbc.auth.approval_decision_store.StoredApprovalRequest {
     escalation_id: escalation_id,
     request_revision: "sha256:abababababababababababababababababababababababababababababababab",
-    attempt: "mtc1-boot-attempt-1" as AttemptIdentity,
+    attempt: "mtc1-boot-attempt-1" as std.scoped_authorization.AttemptIdentity,
     requester: requester,
     purpose: purpose,
     destructive: destructive,
     issued_at: "2026-09-16T20:00:00Z",
     expires_at: expires_at,
-    key_id: approval_mac_key_id,
+    key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
 }
 
-data stored_request_specimens: List<StoredApprovalRequest> = [
+data stored_request_specimens: std.types.List<gunbc.auth.approval_decision_store.StoredApprovalRequest> = [
   stored_request_specimen(escalation_id: "esc-mtc1-boot-1", requester: "eager-owl-205", purpose: "Boot Mt. Collins unit 1 once from the diskless image over BMC virtual media.", destructive: true, expires_at: "2026-09-17T20:00:00Z"),
   stored_request_specimen(escalation_id: "esc-escapes-2", requester: "wise-owl-628", purpose: "Grant \"read\" on C:\\keys — été\nsecond line", destructive: false, expires_at: "2026-09-18T20:00:00Z"),
 ]
 
-fn stored_request_vector_json(r: StoredApprovalRequest) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: r.escalation_id as String)),
-    json_kv(key: "input", value: json_object(members: [
-      json_kv(key: "requester", value: json_string(s: r.requester as String)),
-      json_kv(key: "purpose", value: json_string(s: r.purpose as String)),
-      json_kv(key: "destructive", value: json_bool(b: r.destructive)),
-      json_kv(key: "expires_at", value: json_string(s: r.expires_at)),
+fn stored_request_vector_json(r: gunbc.auth.approval_decision_store.StoredApprovalRequest) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: r.escalation_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "input", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "requester", value: extdeps.languages.json.emit.json_string(s: r.requester as String)),
+      extdeps.languages.json.emit.json_kv(key: "purpose", value: extdeps.languages.json.emit.json_string(s: r.purpose as String)),
+      extdeps.languages.json.emit.json_kv(key: "destructive", value: extdeps.languages.json.emit.json_bool(b: r.destructive)),
+      extdeps.languages.json.emit.json_kv(key: "expires_at", value: extdeps.languages.json.emit.json_string(s: r.expires_at)),
     ])),
-    json_kv(key: "json", value: json_string(s: stored_request_json(r: r))),
+    extdeps.languages.json.emit.json_kv(key: "json", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.approval_decision_store.stored_request_json(r: r))),
   ])
 }
 
 fn approval_device_vectors_json() -> String {
   concat(
-    serialize_json(v: json_object(members: [
-      json_kv(key: "framing", value: json_string(s: "each field as <code point count>:<field>, concatenated")),
-      json_kv(key: "redemption", value: json_array(elements: map(redemption_vectors, v => redemption_vector_json(v: v)))),
-      json_kv(key: "enrolment", value: json_array(elements: map(enrolment_vectors, v => enrolment_vector_json(v: v)))),
-      json_kv(key: "read", value: json_array(elements: map(read_vectors, v => read_vector_json(v: v)))),
-      json_kv(key: "envelope", value: json_array(elements: map(envelope_vectors, v => envelope_vector_json(v: v)))),
-      json_kv(key: "refusal", value: json_array(elements: map(refusal_vectors, v => refusal_vector_json(v: v)))),
-      json_kv(key: "stored_request", value: json_array(elements: map(stored_request_specimens, r => stored_request_vector_json(r: r)))),
-      json_kv(key: "surface", value: json_array(elements: map(surface_vectors, v => surface_vector_json(v: v)))),
-      json_kv(key: "path_segment", value: json_array(elements: map(segment_specimens, x => segment_vector_json(input: x)))),
-      json_kv(key: "escape", value: json_array(elements: map(escape_specimens, x => escape_vector_json(input: x)))),
+    extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "framing", value: extdeps.languages.json.emit.json_string(s: "each field as <code point count>:<field>, concatenated")),
+      extdeps.languages.json.emit.json_kv(key: "redemption", value: extdeps.languages.json.emit.json_array(elements: map(redemption_vectors, v => redemption_vector_json(v: v)))),
+      extdeps.languages.json.emit.json_kv(key: "enrolment", value: extdeps.languages.json.emit.json_array(elements: map(enrolment_vectors, v => enrolment_vector_json(v: v)))),
+      extdeps.languages.json.emit.json_kv(key: "read", value: extdeps.languages.json.emit.json_array(elements: map(read_vectors, v => read_vector_json(v: v)))),
+      extdeps.languages.json.emit.json_kv(key: "envelope", value: extdeps.languages.json.emit.json_array(elements: map(envelope_vectors, v => envelope_vector_json(v: v)))),
+      extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_array(elements: map(refusal_vectors, v => refusal_vector_json(v: v)))),
+      extdeps.languages.json.emit.json_kv(key: "stored_request", value: extdeps.languages.json.emit.json_array(elements: map(stored_request_specimens, r => stored_request_vector_json(r: r)))),
+      extdeps.languages.json.emit.json_kv(key: "surface", value: extdeps.languages.json.emit.json_array(elements: map(surface_vectors, v => surface_vector_json(v: v)))),
+      extdeps.languages.json.emit.json_kv(key: "path_segment", value: extdeps.languages.json.emit.json_array(elements: map(segment_specimens, x => segment_vector_json(input: x)))),
+      extdeps.languages.json.emit.json_kv(key: "escape", value: extdeps.languages.json.emit.json_array(elements: map(escape_specimens, x => escape_vector_json(input: x)))),
     ])),
     "\n",
   )
 }
 
-fn approval_device_vectors_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: approval_device_vectors_json() }
+fn approval_device_vectors_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: approval_device_vectors_json() }
 }
 
-data approval_device_vectors_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: ApprovalDeviceVectorsArtifact,
+data approval_device_vectors_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.ApprovalDeviceVectorsArtifact,
   generate: approval_device_vectors_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

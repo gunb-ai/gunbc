@@ -1,133 +1,36 @@
 module v2.test.claim.execution.long.emit_host_classical_not_ingested_equals_eval
 
 
-import v2.std.member_declaration_kind { no_member_declaration_kinds }
-import std.types { List, Map }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit { emit }
-import v2.compiler.emit_host {
-  emit_host_octets_byte_string,
-  run_test_claim_emit_vs_eval
-}
-import v2.compiler.eval {
-  EvalContext,
-  TestClaimEvalSubject,
-  TestClaimRun,
-  eval,
-  eval_context_with_semantics,
-  eval_test_claim_subject,
-  inputs_root_only
-}
-import extdeps.communication.medium { Medium }
-import v2.compiler.infer { InferredFacts, InferredTree, inferred_facts_witness_for_node, infer }
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module }
-import v2.compiler.resolve { ResolvedTree, resolve }
-import v2.std.symbol_index { empty_symbol_index }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  dag_arrow_with_body_node,
-  dag_language_model,
-  dag_match_arm_node,
-  dag_match_body_from_arms,
-  dag_type_atom_node
-}
-import v2.extdeps.languages.rust { rust_emit_host_runtime_primitive_type_node, rust_target_model_staging }
-import v2.extdeps.languages.rust_fixtures {
-  rust_classical_not_ingested_target_model_staging,
-  rust_match_target_model_staging
-}
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations, claim_inferred_facts_from_nodes }
-import v2.std.cardinality { RankingComponent }
-import std.algebra { list_at_optional }
-import std.optional {
-  Absent,
-  Optional,
-  Present
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.node {
-  Arrow,
-  Atom,
-  ComputationNode,
-  Conj,
-  Edge,
-  Match,
-  Node,
-  Symbol,
-  TypeNode,
-  MatchArmBodyEdge,
-}
-import v2.std.node_query { find_arrow_body_child, find_core_child }
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
-  BindInterpreter,
-  BranchInterpreter,
-  ControlTransfer,
-  EnvironmentBindingKey,
-  EvaluationEnvironment,
-  InterpretationAlgebra,
-  InterpretationStructureWitness,
-  LoopInterpreter,
-  MatchInterpreter,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeValue,
-  TransformInterpreter,
-  ValueInterpreter
-}
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
-import v2.std.verification {
-  EqualsClaim,
-  Integration,
-  ManualAnchorAbsent,
-  TestClaim,
-  TestClassification,
-  Tier3,
-  manual_claim_anchor
-}
-import v2.std.witness { Holds, Witness }
 
 data ingested_classical_not_source: String = "module m\n\nfn classical_not(x: Int) -> Int {\n  match x {\n    true => false,\n    false => true\n  }\n}\n"
 
 data ingested_classical_not_swapped_source: String = "module m\n\nfn classical_not(x: Int) -> Int {\n  match x {\n    true => true,\n    false => false\n  }\n}\n"
 
-fn ingested_find_arrow_in_module(root: Node) -> Optional<Node> {
+fn ingested_find_arrow_in_module(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match root.kind {
-    TypeNode { connective: Arrow } => Present { value: root }
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.Present { value: root }
     _ =>
-      fold(root.children, init: Absent, f: fn(acc, e) {
+      fold(root.children, init: std.optional.Absent, f: fn(acc, e) {
         match acc {
-          Present { value: _ } => acc
-          Absent => ingested_find_arrow_in_module(root: e.target)
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => ingested_find_arrow_in_module(root: e.target)
         }
       })
   }
 }
 
-fn ingested_resolved_module_from_source(source: String) -> Outcome<ResolvedTree> {
-  let lm = dag_language_model()
-  bind_outcome(
-    o: tokenize(text: source, file: ^ingested_classical_not_file, rules: lm.lex),
+fn ingested_resolved_module_from_source(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize(text: source, file: ^ingested_classical_not_file, rules: lm.lex),
     f: fn(tokens) {
-      bind_outcome(
-        o: parse_module(tokens: tokens, grammar: lm.grammar),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.parse.parse_module(tokens: tokens, grammar: lm.grammar),
         f: fn(artifact) {
-          bind_outcome(
-            o: normalize(parse_tree: artifact.tree),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.normalize.normalize(parse_tree: artifact.tree),
             f: fn(normalized) {
-              resolve(tree: normalized, lm: lm)
+              v2.compiler.resolve.resolve(tree: normalized, lm: lm)
             }
           )
         }
@@ -136,51 +39,51 @@ fn ingested_resolved_module_from_source(source: String) -> Outcome<ResolvedTree>
   )
 }
 
-fn ingested_arrow_from_source(source: String) -> Outcome<ResolvedTree> {
-  bind_outcome(
+fn ingested_arrow_from_source(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.std.diagnostic.bind_outcome(
     o: ingested_resolved_module_from_source(source: source),
     f: fn(resolved) {
       match ingested_find_arrow_in_module(root: resolved.root) {
-        Present { value: arrow } =>
-          outcome_accepted(value: ResolvedTree { root: arrow, symbol_index: empty_symbol_index(), resolved_declarations: resolved.resolved_declarations, occurrence_resolutions: resolved.occurrence_resolutions, duplicate_binding_records: resolved.duplicate_binding_records, module_outcomes: resolved.module_outcomes, outcome_index: resolved.outcome_index, member_kinds: no_member_declaration_kinds(), type_declaration_modifiers: resolved.type_declaration_modifiers, constructing_module: resolved.constructing_module })
-        Absent =>
-          outcome_rejected(
+        std.optional.Present { value: arrow } =>
+          v2.std.diagnostic.outcome_accepted(value: v2.compiler.resolve.ResolvedTree { root: arrow, symbol_index: v2.std.symbol_index.empty_symbol_index(), resolved_declarations: resolved.resolved_declarations, occurrence_resolutions: resolved.occurrence_resolutions, duplicate_binding_records: resolved.duplicate_binding_records, module_outcomes: resolved.module_outcomes, outcome_index: resolved.outcome_index, member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(), type_declaration_modifiers: resolved.type_declaration_modifiers, constructing_module: resolved.constructing_module })
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
             d: ingested_classical_not_diagnostic(reason: ^ingested_classical_not_arrow_miss, node: resolved.root)
           )
       }
     }
   )
 }
-fn ingested_canonical_inferred_tree_from_arrow(arrow: Outcome<ResolvedTree>) -> Outcome<InferredTree> {
-  bind_outcome(
+fn ingested_canonical_inferred_tree_from_arrow(arrow: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+  v2.std.diagnostic.bind_outcome(
     o: arrow,
     f: fn(a) {
-      infer_and_discharge(tree: a)
+      v2.compiler.refinement_discharge.infer_and_discharge(tree: a)
     }
   )
 }
 
 fn ingested_classical_not_staging_facts_lookup(
-  canonical: InferredTree,
-  key: Node
-) -> Optional<InferredFacts> {
-  match inferred_facts_witness_for_node(tree: canonical, node: key) {
-    Holds { value: facts } =>
-      Present { value: facts }
+  canonical: v2.compiler.inferred_tree.InferredTree,
+  key: v2.std.node.Node
+) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  match v2.compiler.infer.inferred_facts_witness_for_node(tree: canonical, node: key) {
+    v2.std.witness.Holds { value: facts } =>
+      std.optional.Present { value: facts }
     Violates { diagnostic: _ } =>
-      Present { value: ingested_classical_not_composed_facts(key: key) }
+      std.optional.Present { value: ingested_classical_not_composed_facts(key: key) }
   }
 }
 
-fn ingested_staging_inferred_tree_from_arrow(arrow: Outcome<ResolvedTree>) -> Outcome<InferredTree> {
-  bind_outcome(
+fn ingested_staging_inferred_tree_from_arrow(arrow: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+  v2.std.diagnostic.bind_outcome(
     o: arrow,
     f: fn(a) {
-      bind_outcome(
-        o: infer_and_discharge(tree: a),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.refinement_discharge.infer_and_discharge(tree: a),
         f: fn(inferred) {
-          outcome_accepted(
-            value: InferredTree {
+          v2.std.diagnostic.outcome_accepted(
+            value: v2.compiler.inferred_tree.InferredTree {
               root: inferred.root,
               facts: PartialFunction {
                 lookup: fn(key) {
@@ -195,20 +98,20 @@ fn ingested_staging_inferred_tree_from_arrow(arrow: Outcome<ResolvedTree>) -> Ou
   )
 }
 
-fn ingested_staging_inferred_tree_from_source(source: String) -> Outcome<InferredTree> {
+fn ingested_staging_inferred_tree_from_source(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
   ingested_staging_inferred_tree_from_arrow(arrow: ingested_arrow_from_source(source: source))
 }
 
-fn ingested_emit_shape_frontier_tree_from_arrow(arrow: Outcome<ResolvedTree>) -> Outcome<InferredTree> {
-  bind_outcome(
+fn ingested_emit_shape_frontier_tree_from_arrow(arrow: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+  v2.std.diagnostic.bind_outcome(
     o: arrow,
     f: fn(arrow) {
-      outcome_accepted(
-        value: InferredTree {
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.compiler.inferred_tree.InferredTree {
           root: arrow.root,
           facts: PartialFunction {
             lookup: fn(_key) {
-              Absent
+              std.optional.Absent
             }
           }
         }
@@ -217,19 +120,19 @@ fn ingested_emit_shape_frontier_tree_from_arrow(arrow: Outcome<ResolvedTree>) ->
   )
 }
 
-fn ingested_wet_emit_eval_composed_tree_from_source(source: String) -> Outcome<InferredTree> {
-  bind_outcome(
+fn ingested_wet_emit_eval_composed_tree_from_source(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+  v2.std.diagnostic.bind_outcome(
     o: ingested_arrow_from_source(source: source),
     f: fn(arrow) {
-      bind_outcome(
-        o: infer_and_discharge(tree: arrow),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.refinement_discharge.infer_and_discharge(tree: arrow),
         f: fn(inferred) {
-          outcome_accepted(
-            value: InferredTree {
+          v2.std.diagnostic.outcome_accepted(
+            value: v2.compiler.inferred_tree.InferredTree {
               root: inferred.root,
               facts: PartialFunction {
                 lookup: fn(key) {
-                  Present { value: ingested_classical_not_composed_facts(key: key) }
+                  std.optional.Present { value: ingested_classical_not_composed_facts(key: key) }
                 }
               }
             }
@@ -240,60 +143,60 @@ fn ingested_wet_emit_eval_composed_tree_from_source(source: String) -> Outcome<I
   )
 }
 
-fn ingested_classical_not_arrow_with_body() -> Outcome<ResolvedTree> {
+fn ingested_classical_not_arrow_with_body() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ingested_arrow_from_source(source: ingested_classical_not_source)
 }
 
-fn ingested_classical_not_swapped_arrow_with_body() -> Outcome<ResolvedTree> {
+fn ingested_classical_not_swapped_arrow_with_body() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ingested_arrow_from_source(source: ingested_classical_not_swapped_source)
 }
 
-fn ingested_inferred_tree_from_source(source: String) -> Outcome<InferredTree> {
+fn ingested_inferred_tree_from_source(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
   ingested_staging_inferred_tree_from_source(source: source)
 }
 
-fn ingested_classical_not_eval_subgraph_canonical() -> Node {
-  dag_match_body_from_arms(
-    scrutinee: dag_type_atom_node(identity: ^dag_token_kw_true),
-    true_arm: dag_match_arm_node(
+fn ingested_classical_not_eval_subgraph_canonical() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_match_body_from_arms(
+    scrutinee: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_true),
+    true_arm: v2.extdeps.languages.dag.dag_match_arm_node(
       pattern_lit: ^dag_token_kw_true,
       body_lit: ^dag_token_kw_false
     ),
-    false_arm: dag_match_arm_node(
+    false_arm: v2.extdeps.languages.dag.dag_match_arm_node(
       pattern_lit: ^dag_token_kw_false,
       body_lit: ^dag_token_kw_true
     )
   )
 }
 
-fn ingested_classical_not_diagnostic(reason: Symbol, node: Node) -> Diagnostic {
-  Diagnostic {
+fn ingested_classical_not_diagnostic(reason: v2.std.node.Symbol, node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn ingested_arrow_has_match_body(arrow: Outcome<ResolvedTree>) -> Bool {
+fn ingested_arrow_has_match_body(arrow: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match arrow {
-    Accepted { value: arrow, diagnostics: _ } =>
-      match find_arrow_body_child(root: arrow.root) {
-        Accepted { value: body, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: arrow, diagnostics: _ } =>
+      match v2.std.node_query.find_arrow_body_child(root: arrow.root) {
+        v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
           match body.kind {
-            ComputationNode { behavior: Match } => true
+            v2.std.node.ComputationNode { behavior: v2.std.node.Match } => true
             _ => false
           }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn ingested_classical_not_generic_facts(node: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
+fn ingested_classical_not_generic_facts(node: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: node,
-    algebra: rust_emit_host_runtime_primitive_type_node(),
-    descent: Holds {
+    algebra: v2.extdeps.languages.rust.rust_emit_host_runtime_primitive_type_node(),
+    descent: v2.std.witness.Holds {
       value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
         strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^ingested_classical_not_generic_descent }
@@ -302,140 +205,140 @@ fn ingested_classical_not_generic_facts(node: Node) -> InferredFacts {
   )
 }
 
-fn ingested_classical_not_composed_facts(key: Node) -> InferredFacts {
+fn ingested_classical_not_composed_facts(key: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
   ingested_classical_not_generic_facts(node: key)
 }
 
-fn ingested_classical_not_octet_value(n: Int) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
-      primitive_type: rust_emit_host_runtime_primitive_type_node(),
-      bytes: emit_host_octets_byte_string(octets: [0, n, 0, 0, 0])
+fn ingested_classical_not_octet_value(n: Int) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
+      primitive_type: v2.extdeps.languages.rust.rust_emit_host_runtime_primitive_type_node(),
+      bytes: v2.compiler.emit_host.emit_host_octets_byte_string(octets: [0, n, 0, 0, 0])
     }
   }
 }
 
-fn ingested_classical_not_bool_true(value: RuntimeValue) -> Bool {
-  (runtime_value_equality(a: value, b: ingested_classical_not_octet_value(n: 1)) == RuntimeValuesEqual)
+fn ingested_classical_not_bool_true(value: v2.std.runtime.RuntimeValue) -> Bool {
+  (v2.std.runtime.runtime_value_equality(a: value, b: ingested_classical_not_octet_value(n: 1)) == v2.std.runtime.RuntimeValuesEqual)
 }
 
-fn ingested_classical_not_bool_false(value: RuntimeValue) -> Bool {
-  (runtime_value_equality(a: value, b: ingested_classical_not_octet_value(n: 0)) == RuntimeValuesEqual)
+fn ingested_classical_not_bool_false(value: v2.std.runtime.RuntimeValue) -> Bool {
+  (v2.std.runtime.runtime_value_equality(a: value, b: ingested_classical_not_octet_value(n: 0)) == v2.std.runtime.RuntimeValuesEqual)
 }
 
-fn ingested_classical_not_allocate_literal(node: Node, _env: EvaluationEnvironment) -> Outcome<RuntimeValue> {
+fn ingested_classical_not_allocate_literal(node: v2.std.node.Node, _env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match node.kind {
-    TypeNode { connective: Atom { identity: id } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       if id == ^dag_token_kw_true {
-        outcome_accepted(value: ingested_classical_not_octet_value(n: 1))
+        v2.std.diagnostic.outcome_accepted(value: ingested_classical_not_octet_value(n: 1))
       } else if id == ^dag_token_kw_false {
-        outcome_accepted(value: ingested_classical_not_octet_value(n: 0))
+        v2.std.diagnostic.outcome_accepted(value: ingested_classical_not_octet_value(n: 0))
       } else {
-        outcome_rejected(
+        v2.std.diagnostic.outcome_rejected(
           d: ingested_classical_not_diagnostic(reason: ^ingested_classical_not_literal_miss, node: node)
         )
       }
     _ =>
-      outcome_rejected(
+      v2.std.diagnostic.outcome_rejected(
         d: ingested_classical_not_diagnostic(reason: ^ingested_classical_not_literal_miss, node: node)
       )
   }
 }
 
 fn ingested_classical_not_call_primitive(
-  node: Node,
-  _args: List<RuntimeValue>,
-  _env: EvaluationEnvironment
-) -> Outcome<RuntimeValue> {
-  outcome_rejected(
+  node: v2.std.node.Node,
+  _args: std.types.List<v2.std.runtime.RuntimeValue>,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.std.diagnostic.outcome_rejected(
     d: ingested_classical_not_diagnostic(reason: ^ingested_classical_not_call_primitive_miss, node: node)
   )
 }
 
 fn ingested_classical_not_choose_branch(
-  node: Node,
-  _value: RuntimeValue,
-  _env: EvaluationEnvironment
-) -> Outcome<Optional<Node>> {
-  outcome_rejected(
+  node: v2.std.node.Node,
+  _value: v2.std.runtime.RuntimeValue,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  v2.std.diagnostic.outcome_rejected(
     d: ingested_classical_not_diagnostic(reason: ^ingested_classical_not_branch_miss, node: node)
   )
 }
 
 fn ingested_classical_not_step_loop(
-  node: Node,
-  _env: EvaluationEnvironment
-) -> Outcome<ControlTransfer> {
-  outcome_rejected(
+  node: v2.std.node.Node,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.ControlTransfer> {
+  v2.std.diagnostic.outcome_rejected(
     d: ingested_classical_not_diagnostic(reason: ^ingested_classical_not_loop_miss, node: node)
   )
 }
 
 fn ingested_classical_not_bind_value(
-  _key: EnvironmentBindingKey,
-  _value: RuntimeValue,
-  env: EvaluationEnvironment
-) -> Outcome<EvaluationEnvironment> {
-  outcome_accepted(value: env)
+  _key: v2.std.runtime.EnvironmentBindingKey,
+  _value: v2.std.runtime.RuntimeValue,
+  env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.EvaluationEnvironment> {
+  v2.std.diagnostic.outcome_accepted(value: env)
 }
 
-fn ingested_classical_not_nth_arm_wire(node: Node, wanted: Int) -> Outcome<Node> {
-  match list_at_optional(xs: node.children, index: wanted) {
-    Present { value: child } =>
+fn ingested_classical_not_nth_arm_wire(node: v2.std.node.Node, wanted: Int) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: node.children, index: wanted) {
+    std.optional.Present { value: child } =>
       match child {
-        Edge { label: _, target: arm_wire } => outcome_accepted(value: arm_wire)
+        v2.std.node.Edge { label: _, target: arm_wire } => v2.std.diagnostic.outcome_accepted(value: arm_wire)
       }
-    Absent =>
-      outcome_rejected(
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
         d: ingested_classical_not_diagnostic(reason: ^ingested_classical_not_arm_miss, node: node)
       )
   }
 }
 
-fn ingested_classical_not_arm_body_node(arm_wire: Node) -> Outcome<Node> {
-  match find_core_child(root: arm_wire, marker: MatchArmBodyEdge) {
-    Accepted { value: body, diagnostics: _ } => outcome_accepted(value: body)
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+fn ingested_classical_not_arm_body_node(arm_wire: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.node_query.find_core_child(root: arm_wire, marker: v2.std.node.MatchArmBodyEdge) {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } => v2.std.diagnostic.outcome_accepted(value: body)
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn ingested_classical_not_choose_arm(
-  node: Node,
-  scrutinee: RuntimeValue,
-  _env: EvaluationEnvironment
-) -> Outcome<Node> {
+  node: v2.std.node.Node,
+  scrutinee: v2.std.runtime.RuntimeValue,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   if ingested_classical_not_bool_true(value: scrutinee) {
     match ingested_classical_not_nth_arm_wire(node: node, wanted: 1) {
-      Accepted { value: arm, diagnostics: _ } =>
+      v2.std.diagnostic.Accepted { value: arm, diagnostics: _ } =>
         ingested_classical_not_arm_body_node(arm_wire: arm)
-      Rejected { diagnostics: r } => Rejected { diagnostics: r }
+      v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
     }
   } else if ingested_classical_not_bool_false(value: scrutinee) {
     match ingested_classical_not_nth_arm_wire(node: node, wanted: 2) {
-      Accepted { value: arm, diagnostics: _ } =>
+      v2.std.diagnostic.Accepted { value: arm, diagnostics: _ } =>
         ingested_classical_not_arm_body_node(arm_wire: arm)
-      Rejected { diagnostics: r } => Rejected { diagnostics: r }
+      v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
     }
   } else {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       d: ingested_classical_not_diagnostic(reason: ^ingested_classical_not_arm_miss, node: node)
     )
   }
 }
 
-fn ingested_classical_not_interpretation() -> InterpretationAlgebra {
-  InterpretationAlgebra {
-    value: ValueInterpreter { allocate_literal: ingested_classical_not_allocate_literal, identity: ^ingested_classical_not_allocate_literal },
-    transform: TransformInterpreter { call_primitive: ingested_classical_not_call_primitive, identity: ^ingested_classical_not_call_primitive },
-    branch: BranchInterpreter { choose_branch: ingested_classical_not_choose_branch, identity: ^ingested_classical_not_choose_branch },
-    loop: LoopInterpreter { step_loop: ingested_classical_not_step_loop, identity: ^ingested_classical_not_step_loop },
-    bind: BindInterpreter { bind_value: ingested_classical_not_bind_value, identity: ^ingested_classical_not_bind_value },
-    match: MatchInterpreter { choose_arm: ingested_classical_not_choose_arm, identity: ^ingested_classical_not_choose_arm }
+fn ingested_classical_not_interpretation() -> v2.std.runtime.InterpretationAlgebra {
+  v2.std.runtime.InterpretationAlgebra {
+    value: v2.std.runtime.ValueInterpreter { allocate_literal: ingested_classical_not_allocate_literal, identity: ^ingested_classical_not_allocate_literal },
+    transform: v2.std.runtime.TransformInterpreter { call_primitive: ingested_classical_not_call_primitive, identity: ^ingested_classical_not_call_primitive },
+    branch: v2.std.runtime.BranchInterpreter { choose_branch: ingested_classical_not_choose_branch, identity: ^ingested_classical_not_choose_branch },
+    loop: v2.std.runtime.LoopInterpreter { step_loop: ingested_classical_not_step_loop, identity: ^ingested_classical_not_step_loop },
+    bind: v2.std.runtime.BindInterpreter { bind_value: ingested_classical_not_bind_value, identity: ^ingested_classical_not_bind_value },
+    match: v2.std.runtime.MatchInterpreter { choose_arm: ingested_classical_not_choose_arm, identity: ^ingested_classical_not_choose_arm }
   }
 }
 
-fn ingested_classical_not_structure_witness() -> InterpretationStructureWitness {
-  InterpretationStructureWitness {
+fn ingested_classical_not_structure_witness() -> v2.std.runtime.InterpretationStructureWitness {
+  v2.std.runtime.InterpretationStructureWitness {
     allocate_literal: ^ingested_classical_not_allocate_literal,
     call_primitive: ^ingested_classical_not_call_primitive,
     choose_branch: ^ingested_classical_not_choose_branch,
@@ -445,26 +348,26 @@ fn ingested_classical_not_structure_witness() -> InterpretationStructureWitness 
   }
 }
 
-fn ingested_classical_not_context() -> EvalContext {
-  eval_context_with_semantics(
+fn ingested_classical_not_context() -> v2.compiler.eval.EvalContext {
+  v2.compiler.eval.eval_context_with_semantics(
     runtime_identity: ^ingested_classical_not_interpretation_pin,
     interpretation: ingested_classical_not_interpretation(),
     structure_witness: ingested_classical_not_structure_witness()
   )
 }
 
-fn ingested_classical_not_claim(rhs_result_node: Node) -> TestClaim {
-  EqualsClaim {
+fn ingested_classical_not_claim(rhs_result_node: v2.std.node.Node) -> v2.std.verification.TestClaim {
+  v2.std.verification.EqualsClaim {
     label: "Wave1 exit: ingested classical_not emit-host == eval (true scrutinee → false)",
-    anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+    anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
     lhs: rhs_result_node,
     rhs: rhs_result_node,
-    classification: TestClassification { tier: Tier3, layer: Integration }
+    classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier3, layer: v2.std.verification.Integration }
   }
 }
 
-fn ingested_classical_not_subject(tree: InferredTree, subgraph: Node) -> TestClaimEvalSubject<Node> {
-  eval_test_claim_subject(
+fn ingested_classical_not_subject(tree: v2.compiler.inferred_tree.InferredTree, subgraph: v2.std.node.Node) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
+  v2.compiler.eval.eval_test_claim_subject(
     claim: ingested_classical_not_claim(rhs_result_node: subgraph),
     context: ingested_classical_not_context(),
     tree: tree,
@@ -472,76 +375,76 @@ fn ingested_classical_not_subject(tree: InferredTree, subgraph: Node) -> TestCla
   )
 }
 
-fn ingested_classical_not_run(tree: InferredTree, subgraph: Node) -> TestClaimRun<Node, RuntimeValue> {
-  run_test_claim_emit_vs_eval(
+fn ingested_classical_not_run(tree: v2.compiler.inferred_tree.InferredTree, subgraph: v2.std.node.Node) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
+  v2.compiler.emit_host.run_test_claim_emit_vs_eval(
     subject: ingested_classical_not_subject(tree: tree, subgraph: subgraph),
-    target: rust_classical_not_ingested_target_model_staging()
+    target: v2.extdeps.languages.rust_fixtures.rust_classical_not_ingested_target_model_staging()
   )
 }
 
-fn ingested_classical_not_verdict_is_pass(run: TestClaimRun<Node, RuntimeValue>) -> Bool {
-  verdict_establishes_equivalence(v: run.verdict)
+fn ingested_classical_not_verdict_is_pass(run: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>) -> Bool {
+  v2.std.verdict.verdict_establishes_equivalence(v: run.verdict)
 }
 
-fn ingested_classical_not_verdict_is_semantic_mismatch(run: TestClaimRun<Node, RuntimeValue>) -> Bool {
-  verdict_establishes_divergence(v: run.verdict)
+fn ingested_classical_not_verdict_is_semantic_mismatch(run: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>) -> Bool {
+  v2.std.verdict.verdict_establishes_divergence(v: run.verdict)
 }
 
 test fn ingested_classical_not_eval_subgraph_canonical_octet_zero_holds() -> Bool {
   match ingested_inferred_tree_from_source(source: ingested_classical_not_source) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match eval(
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.eval.eval(
         tree: tree,
         interpretation: ingested_classical_not_interpretation(),
-        inputs: inputs_root_only(root: ingested_classical_not_eval_subgraph_canonical())
+        inputs: v2.compiler.eval.inputs_root_only(root: ingested_classical_not_eval_subgraph_canonical())
       ) {
-        Accepted { value: v, diagnostics: _ } =>
-          (runtime_value_equality(a: v, b: ingested_classical_not_octet_value(n: 0)) == RuntimeValuesEqual)
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
+          (v2.std.runtime.runtime_value_equality(a: v, b: ingested_classical_not_octet_value(n: 0)) == v2.std.runtime.RuntimeValuesEqual)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn ingested_classical_not_emit_octet_bridge_shape_holds() -> Bool {
   match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
-        Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.rust_fixtures.rust_classical_not_ingested_target_model_staging()) {
+        v2.std.diagnostic.Accepted { value: extdeps.communication.medium.Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "!= ")
             && string_contains(s: source, pattern: "true => 0")
             && string_contains(s: source, pattern: "false => 1")
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn ingested_classical_not_emit_source_arm_shape_holds() -> Bool {
   match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
-        Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.rust_fixtures.rust_classical_not_ingested_target_model_staging()) {
+        v2.std.diagnostic.Accepted { value: extdeps.communication.medium.Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "pub fn classical_not(x")
             || string_contains(s: source, pattern: "fn classical_not(x")
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn ingested_classical_not_canonical_emit_accepts_holds() -> Bool {
   match ingested_canonical_inferred_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
-        Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.rust_fixtures.rust_classical_not_ingested_target_model_staging()) {
+        v2.std.diagnostic.Accepted { value: extdeps.communication.medium.Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "fn classical_not(x")
             && string_contains(s: source, pattern: "!= ")
             && string_contains(s: source, pattern: "true => 0")
             && string_contains(s: source, pattern: "false => 1")
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -551,7 +454,7 @@ test fn ingested_classical_not_arrow_has_match_holds() -> Bool {
 
 test fn ingested_classical_not_arrow_has_match_rejected_producer_refuses_holds() -> Bool {
   !ingested_arrow_has_match_body(
-    arrow: outcome_rejected(
+    arrow: v2.std.diagnostic.outcome_rejected(
       d: ingested_classical_not_diagnostic(
         reason: ^ingested_classical_not_arrow_miss,
         node: ingested_classical_not_eval_subgraph_canonical()
@@ -560,16 +463,16 @@ test fn ingested_classical_not_arrow_has_match_rejected_producer_refuses_holds()
   )
 }
 
-fn ingested_classical_not_staging_emit_accepts_arrow(arrow: Outcome<ResolvedTree>) -> Bool {
+fn ingested_classical_not_staging_emit_accepts_arrow(arrow: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match ingested_staging_inferred_tree_from_arrow(arrow: arrow) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
-        Accepted { value: Medium { carried: emitted, fidelity: _ }, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.rust_fixtures.rust_classical_not_ingested_target_model_staging()) {
+        v2.std.diagnostic.Accepted { value: extdeps.communication.medium.Medium { carried: emitted, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: emitted, pattern: "fn classical_not(x")
             && string_contains(s: emitted, pattern: "!= ")
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -583,82 +486,82 @@ test fn ingested_classical_not_staging_swapped_emit_accepts_holds() -> Bool {
 
 test fn emit_host_classical_not_ingested_equals_eval_holds() -> Bool {
   match ingested_wet_emit_eval_composed_tree_from_source(source: ingested_classical_not_source) {
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       ingested_classical_not_verdict_is_pass(
         run: ingested_classical_not_run(
           tree: tree,
           subgraph: ingested_classical_not_eval_subgraph_canonical()
         )
       )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn emit_host_classical_not_ingested_swapped_refuses_holds() -> Bool {
   match ingested_wet_emit_eval_composed_tree_from_source(source: ingested_classical_not_swapped_source) {
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       ingested_classical_not_verdict_is_semantic_mismatch(
         run: ingested_classical_not_run(
           tree: tree,
           subgraph: ingested_classical_not_eval_subgraph_canonical()
         )
       )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn ingested_classical_not_emit_accepts_holds() -> Bool {
   match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.rust_fixtures.rust_classical_not_ingested_target_model_staging()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn ingested_classical_not_real_infer_holds() -> Bool {
   match ingested_classical_not_arrow_with_body() {
-    Accepted { value: arrow, diagnostics: _ } =>
-      match infer(tree: arrow) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: arrow, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: arrow) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn ingested_classical_not_match_only_param_body_fixture() -> Node {
-  dag_match_body_from_arms(
-    scrutinee: dag_type_atom_node(identity: ^dag_binding_param_x),
-    true_arm: dag_match_arm_node(
+fn ingested_classical_not_match_only_param_body_fixture() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_match_body_from_arms(
+    scrutinee: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_param_x),
+    true_arm: v2.extdeps.languages.dag.dag_match_arm_node(
       pattern_lit: ^dag_token_kw_true,
       body_lit: ^dag_token_kw_false
     ),
-    false_arm: dag_match_arm_node(
+    false_arm: v2.extdeps.languages.dag.dag_match_arm_node(
       pattern_lit: ^dag_token_kw_false,
       body_lit: ^dag_token_kw_true
     )
   )
 }
 
-fn ingested_classical_not_arrow_empty_domain_fixture() -> Node {
-  dag_arrow_with_body_node(
-    domain: Node {
-      kind: TypeNode { connective: Conj },
+fn ingested_classical_not_arrow_empty_domain_fixture() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_arrow_with_body_node(
+    domain: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
     return_type_binding: ^dag_binding_type_int,
     body: ingested_classical_not_match_only_param_body_fixture()
   )
 }
 
-fn ingested_classical_not_param_scrutinee_domain_unresolved_infer_refuses(tree: Node) -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tree)) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+fn ingested_classical_not_param_scrutinee_domain_unresolved_infer_refuses(tree: v2.std.node.Node) -> Bool {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 

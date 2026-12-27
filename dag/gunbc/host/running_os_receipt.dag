@@ -1,25 +1,13 @@
 module gunbc.host.running_os_receipt
 
-import std.types { String, Int, Bool, List, NonEmptyStr }
-import std.algebra { trim }
-import std.integer { int_to_decimal_string }
-import std.list { sole_where, SoleMatchNone, SoleMatchRepeated, SoleMatchOne }
-import std.optional { Present, Absent }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_wire_text }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_boot_id { HostBootId, host_boot_id_of_kernel_text }
-import gunbc.host.running_os { RunningOs, RunningDeliveredArtifact, RunningOsReading, RunningOsObserved, RunningOsUnobserved }
-import gunbc.host.per_boot_console_pin { CheckedHostKey, checked_host_key }
 
 type RunningOsReceiptProducer {
-  run_id: NonEmptyStr
-  run_attempt: NonEmptyStr
+  run_id: std.types.NonEmptyStr
+  run_attempt: std.types.NonEmptyStr
 }
 
-fn running_os_receipt_producer_of_run(run: GitHubWorkflowRunId, attempt: Int) -> RunningOsReceiptProducer {
-  RunningOsReceiptProducer { run_id: github_workflow_run_id_wire_text(id: run) as NonEmptyStr, run_attempt: to_string(attempt) as NonEmptyStr }
+fn running_os_receipt_producer_of_run(run: extdeps.github.workflow_runs.GitHubWorkflowRunId, attempt: Int) -> RunningOsReceiptProducer {
+  RunningOsReceiptProducer { run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run) as std.types.NonEmptyStr, run_attempt: to_string(attempt) as std.types.NonEmptyStr }
 }
 
 fn running_os_receipt_producer_text(p: RunningOsReceiptProducer) -> String {
@@ -27,8 +15,8 @@ fn running_os_receipt_producer_text(p: RunningOsReceiptProducer) -> String {
 }
 
 type RunningOsReceiptSource {
-  host: HostIdentity
-  producer_dispatch_host: HostIdentity
+  host: product.host_identity.HostIdentity
+  producer_dispatch_host: product.host_identity.HostIdentity
   mode: String
   artifact: String
   file_name: String
@@ -46,11 +34,11 @@ data running_os_receipt_host_key_sha256_prefix: String = "host_key_sha256="
 data running_os_receipt_content_digest_prefix: String = "content_sha256="
 
 fn running_os_receipt_content_digest(body: String) -> String {
-  sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: body)))
+  extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: body)))
 }
 
-fn running_os_receipt_body(producer: RunningOsReceiptProducer, host: HostIdentity, running: RunningOs, boot: HostBootId, host_key: CheckedHostKey) -> String {
-  let delivered = match running { RunningDeliveredArtifact { digest: d } => d as String }
+fn running_os_receipt_body(producer: RunningOsReceiptProducer, host: product.host_identity.HostIdentity, running: gunbc.host.running_os.RunningOs, boot: gunbc.host.host_boot_id.HostBootId, host_key: gunbc.host.per_boot_console_pin.CheckedHostKey) -> String {
+  let delivered = match running { gunbc.host.running_os.RunningDeliveredArtifact { digest: d } => d as String }
   concat(join([
     running_os_receipt_header,
     concat(running_os_receipt_run_prefix, producer.run_id as String),
@@ -78,10 +66,10 @@ fn running_os_receipt_composition_text(c: RunningOsReceiptComposition) -> String
   }
 }
 
-fn running_os_receipt_text(producer: RunningOsReceiptProducer, reading: RunningOsReading, host_key: CheckedHostKey) -> RunningOsReceiptComposition {
+fn running_os_receipt_text(producer: RunningOsReceiptProducer, reading: gunbc.host.running_os.RunningOsReading, host_key: gunbc.host.per_boot_console_pin.CheckedHostKey) -> RunningOsReceiptComposition {
   match reading {
-    RunningOsUnobserved { cause: c } => RunningOsReceiptReadingUnobserved { cause: c }
-    RunningOsObserved { running: r, observed_host: h, observed_on: b } =>
+    gunbc.host.running_os.RunningOsUnobserved { cause: c } => RunningOsReceiptReadingUnobserved { cause: c }
+    gunbc.host.running_os.RunningOsObserved { running: r, observed_host: h, observed_on: b } =>
       if (host_key.boot_id as String) != (b.boot_id as String) {
         RunningOsReceiptKeyOfAnotherBoot { observed_on: b.boot_id as String, key_checked_on: host_key.boot_id as String }
       } else {
@@ -101,7 +89,7 @@ type RunningOsReceiptRefusal
   | RunningOsReceiptHostKeyUnchecked { key_type: String, fingerprint: String }
 
 type RunningOsReceiptReading
-  = RunningOsReceiptAdmitted { reading: RunningOsReading, host_key: CheckedHostKey }
+  = RunningOsReceiptAdmitted { reading: gunbc.host.running_os.RunningOsReading, host_key: gunbc.host.per_boot_console_pin.CheckedHostKey }
   | RunningOsReceiptRefused { refusal: RunningOsReceiptRefusal }
 
 fn running_os_receipt_refusal_text(refusal: RunningOsReceiptRefusal) -> String {
@@ -109,7 +97,7 @@ fn running_os_receipt_refusal_text(refusal: RunningOsReceiptRefusal) -> String {
     RunningOsReceiptMalformed { cause: c } => concat("the running-OS receipt is malformed: ", c)
     RunningOsReceiptFieldAbsent { prefix: p } => join(["the running-OS receipt has no ", p, " line"], "")
     RunningOsReceiptLineUnexpected { line: l } => join(["the running-OS receipt carries a line its writer never states: ", l], "")
-    RunningOsReceiptFieldRepeated { prefix: p, occurrences: n } => join(["the running-OS receipt has ", int_to_decimal_string(value: n), " ", p, " lines; each field is stated exactly once"], "")
+    RunningOsReceiptFieldRepeated { prefix: p, occurrences: n } => join(["the running-OS receipt has ", std.integer.int_to_decimal_string(value: n), " ", p, " lines; each field is stated exactly once"], "")
     RunningOsReceiptDigestMismatch { stated: s, computed: c } => join(["the running-OS receipt states content_sha256 ", s, " but its content digests to ", c], "")
     RunningOsReceiptOfAnotherRun { stated: s, fetched_from: f } => join(["the running-OS receipt names ", s, " but was downloaded from ", running_os_receipt_producer_text(p: f)], "")
     RunningOsReceiptHostKeyUnchecked { key_type: t, fingerprint: fp } => join(["the running-OS receipt's host key (", t, " ", fp, ") does not check on its observed boot"], "")
@@ -124,11 +112,11 @@ type RunningOsReceiptField
   = RunningOsReceiptFieldRead { value: String }
   | RunningOsReceiptFieldRefused { refusal: RunningOsReceiptRefusal }
 
-fn running_os_receipt_field(lines: List<String>, prefix: String) -> RunningOsReceiptField {
-  match sole_where(xs: lines, keep: l => starts_with(s: l, prefix: prefix)) {
-    SoleMatchOne { value: l } => RunningOsReceiptFieldRead { value: trim(s: substring(s: l, start: string_length(s: prefix), end: string_length(s: l))) }
-    SoleMatchNone => RunningOsReceiptFieldRefused { refusal: RunningOsReceiptFieldAbsent { prefix: prefix } }
-    SoleMatchRepeated { occurrences: n } => RunningOsReceiptFieldRefused { refusal: RunningOsReceiptFieldRepeated { prefix: prefix, occurrences: n } }
+fn running_os_receipt_field(lines: std.types.List<String>, prefix: String) -> RunningOsReceiptField {
+  match std.list.sole_where(xs: lines, keep: l => starts_with(s: l, prefix: prefix)) {
+    std.list.SoleMatchOne { value: l } => RunningOsReceiptFieldRead { value: std.algebra.trim(s: substring(s: l, start: string_length(s: prefix), end: string_length(s: l))) }
+    std.list.SoleMatchNone => RunningOsReceiptFieldRefused { refusal: RunningOsReceiptFieldAbsent { prefix: prefix } }
+    std.list.SoleMatchRepeated { occurrences: n } => RunningOsReceiptFieldRefused { refusal: RunningOsReceiptFieldRepeated { prefix: prefix, occurrences: n } }
   }
 }
 
@@ -138,11 +126,11 @@ fn running_os_receipt_reading(text: String, fetched_from: RunningOsReceiptProduc
     running_os_receipt_malformed(cause: concat("expected exactly one ", running_os_receipt_content_digest_prefix, " line"))
   } else {
     match parts.first() {
-      Absent => running_os_receipt_malformed(cause: "no content before the digest line")
-      Present { value: body } => match parts.last() {
-        Absent => running_os_receipt_malformed(cause: "no digest after its prefix")
-        Present { value: stated_raw } => {
-          let stated = trim(s: stated_raw)
+      std.optional.Absent => running_os_receipt_malformed(cause: "no content before the digest line")
+      std.optional.Present { value: body } => match parts.last() {
+        std.optional.Absent => running_os_receipt_malformed(cause: "no digest after its prefix")
+        std.optional.Present { value: stated_raw } => {
+          let stated = std.algebra.trim(s: stated_raw)
           let computed = running_os_receipt_content_digest(body: body)
           if stated != computed {
             RunningOsReceiptRefused { refusal: RunningOsReceiptDigestMismatch { stated: stated, computed: computed } }
@@ -155,7 +143,7 @@ fn running_os_receipt_reading(text: String, fetched_from: RunningOsReceiptProduc
   }
 }
 
-data running_os_receipt_field_prefixes: List<String> = [
+data running_os_receipt_field_prefixes: std.types.List<String> = [
   running_os_receipt_run_prefix,
   running_os_receipt_attempt_prefix,
   running_os_receipt_host_prefix,
@@ -170,12 +158,12 @@ fn running_os_receipt_line_is_field(line: String) -> Bool {
   count(filter(running_os_receipt_field_prefixes, p => starts_with(s: line, prefix: p))) > 0
 }
 
-fn running_os_receipt_unexpected_line(lines: List<String>) -> String? {
+fn running_os_receipt_unexpected_line(lines: std.types.List<String>) -> String? {
   let n = count(lines)
   let inner = lines.skip(n: 1).take(n: if n >= 2 { n - 2 } else { 0 })
-  let trailing_ok = match lines.last() { Present { value: l } => l == ""  Absent => false }
+  let trailing_ok = match lines.last() { std.optional.Present { value: l } => l == ""  std.optional.Absent => false }
   if trailing_ok == false {
-    Present { value: "(the body does not end in one newline)" }
+    std.optional.Present { value: "(the body does not end in one newline)" }
   } else {
     filter(inner, l => running_os_receipt_line_is_field(line: l) == false).first()
   }
@@ -184,16 +172,16 @@ fn running_os_receipt_unexpected_line(lines: List<String>) -> String? {
 fn running_os_receipt_body_reading(body: String, fetched_from: RunningOsReceiptProducer) -> RunningOsReceiptReading {
   let lines = body.split(delimiter: "\n")
   match running_os_receipt_unexpected_line(lines: lines) {
-    Present { value: l } => RunningOsReceiptRefused { refusal: RunningOsReceiptLineUnexpected { line: l } }
-    Absent => running_os_receipt_shaped_body_reading(lines: lines, fetched_from: fetched_from)
+    std.optional.Present { value: l } => RunningOsReceiptRefused { refusal: RunningOsReceiptLineUnexpected { line: l } }
+    std.optional.Absent => running_os_receipt_shaped_body_reading(lines: lines, fetched_from: fetched_from)
   }
 }
 
-fn running_os_receipt_shaped_body_reading(lines: List<String>, fetched_from: RunningOsReceiptProducer) -> RunningOsReceiptReading {
+fn running_os_receipt_shaped_body_reading(lines: std.types.List<String>, fetched_from: RunningOsReceiptProducer) -> RunningOsReceiptReading {
   match lines.first() {
-    Absent => running_os_receipt_malformed(cause: "empty body")
-    Present { value: head } =>
-      if trim(s: head) != running_os_receipt_header {
+    std.optional.Absent => running_os_receipt_malformed(cause: "empty body")
+    std.optional.Present { value: head } =>
+      if std.algebra.trim(s: head) != running_os_receipt_header {
         running_os_receipt_malformed(cause: concat("the first line is not ", running_os_receipt_header))
       } else {
         match running_os_receipt_field(lines: lines, prefix: running_os_receipt_run_prefix) {
@@ -212,22 +200,22 @@ fn running_os_receipt_shaped_body_reading(lines: List<String>, fetched_from: Run
   }
 }
 
-fn running_os_receipt_facts(lines: List<String>) -> RunningOsReceiptReading {
+fn running_os_receipt_facts(lines: std.types.List<String>) -> RunningOsReceiptReading {
   match running_os_receipt_field(lines: lines, prefix: running_os_receipt_host_prefix) {
     RunningOsReceiptFieldRefused { refusal: r } => RunningOsReceiptRefused { refusal: r }
     RunningOsReceiptFieldRead { value: host } => match running_os_receipt_field(lines: lines, prefix: running_os_receipt_delivered_artifact_prefix) {
       RunningOsReceiptFieldRefused { refusal: r } => RunningOsReceiptRefused { refusal: r }
       RunningOsReceiptFieldRead { value: digest } => match running_os_receipt_field(lines: lines, prefix: running_os_receipt_boot_prefix) {
         RunningOsReceiptFieldRefused { refusal: r } => RunningOsReceiptRefused { refusal: r }
-        RunningOsReceiptFieldRead { value: boot_text } => match host_boot_id_of_kernel_text(text: boot_text) {
-          Absent => running_os_receipt_malformed(cause: concat("the observed boot id is not a uuid: ", boot_text))
-          Present { value: boot } =>
+        RunningOsReceiptFieldRead { value: boot_text } => match gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: boot_text) {
+          std.optional.Absent => running_os_receipt_malformed(cause: concat("the observed boot id is not a uuid: ", boot_text))
+          std.optional.Present { value: boot } =>
             if host == "" || digest == "" {
               running_os_receipt_malformed(cause: "an empty host or delivered artifact digest")
             } else {
-              running_os_receipt_keyed(lines: lines, reading: RunningOsObserved {
-                running: RunningDeliveredArtifact { digest: digest as NonEmptyStr },
-                observed_host: host as HostIdentity,
+              running_os_receipt_keyed(lines: lines, reading: gunbc.host.running_os.RunningOsObserved {
+                running: gunbc.host.running_os.RunningDeliveredArtifact { digest: digest as std.types.NonEmptyStr },
+                observed_host: host as product.host_identity.HostIdentity,
                 observed_on: boot,
               }, boot: boot)
             }
@@ -237,7 +225,7 @@ fn running_os_receipt_facts(lines: List<String>) -> RunningOsReceiptReading {
   }
 }
 
-fn running_os_receipt_keyed(lines: List<String>, reading: RunningOsReading, boot: HostBootId) -> RunningOsReceiptReading {
+fn running_os_receipt_keyed(lines: std.types.List<String>, reading: gunbc.host.running_os.RunningOsReading, boot: gunbc.host.host_boot_id.HostBootId) -> RunningOsReceiptReading {
   match running_os_receipt_field(lines: lines, prefix: running_os_receipt_host_key_type_prefix) {
     RunningOsReceiptFieldRefused { refusal: r } => RunningOsReceiptRefused { refusal: r }
     RunningOsReceiptFieldRead { value: key_type } => match running_os_receipt_field(lines: lines, prefix: running_os_receipt_host_key_base64_prefix) {
@@ -248,9 +236,9 @@ fn running_os_receipt_keyed(lines: List<String>, reading: RunningOsReading, boot
           if key_type == "" || key_b64 == "" || fingerprint == "" {
             running_os_receipt_malformed(cause: "an empty host key type, blob or fingerprint")
           } else {
-          match checked_host_key(boot_id: (boot.boot_id as String) as NonEmptyStr, key_type: key_type, key_b64: key_b64, fingerprint: fingerprint) {
-            Absent => RunningOsReceiptRefused { refusal: RunningOsReceiptHostKeyUnchecked { key_type: key_type, fingerprint: fingerprint } }
-            Present { value: key } => RunningOsReceiptAdmitted { reading: reading, host_key: key }
+          match gunbc.host.per_boot_console_pin.checked_host_key(boot_id: (boot.boot_id as String) as std.types.NonEmptyStr, key_type: key_type, key_b64: key_b64, fingerprint: fingerprint) {
+            std.optional.Absent => RunningOsReceiptRefused { refusal: RunningOsReceiptHostKeyUnchecked { key_type: key_type, fingerprint: fingerprint } }
+            std.optional.Present { value: key } => RunningOsReceiptAdmitted { reading: reading, host_key: key }
           }
           }
       }

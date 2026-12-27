@@ -1,26 +1,15 @@
 module test.claim.workspace_source_pack_archive_real_execution
 
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.measure { byte_size }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import gunbc.fabric.workspace_source {
-  WorkspaceTranscriptPlaceholder, WorkspaceStagedPlaceholder, workspace_stage_placeholders, WorkspacePlaceholdersStaged, WorkspacePlaceholdersRefused,
-  workspace_pack_archive, workspace_pack_refusal_words, WorkspacePackBuilt, WorkspacePackRefused,
-  WorkspacePackClean, WorkspacePackCarriesExcluded, WorkspacePackPlaceholderAbsent, WorkspacePackPlaceholderNotRegular,
-  WorkspacePackPlaceholderSizeDiffers, WorkspacePackPlaceholderUnread, WorkspacePackPlaceholderDigestDiffers,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn with_temp_dir(scenario: fn(String) -> Bool) -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   if dir.success == false {
     false
   } else {
     let observed = scenario(dir.path as String)
-    let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
     observed && cleaned.success
   }
 }
@@ -31,41 +20,41 @@ fn relative_to_root(path: String) -> String {
 
 data transcript_text: String = "{\"type\":\"user\",\"message\":\"a real transcript line of exactly sixty-four bytes\"}\n"
 
-fn plant(dir: String) -> List<WorkspaceTranscriptPlaceholder> {
+fn plant(dir: String) -> std.types.List<gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder> {
   let real = join([dir, "/real/.claude/projects/p"], "")
-  let made = shell.Mkdir.Parents(path: real as FilePath).success
-  let readme = Filesystem.Write(path: join([dir, "/real/README.md"], ""), content: "readme\n").success
-  let transcript = Filesystem.Write(path: join([real, "/s.jsonl"], ""), content: transcript_text).success
+  let made = extdeps.shell.shell.Mkdir.Parents(path: real as std.types.FilePath).success
+  let readme = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/real/README.md"], ""), content: "readme\n").success
+  let transcript = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([real, "/s.jsonl"], ""), content: transcript_text).success
   if made && readme && transcript {
-    [WorkspaceTranscriptPlaceholder { member: relative_to_root(path: join([real, "/s.jsonl"], "")) as NonEmptyStr, size: byte_size(count: length(transcript_text)) }]
+    [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: relative_to_root(path: join([real, "/s.jsonl"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: length(transcript_text)) }]
   } else {
     []
   }
 }
 
-fn pack(dir: String, plan: List<WorkspaceTranscriptPlaceholder>, swap_in_real_content: Bool) -> String {
+fn pack(dir: String, plan: std.types.List<gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder>, swap_in_real_content: Bool) -> String {
   let staging = join([dir, "/staging"], "")
   let root = join([staging, "/placeholders"], "")
-  match workspace_stage_placeholders(root: root, placeholders: plan, staged: []) {
-    WorkspacePlaceholdersRefused { why: w } => concat("staging-refused: ", w)
-    WorkspacePlaceholdersStaged { placeholders: staged } => {
+  match gunbc.fabric.workspace_source.workspace_stage_placeholders(root: root, placeholders: plan, staged: []) {
+    gunbc.fabric.workspace_source.WorkspacePlaceholdersRefused { why: w } => concat("staging-refused: ", w)
+    gunbc.fabric.workspace_source.WorkspacePlaceholdersStaged { placeholders: staged } => {
       let swapped = if swap_in_real_content {
-        Filesystem.Write(path: join([root, "/", relative_to_root(path: join([dir, "/real/.claude/projects/p/s.jsonl"], ""))], ""), content: transcript_text).success
+        extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([root, "/", relative_to_root(path: join([dir, "/real/.claude/projects/p/s.jsonl"], ""))], ""), content: transcript_text).success
       } else { true }
       if swapped == false {
         "swap-failed"
       } else {
-        match workspace_pack_archive(staging: staging, members: [relative_to_root(path: join([dir, "/real/README.md"], "")) as NonEmptyStr], placeholders: staged, placeholder_root: root) {
-          WorkspacePackRefused { refusal: v, why: w } => join(["pack-refused: ", workspace_pack_refusal_words(refusal: v), " ", w], "")
-          WorkspacePackBuilt { archive: _, readback: r } =>
+        match gunbc.fabric.workspace_source.workspace_pack_archive(staging: staging, members: [relative_to_root(path: join([dir, "/real/README.md"], "")) as std.types.NonEmptyStr], placeholders: staged, placeholder_root: root) {
+          gunbc.fabric.workspace_source.WorkspacePackRefused { refusal: v, why: w } => join(["pack-refused: ", gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: v), " ", w], "")
+          gunbc.fabric.workspace_source.WorkspacePackBuilt { archive: _, readback: r } =>
             match r {
-              WorkspacePackClean { members: n } => concat("clean ", to_string(n))
-              WorkspacePackCarriesExcluded { member: _, by: _ } => "carries-excluded"
-              WorkspacePackPlaceholderAbsent { member: _ } => "placeholder-absent"
-              WorkspacePackPlaceholderNotRegular { member: _, type_letter: _ } => "placeholder-not-regular"
-              WorkspacePackPlaceholderSizeDiffers { member: _, planned: _, archived: _ } => "placeholder-size-differs"
-              WorkspacePackPlaceholderUnread { member: _ } => "placeholder-unread"
-              WorkspacePackPlaceholderDigestDiffers { member: _, expected: _, archived: _ } => "placeholder-digest-differs"
+              gunbc.fabric.workspace_source.WorkspacePackClean { members: n } => concat("clean ", to_string(n))
+              gunbc.fabric.workspace_source.WorkspacePackCarriesExcluded { member: _, by: _ } => "carries-excluded"
+              gunbc.fabric.workspace_source.WorkspacePackPlaceholderAbsent { member: _ } => "placeholder-absent"
+              gunbc.fabric.workspace_source.WorkspacePackPlaceholderNotRegular { member: _, type_letter: _ } => "placeholder-not-regular"
+              gunbc.fabric.workspace_source.WorkspacePackPlaceholderSizeDiffers { member: _, planned: _, archived: _ } => "placeholder-size-differs"
+              gunbc.fabric.workspace_source.WorkspacePackPlaceholderUnread { member: _ } => "placeholder-unread"
+              gunbc.fabric.workspace_source.WorkspacePackPlaceholderDigestDiffers { member: _, expected: _, archived: _ } => "placeholder-digest-differs"
             }
         }
       }
@@ -89,8 +78,8 @@ test fn same_size_real_content_at_the_placeholder_path_is_refused_by_digest_by_r
 
 test fn one_ordinary_file_and_zero_placeholders_packs_clean_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
-    let made = shell.Mkdir.Parents(path: join([dir, "/real"], "") as FilePath).success
-    let readme = Filesystem.Write(path: join([dir, "/real/README.md"], ""), content: "readme\n").success
+    let made = extdeps.shell.shell.Mkdir.Parents(path: join([dir, "/real"], "") as std.types.FilePath).success
+    let readme = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/real/README.md"], ""), content: "readme\n").success
     made && readme && pack(dir: dir, plan: [], swap_in_real_content: false) == "clean 1"
   })
 }

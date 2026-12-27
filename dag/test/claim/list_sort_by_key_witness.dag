@@ -1,15 +1,12 @@
 module test.claim.list_sort_by_key_witness
 
-import std.types { Bool, Int, String, List }
-import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex, fnv1a64_digest_hex_total_order }
-import std.algebra { list_sort_by_key, int_total_order, string_total_order, TotalOrder, Ordering, Less, Equal, Greater, list_map }
 
 type Row {
   key: Int
   tag: String
 }
 
-data fixture_rows: List<Row> = [
+data fixture_rows: std.types.List<Row> = [
   Row { key: 3, tag: "a" },
   Row { key: 1, tag: "b" },
   Row { key: 3, tag: "c" },
@@ -20,28 +17,28 @@ data fixture_rows: List<Row> = [
   Row { key: 2, tag: "h" }
 ]
 
-fn row_tags(rows: List<Row>) -> List<String> {
-  list_map(xs: rows, f: fn(r) { r.tag })
+fn row_tags(rows: std.types.List<Row>) -> std.types.List<String> {
+  std.algebra.list_map(xs: rows, f: fn(r) { r.tag })
 }
 
-fn unstable_int_compare(a: Int, b: Int) -> Ordering {
-  if a < b { Less } else { Greater }
+fn unstable_int_compare(a: Int, b: Int) -> std.algebra.Ordering {
+  if a < b { std.algebra.Less } else { std.algebra.Greater }
 }
 
-data unstable_int_order: TotalOrder<Int> = { compare: unstable_int_compare }
+data unstable_int_order: std.algebra.TotalOrder<Int> = { compare: unstable_int_compare }
 
 test fn modeled_sort_agrees_with_the_host_sort_on_duplicate_keys() -> Bool {
-  row_tags(rows: list_sort_by_key(xs: fixture_rows, key: fn(r) { r.key }, order: int_total_order()))
+  row_tags(rows: std.algebra.list_sort_by_key(xs: fixture_rows, key: fn(r) { r.key }, order: std.algebra.int_total_order()))
     == row_tags(rows: fixture_rows |> sort_by(r => r.key))
 }
 
 test fn modeled_sort_keeps_input_order_among_equal_keys() -> Bool {
-  row_tags(rows: list_sort_by_key(xs: fixture_rows, key: fn(r) { r.key }, order: int_total_order()))
+  row_tags(rows: std.algebra.list_sort_by_key(xs: fixture_rows, key: fn(r) { r.key }, order: std.algebra.int_total_order()))
     == ["g", "b", "e", "d", "h", "a", "c", "f"]
 }
 
 test fn an_unstable_comparator_is_a_discriminating_red() -> Bool {
-  row_tags(rows: list_sort_by_key(xs: fixture_rows, key: fn(r) { r.key }, order: unstable_int_order))
+  row_tags(rows: std.algebra.list_sort_by_key(xs: fixture_rows, key: fn(r) { r.key }, order: unstable_int_order))
     != row_tags(rows: fixture_rows |> sort_by(r => r.key))
 }
 
@@ -50,7 +47,7 @@ type NamedRow {
   tag: Int
 }
 
-data named_rows: List<NamedRow> = [
+data named_rows: std.types.List<NamedRow> = [
   NamedRow { name: "pear", tag: 1 },
   NamedRow { name: "apple", tag: 2 },
   NamedRow { name: "pear", tag: 3 },
@@ -58,59 +55,59 @@ data named_rows: List<NamedRow> = [
   NamedRow { name: "apple", tag: 5 }
 ]
 
-fn named_tags(rows: List<NamedRow>) -> List<Int> {
-  list_map(xs: rows, f: fn(r) { r.tag })
+fn named_tags(rows: std.types.List<NamedRow>) -> std.types.List<Int> {
+  std.algebra.list_map(xs: rows, f: fn(r) { r.tag })
 }
 
 test fn modeled_sort_agrees_with_the_host_sort_on_duplicate_string_keys() -> Bool {
-  named_tags(rows: list_sort_by_key(xs: named_rows, key: fn(r) { r.name }, order: string_total_order()))
+  named_tags(rows: std.algebra.list_sort_by_key(xs: named_rows, key: fn(r) { r.name }, order: std.algebra.string_total_order()))
     == named_tags(rows: named_rows |> sort_by(r => r.name))
 }
 
 test fn modeled_string_sort_keeps_input_order_among_equal_keys() -> Bool {
-  named_tags(rows: list_sort_by_key(xs: named_rows, key: fn(r) { r.name }, order: string_total_order()))
+  named_tags(rows: std.algebra.list_sort_by_key(xs: named_rows, key: fn(r) { r.name }, order: std.algebra.string_total_order()))
     == [2, 5, 4, 1, 3]
 }
 
-fn string_compare_reversed(a: String, b: String) -> Ordering {
-  if a < b { Greater } else { if a > b { Less } else { Equal } }
+fn string_compare_reversed(a: String, b: String) -> std.algebra.Ordering {
+  if a < b { std.algebra.Greater } else { if a > b { std.algebra.Less } else { std.algebra.Equal } }
 }
 
-data reversed_string_order: TotalOrder<String> = { compare: string_compare_reversed }
+data reversed_string_order: std.algebra.TotalOrder<String> = { compare: string_compare_reversed }
 
 test fn a_reversed_string_order_is_a_discriminating_red() -> Bool {
-  named_tags(rows: list_sort_by_key(xs: named_rows, key: fn(r) { r.name }, order: reversed_string_order))
+  named_tags(rows: std.algebra.list_sort_by_key(xs: named_rows, key: fn(r) { r.name }, order: reversed_string_order))
     != named_tags(rows: named_rows |> sort_by(r => r.name))
 }
 
 test fn hex_digest_keys_order_under_the_declared_string_order() -> Bool {
-  list_sort_by_key(xs: ["ff00000000000000", "0a00000000000000", "9000000000000000", "0a00000000000000"], key: fn(h) { h }, order: string_total_order())
+  std.algebra.list_sort_by_key(xs: ["ff00000000000000", "0a00000000000000", "9000000000000000", "0a00000000000000"], key: fn(h) { h }, order: std.algebra.string_total_order())
     == ["0a00000000000000", "0a00000000000000", "9000000000000000", "ff00000000000000"]
 }
 
-data digest_hashes: List<Fnv1a64Structural> = [
-  Fnv1a64Structural { digest: "ff00000000000000" },
-  Fnv1a64Structural { digest: "0a00000000000000" },
-  Fnv1a64Structural { digest: "9000000000000000" },
-  Fnv1a64Structural { digest: "0a00000000000001" }
+data digest_hashes: std.types.List<std.content_hash.Fnv1a64Structural> = [
+  std.content_hash.Fnv1a64Structural { digest: "ff00000000000000" },
+  std.content_hash.Fnv1a64Structural { digest: "0a00000000000000" },
+  std.content_hash.Fnv1a64Structural { digest: "9000000000000000" },
+  std.content_hash.Fnv1a64Structural { digest: "0a00000000000001" }
 ]
 
-fn digest_texts(xs: List<Fnv1a64Structural>) -> List<String> {
-  list_map(xs: xs, f: fn(h) { h.digest })
+fn digest_texts(xs: std.types.List<std.content_hash.Fnv1a64Structural>) -> std.types.List<String> {
+  std.algebra.list_map(xs: xs, f: fn(h) { h.digest })
 }
 
 test fn modeled_digest_sort_agrees_with_the_host_sort() -> Bool {
-  digest_texts(xs: list_sort_by_key(xs: digest_hashes, key: fn(h) { h.digest }, order: fnv1a64_digest_hex_total_order()))
+  digest_texts(xs: std.algebra.list_sort_by_key(xs: digest_hashes, key: fn(h) { h.digest }, order: std.content_hash.fnv1a64_digest_hex_total_order()))
     == digest_texts(xs: digest_hashes |> sort_by(h => h.digest))
 }
 
-fn digest_compare_reversed(a: Fnv1a64StructuralDigestHex, b: Fnv1a64StructuralDigestHex) -> Ordering {
-  if a < b { Greater } else { if a > b { Less } else { Equal } }
+fn digest_compare_reversed(a: std.content_hash.Fnv1a64StructuralDigestHex, b: std.content_hash.Fnv1a64StructuralDigestHex) -> std.algebra.Ordering {
+  if a < b { std.algebra.Greater } else { if a > b { std.algebra.Less } else { std.algebra.Equal } }
 }
 
-data reversed_digest_order: TotalOrder<Fnv1a64StructuralDigestHex> = { compare: digest_compare_reversed }
+data reversed_digest_order: std.algebra.TotalOrder<std.content_hash.Fnv1a64StructuralDigestHex> = { compare: digest_compare_reversed }
 
 test fn a_reversed_digest_order_is_a_discriminating_red() -> Bool {
-  digest_texts(xs: list_sort_by_key(xs: digest_hashes, key: fn(h) { h.digest }, order: reversed_digest_order))
+  digest_texts(xs: std.algebra.list_sort_by_key(xs: digest_hashes, key: fn(h) { h.digest }, order: reversed_digest_order))
     != digest_texts(xs: digest_hashes |> sort_by(h => h.digest))
 }

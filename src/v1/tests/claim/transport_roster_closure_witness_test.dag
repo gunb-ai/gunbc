@@ -1,52 +1,44 @@
 module v1.tests.claim.transport_roster_closure_witness_test
 
-import std.occurrence_identity { OccurrenceSynthetic }
 
-import std.syntax { LitStr }
-import v1.std.core {
-  Node, SourceSpan, NewlineIndex, ExprLiteral, no_span, make_expr_node, make_field_init_node,
-  make_transport_node, undeclared_transport_node, rest_transport_node, shell_transport_node,
-  file_transport_node, classify_transport, is_undeclared_transport,
-  TransportKind, RestTransport, ShellTransport, FileTransport, UndeclaredTransport
+
+fn str_expr(s: String) -> v1.std.core.Node {
+  v1.std.core.make_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: s } }, children: [], inferred: none, span: v1.std.core.no_span())
 }
 
-fn str_expr(s: String) -> Node {
-  make_expr_node(occurrence_identity: OccurrenceSynthetic, expr_data: ExprLiteral { value: LitStr { value: s } }, children: [], inferred: none, span: no_span())
-}
-
-fn kind_name(t: Node) -> String {
-  match classify_transport(t: t, source_indices: empty_map()) {
-    Present { value: RestTransport } => "rest"
-    Present { value: ShellTransport } => "shell"
-    Present { value: FileTransport } => "file"
-    Present { value: UndeclaredTransport } => "undeclared"
+fn kind_name(t: v1.std.core.Node) -> String {
+  match v1.std.core.classify_transport(t: t, source_indices: empty_map()) {
+    Present { value: v1.std.core.RestTransport } => "rest"
+    Present { value: v1.std.core.ShellTransport } => "shell"
+    Present { value: v1.std.core.FileTransport } => "file"
+    Present { value: v1.std.core.UndeclaredTransport } => "undeclared"
     Absent => "no-roster-member"
   }
 }
 
 test fn rest_transport_classifies_as_rest() -> Bool {
-  kind_name(t: rest_transport_node(occurrence_identity: OccurrenceSynthetic, base_url: str_expr(s: "https://example.invalid"), auth_props: [], headers: [], method: none, path: none, query: none, request_body: none, response_format: none, span: no_span()))
+  kind_name(t: v1.std.core.rest_transport_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, base_url: str_expr(s: "https://example.invalid"), auth_props: [], headers: [], method: none, path: none, query: none, request_body: none, response_format: none, span: v1.std.core.no_span()))
     == "rest"
 }
 
 test fn shell_transport_classifies_as_shell() -> Bool {
-  kind_name(t: shell_transport_node(occurrence_identity: OccurrenceSynthetic, argv: [str_expr(s: "ls")], env: [], stdin: none, wall_deadline: none, span: no_span()))
+  kind_name(t: v1.std.core.shell_transport_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, argv: [str_expr(s: "ls")], env: [], stdin: none, wall_deadline: none, span: v1.std.core.no_span()))
     == "shell"
 }
 
 test fn file_transport_classifies_as_file() -> Bool {
-  kind_name(t: file_transport_node(occurrence_identity: OccurrenceSynthetic, base_path: str_expr(s: "/tmp/x"), verb: none, span: no_span()))
+  kind_name(t: v1.std.core.file_transport_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, base_path: str_expr(s: "/tmp/x"), verb: none, span: v1.std.core.no_span()))
     == "file"
 }
 
 test fn bare_transport_classifies_as_undeclared() -> Bool {
-  kind_name(t: undeclared_transport_node(occurrence_identity: OccurrenceSynthetic, span: no_span())) == "undeclared"
+  kind_name(t: v1.std.core.undeclared_transport_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, span: v1.std.core.no_span())) == "undeclared"
 }
 
-fn keyless_transport() -> Node {
-  make_transport_node(occurrence_identity: OccurrenceSynthetic,
-    properties: [make_field_init_node(occurrence_identity: OccurrenceSynthetic, name: "unrecognized_key", value: str_expr(s: "v"), span: no_span(), name_span: no_span())],
-    children: [], body: none, span: no_span())
+fn keyless_transport() -> v1.std.core.Node {
+  v1.std.core.make_transport_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    properties: [v1.std.core.make_field_init_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "unrecognized_key", value: str_expr(s: "v"), span: v1.std.core.no_span(), name_span: v1.std.core.no_span())],
+    children: [], body: none, span: v1.std.core.no_span())
 }
 
 test fn unrecognized_transport_matches_no_roster_member() -> Bool {
@@ -54,18 +46,18 @@ test fn unrecognized_transport_matches_no_roster_member() -> Bool {
 }
 
 test fn unrecognized_transport_is_not_undeclared() -> Bool {
-  is_undeclared_transport(t: keyless_transport(), source_indices: empty_map()) == false
+  v1.std.core.is_undeclared_transport(t: keyless_transport(), source_indices: empty_map()) == false
 }
 
 test fn the_bare_node_is_still_undeclared_positive_control() -> Bool {
-  is_undeclared_transport(t: undeclared_transport_node(occurrence_identity: OccurrenceSynthetic, span: no_span()), source_indices: empty_map()) == true
+  v1.std.core.is_undeclared_transport(t: v1.std.core.undeclared_transport_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, span: v1.std.core.no_span()), source_indices: empty_map()) == true
 }
 
 test fn rest_wins_over_a_file_key_on_the_same_transport() -> Bool {
-  kind_name(t: make_transport_node(occurrence_identity: OccurrenceSynthetic,
+  kind_name(t: v1.std.core.make_transport_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
     properties: [
-      make_field_init_node(occurrence_identity: OccurrenceSynthetic, name: "base_url", value: str_expr(s: "https://example.invalid"), span: no_span(), name_span: no_span()),
-      make_field_init_node(occurrence_identity: OccurrenceSynthetic, name: "base_path", value: str_expr(s: "/tmp/x"), span: no_span(), name_span: no_span())
+      v1.std.core.make_field_init_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "base_url", value: str_expr(s: "https://example.invalid"), span: v1.std.core.no_span(), name_span: v1.std.core.no_span()),
+      v1.std.core.make_field_init_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "base_path", value: str_expr(s: "/tmp/x"), span: v1.std.core.no_span(), name_span: v1.std.core.no_span())
     ],
-    children: [], body: none, span: no_span())) == "rest"
+    children: [], body: none, span: v1.std.core.no_span())) == "rest"
 }

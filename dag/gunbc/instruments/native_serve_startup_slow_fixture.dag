@@ -1,29 +1,21 @@
 module gunbc.instruments.native_serve_startup_slow_fixture
 
-import std.types { String, Int, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.compiler_entry { CompilerEntryDriver, NativeIngressDriver, NativeIngressProgram, NativeIngressStartup }
-import extdeps.http.server { ServeWireResponse, ServeRequestHeader }
-import extdeps.clock { Clock }
-import gunbc.http_ingress { HttpIngressAdmission, http_ingress_binding }
-import gunbc.native_serve { native_serve_text_plain, native_serve_startup_deadline, NativeServeStartup, NativeServeStartupPassed }
-import gunbc.instruments.native_serve_startup_slow_twin { native_serve_startup_slow_twin_marker }
 
-data native_serve_startup_slow_fixture_program: NativeIngressProgram = NativeIngressProgram {
-  binding: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_slow_fixture", decl_name: "native_serve_startup_slow_fixture_ingress", field: WholeDeclaration },
-  handler: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_slow_fixture", decl_name: "slow_handle", field: WholeDeclaration },
-  startup: Present { value: NativeIngressStartup {
-    fold: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_slow_fixture", decl_name: "slow_startup", field: WholeDeclaration },
-    bound: native_serve_startup_deadline,
+data native_serve_startup_slow_fixture_program: std.compiler_entry.NativeIngressProgram = std.compiler_entry.NativeIngressProgram {
+  binding: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_slow_fixture", decl_name: "native_serve_startup_slow_fixture_ingress", field: std.decl_ref.WholeDeclaration },
+  handler: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_slow_fixture", decl_name: "slow_handle", field: std.decl_ref.WholeDeclaration },
+  startup: Present { value: std.compiler_entry.NativeIngressStartup {
+    fold: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_slow_fixture", decl_name: "slow_startup", field: std.decl_ref.WholeDeclaration },
+    bound: gunbc.native_serve.native_serve_startup_deadline,
   } },
 }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver {
-  program: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_slow_fixture", decl_name: "native_serve_startup_slow_fixture_program", field: WholeDeclaration },
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeIngressDriver {
+  program: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_slow_fixture", decl_name: "native_serve_startup_slow_fixture_program", field: std.decl_ref.WholeDeclaration },
 }
 
-fn native_serve_startup_slow_fixture_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
-  http_ingress_binding(
+fn native_serve_startup_slow_fixture_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
+  gunbc.http_ingress.http_ingress_binding(
     handler_module: native_serve_startup_slow_fixture_program.handler.module_path as String, handler: handler, listener: listener,
     release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
   )
@@ -33,22 +25,22 @@ fn startup_spin(n: Int, acc: Int) -> Int {
   if n == 0 { acc } else { startup_spin(n: n - 1, acc: (acc * 31 + n) % 1000003) }
 }
 
-fn slow_startup(executable_octets: List<Int>) -> NativeServeStartup<String> {
+fn slow_startup(executable_octets: std.types.List<Int>) -> gunbc.native_serve.NativeServeStartup<String> {
   let spun = startup_spin(n: 300000000, acc: 7)
-  let at = Clock.Now()
+  let at = extdeps.clock.Clock.Now()
   let note = concat(to_string(value: spun), concat(" at ", at.timestamp as String))
-  NativeServeStartupPassed { line: concat("slow startup finished after a spin of ", note), value: note }
+  gunbc.native_serve.NativeServeStartupPassed { line: concat("slow startup finished after a spin of ", note), value: note }
 }
 
-fn slow_header(headers: List<ServeRequestHeader>) -> String {
+fn slow_header(headers: std.types.List<extdeps.http.server.ServeRequestHeader>) -> String {
   match headers |> filter(h => h.name == "x-probe") |> first {
     Present { value: h } => h.value
     Absent => "(absent)"
   }
 }
 
-fn slow_handle(path: String, request_headers: List<ServeRequestHeader>, note: String) -> ServeWireResponse {
-  ServeWireResponse { status: 200, content_type_label: native_serve_text_plain, body: concat("served ", concat(path, concat(" with x-probe=", concat(slow_header(headers: request_headers), concat(" after a startup that spun ", concat(note, "\n")))))), headers: [] }
+fn slow_handle(path: String, request_headers: std.types.List<extdeps.http.server.ServeRequestHeader>, note: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { status: 200, content_type_label: gunbc.native_serve.native_serve_text_plain, body: concat("served ", concat(path, concat(" with x-probe=", concat(slow_header(headers: request_headers), concat(" after a startup that spun ", concat(note, "\n")))))), headers: [] }
 }
 
-data native_serve_startup_slow_twin_seen: String = native_serve_startup_slow_twin_marker
+data native_serve_startup_slow_twin_seen: String = gunbc.instruments.native_serve_startup_slow_twin.native_serve_startup_slow_twin_marker

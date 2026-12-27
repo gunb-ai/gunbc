@@ -1,24 +1,19 @@
 module gunbc.ci.workflow_artifact_upload
 
-import std.types { String, NonEmptyStr, Int, List }
-import extdeps.languages.yaml.types { YamlKeyValue }
-import extdeps.github.action.upload_artifact {
-  MissingFilesBehavior, NoFilesWarn, NoFilesError, UploadArtifactInputs, upload_artifact_with,
-}
 
 type ArtifactAbsence
   = AbsenceRefused
-  | AbsenceExpected { reason: NonEmptyStr }
+  | AbsenceExpected { reason: std.types.NonEmptyStr }
 
-fn artifact_absence_behavior(absence: ArtifactAbsence) -> MissingFilesBehavior {
+fn artifact_absence_behavior(absence: ArtifactAbsence) -> extdeps.github.action.upload_artifact.MissingFilesBehavior {
   match absence {
-    AbsenceRefused => NoFilesError
-    AbsenceExpected { reason: _ } => NoFilesWarn
+    AbsenceRefused => extdeps.github.action.upload_artifact.NoFilesError
+    AbsenceExpected { reason: _ } => extdeps.github.action.upload_artifact.NoFilesWarn
   }
 }
 
-fn workflow_artifact_upload_with(name: String, path: String, retention_days: Int?, compression_level: Int?, absence: ArtifactAbsence) -> List<YamlKeyValue> {
-  upload_artifact_with(inputs: UploadArtifactInputs {
+fn workflow_artifact_upload_with(name: String, path: String, retention_days: Int?, compression_level: Int?, absence: ArtifactAbsence) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  extdeps.github.action.upload_artifact.upload_artifact_with(inputs: extdeps.github.action.upload_artifact.UploadArtifactInputs {
     name: name,
     path: path,
     if_no_files_found: artifact_absence_behavior(absence: absence),

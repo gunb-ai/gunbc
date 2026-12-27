@@ -1,184 +1,147 @@
 module product.printing.cad_runtime_converge
 
-import std.types { String, NonEmptyStr, Bool, FilePath }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.shell
-import extdeps.exec.command { ArgvCommand, LocalExec }
-import extdeps.shell.exec { ProcessRefused, ProcessOutputAbsent, ProcessOutputPresent }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.python { python_interpreter_at }
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_binary_path }
-import extdeps.package_managers.pip { pip_module_install_command }
-import extdeps.package_managers.conda_forge { conda_forge_channel }
-import extdeps.package_managers.micromamba { micromamba_at, micromamba_create_command }
-import gunbc.artifact_acquisition {
-  AcquisitionSubject, AcquisitionSource, ContentDigestSha256, SourceUrl,
-  AcquisitionAlreadyPresent, AcquisitionFetched, AcquisitionRefused, acquire_artifact, acquisition_refusal_text,
-}
-import gunbc.url_file_acquisition { url_file_acquisition_handler }
-import gunbc.ensure {
-  EnsureObservation, EnsureObserved, EnsureAbsent, EnsureInaccessible,
-  EnsurePlan, EnsurePlanAvailable, EnsurePlanUnavailable, EnsureMayApply,
-  ensure_decide, ensure_reconcile,
-}
-import std.upsert_decision { Noop, Apply, Refuse }
-import std.realization_reconcile { Applied, NotApplied, EffectConverged, EffectNotConverged, classify_reconciled }
-import product.printing.cad_runtime_spec { CadRuntimeSpec, cad_runtime_spec, cad_runtime_spec_text, cad_runtime_spec_digest }
-import gunbc.host_state_root { HostStateTree }
-import product.printing.cad_runtime_store {
-  print_runtime_path, cad_runtime_store, CadRuntimeStore, CadRuntimeStoreReady, CadRuntimeStoreUnready,
-  cad_environment_prefix, cad_environment_interpreter, cad_environment_publication, CadEnvironmentNotBuilt,
-  CadEnvironmentUnpublished, CadEnvironmentPublished, CadEnvironmentMarkerWrong, CadEnvironmentStoreUnreadable,
-  cad_environment_publish, CadPublished, CadPublishRefused, cad_build_under_lock, CadBuildResult, CadBuilt, CadBuildFailed,
-}
-import product.printing.print_runtime {
-  probe_cad_interpreter, RuntimeMatches, RuntimeMismatch,
-  CadEnvironmentReading, CadEnvironmentAbsent, CadEnvironmentReady, CadEnvironmentWrong, CadEnvironmentUnreadable,
-  cad_environment_reading_reason, read_cad_environment,
+
+fn micromamba_path(tree: gunbc.host_state_root.HostStateTree, spec: product.printing.cad_runtime_spec.CadRuntimeSpec) -> String {
+  join([product.printing.cad_runtime_store.print_runtime_path(tree: tree), "/bin/micromamba-", spec.solver.version as String], "")
 }
 
-fn micromamba_path(tree: HostStateTree, spec: CadRuntimeSpec) -> String {
-  join([print_runtime_path(tree: tree), "/bin/micromamba-", spec.solver.version as String], "")
-}
-
-fn micromamba_subject(tree: HostStateTree, spec: CadRuntimeSpec) -> AcquisitionSubject {
+fn micromamba_subject(tree: gunbc.host_state_root.HostStateTree, spec: product.printing.cad_runtime_spec.CadRuntimeSpec) -> gunbc.artifact_acquisition.AcquisitionSubject {
   let path = micromamba_path(tree: tree, spec: spec)
-  AcquisitionSubject {
-    identity: concat("micromamba-linux-aarch64-", spec.solver.version as String) as NonEmptyStr,
-    key: ContentDigestSha256 { hex: spec.solver.sha256 },
-    install_path: path as NonEmptyStr,
-    staging_path: Present { value: concat(path, ".part") as NonEmptyStr },
-    parent_directory: concat(print_runtime_path(tree: tree), "/bin") as NonEmptyStr,
-    sources: [AcquisitionSource { identity: "github.com/mamba-org/micromamba-releases", locator: SourceUrl { url: spec.solver.url } }],
+  gunbc.artifact_acquisition.AcquisitionSubject {
+    identity: concat("micromamba-linux-aarch64-", spec.solver.version as String) as std.types.NonEmptyStr,
+    key: gunbc.artifact_acquisition.ContentDigestSha256 { hex: spec.solver.sha256 },
+    install_path: path as std.types.NonEmptyStr,
+    staging_path: Present { value: concat(path, ".part") as std.types.NonEmptyStr },
+    parent_directory: concat(product.printing.cad_runtime_store.print_runtime_path(tree: tree), "/bin") as std.types.NonEmptyStr,
+    sources: [gunbc.artifact_acquisition.AcquisitionSource { identity: "github.com/mamba-org/micromamba-releases", locator: gunbc.artifact_acquisition.SourceUrl { url: spec.solver.url } }],
   }
 }
 
-fn run_local(label: String, command: ArgvCommand) -> String? {
-  match run_shell_command_capture(command: command, transport: LocalExec) {
-    ProcessRefused { exit_code: _, stderr: e } => Present { value: join([label, ": ", e], "") }
-    ProcessOutputAbsent => none
-    ProcessOutputPresent { text: _ } => none
+fn run_local(label: String, command: extdeps.exec.command.ArgvCommand) -> String? {
+  match gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => Present { value: join([label, ": ", e], "") }
+    extdeps.shell.exec.ProcessOutputAbsent => none
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => none
   }
 }
 
-fn build_locked(tree: HostStateTree, store: CadRuntimeStore, spec: CadRuntimeSpec, micromamba: String) -> CadBuildResult {
-  let prefix = cad_environment_prefix(store: store, spec: spec)
-  match cad_environment_publication(store: store, spec: spec) {
-    CadEnvironmentNotBuilt => {}
-    CadEnvironmentUnpublished { prefix: _ } => return CadBuildFailed { reason: concat("Another convergence created ", prefix, " after this one observed it absent; nothing built") }
-    CadEnvironmentPublished => return CadBuildFailed { reason: concat("Another convergence created ", prefix, " after this one observed it absent; nothing built") }
-    CadEnvironmentMarkerWrong { prefix: _ } => return CadBuildFailed { reason: concat("Another convergence created ", prefix, " after this one observed it absent; nothing built") }
-    CadEnvironmentStoreUnreadable { reason: c } => return CadBuildFailed { reason: c }
+fn build_locked(tree: gunbc.host_state_root.HostStateTree, store: product.printing.cad_runtime_store.CadRuntimeStore, spec: product.printing.cad_runtime_spec.CadRuntimeSpec, micromamba: String) -> product.printing.cad_runtime_store.CadBuildResult {
+  let prefix = product.printing.cad_runtime_store.cad_environment_prefix(store: store, spec: spec)
+  match product.printing.cad_runtime_store.cad_environment_publication(store: store, spec: spec) {
+    product.printing.cad_runtime_store.CadEnvironmentNotBuilt => {}
+    product.printing.cad_runtime_store.CadEnvironmentUnpublished { prefix: _ } => return product.printing.cad_runtime_store.CadBuildFailed { reason: concat("Another convergence created ", prefix, " after this one observed it absent; nothing built") }
+    product.printing.cad_runtime_store.CadEnvironmentPublished => return product.printing.cad_runtime_store.CadBuildFailed { reason: concat("Another convergence created ", prefix, " after this one observed it absent; nothing built") }
+    product.printing.cad_runtime_store.CadEnvironmentMarkerWrong { prefix: _ } => return product.printing.cad_runtime_store.CadBuildFailed { reason: concat("Another convergence created ", prefix, " after this one observed it absent; nothing built") }
+    product.printing.cad_runtime_store.CadEnvironmentStoreUnreadable { reason: c } => return product.printing.cad_runtime_store.CadBuildFailed { reason: c }
   }
-  let failure = match run_local(label: "micromamba create", command: micromamba_create_command(
-    micromamba: micromamba_at(executable: micromamba as NonEmptyStr),
-    root_prefix: concat(print_runtime_path(tree: tree), "/micromamba-root"),
+  let failure = match run_local(label: "micromamba create", command: extdeps.package_managers.micromamba.micromamba_create_command(
+    micromamba: extdeps.package_managers.micromamba.micromamba_at(executable: micromamba as std.types.NonEmptyStr),
+    root_prefix: concat(product.printing.cad_runtime_store.print_runtime_path(tree: tree), "/micromamba-root"),
     prefix: prefix,
-    channel: conda_forge_channel,
+    channel: extdeps.package_managers.conda_forge.conda_forge_channel,
     requirements: spec.interpreter_packages,
   )) {
     Present { value: e } => Present { value: e }
-    Absent => match run_local(label: "pip install", command: pip_module_install_command(interpreter: python_interpreter_at(executable: cad_environment_interpreter(store: store, spec: spec) as NonEmptyStr), requirements: spec.requirements)) {
+    Absent => match run_local(label: "pip install", command: extdeps.package_managers.pip.pip_module_install_command(interpreter: extdeps.python.python_interpreter_at(executable: product.printing.cad_runtime_store.cad_environment_interpreter(store: store, spec: spec) as std.types.NonEmptyStr), requirements: spec.requirements)) {
       Present { value: e } => Present { value: e }
-      Absent => match probe_cad_interpreter(spec: spec, interpreter: cad_environment_interpreter(store: store, spec: spec)) {
-        RuntimeMismatch { reason: r } => Present { value: concat("Built environment failed its probe: ", r) }
-        RuntimeMatches => match cad_environment_publish(store: store, spec: spec) {
-          CadPublished => none
-          CadPublishRefused { cause: c } => Present { value: c }
+      Absent => match product.printing.print_runtime.probe_cad_interpreter(spec: spec, interpreter: product.printing.cad_runtime_store.cad_environment_interpreter(store: store, spec: spec)) {
+        product.printing.print_runtime.RuntimeMismatch { reason: r } => Present { value: concat("Built environment failed its probe: ", r) }
+        product.printing.print_runtime.RuntimeMatches => match product.printing.cad_runtime_store.cad_environment_publish(store: store, spec: spec) {
+          product.printing.cad_runtime_store.CadPublished => none
+          product.printing.cad_runtime_store.CadPublishRefused { cause: c } => Present { value: c }
         }
       }
     }
   }
   match failure {
-    Absent => CadBuilt
+    Absent => product.printing.cad_runtime_store.CadBuilt
     Present { value: why } => {
-      let removed = shell.Remove.RecursiveForce(path: prefix as FilePath)
-      CadBuildFailed { reason: if removed.success { why } else { concat(why, "; and the partial prefix could not be removed") } }
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: prefix as std.types.FilePath)
+      product.printing.cad_runtime_store.CadBuildFailed { reason: if removed.success { why } else { concat(why, "; and the partial prefix could not be removed") } }
     }
   }
 }
 
-fn build_cad_environment(tree: HostStateTree, store: CadRuntimeStore, spec: CadRuntimeSpec) -> CadBuildResult {
+fn build_cad_environment(tree: gunbc.host_state_root.HostStateTree, store: product.printing.cad_runtime_store.CadRuntimeStore, spec: product.printing.cad_runtime_spec.CadRuntimeSpec) -> product.printing.cad_runtime_store.CadBuildResult {
   let micromamba = micromamba_path(tree: tree, spec: spec)
-  match acquire_artifact(subject: micromamba_subject(tree: tree, spec: spec), handler: url_file_acquisition_handler) {
-    AcquisitionRefused { cause: c } => return CadBuildFailed { reason: concat("Cannot acquire the pinned micromamba: ", acquisition_refusal_text(cause: c)) }
-    AcquisitionAlreadyPresent { identity: _, install_path: _ } => {}
-    AcquisitionFetched { identity: _, install_path: _, source: _ } => {}
+  match gunbc.artifact_acquisition.acquire_artifact(subject: micromamba_subject(tree: tree, spec: spec), handler: gunbc.url_file_acquisition.url_file_acquisition_handler) {
+    gunbc.artifact_acquisition.AcquisitionRefused { cause: c } => return product.printing.cad_runtime_store.CadBuildFailed { reason: concat("Cannot acquire the pinned micromamba: ", gunbc.artifact_acquisition.acquisition_refusal_text(cause: c)) }
+    gunbc.artifact_acquisition.AcquisitionAlreadyPresent { identity: _, install_path: _ } => {}
+    gunbc.artifact_acquisition.AcquisitionFetched { identity: _, install_path: _, source: _ } => {}
   }
-  match run_local(label: "chmod micromamba", command: chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "0755", path: micromamba)) {
-    Present { value: e } => return CadBuildFailed { reason: e }
+  match run_local(label: "chmod micromamba", command: extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "0755", path: micromamba)) {
+    Present { value: e } => return product.printing.cad_runtime_store.CadBuildFailed { reason: e }
     Absent => {}
   }
-  cad_build_under_lock(store: store, spec: spec, build: p => build_locked(tree: tree, store: store, spec: spec, micromamba: micromamba))
+  product.printing.cad_runtime_store.cad_build_under_lock(store: store, spec: spec, build: p => build_locked(tree: tree, store: store, spec: spec, micromamba: micromamba))
 }
 
-fn as_observation(r: CadEnvironmentReading) -> EnsureObservation<String> {
+fn as_observation(r: product.printing.print_runtime.CadEnvironmentReading) -> gunbc.ensure.EnsureObservation<String> {
   match r {
-    CadEnvironmentReady { runtime: _ } => EnsureObserved { evidence: cad_environment_reading_reason(r: r) }
-    CadEnvironmentAbsent => EnsureAbsent { reason: cad_environment_reading_reason(r: r) }
-    CadEnvironmentWrong { reason: w } => EnsureObserved { evidence: w }
-    CadEnvironmentUnreadable { reason: u } => EnsureInaccessible { reason: u }
+    product.printing.print_runtime.CadEnvironmentReady { runtime: _ } => gunbc.ensure.EnsureObserved { evidence: product.printing.print_runtime.cad_environment_reading_reason(r: r) }
+    product.printing.print_runtime.CadEnvironmentAbsent => gunbc.ensure.EnsureAbsent { reason: product.printing.print_runtime.cad_environment_reading_reason(r: r) }
+    product.printing.print_runtime.CadEnvironmentWrong { reason: w } => gunbc.ensure.EnsureObserved { evidence: w }
+    product.printing.print_runtime.CadEnvironmentUnreadable { reason: u } => gunbc.ensure.EnsureInaccessible { reason: u }
   }
 }
 
-fn satisfies(r: CadEnvironmentReading) -> Bool {
+fn satisfies(r: product.printing.print_runtime.CadEnvironmentReading) -> Bool {
   match r {
-    CadEnvironmentReady { runtime: _ } => true
-    CadEnvironmentAbsent => false
-    CadEnvironmentWrong { reason: _ } => false
-    CadEnvironmentUnreadable { reason: _ } => false
+    product.printing.print_runtime.CadEnvironmentReady { runtime: _ } => true
+    product.printing.print_runtime.CadEnvironmentAbsent => false
+    product.printing.print_runtime.CadEnvironmentWrong { reason: _ } => false
+    product.printing.print_runtime.CadEnvironmentUnreadable { reason: _ } => false
   }
 }
 
-fn build_plan(r: CadEnvironmentReading) -> EnsurePlan<CadRuntimeSpec> {
+fn build_plan(r: product.printing.print_runtime.CadEnvironmentReading) -> gunbc.ensure.EnsurePlan<product.printing.cad_runtime_spec.CadRuntimeSpec> {
   match r {
-    CadEnvironmentAbsent => EnsurePlanAvailable { plan: cad_runtime_spec }
-    CadEnvironmentReady { runtime: _ } => EnsurePlanUnavailable { reason: "already published" }
-    CadEnvironmentWrong { reason: w } => EnsurePlanUnavailable { reason: concat(w, "; not modified") }
-    CadEnvironmentUnreadable { reason: u } => EnsurePlanUnavailable { reason: u }
+    product.printing.print_runtime.CadEnvironmentAbsent => gunbc.ensure.EnsurePlanAvailable { plan: product.printing.cad_runtime_spec.cad_runtime_spec }
+    product.printing.print_runtime.CadEnvironmentReady { runtime: _ } => gunbc.ensure.EnsurePlanUnavailable { reason: "already published" }
+    product.printing.print_runtime.CadEnvironmentWrong { reason: w } => gunbc.ensure.EnsurePlanUnavailable { reason: concat(w, "; not modified") }
+    product.printing.print_runtime.CadEnvironmentUnreadable { reason: u } => gunbc.ensure.EnsurePlanUnavailable { reason: u }
   }
 }
 
-fn converge_cad_runtime(tree: HostStateTree, receipt: String) -> ProcessExit {
-  let store = match cad_runtime_store(tree: tree) {
-    CadRuntimeStoreUnready { detail: d } => return exit_failure(reason: d)
-    CadRuntimeStoreReady { store: st } => st
+fn converge_cad_runtime(tree: gunbc.host_state_root.HostStateTree, receipt: String) -> std.process.ProcessExit {
+  let store = match product.printing.cad_runtime_store.cad_runtime_store(tree: tree) {
+    product.printing.cad_runtime_store.CadRuntimeStoreUnready { detail: d } => return std.process.exit_failure(reason: d)
+    product.printing.cad_runtime_store.CadRuntimeStoreReady { store: st } => st
   }
-  let before = read_cad_environment(tree: tree)
-  let decision = ensure_decide(policy: EnsureMayApply, observation: as_observation(r: before), observation_satisfies: satisfies(r: before), mismatch_reason: cad_environment_reading_reason(r: before), plan: build_plan(r: before))
+  let before = product.printing.print_runtime.read_cad_environment(tree: tree)
+  let decision = gunbc.ensure.ensure_decide(policy: gunbc.ensure.EnsureMayApply, observation: as_observation(r: before), observation_satisfies: satisfies(r: before), mismatch_reason: product.printing.print_runtime.cad_environment_reading_reason(r: before), plan: build_plan(r: before))
   let build = match decision {
-    Apply { plan: spec } => Present { value: build_cad_environment(tree: tree, store: store, spec: spec) }
-    Noop => none
-    Refuse { reason: _ } => none
+    std.upsert_decision.Apply { plan: spec } => Present { value: build_cad_environment(tree: tree, store: store, spec: spec) }
+    std.upsert_decision.Noop => none
+    std.upsert_decision.Refuse { reason: _ } => none
   }
   let application = match build {
-    Present { value: CadBuilt } => Applied
-    Present { value: CadBuildFailed { reason: _ } } => NotApplied
-    Absent => NotApplied
+    Present { value: product.printing.cad_runtime_store.CadBuilt } => std.realization_reconcile.Applied
+    Present { value: product.printing.cad_runtime_store.CadBuildFailed { reason: _ } } => std.realization_reconcile.NotApplied
+    Absent => std.realization_reconcile.NotApplied
   }
-  let after = read_cad_environment(tree: tree)
-  let reconciled = ensure_reconcile(
-    policy: EnsureMayApply,
-    before: as_observation(r: before), before_satisfies: satisfies(r: before), mismatch_reason: cad_environment_reading_reason(r: before), plan: build_plan(r: before),
+  let after = product.printing.print_runtime.read_cad_environment(tree: tree)
+  let reconciled = gunbc.ensure.ensure_reconcile(
+    policy: gunbc.ensure.EnsureMayApply,
+    before: as_observation(r: before), before_satisfies: satisfies(r: before), mismatch_reason: product.printing.print_runtime.cad_environment_reading_reason(r: before), plan: build_plan(r: before),
     application: application,
-    after: as_observation(r: after), after_satisfies: satisfies(r: after), after_mismatch_reason: cad_environment_reading_reason(r: after),
+    after: as_observation(r: after), after_satisfies: satisfies(r: after), after_mismatch_reason: product.printing.print_runtime.cad_environment_reading_reason(r: after),
   )
   let build_note = match build {
-    Present { value: CadBuildFailed { reason: r } } => concat("build failed: ", r)
-    Present { value: CadBuilt } => "built"
+    Present { value: product.printing.cad_runtime_store.CadBuildFailed { reason: r } } => concat("build failed: ", r)
+    Present { value: product.printing.cad_runtime_store.CadBuilt } => "built"
     Absent => "not built"
   }
   let body = join([
-    concat("spec_sha256=", cad_runtime_spec_digest(spec: cad_runtime_spec)),
-    concat("prefix=", cad_environment_prefix(store: store, spec: cad_runtime_spec)),
-    concat("before=", cad_environment_reading_reason(r: before)),
+    concat("spec_sha256=", product.printing.cad_runtime_spec.cad_runtime_spec_digest(spec: product.printing.cad_runtime_spec.cad_runtime_spec)),
+    concat("prefix=", product.printing.cad_runtime_store.cad_environment_prefix(store: store, spec: product.printing.cad_runtime_spec.cad_runtime_spec)),
+    concat("before=", product.printing.print_runtime.cad_environment_reading_reason(r: before)),
     concat("build=", build_note),
-    concat("after=", cad_environment_reading_reason(r: after)),
+    concat("after=", product.printing.print_runtime.cad_environment_reading_reason(r: after)),
   ], "\n")
-  if !Filesystem.Write(path: receipt, content: body).success { return exit_failure(reason: "Cannot preserve the CAD environment convergence receipt") }
-  match classify_reconciled(r: reconciled) {
-    EffectConverged { converged: _ } => ExitSuccess
-    EffectNotConverged { reason: r, attempt: _ } => exit_failure(reason: join([r, " (", build_note, ")"], ""))
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: body).success { return std.process.exit_failure(reason: "Cannot preserve the CAD environment convergence receipt") }
+  match std.realization_reconcile.classify_reconciled(r: reconciled) {
+    std.realization_reconcile.EffectConverged { converged: _ } => std.process.ExitSuccess
+    std.realization_reconcile.EffectNotConverged { reason: r, attempt: _ } => std.process.exit_failure(reason: join([r, " (", build_note, ")"], ""))
   }
 }

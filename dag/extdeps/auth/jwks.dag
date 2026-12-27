@@ -1,17 +1,9 @@
 module extdeps.auth.jwks
 
-import std.types { String, NonEmptyStr, Int, Bool, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse {
-  parse_json_document, json_field, json_field_string, json_document_gap_text,
-  JsonDocumentParsed, JsonDocumentUnreadable, FieldAbsent, FieldRead, FieldMalformed,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "datatracker.ietf.org/doc/html/rfc7517"
   }
 }
@@ -30,9 +22,9 @@ fn jwks_algorithm_of_wire(raw: String) -> JwksSignatureAlgorithm? {
 }
 
 type JwkRsaPublicKey {
-  key_id: NonEmptyStr
-  modulus_b64url: NonEmptyStr
-  exponent_b64url: NonEmptyStr
+  key_id: std.types.NonEmptyStr
+  modulus_b64url: std.types.NonEmptyStr
+  exponent_b64url: std.types.NonEmptyStr
 }
 
 type JwksKeyParse
@@ -40,31 +32,31 @@ type JwksKeyParse
   | JwksKeyRefused { reason: String }
 
 type JwksDocumentParse
-  = JwksDocumentParsed { keys: List<JwkRsaPublicKey> }
+  = JwksDocumentParsed { keys: std.types.List<JwkRsaPublicKey> }
   | JwksDocumentRefused { reason: String }
 
 fn jwks_document_of_json(text: String) -> JwksDocumentParse {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } =>
-      JwksDocumentRefused { reason: concat("the JWKS document is not one JSON document: ", json_document_gap_text(gap: g)) }
-    JsonDocumentParsed { value: doc } =>
-      match json_field(obj: doc, key: "keys") {
-        FieldAbsent => JwksDocumentRefused { reason: "the JWKS document has no keys member" }
-        FieldMalformed { cause: c } => JwksDocumentRefused { reason: concat("the JWKS document's keys member refused: ", c) }
-        FieldRead { value: keys_value } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
+      JwksDocumentRefused { reason: concat("the JWKS document is not one JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field(obj: doc, key: "keys") {
+        extdeps.languages.json.parse.FieldAbsent => JwksDocumentRefused { reason: "the JWKS document has no keys member" }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => JwksDocumentRefused { reason: concat("the JWKS document's keys member refused: ", c) }
+        extdeps.languages.json.parse.FieldRead { value: keys_value } =>
           match keys_value {
-            JsonArray { elements: elements } => jwks_keys_of_elements(elements: elements, keys: [])
-            JsonNull => JwksDocumentRefused { reason: "the JWKS document's keys member is null" }
-            JsonBool { value: _ } => JwksDocumentRefused { reason: "the JWKS document's keys member is a bool, not an array" }
-            JsonNumber { lexeme: _ } => JwksDocumentRefused { reason: "the JWKS document's keys member is a number, not an array" }
-            JsonString { value: _ } => JwksDocumentRefused { reason: "the JWKS document's keys member is a string, not an array" }
-            JsonObject { members: _ } => JwksDocumentRefused { reason: "the JWKS document's keys member is an object, not an array" }
+            extdeps.languages.json.emit.JsonArray { elements: elements } => jwks_keys_of_elements(elements: elements, keys: [])
+            extdeps.languages.json.emit.JsonNull => JwksDocumentRefused { reason: "the JWKS document's keys member is null" }
+            extdeps.languages.json.emit.JsonBool { value: _ } => JwksDocumentRefused { reason: "the JWKS document's keys member is a bool, not an array" }
+            extdeps.languages.json.emit.JsonNumber { lexeme: _ } => JwksDocumentRefused { reason: "the JWKS document's keys member is a number, not an array" }
+            extdeps.languages.json.emit.JsonString { value: _ } => JwksDocumentRefused { reason: "the JWKS document's keys member is a string, not an array" }
+            extdeps.languages.json.emit.JsonObject { members: _ } => JwksDocumentRefused { reason: "the JWKS document's keys member is an object, not an array" }
           }
       }
   }
 }
 
-fn jwks_keys_of_elements(elements: List<JsonValue>, keys: List<JwkRsaPublicKey>) -> JwksDocumentParse {
+fn jwks_keys_of_elements(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, keys: std.types.List<JwkRsaPublicKey>) -> JwksDocumentParse {
   match elements.first() {
     Absent => JwksDocumentParsed { keys: keys }
     Present { value: element } =>
@@ -77,18 +69,18 @@ fn jwks_keys_of_elements(elements: List<JsonValue>, keys: List<JwkRsaPublicKey>)
   }
 }
 
-fn jwks_key_of_json(value: JsonValue) -> JwksKeyParse {
+fn jwks_key_of_json(value: extdeps.languages.json.emit.JsonValue) -> JwksKeyParse {
   match value {
-    JsonNull => JwksKeyRefused { reason: "a JWKS key is null, not an object" }
-    JsonBool { value: _ } => JwksKeyRefused { reason: "a JWKS key is a bool, not an object" }
-    JsonNumber { lexeme: _ } => JwksKeyRefused { reason: "a JWKS key is a number, not an object" }
-    JsonString { value: _ } => JwksKeyRefused { reason: "a JWKS key is a string, not an object" }
-    JsonArray { elements: _ } => JwksKeyRefused { reason: "a JWKS key is an array, not an object" }
-    JsonObject { members: _ } =>
-      match json_field_string(obj: value, key: "kty") {
-        FieldAbsent => JwksKeyRefused { reason: "a JWKS key has no kty member" }
-        FieldMalformed { cause: c } => JwksKeyRefused { reason: concat("a JWKS key's kty member refused: ", c) }
-        FieldRead { value: kty } =>
+    extdeps.languages.json.emit.JsonNull => JwksKeyRefused { reason: "a JWKS key is null, not an object" }
+    extdeps.languages.json.emit.JsonBool { value: _ } => JwksKeyRefused { reason: "a JWKS key is a bool, not an object" }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => JwksKeyRefused { reason: "a JWKS key is a number, not an object" }
+    extdeps.languages.json.emit.JsonString { value: _ } => JwksKeyRefused { reason: "a JWKS key is a string, not an object" }
+    extdeps.languages.json.emit.JsonArray { elements: _ } => JwksKeyRefused { reason: "a JWKS key is an array, not an object" }
+    extdeps.languages.json.emit.JsonObject { members: _ } =>
+      match extdeps.languages.json.parse.json_field_string(obj: value, key: "kty") {
+        extdeps.languages.json.parse.FieldAbsent => JwksKeyRefused { reason: "a JWKS key has no kty member" }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => JwksKeyRefused { reason: concat("a JWKS key's kty member refused: ", c) }
+        extdeps.languages.json.parse.FieldRead { value: kty } =>
           if kty != "RSA" {
             JwksKeyRefused { reason: concat("a JWKS key has kty ", concat(kty, ", not RSA")) }
           } else {
@@ -98,23 +90,23 @@ fn jwks_key_of_json(value: JsonValue) -> JwksKeyParse {
   }
 }
 
-fn jwks_rsa_key_members(value: JsonValue) -> JwksKeyParse {
-  match json_field_string(obj: value, key: "alg") {
-    FieldMalformed { cause: c } => JwksKeyRefused { reason: concat("a JWKS key's alg member refused: ", c) }
-    FieldRead { value: alg } =>
+fn jwks_rsa_key_members(value: extdeps.languages.json.emit.JsonValue) -> JwksKeyParse {
+  match extdeps.languages.json.parse.json_field_string(obj: value, key: "alg") {
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => JwksKeyRefused { reason: concat("a JWKS key's alg member refused: ", c) }
+    extdeps.languages.json.parse.FieldRead { value: alg } =>
       match jwks_algorithm_of_wire(raw: alg) {
         Absent => JwksKeyRefused { reason: concat("a JWKS key's alg member names no enrolled suite: ", alg) }
         Present { value: JwksAlgRs256 } => jwks_rsa_key_identifiers(value: value)
       }
-    FieldAbsent => jwks_rsa_key_identifiers(value: value)
+    extdeps.languages.json.parse.FieldAbsent => jwks_rsa_key_identifiers(value: value)
   }
 }
 
-fn jwks_required_member(value: JsonValue, key: String) -> JwksKeyMember {
-  match json_field_string(obj: value, key: key) {
-    FieldAbsent => JwksKeyMemberRefused { reason: concat("a JWKS key has no ", concat(key, " member")) }
-    FieldMalformed { cause: c } => JwksKeyMemberRefused { reason: concat(concat("a JWKS key's ", key), concat(" member refused: ", c)) }
-    FieldRead { value: v } =>
+fn jwks_required_member(value: extdeps.languages.json.emit.JsonValue, key: String) -> JwksKeyMember {
+  match extdeps.languages.json.parse.json_field_string(obj: value, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => JwksKeyMemberRefused { reason: concat("a JWKS key has no ", concat(key, " member")) }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => JwksKeyMemberRefused { reason: concat(concat("a JWKS key's ", key), concat(" member refused: ", c)) }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       if v == "" {
         JwksKeyMemberRefused { reason: concat("a JWKS key's ", concat(key, " member is empty")) }
       } else {
@@ -127,7 +119,7 @@ type JwksKeyMember
   = JwksKeyMember { value: String }
   | JwksKeyMemberRefused { reason: String }
 
-fn jwks_rsa_key_identifiers(value: JsonValue) -> JwksKeyParse {
+fn jwks_rsa_key_identifiers(value: extdeps.languages.json.emit.JsonValue) -> JwksKeyParse {
   match jwks_required_member(value: value, key: "kid") {
     JwksKeyMemberRefused { reason: r } => JwksKeyRefused { reason: r }
     JwksKeyMember { value: kid } =>
@@ -139,9 +131,9 @@ fn jwks_rsa_key_identifiers(value: JsonValue) -> JwksKeyParse {
             JwksKeyMember { value: e } =>
               JwksKeyParsed {
                 key: JwkRsaPublicKey {
-                  key_id: kid as NonEmptyStr,
-                  modulus_b64url: n as NonEmptyStr,
-                  exponent_b64url: e as NonEmptyStr,
+                  key_id: kid as std.types.NonEmptyStr,
+                  modulus_b64url: n as std.types.NonEmptyStr,
+                  exponent_b64url: e as std.types.NonEmptyStr,
                 }
               }
           }
@@ -151,9 +143,9 @@ fn jwks_rsa_key_identifiers(value: JsonValue) -> JwksKeyParse {
 
 type JwksKeySelection
   = JwksKeySelected { key: JwkRsaPublicKey }
-  | JwksKeyNotFound { key_id: NonEmptyStr }
+  | JwksKeyNotFound { key_id: std.types.NonEmptyStr }
 
-fn jwks_select_key(keys: List<JwkRsaPublicKey>, key_id: NonEmptyStr) -> JwksKeySelection {
+fn jwks_select_key(keys: std.types.List<JwkRsaPublicKey>, key_id: std.types.NonEmptyStr) -> JwksKeySelection {
   match keys.first() {
     Absent => JwksKeyNotFound { key_id: key_id }
     Present { value: k } =>

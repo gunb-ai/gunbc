@@ -1,25 +1,11 @@
 module gunbc.workspace_slot_mutation
 
-import std.types { Bool, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.durable_compare_and_set { CasGeneration, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted }
-import std.durable_exclusive_hold { DurableHoldObservation, DurableHoldOwnerRef, DurableHoldReleaseRef, HoldSlotFree, HoldSlotHeld, HoldObservationUnavailable, HoldSlotUndecodable, HoldSlotAbsent, Fence, hold_fence_of, DurableHoldRef }
-import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
-import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities }
-import gunbc.workspace_commissioning_location { workspace_commissioning_store_location }
-import gunbc.runner.runner_microvm_cell_readiness { StoreRootOwned, StoreNotRootOwned }
-import gunbc.runner.runner_microvm_cell_readiness_store { read_store_ownership, OwnershipRead, OwnershipUnread }
-import gunbc.durable_exclusive_hold_file_store {
-  file_hold_acquire, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable,
-  FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable, file_hold_release_assess, FileHoldReleasePlanned,
-  file_hold_release_commit, FileHoldReleased, observe_file_hold, FileHoldReleaseKeyNotSlotAddressable, FileHoldReleaseLost, FileHoldReleaseNotEligible, FileHoldReleaseStoreUnavailable, file_hold_ref,
-}
 
 type WorkspaceSlotMutationHeld sole_constructor {
-  key: NonEmptyStr
-  owner: DurableHoldOwnerRef
-  generation: CasGeneration
-  acquisition_fence: Fence
+  key: std.types.NonEmptyStr
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef
+  generation: std.durable_compare_and_set.CasGeneration
+  acquisition_fence: std.durable_fence.Fence
 }
 
 type WorkspaceSlotMutationLease
@@ -28,41 +14,41 @@ type WorkspaceSlotMutationLease
 
 type WorkspaceSlotMutationAdmission
   = WorkspaceSlotMutationAdmitted { lease: WorkspaceSlotMutationLease }
-  | WorkspaceSlotMutationRefused { reason: NonEmptyStr }
+  | WorkspaceSlotMutationRefused { reason: std.types.NonEmptyStr }
 
-fn workspace_slot_mutation_required(slot_key: NonEmptyStr) -> Bool {
-  workspace_execution_slot_identities().any(slot => runner_slot_storage_key(slot: slot) == slot_key)
+fn workspace_slot_mutation_required(slot_key: std.types.NonEmptyStr) -> Bool {
+  gunbc.runner.runner_slot_allocation.workspace_execution_slot_identities().any(slot => gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) == slot_key)
 }
 
-fn workspace_slot_mutation_key(slot_key: NonEmptyStr) -> NonEmptyStr {
-  concat("mutation-", slot_key as String) as NonEmptyStr
+fn workspace_slot_mutation_key(slot_key: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat("mutation-", slot_key as String) as std.types.NonEmptyStr
 }
 
-fn workspace_slot_mutation_acquire(slot_key: NonEmptyStr, owner: DurableHoldOwnerRef) -> WorkspaceSlotMutationAdmission {
+fn workspace_slot_mutation_acquire(slot_key: std.types.NonEmptyStr, owner: std.durable_exclusive_hold.DurableHoldOwnerRef) -> WorkspaceSlotMutationAdmission {
   if !workspace_slot_mutation_required(slot_key: slot_key) {
     WorkspaceSlotMutationAdmitted { lease: WorkspaceSlotMutationNotApplicable }
   } else {
-    let root = workspace_commissioning_store_location as NonEmptyStr
-    match read_store_ownership(path: root as String) {
-      OwnershipRead { ownership: StoreRootOwned } => {
+    let root = gunbc.workspace_commissioning_location.workspace_commissioning_store_location as std.types.NonEmptyStr
+    match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: root as String) {
+      gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => {
         let key = workspace_slot_mutation_key(slot_key: slot_key)
-        match file_hold_acquire(root: root, slot_key: key, requested_owner: owner) {
-          FileHoldAcquired { slot_key: _, owner: holder, generation, acquisition_fence: fence } => WorkspaceSlotMutationAdmitted {
+        match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: key, requested_owner: owner) {
+          gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: holder, generation, acquisition_fence: fence } => WorkspaceSlotMutationAdmitted {
             lease: WorkspaceSlotMutationLeaseHeld { held: WorkspaceSlotMutationHeld {
               key: key, owner: holder, generation: generation, acquisition_fence: fence,
             } },
           }
-          FileHoldOccupied { slot_key: _, holder: _, generation: _ } => WorkspaceSlotMutationRefused {
+          gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: _, generation: _ } => WorkspaceSlotMutationRefused {
             reason: "workspace slot mutation exclusion is occupied; recover the existing actor instead of acquiring again",
           }
-          FileHoldAcquireLost { slot_key: _ } => WorkspaceSlotMutationRefused { reason: "workspace mutation acquisition raced; reobserve the exclusion" }
-          FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => WorkspaceSlotMutationRefused { reason: "workspace mutation store is unavailable; occupancy is unknown" }
-          FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => WorkspaceSlotMutationRefused { reason: "workspace mutation record is undecodable; occupancy is unknown" }
-          FileHoldKeyNotSlotAddressable { slot_key: _ } => WorkspaceSlotMutationRefused { reason: "workspace mutation key is not addressable" }
+          gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => WorkspaceSlotMutationRefused { reason: "workspace mutation acquisition raced; reobserve the exclusion" }
+          gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => WorkspaceSlotMutationRefused { reason: "workspace mutation store is unavailable; occupancy is unknown" }
+          gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => WorkspaceSlotMutationRefused { reason: "workspace mutation record is undecodable; occupancy is unknown" }
+          gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => WorkspaceSlotMutationRefused { reason: "workspace mutation key is not addressable" }
         }
       }
-      OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => WorkspaceSlotMutationRefused { reason: "workspace slot mutation store is outside protected custody or unreadable" }
-      OwnershipUnread { reason: _ } => WorkspaceSlotMutationRefused { reason: "workspace slot mutation store is outside protected custody or unreadable" }
+      gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => WorkspaceSlotMutationRefused { reason: "workspace slot mutation store is outside protected custody or unreadable" }
+      gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => WorkspaceSlotMutationRefused { reason: "workspace slot mutation store is outside protected custody or unreadable" }
     }
   }
 }
@@ -77,85 +63,85 @@ fn workspace_slot_mutation_release(lease: WorkspaceSlotMutationLease) -> Bool {
 
 fn workspace_slot_mutation_release_fenced(lease: WorkspaceSlotMutationLease) -> Bool
   admit_callers: [
-    decl_ref(module_path: "gunbc.workspace_slot_mutation", decl_name: "workspace_slot_mutation_release"),
-    decl_ref(module_path: "gunbc.workspace_commissioning_apply_readback", decl_name: "workspace_commissioning_apply_finish"),
+    std.decl_ref.decl_ref(module_path: "gunbc.workspace_slot_mutation", decl_name: "workspace_slot_mutation_release"),
+    std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_apply_readback", decl_name: "workspace_commissioning_apply_finish"),
   ]
 {
   match lease {
     WorkspaceSlotMutationNotApplicable => true
     WorkspaceSlotMutationLeaseHeld { held } => {
-      let root = workspace_commissioning_store_location as NonEmptyStr
-      let reason = concat("mutation-completed:", held.owner as String) as DurableHoldReleaseRef
-      match read_store_ownership(path: root as String) {
-        OwnershipRead { ownership: StoreRootOwned } => match file_hold_release_assess(root: root,
+      let root = gunbc.workspace_commissioning_location.workspace_commissioning_store_location as std.types.NonEmptyStr
+      let reason = concat("mutation-completed:", held.owner as String) as std.durable_exclusive_hold.DurableHoldReleaseRef
+      match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: root as String) {
+        gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: root,
           slot_key: held.key, owner: held.owner, presented: held.acquisition_fence, released_by: reason) {
-          FileHoldReleasePlanned { plan } => match file_hold_release_commit(plan: plan) {
-            FileHoldReleased { slot_key: _, generation } => match observe_file_hold(root: root, key: held.key) {
-              HoldSlotFree { generation: observed, released_by } => observed == generation && released_by == reason
-              HoldSlotAbsent => false
-              HoldSlotHeld { generation: _, owner: _ } => false
-              HoldSlotUndecodable { generation: _, detail: _ } => false
-              HoldObservationUnavailable { cause: _ } => false
+          gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: plan) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation } => match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: root, key: held.key) {
+              std.durable_exclusive_hold.HoldSlotFree { generation: observed, released_by } => observed == generation && released_by == reason
+              std.durable_exclusive_hold.HoldSlotAbsent => false
+              std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: _ } => false
+              std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => false
+              std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => false
             }
-            FileHoldReleaseLost { slot_key: _ } => false
-            FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
-            FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => false
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
           }
-          FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
+          gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
         }
-        OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => false
-        OwnershipUnread { reason: _ } => false
+        gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => false
+        gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => false
       }
     }
   }
 }
 
-fn workspace_commissioning_mutation_owner(plan_hash: NonEmptyStr) -> DurableHoldOwnerRef {
-  concat("workspace-commissioning:", plan_hash as String) as DurableHoldOwnerRef
+fn workspace_commissioning_mutation_owner(plan_hash: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  concat("workspace-commissioning:", plan_hash as String) as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-fn workspace_commissioning_mutation_held(slot_key: NonEmptyStr, plan_hash: NonEmptyStr) -> Bool {
-  let root = workspace_commissioning_store_location as NonEmptyStr
-  match read_store_ownership(path: root as String) {
-    OwnershipRead { ownership: StoreRootOwned } => match observe_file_hold(root: root, key: workspace_slot_mutation_key(slot_key: slot_key)) {
-      HoldSlotHeld { generation: _, owner } => owner == workspace_commissioning_mutation_owner(plan_hash: plan_hash)
-      HoldSlotAbsent => false
-      HoldSlotFree { generation: _, released_by: _ } => false
-      HoldSlotUndecodable { generation: _, detail: _ } => false
-      HoldObservationUnavailable { cause: _ } => false
+fn workspace_commissioning_mutation_held(slot_key: std.types.NonEmptyStr, plan_hash: std.types.NonEmptyStr) -> Bool {
+  let root = gunbc.workspace_commissioning_location.workspace_commissioning_store_location as std.types.NonEmptyStr
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: root as String) {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: root, key: workspace_slot_mutation_key(slot_key: slot_key)) {
+      std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner } => owner == workspace_commissioning_mutation_owner(plan_hash: plan_hash)
+      std.durable_exclusive_hold.HoldSlotAbsent => false
+      std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => false
+      std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => false
+      std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => false
     }
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => false
-    OwnershipUnread { reason: _ } => false
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => false
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => false
   }
 }
 
-fn workspace_slot_mutation_supply_open(slot_key: NonEmptyStr) -> Bool {
-  let root = workspace_commissioning_store_location as NonEmptyStr
-  match read_store_ownership(path: root as String) {
-    OwnershipRead { ownership: StoreRootOwned } => match observe_file_hold(root: root, key: workspace_slot_mutation_key(slot_key: slot_key)) {
-      HoldSlotFree { generation: _, released_by: _ } => true
-      HoldSlotAbsent => false
-      HoldSlotHeld { generation: _, owner: _ } => false
-      HoldSlotUndecodable { generation: _, detail: _ } => false
-      HoldObservationUnavailable { cause: _ } => false
+fn workspace_slot_mutation_supply_open(slot_key: std.types.NonEmptyStr) -> Bool {
+  let root = gunbc.workspace_commissioning_location.workspace_commissioning_store_location as std.types.NonEmptyStr
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: root as String) {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: root, key: workspace_slot_mutation_key(slot_key: slot_key)) {
+      std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => true
+      std.durable_exclusive_hold.HoldSlotAbsent => false
+      std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: _ } => false
+      std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => false
+      std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => false
     }
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => false
-    OwnershipUnread { reason: _ } => false
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => false
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => false
   }
 }
 
 fn workspace_slot_mutation_still_owned(held: WorkspaceSlotMutationHeld) -> Bool {
-  let root = workspace_commissioning_store_location as NonEmptyStr
-  match read_store_ownership(path: root as String) {
-    OwnershipRead { ownership: StoreRootOwned } => match observe_file_hold(root: root, key: held.key) {
-      HoldSlotHeld { generation, owner } => generation == held.generation && owner == held.owner
-      HoldSlotAbsent => false
-      HoldSlotFree { generation: _, released_by: _ } => false
-      HoldSlotUndecodable { generation: _, detail: _ } => false
-      HoldObservationUnavailable { cause: _ } => false
+  let root = gunbc.workspace_commissioning_location.workspace_commissioning_store_location as std.types.NonEmptyStr
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: root as String) {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: root, key: held.key) {
+      std.durable_exclusive_hold.HoldSlotHeld { generation, owner } => generation == held.generation && owner == held.owner
+      std.durable_exclusive_hold.HoldSlotAbsent => false
+      std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => false
+      std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => false
+      std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => false
     }
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => false
-    OwnershipUnread { reason: _ } => false
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => false
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => false
   }
 }
 
@@ -164,22 +150,22 @@ type WorkspaceMutationRecoveryStanding
   | WorkspaceMutationRecoveryReleased
   | WorkspaceMutationRecoveryRefused
 
-fn workspace_mutation_recovery_standing(observed: DurableHoldObservation,
-  owner: DurableHoldOwnerRef, acquired: CasGeneration) -> WorkspaceMutationRecoveryStanding {
+fn workspace_mutation_recovery_standing(observed: std.durable_exclusive_hold.DurableHoldObservation,
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef, acquired: std.durable_compare_and_set.CasGeneration) -> WorkspaceMutationRecoveryStanding {
   match observed {
-    HoldSlotHeld { generation, owner: holder } => if generation == acquired && holder == owner {
+    std.durable_exclusive_hold.HoldSlotHeld { generation, owner: holder } => if generation == acquired && holder == owner {
       WorkspaceMutationRecoveryHeld
     } else { WorkspaceMutationRecoveryRefused }
-    HoldSlotFree { generation, released_by } => match cas_generation_successor(g: acquired) {
-      CasSuccessorGeneration { generation: expected } => if generation == expected
-        && released_by == (concat("mutation-completed:", owner as String) as DurableHoldReleaseRef) {
+    std.durable_exclusive_hold.HoldSlotFree { generation, released_by } => match std.durable_compare_and_set.cas_generation_successor(g: acquired) {
+      std.durable_compare_and_set.CasSuccessorGeneration { generation: expected } => if generation == expected
+        && released_by == (concat("mutation-completed:", owner as String) as std.durable_exclusive_hold.DurableHoldReleaseRef) {
         WorkspaceMutationRecoveryReleased
       } else { WorkspaceMutationRecoveryRefused }
-      CasSuccessorExhausted { head: _ } => WorkspaceMutationRecoveryRefused
+      std.durable_compare_and_set.CasSuccessorExhausted { head: _ } => WorkspaceMutationRecoveryRefused
     }
-    HoldSlotAbsent => WorkspaceMutationRecoveryRefused
-    HoldSlotUndecodable { generation: _, detail: _ } => WorkspaceMutationRecoveryRefused
-    HoldObservationUnavailable { cause: _ } => WorkspaceMutationRecoveryRefused
+    std.durable_exclusive_hold.HoldSlotAbsent => WorkspaceMutationRecoveryRefused
+    std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => WorkspaceMutationRecoveryRefused
+    std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => WorkspaceMutationRecoveryRefused
   }
 }
 
@@ -188,26 +174,26 @@ type WorkspaceCommissioningMutationRecovery
   | WorkspaceCommissioningMutationReleased
   | WorkspaceCommissioningMutationRecoveryRefused
 
-fn workspace_commissioning_mutation_recover(slot_key: NonEmptyStr, plan_hash: NonEmptyStr,
-  acquired: CasGeneration) -> WorkspaceCommissioningMutationRecovery
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_apply_readback", decl_name: "workspace_commissioning_apply_recover_completed")]
+fn workspace_commissioning_mutation_recover(slot_key: std.types.NonEmptyStr, plan_hash: std.types.NonEmptyStr,
+  acquired: std.durable_compare_and_set.CasGeneration) -> WorkspaceCommissioningMutationRecovery
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_commissioning_apply_readback", decl_name: "workspace_commissioning_apply_recover_completed")]
 {
-  let root = workspace_commissioning_store_location as NonEmptyStr
+  let root = gunbc.workspace_commissioning_location.workspace_commissioning_store_location as std.types.NonEmptyStr
   let key = workspace_slot_mutation_key(slot_key: slot_key)
   let owner = workspace_commissioning_mutation_owner(plan_hash: plan_hash)
-  match read_store_ownership(path: root as String) {
-    OwnershipRead { ownership: StoreRootOwned } => match workspace_mutation_recovery_standing(
-      observed: observe_file_hold(root: root, key: key), owner: owner, acquired: acquired) {
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: root as String) {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => match workspace_mutation_recovery_standing(
+      observed: gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: root, key: key), owner: owner, acquired: acquired) {
       WorkspaceMutationRecoveryHeld => WorkspaceCommissioningMutationRetained {
         lease: WorkspaceSlotMutationLeaseHeld { held: WorkspaceSlotMutationHeld {
           key: key, owner: owner, generation: acquired,
-          acquisition_fence: hold_fence_of(hold: file_hold_ref(root: root, slot_key: key), generation: acquired),
+          acquisition_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: root, slot_key: key), generation: acquired),
         } },
       }
       WorkspaceMutationRecoveryReleased => WorkspaceCommissioningMutationReleased
       WorkspaceMutationRecoveryRefused => WorkspaceCommissioningMutationRecoveryRefused
     }
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => WorkspaceCommissioningMutationRecoveryRefused
-    OwnershipUnread { reason: _ } => WorkspaceCommissioningMutationRecoveryRefused
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => WorkspaceCommissioningMutationRecoveryRefused
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => WorkspaceCommissioningMutationRecoveryRefused
   }
 }

@@ -1,24 +1,19 @@
 module test.claim.runner.runner_lost_boot_sweep_workflow_wording_witness
 
-import std.types { Bool, String }
-import std.algebra { string_contains }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_dispatch_inputs }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_capture_input_describes_a_recorded_boot_that_needs_a_current_observation() -> Bool {
-  match first(filter(fleet_converge_dispatch_inputs, i => i.name == "host_capture_path")) {
-    Absent => false
-    Present { value: i } =>
+  match first(filter(gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_inputs, i => i.name == "host_capture_path")) {
+    std.optional.Absent => false
+    std.optional.Present { value: i } =>
       match i.description {
-        Absent => false
-        Present { value: d } =>
-          string_contains(s: d, pattern: "records a boot but does not establish the current one")
-            && string_contains(s: d, pattern: "independent current-boot observation")
-            && string_contains(s: d, pattern: "refuse every dispatch on a missing or mismatched one")
-            && string_contains(s: d, pattern: "CURRENT kernel boot id is read") == false
+        std.optional.Absent => false
+        std.optional.Present { value: d } =>
+          std.algebra.string_contains(s: d, pattern: "records a boot but does not establish the current one")
+            && std.algebra.string_contains(s: d, pattern: "independent current-boot observation")
+            && std.algebra.string_contains(s: d, pattern: "refuse every dispatch on a missing or mismatched one")
+            && std.algebra.string_contains(s: d, pattern: "CURRENT kernel boot id is read") == false
       }
   }
 }

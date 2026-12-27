@@ -1,51 +1,38 @@
 module product.training.composition
 
-import product.training.readback {
-  TrainingRunSubject, TrainingRunReadback, TrainingReadbackAxis, subject_of_desired,
-  training_run_subject_eq,
-  ExecutionReadbackAxis, CheckpointReadbackAxis, TerminalReadbackAxis,
-  OutputReadbackAxis, EffectiveManifestReadbackAxis,
-  TrainingPopulationObservation,
-  TrainingPopulationObserved, TrainingPopulationNotAttempted, TrainingPopulationObservationRefused,
-}
-import product.training.observation_cut { TrainingRunReadbackCut }
-import product.training.attempt_graph { TrainingRunAttemptGraph }
-import product.training.resolution { TrainingRunDesired }
-import product.fabric.demand { ObservationReceiptRef }
-import std.types { NonEmptyStr, List, Bool }
 
 type TrainingRunEvidenceComposition<P> sole_constructor {
-  desired: TrainingRunDesired<P>
-  graph: TrainingRunAttemptGraph<P>
-  readback: TrainingRunReadback<P>
-  cut: TrainingRunReadbackCut<P>
+  desired: product.training.resolution.TrainingRunDesired<P>
+  graph: product.training.attempt_graph.TrainingRunAttemptGraph<P>
+  readback: product.training.readback.TrainingRunReadback<P>
+  cut: product.training.observation_cut.TrainingRunReadbackCut<P>
 }
 
 type TrainingRunCompositionRefusal<P>
   = CompositionSubjectMismatch {
-      what: NonEmptyStr,
-      expected: TrainingRunSubject<P>,
-      observed: TrainingRunSubject<P>,
+      what: std.types.NonEmptyStr,
+      expected: product.training.readback.TrainingRunSubject<P>,
+      observed: product.training.readback.TrainingRunSubject<P>,
     }
   | CompositionReceiptMismatch {
-      axis: TrainingReadbackAxis,
-      cut_receipt: ObservationReceiptRef,
-      readback_receipt: ObservationReceiptRef,
+      axis: product.training.readback.TrainingReadbackAxis,
+      cut_receipt: product.fabric.demand.ObservationReceiptRef,
+      readback_receipt: product.fabric.demand.ObservationReceiptRef,
     }
-  | CompositionAxisNotAttempted { axis: TrainingReadbackAxis }
+  | CompositionAxisNotAttempted { axis: product.training.readback.TrainingReadbackAxis }
 
 type TrainingRunCompositionAdmission<P>
   = TrainingRunEvidenceComposed { composition: TrainingRunEvidenceComposition<P> }
   | TrainingRunCompositionRefused {
       first: TrainingRunCompositionRefusal<P>,
-      more: List<TrainingRunCompositionRefusal<P>>,
+      more: std.types.List<TrainingRunCompositionRefusal<P>>,
     }
 
 fn composition_seal<P>(
-  desired: TrainingRunDesired<P>,
-  graph: TrainingRunAttemptGraph<P>,
-  readback: TrainingRunReadback<P>,
-  cut: TrainingRunReadbackCut<P>,
+  desired: product.training.resolution.TrainingRunDesired<P>,
+  graph: product.training.attempt_graph.TrainingRunAttemptGraph<P>,
+  readback: product.training.readback.TrainingRunReadback<P>,
+  cut: product.training.observation_cut.TrainingRunReadbackCut<P>,
 ) -> TrainingRunEvidenceComposition<P>
   admit_callers: [
     decl_ref(module_path: "product.training.composition", decl_name: "admit_training_evidence"),
@@ -58,36 +45,36 @@ fn composition_seal<P>(
     }
 
 fn axis_composition_refusals<P, T>(
-  axis: TrainingReadbackAxis,
-  cut_receipt: ObservationReceiptRef,
-  o: TrainingPopulationObservation<T>,
-) -> List<TrainingRunCompositionRefusal<P>> {
+  axis: product.training.readback.TrainingReadbackAxis,
+  cut_receipt: product.fabric.demand.ObservationReceiptRef,
+  o: product.training.readback.TrainingPopulationObservation<T>,
+) -> std.types.List<TrainingRunCompositionRefusal<P>> {
   match o {
-    TrainingPopulationObserved { members: _, enumeration_receipt: r } =>
+    product.training.readback.TrainingPopulationObserved { members: _, enumeration_receipt: r } =>
       if r == cut_receipt {
         []
       } else {
         [CompositionReceiptMismatch { axis: axis, cut_receipt: cut_receipt, readback_receipt: r }]
       }
-    TrainingPopulationObservationRefused { attempt_receipt: r, cause: _ } =>
+    product.training.readback.TrainingPopulationObservationRefused { attempt_receipt: r, cause: _ } =>
       if r == cut_receipt {
         []
       } else {
         [CompositionReceiptMismatch { axis: axis, cut_receipt: cut_receipt, readback_receipt: r }]
       }
-    TrainingPopulationNotAttempted { obligation: _ } =>
+    product.training.readback.TrainingPopulationNotAttempted { obligation: _ } =>
       [CompositionAxisNotAttempted { axis: axis }]
   }
 }
 
 type CompositionSplit<P> {
   head_taken: Bool
-  more: List<TrainingRunCompositionRefusal<P>>
+  more: std.types.List<TrainingRunCompositionRefusal<P>>
 }
 
 fn refusals_after_head<P>(
-  rs: List<TrainingRunCompositionRefusal<P>>,
-) -> List<TrainingRunCompositionRefusal<P>> {
+  rs: std.types.List<TrainingRunCompositionRefusal<P>>,
+) -> std.types.List<TrainingRunCompositionRefusal<P>> {
   rs
     .fold(
       CompositionSplit { head_taken: false, more: [] },
@@ -102,11 +89,11 @@ fn refusals_after_head<P>(
 }
 
 fn subject_refusal<P>(
-  what: NonEmptyStr,
-  expected: TrainingRunSubject<P>,
-  observed: TrainingRunSubject<P>,
-) -> List<TrainingRunCompositionRefusal<P>> {
-  if training_run_subject_eq(left: expected, right: observed) {
+  what: std.types.NonEmptyStr,
+  expected: product.training.readback.TrainingRunSubject<P>,
+  observed: product.training.readback.TrainingRunSubject<P>,
+) -> std.types.List<TrainingRunCompositionRefusal<P>> {
+  if product.training.readback.training_run_subject_eq(left: expected, right: observed) {
     []
   } else {
     [CompositionSubjectMismatch { what: what, expected: expected, observed: observed }]
@@ -114,39 +101,39 @@ fn subject_refusal<P>(
 }
 
 fn admit_training_evidence<P>(
-  desired: TrainingRunDesired<P>,
-  graph: TrainingRunAttemptGraph<P>,
-  readback: TrainingRunReadback<P>,
-  cut: TrainingRunReadbackCut<P>,
+  desired: product.training.resolution.TrainingRunDesired<P>,
+  graph: product.training.attempt_graph.TrainingRunAttemptGraph<P>,
+  readback: product.training.readback.TrainingRunReadback<P>,
+  cut: product.training.observation_cut.TrainingRunReadbackCut<P>,
 ) -> TrainingRunCompositionAdmission<P> {
-  let expected = subject_of_desired(desired: desired)
+  let expected = product.training.readback.subject_of_desired(desired: desired)
   let refusals =
     [
       subject_refusal(what: "graph", expected: expected, observed: graph.subject),
       subject_refusal(what: "readback", expected: expected, observed: readback.subject),
       subject_refusal(what: "cut", expected: expected, observed: cut.subject),
       axis_composition_refusals(
-        axis: TerminalReadbackAxis,
+        axis: product.training.readback.TerminalReadbackAxis,
         cut_receipt: cut.terminals,
         o: readback.terminals,
       ),
       axis_composition_refusals(
-        axis: OutputReadbackAxis,
+        axis: product.training.readback.OutputReadbackAxis,
         cut_receipt: cut.outputs,
         o: readback.outputs,
       ),
       axis_composition_refusals(
-        axis: EffectiveManifestReadbackAxis,
+        axis: product.training.readback.EffectiveManifestReadbackAxis,
         cut_receipt: cut.manifests,
         o: readback.effective_manifests,
       ),
       axis_composition_refusals(
-        axis: CheckpointReadbackAxis,
+        axis: product.training.readback.CheckpointReadbackAxis,
         cut_receipt: cut.checkpoints,
         o: readback.checkpoints,
       ),
       axis_composition_refusals(
-        axis: ExecutionReadbackAxis,
+        axis: product.training.readback.ExecutionReadbackAxis,
         cut_receipt: cut.processes,
         o: readback.execution,
       ),

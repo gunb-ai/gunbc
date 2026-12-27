@@ -1,58 +1,38 @@
 module test.claim.roadmap.roadmap_launch_admission_fixture
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { String, Int, List, Bool, NonEmptyStr, FilePath }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapEdge, SectionElement, Group, SectionGroup }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_execution_contract { WorkItemExecutionContract, gunbc_claim_execution_contract }
-import gunbc.roadmap.roadmap_dashboard_instance { DashboardActuationPosture, DashboardActuating, DashboardObserveOnly }
-import gunbc.deploy_transition { ActuationAdmitted, ActuationRefused }
-import gunbc.fleet.origin_main_revision_observe { LocalTreeRevision, LocalTreeRevisionObserved, LocalTreeRevisionUnobserved }
-import extdeps.git.object_store { GitObjectId, GitSha1ObjectId, git_object_id_from_untagged_hex }
-import std.content_hash { Sha1Digest, Sha1DigestHex }
-import gunbc.worker_lifecycle { WorkerProcessEvidence }
-import gunbc.roadmap.roadmap_launch_admission { LaunchCensusRow }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, ManualReady }
-import gunbc.roadmap.roadmap_launch_admission {
-  LaunchHostStanding, LaunchHostObserved, LaunchHostUnobserved, LaunchSessionsStanding, LaunchSessionsObserved, LaunchSessionsUnobserved, LaunchSessionsPending, LaunchIdentity, launch_host_halt_transition, launch_host_stage_revision, HostRevisionHalted, HostRevisionObserved,
-}
-import gunbc.roadmap.roadmap_spawn_mode { LaunchCause }
-import gunbc.roadmap.roadmap_operator_order { OperatorOrderRow, OperatorOrderEvidence, WorkGateClock, GateClockRead }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
 
-fn launch_fixture_instance_id() -> NonEmptyStr { "fixture-actuating-instance" as NonEmptyStr }
+fn launch_fixture_instance_id() -> std.types.NonEmptyStr { "fixture-actuating-instance" as std.types.NonEmptyStr }
 
 data launch_fixture_desired_hex: String = "1111111111111111111111111111111111111111"
 
-fn launch_fixture_oid(hex: String) -> GitObjectId? {
-  git_object_id_from_untagged_hex(hex: hex)
+fn launch_fixture_oid(hex: String) -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex)
 }
 
-fn launch_fixture_revision_observed() -> LocalTreeRevision {
+fn launch_fixture_revision_observed() -> gunbc.fleet.origin_main_revision_observe.LocalTreeRevision {
   match launch_fixture_oid(hex: launch_fixture_desired_hex) {
-    Present { value: oid } => LocalTreeRevisionObserved { revision: oid }
-    Absent => LocalTreeRevisionUnobserved { cause: "fixture object id did not decode" }
+    Present { value: oid } => gunbc.fleet.origin_main_revision_observe.LocalTreeRevisionObserved { revision: oid }
+    Absent => gunbc.fleet.origin_main_revision_observe.LocalTreeRevisionUnobserved { cause: "fixture object id did not decode" }
   }
 }
 
-fn launch_fixture_revision_unobserved() -> LocalTreeRevision {
-  LocalTreeRevisionUnobserved { cause: "fixture: HEAD undecodable" }
+fn launch_fixture_revision_unobserved() -> gunbc.fleet.origin_main_revision_observe.LocalTreeRevision {
+  gunbc.fleet.origin_main_revision_observe.LocalTreeRevisionUnobserved { cause: "fixture: HEAD undecodable" }
 }
 
 fn launch_fixture_standing(
-  mode: SpawnMode,
-  revision: LocalTreeRevision,
-  live: List<LaunchCensusRow>,
+  mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode,
+  revision: gunbc.fleet.origin_main_revision_observe.LocalTreeRevision,
+  live: std.types.List<gunbc.roadmap.roadmap_launch_admission.LaunchCensusRow>,
   max_concurrent: Int,
-) -> LaunchHostStanding {
-  LaunchHostObserved {
+) -> gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding {
+  gunbc.roadmap.roadmap_launch_admission.LaunchHostObserved {
     instance_id: launch_fixture_instance_id(),
-    actuation: DashboardActuating,
-    transition: ActuationAdmitted,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    transition: gunbc.deploy_transition.ActuationAdmitted,
     revision: revision,
-    sessions: LaunchSessionsObserved { live: live },
-    capacity: BeltCapacity { max_concurrent: max_concurrent },
+    sessions: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: live },
+    capacity: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: max_concurrent },
     mode: mode,
     orders: launch_fixture_no_orders(),
   }
@@ -60,92 +40,92 @@ fn launch_fixture_standing(
 
 data launch_fixture_clock_at: String = "2026-12-02T12:00:00Z"
 
-fn launch_fixture_no_orders() -> OperatorOrderEvidence {
-  OperatorOrderEvidence { orders: [], clock: GateClockRead { at: launch_fixture_clock_at as NonEmptyStr as Rfc3339Timestamp } }
+fn launch_fixture_no_orders() -> gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence {
+  gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence { orders: [], clock: gunbc.roadmap.roadmap_operator_order.GateClockRead { at: launch_fixture_clock_at as std.types.NonEmptyStr as extdeps.time.rfc3339.Rfc3339Timestamp } }
 }
 
-fn launch_fixture_order(order_id: String, instance_id: String, node_id: String, expires_at: String) -> OperatorOrderRow {
-  OperatorOrderRow {
-    order_id: order_id as NonEmptyStr,
-    instance_id: instance_id as NonEmptyStr,
-    node_id: node_id as NonEmptyStr as MintedIdentity,
-    granted_by: "fixture-operator" as NonEmptyStr,
-    granted_at: "2026-12-02T00:00:00Z" as NonEmptyStr as Rfc3339Timestamp,
-    expires_at: expires_at as NonEmptyStr as Rfc3339Timestamp,
+fn launch_fixture_order(order_id: String, instance_id: String, node_id: String, expires_at: String) -> gunbc.roadmap.roadmap_operator_order.OperatorOrderRow {
+  gunbc.roadmap.roadmap_operator_order.OperatorOrderRow {
+    order_id: order_id as std.types.NonEmptyStr,
+    instance_id: instance_id as std.types.NonEmptyStr,
+    node_id: node_id as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    granted_by: "fixture-operator" as std.types.NonEmptyStr,
+    granted_at: "2026-12-02T00:00:00Z" as std.types.NonEmptyStr as extdeps.time.rfc3339.Rfc3339Timestamp,
+    expires_at: expires_at as std.types.NonEmptyStr as extdeps.time.rfc3339.Rfc3339Timestamp,
   }
 }
 
-fn launch_fixture_standing_with_orders(mode: SpawnMode, orders: OperatorOrderEvidence) -> LaunchHostStanding {
-  LaunchHostObserved {
+fn launch_fixture_standing_with_orders(mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode, orders: gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence) -> gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding {
+  gunbc.roadmap.roadmap_launch_admission.LaunchHostObserved {
     instance_id: launch_fixture_instance_id(),
-    actuation: DashboardActuating,
-    transition: ActuationAdmitted,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    transition: gunbc.deploy_transition.ActuationAdmitted,
     revision: launch_fixture_revision_observed(),
-    sessions: LaunchSessionsObserved { live: [] },
-    capacity: BeltCapacity { max_concurrent: 3 },
+    sessions: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: [] },
+    capacity: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 3 },
     mode: mode,
     orders: orders,
   }
 }
 
-fn launch_fixture_standing_clear(mode: SpawnMode) -> LaunchHostStanding {
+fn launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode) -> gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding {
   launch_fixture_standing(mode: mode, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3)
 }
 
-fn launch_fixture_standing_observe_only() -> LaunchHostStanding {
-  LaunchHostObserved {
+fn launch_fixture_standing_observe_only() -> gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding {
+  gunbc.roadmap.roadmap_launch_admission.LaunchHostObserved {
     instance_id: launch_fixture_instance_id(),
-    actuation: DashboardObserveOnly,
-    transition: ActuationAdmitted,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly,
+    transition: gunbc.deploy_transition.ActuationAdmitted,
     revision: launch_fixture_revision_observed(),
-    sessions: LaunchSessionsObserved { live: [] },
-    capacity: BeltCapacity { max_concurrent: 3 },
-    mode: ManualReady,
+    sessions: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: [] },
+    capacity: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 3 },
+    mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady,
     orders: launch_fixture_no_orders(),
   }
 }
 
-fn launch_fixture_standing_transition_inhibited() -> LaunchHostStanding {
-  LaunchHostObserved {
+fn launch_fixture_standing_transition_inhibited() -> gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding {
+  gunbc.roadmap.roadmap_launch_admission.LaunchHostObserved {
     instance_id: launch_fixture_instance_id(),
-    actuation: DashboardActuating,
-    transition: ActuationRefused { reason: "fixture: deployment transition in force" },
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    transition: gunbc.deploy_transition.ActuationRefused { reason: "fixture: deployment transition in force" },
     revision: launch_fixture_revision_observed(),
-    sessions: LaunchSessionsObserved { live: [] },
-    capacity: BeltCapacity { max_concurrent: 3 },
-    mode: ManualReady,
+    sessions: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: [] },
+    capacity: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 3 },
+    mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady,
     orders: launch_fixture_no_orders(),
   }
 }
 
-fn launch_fixture_session(node_id: String, process: WorkerProcessEvidence) -> LaunchCensusRow {
-  LaunchCensusRow {
+fn launch_fixture_session(node_id: String, process: gunbc.worker_lifecycle.WorkerProcessEvidence) -> gunbc.roadmap.roadmap_launch_admission.LaunchCensusRow {
+  gunbc.roadmap.roadmap_launch_admission.LaunchCensusRow {
     session_name: join(["gunbc-dispatch-", node_id], ""),
     node_id: node_id,
     process: process,
   }
 }
 
-fn launch_fixture_doc(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapDocument {
-  RoadmapDocument {
+fn launch_fixture_doc(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  gunbc.roadmap.roadmap_document.RoadmapDocument {
     preamble: [],
     lead_lanes: [],
-    sections: [RoadmapSection {
+    sections: [gunbc.roadmap.roadmap_document.RoadmapSection {
       title: "launch admission fixture (synthetic)",
-      elements: [Group { group: SectionGroup { label: "fixture", nodes: nodes, edges: edges } }],
+      elements: [gunbc.roadmap.roadmap_model.Group { group: gunbc.roadmap.roadmap_model.SectionGroup { label: "fixture", nodes: nodes, edges: edges } }],
     }],
   }
 }
 
-fn launch_fixture_contract() -> WorkItemExecutionContract {
-  gunbc_claim_execution_contract(
-    entry: "dag/test/claim/roadmap/roadmap_launch_admission_witness.dag" as FilePath,
-    function: "witness_operator_admitted_for_ready_parent" as NonEmptyStr,
+fn launch_fixture_contract() -> gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract {
+  gunbc.roadmap.roadmap_execution_contract.gunbc_claim_execution_contract(
+    entry: "dag/test/claim/roadmap/roadmap_launch_admission_witness.dag" as std.types.FilePath,
+    function: "witness_operator_admitted_for_ready_parent" as std.types.NonEmptyStr,
   )
 }
 
-fn launch_fixture_with_contract(rn: RoadmapNode) -> RoadmapNode {
-  RoadmapNode {
+fn launch_fixture_with_contract(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
     identity: rn.identity,
     node: rn.node,
     line: rn.line,
@@ -157,37 +137,37 @@ fn launch_fixture_with_contract(rn: RoadmapNode) -> RoadmapNode {
   }
 }
 
-fn launch_fixture_standing_halt_transition() -> LaunchHostStanding {
-  launch_host_halt_transition(instance_id: launch_fixture_instance_id(), reason: "fixture: deployment transition in force")
+fn launch_fixture_standing_halt_transition() -> gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding {
+  gunbc.roadmap.roadmap_launch_admission.launch_host_halt_transition(instance_id: launch_fixture_instance_id(), reason: "fixture: deployment transition in force")
 }
 
-fn launch_fixture_standing_halt_unobserved() -> LaunchHostStanding {
-  match launch_host_stage_revision(instance_id: launch_fixture_instance_id(), revision: launch_fixture_revision_unobserved()) {
-    HostRevisionHalted { standing } => standing
-    HostRevisionObserved { revision: _ } => LaunchHostUnobserved { reason: "fixture: an unreadable revision was staged as observed" }
+fn launch_fixture_standing_halt_unobserved() -> gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding {
+  match gunbc.roadmap.roadmap_launch_admission.launch_host_stage_revision(instance_id: launch_fixture_instance_id(), revision: launch_fixture_revision_unobserved()) {
+    gunbc.roadmap.roadmap_launch_admission.HostRevisionHalted { standing } => standing
+    gunbc.roadmap.roadmap_launch_admission.HostRevisionObserved { revision: _ } => gunbc.roadmap.roadmap_launch_admission.LaunchHostUnobserved { reason: "fixture: an unreadable revision was staged as observed" }
   }
 }
 
-fn launch_fixture_standing_sessions_unobserved(mode: SpawnMode) -> LaunchHostStanding {
-  LaunchHostObserved {
+fn launch_fixture_standing_sessions_unobserved(mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode) -> gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding {
+  gunbc.roadmap.roadmap_launch_admission.LaunchHostObserved {
     instance_id: launch_fixture_instance_id(),
-    actuation: DashboardActuating,
-    transition: ActuationAdmitted,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    transition: gunbc.deploy_transition.ActuationAdmitted,
     revision: launch_fixture_revision_observed(),
-    sessions: LaunchSessionsUnobserved { reason: "fixture: tmux ls refused" },
-    capacity: BeltCapacity { max_concurrent: 3 },
+    sessions: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsUnobserved { reason: "fixture: tmux ls refused" },
+    capacity: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 3 },
     mode: mode,
     orders: launch_fixture_no_orders(),
   }
 }
 
-fn launch_fixture_desired_oid() -> GitObjectId {
-  GitSha1ObjectId { digest: Sha1Digest { hex: launch_fixture_desired_hex as Sha1DigestHex } }
+fn launch_fixture_desired_oid() -> extdeps.git.object_store.GitObjectId {
+  extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: launch_fixture_desired_hex as std.content_hash.Sha1DigestHex } }
 }
 
-fn launch_fixture_identity(node_id: String, cause: LaunchCause, mode: SpawnMode) -> LaunchIdentity {
-  LaunchIdentity {
-    node_id: node_id as NonEmptyStr as MintedIdentity,
+fn launch_fixture_identity(node_id: String, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode) -> gunbc.roadmap.roadmap_launch_admission.LaunchIdentity {
+  gunbc.roadmap.roadmap_launch_admission.LaunchIdentity {
+    node_id: node_id as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
     cause: cause,
     mode: mode,
     instance_id: launch_fixture_instance_id(),
@@ -195,14 +175,14 @@ fn launch_fixture_identity(node_id: String, cause: LaunchCause, mode: SpawnMode)
   }
 }
 
-fn launch_fixture_standing_pending(mode: SpawnMode) -> LaunchHostStanding {
-  LaunchHostObserved {
+fn launch_fixture_standing_pending(mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode) -> gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding {
+  gunbc.roadmap.roadmap_launch_admission.LaunchHostObserved {
     instance_id: launch_fixture_instance_id(),
-    actuation: DashboardActuating,
-    transition: ActuationAdmitted,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    transition: gunbc.deploy_transition.ActuationAdmitted,
     revision: launch_fixture_revision_observed(),
-    sessions: LaunchSessionsPending,
-    capacity: BeltCapacity { max_concurrent: 3 },
+    sessions: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsPending,
+    capacity: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 3 },
     mode: mode,
     orders: launch_fixture_no_orders(),
   }

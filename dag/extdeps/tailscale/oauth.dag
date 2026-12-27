@@ -1,47 +1,37 @@
 module extdeps.tailscale.oauth
 
-import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
-import std.measure { Second, second }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.uri.percent_encoding { uri_percent_encode_component, UriPercentComponentEncoded, UriPercentComponentRefused }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_field_string, json_field_int, FieldAbsent, FieldRead, FieldMalformed,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "tailscale.com/docs/features/oauth-clients"
   }
 }
 
-data tailscale_trust_credentials_reference: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data tailscale_trust_credentials_reference: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "tailscale.com/docs/reference/trust-credentials"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tailscale.oauth",
       decl_name: "tailscale_oauth_token_endpoint",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [tailscale_trust_credentials_reference]
 }
 
-data tailscale_oauth_token_endpoint: NonEmptyStr = "https://api.tailscale.com/api/v2/oauth/token"
+data tailscale_oauth_token_endpoint: std.types.NonEmptyStr = "https://api.tailscale.com/api/v2/oauth/token"
 
-data tailscale_oauth_client_credentials_grant_type: NonEmptyStr = "client_credentials"
+data tailscale_oauth_client_credentials_grant_type: std.types.NonEmptyStr = "client_credentials"
 
-data tailscale_oauth_access_token_lifetime: Second = second(count: 3600)
+data tailscale_oauth_access_token_lifetime: std.measure.Second = std.measure.second(count: 3600)
 
 type TailscaleOAuthScope
   = PolicyFile
@@ -51,18 +41,18 @@ type TailscaleOAuthScope
   | DevicesPostureAttributes
   | DevicesPostureAttributesRead
 
-fn tailscale_oauth_scope_wire(scope: TailscaleOAuthScope) -> NonEmptyStr {
+fn tailscale_oauth_scope_wire(scope: TailscaleOAuthScope) -> std.types.NonEmptyStr {
   match scope {
-    PolicyFile => "policy_file" as NonEmptyStr
-    PolicyFileRead => "policy_file:read" as NonEmptyStr
-    DevicesCore => "devices:core" as NonEmptyStr
-    DevicesCoreRead => "devices:core:read" as NonEmptyStr
-    DevicesPostureAttributes => "devices:posture_attributes" as NonEmptyStr
-    DevicesPostureAttributesRead => "devices:posture_attributes:read" as NonEmptyStr
+    PolicyFile => "policy_file" as std.types.NonEmptyStr
+    PolicyFileRead => "policy_file:read" as std.types.NonEmptyStr
+    DevicesCore => "devices:core" as std.types.NonEmptyStr
+    DevicesCoreRead => "devices:core:read" as std.types.NonEmptyStr
+    DevicesPostureAttributes => "devices:posture_attributes" as std.types.NonEmptyStr
+    DevicesPostureAttributesRead => "devices:posture_attributes:read" as std.types.NonEmptyStr
   }
 }
 
-fn tailscale_oauth_scope_requires(scope: TailscaleOAuthScope) -> List<TailscaleOAuthScope> {
+fn tailscale_oauth_scope_requires(scope: TailscaleOAuthScope) -> std.types.List<TailscaleOAuthScope> {
   match scope {
     PolicyFile => [DevicesCoreRead, DevicesPostureAttributes]
     PolicyFileRead => [DevicesCoreRead, DevicesPostureAttributesRead]
@@ -84,11 +74,11 @@ fn tailscale_oauth_scope_requires_tags(scope: TailscaleOAuthScope) -> Bool {
   }
 }
 
-fn tailscale_oauth_scope_in(xs: List<TailscaleOAuthScope>, scope: TailscaleOAuthScope) -> Bool {
+fn tailscale_oauth_scope_in(xs: std.types.List<TailscaleOAuthScope>, scope: TailscaleOAuthScope) -> Bool {
   any(xs, x => tailscale_oauth_scope_wire(scope: x) == tailscale_oauth_scope_wire(scope: scope))
 }
 
-fn tailscale_oauth_scopes_to_create(wanted: List<TailscaleOAuthScope>) -> List<TailscaleOAuthScope> {
+fn tailscale_oauth_scopes_to_create(wanted: std.types.List<TailscaleOAuthScope>) -> std.types.List<TailscaleOAuthScope> {
   fold(
     concat(wanted, flat_map(wanted, s => tailscale_oauth_scope_requires(scope: s))),
     init: [],
@@ -96,13 +86,13 @@ fn tailscale_oauth_scopes_to_create(wanted: List<TailscaleOAuthScope>) -> List<T
   )
 }
 
-fn tailscale_oauth_client_credentials_form(client_id: NonEmptyStr, client_secret: Secret) -> String? {
-  match uri_percent_encode_component(value: client_id) {
-    UriPercentComponentRefused { cause: _ } => none
-    UriPercentComponentEncoded(id_encoded) =>
-      match uri_percent_encode_component(value: (client_secret as String) as NonEmptyStr) {
-        UriPercentComponentRefused { cause: _ } => none
-        UriPercentComponentEncoded(secret_encoded) =>
+fn tailscale_oauth_client_credentials_form(client_id: std.types.NonEmptyStr, client_secret: Secret) -> String? {
+  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: client_id) {
+    extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => none
+    extdeps.uri.percent_encoding.UriPercentComponentEncoded(id_encoded) =>
+      match extdeps.uri.percent_encoding.uri_percent_encode_component(value: (client_secret as String) as std.types.NonEmptyStr) {
+        extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => none
+        extdeps.uri.percent_encoding.UriPercentComponentEncoded(secret_encoded) =>
           Present { value: join([
             "grant_type=", tailscale_oauth_client_credentials_grant_type as String,
             "&client_id=", id_encoded as String,
@@ -114,24 +104,24 @@ fn tailscale_oauth_client_credentials_form(client_id: NonEmptyStr, client_secret
 
 type TailscaleOAuthTokenReading
   = TailscaleOAuthTokenIssued { access_token: Secret, expires_in: Int }
-  | TailscaleOAuthTokenUnreadable { cause: NonEmptyStr }
+  | TailscaleOAuthTokenUnreadable { cause: std.types.NonEmptyStr }
 
 fn tailscale_oauth_token_of(body: String) -> TailscaleOAuthTokenReading {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: g } =>
-      TailscaleOAuthTokenUnreadable { cause: concat("the token response is not JSON: ", json_document_gap_text(gap: g)) as NonEmptyStr }
-    JsonDocumentParsed { value: doc } =>
-      match json_field_string(obj: doc, key: "access_token") {
-        FieldAbsent => TailscaleOAuthTokenUnreadable { cause: "the token response carries no access_token" as NonEmptyStr }
-        FieldMalformed { cause: c } => TailscaleOAuthTokenUnreadable { cause: concat("the token response's access_token is malformed: ", c) as NonEmptyStr }
-        FieldRead { value: token } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
+      TailscaleOAuthTokenUnreadable { cause: concat("the token response is not JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field_string(obj: doc, key: "access_token") {
+        extdeps.languages.json.parse.FieldAbsent => TailscaleOAuthTokenUnreadable { cause: "the token response carries no access_token" as std.types.NonEmptyStr }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => TailscaleOAuthTokenUnreadable { cause: concat("the token response's access_token is malformed: ", c) as std.types.NonEmptyStr }
+        extdeps.languages.json.parse.FieldRead { value: token } =>
           if token == "" {
-            TailscaleOAuthTokenUnreadable { cause: "the token response's access_token is empty" as NonEmptyStr }
+            TailscaleOAuthTokenUnreadable { cause: "the token response's access_token is empty" as std.types.NonEmptyStr }
           } else {
-            match json_field_int(obj: doc, key: "expires_in") {
-              FieldRead { value: n } => TailscaleOAuthTokenIssued { access_token: token as Secret, expires_in: n }
-              FieldAbsent => TailscaleOAuthTokenUnreadable { cause: "the token response carries no expires_in" as NonEmptyStr }
-              FieldMalformed { cause: c } => TailscaleOAuthTokenUnreadable { cause: concat("the token response's expires_in is malformed: ", c) as NonEmptyStr }
+            match extdeps.languages.json.parse.json_field_int(obj: doc, key: "expires_in") {
+              extdeps.languages.json.parse.FieldRead { value: n } => TailscaleOAuthTokenIssued { access_token: token as Secret, expires_in: n }
+              extdeps.languages.json.parse.FieldAbsent => TailscaleOAuthTokenUnreadable { cause: "the token response carries no expires_in" as std.types.NonEmptyStr }
+              extdeps.languages.json.parse.FieldMalformed { cause: c } => TailscaleOAuthTokenUnreadable { cause: concat("the token response's expires_in is malformed: ", c) as std.types.NonEmptyStr }
             }
           }
       }

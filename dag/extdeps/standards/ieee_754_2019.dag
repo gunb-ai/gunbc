@@ -1,19 +1,9 @@
 module extdeps.standards.ieee_754_2019
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.bit { Bit }
-import std.algebra { Ordering, Less, Equal, Greater, length }
-import std.approximate_field {
-  Precision, BinaryPrecision, RoundingMode, ToNearestEven, SpecialValues, QuietAndSignalingNaN,
-  SignedInfinity, SignedZero, SubnormalPolicy, GradualUnderflow
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "standards.ieee.org/ieee/754/6210/"
   }
 }
@@ -23,12 +13,12 @@ type Ieee754Standard
 
 data ieee_754_2019: Ieee754Standard = Ieee7542019 {}
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.standards.ieee_754_2019",
       decl_name: "ieee_754_2019",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.standards.ieee_754_2019.extdeps_external_authority_anchor,
@@ -47,28 +37,28 @@ data binary32: BinaryInterchangeFormat = BinaryInterchangeFormat { k: 32, p: 24,
 
 data binary64: BinaryInterchangeFormat = BinaryInterchangeFormat { k: 64, p: 53, emax: 1023, w: 11, t: 52 }
 
-data binary64_precision: Precision = BinaryPrecision { significand_bits: 53, exponent_bits: 11 }
+data binary64_precision: std.approximate_field.Precision = std.approximate_field.BinaryPrecision { significand_bits: 53, exponent_bits: 11 }
 
-data binary64_default_rounding: RoundingMode = ToNearestEven
+data binary64_default_rounding: std.approximate_field.RoundingMode = std.approximate_field.ToNearestEven
 
-data binary64_special_values: SpecialValues = SpecialValues {
-  nan: QuietAndSignalingNaN,
-  infinity: SignedInfinity,
-  signed_zero: SignedZero
+data binary64_special_values: std.approximate_field.SpecialValues = std.approximate_field.SpecialValues {
+  nan: std.approximate_field.QuietAndSignalingNaN,
+  infinity: std.approximate_field.SignedInfinity,
+  signed_zero: std.approximate_field.SignedZero
 }
 
-data binary64_subnormal_policy: SubnormalPolicy = GradualUnderflow
+data binary64_subnormal_policy: std.approximate_field.SubnormalPolicy = std.approximate_field.GradualUnderflow
 
 type Ieee754ClauseCitation {
-  citation: FactCitation
-  clause: NonEmptyStr
-  spec_term: NonEmptyStr
+  citation: extdeps.external_authority.FactCitation
+  clause: std.types.NonEmptyStr
+  spec_term: std.types.NonEmptyStr
 }
 
-fn ieee_754_2019_cite(decl_name: String, clause: NonEmptyStr, spec_term: NonEmptyStr) -> Ieee754ClauseCitation {
+fn ieee_754_2019_cite(decl_name: String, clause: std.types.NonEmptyStr, spec_term: std.types.NonEmptyStr) -> Ieee754ClauseCitation {
   Ieee754ClauseCitation {
-    citation: FactCitation {
-      fact: decl_ref(module_path: "extdeps.standards.ieee_754_2019", decl_name: decl_name),
+    citation: extdeps.external_authority.FactCitation {
+      fact: std.decl_ref.decl_ref(module_path: "extdeps.standards.ieee_754_2019", decl_name: decl_name),
       authority: extdeps_external_authority_anchor
     },
     clause: clause,
@@ -76,7 +66,7 @@ fn ieee_754_2019_cite(decl_name: String, clause: NonEmptyStr, spec_term: NonEmpt
   }
 }
 
-data ieee_754_2019_clause_citations: List<Ieee754ClauseCitation> = [
+data ieee_754_2019_clause_citations: std.types.List<Ieee754ClauseCitation> = [
   ieee_754_2019_cite(decl_name: "binary32", clause: "3.6 Table 3.5", spec_term: "binary32"),
   ieee_754_2019_cite(decl_name: "binary64", clause: "3.6 Table 3.5", spec_term: "binary64"),
   ieee_754_2019_cite(decl_name: "binary64_precision", clause: "3.6 Table 3.5", spec_term: "p, w"),
@@ -91,9 +81,9 @@ data ieee_754_2019_clause_citations: List<Ieee754ClauseCitation> = [
 
 type BinaryInterchangeEncoding {
   format: BinaryInterchangeFormat
-  s: Bit
-  e: List<Bit>
-  t: List<Bit>
+  s: std.bit.Bit
+  e: std.types.List<std.bit.Bit>
+  t: std.types.List<std.bit.Bit>
 }
 
 type EncodingFieldWidthRefusal
@@ -104,31 +94,31 @@ type EncodingAdmission
   = EncodingAdmitted { encoding: BinaryInterchangeEncoding }
   | EncodingRefused { refusal: EncodingFieldWidthRefusal }
 
-fn binary_interchange_encoding(format: BinaryInterchangeFormat, s: Bit, e: List<Bit>, t: List<Bit>) -> EncodingAdmission {
-  if length(e) != format.w {
-    EncodingRefused { refusal: BiasedExponentFieldWidth { expected_w: format.w, observed: length(e) } }
+fn binary_interchange_encoding(format: BinaryInterchangeFormat, s: std.bit.Bit, e: std.types.List<std.bit.Bit>, t: std.types.List<std.bit.Bit>) -> EncodingAdmission {
+  if std.algebra.length(e) != format.w {
+    EncodingRefused { refusal: BiasedExponentFieldWidth { expected_w: format.w, observed: std.algebra.length(e) } }
   } else {
-    if length(t) != format.t {
-      EncodingRefused { refusal: TrailingSignificandFieldWidth { expected_t: format.t, observed: length(t) } }
+    if std.algebra.length(t) != format.t {
+      EncodingRefused { refusal: TrailingSignificandFieldWidth { expected_t: format.t, observed: std.algebra.length(t) } }
     } else {
       EncodingAdmitted { encoding: BinaryInterchangeEncoding { format: format, s: s, e: e, t: t } }
     }
   }
 }
 
-fn bit_field_value(bits: List<Bit>) -> Int {
+fn bit_field_value(bits: std.types.List<std.bit.Bit>) -> Int {
   bits |> fold(init: 0, f: (acc, b) => if b { acc * 2 + 1 } else { acc * 2 })
 }
 
-fn bit_field_all_ones(bits: List<Bit>) -> Bool {
+fn bit_field_all_ones(bits: std.types.List<std.bit.Bit>) -> Bool {
   bits |> all(b => b)
 }
 
-fn bit_field_all_zeros(bits: List<Bit>) -> Bool {
+fn bit_field_all_zeros(bits: std.types.List<std.bit.Bit>) -> Bool {
   bits |> all(b => b == false)
 }
 
-fn quiet_nan_trailing_significand_leading_bit(t: List<Bit>) -> Bool {
+fn quiet_nan_trailing_significand_leading_bit(t: std.types.List<std.bit.Bit>) -> Bool {
   bit_field_value(t) * 2 > (t |> fold(init: 0, f: (acc, _b) => acc * 2 + 1))
 }
 
@@ -173,7 +163,7 @@ fn is_zero(x: BinaryInterchangeEncoding) -> Bool {
 }
 
 type ComparisonRelation
-  = Ordered { ordering: Ordering }
+  = Ordered { ordering: std.algebra.Ordering }
   | Unordered
 
 fn compare_quiet(a: BinaryInterchangeEncoding, b: BinaryInterchangeEncoding) -> ComparisonRelation {
@@ -181,10 +171,10 @@ fn compare_quiet(a: BinaryInterchangeEncoding, b: BinaryInterchangeEncoding) -> 
     Unordered
   } else {
     if is_zero(a) && is_zero(b) {
-      Ordered { ordering: Equal }
+      Ordered { ordering: std.algebra.Equal }
     } else {
       if a.s != b.s {
-        if a.s { Ordered { ordering: Less } } else { Ordered { ordering: Greater } }
+        if a.s { Ordered { ordering: std.algebra.Less } } else { Ordered { ordering: std.algebra.Greater } }
       } else {
         let magnitude = magnitude_ordering(a: a, b: b)
         if a.s { Ordered { ordering: ordering_reverse(o: magnitude) } } else { Ordered { ordering: magnitude } }
@@ -193,22 +183,22 @@ fn compare_quiet(a: BinaryInterchangeEncoding, b: BinaryInterchangeEncoding) -> 
   }
 }
 
-fn int_ordering(a: Int, b: Int) -> Ordering {
-  if a < b { Less } else { if a > b { Greater } else { Equal } }
+fn int_ordering(a: Int, b: Int) -> std.algebra.Ordering {
+  if a < b { std.algebra.Less } else { if a > b { std.algebra.Greater } else { std.algebra.Equal } }
 }
 
-fn magnitude_ordering(a: BinaryInterchangeEncoding, b: BinaryInterchangeEncoding) -> Ordering {
+fn magnitude_ordering(a: BinaryInterchangeEncoding, b: BinaryInterchangeEncoding) -> std.algebra.Ordering {
   match int_ordering(a: bit_field_value(a.e), b: bit_field_value(b.e)) {
-    Less => Less
-    Greater => Greater
-    Equal => int_ordering(a: bit_field_value(a.t), b: bit_field_value(b.t))
+    std.algebra.Less => std.algebra.Less
+    std.algebra.Greater => std.algebra.Greater
+    std.algebra.Equal => int_ordering(a: bit_field_value(a.t), b: bit_field_value(b.t))
   }
 }
 
-fn ordering_reverse(o: Ordering) -> Ordering {
+fn ordering_reverse(o: std.algebra.Ordering) -> std.algebra.Ordering {
   match o {
-    Less => Greater
-    Greater => Less
-    Equal => Equal
+    std.algebra.Less => std.algebra.Greater
+    std.algebra.Greater => std.algebra.Less
+    std.algebra.Equal => std.algebra.Equal
   }
 }

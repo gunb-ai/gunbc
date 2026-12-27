@@ -1,58 +1,35 @@
 module gunbc.fleet.fleet_revision_acceptance
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_eq, git_object_id_wire_hex }
-import extdeps.github.workflow_runs {
-  GitHubWorkflowRunId,
-  github_workflow_run_id_wire_text, github_workflow_run_id_of_wire,
-  WorkflowRun, WorkflowRunList, WorkflowRunConclusion, Success, Cancelled, Skipped, Completed,
-}
-import extdeps.github.actions { github_event_name_merge_group }
-import extdeps.github.push_event { PushRefUpdate }
-import extdeps.github.workflow_run_event { WorkflowRunEvent }
-import gunbc.generated_artifact { GeneratedArtifact, WitnessFloorYamlArtifact, artifact_path }
-import std.contract_identity { ContractIdentity, ContractNamingSurface, ContractName, ContractEpoch, contract_epoch_eq }
-import gunbc.required_ci_contract_epoch {
-  required_ci_contract_epoch_derivation,
-  RequiredCiEpochDerived,
-  RequiredCiObligationIdentityDuplicated,
-  RequiredCiMemoryRequirementUnreadable,
-}
-import gunbc.required_ci_epoch_observation { RequiredCiEpochObservation, RequiredCiEpochObserved, RequiredCiEpochUnobservable, RequiredCiEpochUnobserved, required_ci_epoch_unobserved_message }
-import gunbc.repository { gunbc_repository }
-import gunbc.repo.repo_identity { gunbc_default_branch_name }
-import gunbc.fleet.origin_main_revision_observe { LandedOnAdmittedStanding, TreeLandedOnAdmitted, TreeNotLandedOnAdmitted, TreeLandedUnobserved }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type RequiredCiContract = | RequiredCiContractSubject
 
-type RequiredCiContractIdentity = ContractIdentity<RequiredCiContract>
+type RequiredCiContractIdentity = std.contract_identity.ContractIdentity<RequiredCiContract>
 
 type RequiredCiContractResult
   = RequiredCiContractReady { identity: RequiredCiContractIdentity }
-  | RequiredCiContractUnwritable { identity: NonEmptyStr }
+  | RequiredCiContractUnwritable { identity: std.types.NonEmptyStr }
   | RequiredCiContractMemoryRequirementUnreadable { raw: String }
 
 fn required_ci_contract() -> RequiredCiContractResult {
-  match required_ci_contract_epoch_derivation {
-    RequiredCiEpochDerived { epoch: epoch } =>
+  match gunbc.required_ci_contract_epoch.required_ci_contract_epoch_derivation {
+    gunbc.required_ci_contract_epoch.RequiredCiEpochDerived { epoch: epoch } =>
       RequiredCiContractReady {
-        identity: ContractIdentity {
-          surface: fleet_repository_full_name() as ContractNamingSurface,
-          name: artifact_path(a: WitnessFloorYamlArtifact) as ContractName,
+        identity: std.contract_identity.ContractIdentity {
+          surface: fleet_repository_full_name() as std.contract_identity.ContractNamingSurface,
+          name: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) as std.contract_identity.ContractName,
           epoch: epoch,
         }
       }
-    RequiredCiObligationIdentityDuplicated { identity: identity } =>
+    gunbc.required_ci_contract_epoch.RequiredCiObligationIdentityDuplicated { identity: identity } =>
       RequiredCiContractUnwritable { identity: identity }
-    RequiredCiMemoryRequirementUnreadable { raw: raw } =>
+    gunbc.required_ci_contract_epoch.RequiredCiMemoryRequirementUnreadable { raw: raw } =>
       RequiredCiContractMemoryRequirementUnreadable { raw: raw }
   }
 }
 
-fn required_ci_admit<E>(revision: GitObjectId, evidence: E) -> RequiredCiAdmission<E> {
+fn required_ci_admit<E>(revision: extdeps.git.object_store.GitObjectId, evidence: E) -> RequiredCiAdmission<E> {
   match required_ci_contract() {
     RequiredCiContractReady { identity: identity } =>
       RequiredCiAdmitted {
@@ -70,11 +47,11 @@ fn required_ci_admit<E>(revision: GitObjectId, evidence: E) -> RequiredCiAdmissi
 }
 
 fn fleet_repository_full_name() -> String {
-  gunbc_repository.full_name
+  gunbc.repository.gunbc_repository.full_name
 }
 
 fn fleet_default_branch() -> String {
-  gunbc_default_branch_name
+  gunbc.repo.repo_identity.gunbc_default_branch_name
 }
 
 data required_ci_completed_activity: String = "completed"
@@ -82,13 +59,13 @@ data required_ci_completed_activity: String = "completed"
 data default_branch_originating_event: String = "push"
 
 type RequiredCiSucceeded<E> {
-  revision: GitObjectId
+  revision: extdeps.git.object_store.GitObjectId
   contract: RequiredCiContractIdentity
   evidence: E
 }
 
 type DefaultBranchRevisionObserved<M> {
-  revision: GitObjectId
+  revision: extdeps.git.object_store.GitObjectId
   branch: String
   evidence: M
 }
@@ -98,19 +75,19 @@ type RequiredCiRefusal
   | CiRepositoryNotThisRepository { observed: String, required: String }
   | CiHeadRepositoryNotThisRepository { observed: String, required: String }
   | CiActivityNotCompleted { observed: String }
-  | CiConclusionNotSuccess { observed: WorkflowRunConclusion }
+  | CiConclusionNotSuccess { observed: extdeps.github.workflow_runs.WorkflowRunConclusion }
   | CiHeadShaUndecodable { observed: String }
   | CiContractEpochMismatch { observed: String, required: String }
-  | CiContractEpochUnobservable { cause: RequiredCiEpochUnobserved }
+  | CiContractEpochUnobservable { cause: gunbc.required_ci_epoch_observation.RequiredCiEpochUnobserved }
   | CiContractObligationIdentityDuplicated { identity: String }
   | CiContractMemoryRequirementUnreadable { raw: String }
-  | RequiredCiMergeGroupRunAbsent { revision: GitObjectId }
+  | RequiredCiMergeGroupRunAbsent { revision: extdeps.git.object_store.GitObjectId }
   | RequiredCiMergeGroupRunsTruncated { observed: Int, total: Int }
-  | RequiredCiMergeGroupRunUnconcluded { revision: GitObjectId, run_ids: List<GitHubWorkflowRunId> }
-  | RequiredCiRunsNotEventScoped { run_ids: List<GitHubWorkflowRunId> }
-  | RequiredCiRunAttemptHistoryUnestablished { revision: GitObjectId, run_ids: List<GitHubWorkflowRunId> }
-  | RequiredCiMergeGroupRunsNotSuccess { revision: GitObjectId, run_ids: List<GitHubWorkflowRunId> }
-  | RequiredCiContradictoryRuns { revision: GitObjectId, success_run_ids: List<GitHubWorkflowRunId>, non_success_run_ids: List<GitHubWorkflowRunId> }
+  | RequiredCiMergeGroupRunUnconcluded { revision: extdeps.git.object_store.GitObjectId, run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
+  | RequiredCiRunsNotEventScoped { run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
+  | RequiredCiRunAttemptHistoryUnestablished { revision: extdeps.git.object_store.GitObjectId, run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
+  | RequiredCiMergeGroupRunsNotSuccess { revision: extdeps.git.object_store.GitObjectId, run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
+  | RequiredCiContradictoryRuns { revision: extdeps.git.object_store.GitObjectId, success_run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId>, non_success_run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
 
 type RequiredCiAdmission<E>
   = RequiredCiAdmitted { succeeded: RequiredCiSucceeded<E> }
@@ -123,7 +100,7 @@ type DefaultBranchRefusal
   | BranchHeadRepositoryNotThisRepository { observed: String, required: String }
   | BranchHeadShaUndecodable { observed: String }
   | BranchRefIsNotTheDefaultBranch { observed: String, required: String }
-  | BranchDoesNotContainRevision { revision: GitObjectId, branch_head: GitObjectId }
+  | BranchDoesNotContainRevision { revision: extdeps.git.object_store.GitObjectId, branch_head: extdeps.git.object_store.GitObjectId }
   | BranchContainmentUnobserved { cause: String }
 
 type DefaultBranchAdmission<M>
@@ -131,11 +108,11 @@ type DefaultBranchAdmission<M>
   | DefaultBranchRefused { cause: DefaultBranchRefusal }
 
 type RevisionDecode
-  = RevisionDecoded { revision: GitObjectId }
+  = RevisionDecoded { revision: extdeps.git.object_store.GitObjectId }
   | RevisionUndecodable { observed: String }
 
-fn decode_event_revision(event: WorkflowRunEvent) -> RevisionDecode {
-  match git_object_id_from_untagged_hex(hex: event.head_sha as String) {
+fn decode_event_revision(event: extdeps.github.workflow_run_event.WorkflowRunEvent) -> RevisionDecode {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: event.head_sha as String) {
     Present { value: oid } => RevisionDecoded { revision: oid }
     none => RevisionUndecodable { observed: event.head_sha as String }
   }
@@ -145,17 +122,17 @@ type ContractEpochVerdict
   = ContractEpochAgrees
   | ContractEpochRefused { cause: RequiredCiRefusal }
 
-fn required_ci_epoch_verdict(observed: RequiredCiEpochObservation) -> ContractEpochVerdict {
-  match required_ci_contract_epoch_derivation {
-    RequiredCiObligationIdentityDuplicated { identity: identity } =>
+fn required_ci_epoch_verdict(observed: gunbc.required_ci_epoch_observation.RequiredCiEpochObservation) -> ContractEpochVerdict {
+  match gunbc.required_ci_contract_epoch.required_ci_contract_epoch_derivation {
+    gunbc.required_ci_contract_epoch.RequiredCiObligationIdentityDuplicated { identity: identity } =>
       ContractEpochRefused { cause: CiContractObligationIdentityDuplicated { identity: identity as String } }
-    RequiredCiMemoryRequirementUnreadable { raw: raw } =>
+    gunbc.required_ci_contract_epoch.RequiredCiMemoryRequirementUnreadable { raw: raw } =>
       ContractEpochRefused { cause: CiContractMemoryRequirementUnreadable { raw: raw } }
-    RequiredCiEpochDerived { epoch: required } =>
+    gunbc.required_ci_contract_epoch.RequiredCiEpochDerived { epoch: required } =>
       match observed {
-        RequiredCiEpochUnobservable { cause: c } =>
+        gunbc.required_ci_epoch_observation.RequiredCiEpochUnobservable { cause: c } =>
           ContractEpochRefused { cause: CiContractEpochUnobservable { cause: c } }
-        RequiredCiEpochObserved { epoch: e } =>
+        gunbc.required_ci_epoch_observation.RequiredCiEpochObserved { epoch: e } =>
           if (e as String) == (required as String) {
             ContractEpochAgrees
           } else {
@@ -171,15 +148,15 @@ fn required_ci_epoch_verdict(observed: RequiredCiEpochObservation) -> ContractEp
 }
 
 fn accept_required_ci_workflow_run<E>(
-  event: WorkflowRunEvent,
+  event: extdeps.github.workflow_run_event.WorkflowRunEvent,
   evidence: E,
-  observed_epoch: RequiredCiEpochObservation,
+  observed_epoch: gunbc.required_ci_epoch_observation.RequiredCiEpochObservation,
 ) -> RequiredCiAdmission<E> {
-  if event.workflow_path != artifact_path(a: WitnessFloorYamlArtifact) {
+  if event.workflow_path != gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) {
     RequiredCiRefused {
       cause: CiWorkflowNotTheRequiredFloor {
         observed_path: event.workflow_path,
-        required_path: artifact_path(a: WitnessFloorYamlArtifact),
+        required_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
       },
     }
   } else {
@@ -206,7 +183,7 @@ fn accept_required_ci_workflow_run<E>(
           RequiredCiRefused { cause: CiActivityNotCompleted { observed: event.activity } }
         } else {
           match event.conclusion {
-            Success =>
+            extdeps.github.workflow_runs.Success =>
               match decode_event_revision(event: event) {
                 RevisionDecoded { revision: oid } =>
                   required_ci_admit(revision: oid, evidence: evidence)
@@ -222,7 +199,7 @@ fn accept_required_ci_workflow_run<E>(
   }
 }
 
-fn observe_default_branch_revision<M>(event: WorkflowRunEvent, evidence: M) -> DefaultBranchAdmission<M> {
+fn observe_default_branch_revision<M>(event: extdeps.github.workflow_run_event.WorkflowRunEvent, evidence: M) -> DefaultBranchAdmission<M> {
   if event.repository_full_name != fleet_repository_full_name() {
     DefaultBranchRefused {
       cause: BranchRepositoryNotThisRepository {
@@ -268,40 +245,40 @@ fn observe_default_branch_revision<M>(event: WorkflowRunEvent, evidence: M) -> D
   }
 }
 
-fn run_id_list_text(ids: List<GitHubWorkflowRunId>) -> String {
-  join(map(ids, i => github_workflow_run_id_wire_text(id: i)), ",")
+fn run_id_list_text(ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId>) -> String {
+  join(map(ids, i => extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: i)), ",")
 }
 
-fn merge_group_run_is_floor_on(run: WorkflowRun, revision: GitObjectId) -> Bool {
+fn merge_group_run_is_floor_on(run: extdeps.github.workflow_runs.WorkflowRun, revision: extdeps.git.object_store.GitObjectId) -> Bool {
   let path_matches = match run.path {
-    Present { value: p } => p == artifact_path(a: WitnessFloorYamlArtifact)
+    Present { value: p } => p == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact)
     none => false
   }
-  let revision_matches = match git_object_id_from_untagged_hex(hex: run.head_sha as String) {
-    Present { value: oid } => git_object_id_eq(left: oid, right: revision)
+  let revision_matches = match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: run.head_sha as String) {
+    Present { value: oid } => extdeps.git.object_store.git_object_id_eq(left: oid, right: revision)
     none => false
   }
   path_matches && revision_matches
 }
 
-fn run_is_merge_group(run: WorkflowRun) -> Bool {
-  run.event == github_event_name_merge_group
+fn run_is_merge_group(run: extdeps.github.workflow_runs.WorkflowRun) -> Bool {
+  run.event == extdeps.github.actions.github_event_name_merge_group
 }
 
-fn merge_group_run_carries_verdict(run: WorkflowRun) -> Bool {
+fn merge_group_run_carries_verdict(run: extdeps.github.workflow_runs.WorkflowRun) -> Bool {
   match run.status {
-    Completed =>
+    extdeps.github.workflow_runs.Completed =>
       match run.conclusion {
         Present { value: c } =>
           match c {
-            Success => true
+            extdeps.github.workflow_runs.Success => true
             Failure => true
             TimedOut => true
             ActionRequired => true
             StartupFailure => true
             Neutral => false
-            Cancelled => false
-            Skipped => false
+            extdeps.github.workflow_runs.Cancelled => false
+            extdeps.github.workflow_runs.Skipped => false
           }
         none => false
       }
@@ -313,15 +290,15 @@ fn merge_group_run_carries_verdict(run: WorkflowRun) -> Bool {
   }
 }
 
-fn merge_group_run_succeeded(run: WorkflowRun) -> Bool {
+fn merge_group_run_succeeded(run: extdeps.github.workflow_runs.WorkflowRun) -> Bool {
   match run.conclusion {
     Present { value: c } =>
       match c {
-        Success => true
+        extdeps.github.workflow_runs.Success => true
         Failure => false
-        Cancelled => false
+        extdeps.github.workflow_runs.Cancelled => false
         Neutral => false
-        Skipped => false
+        extdeps.github.workflow_runs.Skipped => false
         TimedOut => false
         ActionRequired => false
         StartupFailure => false
@@ -331,10 +308,10 @@ fn merge_group_run_succeeded(run: WorkflowRun) -> Bool {
 }
 
 fn accept_required_ci_merge_group_runs(
-  revision: GitObjectId,
-  runs: WorkflowRunList,
-  observed_epoch: RequiredCiEpochObservation,
-) -> RequiredCiAdmission<NonEmptyStr> {
+  revision: extdeps.git.object_store.GitObjectId,
+  runs: extdeps.github.workflow_runs.WorkflowRunList,
+  observed_epoch: gunbc.required_ci_epoch_observation.RequiredCiEpochObservation,
+) -> RequiredCiAdmission<std.types.NonEmptyStr> {
   let off_event = runs.workflow_runs |> filter(r => !run_is_merge_group(run: r))
   let floor_runs = runs.workflow_runs |> filter(r => merge_group_run_is_floor_on(run: r, revision: revision))
   let rerun = floor_runs |> filter(r => r.run_attempt > 1)
@@ -346,7 +323,7 @@ fn accept_required_ci_merge_group_runs(
       cause: RequiredCiMergeGroupRunsTruncated { observed: length(runs.workflow_runs), total: runs.total_count },
     }
   } else if length(off_event) > 0 {
-    RequiredCiRefused { cause: RequiredCiRunsNotEventScoped { run_ids: map(off_event, r => github_workflow_run_id_of_wire(n: r.id)) } }
+    RequiredCiRefused { cause: RequiredCiRunsNotEventScoped { run_ids: map(off_event, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)) } }
   } else if length(floor_runs) == 0 {
     RequiredCiRefused { cause: RequiredCiMergeGroupRunAbsent { revision: revision } }
   } else {
@@ -355,27 +332,27 @@ fn accept_required_ci_merge_group_runs(
       ContractEpochAgrees =>
         if length(rerun) > 0 {
           RequiredCiRefused {
-            cause: RequiredCiRunAttemptHistoryUnestablished { revision: revision, run_ids: map(rerun, r => github_workflow_run_id_of_wire(n: r.id)) },
+            cause: RequiredCiRunAttemptHistoryUnestablished { revision: revision, run_ids: map(rerun, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)) },
           }
         } else if length(verdicts) == 0 {
           RequiredCiRefused {
-            cause: RequiredCiMergeGroupRunUnconcluded { revision: revision, run_ids: map(floor_runs, r => github_workflow_run_id_of_wire(n: r.id)) },
+            cause: RequiredCiMergeGroupRunUnconcluded { revision: revision, run_ids: map(floor_runs, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)) },
           }
         } else if length(others) == 0 {
           required_ci_admit(
             revision: revision,
-            evidence: concat("merge_group runs ", run_id_list_text(ids: map(successes, r => github_workflow_run_id_of_wire(n: r.id)))) as NonEmptyStr,
+            evidence: concat("merge_group runs ", run_id_list_text(ids: map(successes, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)))) as std.types.NonEmptyStr,
           )
         } else if length(successes) == 0 {
           RequiredCiRefused {
-            cause: RequiredCiMergeGroupRunsNotSuccess { revision: revision, run_ids: map(others, r => github_workflow_run_id_of_wire(n: r.id)) },
+            cause: RequiredCiMergeGroupRunsNotSuccess { revision: revision, run_ids: map(others, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)) },
           }
         } else {
           RequiredCiRefused {
             cause: RequiredCiContradictoryRuns {
               revision: revision,
-              success_run_ids: map(successes, r => github_workflow_run_id_of_wire(n: r.id)),
-              non_success_run_ids: map(others, r => github_workflow_run_id_of_wire(n: r.id)),
+              success_run_ids: map(successes, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)),
+              non_success_run_ids: map(others, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)),
             },
           }
         }
@@ -383,7 +360,7 @@ fn accept_required_ci_merge_group_runs(
   }
 }
 
-fn observe_default_branch_push<M>(push: PushRefUpdate, evidence: M) -> DefaultBranchAdmission<M> {
+fn observe_default_branch_push<M>(push: extdeps.github.push_event.PushRefUpdate, evidence: M) -> DefaultBranchAdmission<M> {
   let required_ref = concat("refs/heads/", fleet_default_branch())
   if push.repository_full_name != fleet_repository_full_name() {
     DefaultBranchRefused {
@@ -396,7 +373,7 @@ fn observe_default_branch_push<M>(push: PushRefUpdate, evidence: M) -> DefaultBr
     if push.ref != required_ref {
       DefaultBranchRefused { cause: BranchRefIsNotTheDefaultBranch { observed: push.ref, required: required_ref } }
     } else {
-      match git_object_id_from_untagged_hex(hex: push.after) {
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: push.after) {
         Present { value: oid } =>
           DefaultBranchAdmitted {
             observed: DefaultBranchRevisionObserved { revision: oid, branch: fleet_default_branch(), evidence: evidence },
@@ -407,18 +384,18 @@ fn observe_default_branch_push<M>(push: PushRefUpdate, evidence: M) -> DefaultBr
   }
 }
 
-fn observe_default_branch_landed<M>(revision: GitObjectId, standing: LandedOnAdmittedStanding, evidence: M) -> DefaultBranchAdmission<M> {
+fn observe_default_branch_landed<M>(revision: extdeps.git.object_store.GitObjectId, standing: gunbc.fleet.origin_main_revision_observe.LandedOnAdmittedStanding, evidence: M) -> DefaultBranchAdmission<M> {
   match standing {
-    TreeLandedUnobserved { cause: c } => DefaultBranchRefused { cause: BranchContainmentUnobserved { cause: c } }
-    TreeNotLandedOnAdmitted { local: _, admitted: h } =>
+    gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: c } => DefaultBranchRefused { cause: BranchContainmentUnobserved { cause: c } }
+    gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: h } =>
       DefaultBranchRefused { cause: BranchDoesNotContainRevision { revision: revision, branch_head: h } }
-    TreeLandedOnAdmitted { local: l, admitted: h } =>
-      if git_object_id_eq(left: l, right: revision) {
+    gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: l, admitted: h } =>
+      if extdeps.git.object_store.git_object_id_eq(left: l, right: revision) {
         DefaultBranchAdmitted { observed: DefaultBranchRevisionObserved { revision: revision, branch: fleet_default_branch(), evidence: evidence } }
       } else {
         DefaultBranchRefused {
           cause: BranchContainmentUnobserved {
-            cause: join(["the containment read was of ", git_object_id_wire_hex(oid: l) as String, ", not of ", git_object_id_wire_hex(oid: revision) as String], ""),
+            cause: join(["the containment read was of ", extdeps.git.object_store.git_object_id_wire_hex(oid: l) as String, ", not of ", extdeps.git.object_store.git_object_id_wire_hex(oid: revision) as String], ""),
           },
         }
       }
@@ -436,7 +413,7 @@ fn required_ci_refusal_message(cause: RequiredCiRefusal) -> String {
     CiContractEpochMismatch { observed: o, required: r } =>
       join(["the run executed the contract at epoch ", o, ", not the required epoch ", r, " -- a different contract, not a failed run of this one"], "")
     CiContractEpochUnobservable { cause: c } =>
-      join(["the contract epoch could not be observed at the run's commit: ", required_ci_epoch_unobserved_message(cause: c)], "")
+      join(["the contract epoch could not be observed at the run's commit: ", gunbc.required_ci_epoch_observation.required_ci_epoch_unobserved_message(cause: c)], "")
     CiContractObligationIdentityDuplicated { identity: identity } =>
       join(["the required CI obligation rows duplicate identity ", identity, ", so no contract epoch is admitted"], "")
     CiContractMemoryRequirementUnreadable { raw: raw } =>
@@ -449,7 +426,7 @@ fn required_ci_refusal_message(cause: RequiredCiRefusal) -> String {
       concat("the run's head_sha is not a decodable object id: ", raw)
     RequiredCiMergeGroupRunAbsent { revision: r } =>
       join([
-        "no qualifying merge-group run of the required floor was observed for revision ", git_object_id_wire_hex(oid: r) as String,
+        "no qualifying merge-group run of the required floor was observed for revision ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String,
         " in the complete queried result; this producer cannot establish the required CI proposition",
       ], "")
     RequiredCiRunsNotEventScoped { run_ids: ids } =>
@@ -459,24 +436,24 @@ fn required_ci_refusal_message(cause: RequiredCiRefusal) -> String {
       ], "")
     RequiredCiRunAttemptHistoryUnestablished { revision: r, run_ids: ids } =>
       join([
-        "matching merge-group runs for ", git_object_id_wire_hex(oid: r) as String, " report a later attempt (runs ", run_id_list_text(ids: ids),
+        "matching merge-group runs for ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String, " report a later attempt (runs ", run_id_list_text(ids: ids),
         "), and the run list carries only each run's latest attempt, so an earlier attempt's verdict is unobserved; admission remains unproved",
       ], "")
     RequiredCiMergeGroupRunsTruncated { observed: o, total: t } =>
       join(["the runs read for this revision is a partial page (", to_string(o), " of ", to_string(t), "), so absence of a verdict in it proves nothing"], "")
     RequiredCiMergeGroupRunUnconcluded { revision: r, run_ids: ids } =>
       join([
-        "the matching merge-group runs for ", git_object_id_wire_hex(oid: r) as String, " (runs ",
+        "the matching merge-group runs for ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String, " (runs ",
         run_id_list_text(ids: ids), ") supply no usable verdict under this policy; admission remains unproved",
       ], "")
     RequiredCiMergeGroupRunsNotSuccess { revision: r, run_ids: ids } =>
       join([
-        "the required floor did not conclude Success on the merge queue for ", git_object_id_wire_hex(oid: r) as String,
+        "the required floor did not conclude Success on the merge queue for ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String,
         " (runs ", run_id_list_text(ids: ids), "), so the revision is unproven and the desired ref never advances onto it",
       ], "")
     RequiredCiContradictoryRuns { revision: r, success_run_ids: ok, non_success_run_ids: bad } =>
       join([
-        "the merge_group runs for ", git_object_id_wire_hex(oid: r) as String, " disagree: runs ", run_id_list_text(ids: ok),
+        "the merge_group runs for ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String, " disagree: runs ", run_id_list_text(ids: ok),
         " concluded Success and runs ", run_id_list_text(ids: bad),
         " did not -- two observations of one computation contradict each other, so read both logs; nothing here picks one",
       ], "")
@@ -502,7 +479,7 @@ fn default_branch_refusal_message(cause: DefaultBranchRefusal) -> String {
       join(["the push moved ref ", o, ", not ", r, " -- only a push to the default branch admits a fleet revision"], "")
     BranchDoesNotContainRevision { revision: r, branch_head: h } =>
       join([
-        "the default branch at ", git_object_id_wire_hex(oid: h) as String, " does not contain ", git_object_id_wire_hex(oid: r) as String,
+        "the default branch at ", extdeps.git.object_store.git_object_id_wire_hex(oid: h) as String, " does not contain ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String,
         " -- a revision that never landed is not a fleet revision, whatever ran on it",
       ], "")
     BranchContainmentUnobserved { cause: c } =>
@@ -511,7 +488,7 @@ fn default_branch_refusal_message(cause: DefaultBranchRefusal) -> String {
 }
 
 type AcceptedFleetRevision<E, M> {
-  revision: GitObjectId
+  revision: extdeps.git.object_store.GitObjectId
   required_ci_contract: RequiredCiContractIdentity
   required_ci_evidence: E
   default_branch_evidence: M
@@ -520,15 +497,15 @@ type AcceptedFleetRevision<E, M> {
 type FleetRevisionAdmission<E, M>
   = FleetRevisionAccepted { accepted: AcceptedFleetRevision<E, M> }
   | RequiredCiAndDefaultBranchRevisionMismatch {
-      required_ci_revision: GitObjectId,
-      default_branch_revision: GitObjectId,
+      required_ci_revision: extdeps.git.object_store.GitObjectId,
+      default_branch_revision: extdeps.git.object_store.GitObjectId,
     }
 
 fn admit_fleet_revision<E, M>(
   required_ci: RequiredCiSucceeded<E>,
   default_branch: DefaultBranchRevisionObserved<M>,
 ) -> FleetRevisionAdmission<E, M> {
-  if git_object_id_eq(left: required_ci.revision, right: default_branch.revision) {
+  if extdeps.git.object_store.git_object_id_eq(left: required_ci.revision, right: default_branch.revision) {
     FleetRevisionAccepted {
       accepted: AcceptedFleetRevision {
         revision: required_ci.revision,

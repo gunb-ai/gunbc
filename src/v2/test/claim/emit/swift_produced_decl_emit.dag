@@ -1,151 +1,137 @@
 module v2.test.claim.emit.swift_produced_decl_emit
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit_produced { emit_produced_decl }
-import v2.extdeps.languages.dag {
-  dag_arrow_domain_conj_node,
-  dag_arrow_with_body_node,
-  dag_int_literal_fixture_node,
-  dag_int_type_binding
-}
-import v2.extdeps.languages.swift { swift_target_model }
-import v2.std.compilers.target_model { ProducedDeclUnwired, TargetModel }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_list_has_reason }
-import v2.std.node { Conj, Edge, Authored, Node, Symbol, TypeNode, node_synthetic, NotADeclaration }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data swift_produced_decl_golden: String = "func native_cli_door_probe_value() -> Int32 { return 606060; }"
 
-data swift_produced_decl_name: Symbol = ^native_cli_door_probe_value
+data swift_produced_decl_name: v2.std.node.Symbol = ^native_cli_door_probe_value
 
-fn swift_produced_decl_empty_domain() -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
+fn swift_produced_decl_empty_domain() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn swift_produced_decl_node() -> Outcome<Node> {
-  match dag_int_literal_fixture_node(lexeme: "606060") {
-    Accepted { value: literal, diagnostics: diagnostics } =>
-      Accepted {
-        value: node_synthetic(
-          kind: TypeNode { connective: Conj },
+fn swift_produced_decl_node() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.extdeps.languages.dag.dag_int_literal_fixture_node(lexeme: "606060") {
+    v2.std.diagnostic.Accepted { value: literal, diagnostics: diagnostics } =>
+      v2.std.diagnostic.Accepted {
+        value: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            Edge {
-              label: Authored { name: swift_produced_decl_name },
-              target: dag_arrow_with_body_node(
+            v2.std.node.Edge {
+              label: v2.std.node.Authored { name: swift_produced_decl_name },
+              target: v2.extdeps.languages.dag.dag_arrow_with_body_node(
                 domain: swift_produced_decl_empty_domain(),
-                return_type_binding: dag_int_type_binding(),
+                return_type_binding: v2.extdeps.languages.dag.dag_int_type_binding(),
                 body: literal
               ),
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             }
           ]
         ),
         diagnostics: diagnostics
       }
-    Rejected { diagnostics: diagnostics } => Rejected { diagnostics: diagnostics }
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } => v2.std.diagnostic.Rejected { diagnostics: diagnostics }
   }
 }
 
-fn swift_produced_decl_unwired_target() -> TargetModel {
-  TargetModel {
-    primitive_realizations: swift_target_model().primitive_realizations,
-    produced_decl_support: ProducedDeclUnwired,
-    bundle: swift_target_model().bundle,
-    lex: swift_target_model().lex,
-    binding_spellings: swift_target_model().binding_spellings,
-    token_class_emit_transforms: swift_target_model().token_class_emit_transforms,
-    authority_source_text: swift_target_model().authority_source_text,
-    runtime_row: swift_target_model().runtime_row
+fn swift_produced_decl_unwired_target() -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.extdeps.languages.swift.swift_target_model().primitive_realizations,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+    bundle: v2.extdeps.languages.swift.swift_target_model().bundle,
+    lex: v2.extdeps.languages.swift.swift_target_model().lex,
+    binding_spellings: v2.extdeps.languages.swift.swift_target_model().binding_spellings,
+    token_class_emit_transforms: v2.extdeps.languages.swift.swift_target_model().token_class_emit_transforms,
+    authority_source_text: v2.extdeps.languages.swift.swift_target_model().authority_source_text,
+    runtime_row: v2.extdeps.languages.swift.swift_target_model().runtime_row
   }
 }
 
-fn swift_produced_decl_emit_text(target: TargetModel) -> String {
+fn swift_produced_decl_emit_text(target: v2.std.compilers.target_model.TargetModel) -> String {
   match swift_produced_decl_node() {
-    Accepted { value: decl, diagnostics: _ } =>
-      match emit_produced_decl(decl: decl, target: target) {
-        Accepted { value: medium, diagnostics: _ } => medium.carried
-        Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_REJECTED"
+    v2.std.diagnostic.Accepted { value: decl, diagnostics: _ } =>
+      match v2.compiler.emit_produced.emit_produced_decl(decl: decl, target: target) {
+        v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } => medium.carried
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_REJECTED"
       }
-    Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_FIXTURE_REJECTED"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_FIXTURE_REJECTED"
   }
 }
 
 test fn swift_produced_decl_emits_the_door_line_holds() -> Bool {
-  swift_produced_decl_emit_text(target: swift_target_model()) == swift_produced_decl_golden
+  swift_produced_decl_emit_text(target: v2.extdeps.languages.swift.swift_target_model()) == swift_produced_decl_golden
 }
 
 test fn swift_produced_decl_unwired_refuses_holds() -> Bool {
   match swift_produced_decl_node() {
-    Accepted { value: decl, diagnostics: _ } =>
-      match emit_produced_decl(decl: decl, target: swift_produced_decl_unwired_target()) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: diagnostics } => diagnostics.head.reason == ^produced_decl_target_unwired
-          || diagnostics_list_has_reason(xs: diagnostics.tail, reason: ^produced_decl_target_unwired)
+    v2.std.diagnostic.Accepted { value: decl, diagnostics: _ } =>
+      match v2.compiler.emit_produced.emit_produced_decl(decl: decl, target: swift_produced_decl_unwired_target()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: diagnostics } => diagnostics.head.reason == ^produced_decl_target_unwired
+          || v2.std.diagnostic.diagnostics_list_has_reason(xs: diagnostics.tail, reason: ^produced_decl_target_unwired)
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 data swift_produced_decl_params_golden: String = "func swift_params(_ dag_binding_param_x: Int32, _ dag_binding_param_y: Int32) -> Int32 { return 606060; }"
 
-fn swift_produced_decl_params_text(target: TargetModel) -> String {
-  match dag_int_literal_fixture_node(lexeme: "606060") {
-    Accepted { value: literal, diagnostics: _ } =>
-      match emit_produced_decl(
-        decl: node_synthetic(
-          kind: TypeNode { connective: Conj },
+fn swift_produced_decl_params_text(target: v2.std.compilers.target_model.TargetModel) -> String {
+  match v2.extdeps.languages.dag.dag_int_literal_fixture_node(lexeme: "606060") {
+    v2.std.diagnostic.Accepted { value: literal, diagnostics: _ } =>
+      match v2.compiler.emit_produced.emit_produced_decl(
+        decl: v2.std.node.node_synthetic(
+          kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }),
           children: [
-            Edge {
-              label: Authored { name: ^swift_params },
-              target: dag_arrow_with_body_node(
-                domain: dag_arrow_domain_conj_node(),
-                return_type_binding: dag_int_type_binding(),
+            (v2.std.node.Edge {
+              label: (v2.std.node.Authored { name: ^swift_params }),
+              target: v2.extdeps.languages.dag.dag_arrow_with_body_node(
+                domain: v2.extdeps.languages.dag.dag_arrow_domain_conj_node(),
+                return_type_binding: v2.extdeps.languages.dag.dag_int_type_binding(),
                 body: literal
               ),
-              declaration: NotADeclaration
-            }
+              declaration: v2.std.node.NotADeclaration
+            })
           ]
         ),
         target: target
       ) {
-        Accepted { value: medium, diagnostics: _ } => medium.carried
-        Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_REJECTED"
+        v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } => medium.carried
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_REJECTED"
       }
-    Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_FIXTURE_REJECTED"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_FIXTURE_REJECTED"
   }
 }
 
 test fn swift_produced_decl_params_print_underscore_labels_holds() -> Bool {
-  swift_produced_decl_params_text(target: swift_target_model()) == swift_produced_decl_params_golden
+  swift_produced_decl_params_text(target: v2.extdeps.languages.swift.swift_target_model()) == swift_produced_decl_params_golden
 }
 
 fn swift_produced_decl_literal_text(lexeme: String) -> String {
-  match dag_int_literal_fixture_node(lexeme: lexeme) {
-    Accepted { value: literal, diagnostics: _ } =>
-      match emit_produced_decl(
-        decl: node_synthetic(
-          kind: TypeNode { connective: Conj },
+  match v2.extdeps.languages.dag.dag_int_literal_fixture_node(lexeme: lexeme) {
+    v2.std.diagnostic.Accepted { value: literal, diagnostics: _ } =>
+      match v2.compiler.emit_produced.emit_produced_decl(
+        decl: v2.std.node.node_synthetic(
+          kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }),
           children: [
-            Edge {
-              label: Authored { name: swift_produced_decl_name },
-              target: dag_arrow_with_body_node(
+            (v2.std.node.Edge {
+              label: (v2.std.node.Authored { name: swift_produced_decl_name }),
+              target: v2.extdeps.languages.dag.dag_arrow_with_body_node(
                 domain: swift_produced_decl_empty_domain(),
-                return_type_binding: dag_int_type_binding(),
+                return_type_binding: v2.extdeps.languages.dag.dag_int_type_binding(),
                 body: literal
               ),
-              declaration: NotADeclaration
-            }
+              declaration: v2.std.node.NotADeclaration
+            })
           ]
         ),
-        target: swift_target_model()
+        target: v2.extdeps.languages.swift.swift_target_model()
       ) {
-        Accepted { value: medium, diagnostics: _ } => medium.carried
-        Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_REJECTED"
+        v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } => medium.carried
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_REJECTED"
       }
-    Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_FIXTURE_REJECTED"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "SWIFT_PRODUCED_DECL_FIXTURE_REJECTED"
   }
 }
 

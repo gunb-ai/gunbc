@@ -1,38 +1,17 @@
 module gunbc.provisioning.ubuntu_network_origin_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.measure { ByteSize, FiniteByteSize, byte_size_count, finite_byte_size, finite_byte_size_count, positive_measure_count }
-import std.content_hash { sha256_hex_digest }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, TranscribedUncited, ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import extdeps.provisioning.ubuntu_install_media {
-  UbuntuInstallMediaArtifactRow,
-  noble_numbat_2404_5_live_server_arm64,
-  noble_numbat_2404_3_live_server_amd64,
-  noble_numbat_2404_3_live_server_arm64,
-  ubuntu_install_media_architecture_wire,
-  ubuntu_install_media_publishing_mirror,
-  ubuntu_install_media_row_is_published,
-  ubuntu_cd_image_signing_key_fingerprint,
-  ubuntu_casper_kernel_member_path,
-  ubuntu_casper_initrd_member_path,
-  ubuntu_install_media_filename,
-  ubuntu_install_media_mirror_url,
-}
 
 type PinnedArtefact sole_constructor {
-  digest: Digest
-  digest_standing: CitedFigureStanding
-  size: FiniteByteSize
-  size_standing: CitedFigureStanding
+  digest: extdeps.crypto.hash.Digest
+  digest_standing: extdeps.external_authority.CitedFigureStanding
+  size: std.measure.FiniteByteSize
+  size_standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn pinned_artefact(sha256_hex: NonEmptyStr, digest_standing: CitedFigureStanding, size: FiniteByteSize, size_standing: CitedFigureStanding) -> PinnedArtefact? {
-  match sha256_hex_digest(hex: sha256_hex as String) {
-    Present { value: validated } => Present { value: PinnedArtefact { digest: sha256_digest(hex: validated.hex as NonEmptyStr), digest_standing: digest_standing, size: size, size_standing: size_standing } }
-    Absent => Absent
+fn pinned_artefact(sha256_hex: std.types.NonEmptyStr, digest_standing: extdeps.external_authority.CitedFigureStanding, size: std.measure.FiniteByteSize, size_standing: extdeps.external_authority.CitedFigureStanding) -> PinnedArtefact? {
+  match std.content_hash.sha256_hex_digest(hex: sha256_hex as String) {
+    std.optional.Present { value: validated } => std.optional.Present { value: PinnedArtefact { digest: extdeps.crypto.hash.sha256_digest(hex: validated.hex as std.types.NonEmptyStr), digest_standing: digest_standing, size: size, size_standing: size_standing } }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
@@ -42,24 +21,24 @@ type OriginArtefactRole
   | OriginInstallerFilesystem
 
 type UbuntuNetworkOrigin sole_constructor {
-  installer_media: UbuntuInstallMediaArtifactRow
+  installer_media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow
   kernel: PinnedArtefact
   initrd: PinnedArtefact
   installer_filesystem: PinnedArtefact
 }
 
-fn ubuntu_network_origin(media: UbuntuInstallMediaArtifactRow, installer_size: FiniteByteSize, kernel: PinnedArtefact, initrd: PinnedArtefact) -> UbuntuNetworkOrigin? {
-  if ubuntu_install_media_row_is_published(row: media) == false {
-    Absent
+fn ubuntu_network_origin(media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow, installer_size: std.measure.FiniteByteSize, kernel: PinnedArtefact, initrd: PinnedArtefact) -> UbuntuNetworkOrigin? {
+  if extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_row_is_published(row: media) == false {
+    std.optional.Absent
   } else {
   match pinned_artefact(
-    sha256_hex: media.content_sha256 as NonEmptyStr,
-    digest_standing: CitedToAuthority { authority: media.sha256sums_authority },
+    sha256_hex: media.content_sha256 as std.types.NonEmptyStr,
+    digest_standing: (extdeps.external_authority.CitedToAuthority { authority: media.sha256sums_authority }),
     size: installer_size,
-    size_standing: TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: media) },
+    size_standing: (extdeps.external_authority.TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: media) }),
   ) {
-    Absent => Absent
-    Present { value: f } => Present {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: f } => std.optional.Present {
       value: UbuntuNetworkOrigin { installer_media: media, kernel: kernel, initrd: initrd, installer_filesystem: f }
     }
   }
@@ -67,29 +46,29 @@ fn ubuntu_network_origin(media: UbuntuInstallMediaArtifactRow, installer_size: F
 }
 
 type ArtefactReading
-  = ArtefactRead { digest: Digest, size: ByteSize }
-  | ArtefactNotFetched { why: NonEmptyStr }
+  = ArtefactRead { digest: extdeps.crypto.hash.Digest, size: std.measure.ByteSize }
+  | ArtefactNotFetched { why: std.types.NonEmptyStr }
 
 type OriginVerification
   = OriginObserved { origin: UbuntuNetworkOrigin }
-  | OriginUnfetched { role: OriginArtefactRole, why: NonEmptyStr }
+  | OriginUnfetched { role: OriginArtefactRole, why: std.types.NonEmptyStr }
   | OriginMismatch { role: OriginArtefactRole, expected: PinnedArtefact, actual: ArtefactReading }
 
-fn origin_digest_equal(a: Digest, b: Digest) -> Bool {
+fn origin_digest_equal(a: extdeps.crypto.hash.Digest, b: extdeps.crypto.hash.Digest) -> Bool {
   a == b
 }
 
 fn origin_reading_mismatches(pin: PinnedArtefact, reading: ArtefactReading) -> Bool {
   match reading {
-    ArtefactRead { digest: d, size: s } => origin_digest_equal(a: d, b: pin.digest) == false || byte_size_count(b: s) != finite_byte_size_count(size: pin.size)
+    ArtefactRead { digest: d, size: s } => origin_digest_equal(a: d, b: pin.digest) == false || std.measure.byte_size_count(b: s) != std.measure.finite_byte_size_count(size: pin.size)
     ArtefactNotFetched { why: _ } => false
   }
 }
 
-fn origin_reading_unfetched(reading: ArtefactReading) -> NonEmptyStr? {
+fn origin_reading_unfetched(reading: ArtefactReading) -> std.types.NonEmptyStr? {
   match reading {
-    ArtefactRead { digest: _, size: _ } => Absent
-    ArtefactNotFetched { why: w } => Present { value: w }
+    ArtefactRead { digest: _, size: _ } => std.optional.Absent
+    ArtefactNotFetched { why: w } => std.optional.Present { value: w }
   }
 }
 
@@ -102,21 +81,21 @@ fn verify_ubuntu_network_origin(origin: UbuntuNetworkOrigin, kernel: ArtefactRea
     OriginMismatch { role: OriginInstallerFilesystem, expected: origin.installer_filesystem, actual: installer_filesystem }
   } else {
     match origin_reading_unfetched(reading: kernel) {
-      Present { value: w } => OriginUnfetched { role: OriginKernel, why: w }
-      Absent => match origin_reading_unfetched(reading: initrd) {
-        Present { value: w } => OriginUnfetched { role: OriginInitrd, why: w }
-        Absent => match origin_reading_unfetched(reading: installer_filesystem) {
-          Present { value: w } => OriginUnfetched { role: OriginInstallerFilesystem, why: w }
-          Absent => OriginObserved { origin: origin }
+      std.optional.Present { value: w } => OriginUnfetched { role: OriginKernel, why: w }
+      std.optional.Absent => match origin_reading_unfetched(reading: initrd) {
+        std.optional.Present { value: w } => OriginUnfetched { role: OriginInitrd, why: w }
+        std.optional.Absent => match origin_reading_unfetched(reading: installer_filesystem) {
+          std.optional.Present { value: w } => OriginUnfetched { role: OriginInstallerFilesystem, why: w }
+          std.optional.Absent => OriginObserved { origin: origin }
         }
       }
     }
   }
 }
 
-fn ubuntu_origin_read_obligation(media: UbuntuInstallMediaArtifactRow) -> NonEmptyStr {
-  let url = ubuntu_install_media_mirror_url(artifact: media, mirror: ubuntu_install_media_publishing_mirror(arch: media.architecture))
-  let file = ubuntu_install_media_filename(artifact: media)
+fn ubuntu_origin_read_obligation(media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
+  let url = extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_mirror_url(artifact: media, mirror: extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_publishing_mirror(arch: media.architecture))
+  let file = extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: media)
   concat(
     concat(
       concat(concat("Re-derive: curl -fL -O ", url as String), concat(" && sha256sum ", file as String)),
@@ -124,68 +103,68 @@ fn ubuntu_origin_read_obligation(media: UbuntuInstallMediaArtifactRow) -> NonEmp
     ),
     concat(
       concat(
-        concat(" (the digest must equal the SHA256SUMS line; the byte count is the pinned size); then extract ", ubuntu_casper_kernel_member_path() as String),
-        concat(" and ", ubuntu_casper_initrd_member_path() as String),
+        concat(" (the digest must equal the SHA256SUMS line; the byte count is the pinned size); then extract ", extdeps.provisioning.ubuntu_install_media.ubuntu_casper_kernel_member_path() as String),
+        concat(" and ", extdeps.provisioning.ubuntu_install_media.ubuntu_casper_initrd_member_path() as String),
       ),
       " (xorriso -osirrox on -extract, or 7z e) and run sha256sum and wc -c on each. Read on 2026-10-17 by parsing the ISO9660 casper directory directly. SHA256SUMS.gpg was not verified against the Ubuntu archive key.",
     ),
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn ubuntu_noble_arm64_kernel_pin() -> PinnedArtefact? {
   pinned_artefact(
     sha256_hex: "b4567593bda98a0723d9234603ec51d6ec7ee0553e1f36793a9da3956a68183e",
-    digest_standing: TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: noble_numbat_2404_5_live_server_arm64) },
-    size: finite_byte_size(count: positive_measure_count(predecessor: 18581402)),
-    size_standing: TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: noble_numbat_2404_5_live_server_arm64) },
+    digest_standing: extdeps.external_authority.TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64) },
+    size: std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: 18581402)),
+    size_standing: extdeps.external_authority.TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64) },
   )
 }
 
 fn ubuntu_noble_arm64_initrd_pin() -> PinnedArtefact? {
   pinned_artefact(
     sha256_hex: "993024a4daa493bd297ca34a6ed60efaf932225b25f901a3734d2ee6c57af187",
-    digest_standing: TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: noble_numbat_2404_5_live_server_arm64) },
-    size: finite_byte_size(count: positive_measure_count(predecessor: 76091507)),
-    size_standing: TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: noble_numbat_2404_5_live_server_arm64) },
+    digest_standing: extdeps.external_authority.TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64) },
+    size: std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: 76091507)),
+    size_standing: extdeps.external_authority.TranscribedUncited { read_obligation: ubuntu_origin_read_obligation(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64) },
   )
 }
 
 fn ubuntu_noble_arm64_network_origin() -> UbuntuNetworkOrigin? {
   match ubuntu_noble_arm64_kernel_pin() {
-    Present { value: k } => match ubuntu_noble_arm64_initrd_pin() {
-      Present { value: i } => ubuntu_network_origin(
-        media: noble_numbat_2404_5_live_server_arm64,
-        installer_size: finite_byte_size(count: positive_measure_count(predecessor: 3825512447)),
+    std.optional.Present { value: k } => match ubuntu_noble_arm64_initrd_pin() {
+      std.optional.Present { value: i } => ubuntu_network_origin(
+        media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64,
+        installer_size: std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: 3825512447)),
         kernel: k,
         initrd: i,
       )
-      Absent => Absent
+      std.optional.Absent => std.optional.Absent
     }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn ubuntu_member_read_obligation(media: UbuntuInstallMediaArtifactRow, member: NonEmptyStr) -> NonEmptyStr {
+fn ubuntu_member_read_obligation(media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow, member: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   join([
     ubuntu_origin_read_obligation(media: media) as String,
     " For ", member as String,
-    ": gpg --verify the ISO's dists/noble/Release.gpg against Release (key ", ubuntu_cd_image_signing_key_fingerprint as String,
-    "), check main/binary-", ubuntu_install_media_architecture_wire(arch: media.architecture) as String,
+    ": gpg --verify the ISO's dists/noble/Release.gpg against Release (key ", extdeps.provisioning.ubuntu_install_media.ubuntu_cd_image_signing_key_fingerprint as String,
+    "), check main/binary-", extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_architecture_wire(arch: media.architecture) as String,
     "/Packages.gz and the pool .deb against the sha256 lines they are listed under, then extract the member from the .deb's data tarball and run sha256sum and wc -c on it.",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn media_member_pin(media: UbuntuInstallMediaArtifactRow, hex: NonEmptyStr, size: Int, member: NonEmptyStr) -> PinnedArtefact? {
+fn media_member_pin(media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow, hex: std.types.NonEmptyStr, size: Int, member: std.types.NonEmptyStr) -> PinnedArtefact? {
   pinned_artefact(
     sha256_hex: hex,
-    digest_standing: TranscribedUncited { read_obligation: ubuntu_member_read_obligation(media: media, member: member) },
-    size: finite_byte_size(count: positive_measure_count(predecessor: size - 1)),
-    size_standing: TranscribedUncited { read_obligation: ubuntu_member_read_obligation(media: media, member: member) },
+    digest_standing: extdeps.external_authority.TranscribedUncited { read_obligation: ubuntu_member_read_obligation(media: media, member: member) },
+    size: std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: size - 1)),
+    size_standing: extdeps.external_authority.TranscribedUncited { read_obligation: ubuntu_member_read_obligation(media: media, member: member) },
   )
 }
 
-fn amd64_pin(hex: NonEmptyStr, size: Int, member: NonEmptyStr) -> PinnedArtefact? {
-  media_member_pin(media: noble_numbat_2404_3_live_server_amd64, hex: hex, size: size, member: member)
+fn amd64_pin(hex: std.types.NonEmptyStr, size: Int, member: std.types.NonEmptyStr) -> PinnedArtefact? {
+  media_member_pin(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64, hex: hex, size: size, member: member)
 }
 
 fn ubuntu_noble_amd64_kernel_pin() -> PinnedArtefact? {
@@ -206,40 +185,40 @@ fn ubuntu_noble_amd64_network_grub_pin() -> PinnedArtefact? {
 
 fn ubuntu_noble_amd64_network_origin() -> UbuntuNetworkOrigin? {
   match ubuntu_noble_amd64_kernel_pin() {
-    Present { value: k } => match ubuntu_noble_amd64_initrd_pin() {
-      Present { value: i } => ubuntu_network_origin(
-        media: noble_numbat_2404_3_live_server_amd64,
-        installer_size: finite_byte_size(count: positive_measure_count(predecessor: 3303444479)),
+    std.optional.Present { value: k } => match ubuntu_noble_amd64_initrd_pin() {
+      std.optional.Present { value: i } => ubuntu_network_origin(
+        media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64,
+        installer_size: std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: 3303444479)),
         kernel: k,
         initrd: i,
       )
-      Absent => Absent
+      std.optional.Absent => std.optional.Absent
     }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 type UbuntuNetworkBootMemberPin {
-  served_path: NonEmptyStr
+  served_path: std.types.NonEmptyStr
   pin: PinnedArtefact
 }
 
-fn member_pin(served_path: NonEmptyStr, pin: PinnedArtefact?) -> List<UbuntuNetworkBootMemberPin> {
+fn member_pin(served_path: std.types.NonEmptyStr, pin: PinnedArtefact?) -> std.types.List<UbuntuNetworkBootMemberPin> {
   match pin {
-    Present { value: p } => [UbuntuNetworkBootMemberPin { served_path: served_path, pin: p }]
-    Absent => []
+    std.optional.Present { value: p } => [UbuntuNetworkBootMemberPin { served_path: served_path, pin: p }]
+    std.optional.Absent => []
   }
 }
 
-fn ubuntu_noble_amd64_network_boot_member_pins() -> List<UbuntuNetworkBootMemberPin> {
+fn ubuntu_noble_amd64_network_boot_member_pins() -> std.types.List<UbuntuNetworkBootMemberPin> {
   member_pin(served_path: "bootx64.efi", pin: ubuntu_noble_amd64_shim_pin())
     + member_pin(served_path: "grubx64.efi", pin: ubuntu_noble_amd64_network_grub_pin())
     + member_pin(served_path: "vmlinuz", pin: ubuntu_noble_amd64_kernel_pin())
     + member_pin(served_path: "initrd", pin: ubuntu_noble_amd64_initrd_pin())
 }
 
-fn arm64_2404_3_pin(hex: NonEmptyStr, size: Int, member: NonEmptyStr) -> PinnedArtefact? {
-  media_member_pin(media: noble_numbat_2404_3_live_server_arm64, hex: hex, size: size, member: member)
+fn arm64_2404_3_pin(hex: std.types.NonEmptyStr, size: Int, member: std.types.NonEmptyStr) -> PinnedArtefact? {
+  media_member_pin(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64, hex: hex, size: size, member: member)
 }
 
 fn ubuntu_noble_2404_3_arm64_kernel_pin() -> PinnedArtefact? {
@@ -258,7 +237,7 @@ fn ubuntu_noble_2404_3_arm64_network_grub_pin() -> PinnedArtefact? {
   arm64_2404_3_pin(hex: "f9bf85d005a6be54313a478f33728825515bc6c87509ce39f4fec7212a1b1305", size: 2463624, member: "usr/lib/grub/arm64-efi-signed/grubnetaa64.efi.signed")
 }
 
-fn ubuntu_noble_2404_3_arm64_network_boot_member_pins() -> List<UbuntuNetworkBootMemberPin> {
+fn ubuntu_noble_2404_3_arm64_network_boot_member_pins() -> std.types.List<UbuntuNetworkBootMemberPin> {
   member_pin(served_path: "bootaa64.efi", pin: ubuntu_noble_2404_3_arm64_shim_pin())
     + member_pin(served_path: "grubaa64.efi", pin: ubuntu_noble_2404_3_arm64_network_grub_pin())
     + member_pin(served_path: "arm64/vmlinuz", pin: ubuntu_noble_2404_3_arm64_kernel_pin())
@@ -266,20 +245,20 @@ fn ubuntu_noble_2404_3_arm64_network_boot_member_pins() -> List<UbuntuNetworkBoo
 }
 
 type LiveSessionPackagePresence sole_constructor {
-  package_name: NonEmptyStr
-  version: NonEmptyStr
-  standing: CitedFigureStanding
+  package_name: std.types.NonEmptyStr
+  version: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-data ubuntu_noble_2404_3_live_server_arm64_manifest_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ubuntu_noble_2404_3_live_server_arm64_manifest_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cdimage.ubuntu.com/releases/24.04.3/release/ubuntu-24.04.3-live-server-arm64.manifest"
   }
 }
 
 data openssh_server_live_session_observation: LiveSessionPackagePresence = LiveSessionPackagePresence {
-  package_name: "openssh-server" as NonEmptyStr,
-  version: "1:9.6p1-3ubuntu13.13" as NonEmptyStr,
-  standing: CitedToAuthority { authority: ubuntu_noble_2404_3_live_server_arm64_manifest_authority },
+  package_name: "openssh-server" as std.types.NonEmptyStr,
+  version: "1:9.6p1-3ubuntu13.13" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: ubuntu_noble_2404_3_live_server_arm64_manifest_authority },
 }

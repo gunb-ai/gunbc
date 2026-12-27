@@ -1,133 +1,114 @@
 module test.claim.ray_threshold_memory_monitor_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { Percent, percent, Millisecond, millisecond, ByteSize, gibibyte, gibibyte_to_byte_size }
-import extdeps.ray.threshold_memory_monitor {
-  RaySourceRevision, ray_source_revision_read,
-  RayThresholdMonitorConfig, MemoryUsageThreshold, MemoryMonitorRefreshMs, MinMemoryFreeBytes,
-  MaxKillMemoryBufferBytes, WorkerKillingPolicyByGroup, TaskOomRetries,
-  ray_config_field_name, ray_config_env_spelling,
-  RayConfigAbsentAtRevision, ray_config_absences,
-  ray_threshold_monitor_defaults,
-  ray_threshold_monitor_disable_env,
-  RayMonitorLogLine, ThresholdExceeded, NodeMemoryAboveThreshold, UserSliceMemoryAboveThreshold,
-  NodeMemoryUncapturable, ray_monitor_log_format, ray_monitor_line_reports_measurement,
-  RayBuiltMonitor, ThresholdMonitorBuilt, NoopMonitorBuilt, EventMonitorBuilt,
-  ray_linux_built_monitors, ray_built_monitor_enforces,
-  ThresholdMonitorDisabled, UserSliceSnapshotFailed,
-  ray_line_explains_absent_threshold_alarm,
-  RayMinMemoryFree, MinMemoryFreeDisabled, MinMemoryFreeFloor
-}
 
 test fn w_the_env_spelling_is_the_config_name_with_a_ray_prefix() -> Bool {
-  (ray_config_env_spelling(c: MemoryUsageThreshold) == ("RAY_memory_usage_threshold" as NonEmptyStr))
-    && (ray_config_env_spelling(c: MemoryMonitorRefreshMs) == ("RAY_memory_monitor_refresh_ms" as NonEmptyStr))
-    && (ray_config_env_spelling(c: WorkerKillingPolicyByGroup) == ("RAY_worker_killing_policy_by_group" as NonEmptyStr))
+  (extdeps.ray.threshold_memory_monitor.ray_config_env_spelling(c: extdeps.ray.threshold_memory_monitor.MemoryUsageThreshold) == ("RAY_memory_usage_threshold" as std.types.NonEmptyStr))
+    && (extdeps.ray.threshold_memory_monitor.ray_config_env_spelling(c: extdeps.ray.threshold_memory_monitor.MemoryMonitorRefreshMs) == ("RAY_memory_monitor_refresh_ms" as std.types.NonEmptyStr))
+    && (extdeps.ray.threshold_memory_monitor.ray_config_env_spelling(c: extdeps.ray.threshold_memory_monitor.WorkerKillingPolicyByGroup) == ("RAY_worker_killing_policy_by_group" as std.types.NonEmptyStr))
 }
 
 test fn w_the_config_field_names_are_distinct() -> Bool {
   let names = [
-    ray_config_field_name(c: MemoryUsageThreshold),
-    ray_config_field_name(c: MemoryMonitorRefreshMs),
-    ray_config_field_name(c: MinMemoryFreeBytes),
-    ray_config_field_name(c: MaxKillMemoryBufferBytes),
-    ray_config_field_name(c: WorkerKillingPolicyByGroup),
-    ray_config_field_name(c: TaskOomRetries),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.MemoryUsageThreshold),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.MemoryMonitorRefreshMs),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.MinMemoryFreeBytes),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.MaxKillMemoryBufferBytes),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.WorkerKillingPolicyByGroup),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.TaskOomRetries),
   ]
   !any(names, a => length(filter(names, b => b == a)) > 1)
 }
 
 test fn w_disabling_the_monitor_is_a_zero_refresh_on_the_derived_spelling() -> Bool {
-  ray_threshold_monitor_disable_env() == ("RAY_memory_monitor_refresh_ms=0" as NonEmptyStr)
+  extdeps.ray.threshold_memory_monitor.ray_threshold_monitor_disable_env() == ("RAY_memory_monitor_refresh_ms=0" as std.types.NonEmptyStr)
 }
 
 test fn w_the_defaults_are_the_ones_read_at_the_pinned_revision() -> Bool {
-  (ray_threshold_monitor_defaults.memory_usage_threshold == percent(count: 95))
-    && (ray_threshold_monitor_defaults.memory_monitor_refresh == millisecond(count: 250))
-    && (ray_threshold_monitor_defaults.max_kill_memory_buffer == gibibyte_to_byte_size(g: gibibyte(count: 3)))
-    && (ray_threshold_monitor_defaults.worker_killing_policy_by_group == false)
-    && (ray_threshold_monitor_defaults.read_at.tag == ("ray-2.58.0" as NonEmptyStr))
+  (extdeps.ray.threshold_memory_monitor.ray_threshold_monitor_defaults.memory_usage_threshold == std.measure.percent(count: 95))
+    && (extdeps.ray.threshold_memory_monitor.ray_threshold_monitor_defaults.memory_monitor_refresh == std.measure.millisecond(count: 250))
+    && (extdeps.ray.threshold_memory_monitor.ray_threshold_monitor_defaults.max_kill_memory_buffer == std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 3)))
+    && (extdeps.ray.threshold_memory_monitor.ray_threshold_monitor_defaults.worker_killing_policy_by_group == false)
+    && (extdeps.ray.threshold_memory_monitor.ray_threshold_monitor_defaults.read_at.tag == ("ray-2.58.0" as std.types.NonEmptyStr))
 }
 
 test fn w_the_swap_counting_knob_is_recorded_as_absent_at_this_revision() -> Bool {
-  length(ray_config_absences) > 0
-    && any(ray_config_absences, a =>
-      (a.field_name == ("count_swap_in_memory_monitor" as NonEmptyStr))
-        && (a.absent_at.tag == ("ray-2.58.0" as NonEmptyStr)))
+  length(extdeps.ray.threshold_memory_monitor.ray_config_absences) > 0
+    && any(extdeps.ray.threshold_memory_monitor.ray_config_absences, a =>
+      (a.field_name == ("count_swap_in_memory_monitor" as std.types.NonEmptyStr))
+        && (a.absent_at.tag == ("ray-2.58.0" as std.types.NonEmptyStr)))
 }
 
 test fn w_the_absent_field_is_not_enumerated_as_a_config() -> Bool {
   let live = [
-    ray_config_field_name(c: MemoryUsageThreshold),
-    ray_config_field_name(c: MemoryMonitorRefreshMs),
-    ray_config_field_name(c: MinMemoryFreeBytes),
-    ray_config_field_name(c: MaxKillMemoryBufferBytes),
-    ray_config_field_name(c: WorkerKillingPolicyByGroup),
-    ray_config_field_name(c: TaskOomRetries),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.MemoryUsageThreshold),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.MemoryMonitorRefreshMs),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.MinMemoryFreeBytes),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.MaxKillMemoryBufferBytes),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.WorkerKillingPolicyByGroup),
+    extdeps.ray.threshold_memory_monitor.ray_config_field_name(c: extdeps.ray.threshold_memory_monitor.TaskOomRetries),
   ]
-  !any(live, n => n == ("count_swap_in_memory_monitor" as NonEmptyStr))
+  !any(live, n => n == ("count_swap_in_memory_monitor" as std.types.NonEmptyStr))
 }
 
 test fn w_the_uncapturable_line_does_not_report_a_measurement() -> Bool {
-  !ray_monitor_line_reports_measurement(line: NodeMemoryUncapturable)
-    && ray_monitor_line_reports_measurement(line: ThresholdExceeded)
-    && ray_monitor_line_reports_measurement(line: NodeMemoryAboveThreshold)
-    && ray_monitor_line_reports_measurement(line: UserSliceMemoryAboveThreshold)
+  !extdeps.ray.threshold_memory_monitor.ray_monitor_line_reports_measurement(line: extdeps.ray.threshold_memory_monitor.NodeMemoryUncapturable)
+    && extdeps.ray.threshold_memory_monitor.ray_monitor_line_reports_measurement(line: extdeps.ray.threshold_memory_monitor.ThresholdExceeded)
+    && extdeps.ray.threshold_memory_monitor.ray_monitor_line_reports_measurement(line: extdeps.ray.threshold_memory_monitor.NodeMemoryAboveThreshold)
+    && extdeps.ray.threshold_memory_monitor.ray_monitor_line_reports_measurement(line: extdeps.ray.threshold_memory_monitor.UserSliceMemoryAboveThreshold)
 }
 
 test fn w_the_node_and_user_slice_lines_are_distinguishable() -> Bool {
-  ray_monitor_log_format(line: NodeMemoryAboveThreshold)
-    != ray_monitor_log_format(line: UserSliceMemoryAboveThreshold)
+  extdeps.ray.threshold_memory_monitor.ray_monitor_log_format(line: extdeps.ray.threshold_memory_monitor.NodeMemoryAboveThreshold)
+    != extdeps.ray.threshold_memory_monitor.ray_monitor_log_format(line: extdeps.ray.threshold_memory_monitor.UserSliceMemoryAboveThreshold)
 }
 
 test fn w_a_zero_interval_with_isolation_on_still_enforces() -> Bool {
-  let built = ray_linux_built_monitors(resource_isolation_enabled: true, refresh: millisecond(count: 0))
+  let built = extdeps.ray.threshold_memory_monitor.ray_linux_built_monitors(resource_isolation_enabled: true, refresh: std.measure.millisecond(count: 0))
   (length(built) == 2)
-    && any(built, m => ray_built_monitor_enforces(m: m))
-    && any(built, m => !ray_built_monitor_enforces(m: m))
+    && any(built, m => extdeps.ray.threshold_memory_monitor.ray_built_monitor_enforces(m: m))
+    && any(built, m => !extdeps.ray.threshold_memory_monitor.ray_built_monitor_enforces(m: m))
 }
 
 test fn w_a_zero_interval_with_isolation_off_enforces_nothing() -> Bool {
-  let built = ray_linux_built_monitors(resource_isolation_enabled: false, refresh: millisecond(count: 0))
-  (length(built) == 1) && !any(built, m => ray_built_monitor_enforces(m: m))
+  let built = extdeps.ray.threshold_memory_monitor.ray_linux_built_monitors(resource_isolation_enabled: false, refresh: std.measure.millisecond(count: 0))
+  (length(built) == 1) && !any(built, m => extdeps.ray.threshold_memory_monitor.ray_built_monitor_enforces(m: m))
 }
 
 test fn w_the_default_interval_builds_an_enforcing_threshold_monitor() -> Bool {
-  let built = ray_linux_built_monitors(
+  let built = extdeps.ray.threshold_memory_monitor.ray_linux_built_monitors(
     resource_isolation_enabled: false,
-    refresh: ray_threshold_monitor_defaults.memory_monitor_refresh)
-  (length(built) == 1) && any(built, m => ray_built_monitor_enforces(m: m))
+    refresh: extdeps.ray.threshold_memory_monitor.ray_threshold_monitor_defaults.memory_monitor_refresh)
+  (length(built) == 1) && any(built, m => extdeps.ray.threshold_memory_monitor.ray_built_monitor_enforces(m: m))
 }
 
 test fn w_only_the_noop_monitor_does_not_enforce() -> Bool {
-  ray_built_monitor_enforces(m: ThresholdMonitorBuilt)
-    && ray_built_monitor_enforces(m: EventMonitorBuilt)
-    && !ray_built_monitor_enforces(m: NoopMonitorBuilt)
+  extdeps.ray.threshold_memory_monitor.ray_built_monitor_enforces(m: extdeps.ray.threshold_memory_monitor.ThresholdMonitorBuilt)
+    && extdeps.ray.threshold_memory_monitor.ray_built_monitor_enforces(m: extdeps.ray.threshold_memory_monitor.EventMonitorBuilt)
+    && !extdeps.ray.threshold_memory_monitor.ray_built_monitor_enforces(m: extdeps.ray.threshold_memory_monitor.NoopMonitorBuilt)
 }
 
 test fn w_the_lines_that_explain_an_absent_alarm_are_exactly_the_non_measurements() -> Bool {
-  ray_line_explains_absent_threshold_alarm(line: ThresholdMonitorDisabled)
-    && ray_line_explains_absent_threshold_alarm(line: NodeMemoryUncapturable)
-    && ray_line_explains_absent_threshold_alarm(line: UserSliceSnapshotFailed)
-    && !ray_line_explains_absent_threshold_alarm(line: ThresholdExceeded)
-    && !ray_line_explains_absent_threshold_alarm(line: NodeMemoryAboveThreshold)
-    && !ray_line_explains_absent_threshold_alarm(line: UserSliceMemoryAboveThreshold)
+  extdeps.ray.threshold_memory_monitor.ray_line_explains_absent_threshold_alarm(line: extdeps.ray.threshold_memory_monitor.ThresholdMonitorDisabled)
+    && extdeps.ray.threshold_memory_monitor.ray_line_explains_absent_threshold_alarm(line: extdeps.ray.threshold_memory_monitor.NodeMemoryUncapturable)
+    && extdeps.ray.threshold_memory_monitor.ray_line_explains_absent_threshold_alarm(line: extdeps.ray.threshold_memory_monitor.UserSliceSnapshotFailed)
+    && !extdeps.ray.threshold_memory_monitor.ray_line_explains_absent_threshold_alarm(line: extdeps.ray.threshold_memory_monitor.ThresholdExceeded)
+    && !extdeps.ray.threshold_memory_monitor.ray_line_explains_absent_threshold_alarm(line: extdeps.ray.threshold_memory_monitor.NodeMemoryAboveThreshold)
+    && !extdeps.ray.threshold_memory_monitor.ray_line_explains_absent_threshold_alarm(line: extdeps.ray.threshold_memory_monitor.UserSliceMemoryAboveThreshold)
 }
 
 test fn w_the_user_slice_snapshot_failure_is_not_a_measurement() -> Bool {
-  !ray_monitor_line_reports_measurement(line: UserSliceSnapshotFailed)
-    && (ray_monitor_log_format(line: UserSliceSnapshotFailed)
-          != ray_monitor_log_format(line: NodeMemoryUncapturable))
+  !extdeps.ray.threshold_memory_monitor.ray_monitor_line_reports_measurement(line: extdeps.ray.threshold_memory_monitor.UserSliceSnapshotFailed)
+    && (extdeps.ray.threshold_memory_monitor.ray_monitor_log_format(line: extdeps.ray.threshold_memory_monitor.UserSliceSnapshotFailed)
+          != extdeps.ray.threshold_memory_monitor.ray_monitor_log_format(line: extdeps.ray.threshold_memory_monitor.NodeMemoryUncapturable))
 }
 
 test fn w_the_min_memory_free_default_is_the_disabled_sentinel() -> Bool {
-  min_free_is(m: ray_threshold_monitor_defaults.min_memory_free, wanted: "disabled" as NonEmptyStr)
+  min_free_is(m: extdeps.ray.threshold_memory_monitor.ray_threshold_monitor_defaults.min_memory_free, wanted: "disabled" as std.types.NonEmptyStr)
 }
 
-fn min_free_is(m: RayMinMemoryFree, wanted: NonEmptyStr) -> Bool {
+fn min_free_is(m: extdeps.ray.threshold_memory_monitor.RayMinMemoryFree, wanted: std.types.NonEmptyStr) -> Bool {
   match m {
-    MinMemoryFreeDisabled => wanted == ("disabled" as NonEmptyStr)
-    MinMemoryFreeFloor { bytes: _ } => wanted == ("floor" as NonEmptyStr)
+    extdeps.ray.threshold_memory_monitor.MinMemoryFreeDisabled => wanted == ("disabled" as std.types.NonEmptyStr)
+    extdeps.ray.threshold_memory_monitor.MinMemoryFreeFloor { bytes: _ } => wanted == ("floor" as std.types.NonEmptyStr)
   }
 }

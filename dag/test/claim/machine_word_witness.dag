@@ -1,208 +1,181 @@
 module test.claim.machine_word_witness
 
-import std.algebra { length }
-import std.types { Bool, Int, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import std.integer {
-  QualifiedOctets, QualifiedOctetsReady, QualifiedOctetsRefused, UInt8OutOfRange, UInt8Ready,
-  qualified_octet_members, uint8_octets_of_ints, uint8_of_int,
-}
-import std.induction { int_pow_bounded }
-import std.roster_frontier { DeclSubject, FrontierRow, PathSubject }
-import extdeps.toolchain.architecture_profile { BigEndian, LittleEndian }
-import std.machine_word {
-  BitAnd, BitOr, BitXor, CarryingSumReady, CarryingSumRefused, IntegerDoesNotFitOctets,
-  OctetCountMismatch, OctetCountOutOfRange, OctetsReady, OctetsRefused, OctetsResult,
-  OperatorAddWrapping, OperatorAnd, OperatorNot, OperatorOr, OperatorRotateRight, OperatorShiftLeft,
-  OperatorShiftRight, OperatorXor, RawOctetsReady, RawOctetsRefused, RawOctetsResult,
-  ShiftAmountOutOfRange, Width16, Width32, Width64, Width8, Word, WordDividesByZero,
-  WordNegativeResult, WordOverflow, WordReady, WordRefused, WordResult, WordValueOutOfRange,
-  WordWidth, WordWidthMismatch, WordWidthUnrealizable, bitwise_fold, bitwise_place_bit,
-  int_to_octets, machine_word_apply, machine_word_consumer_frontier_rows, octet_radix, word_and,
-  word_carrying_add, word_checked_add, word_checked_divide, word_checked_multiply,
-  word_checked_remainder, word_checked_subtract, word_from_octets, word_half_radix, word_modulus,
-  word_not, word_of_int, word_or, word_rotate_left, word_rotate_right, word_shift_left,
-  word_shift_right, word_to_octets, word_width_bits, word_wrapping_add, word_wrapping_multiply,
-  word_wrapping_subtract, word_xor,
-}
-import std.encoding { Standard, UrlSafe, base64_encode, base64_octets }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn word32_or_zero(value: Int) -> Word {
-  match word_of_int(width: Width32, value: value) {
-    WordReady { word: w } => w
-    WordRefused { cause: _ } => Word { width: Width32, value: 0 }
+fn word32_or_zero(value: Int) -> std.machine_word.Word {
+  match std.machine_word.word_of_int(width: std.machine_word.Width32, value: value) {
+    std.machine_word.WordReady { word: w } => w
+    std.machine_word.WordRefused { cause: _ } => std.machine_word.Word { width: std.machine_word.Width32, value: 0 }
   }
 }
 
-fn word32_value_or(result: WordResult, fallback: Int) -> Int {
+fn word32_value_or(result: std.machine_word.WordResult, fallback: Int) -> Int {
   match result {
-    WordReady { word: w } => w.value
-    WordRefused { cause: _ } => fallback
+    std.machine_word.WordReady { word: w } => w.value
+    std.machine_word.WordRefused { cause: _ } => fallback
   }
 }
 
-fn refused_value_out_of_range(result: WordResult) -> Bool {
+fn refused_value_out_of_range(result: std.machine_word.WordResult) -> Bool {
   match result {
-    WordRefused { cause: WordValueOutOfRange { width: _, value: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+    std.machine_word.WordRefused { cause: std.machine_word.WordValueOutOfRange { width: _, value: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
-fn refused_shift_amount(result: WordResult) -> Bool {
+fn refused_shift_amount(result: std.machine_word.WordResult) -> Bool {
   match result {
-    WordRefused { cause: ShiftAmountOutOfRange { width: _, amount: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+    std.machine_word.WordRefused { cause: std.machine_word.ShiftAmountOutOfRange { width: _, amount: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn word_of_int_admits_the_top_of_the_range_holds() -> Bool {
-  word32_value_or(result: word_of_int(width: Width32, value: 4294967295), fallback: 0 - 1) == 4294967295
+  word32_value_or(result: std.machine_word.word_of_int(width: std.machine_word.Width32, value: 4294967295), fallback: 0 - 1) == 4294967295
 }
 
 test fn word_of_int_refuses_one_past_the_range_holds() -> Bool {
-  match word_of_int(width: Width32, value: 4294967296) {
-    WordRefused { cause: WordValueOutOfRange { width: _, value: v } } => v == 4294967296
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_of_int(width: std.machine_word.Width32, value: 4294967296) {
+    std.machine_word.WordRefused { cause: std.machine_word.WordValueOutOfRange { width: _, value: v } } => v == 4294967296
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn word_of_int_refuses_a_negative_value_holds() -> Bool {
-  refused_value_out_of_range(result: word_of_int(width: Width32, value: 0 - 1))
+  refused_value_out_of_range(result: std.machine_word.word_of_int(width: std.machine_word.Width32, value: 0 - 1))
 }
 
 test fn width64_refuses_as_unrealizable_holds() -> Bool {
-  match word_of_int(width: Width64, value: 0) {
-    WordRefused { cause: WordWidthUnrealizable { width: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_of_int(width: std.machine_word.Width64, value: 0) {
+    std.machine_word.WordRefused { cause: std.machine_word.WordWidthUnrealizable { width: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn width8_and_width16_are_realizable_holds() -> Bool {
-  word32_value_or(result: word_of_int(width: Width8, value: 255), fallback: 0 - 1) == 255
-    && refused_value_out_of_range(result: word_of_int(width: Width8, value: 256))
-    && word32_value_or(result: word_of_int(width: Width16, value: 65535), fallback: 0 - 1) == 65535
-    && refused_value_out_of_range(result: word_of_int(width: Width16, value: 65536))
+  word32_value_or(result: std.machine_word.word_of_int(width: std.machine_word.Width8, value: 255), fallback: 0 - 1) == 255
+    && refused_value_out_of_range(result: std.machine_word.word_of_int(width: std.machine_word.Width8, value: 256))
+    && word32_value_or(result: std.machine_word.word_of_int(width: std.machine_word.Width16, value: 65535), fallback: 0 - 1) == 65535
+    && refused_value_out_of_range(result: std.machine_word.word_of_int(width: std.machine_word.Width16, value: 65536))
 }
 
 test fn bitwise_operand_transcription_holds() -> Bool {
-  octets_of(result: word_to_octets(a: word32_or_zero(value: 4042322160), endianness: BigEndian)) == [240, 240, 240, 240]
-    && octets_of(result: word_to_octets(a: word32_or_zero(value: 267390960), endianness: BigEndian)) == [15, 240, 15, 240]
+  octets_of(result: std.machine_word.word_to_octets(a: word32_or_zero(value: 4042322160), endianness: extdeps.toolchain.architecture_profile.BigEndian)) == [240, 240, 240, 240]
+    && octets_of(result: std.machine_word.word_to_octets(a: word32_or_zero(value: 267390960), endianness: extdeps.toolchain.architecture_profile.BigEndian)) == [15, 240, 15, 240]
 }
 
 test fn bitwise_and_holds() -> Bool {
-  word32_value_or(result: word_and(a: word32_or_zero(value: 4042322160), b: word32_or_zero(value: 267390960)), fallback: 0 - 1) == 15728880
+  word32_value_or(result: std.machine_word.word_and(a: word32_or_zero(value: 4042322160), b: word32_or_zero(value: 267390960)), fallback: 0 - 1) == 15728880
 }
 
 test fn bitwise_or_holds() -> Bool {
-  word32_value_or(result: word_or(a: word32_or_zero(value: 4042322160), b: word32_or_zero(value: 267390960)), fallback: 0 - 1) == 4293984240
+  word32_value_or(result: std.machine_word.word_or(a: word32_or_zero(value: 4042322160), b: word32_or_zero(value: 267390960)), fallback: 0 - 1) == 4293984240
 }
 
 test fn bitwise_xor_holds() -> Bool {
-  word32_value_or(result: word_xor(a: word32_or_zero(value: 4042322160), b: word32_or_zero(value: 267390960)), fallback: 0 - 1) == 4278255360
+  word32_value_or(result: std.machine_word.word_xor(a: word32_or_zero(value: 4042322160), b: word32_or_zero(value: 267390960)), fallback: 0 - 1) == 4278255360
 }
 
 test fn bitwise_and_answers_rather_than_refusing_holds() -> Bool {
-  match word_and(a: word32_or_zero(value: 4042322160), b: word32_or_zero(value: 267390960)) {
-    WordReady { word: _ } => true
-    WordRefused { cause: _ } => false
+  match std.machine_word.word_and(a: word32_or_zero(value: 4042322160), b: word32_or_zero(value: 267390960)) {
+    std.machine_word.WordReady { word: _ } => true
+    std.machine_word.WordRefused { cause: _ } => false
   }
 }
 
 test fn bitwise_place_decisions_hold() -> Bool {
-  bitwise_place_bit(op: BitAnd, x: 1, y: 1) == 1
-    && bitwise_place_bit(op: BitAnd, x: 1, y: 0) == 0
-    && bitwise_place_bit(op: BitOr, x: 1, y: 0) == 1
-    && bitwise_place_bit(op: BitOr, x: 0, y: 0) == 0
-    && bitwise_place_bit(op: BitXor, x: 1, y: 0) == 1
-    && bitwise_place_bit(op: BitXor, x: 1, y: 1) == 0
+  std.machine_word.bitwise_place_bit(op: std.machine_word.BitAnd, x: 1, y: 1) == 1
+    && std.machine_word.bitwise_place_bit(op: std.machine_word.BitAnd, x: 1, y: 0) == 0
+    && std.machine_word.bitwise_place_bit(op: std.machine_word.BitOr, x: 1, y: 0) == 1
+    && std.machine_word.bitwise_place_bit(op: std.machine_word.BitOr, x: 0, y: 0) == 0
+    && std.machine_word.bitwise_place_bit(op: std.machine_word.BitXor, x: 1, y: 0) == 1
+    && std.machine_word.bitwise_place_bit(op: std.machine_word.BitXor, x: 1, y: 1) == 0
 }
 
 test fn bitwise_fold_accumulates_places_holds() -> Bool {
-  bitwise_fold(op: BitXor, a: 3, b: 1, remaining: 2, place: 1, acc: 0) == 2
-    && bitwise_fold(op: BitAnd, a: 3, b: 1, remaining: 2, place: 1, acc: 0) == 1
-    && bitwise_fold(op: BitOr, a: 2, b: 1, remaining: 2, place: 1, acc: 0) == 3
-    && bitwise_fold(op: BitXor, a: 8, b: 0, remaining: 4, place: 1, acc: 0) == 8
+  std.machine_word.bitwise_fold(op: std.machine_word.BitXor, a: 3, b: 1, remaining: 2, place: 1, acc: 0) == 2
+    && std.machine_word.bitwise_fold(op: std.machine_word.BitAnd, a: 3, b: 1, remaining: 2, place: 1, acc: 0) == 1
+    && std.machine_word.bitwise_fold(op: std.machine_word.BitOr, a: 2, b: 1, remaining: 2, place: 1, acc: 0) == 3
+    && std.machine_word.bitwise_fold(op: std.machine_word.BitXor, a: 8, b: 0, remaining: 4, place: 1, acc: 0) == 8
 }
 
 test fn bitwise_narrow_connectives_hold() -> Bool {
   let one = word32_or_zero(value: 1)
   let two = word32_or_zero(value: 2)
   let three = word32_or_zero(value: 3)
-  word32_value_or(result: word_and(a: one, b: three), fallback: 0 - 1) == 1
-    && word32_value_or(result: word_and(a: one, b: two), fallback: 0 - 1) == 0
-    && word32_value_or(result: word_or(a: one, b: two), fallback: 0 - 1) == 3
-    && word32_value_or(result: word_xor(a: three, b: one), fallback: 0 - 1) == 2
+  word32_value_or(result: std.machine_word.word_and(a: one, b: three), fallback: 0 - 1) == 1
+    && word32_value_or(result: std.machine_word.word_and(a: one, b: two), fallback: 0 - 1) == 0
+    && word32_value_or(result: std.machine_word.word_or(a: one, b: two), fallback: 0 - 1) == 3
+    && word32_value_or(result: std.machine_word.word_xor(a: three, b: one), fallback: 0 - 1) == 2
 }
 
 test fn bitwise_top_place_holds() -> Bool {
-  word32_value_or(result: word_or(a: word32_or_zero(value: 2147483648), b: word32_or_zero(value: 1)), fallback: 0 - 1) == 2147483649
-    && word32_value_or(result: word_and(a: word32_or_zero(value: 2147483648), b: word32_or_zero(value: 4294967295)), fallback: 0 - 1) == 2147483648
+  word32_value_or(result: std.machine_word.word_or(a: word32_or_zero(value: 2147483648), b: word32_or_zero(value: 1)), fallback: 0 - 1) == 2147483649
+    && word32_value_or(result: std.machine_word.word_and(a: word32_or_zero(value: 2147483648), b: word32_or_zero(value: 4294967295)), fallback: 0 - 1) == 2147483648
 }
 
 test fn complement_of_zero_is_all_ones_holds() -> Bool {
-  word32_value_or(result: word_not(a: word32_or_zero(value: 0)), fallback: 0 - 1) == 4294967295
-    && word32_value_or(result: word_not(a: word32_or_zero(value: 4294967295)), fallback: 0 - 1) == 0
+  word32_value_or(result: std.machine_word.word_not(a: word32_or_zero(value: 0)), fallback: 0 - 1) == 4294967295
+    && word32_value_or(result: std.machine_word.word_not(a: word32_or_zero(value: 4294967295)), fallback: 0 - 1) == 0
 }
 
 test fn bitwise_refuses_a_width_mismatch_holds() -> Bool {
-  match word_and(a: word32_or_zero(value: 1), b: Word { width: Width8, value: 1 }) {
-    WordRefused { cause: WordWidthMismatch { left: _, right: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_and(a: word32_or_zero(value: 1), b: (std.machine_word.Word { width: std.machine_word.Width8, value: 1 })) {
+    std.machine_word.WordRefused { cause: std.machine_word.WordWidthMismatch { left: _, right: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn shifts_hold() -> Bool {
   let v = word32_or_zero(value: 305419896)
-  word32_value_or(result: word_shift_left(a: v, amount: 3), fallback: 0 - 1) == 2443359168
-    && word32_value_or(result: word_shift_right(a: v, amount: 3), fallback: 0 - 1) == 38177487
+  word32_value_or(result: std.machine_word.word_shift_left(a: v, amount: 3), fallback: 0 - 1) == 2443359168
+    && word32_value_or(result: std.machine_word.word_shift_right(a: v, amount: 3), fallback: 0 - 1) == 38177487
 }
 
 test fn shift_left_at_the_top_of_the_width_holds() -> Bool {
-  word32_value_or(result: word_shift_left(a: word32_or_zero(value: 4294967295), amount: 31), fallback: 0 - 1) == 2147483648
+  word32_value_or(result: std.machine_word.word_shift_left(a: word32_or_zero(value: 4294967295), amount: 31), fallback: 0 - 1) == 2147483648
 }
 
 test fn shift_refuses_out_of_range_amounts_holds() -> Bool {
   let v = word32_or_zero(value: 1)
-  refused_shift_amount(result: word_shift_left(a: v, amount: 32))
-    && refused_shift_amount(result: word_shift_right(a: v, amount: 32))
-    && refused_shift_amount(result: word_shift_left(a: v, amount: 0 - 1))
-    && refused_shift_amount(result: word_rotate_left(a: v, amount: 32))
+  refused_shift_amount(result: std.machine_word.word_shift_left(a: v, amount: 32))
+    && refused_shift_amount(result: std.machine_word.word_shift_right(a: v, amount: 32))
+    && refused_shift_amount(result: std.machine_word.word_shift_left(a: v, amount: 0 - 1))
+    && refused_shift_amount(result: std.machine_word.word_rotate_left(a: v, amount: 32))
 }
 
 test fn rotate_direction_is_pinned_both_ways_holds() -> Bool {
   let v = word32_or_zero(value: 305419896)
-  word32_value_or(result: word_rotate_left(a: v, amount: 8), fallback: 0 - 1) == 878082066
-    && word32_value_or(result: word_rotate_right(a: v, amount: 8), fallback: 0 - 1) == 2014458966
+  word32_value_or(result: std.machine_word.word_rotate_left(a: v, amount: 8), fallback: 0 - 1) == 878082066
+    && word32_value_or(result: std.machine_word.word_rotate_right(a: v, amount: 8), fallback: 0 - 1) == 2014458966
 }
 
 test fn rotate_by_zero_is_the_identity_holds() -> Bool {
   let v = word32_or_zero(value: 305419896)
-  word32_value_or(result: word_rotate_left(a: v, amount: 0), fallback: 0 - 1) == 305419896
-    && word32_value_or(result: word_rotate_right(a: v, amount: 0), fallback: 0 - 1) == 305419896
+  word32_value_or(result: std.machine_word.word_rotate_left(a: v, amount: 0), fallback: 0 - 1) == 305419896
+    && word32_value_or(result: std.machine_word.word_rotate_right(a: v, amount: 0), fallback: 0 - 1) == 305419896
 }
 
 test fn sha2_small_sigma_zero_shape_holds() -> Bool {
   let v = word32_or_zero(value: 1779033703)
-  match word_rotate_right(a: v, amount: 7) {
-    WordRefused { cause: _ } => false
-    WordReady { word: r7 } =>
-      match word_rotate_right(a: v, amount: 18) {
-        WordRefused { cause: _ } => false
-        WordReady { word: r18 } =>
-          match word_shift_right(a: v, amount: 3) {
-            WordRefused { cause: _ } => false
-            WordReady { word: s3 } =>
-              match word_xor(a: r7, b: r18) {
-                WordRefused { cause: _ } => false
-                WordReady { word: x } => word32_value_or(result: word_xor(a: x, b: s3), fallback: 0 - 1) == 3121411458
+  match std.machine_word.word_rotate_right(a: v, amount: 7) {
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: r7 } =>
+      match std.machine_word.word_rotate_right(a: v, amount: 18) {
+        std.machine_word.WordRefused { cause: _ } => false
+        std.machine_word.WordReady { word: r18 } =>
+          match std.machine_word.word_shift_right(a: v, amount: 3) {
+            std.machine_word.WordRefused { cause: _ } => false
+            std.machine_word.WordReady { word: s3 } =>
+              match std.machine_word.word_xor(a: r7, b: r18) {
+                std.machine_word.WordRefused { cause: _ } => false
+                std.machine_word.WordReady { word: x } => word32_value_or(result: std.machine_word.word_xor(a: x, b: s3), fallback: 0 - 1) == 3121411458
               }
           }
       }
@@ -212,195 +185,195 @@ test fn sha2_small_sigma_zero_shape_holds() -> Bool {
 test fn wrapping_add_reduces_modulo_the_width_holds() -> Bool {
   let big = word32_or_zero(value: 4294967295)
   let one = word32_or_zero(value: 1)
-  word32_value_or(result: word_wrapping_add(a: big, b: one), fallback: 0 - 1) == 0
-    && word32_value_or(result: word_wrapping_add(a: one, b: one), fallback: 0 - 1) == 2
+  word32_value_or(result: std.machine_word.word_wrapping_add(a: big, b: one), fallback: 0 - 1) == 0
+    && word32_value_or(result: std.machine_word.word_wrapping_add(a: one, b: one), fallback: 0 - 1) == 2
 }
 
 test fn wrapping_subtract_reduces_modulo_the_width_holds() -> Bool {
   let zero = word32_or_zero(value: 0)
   let one = word32_or_zero(value: 1)
-  word32_value_or(result: word_wrapping_subtract(a: zero, b: one), fallback: 0 - 1) == 4294967295
-    && word32_value_or(result: word_wrapping_subtract(a: one, b: one), fallback: 0 - 1) == 0
+  word32_value_or(result: std.machine_word.word_wrapping_subtract(a: zero, b: one), fallback: 0 - 1) == 4294967295
+    && word32_value_or(result: std.machine_word.word_wrapping_subtract(a: one, b: one), fallback: 0 - 1) == 0
 }
 
 test fn wrapping_multiply_exceeds_the_realization_product_holds() -> Bool {
   let basis = word32_or_zero(value: 2166136261)
   let prime = word32_or_zero(value: 16777619)
-  word32_value_or(result: word_wrapping_multiply(a: basis, b: prime), fallback: 0 - 1) == 84696351
+  word32_value_or(result: std.machine_word.word_wrapping_multiply(a: basis, b: prime), fallback: 0 - 1) == 84696351
 }
 
 test fn wrapping_multiply_by_one_is_the_identity_holds() -> Bool {
   let v = word32_or_zero(value: 305419896)
-  word32_value_or(result: word_wrapping_multiply(a: v, b: word32_or_zero(value: 1)), fallback: 0 - 1) == 305419896
+  word32_value_or(result: std.machine_word.word_wrapping_multiply(a: v, b: word32_or_zero(value: 1)), fallback: 0 - 1) == 305419896
 }
 
 test fn carry_is_pinned_in_both_directions_holds() -> Bool {
-  match word_carrying_add(a: word32_or_zero(value: 4294967295), b: word32_or_zero(value: 1)) {
-    CarryingSumRefused { cause: _ } => false
-    CarryingSumReady { result: crossed } =>
-      match word_carrying_add(a: word32_or_zero(value: 1), b: word32_or_zero(value: 1)) {
-        CarryingSumRefused { cause: _ } => false
-        CarryingSumReady { result: uncrossed } =>
+  match std.machine_word.word_carrying_add(a: word32_or_zero(value: 4294967295), b: word32_or_zero(value: 1)) {
+    std.machine_word.CarryingSumRefused { cause: _ } => false
+    std.machine_word.CarryingSumReady { result: crossed } =>
+      match std.machine_word.word_carrying_add(a: word32_or_zero(value: 1), b: word32_or_zero(value: 1)) {
+        std.machine_word.CarryingSumRefused { cause: _ } => false
+        std.machine_word.CarryingSumReady { result: uncrossed } =>
           crossed.carry && crossed.sum.value == 0 && uncrossed.carry == false && uncrossed.sum.value == 2
       }
   }
 }
 
-fn octet_words(values: List<Int>) -> QualifiedOctets {
-  match uint8_octets_of_ints(values: values) {
-    QualifiedOctetsReady { value: q } => q
-    QualifiedOctetsRefused { observed: _ } => empty_octets()
+fn octet_words(values: std.types.List<Int>) -> std.integer.QualifiedOctets {
+  match std.integer.uint8_octets_of_ints(values: values) {
+    std.integer.QualifiedOctetsReady { value: q } => q
+    std.integer.QualifiedOctetsRefused { observed: _ } => empty_octets()
   }
 }
 
-fn empty_octets() -> QualifiedOctets {
-  match uint8_octets_of_ints(values: []) {
-    QualifiedOctetsReady { value: q } => q
-    QualifiedOctetsRefused { observed: _ } => empty_octets()
+fn empty_octets() -> std.integer.QualifiedOctets {
+  match std.integer.uint8_octets_of_ints(values: []) {
+    std.integer.QualifiedOctetsReady { value: q } => q
+    std.integer.QualifiedOctetsRefused { observed: _ } => empty_octets()
   }
 }
 
-fn raw_octets_of(result: RawOctetsResult) -> List<Int> {
+fn raw_octets_of(result: std.machine_word.RawOctetsResult) -> std.types.List<Int> {
   match result {
-    RawOctetsReady { octets: octets } => octets
-    RawOctetsRefused { cause: _ } => []
+    std.machine_word.RawOctetsReady { octets: octets } => octets
+    std.machine_word.RawOctetsRefused { cause: _ } => []
   }
 }
 
-fn octets_of(result: OctetsResult) -> List<Int> {
+fn octets_of(result: std.machine_word.OctetsResult) -> std.types.List<Int> {
   match result {
-    OctetsReady { octets: octets } => qualified_octet_members(q: octets)
-    OctetsRefused { cause: _ } => []
+    std.machine_word.OctetsReady { octets: octets } => std.integer.qualified_octet_members(q: octets)
+    std.machine_word.OctetsRefused { cause: _ } => []
   }
 }
 
 test fn endianness_is_pinned_both_ways_holds() -> Bool {
   let octets = octet_words(values: [222, 173, 190, 239])
-  word32_value_or(result: word_from_octets(width: Width32, octets: octets, endianness: BigEndian), fallback: 0 - 1) == 3735928559
-    && word32_value_or(result: word_from_octets(width: Width32, octets: octets, endianness: LittleEndian), fallback: 0 - 1) == 4022250974
+  word32_value_or(result: std.machine_word.word_from_octets(width: std.machine_word.Width32, octets: octets, endianness: extdeps.toolchain.architecture_profile.BigEndian), fallback: 0 - 1) == 3735928559
+    && word32_value_or(result: std.machine_word.word_from_octets(width: std.machine_word.Width32, octets: octets, endianness: extdeps.toolchain.architecture_profile.LittleEndian), fallback: 0 - 1) == 4022250974
 }
 
 test fn word_to_octets_is_pinned_both_ways_holds() -> Bool {
   let v = word32_or_zero(value: 3735928559)
-  octets_of(result: word_to_octets(a: v, endianness: BigEndian)) == [222, 173, 190, 239]
-    && octets_of(result: word_to_octets(a: v, endianness: LittleEndian)) == [239, 190, 173, 222]
+  octets_of(result: std.machine_word.word_to_octets(a: v, endianness: extdeps.toolchain.architecture_profile.BigEndian)) == [222, 173, 190, 239]
+    && octets_of(result: std.machine_word.word_to_octets(a: v, endianness: extdeps.toolchain.architecture_profile.LittleEndian)) == [239, 190, 173, 222]
 }
 
 test fn octet_packing_round_trips_holds() -> Bool {
   let v = word32_or_zero(value: 305419896)
-  match word_to_octets(a: v, endianness: BigEndian) {
-    OctetsRefused { cause: _ } => false
-    OctetsReady { octets: octets } =>
-      word32_value_or(result: word_from_octets(width: Width32, octets: octets, endianness: BigEndian), fallback: 0 - 1) == 305419896
+  match std.machine_word.word_to_octets(a: v, endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.OctetsRefused { cause: _ } => false
+    std.machine_word.OctetsReady { octets: octets } =>
+      word32_value_or(result: std.machine_word.word_from_octets(width: std.machine_word.Width32, octets: octets, endianness: extdeps.toolchain.architecture_profile.BigEndian), fallback: 0 - 1) == 305419896
   }
 }
 
 test fn octet_packing_round_trips_little_endian_holds() -> Bool {
   let v = word32_or_zero(value: 305419896)
-  match word_to_octets(a: v, endianness: LittleEndian) {
-    OctetsRefused { cause: _ } => false
-    OctetsReady { octets: octets } =>
-      word32_value_or(result: word_from_octets(width: Width32, octets: octets, endianness: LittleEndian), fallback: 0 - 1) == 305419896
+  match std.machine_word.word_to_octets(a: v, endianness: extdeps.toolchain.architecture_profile.LittleEndian) {
+    std.machine_word.OctetsRefused { cause: _ } => false
+    std.machine_word.OctetsReady { octets: octets } =>
+      word32_value_or(result: std.machine_word.word_from_octets(width: std.machine_word.Width32, octets: octets, endianness: extdeps.toolchain.architecture_profile.LittleEndian), fallback: 0 - 1) == 305419896
   }
 }
 
 test fn packing_refuses_the_wrong_octet_count_holds() -> Bool {
-  match word_from_octets(width: Width32, octets: octet_words(values: [1, 2, 3]), endianness: BigEndian) {
-    WordRefused { cause: OctetCountMismatch { width: _, expected: e, observed: o } } => e == 4 && o == 3
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_from_octets(width: std.machine_word.Width32, octets: octet_words(values: [1, 2, 3]), endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.WordRefused { cause: std.machine_word.OctetCountMismatch { width: _, expected: e, observed: o } } => e == 4 && o == 3
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn an_octet_cannot_be_built_out_of_range_holds() -> Bool {
-  match uint8_of_int(value: 256) {
-    UInt8OutOfRange { observed: o } => o == 256
-    UInt8Ready { value: _ } => false
+  match std.integer.uint8_of_int(value: 256) {
+    std.integer.UInt8OutOfRange { observed: o } => o == 256
+    std.integer.UInt8Ready { value: _ } => false
   }
 }
 
 test fn an_octet_admits_the_byte_range_holds() -> Bool {
-  match uint8_of_int(value: 255) {
-    UInt8Ready { value: v } => v == 255
-    UInt8OutOfRange { observed: _ } => false
+  match std.integer.uint8_of_int(value: 255) {
+    std.integer.UInt8Ready { value: v } => v == 255
+    std.integer.UInt8OutOfRange { observed: _ } => false
   }
 }
 
 test fn length_field_rendering_holds() -> Bool {
-  raw_octets_of(result: int_to_octets(value: 512, count: 8, endianness: BigEndian)) == [0, 0, 0, 0, 0, 0, 2, 0]
-    && raw_octets_of(result: int_to_octets(value: 512, count: 4, endianness: BigEndian)) == [0, 0, 2, 0]
-    && raw_octets_of(result: int_to_octets(value: 512, count: 4, endianness: LittleEndian)) == [0, 2, 0, 0]
+  raw_octets_of(result: std.machine_word.int_to_octets(value: 512, count: 8, endianness: extdeps.toolchain.architecture_profile.BigEndian)) == [0, 0, 0, 0, 0, 0, 2, 0]
+    && raw_octets_of(result: std.machine_word.int_to_octets(value: 512, count: 4, endianness: extdeps.toolchain.architecture_profile.BigEndian)) == [0, 0, 2, 0]
+    && raw_octets_of(result: std.machine_word.int_to_octets(value: 512, count: 4, endianness: extdeps.toolchain.architecture_profile.LittleEndian)) == [0, 2, 0, 0]
 }
 
 test fn length_field_refuses_a_value_past_its_capacity_holds() -> Bool {
-  match int_to_octets(value: 256, count: 1, endianness: BigEndian) {
-    RawOctetsRefused { cause: IntegerDoesNotFitOctets { value: v, octets: c } } => v == 256 && c == 1
-    RawOctetsRefused { cause: _ } => false
-    RawOctetsReady { octets: _ } => false
+  match std.machine_word.int_to_octets(value: 256, count: 1, endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.RawOctetsRefused { cause: std.machine_word.IntegerDoesNotFitOctets { value: v, octets: c } } => v == 256 && c == 1
+    std.machine_word.RawOctetsRefused { cause: _ } => false
+    std.machine_word.RawOctetsReady { octets: _ } => false
   }
 }
 
 test fn base64_encode_refuses_an_out_of_range_octet_holds() -> Bool {
-  match base64_octets(values: [256, 0, 0]) {
-    QualifiedOctetsRefused { observed: v } => v == 256
-    QualifiedOctetsReady { value: _ } => false
+  match std.encoding.base64_octets(values: [256, 0, 0]) {
+    std.integer.QualifiedOctetsRefused { observed: v } => v == 256
+    std.integer.QualifiedOctetsReady { value: _ } => false
   }
 }
 
 test fn uint8_octets_of_ints_names_the_first_out_of_range_member_holds() -> Bool {
-  match uint8_octets_of_ints(values: [1, 300, 400]) {
-    QualifiedOctetsRefused { observed: v } => v == 300
-    QualifiedOctetsReady { value: _ } => false
+  match std.integer.uint8_octets_of_ints(values: [1, 300, 400]) {
+    std.integer.QualifiedOctetsRefused { observed: v } => v == 300
+    std.integer.QualifiedOctetsReady { value: _ } => false
   }
 }
 
 test fn base64_encode_still_admits_the_byte_range_holds() -> Bool {
-  match base64_octets(values: [255, 0, 255]) {
-    QualifiedOctetsRefused { observed: _ } => false
-    QualifiedOctetsReady { value: qualified } => base64_encode(octets: qualified, variant: Standard) == "/wD/"
+  match std.encoding.base64_octets(values: [255, 0, 255]) {
+    std.integer.QualifiedOctetsRefused { observed: _ } => false
+    std.integer.QualifiedOctetsReady { value: qualified } => std.encoding.base64_encode(octets: qualified, variant: std.encoding.Standard) == "/wD/"
   }
 }
 
-fn modulus_agrees_at(w: WordWidth) -> Bool {
-  match word_modulus(w: w) {
-    Present { value: m } =>
-      match int_pow_bounded(base: 2, exp: word_width_bits(w: w)) {
-        Present { value: derived } => m == derived
-        Absent => false
+fn modulus_agrees_at(w: std.machine_word.WordWidth) -> Bool {
+  match std.machine_word.word_modulus(w: w) {
+    std.optional.Present { value: m } =>
+      match std.induction.int_pow_bounded(base: 2, exp: std.machine_word.word_width_bits(w: w)) {
+        std.optional.Present { value: derived } => m == derived
+        std.optional.Absent => false
       }
-    Absent =>
-      match int_pow_bounded(base: 2, exp: word_width_bits(w: w)) {
-        Present { value: _ } => false
-        Absent => true
+    std.optional.Absent =>
+      match std.induction.int_pow_bounded(base: 2, exp: std.machine_word.word_width_bits(w: w)) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
       }
   }
 }
 
 test fn word_modulus_agrees_with_the_power_authority_holds() -> Bool {
-  modulus_agrees_at(w: Width8)
-    && modulus_agrees_at(w: Width16)
-    && modulus_agrees_at(w: Width32)
-    && modulus_agrees_at(w: Width64)
+  modulus_agrees_at(w: std.machine_word.Width8)
+    && modulus_agrees_at(w: std.machine_word.Width16)
+    && modulus_agrees_at(w: std.machine_word.Width32)
+    && modulus_agrees_at(w: std.machine_word.Width64)
 }
 
-fn frontier_subject_key(row: FrontierRow) -> String {
+fn frontier_subject_key(row: std.roster_frontier.FrontierRow) -> String {
   match row.subject {
-    DeclSubject { ref: r } => concat(r.module_path as String, concat(".", r.decl_name as String))
-    PathSubject { path: p } => p
+    std.roster_frontier.DeclSubject { ref: r } => concat(r.module_path as String, concat(".", r.decl_name as String))
+    std.roster_frontier.PathSubject { path: p } => p
   }
 }
 
 test fn machine_word_frontier_rows_name_an_owned_module_holds() -> Bool {
-  machine_word_consumer_frontier_rows |> all(row =>
+  std.machine_word.machine_word_consumer_frontier_rows |> all(row =>
     match row.subject {
-      DeclSubject { ref: r } =>
+      std.roster_frontier.DeclSubject { ref: r } =>
         (r.module_path as String) == "std.machine_word" || (r.module_path as String) == "std.integer"
-      PathSubject { path: _ } => false
+      std.roster_frontier.PathSubject { path: _ } => false
     })
 }
 
 test fn machine_word_frontier_covers_the_awaited_operations_holds() -> Bool {
-  let keys = machine_word_consumer_frontier_rows |> map(row => frontier_subject_key(row: row))
+  let keys = std.machine_word.machine_word_consumer_frontier_rows |> map(row => frontier_subject_key(row: row))
   let expected = [
     "std.machine_word.word_wrapping_add",
     "std.machine_word.word_rotate_right",
@@ -415,210 +388,210 @@ test fn machine_word_frontier_covers_the_awaited_operations_holds() -> Bool {
     && keys |> all(k => expected |> any(e => e == k))
 }
 
-fn half_radix_agrees_at(w: WordWidth) -> Bool {
-  match word_half_radix(w: w) {
-    Present { value: h } =>
-      match int_pow_bounded(base: 2, exp: word_width_bits(w: w) / 2) {
-        Present { value: derived } => h == derived
-        Absent => false
+fn half_radix_agrees_at(w: std.machine_word.WordWidth) -> Bool {
+  match std.machine_word.word_half_radix(w: w) {
+    std.optional.Present { value: h } =>
+      match std.induction.int_pow_bounded(base: 2, exp: std.machine_word.word_width_bits(w: w) / 2) {
+        std.optional.Present { value: derived } => h == derived
+        std.optional.Absent => false
       }
-    Absent =>
-      match int_pow_bounded(base: 2, exp: word_width_bits(w: w) / 2) {
-        Present { value: _ } => false
-        Absent => true
+    std.optional.Absent =>
+      match std.induction.int_pow_bounded(base: 2, exp: std.machine_word.word_width_bits(w: w) / 2) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
       }
   }
 }
 
 test fn word_half_radix_agrees_with_the_power_authority_holds() -> Bool {
-  half_radix_agrees_at(w: Width8)
-    && half_radix_agrees_at(w: Width16)
-    && half_radix_agrees_at(w: Width32)
+  half_radix_agrees_at(w: std.machine_word.Width8)
+    && half_radix_agrees_at(w: std.machine_word.Width16)
+    && half_radix_agrees_at(w: std.machine_word.Width32)
 }
 
 test fn word_half_radix_refuses_width64_although_the_power_exists_holds() -> Bool {
-  match word_half_radix(w: Width64) {
-    Present { value: _ } => false
-    Absent =>
-      match int_pow_bounded(base: 2, exp: 32) {
-        Present { value: p } => p == 4294967296
-        Absent => false
+  match std.machine_word.word_half_radix(w: std.machine_word.Width64) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
+      match std.induction.int_pow_bounded(base: 2, exp: 32) {
+        std.optional.Present { value: p } => p == 4294967296
+        std.optional.Absent => false
       }
   }
 }
 
 test fn octet_radix_is_the_width8_modulus_holds() -> Bool {
-  match octet_radix() {
-    Absent => false
-    Present { value: r } =>
-      match word_modulus(w: Width8) {
-        Absent => false
-        Present { value: m } => r == m && r == 256
+  match std.machine_word.octet_radix() {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match std.machine_word.word_modulus(w: std.machine_word.Width8) {
+        std.optional.Absent => false
+        std.optional.Present { value: m } => r == m && r == 256
       }
   }
 }
 
 test fn packing_refuses_width64_before_accumulating_holds() -> Bool {
   let all_ones = octet_words(values: [255, 255, 255, 255, 255, 255, 255, 255])
-  match word_from_octets(width: Width64, octets: all_ones, endianness: BigEndian) {
-    WordRefused { cause: WordWidthUnrealizable { width: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_from_octets(width: std.machine_word.Width64, octets: all_ones, endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.WordRefused { cause: std.machine_word.WordWidthUnrealizable { width: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn packing_refuses_width64_ahead_of_the_count_check_holds() -> Bool {
-  match word_from_octets(width: Width64, octets: octet_words(values: [1, 2, 3]), endianness: BigEndian) {
-    WordRefused { cause: WordWidthUnrealizable { width: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_from_octets(width: std.machine_word.Width64, octets: octet_words(values: [1, 2, 3]), endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.WordRefused { cause: std.machine_word.WordWidthUnrealizable { width: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn word_to_octets_refuses_width64_holds() -> Bool {
-  match word_to_octets(a: Word { width: Width64, value: 0 }, endianness: BigEndian) {
-    OctetsRefused { cause: WordWidthUnrealizable { width: _ } } => true
-    OctetsRefused { cause: _ } => false
-    OctetsReady { octets: _ } => false
+  match std.machine_word.word_to_octets(a: (std.machine_word.Word { width: std.machine_word.Width64, value: 0 }), endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.OctetsRefused { cause: std.machine_word.WordWidthUnrealizable { width: _ } } => true
+    std.machine_word.OctetsRefused { cause: _ } => false
+    std.machine_word.OctetsReady { octets: _ } => false
   }
 }
 
-fn unqualified_width8_256() -> Word {
-  Word { width: Width8, value: 256 }
+fn unqualified_width8_256() -> std.machine_word.Word {
+  std.machine_word.Word { width: std.machine_word.Width8, value: 256 }
 }
 
 test fn shift_refuses_an_unqualified_operand_holds() -> Bool {
-  match word_shift_right(a: unqualified_width8_256(), amount: 1) {
-    WordRefused { cause: WordValueOutOfRange { width: _, value: v } } => v == 256
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_shift_right(a: unqualified_width8_256(), amount: 1) {
+    std.machine_word.WordRefused { cause: std.machine_word.WordValueOutOfRange { width: _, value: v } } => v == 256
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn every_exported_family_refuses_an_unqualified_operand_holds() -> Bool {
   let bad = unqualified_width8_256()
-  let good = match word_of_int(width: Width8, value: 1) {
-    WordReady { word: w } => w
-    WordRefused { cause: _ } => Word { width: Width8, value: 0 }
+  let good = match std.machine_word.word_of_int(width: std.machine_word.Width8, value: 1) {
+    std.machine_word.WordReady { word: w } => w
+    std.machine_word.WordRefused { cause: _ } => std.machine_word.Word { width: std.machine_word.Width8, value: 0 }
   }
-  refused_value_out_of_range(result: word_and(a: bad, b: good))
-    && refused_value_out_of_range(result: word_or(a: good, b: bad))
-    && refused_value_out_of_range(result: word_xor(a: bad, b: good))
-    && refused_value_out_of_range(result: word_not(a: bad))
-    && refused_value_out_of_range(result: word_shift_left(a: bad, amount: 1))
-    && refused_value_out_of_range(result: word_rotate_left(a: bad, amount: 1))
-    && refused_value_out_of_range(result: word_rotate_right(a: bad, amount: 1))
-    && refused_value_out_of_range(result: word_wrapping_add(a: bad, b: good))
-    && refused_value_out_of_range(result: word_wrapping_subtract(a: bad, b: good))
-    && refused_value_out_of_range(result: word_wrapping_multiply(a: bad, b: good))
+  refused_value_out_of_range(result: std.machine_word.word_and(a: bad, b: good))
+    && refused_value_out_of_range(result: std.machine_word.word_or(a: good, b: bad))
+    && refused_value_out_of_range(result: std.machine_word.word_xor(a: bad, b: good))
+    && refused_value_out_of_range(result: std.machine_word.word_not(a: bad))
+    && refused_value_out_of_range(result: std.machine_word.word_shift_left(a: bad, amount: 1))
+    && refused_value_out_of_range(result: std.machine_word.word_rotate_left(a: bad, amount: 1))
+    && refused_value_out_of_range(result: std.machine_word.word_rotate_right(a: bad, amount: 1))
+    && refused_value_out_of_range(result: std.machine_word.word_wrapping_add(a: bad, b: good))
+    && refused_value_out_of_range(result: std.machine_word.word_wrapping_subtract(a: bad, b: good))
+    && refused_value_out_of_range(result: std.machine_word.word_wrapping_multiply(a: bad, b: good))
 }
 
 test fn carrying_add_refuses_an_unqualified_operand_holds() -> Bool {
-  match word_carrying_add(a: unqualified_width8_256(), b: unqualified_width8_256()) {
-    CarryingSumRefused { cause: WordValueOutOfRange { width: _, value: _ } } => true
-    CarryingSumRefused { cause: _ } => false
-    CarryingSumReady { result: _ } => false
+  match std.machine_word.word_carrying_add(a: unqualified_width8_256(), b: unqualified_width8_256()) {
+    std.machine_word.CarryingSumRefused { cause: std.machine_word.WordValueOutOfRange { width: _, value: _ } } => true
+    std.machine_word.CarryingSumRefused { cause: _ } => false
+    std.machine_word.CarryingSumReady { result: _ } => false
   }
 }
 
 test fn to_octets_refuses_an_unqualified_operand_holds() -> Bool {
-  match word_to_octets(a: unqualified_width8_256(), endianness: BigEndian) {
-    OctetsRefused { cause: WordValueOutOfRange { width: _, value: _ } } => true
-    OctetsRefused { cause: _ } => false
-    OctetsReady { octets: _ } => false
+  match std.machine_word.word_to_octets(a: unqualified_width8_256(), endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.OctetsRefused { cause: std.machine_word.WordValueOutOfRange { width: _, value: _ } } => true
+    std.machine_word.OctetsRefused { cause: _ } => false
+    std.machine_word.OctetsReady { octets: _ } => false
   }
 }
 
 test fn admitting_an_out_of_range_member_refuses_before_packing_holds() -> Bool {
-  match uint8_octets_of_ints(values: [1, 256]) {
-    QualifiedOctetsRefused { observed: v } => v == 256
-    QualifiedOctetsReady { value: _ } => false
+  match std.integer.uint8_octets_of_ints(values: [1, 256]) {
+    std.integer.QualifiedOctetsRefused { observed: v } => v == 256
+    std.integer.QualifiedOctetsReady { value: _ } => false
   }
 }
 
 test fn admitting_an_in_range_list_succeeds_holds() -> Bool {
-  match uint8_octets_of_ints(values: [1, 255]) {
-    QualifiedOctetsReady { value: o } => qualified_octet_members(q: o) == [1, 255]
-    QualifiedOctetsRefused { observed: _ } => false
+  match std.integer.uint8_octets_of_ints(values: [1, 255]) {
+    std.integer.QualifiedOctetsReady { value: o } => std.integer.qualified_octet_members(q: o) == [1, 255]
+    std.integer.QualifiedOctetsRefused { observed: _ } => false
   }
 }
 
 test fn negative_octet_count_refuses_holds() -> Bool {
-  match int_to_octets(value: 0, count: 0 - 1, endianness: BigEndian) {
-    RawOctetsRefused { cause: OctetCountOutOfRange { observed: n } } => n == (0 - 1)
-    RawOctetsRefused { cause: _ } => false
-    RawOctetsReady { octets: _ } => false
+  match std.machine_word.int_to_octets(value: 0, count: 0 - 1, endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.RawOctetsRefused { cause: std.machine_word.OctetCountOutOfRange { observed: n } } => n == (0 - 1)
+    std.machine_word.RawOctetsRefused { cause: _ } => false
+    std.machine_word.RawOctetsReady { octets: _ } => false
   }
 }
 
 test fn zero_octet_count_renders_nothing_for_zero_holds() -> Bool {
-  match int_to_octets(value: 0, count: 0, endianness: BigEndian) {
-    RawOctetsReady { octets: o } => length(xs: o) == 0
-    RawOctetsRefused { cause: _ } => false
+  match std.machine_word.int_to_octets(value: 0, count: 0, endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.RawOctetsReady { octets: o } => std.algebra.length(xs: o) == 0
+    std.machine_word.RawOctetsRefused { cause: _ } => false
   }
 }
 
 test fn zero_octet_count_refuses_a_nonzero_value_holds() -> Bool {
-  match int_to_octets(value: 1, count: 0, endianness: BigEndian) {
-    RawOctetsRefused { cause: IntegerDoesNotFitOctets { value: v, octets: c } } => v == 1 && c == 0
-    RawOctetsRefused { cause: _ } => false
-    RawOctetsReady { octets: _ } => false
+  match std.machine_word.int_to_octets(value: 1, count: 0, endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.RawOctetsRefused { cause: std.machine_word.IntegerDoesNotFitOctets { value: v, octets: c } } => v == 1 && c == 0
+    std.machine_word.RawOctetsRefused { cause: _ } => false
+    std.machine_word.RawOctetsReady { octets: _ } => false
   }
 }
 
 test fn rotate_right_refuses_width_before_amount_holds() -> Bool {
-  match word_rotate_right(a: Word { width: Width64, value: 0 }, amount: 64) {
-    WordRefused { cause: WordWidthUnrealizable { width: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_rotate_right(a: (std.machine_word.Word { width: std.machine_word.Width64, value: 0 }), amount: 64) {
+    std.machine_word.WordRefused { cause: std.machine_word.WordWidthUnrealizable { width: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn all_shift_and_rotate_arms_agree_on_refusal_order_holds() -> Bool {
-  let w64 = Word { width: Width64, value: 0 }
-  word_refuses_unrealizable(result: word_shift_left(a: w64, amount: 64))
-    && word_refuses_unrealizable(result: word_shift_right(a: w64, amount: 64))
-    && word_refuses_unrealizable(result: word_rotate_left(a: w64, amount: 64))
-    && word_refuses_unrealizable(result: word_rotate_right(a: w64, amount: 64))
+  let w64 = std.machine_word.Word { width: std.machine_word.Width64, value: 0 }
+  word_refuses_unrealizable(result: std.machine_word.word_shift_left(a: w64, amount: 64))
+    && word_refuses_unrealizable(result: std.machine_word.word_shift_right(a: w64, amount: 64))
+    && word_refuses_unrealizable(result: std.machine_word.word_rotate_left(a: w64, amount: 64))
+    && word_refuses_unrealizable(result: std.machine_word.word_rotate_right(a: w64, amount: 64))
 }
 
-fn word_refuses_unrealizable(result: WordResult) -> Bool {
+fn word_refuses_unrealizable(result: std.machine_word.WordResult) -> Bool {
   match result {
-    WordRefused { cause: WordWidthUnrealizable { width: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+    std.machine_word.WordRefused { cause: std.machine_word.WordWidthUnrealizable { width: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn octet_projection_reads_what_was_admitted_holds() -> Bool {
-  match uint8_octets_of_ints(values: [0, 1, 255]) {
-    QualifiedOctetsReady { value: o } => qualified_octet_members(q: o) == [0, 1, 255]
-    QualifiedOctetsRefused { observed: _ } => false
+  match std.integer.uint8_octets_of_ints(values: [0, 1, 255]) {
+    std.integer.QualifiedOctetsReady { value: o } => std.integer.qualified_octet_members(q: o) == [0, 1, 255]
+    std.integer.QualifiedOctetsRefused { observed: _ } => false
   }
 }
 
 test fn octet_projection_passes_qualified_members_holds() -> Bool {
-  octets_of(result: word_to_octets(a: word32_or_zero(value: 255), endianness: BigEndian)) == [0, 0, 0, 255]
+  octets_of(result: std.machine_word.word_to_octets(a: word32_or_zero(value: 255), endianness: extdeps.toolchain.architecture_profile.BigEndian)) == [0, 0, 0, 255]
 }
 
 test fn base64_standard_tail_vector_survives_the_sealed_carrier_holds() -> Bool {
-  match base64_octets(values: [251, 255, 191]) {
-    QualifiedOctetsRefused { observed: _ } => false
-    QualifiedOctetsReady { value: q } => base64_encode(octets: q, variant: Standard) == "+/+/"
+  match std.encoding.base64_octets(values: [251, 255, 191]) {
+    std.integer.QualifiedOctetsRefused { observed: _ } => false
+    std.integer.QualifiedOctetsReady { value: q } => std.encoding.base64_encode(octets: q, variant: std.encoding.Standard) == "+/+/"
   }
 }
 
 test fn base64_urlsafe_tail_vector_survives_the_sealed_carrier_holds() -> Bool {
-  match base64_octets(values: [251, 255, 191]) {
-    QualifiedOctetsRefused { observed: _ } => false
-    QualifiedOctetsReady { value: q } => base64_encode(octets: q, variant: UrlSafe) == "-_-_"
+  match std.encoding.base64_octets(values: [251, 255, 191]) {
+    std.integer.QualifiedOctetsRefused { observed: _ } => false
+    std.integer.QualifiedOctetsReady { value: q } => std.encoding.base64_encode(octets: q, variant: std.encoding.UrlSafe) == "-_-_"
   }
 }
 
 test fn the_encoder_input_route_refuses_an_out_of_range_octet_holds() -> Bool {
-  match base64_octets(values: [251, 256, 191]) {
-    QualifiedOctetsRefused { observed: v } => v == 256
-    QualifiedOctetsReady { value: _ } => false
+  match std.encoding.base64_octets(values: [251, 256, 191]) {
+    std.integer.QualifiedOctetsRefused { observed: v } => v == 256
+    std.integer.QualifiedOctetsReady { value: _ } => false
   }
 }
 
@@ -627,138 +600,138 @@ fn operand_a() -> Int { 4042322160 }
 fn operand_b() -> Int { 267390960 }
 
 test fn native_and_row_agrees_with_the_definition_holds() -> Bool {
-  machine_word_apply(op: OperatorAnd, width: Width32, a: operand_a(), b: operand_b())
-    == word32_value_or(result: word_and(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorAnd, width: std.machine_word.Width32, a: operand_a(), b: operand_b())
+    == word32_value_or(result: std.machine_word.word_and(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
 }
 
 test fn native_or_row_agrees_with_the_definition_holds() -> Bool {
-  machine_word_apply(op: OperatorOr, width: Width32, a: operand_a(), b: operand_b())
-    == word32_value_or(result: word_or(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorOr, width: std.machine_word.Width32, a: operand_a(), b: operand_b())
+    == word32_value_or(result: std.machine_word.word_or(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
 }
 
 test fn native_xor_row_agrees_with_the_definition_holds() -> Bool {
-  machine_word_apply(op: OperatorXor, width: Width32, a: operand_a(), b: operand_b())
-    == word32_value_or(result: word_xor(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorXor, width: std.machine_word.Width32, a: operand_a(), b: operand_b())
+    == word32_value_or(result: std.machine_word.word_xor(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
 }
 
 test fn native_not_row_agrees_with_the_definition_holds() -> Bool {
-  machine_word_apply(op: OperatorNot, width: Width32, a: operand_a(), b: 0)
-    == word32_value_or(result: word_not(a: word32_or_zero(value: operand_a())), fallback: 0 - 1)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorNot, width: std.machine_word.Width32, a: operand_a(), b: 0)
+    == word32_value_or(result: std.machine_word.word_not(a: word32_or_zero(value: operand_a())), fallback: 0 - 1)
 }
 
 test fn native_shift_right_row_agrees_with_the_definition_holds() -> Bool {
-  machine_word_apply(op: OperatorShiftRight, width: Width32, a: operand_a(), b: 7)
-    == word32_value_or(result: word_shift_right(a: word32_or_zero(value: operand_a()), amount: 7), fallback: 0 - 1)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorShiftRight, width: std.machine_word.Width32, a: operand_a(), b: 7)
+    == word32_value_or(result: std.machine_word.word_shift_right(a: word32_or_zero(value: operand_a()), amount: 7), fallback: 0 - 1)
 }
 
 test fn native_shift_left_row_agrees_with_the_definition_holds() -> Bool {
-  machine_word_apply(op: OperatorShiftLeft, width: Width32, a: operand_a(), b: 7)
-    == word32_value_or(result: word_shift_left(a: word32_or_zero(value: operand_a()), amount: 7), fallback: 0 - 1)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorShiftLeft, width: std.machine_word.Width32, a: operand_a(), b: 7)
+    == word32_value_or(result: std.machine_word.word_shift_left(a: word32_or_zero(value: operand_a()), amount: 7), fallback: 0 - 1)
 }
 
 test fn native_rotate_right_row_agrees_with_the_definition_holds() -> Bool {
-  machine_word_apply(op: OperatorRotateRight, width: Width32, a: operand_a(), b: 7)
-    == word32_value_or(result: word_rotate_right(a: word32_or_zero(value: operand_a()), amount: 7), fallback: 0 - 1)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorRotateRight, width: std.machine_word.Width32, a: operand_a(), b: 7)
+    == word32_value_or(result: std.machine_word.word_rotate_right(a: word32_or_zero(value: operand_a()), amount: 7), fallback: 0 - 1)
 }
 
 test fn native_add_wrapping_row_agrees_with_the_definition_holds() -> Bool {
-  machine_word_apply(op: OperatorAddWrapping, width: Width32, a: operand_a(), b: operand_b())
-    == word32_value_or(result: word_wrapping_add(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorAddWrapping, width: std.machine_word.Width32, a: operand_a(), b: operand_b())
+    == word32_value_or(result: std.machine_word.word_wrapping_add(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
 }
 
 test fn a_wrong_row_would_disagree_with_the_definition_holds() -> Bool {
-  machine_word_apply(op: OperatorOr, width: Width32, a: operand_a(), b: operand_b())
-    != word32_value_or(result: word_xor(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
-    && machine_word_apply(op: OperatorShiftRight, width: Width32, a: operand_a(), b: 7)
-      != word32_value_or(result: word_rotate_right(a: word32_or_zero(value: operand_a()), amount: 7), fallback: 0 - 1)
-    && machine_word_apply(op: OperatorAnd, width: Width32, a: operand_a(), b: operand_b())
-      != word32_value_or(result: word_or(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorOr, width: std.machine_word.Width32, a: operand_a(), b: operand_b())
+    != word32_value_or(result: std.machine_word.word_xor(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorShiftRight, width: std.machine_word.Width32, a: operand_a(), b: 7)
+      != word32_value_or(result: std.machine_word.word_rotate_right(a: word32_or_zero(value: operand_a()), amount: 7), fallback: 0 - 1)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorAnd, width: std.machine_word.Width32, a: operand_a(), b: operand_b())
+      != word32_value_or(result: std.machine_word.word_or(a: word32_or_zero(value: operand_a()), b: word32_or_zero(value: operand_b())), fallback: 0 - 1)
 }
 
-fn word_at(width: WordWidth, value: Int) -> Word {
-  match word_of_int(width: width, value: value) {
-    WordReady { word: w } => w
-    WordRefused { cause: _ } => Word { width: width, value: 0 }
+fn word_at(width: std.machine_word.WordWidth, value: Int) -> std.machine_word.Word {
+  match std.machine_word.word_of_int(width: width, value: value) {
+    std.machine_word.WordReady { word: w } => w
+    std.machine_word.WordRefused { cause: _ } => std.machine_word.Word { width: width, value: 0 }
   }
 }
 
-fn checked_value(result: WordResult) -> Int {
+fn checked_value(result: std.machine_word.WordResult) -> Int {
   word32_value_or(result: result, fallback: 0 - 1)
 }
 
-fn refused_overflow(result: WordResult) -> Bool {
+fn refused_overflow(result: std.machine_word.WordResult) -> Bool {
   match result {
-    WordRefused { cause: WordOverflow { width: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+    std.machine_word.WordRefused { cause: std.machine_word.WordOverflow { width: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn checked_add_of_255_and_1_at_width8_overflows() -> Bool {
-  refused_overflow(result: word_checked_add(a: word_at(width: Width8, value: 255), b: word_at(width: Width8, value: 1)))
-    && checked_value(result: word_checked_add(a: word_at(width: Width8, value: 254), b: word_at(width: Width8, value: 1))) == 255
+  refused_overflow(result: std.machine_word.word_checked_add(a: word_at(width: std.machine_word.Width8, value: 255), b: word_at(width: std.machine_word.Width8, value: 1)))
+    && checked_value(result: std.machine_word.word_checked_add(a: word_at(width: std.machine_word.Width8, value: 254), b: word_at(width: std.machine_word.Width8, value: 1))) == 255
 }
 
 test fn wrapping_add_of_255_and_1_at_width8_is_zero() -> Bool {
-  checked_value(result: word_wrapping_add(a: word_at(width: Width8, value: 255), b: word_at(width: Width8, value: 1))) == 0
+  checked_value(result: std.machine_word.word_wrapping_add(a: word_at(width: std.machine_word.Width8, value: 255), b: word_at(width: std.machine_word.Width8, value: 1))) == 0
 }
 
 test fn checked_add_at_the_top_of_width32_overflows_where_wrapping_wraps() -> Bool {
-  refused_overflow(result: word_checked_add(a: word_at(width: Width32, value: 4294967295), b: word_at(width: Width32, value: 1)))
-    && checked_value(result: word_wrapping_add(a: word_at(width: Width32, value: 4294967295), b: word_at(width: Width32, value: 1))) == 0
+  refused_overflow(result: std.machine_word.word_checked_add(a: word_at(width: std.machine_word.Width32, value: 4294967295), b: word_at(width: std.machine_word.Width32, value: 1)))
+    && checked_value(result: std.machine_word.word_wrapping_add(a: word_at(width: std.machine_word.Width32, value: 4294967295), b: word_at(width: std.machine_word.Width32, value: 1))) == 0
 }
 
 test fn checked_subtract_below_zero_is_a_negative_result_not_a_wrap() -> Bool {
-  match word_checked_subtract(a: word_at(width: Width8, value: 3), b: word_at(width: Width8, value: 4)) {
-    WordRefused { cause: WordNegativeResult { width: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_checked_subtract(a: word_at(width: std.machine_word.Width8, value: 3), b: word_at(width: std.machine_word.Width8, value: 4)) {
+    std.machine_word.WordRefused { cause: std.machine_word.WordNegativeResult { width: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
-    && checked_value(result: word_checked_subtract(a: word_at(width: Width8, value: 4), b: word_at(width: Width8, value: 4))) == 0
-    && checked_value(result: word_wrapping_subtract(a: word_at(width: Width8, value: 3), b: word_at(width: Width8, value: 4))) == 255
+    && checked_value(result: std.machine_word.word_checked_subtract(a: word_at(width: std.machine_word.Width8, value: 4), b: word_at(width: std.machine_word.Width8, value: 4))) == 0
+    && checked_value(result: std.machine_word.word_wrapping_subtract(a: word_at(width: std.machine_word.Width8, value: 3), b: word_at(width: std.machine_word.Width8, value: 4))) == 255
 }
 
 test fn checked_multiply_refuses_at_the_edge_and_never_forms_the_product() -> Bool {
-  refused_overflow(result: word_checked_multiply(a: word_at(width: Width8, value: 16), b: word_at(width: Width8, value: 16)))
-    && checked_value(result: word_checked_multiply(a: word_at(width: Width8, value: 15), b: word_at(width: Width8, value: 17))) == 255
-    && refused_overflow(result: word_checked_multiply(a: word_at(width: Width32, value: 4294967295), b: word_at(width: Width32, value: 4294967295)))
-    && checked_value(result: word_checked_multiply(a: word_at(width: Width32, value: 65535), b: word_at(width: Width32, value: 65537))) == 4294967295
-    && checked_value(result: word_checked_multiply(a: word_at(width: Width32, value: 4294967295), b: word_at(width: Width32, value: 0))) == 0
-    && checked_value(result: word_wrapping_multiply(a: word_at(width: Width8, value: 16), b: word_at(width: Width8, value: 16))) == 0
+  refused_overflow(result: std.machine_word.word_checked_multiply(a: word_at(width: std.machine_word.Width8, value: 16), b: word_at(width: std.machine_word.Width8, value: 16)))
+    && checked_value(result: std.machine_word.word_checked_multiply(a: word_at(width: std.machine_word.Width8, value: 15), b: word_at(width: std.machine_word.Width8, value: 17))) == 255
+    && refused_overflow(result: std.machine_word.word_checked_multiply(a: word_at(width: std.machine_word.Width32, value: 4294967295), b: word_at(width: std.machine_word.Width32, value: 4294967295)))
+    && checked_value(result: std.machine_word.word_checked_multiply(a: word_at(width: std.machine_word.Width32, value: 65535), b: word_at(width: std.machine_word.Width32, value: 65537))) == 4294967295
+    && checked_value(result: std.machine_word.word_checked_multiply(a: word_at(width: std.machine_word.Width32, value: 4294967295), b: word_at(width: std.machine_word.Width32, value: 0))) == 0
+    && checked_value(result: std.machine_word.word_wrapping_multiply(a: word_at(width: std.machine_word.Width8, value: 16), b: word_at(width: std.machine_word.Width8, value: 16))) == 0
 }
 
-fn refused_divides_by_zero(result: WordResult) -> Bool {
+fn refused_divides_by_zero(result: std.machine_word.WordResult) -> Bool {
   match result {
-    WordRefused { cause: WordDividesByZero { width: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+    std.machine_word.WordRefused { cause: std.machine_word.WordDividesByZero { width: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn checked_divide_and_remainder_refuse_a_zero_divisor_and_otherwise_answer() -> Bool {
-  refused_divides_by_zero(result: word_checked_divide(a: word_at(width: Width8, value: 5), b: word_at(width: Width8, value: 0)))
-    && refused_divides_by_zero(result: word_checked_remainder(a: word_at(width: Width8, value: 5), b: word_at(width: Width8, value: 0)))
-    && checked_value(result: word_checked_divide(a: word_at(width: Width8, value: 7), b: word_at(width: Width8, value: 2))) == 3
-    && checked_value(result: word_checked_remainder(a: word_at(width: Width8, value: 7), b: word_at(width: Width8, value: 2))) == 1
+  refused_divides_by_zero(result: std.machine_word.word_checked_divide(a: word_at(width: std.machine_word.Width8, value: 5), b: word_at(width: std.machine_word.Width8, value: 0)))
+    && refused_divides_by_zero(result: std.machine_word.word_checked_remainder(a: word_at(width: std.machine_word.Width8, value: 5), b: word_at(width: std.machine_word.Width8, value: 0)))
+    && checked_value(result: std.machine_word.word_checked_divide(a: word_at(width: std.machine_word.Width8, value: 7), b: word_at(width: std.machine_word.Width8, value: 2))) == 3
+    && checked_value(result: std.machine_word.word_checked_remainder(a: word_at(width: std.machine_word.Width8, value: 7), b: word_at(width: std.machine_word.Width8, value: 2))) == 1
 }
 
 test fn checked_operands_of_different_widths_refuse_rather_than_widen() -> Bool {
-  match word_checked_add(a: word_at(width: Width8, value: 1), b: word_at(width: Width32, value: 1)) {
-    WordRefused { cause: WordWidthMismatch { left: _, right: _ } } => true
-    WordRefused { cause: _ } => false
-    WordReady { word: _ } => false
+  match std.machine_word.word_checked_add(a: word_at(width: std.machine_word.Width8, value: 1), b: word_at(width: std.machine_word.Width32, value: 1)) {
+    std.machine_word.WordRefused { cause: std.machine_word.WordWidthMismatch { left: _, right: _ } } => true
+    std.machine_word.WordRefused { cause: _ } => false
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn checked_arithmetic_at_width64_refuses_as_unrealizable() -> Bool {
-  match word_checked_add(a: Word { width: Width64, value: 0 }, b: Word { width: Width64, value: 0 }) {
-    WordRefused { cause: _ } => true
-    WordReady { word: _ } => false
+  match std.machine_word.word_checked_add(a: (std.machine_word.Word { width: std.machine_word.Width64, value: 0 }), b: (std.machine_word.Word { width: std.machine_word.Width64, value: 0 })) {
+    std.machine_word.WordRefused { cause: _ } => true
+    std.machine_word.WordReady { word: _ } => false
   }
 }
 
 test fn the_width32_wrapping_product_is_computed_where_forming_the_product_cannot() -> Bool {
-  checked_value(result: word_wrapping_multiply(a: word_at(width: Width32, value: 4294967295), b: word_at(width: Width32, value: 4294967295))) == 1
-    && checked_value(result: word_wrapping_multiply(a: word_at(width: Width32, value: 4294967295), b: word_at(width: Width32, value: 3735928559))) == 559038737
-    && refused_overflow(result: word_checked_multiply(a: word_at(width: Width32, value: 4294967295), b: word_at(width: Width32, value: 4294967295)))
+  checked_value(result: std.machine_word.word_wrapping_multiply(a: word_at(width: std.machine_word.Width32, value: 4294967295), b: word_at(width: std.machine_word.Width32, value: 4294967295))) == 1
+    && checked_value(result: std.machine_word.word_wrapping_multiply(a: word_at(width: std.machine_word.Width32, value: 4294967295), b: word_at(width: std.machine_word.Width32, value: 3735928559))) == 559038737
+    && refused_overflow(result: std.machine_word.word_checked_multiply(a: word_at(width: std.machine_word.Width32, value: 4294967295), b: word_at(width: std.machine_word.Width32, value: 4294967295)))
 }

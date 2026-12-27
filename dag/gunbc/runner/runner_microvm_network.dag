@@ -1,47 +1,7 @@
 module gunbc.runner.runner_microvm_network
 
-import std.types { String, NonEmptyStr, Bool, Int, List, Port, brand }
-import std.algebra { trim }
-import std.nat { Nat }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.content_hash { Sha256Digest, sha256_hex_digest, content_hash_eq_cryptographic }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address, render_ipv4_address, render_ipv4_cidr, Ipv4Prefix, ipv4_prefix, render_ipv4_prefix, ipv4_address_eq }
-import extdeps.network.mac { Eui48Address, mac_address, render_mac_address, MacAddressScope, LocallyAdministered, mac_address_scope }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal, runner_slot_storage_key }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_microvm_network_shape { RunnerMicroVmNetworking, GuestNetworkTap }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation, InstallFile, SystemdReloadUnit, SystemdRestartUnit,
-  SystemdDaemonReload, SystemdEnableUnit, ReadNftTable, EnsureOwnedDirectory,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_nft_binary_path }
-import gunbc.network_citizenship { non_internet_ipv4_destinations, fleet_public_resolver }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, SystemdInstallSection, Installable,
-  Description, After, Wants, ServiceType, SystemdServiceMode, OneshotMode, RemainAfterExit, ExecStart, WantedBy,
-  serialize_systemd_unit_file,
-}
-import extdeps.nftables.ruleset {
-  NftTable, NftChain, NftRule, NftMatch, NftFamily, NftInet, NftHook, NftForward, NftPostrouting,
-  NftChainPriority, NftPriorityFilter, NftPrioritySrcnat, NftPriorityRaw, NftPrerouting, NftInput, NftOutput, NftInputInterface, NftPolicy, NftPolicyAccept, NftPolicyDrop,
-  NftChainType, NftTypeFilter, NftTypeNat,
-  NftVerdict, NftAccept, NftDrop, NftMasquerade,
-  NftInputInterfaceWildcard, NftOutputInterfaceWildcard, NftSourceAddressPrefix,
-  NftConnectionTrackingEstablished, nft_table_wire, nft_family_wire,
-  NftDestinationAddressPrefix, NftTransportDestinationPort, NftNetworkProtocolIpv6,
-  NftTransport, NftTcp, NftUdp, nft_list_table_command,
-}
-import extdeps.exec.command { ArgvCommand }
-import extdeps.iproute2.ip_neigh { ip_neigh_flush_command, ip_neigh_show_command }
-import extdeps.tools.conntrack {
-  conntrack_delete_command, conntrack_list_command, ConntrackOriginalSource, ConntrackOriginalDestination,
-  conntrack_list_expectations_command,
-}
-import extdeps.access.posix { FileMode }
-import gunbc.managed_directory { declared_directory_mode, DirectoryOwnerAllEveryoneTraverse }
 
-data runner_microvm_network_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_network_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 data runner_microvm_network_prefix_length: Int = 30
 
@@ -54,19 +14,19 @@ data runner_microvm_network_host_octet4: Int = 1
 data runner_microvm_network_guest_octet4: Int = 2
 
 type RunnerSlotNetwork {
-  tap_device: NonEmptyStr
-  host_address: Ipv4Address
-  guest_address: Ipv4Address
-  guest_mac: Eui48Address
+  tap_device: std.types.NonEmptyStr
+  host_address: extdeps.network.ipv4.Ipv4Address
+  guest_address: extdeps.network.ipv4.Ipv4Address
+  guest_mac: extdeps.network.mac.Eui48Address
   prefix_length: Int
 }
 
-fn runner_slot_tap_device_name(slot: RunnerSlotIdentity) -> NonEmptyStr {
-  join(["gunbc-tap", to_string(slot.slot_index)], "") as NonEmptyStr
+fn runner_slot_tap_device_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.NonEmptyStr {
+  join(["gunbc-tap", to_string(slot.slot_index)], "") as std.types.NonEmptyStr
 }
 
-fn runner_slot_host_address(slot: RunnerSlotIdentity) -> Ipv4Address {
-  ipv4_address(
+fn runner_slot_host_address(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(
     octet1: runner_microvm_network_octet1,
     octet2: runner_microvm_network_octet2,
     octet3: slot.slot_index,
@@ -74,8 +34,8 @@ fn runner_slot_host_address(slot: RunnerSlotIdentity) -> Ipv4Address {
   )
 }
 
-fn runner_slot_guest_address(slot: RunnerSlotIdentity) -> Ipv4Address {
-  ipv4_address(
+fn runner_slot_guest_address(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(
     octet1: runner_microvm_network_octet1,
     octet2: runner_microvm_network_octet2,
     octet3: slot.slot_index,
@@ -83,8 +43,8 @@ fn runner_slot_guest_address(slot: RunnerSlotIdentity) -> Ipv4Address {
   )
 }
 
-fn runner_slot_guest_mac(slot: RunnerSlotIdentity) -> Eui48Address {
-  mac_address(
+fn runner_slot_guest_mac(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(
     octet1: 2,
     octet2: 0,
     octet3: 0,
@@ -94,7 +54,7 @@ fn runner_slot_guest_mac(slot: RunnerSlotIdentity) -> Eui48Address {
   )
 }
 
-fn runner_slot_network(slot: RunnerSlotIdentity) -> RunnerSlotNetwork {
+fn runner_slot_network(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> RunnerSlotNetwork {
   RunnerSlotNetwork {
     tap_device: runner_slot_tap_device_name(slot: slot),
     host_address: runner_slot_host_address(slot: slot),
@@ -104,10 +64,10 @@ fn runner_slot_network(slot: RunnerSlotIdentity) -> RunnerSlotNetwork {
   }
 }
 
-fn runner_slot_network_as_microvm_networking(net: RunnerSlotNetwork) -> RunnerMicroVmNetworking {
-  GuestNetworkTap {
+fn runner_slot_network_as_microvm_networking(net: RunnerSlotNetwork) -> gunbc.runner.runner_microvm_network_shape.RunnerMicroVmNetworking {
+  gunbc.runner.runner_microvm_network_shape.GuestNetworkTap {
     device: net.tap_device,
-    guest_mac: render_mac_address(addr: net.guest_mac),
+    guest_mac: extdeps.network.mac.render_mac_address(addr: net.guest_mac),
   }
 }
 
@@ -129,8 +89,8 @@ fn octet_mask_bits(prefix: Int, index: Int) -> Int {
   if remaining <= 0 { 0 } else if remaining >= 8 { 8 } else { remaining }
 }
 
-fn netmask_of_prefix(prefix: Int) -> Ipv4Address {
-  ipv4_address(
+fn netmask_of_prefix(prefix: Int) -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(
     octet1: mask_octet(bits: octet_mask_bits(prefix: prefix, index: 1)),
     octet2: mask_octet(bits: octet_mask_bits(prefix: prefix, index: 2)),
     octet3: mask_octet(bits: octet_mask_bits(prefix: prefix, index: 3)),
@@ -138,33 +98,33 @@ fn netmask_of_prefix(prefix: Int) -> Ipv4Address {
   )
 }
 
-data runner_microvm_network_guest_interface: NonEmptyStr = "eth0" as NonEmptyStr
+data runner_microvm_network_guest_interface: std.types.NonEmptyStr = "eth0" as std.types.NonEmptyStr
 
-data runner_microvm_network_autoconf_off: NonEmptyStr = "off" as NonEmptyStr
+data runner_microvm_network_autoconf_off: std.types.NonEmptyStr = "off" as std.types.NonEmptyStr
 
 fn runner_slot_guest_ip_boot_arg(net: RunnerSlotNetwork) -> String {
   join([
     "ip=",
-    render_ipv4_address(addr: net.guest_address) as String,
+    extdeps.network.ipv4.render_ipv4_address(addr: net.guest_address) as String,
     "::",
-    render_ipv4_address(addr: net.host_address) as String,
+    extdeps.network.ipv4.render_ipv4_address(addr: net.host_address) as String,
     ":",
-    render_ipv4_address(addr: netmask_of_prefix(prefix: net.prefix_length)) as String,
+    extdeps.network.ipv4.render_ipv4_address(addr: netmask_of_prefix(prefix: net.prefix_length)) as String,
     "::",
     runner_microvm_network_guest_interface as String,
     ":",
     runner_microvm_network_autoconf_off as String,
     ":",
-    render_ipv4_address(addr: runner_microvm_guest_resolver()) as String,
+    extdeps.network.ipv4.render_ipv4_address(addr: runner_microvm_guest_resolver()) as String,
   ], "")
 }
 
-data runner_microvm_tap_device_prefix: NonEmptyStr = "gunbc-tap" as NonEmptyStr
+data runner_microvm_tap_device_prefix: std.types.NonEmptyStr = "gunbc-tap" as std.types.NonEmptyStr
 
 data runner_microvm_network_supernet_prefix: Int = 16
 
-fn runner_microvm_network_supernet_address() -> Ipv4Address {
-  ipv4_address(
+fn runner_microvm_network_supernet_address() -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(
     octet1: runner_microvm_network_octet1,
     octet2: runner_microvm_network_octet2,
     octet3: 0,
@@ -172,32 +132,32 @@ fn runner_microvm_network_supernet_address() -> Ipv4Address {
   )
 }
 
-fn runner_microvm_network_supernet() -> NonEmptyStr {
+fn runner_microvm_network_supernet() -> std.types.NonEmptyStr {
   join([
-    render_ipv4_address(addr: runner_microvm_network_supernet_address()) as String,
+    extdeps.network.ipv4.render_ipv4_address(addr: runner_microvm_network_supernet_address()) as String,
     "/",
     to_string(runner_microvm_network_supernet_prefix),
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-data runner_microvm_nft_table_name: NonEmptyStr = "gunbc_microvm" as NonEmptyStr
+data runner_microvm_nft_table_name: std.types.NonEmptyStr = "gunbc_microvm" as std.types.NonEmptyStr
 
-fn runner_microvm_forward_chain(host: HostEgressGrain) -> NftChain {
-  NftChain {
-    name: "forward" as NonEmptyStr,
-    chain_type: NftTypeFilter,
-    hook: NftForward,
-    priority: NftPriorityFilter,
+fn runner_microvm_forward_chain(host: HostEgressGrain) -> extdeps.nftables.ruleset.NftChain {
+  extdeps.nftables.ruleset.NftChain {
+    name: "forward" as std.types.NonEmptyStr,
+    chain_type: extdeps.nftables.ruleset.NftTypeFilter,
+    hook: extdeps.nftables.ruleset.NftForward,
+    priority: extdeps.nftables.ruleset.NftPriorityFilter,
     policy: forward_chain_policy(g: host.forward),
     rules: concat(
       concat(
         [
-          NftRule {
+          extdeps.nftables.ruleset.NftRule {
             matches: [
-              NftInputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix },
-              NftOutputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix },
+              extdeps.nftables.ruleset.NftInputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix },
+              extdeps.nftables.ruleset.NftOutputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix },
             ],
-            verdict: NftDrop,
+            verdict: extdeps.nftables.ruleset.NftDrop,
           },
         ],
         tap_bound_ipv6_rules(v: host.ipv6),
@@ -209,20 +169,20 @@ fn runner_microvm_forward_chain(host: HostEgressGrain) -> NftChain {
 
 type ForwardDenyGrain
   = HostChainDefaultDrop
-  | TapScopedFinalDrop { chain_policy_reason: NonEmptyStr }
+  | TapScopedFinalDrop { chain_policy_reason: std.types.NonEmptyStr }
 
 type IpV6Standing
   = IpV6DisabledOnDataPath
   | IpV6DefaultDenyRuleset
-  | IpV6Unaddressed { risk: NonEmptyStr }
+  | IpV6Unaddressed { risk: std.types.NonEmptyStr }
 
 type GuestEgressDestination
   = AnyUndeniedDestination
-  | NamedDestination { address: Ipv4Address }
+  | NamedDestination { address: extdeps.network.ipv4.Ipv4Address }
 
 type GuestEgressGrant {
-  transport: NftTransport
-  port: Port
+  transport: extdeps.nftables.ruleset.NftTransport
+  port: std.types.Port
   destination: GuestEgressDestination
 }
 
@@ -233,90 +193,90 @@ type HostEgressGrain {
 }
 
 type GuestEgressPolicy {
-  denied_destinations: List<Ipv4Prefix>
-  grants: List<GuestEgressGrant>
+  denied_destinations: std.types.List<extdeps.network.ipv4.Ipv4Prefix>
+  grants: std.types.List<GuestEgressGrant>
 }
 
-fn runner_microvm_guest_resolver() -> Ipv4Address {
-  fleet_public_resolver()
+fn runner_microvm_guest_resolver() -> extdeps.network.ipv4.Ipv4Address {
+  gunbc.network_citizenship.fleet_public_resolver()
 }
 
 data runner_microvm_shared_host_grain: HostEgressGrain = HostEgressGrain {
   forward: TapScopedFinalDrop {
-    chain_policy_reason: "other tables hook forward on srvN (dockerd on srv2) and every table runs with any drop winning, so a chain-level drop would drop traffic this fleet does not own" as NonEmptyStr,
+    chain_policy_reason: "other tables hook forward on srvN (dockerd on srv2) and every table runs with any drop winning, so a chain-level drop would drop traffic this fleet does not own" as std.types.NonEmptyStr,
   },
   input: TapScopedFinalDrop {
-    chain_policy_reason: "the shared hosts run their own services and other tables hook input, so a chain-level drop would cut traffic this fleet does not own" as NonEmptyStr,
+    chain_policy_reason: "the shared hosts run their own services and other tables hook input, so a chain-level drop would cut traffic this fleet does not own" as std.types.NonEmptyStr,
   },
   ipv6: IpV6DefaultDenyRuleset,
 }
 
-data runner_microvm_guest_dns_port: Port = 53
+data runner_microvm_guest_dns_port: std.types.Port = 53
 
-data runner_microvm_guest_tls_port: Port = 443
+data runner_microvm_guest_tls_port: std.types.Port = 443
 
 data runner_microvm_guest_egress_policy: GuestEgressPolicy = GuestEgressPolicy {
-  denied_destinations: non_internet_ipv4_destinations,
+  denied_destinations: gunbc.network_citizenship.non_internet_ipv4_destinations,
   grants: [
-    GuestEgressGrant { transport: NftUdp, port: runner_microvm_guest_dns_port, destination: NamedDestination { address: runner_microvm_guest_resolver() } },
-    GuestEgressGrant { transport: NftTcp, port: runner_microvm_guest_dns_port, destination: NamedDestination { address: runner_microvm_guest_resolver() } },
-    GuestEgressGrant { transport: NftTcp, port: runner_microvm_guest_tls_port, destination: AnyUndeniedDestination },
+    GuestEgressGrant { transport: extdeps.nftables.ruleset.NftUdp, port: runner_microvm_guest_dns_port, destination: NamedDestination { address: runner_microvm_guest_resolver() } },
+    GuestEgressGrant { transport: extdeps.nftables.ruleset.NftTcp, port: runner_microvm_guest_dns_port, destination: NamedDestination { address: runner_microvm_guest_resolver() } },
+    GuestEgressGrant { transport: extdeps.nftables.ruleset.NftTcp, port: runner_microvm_guest_tls_port, destination: AnyUndeniedDestination },
   ],
 }
 
-fn from_guest_tap(m: List<NftMatch>, verdict: NftVerdict) -> NftRule {
-  NftRule {
-    matches: concat([NftInputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix }], m),
+fn from_guest_tap(m: std.types.List<extdeps.nftables.ruleset.NftMatch>, verdict: extdeps.nftables.ruleset.NftVerdict) -> extdeps.nftables.ruleset.NftRule {
+  extdeps.nftables.ruleset.NftRule {
+    matches: concat([extdeps.nftables.ruleset.NftInputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix }], m),
     verdict: verdict,
   }
 }
 
-fn grant_destination_matches(d: GuestEgressDestination) -> List<NftMatch> {
+fn grant_destination_matches(d: GuestEgressDestination) -> std.types.List<extdeps.nftables.ruleset.NftMatch> {
   match d {
     AnyUndeniedDestination => []
     NamedDestination { address: a } =>
-      [NftDestinationAddressPrefix { cidr: render_ipv4_cidr(addr: a, prefix: 32) }]
+      [extdeps.nftables.ruleset.NftDestinationAddressPrefix { cidr: extdeps.network.ipv4.render_ipv4_cidr(addr: a, prefix: 32) }]
   }
 }
 
-fn grant_rule(g: GuestEgressGrant) -> NftRule {
+fn grant_rule(g: GuestEgressGrant) -> extdeps.nftables.ruleset.NftRule {
   from_guest_tap(
-    m: concat(grant_destination_matches(d: g.destination), [NftTransportDestinationPort { transport: g.transport, port: g.port }]),
-    verdict: NftAccept,
+    m: concat(grant_destination_matches(d: g.destination), [extdeps.nftables.ruleset.NftTransportDestinationPort { transport: g.transport, port: g.port }]),
+    verdict: extdeps.nftables.ruleset.NftAccept,
   )
 }
 
-fn final_drop_rules(g: ForwardDenyGrain) -> List<NftRule> {
+fn final_drop_rules(g: ForwardDenyGrain) -> std.types.List<extdeps.nftables.ruleset.NftRule> {
   match g {
     TapScopedFinalDrop { chain_policy_reason: _ } => [
-      from_guest_tap(m: [], verdict: NftDrop),
-      NftRule { matches: [NftOutputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix }], verdict: NftDrop },
+      from_guest_tap(m: [], verdict: extdeps.nftables.ruleset.NftDrop),
+      extdeps.nftables.ruleset.NftRule { matches: [extdeps.nftables.ruleset.NftOutputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix }], verdict: extdeps.nftables.ruleset.NftDrop },
     ]
     HostChainDefaultDrop => []
   }
 }
 
-fn forward_chain_policy(g: ForwardDenyGrain) -> NftPolicy {
+fn forward_chain_policy(g: ForwardDenyGrain) -> extdeps.nftables.ruleset.NftPolicy {
   match g {
-    TapScopedFinalDrop { chain_policy_reason: _ } => NftPolicyAccept
-    HostChainDefaultDrop => NftPolicyDrop
+    TapScopedFinalDrop { chain_policy_reason: _ } => extdeps.nftables.ruleset.NftPolicyAccept
+    HostChainDefaultDrop => extdeps.nftables.ruleset.NftPolicyDrop
   }
 }
 
-fn guest_egress_rules(p: GuestEgressPolicy, host: HostEgressGrain) -> List<NftRule> {
+fn guest_egress_rules(p: GuestEgressPolicy, host: HostEgressGrain) -> std.types.List<extdeps.nftables.ruleset.NftRule> {
   concat(
     concat(
       concat(
         concat(
           [
-            NftRule {
-              matches: [NftOutputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix }, NftConnectionTrackingEstablished],
-              verdict: NftAccept,
+            extdeps.nftables.ruleset.NftRule {
+              matches: [extdeps.nftables.ruleset.NftOutputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix }, extdeps.nftables.ruleset.NftConnectionTrackingEstablished],
+              verdict: extdeps.nftables.ruleset.NftAccept,
             },
           ],
-          map(p.denied_destinations, c => from_guest_tap(m: [NftDestinationAddressPrefix { cidr: render_ipv4_prefix(p: c) }], verdict: NftDrop)),
+          map(p.denied_destinations, c => from_guest_tap(m: [extdeps.nftables.ruleset.NftDestinationAddressPrefix { cidr: extdeps.network.ipv4.render_ipv4_prefix(p: c) }], verdict: extdeps.nftables.ruleset.NftDrop)),
         ),
-        [from_guest_tap(m: [NftConnectionTrackingEstablished], verdict: NftAccept)],
+        [from_guest_tap(m: [extdeps.nftables.ruleset.NftConnectionTrackingEstablished], verdict: extdeps.nftables.ruleset.NftAccept)],
       ),
       map(p.grants, g => grant_rule(g: g)),
     ),
@@ -324,20 +284,20 @@ fn guest_egress_rules(p: GuestEgressPolicy, host: HostEgressGrain) -> List<NftRu
   )
 }
 
-fn raw_ipv6_rules(v: IpV6Standing) -> List<NftRule> {
+fn raw_ipv6_rules(v: IpV6Standing) -> std.types.List<extdeps.nftables.ruleset.NftRule> {
   match v {
-    IpV6DefaultDenyRuleset => [from_guest_tap(m: [NftNetworkProtocolIpv6], verdict: NftDrop)]
+    IpV6DefaultDenyRuleset => [from_guest_tap(m: [extdeps.nftables.ruleset.NftNetworkProtocolIpv6], verdict: extdeps.nftables.ruleset.NftDrop)]
     IpV6DisabledOnDataPath => []
     IpV6Unaddressed { risk: _ } => []
   }
 }
 
-fn tap_bound_ipv6_rules(v: IpV6Standing) -> List<NftRule> {
+fn tap_bound_ipv6_rules(v: IpV6Standing) -> std.types.List<extdeps.nftables.ruleset.NftRule> {
   match v {
     IpV6DefaultDenyRuleset => [
-      NftRule {
-        matches: [NftOutputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix }, NftNetworkProtocolIpv6],
-        verdict: NftDrop,
+      extdeps.nftables.ruleset.NftRule {
+        matches: [extdeps.nftables.ruleset.NftOutputInterfaceWildcard { prefix: runner_microvm_tap_device_prefix }, extdeps.nftables.ruleset.NftNetworkProtocolIpv6],
+        verdict: extdeps.nftables.ruleset.NftDrop,
       },
     ]
     IpV6DisabledOnDataPath => []
@@ -345,81 +305,81 @@ fn tap_bound_ipv6_rules(v: IpV6Standing) -> List<NftRule> {
   }
 }
 
-fn runner_microvm_output_chain(host: HostEgressGrain) -> NftChain {
-  NftChain {
-    name: "output" as NonEmptyStr,
-    chain_type: NftTypeFilter,
-    hook: NftOutput,
-    priority: NftPriorityFilter,
-    policy: NftPolicyAccept,
+fn runner_microvm_output_chain(host: HostEgressGrain) -> extdeps.nftables.ruleset.NftChain {
+  extdeps.nftables.ruleset.NftChain {
+    name: "output" as std.types.NonEmptyStr,
+    chain_type: extdeps.nftables.ruleset.NftTypeFilter,
+    hook: extdeps.nftables.ruleset.NftOutput,
+    priority: extdeps.nftables.ruleset.NftPriorityFilter,
+    policy: extdeps.nftables.ruleset.NftPolicyAccept,
     rules: tap_bound_ipv6_rules(v: host.ipv6),
   }
 }
 
-fn input_chain_rules(g: ForwardDenyGrain) -> List<NftRule> {
+fn input_chain_rules(g: ForwardDenyGrain) -> std.types.List<extdeps.nftables.ruleset.NftRule> {
   concat(
     match g {
       HostChainDefaultDrop => [
-        NftRule { matches: [NftInputInterface { device: "lo" as NonEmptyStr }], verdict: NftAccept },
-        NftRule { matches: [NftConnectionTrackingEstablished], verdict: NftAccept },
+        extdeps.nftables.ruleset.NftRule { matches: [extdeps.nftables.ruleset.NftInputInterface { device: "lo" as std.types.NonEmptyStr }], verdict: extdeps.nftables.ruleset.NftAccept },
+        extdeps.nftables.ruleset.NftRule { matches: [extdeps.nftables.ruleset.NftConnectionTrackingEstablished], verdict: extdeps.nftables.ruleset.NftAccept },
       ]
       TapScopedFinalDrop { chain_policy_reason: _ } => []
     },
     [
-      from_guest_tap(m: [NftConnectionTrackingEstablished], verdict: NftAccept),
-      from_guest_tap(m: [], verdict: NftDrop),
+      from_guest_tap(m: [extdeps.nftables.ruleset.NftConnectionTrackingEstablished], verdict: extdeps.nftables.ruleset.NftAccept),
+      from_guest_tap(m: [], verdict: extdeps.nftables.ruleset.NftDrop),
     ],
   )
 }
 
-fn runner_microvm_input_chain(host: HostEgressGrain) -> NftChain {
-  NftChain {
-    name: "input" as NonEmptyStr,
-    chain_type: NftTypeFilter,
-    hook: NftInput,
-    priority: NftPriorityFilter,
+fn runner_microvm_input_chain(host: HostEgressGrain) -> extdeps.nftables.ruleset.NftChain {
+  extdeps.nftables.ruleset.NftChain {
+    name: "input" as std.types.NonEmptyStr,
+    chain_type: extdeps.nftables.ruleset.NftTypeFilter,
+    hook: extdeps.nftables.ruleset.NftInput,
+    priority: extdeps.nftables.ruleset.NftPriorityFilter,
     policy: forward_chain_policy(g: host.input),
     rules: input_chain_rules(g: host.input),
   }
 }
 
-fn runner_microvm_raw_prerouting_chain(host: HostEgressGrain) -> NftChain {
-  NftChain {
-    name: "raw_prerouting" as NonEmptyStr,
-    chain_type: NftTypeFilter,
-    hook: NftPrerouting,
-    priority: NftPriorityRaw,
-    policy: NftPolicyAccept,
+fn runner_microvm_raw_prerouting_chain(host: HostEgressGrain) -> extdeps.nftables.ruleset.NftChain {
+  extdeps.nftables.ruleset.NftChain {
+    name: "raw_prerouting" as std.types.NonEmptyStr,
+    chain_type: extdeps.nftables.ruleset.NftTypeFilter,
+    hook: extdeps.nftables.ruleset.NftPrerouting,
+    priority: extdeps.nftables.ruleset.NftPriorityRaw,
+    policy: extdeps.nftables.ruleset.NftPolicyAccept,
     rules: raw_ipv6_rules(v: host.ipv6),
   }
 }
 
-fn runner_microvm_postrouting_chain() -> NftChain {
-  NftChain {
-    name: "postrouting" as NonEmptyStr,
-    chain_type: NftTypeNat,
-    hook: NftPostrouting,
-    priority: NftPrioritySrcnat,
-    policy: NftPolicyAccept,
+fn runner_microvm_postrouting_chain() -> extdeps.nftables.ruleset.NftChain {
+  extdeps.nftables.ruleset.NftChain {
+    name: "postrouting" as std.types.NonEmptyStr,
+    chain_type: extdeps.nftables.ruleset.NftTypeNat,
+    hook: extdeps.nftables.ruleset.NftPostrouting,
+    priority: extdeps.nftables.ruleset.NftPrioritySrcnat,
+    policy: extdeps.nftables.ruleset.NftPolicyAccept,
     rules: [
-      NftRule {
-        matches: [NftSourceAddressPrefix { cidr: runner_microvm_network_supernet() }],
-        verdict: NftMasquerade,
+      extdeps.nftables.ruleset.NftRule {
+        matches: [extdeps.nftables.ruleset.NftSourceAddressPrefix { cidr: runner_microvm_network_supernet() }],
+        verdict: extdeps.nftables.ruleset.NftMasquerade,
       },
     ],
   }
 }
 
-fn runner_microvm_nft_table(host: HostEgressGrain) -> NftTable {
-  NftTable {
-    family: NftInet,
+fn runner_microvm_nft_table(host: HostEgressGrain) -> extdeps.nftables.ruleset.NftTable {
+  extdeps.nftables.ruleset.NftTable {
+    family: extdeps.nftables.ruleset.NftInet,
     name: runner_microvm_nft_table_name,
     chains: [runner_microvm_raw_prerouting_chain(host: host), runner_microvm_input_chain(host: host), runner_microvm_forward_chain(host: host), runner_microvm_output_chain(host: host), runner_microvm_postrouting_chain()],
   }
 }
 
 fn runner_microvm_nft_ruleset_text_for(host: HostEgressGrain) -> String {
-  nft_table_wire(t: runner_microvm_nft_table(host: host))
+  extdeps.nftables.ruleset.nft_table_wire(t: runner_microvm_nft_table(host: host))
 }
 
 fn runner_microvm_shared_host_nft_ruleset_text() -> String {
@@ -427,15 +387,15 @@ fn runner_microvm_shared_host_nft_ruleset_text() -> String {
 }
 
 
-data runner_microvm_networkd_dir: NonEmptyStr = "/etc/systemd/network" as NonEmptyStr
+data runner_microvm_networkd_dir: std.types.NonEmptyStr = "/etc/systemd/network" as std.types.NonEmptyStr
 
-data runner_microvm_networkd_unit: NonEmptyStr = "systemd-networkd" as NonEmptyStr
+data runner_microvm_networkd_unit: std.types.NonEmptyStr = "systemd-networkd" as std.types.NonEmptyStr
 
-data runner_microvm_networkd_unit_name: NonEmptyStr = "systemd-networkd.service" as NonEmptyStr
+data runner_microvm_networkd_unit_name: std.types.NonEmptyStr = "systemd-networkd.service" as std.types.NonEmptyStr
 
-data runner_microvm_networkd_file_mode: NonEmptyStr = "0644" as NonEmptyStr
+data runner_microvm_networkd_file_mode: std.types.NonEmptyStr = "0644" as std.types.NonEmptyStr
 
-data runner_microvm_networkd_file_owner: NonEmptyStr = "root" as NonEmptyStr
+data runner_microvm_networkd_file_owner: std.types.NonEmptyStr = "root" as std.types.NonEmptyStr
 
 fn runner_slot_netdev_path(net: RunnerSlotNetwork) -> String {
   join([runner_microvm_networkd_dir as String, "/50-", net.tap_device as String, ".netdev"], "")
@@ -445,7 +405,7 @@ fn runner_slot_network_file_path(net: RunnerSlotNetwork) -> String {
   join([runner_microvm_networkd_dir as String, "/50-", net.tap_device as String, ".network"], "")
 }
 
-fn runner_slot_netdev_text(net: RunnerSlotNetwork, owner: NonEmptyStr) -> String {
+fn runner_slot_netdev_text(net: RunnerSlotNetwork, owner: std.types.NonEmptyStr) -> String {
   join([
     "[NetDev]\n",
     "Name=", net.tap_device as String, "\n",
@@ -469,8 +429,8 @@ fn runner_slot_network_file_text(net: RunnerSlotNetwork) -> String {
   ], "")
 }
 
-fn runner_slot_subnet(net: RunnerSlotNetwork) -> Ipv4Prefix {
-  ipv4_prefix(
+fn runner_slot_subnet(net: RunnerSlotNetwork) -> extdeps.network.ipv4.Ipv4Prefix {
+  extdeps.network.ipv4.ipv4_prefix(
     o1: net.host_address.octet1,
     o2: net.host_address.octet2,
     o3: net.host_address.octet3,
@@ -481,7 +441,7 @@ fn runner_slot_subnet(net: RunnerSlotNetwork) -> Ipv4Prefix {
 
 fn runner_slot_host_cidr(net: RunnerSlotNetwork) -> String {
   join([
-    render_ipv4_address(addr: net.host_address) as String,
+    extdeps.network.ipv4.render_ipv4_address(addr: net.host_address) as String,
     "/",
     to_string(net.prefix_length),
   ], "")
@@ -489,132 +449,132 @@ fn runner_slot_host_cidr(net: RunnerSlotNetwork) -> String {
 
 fn runner_slot_network_install_operations(
   net: RunnerSlotNetwork,
-  staged_netdev: NonEmptyStr,
-  staged_network: NonEmptyStr,
-  staged_ipv6_sysctl: NonEmptyStr,
-) -> List<ExecutorPrivilegedOperation> {
+  staged_netdev: std.types.NonEmptyStr,
+  staged_network: std.types.NonEmptyStr,
+  staged_ipv6_sysctl: std.types.NonEmptyStr,
+) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   [
-    InstallFile {
+    gunbc.executor_privileged_operation.InstallFile {
       source: staged_netdev,
-      destination: runner_slot_netdev_path(net: net) as NonEmptyStr,
+      destination: runner_slot_netdev_path(net: net) as std.types.NonEmptyStr,
       owner: runner_microvm_networkd_file_owner,
       group: runner_microvm_networkd_file_owner,
       mode: runner_microvm_networkd_file_mode,
     },
-    InstallFile {
+    gunbc.executor_privileged_operation.InstallFile {
       source: staged_network,
-      destination: runner_slot_network_file_path(net: net) as NonEmptyStr,
+      destination: runner_slot_network_file_path(net: net) as std.types.NonEmptyStr,
       owner: runner_microvm_networkd_file_owner,
       group: runner_microvm_networkd_file_owner,
       mode: runner_microvm_networkd_file_mode,
     },
-    InstallFile {
+    gunbc.executor_privileged_operation.InstallFile {
       source: staged_ipv6_sysctl,
-      destination: runner_slot_ipv6_sysctl_path(net: net) as NonEmptyStr,
+      destination: runner_slot_ipv6_sysctl_path(net: net) as std.types.NonEmptyStr,
       owner: runner_microvm_networkd_file_owner,
       group: runner_microvm_networkd_file_owner,
       mode: runner_microvm_networkd_file_mode,
     },
-    SystemdReloadUnit { unit: runner_microvm_networkd_unit },
+    gunbc.executor_privileged_operation.SystemdReloadUnit { unit: runner_microvm_networkd_unit },
   ]
 }
 
 data runner_microvm_converged_receipt_root: String = "/var/lib/gunbc/microvm-network"
 data runner_microvm_converged_receipt_path: String = concat(runner_microvm_converged_receipt_root, "/converged-slot-network.txt")
 
-data runner_microvm_nft_ruleset_dir: NonEmptyStr = "/etc/gunbc" as NonEmptyStr
+data runner_microvm_nft_ruleset_dir: std.types.NonEmptyStr = "/etc/gunbc" as std.types.NonEmptyStr
 
-data runner_microvm_nft_ruleset_dir_mode: FileMode = declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse)
+data runner_microvm_nft_ruleset_dir_mode: extdeps.access.posix.FileMode = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse)
 
-data runner_microvm_nft_ruleset_file: NonEmptyStr = "microvm.nft" as NonEmptyStr
+data runner_microvm_nft_ruleset_file: std.types.NonEmptyStr = "microvm.nft" as std.types.NonEmptyStr
 
-fn runner_microvm_nft_ruleset_path_of() -> NonEmptyStr {
-  join([runner_microvm_nft_ruleset_dir as String, "/", runner_microvm_nft_ruleset_file as String], "") as NonEmptyStr
+fn runner_microvm_nft_ruleset_path_of() -> std.types.NonEmptyStr {
+  join([runner_microvm_nft_ruleset_dir as String, "/", runner_microvm_nft_ruleset_file as String], "") as std.types.NonEmptyStr
 }
 
-data runner_microvm_nft_ruleset_path: NonEmptyStr = runner_microvm_nft_ruleset_path_of()
+data runner_microvm_nft_ruleset_path: std.types.NonEmptyStr = runner_microvm_nft_ruleset_path_of()
 
-data runner_microvm_nft_unit: NonEmptyStr = "gunbc-microvm-nft.service" as NonEmptyStr
+data runner_microvm_nft_unit: std.types.NonEmptyStr = "gunbc-microvm-nft.service" as std.types.NonEmptyStr
 
-data runner_microvm_systemd_unit_dir: NonEmptyStr = "/etc/systemd/system" as NonEmptyStr
+data runner_microvm_systemd_unit_dir: std.types.NonEmptyStr = "/etc/systemd/system" as std.types.NonEmptyStr
 
 fn runner_microvm_nft_unit_path() -> String {
   join([runner_microvm_systemd_unit_dir as String, "/", runner_microvm_nft_unit as String], "")
 }
 
-fn runner_microvm_nft_unit_file() -> SystemdUnitFile {
-  ServiceUnitFile {
+fn runner_microvm_nft_unit_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc microVM host ruleset" as NonEmptyStr },
-      After { target: runner_microvm_networkd_unit_name },
-      Wants { target: runner_microvm_networkd_unit_name },
+      extdeps.systemd.unit_file.Description { text: "gunbc microVM host ruleset" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: runner_microvm_networkd_unit_name },
+      extdeps.systemd.unit_file.Wants { target: runner_microvm_networkd_unit_name },
     ],
     service: [
-      ServiceType { mode: OneshotMode },
-      RemainAfterExit { active: true },
-      ExecStart {
-        command: join([fleet_nft_binary_path as String, " -f ", runner_microvm_nft_ruleset_path as String], "") as NonEmptyStr,
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+      extdeps.systemd.unit_file.RemainAfterExit { active: true },
+      extdeps.systemd.unit_file.ExecStart {
+        command: join([gunbc.fleet.fleet_posix_accounts.fleet_nft_binary_path as String, " -f ", runner_microvm_nft_ruleset_path as String], "") as std.types.NonEmptyStr,
       },
     ],
-    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }
 
 fn runner_microvm_nft_unit_text() -> String {
-  serialize_systemd_unit_file(file: runner_microvm_nft_unit_file())
+  extdeps.systemd.unit_file.serialize_systemd_unit_file(file: runner_microvm_nft_unit_file())
 }
 
-data runner_microvm_forward_sysctl_path: NonEmptyStr = "/etc/sysctl.d/50-gunbc-microvm-forward.conf" as NonEmptyStr
+data runner_microvm_forward_sysctl_path: std.types.NonEmptyStr = "/etc/sysctl.d/50-gunbc-microvm-forward.conf" as std.types.NonEmptyStr
 
-data runner_microvm_ip_forward_proc_path: NonEmptyStr = "/proc/sys/net/ipv4/ip_forward" as NonEmptyStr
+data runner_microvm_ip_forward_proc_path: std.types.NonEmptyStr = "/proc/sys/net/ipv4/ip_forward" as std.types.NonEmptyStr
 
 fn runner_microvm_forward_sysctl_text() -> String {
   "net.ipv4.ip_forward = 1\n"
 }
 
-data runner_microvm_sysctl_unit: NonEmptyStr = "systemd-sysctl.service" as NonEmptyStr
+data runner_microvm_sysctl_unit: std.types.NonEmptyStr = "systemd-sysctl.service" as std.types.NonEmptyStr
 
 fn runner_microvm_host_network_install_operations(
-  staged_ruleset: NonEmptyStr,
-  staged_unit: NonEmptyStr,
-  staged_forward_sysctl: NonEmptyStr,
-) -> List<ExecutorPrivilegedOperation> {
+  staged_ruleset: std.types.NonEmptyStr,
+  staged_unit: std.types.NonEmptyStr,
+  staged_forward_sysctl: std.types.NonEmptyStr,
+) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   [
-    EnsureOwnedDirectory {
+    gunbc.executor_privileged_operation.EnsureOwnedDirectory {
       path: runner_microvm_nft_ruleset_dir,
       owner: runner_microvm_networkd_file_owner,
       group: runner_microvm_networkd_file_owner,
       mode: runner_microvm_nft_ruleset_dir_mode,
     },
-    InstallFile {
+    gunbc.executor_privileged_operation.InstallFile {
       source: staged_ruleset,
       destination: runner_microvm_nft_ruleset_path,
       owner: runner_microvm_networkd_file_owner,
       group: runner_microvm_networkd_file_owner,
       mode: runner_microvm_networkd_file_mode,
     },
-    InstallFile {
+    gunbc.executor_privileged_operation.InstallFile {
       source: staged_unit,
-      destination: runner_microvm_nft_unit_path() as NonEmptyStr,
+      destination: runner_microvm_nft_unit_path() as std.types.NonEmptyStr,
       owner: runner_microvm_networkd_file_owner,
       group: runner_microvm_networkd_file_owner,
       mode: runner_microvm_networkd_file_mode,
     },
-    InstallFile {
+    gunbc.executor_privileged_operation.InstallFile {
       source: staged_forward_sysctl,
       destination: runner_microvm_forward_sysctl_path,
       owner: runner_microvm_networkd_file_owner,
       group: runner_microvm_networkd_file_owner,
       mode: runner_microvm_networkd_file_mode,
     },
-    SystemdDaemonReload,
-    SystemdRestartUnit { unit: runner_microvm_sysctl_unit },
-    SystemdEnableUnit { unit: runner_microvm_nft_unit },
-    SystemdRestartUnit { unit: runner_microvm_nft_unit },
+    gunbc.executor_privileged_operation.SystemdDaemonReload,
+    gunbc.executor_privileged_operation.SystemdRestartUnit { unit: runner_microvm_sysctl_unit },
+    gunbc.executor_privileged_operation.SystemdEnableUnit { unit: runner_microvm_nft_unit },
+    gunbc.executor_privileged_operation.SystemdRestartUnit { unit: runner_microvm_nft_unit },
   ]
 }
 
-data runner_microvm_sysctl_dir: NonEmptyStr = "/etc/sysctl.d" as NonEmptyStr
+data runner_microvm_sysctl_dir: std.types.NonEmptyStr = "/etc/sysctl.d" as std.types.NonEmptyStr
 
 fn runner_slot_ipv6_sysctl_path(net: RunnerSlotNetwork) -> String {
   join([runner_microvm_sysctl_dir as String, "/50-", net.tap_device as String, "-ipv6.conf"], "")
@@ -628,56 +588,56 @@ fn runner_slot_ipv6_disabled_proc_path(net: RunnerSlotNetwork) -> String {
   join(["/proc/sys/net/ipv6/conf/", net.tap_device as String, "/disable_ipv6"], "")
 }
 
-data runner_microvm_guest_ipv6_disable_arg: NonEmptyStr = "ipv6.disable=1" as NonEmptyStr
+data runner_microvm_guest_ipv6_disable_arg: std.types.NonEmptyStr = "ipv6.disable=1" as std.types.NonEmptyStr
 
 fn runner_slot_guest_network_boot_args(net: RunnerSlotNetwork) -> String {
   join([runner_slot_guest_ip_boot_arg(net: net), " ", runner_microvm_guest_ipv6_disable_arg as String], "")
 }
 
-data guest_ipv6_disabled_readback_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: gunbc.runner.runner_microvm_boot_probe guest boot observation. TRIGGER: a booted guest reports its v6 stack absent (/proc/sys/net/ipv6 missing) under ipv6.disable=1 over the boot observation channel. SUFFICIENT FOR deleting this row. NOT satisfied by the boot argument being present, and never counted as sanitation evidence." as NonEmptyStr,
+data guest_ipv6_disabled_readback_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: gunbc.runner.runner_microvm_boot_probe guest boot observation. TRIGGER: a booted guest reports its v6 stack absent (/proc/sys/net/ipv6 missing) under ipv6.disable=1 over the boot observation channel. SUFFICIENT FOR deleting this row. NOT satisfied by the boot argument being present, and never counted as sanitation evidence." as std.types.NonEmptyStr,
 )
 
 type SlotNetworkSubject {
-  slot: RunnerSlotIdentity
-  tap_device: NonEmptyStr
-  guest_address: Ipv4Address
-  guest_mac: Eui48Address
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  tap_device: std.types.NonEmptyStr
+  guest_address: extdeps.network.ipv4.Ipv4Address
+  guest_mac: extdeps.network.mac.Eui48Address
 }
 
-fn slot_network_subject(slot: RunnerSlotIdentity) -> SlotNetworkSubject {
+fn slot_network_subject(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> SlotNetworkSubject {
   let net = runner_slot_network(slot: slot)
   SlotNetworkSubject { slot: slot, tap_device: net.tap_device, guest_address: net.guest_address, guest_mac: net.guest_mac }
 }
 
 fn slot_network_subject_equal(a: SlotNetworkSubject, b: SlotNetworkSubject) -> Bool {
-  runner_slot_identity_equal(a: a.slot, b: b.slot)
+  gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: a.slot, b: b.slot)
     && (a.tap_device as String) == (b.tap_device as String)
-    && ipv4_address_eq(a: a.guest_address, b: b.guest_address)
-    && (render_mac_address(addr: a.guest_mac) as String) == (render_mac_address(addr: b.guest_mac) as String)
+    && extdeps.network.ipv4.ipv4_address_eq(a: a.guest_address, b: b.guest_address)
+    && (extdeps.network.mac.render_mac_address(addr: a.guest_mac) as String) == (extdeps.network.mac.render_mac_address(addr: b.guest_mac) as String)
 }
 
 type TapIpv6Standing
   = TapIpv6Disabled
   | TapIpv6Enabled
-  | TapIpv6Unread { reason: NonEmptyStr }
+  | TapIpv6Unread { reason: std.types.NonEmptyStr }
 
 type ConvergedSlot {
   subject: SlotNetworkSubject
-  host_address_cidr: NonEmptyStr
-  guest_route: NonEmptyStr
+  host_address_cidr: std.types.NonEmptyStr
+  guest_route: std.types.NonEmptyStr
   tap_ipv6: TapIpv6Standing
 }
 
 type HelperAutoAssignment
-  = AutoAssignmentAbsentFromKernel { kernel_release: NonEmptyStr }
+  = AutoAssignmentAbsentFromKernel { kernel_release: std.types.NonEmptyStr }
   | AutoAssignmentSysctlOff
   | AutoAssignmentOn
-  | AutoAssignmentUnread { reason: NonEmptyStr }
+  | AutoAssignmentUnread { reason: std.types.NonEmptyStr }
 
 type HelperSurfaceReading
   = HelperSurfaceCounted { count: Int }
-  | HelperSurfaceUnread { reason: NonEmptyStr }
+  | HelperSurfaceUnread { reason: std.types.NonEmptyStr }
 
 type HelperStanding {
   auto_assignment: HelperAutoAssignment
@@ -708,14 +668,14 @@ fn helpers_excluded(h: HelperStanding) -> Bool {
     && helper_surface_is_empty(r: h.expectations_at_generation)
 }
 
-type ConvergeGeneration = NonEmptyStr where brand("ConvergeGeneration")
+type ConvergeGeneration = std.types.NonEmptyStr where brand("ConvergeGeneration")
 
 type ConvergedSlotNetwork {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   generation: ConvergeGeneration
-  slots: List<ConvergedSlot>
+  slots: std.types.List<ConvergedSlot>
   helpers: HelperStanding
-  nft_digest: Sha256Digest
+  nft_digest: std.content_hash.Sha256Digest
 }
 
 type SlotNetworkSanitationSubject sole_constructor {
@@ -724,7 +684,7 @@ type SlotNetworkSanitationSubject sole_constructor {
 }
 
 type SanitationSubjectRefusal
-  = ReceiptForDifferentHost { slot_host: HostIdentity, receipt_host: HostIdentity }
+  = ReceiptForDifferentHost { slot_host: product.host_identity.HostIdentity, receipt_host: product.host_identity.HostIdentity }
   | SlotNotInConvergedPopulation
   | ConvergedSlotDisagreesWithDerivation
   | TapIpv6NotEstablishedDisabled
@@ -734,11 +694,11 @@ type SanitationSubjectResult
   = SanitationSubjectAdmitted { subject: SlotNetworkSanitationSubject }
   | SanitationSubjectRefused { refusal: SanitationSubjectRefusal }
 
-fn converged_slot_of(slot: RunnerSlotIdentity, receipt: ConvergedSlotNetwork) -> ConvergedSlot? {
+fn converged_slot_of(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, receipt: ConvergedSlotNetwork) -> ConvergedSlot? {
   fold(receipt.slots, init: none, f: (acc, c) =>
     match acc {
       Present { value: _ } => acc
-      Absent => if runner_slot_identity_equal(a: c.subject.slot, b: slot) { Present { value: c } } else { acc }
+      Absent => if gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: c.subject.slot, b: slot) { Present { value: c } } else { acc }
     }
   )
 }
@@ -751,7 +711,7 @@ fn tap_ipv6_is_disabled(t: TapIpv6Standing) -> Bool {
   }
 }
 
-fn slot_network_sanitation_subject(slot: RunnerSlotIdentity, receipt: ConvergedSlotNetwork) -> SanitationSubjectResult {
+fn slot_network_sanitation_subject(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, receipt: ConvergedSlotNetwork) -> SanitationSubjectResult {
   if (slot.host as String) != (receipt.host as String) {
     SanitationSubjectRefused { refusal: ReceiptForDifferentHost { slot_host: slot.host, receipt_host: receipt.host } }
   } else {
@@ -796,16 +756,16 @@ type TapHolderObservation
   = TapPresentUnheld
   | TapHeld { holders: Int }
   | TapMissing
-  | TapHoldersUnreadable { reason: NonEmptyStr }
+  | TapHoldersUnreadable { reason: std.types.NonEmptyStr }
 
 type ResidueObservation
   = ResidueAbsent
   | ResiduePresent { entries: Int }
-  | ResidueUnreadable { reason: NonEmptyStr }
+  | ResidueUnreadable { reason: std.types.NonEmptyStr }
 
 type RulesetObservation
-  = RulesetListed { digest: Sha256Digest }
-  | RulesetUnreadable { reason: NonEmptyStr }
+  = RulesetListed { digest: std.content_hash.Sha256Digest }
+  | RulesetUnreadable { reason: std.types.NonEmptyStr }
 
 type TapReading {
   subject: SlotNetworkSubject
@@ -823,13 +783,13 @@ type SlotResidueReading {
 }
 
 type HostResidueReading {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   generation: ConvergeGeneration
   observation: ResidueObservation
 }
 
 type RulesetReading {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   generation: ConvergeGeneration
   observation: RulesetObservation
 }
@@ -846,20 +806,20 @@ type SlotNetworkReadings {
 
 type SlotNetworkReadback
   = SlotNetworkConfirmed
-  | SlotNetworkRefuted { fact: SlotNetworkFact, detail: NonEmptyStr }
-  | SlotNetworkUnobservable { fact: SlotNetworkFact, reason: NonEmptyStr }
+  | SlotNetworkRefuted { fact: SlotNetworkFact, detail: std.types.NonEmptyStr }
+  | SlotNetworkUnobservable { fact: SlotNetworkFact, reason: std.types.NonEmptyStr }
 
 fn different_subject(fact: SlotNetworkFact) -> SlotNetworkReadback {
   SlotNetworkUnobservable {
     fact: fact,
-    reason: "the reading names a different slot, tap, guest address or MAC than the one being sanitized" as NonEmptyStr,
+    reason: "the reading names a different slot, tap, guest address or MAC than the one being sanitized" as std.types.NonEmptyStr,
   }
 }
 
 fn different_generation(fact: SlotNetworkFact) -> SlotNetworkReadback {
   SlotNetworkUnobservable {
     fact: fact,
-    reason: "the reading was taken on a different host or against a different converge generation than the receipt" as NonEmptyStr,
+    reason: "the reading was taken on a different host or against a different converge generation than the receipt" as std.types.NonEmptyStr,
   }
 }
 
@@ -871,11 +831,11 @@ fn tap_readback(s: SlotNetworkSanitationSubject, r: TapReading) -> SlotNetworkRe
       TapPresentUnheld => SlotNetworkConfirmed
       TapHeld { holders: n } => SlotNetworkRefuted {
         fact: TapUnheldFact,
-        detail: join([to_string(n), " process(es) still hold the slot tap after the attempt"], "") as NonEmptyStr,
+        detail: join([to_string(n), " process(es) still hold the slot tap after the attempt"], "") as std.types.NonEmptyStr,
       }
       TapMissing => SlotNetworkRefuted {
         fact: TapUnheldFact,
-        detail: "the slot tap is absent, so the converged network state no longer holds" as NonEmptyStr,
+        detail: "the slot tap is absent, so the converged network state no longer holds" as std.types.NonEmptyStr,
       }
       TapHoldersUnreadable { reason: why } => SlotNetworkUnobservable { fact: TapUnheldFact, reason: why }
     }
@@ -890,7 +850,7 @@ fn tap_ipv6_readback(s: SlotNetworkSanitationSubject, r: TapIpv6Reading) -> Slot
       TapIpv6Disabled => SlotNetworkConfirmed
       TapIpv6Enabled => SlotNetworkRefuted {
         fact: TapIpv6DisabledFact,
-        detail: "disable_ipv6 on the slot tap reads 0, so v6 has a path the receipt says does not exist" as NonEmptyStr,
+        detail: "disable_ipv6 on the slot tap reads 0, so v6 has a path the receipt says does not exist" as std.types.NonEmptyStr,
       }
       TapIpv6Unread { reason: why } => SlotNetworkUnobservable { fact: TapIpv6DisabledFact, reason: why }
     }
@@ -902,7 +862,7 @@ fn residue_readback(fact: SlotNetworkFact, o: ResidueObservation) -> SlotNetwork
     ResidueAbsent => SlotNetworkConfirmed
     ResiduePresent { entries: n } => SlotNetworkRefuted {
       fact: fact,
-      detail: join([to_string(n), " entry(ies) survived the attempt"], "") as NonEmptyStr,
+      detail: join([to_string(n), " entry(ies) survived the attempt"], "") as std.types.NonEmptyStr,
     }
     ResidueUnreadable { reason: why } => SlotNetworkUnobservable { fact: fact, reason: why }
   }
@@ -916,7 +876,7 @@ fn slot_residue_readback(s: SlotNetworkSanitationSubject, fact: SlotNetworkFact,
   }
 }
 
-fn at_receipt(s: SlotNetworkSanitationSubject, host: HostIdentity, generation: ConvergeGeneration) -> Bool {
+fn at_receipt(s: SlotNetworkSanitationSubject, host: product.host_identity.HostIdentity, generation: ConvergeGeneration) -> Bool {
   (s.converged.host as String) == (host as String)
     && (s.converged.generation as String) == (generation as String)
 }
@@ -935,12 +895,12 @@ fn ruleset_readback(s: SlotNetworkSanitationSubject, r: RulesetReading) -> SlotN
   } else {
     match r.observation {
       RulesetListed { digest: d } =>
-        if content_hash_eq_cryptographic(left: d, right: s.converged.nft_digest) {
+        if std.content_hash.content_hash_eq_cryptographic(left: d, right: s.converged.nft_digest) {
           SlotNetworkConfirmed
         } else {
           SlotNetworkRefuted {
             fact: RulesetMatchesConvergedFact,
-            detail: join(["listed ruleset digest ", d.hex as String, " differs from converged ", s.converged.nft_digest.hex as String], "") as NonEmptyStr,
+            detail: join(["listed ruleset digest ", d.hex as String, " differs from converged ", s.converged.nft_digest.hex as String], "") as std.types.NonEmptyStr,
           }
         }
       RulesetUnreadable { reason: why } => SlotNetworkUnobservable { fact: RulesetMatchesConvergedFact, reason: why }
@@ -964,7 +924,7 @@ fn is_unobservable(r: SlotNetworkReadback) -> Bool {
   }
 }
 
-fn first_readback_where(rs: List<SlotNetworkReadback>, pick: fn(SlotNetworkReadback) -> Bool) -> SlotNetworkReadback? {
+fn first_readback_where(rs: std.types.List<SlotNetworkReadback>, pick: fn(SlotNetworkReadback) -> Bool) -> SlotNetworkReadback? {
   fold(rs, init: none, f: (acc, r) =>
     match acc {
       Present { value: _ } => acc
@@ -1001,7 +961,7 @@ fn slot_network_readback(s: SlotNetworkSanitationSubject, readings: SlotNetworkR
   BoundSlotNetworkReadback { subject: s, result: slot_network_verdict(s: s, readings: readings) }
 }
 
-fn bound_slot_network_readback_slot(b: BoundSlotNetworkReadback) -> RunnerSlotIdentity {
+fn bound_slot_network_readback_slot(b: BoundSlotNetworkReadback) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
   b.subject.subject.slot
 }
 
@@ -1009,51 +969,51 @@ fn bound_slot_network_readback_result(b: BoundSlotNetworkReadback) -> SlotNetwor
   b.result
 }
 
-fn runner_slot_teardown_flush_commands(net: RunnerSlotNetwork) -> List<ArgvCommand> {
-  let guest = render_ipv4_address(addr: net.guest_address) as String
+fn runner_slot_teardown_flush_commands(net: RunnerSlotNetwork) -> std.types.List<extdeps.exec.command.ArgvCommand> {
+  let guest = extdeps.network.ipv4.render_ipv4_address(addr: net.guest_address) as String
   [
-    conntrack_delete_command(filter: ConntrackOriginalSource, address: guest),
-    conntrack_delete_command(filter: ConntrackOriginalDestination, address: guest),
-    ip_neigh_flush_command(address: guest, device: net.tap_device as String),
+    extdeps.tools.conntrack.conntrack_delete_command(filter: extdeps.tools.conntrack.ConntrackOriginalSource, address: guest),
+    extdeps.tools.conntrack.conntrack_delete_command(filter: extdeps.tools.conntrack.ConntrackOriginalDestination, address: guest),
+    extdeps.iproute2.ip_neigh.ip_neigh_flush_command(address: guest, device: net.tap_device as String),
   ]
 }
 
-fn runner_slot_guest_originated_conntrack_list_command(net: RunnerSlotNetwork) -> ArgvCommand {
-  conntrack_list_command(filter: ConntrackOriginalSource, address: render_ipv4_address(addr: net.guest_address) as String)
+fn runner_slot_guest_originated_conntrack_list_command(net: RunnerSlotNetwork) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.conntrack.conntrack_list_command(filter: extdeps.tools.conntrack.ConntrackOriginalSource, address: extdeps.network.ipv4.render_ipv4_address(addr: net.guest_address) as String)
 }
 
-fn runner_slot_guest_destined_conntrack_list_command(net: RunnerSlotNetwork) -> ArgvCommand {
-  conntrack_list_command(filter: ConntrackOriginalDestination, address: render_ipv4_address(addr: net.guest_address) as String)
+fn runner_slot_guest_destined_conntrack_list_command(net: RunnerSlotNetwork) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.conntrack.conntrack_list_command(filter: extdeps.tools.conntrack.ConntrackOriginalDestination, address: extdeps.network.ipv4.render_ipv4_address(addr: net.guest_address) as String)
 }
 
-fn runner_slot_guest_neighbour_show_command(net: RunnerSlotNetwork) -> ArgvCommand {
-  ip_neigh_show_command(address: render_ipv4_address(addr: net.guest_address) as String, device: net.tap_device as String)
+fn runner_slot_guest_neighbour_show_command(net: RunnerSlotNetwork) -> extdeps.exec.command.ArgvCommand {
+  extdeps.iproute2.ip_neigh.ip_neigh_show_command(address: extdeps.network.ipv4.render_ipv4_address(addr: net.guest_address) as String, device: net.tap_device as String)
 }
 
-fn runner_host_expectation_list_command() -> ArgvCommand {
-  conntrack_list_expectations_command()
+fn runner_host_expectation_list_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.conntrack.conntrack_list_expectations_command()
 }
 
-fn runner_microvm_nft_list_command() -> ArgvCommand {
-  nft_list_table_command(family: NftInet, name: runner_microvm_nft_table_name)
+fn runner_microvm_nft_list_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.nftables.ruleset.nft_list_table_command(family: extdeps.nftables.ruleset.NftInet, name: runner_microvm_nft_table_name)
 }
 
-fn runner_microvm_nft_read_operation() -> ExecutorPrivilegedOperation {
-  ReadNftTable { family: nft_family_wire(f: NftInet) as NonEmptyStr, table: runner_microvm_nft_table_name }
+fn runner_microvm_nft_read_operation() -> gunbc.executor_privileged_operation.ExecutorPrivilegedOperation {
+  gunbc.executor_privileged_operation.ReadNftTable { family: extdeps.nftables.ruleset.nft_family_wire(f: extdeps.nftables.ruleset.NftInet) as std.types.NonEmptyStr, table: runner_microvm_nft_table_name }
 }
 
-data slot_network_readback_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: the microVM slot lifecycle controller's host teardown readback (gunbc#11670). TRIGGER: that controller executes teardown on a host, runs runner_slot_teardown_flush_commands, reads the two conntrack lists, runner_slot_guest_neighbour_show_command, runner_host_expectation_list_command, the tap disable_ipv6 value and runner_microvm_nft_list_command, and derives CellReady or CellQuarantined from slot_network_readback. SUFFICIENT FOR deleting this row. NOT satisfied by an import of the type or by a witness calling the fold." as NonEmptyStr,
+data slot_network_readback_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: the microVM slot lifecycle controller's host teardown readback (gunbc#11670). TRIGGER: that controller executes teardown on a host, runs runner_slot_teardown_flush_commands, reads the two conntrack lists, runner_slot_guest_neighbour_show_command, runner_host_expectation_list_command, the tap disable_ipv6 value and runner_microvm_nft_list_command, and derives CellReady or CellQuarantined from slot_network_readback. SUFFICIENT FOR deleting this row. NOT satisfied by an import of the type or by a witness calling the fold." as std.types.NonEmptyStr,
 )
 
-data guest_resolver_configuration_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: gunbc.runner.runner_guest_image resolver configuration. IMAGE HALF LANDED: runner_guest_resolver_link_command links /etc/resolv.conf to /proc/net/pnp. REMAINING TRIGGER: a booted networked guest resolves github.com through runner_microvm_guest_resolver, observed on the console of the first test-label job (guest_agent_real_job_acceptance_frontier). SUFFICIENT FOR deleting this row. NOT satisfied by the link alone or by the ip= boot argument carrying dns0 alone." as NonEmptyStr,
+data guest_resolver_configuration_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: gunbc.runner.runner_guest_image resolver configuration. IMAGE HALF LANDED: runner_guest_resolver_link_command links /etc/resolv.conf to /proc/net/pnp. REMAINING TRIGGER: a booted networked guest resolves github.com through runner_microvm_guest_resolver, observed on the console of the first test-label job (guest_agent_real_job_acceptance_frontier). SUFFICIENT FOR deleting this row. NOT satisfied by the link alone or by the ip= boot argument carrying dns0 alone." as std.types.NonEmptyStr,
 )
 
-data converged_slot_network_wire_schema: NonEmptyStr = "gunbc.converged_slot_network.v1" as NonEmptyStr
+data converged_slot_network_wire_schema: std.types.NonEmptyStr = "gunbc.converged_slot_network.v1" as std.types.NonEmptyStr
 
-data converged_slot_network_parse_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: the microVM slot lifecycle controller (gunbc#11670), which runs in a LATER PROCESS than the converge that wrote the receipt and therefore cannot hold the in-memory ConvergedSlotNetwork -- it must read the persisted artifact back and recover the VALUE, because slot_network_sanitation_subject takes a receipt rather than prose. COVERS the whole wire-parse family: parse_converged_slot_network, parse_converged_body, parse_helper_standing, parse_converged_slot_line, parse_converged_slot_tail, parse_helper_surface, parse_auto_assignment_wire, parse_tap_ipv6_wire, candidate_named, wire_value, wire_lines and drop_prefix. WHAT REMAINS: no controller exists to read a receipt, and no receipt has been written by any run, so the only executing callers are witnesses. TRIGGER: that controller reads a receipt this fleet wrote, recovers the ConvergedSlotNetwork through parse_converged_slot_network, and derives the slot's network fact through slot_network_sanitation_subject on the value it parsed rather than on one it built. SUFFICIENT FOR deleting this row. NOT satisfied by the render half having a consumer, by a witness round-tripping render into parse, by the module compiling, or by the annotation above naming the controller." as NonEmptyStr,
+data converged_slot_network_parse_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: the microVM slot lifecycle controller (gunbc#11670), which runs in a LATER PROCESS than the converge that wrote the receipt and therefore cannot hold the in-memory ConvergedSlotNetwork -- it must read the persisted artifact back and recover the VALUE, because slot_network_sanitation_subject takes a receipt rather than prose. COVERS the whole wire-parse family: parse_converged_slot_network, parse_converged_body, parse_helper_standing, parse_converged_slot_line, parse_converged_slot_tail, parse_helper_surface, parse_auto_assignment_wire, parse_tap_ipv6_wire, candidate_named, wire_value, wire_lines and drop_prefix. WHAT REMAINS: no controller exists to read a receipt, and no receipt has been written by any run, so the only executing callers are witnesses. TRIGGER: that controller reads a receipt this fleet wrote, recovers the ConvergedSlotNetwork through parse_converged_slot_network, and derives the slot's network fact through slot_network_sanitation_subject on the value it parsed rather than on one it built. SUFFICIENT FOR deleting this row. NOT satisfied by the render half having a consumer, by a witness round-tripping render into parse, by the module compiling, or by the annotation above naming the controller." as std.types.NonEmptyStr,
 )
 
 fn helper_surface_wire(r: HelperSurfaceReading) -> String {
@@ -1082,10 +1042,10 @@ fn tap_ipv6_wire(t: TapIpv6Standing) -> String {
 
 fn converged_slot_wire(c: ConvergedSlot) -> String {
   join([
-    "slot=", runner_slot_storage_key(slot: c.subject.slot),
+    "slot=", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: c.subject.slot),
     "|tap=", c.subject.tap_device as String,
-    "|guest=", render_ipv4_address(addr: c.subject.guest_address) as String,
-    "|mac=", render_mac_address(addr: c.subject.guest_mac) as String,
+    "|guest=", extdeps.network.ipv4.render_ipv4_address(addr: c.subject.guest_address) as String,
+    "|mac=", extdeps.network.mac.render_mac_address(addr: c.subject.guest_mac) as String,
     "|host_cidr=", c.host_address_cidr as String,
     "|route=", c.guest_route as String,
     "|ipv6=", tap_ipv6_wire(t: c.tap_ipv6),
@@ -1109,19 +1069,19 @@ fn render_converged_slot_network(c: ConvergedSlotNetwork) -> String {
 
 type ConvergedSlotNetworkParse
   = ConvergedSlotNetworkParsed { receipt: ConvergedSlotNetwork }
-  | ConvergedSlotNetworkMalformed { cause: NonEmptyStr }
+  | ConvergedSlotNetworkMalformed { cause: std.types.NonEmptyStr }
 
-fn wire_lines(text: String) -> List<String> {
-  filter(xs: split(s: text, delimiter: "\n"), predicate: fn(l) { trim(s: l) != "" })
+fn wire_lines(text: String) -> std.types.List<String> {
+  filter(xs: split(s: text, delimiter: "\n"), predicate: fn(l) { std.algebra.trim(s: l) != "" })
 }
 
-fn wire_value(lines: List<String>, key: String) -> String? {
+fn wire_value(lines: std.types.List<String>, key: String) -> String? {
   fold(lines, init: none, f: (acc, l) =>
     match acc {
       Present { value: _ } => acc
       Absent =>
-        if trim(s: l).starts_with(prefix: join([key, "="], "")) {
-          Present { value: drop_prefix(s: trim(s: l), prefix: join([key, "="], "")) }
+        if std.algebra.trim(s: l).starts_with(prefix: join([key, "="], "")) {
+          Present { value: drop_prefix(s: std.algebra.trim(s: l), prefix: join([key, "="], "")) }
         } else {
           acc
         }
@@ -1140,7 +1100,7 @@ fn parse_helper_surface(raw: String) -> HelperSurfaceReading? {
       Absent => none
     }
   } else if raw.starts_with(prefix: "unread:") {
-    Present { value: HelperSurfaceUnread { reason: drop_prefix(s: raw, prefix: "unread:") as NonEmptyStr } }
+    Present { value: HelperSurfaceUnread { reason: drop_prefix(s: raw, prefix: "unread:") as std.types.NonEmptyStr } }
   } else {
     none
   }
@@ -1148,13 +1108,13 @@ fn parse_helper_surface(raw: String) -> HelperSurfaceReading? {
 
 fn parse_auto_assignment_wire(raw: String) -> HelperAutoAssignment? {
   if raw.starts_with(prefix: "absent_from_kernel:") {
-    Present { value: AutoAssignmentAbsentFromKernel { kernel_release: drop_prefix(s: raw, prefix: "absent_from_kernel:") as NonEmptyStr } }
+    Present { value: AutoAssignmentAbsentFromKernel { kernel_release: drop_prefix(s: raw, prefix: "absent_from_kernel:") as std.types.NonEmptyStr } }
   } else if raw == "sysctl_off" {
     Present { value: AutoAssignmentSysctlOff }
   } else if raw == "on" {
     Present { value: AutoAssignmentOn }
   } else if raw.starts_with(prefix: "unread:") {
-    Present { value: AutoAssignmentUnread { reason: drop_prefix(s: raw, prefix: "unread:") as NonEmptyStr } }
+    Present { value: AutoAssignmentUnread { reason: drop_prefix(s: raw, prefix: "unread:") as std.types.NonEmptyStr } }
   } else {
     none
   }
@@ -1166,23 +1126,23 @@ fn parse_tap_ipv6_wire(raw: String) -> TapIpv6Standing? {
   } else if raw == "enabled" {
     Present { value: TapIpv6Enabled }
   } else if raw.starts_with(prefix: "unread:") {
-    Present { value: TapIpv6Unread { reason: drop_prefix(s: raw, prefix: "unread:") as NonEmptyStr } }
+    Present { value: TapIpv6Unread { reason: drop_prefix(s: raw, prefix: "unread:") as std.types.NonEmptyStr } }
   } else {
     none
   }
 }
 
-fn candidate_named(candidates: List<RunnerSlotIdentity>, name: String) -> RunnerSlotIdentity? {
+fn candidate_named(candidates: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, name: String) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity? {
   fold(candidates, init: none, f: (acc, c) =>
     match acc {
       Present { value: _ } => acc
-      Absent => if runner_slot_storage_key(slot: c) == name { Present { value: c } } else { acc }
+      Absent => if gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: c) == name { Present { value: c } } else { acc }
     }
   )
 }
 
-fn parse_converged_slot_line(line: String, candidates: List<RunnerSlotIdentity>) -> ConvergedSlot? {
-  let parts = split(s: trim(s: line), delimiter: "|")
+fn parse_converged_slot_line(line: String, candidates: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> ConvergedSlot? {
+  let parts = split(s: std.algebra.trim(s: line), delimiter: "|")
   match wire_value(lines: parts, key: "slot") {
     Absent => none
     Present { value: name } =>
@@ -1200,8 +1160,8 @@ fn parse_converged_slot_line(line: String, candidates: List<RunnerSlotIdentity>)
                     Absent => none
                     Present { value: mac } =>
                       if (tap != (derived.tap_device as String))
-                        || (guest != (render_ipv4_address(addr: derived.guest_address) as String))
-                        || (mac != (render_mac_address(addr: derived.guest_mac) as String)) {
+                        || (guest != (extdeps.network.ipv4.render_ipv4_address(addr: derived.guest_address) as String))
+                        || (mac != (extdeps.network.mac.render_mac_address(addr: derived.guest_mac) as String)) {
                         none
                       } else {
                         parse_converged_slot_tail(parts: parts, derived: derived)
@@ -1214,7 +1174,7 @@ fn parse_converged_slot_line(line: String, candidates: List<RunnerSlotIdentity>)
   }
 }
 
-fn parse_converged_slot_tail(parts: List<String>, derived: SlotNetworkSubject) -> ConvergedSlot? {
+fn parse_converged_slot_tail(parts: std.types.List<String>, derived: SlotNetworkSubject) -> ConvergedSlot? {
   match wire_value(lines: parts, key: "host_cidr") {
     Absent => none
     Present { value: cidr } =>
@@ -1229,8 +1189,8 @@ fn parse_converged_slot_tail(parts: List<String>, derived: SlotNetworkSubject) -
                 Present { value: v6 } =>
                   Present { value: ConvergedSlot {
                     subject: derived,
-                    host_address_cidr: cidr as NonEmptyStr,
-                    guest_route: route as NonEmptyStr,
+                    host_address_cidr: cidr as std.types.NonEmptyStr,
+                    guest_route: route as std.types.NonEmptyStr,
                     tap_ipv6: v6,
                   } }
               }
@@ -1239,34 +1199,34 @@ fn parse_converged_slot_tail(parts: List<String>, derived: SlotNetworkSubject) -
   }
 }
 
-fn parse_converged_slot_network(text: String, candidates: List<RunnerSlotIdentity>) -> ConvergedSlotNetworkParse {
+fn parse_converged_slot_network(text: String, candidates: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> ConvergedSlotNetworkParse {
   let lines = wire_lines(text: text)
   match lines.first() {
-    Absent => ConvergedSlotNetworkMalformed { cause: "the receipt is empty" as NonEmptyStr }
+    Absent => ConvergedSlotNetworkMalformed { cause: "the receipt is empty" as std.types.NonEmptyStr }
     Present { value: schema } =>
-      if trim(s: schema) != (converged_slot_network_wire_schema as String) {
-        ConvergedSlotNetworkMalformed { cause: "the first line is not this receipt's schema" as NonEmptyStr }
+      if std.algebra.trim(s: schema) != (converged_slot_network_wire_schema as String) {
+        ConvergedSlotNetworkMalformed { cause: "the first line is not this receipt's schema" as std.types.NonEmptyStr }
       } else {
         parse_converged_body(lines: lines, candidates: candidates)
       }
   }
 }
 
-fn parse_converged_body(lines: List<String>, candidates: List<RunnerSlotIdentity>) -> ConvergedSlotNetworkParse {
+fn parse_converged_body(lines: std.types.List<String>, candidates: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> ConvergedSlotNetworkParse {
   match wire_value(lines: lines, key: "host") {
-    Absent => ConvergedSlotNetworkMalformed { cause: "no host= line" as NonEmptyStr }
+    Absent => ConvergedSlotNetworkMalformed { cause: "no host= line" as std.types.NonEmptyStr }
     Present { value: host } =>
       match wire_value(lines: lines, key: "generation") {
-        Absent => ConvergedSlotNetworkMalformed { cause: "no generation= line" as NonEmptyStr }
+        Absent => ConvergedSlotNetworkMalformed { cause: "no generation= line" as std.types.NonEmptyStr }
         Present { value: generation } =>
           match wire_value(lines: lines, key: "nft_digest") {
-            Absent => ConvergedSlotNetworkMalformed { cause: "no nft_digest= line" as NonEmptyStr }
+            Absent => ConvergedSlotNetworkMalformed { cause: "no nft_digest= line" as std.types.NonEmptyStr }
             Present { value: hex } =>
-              match sha256_hex_digest(hex: hex) {
-                Absent => ConvergedSlotNetworkMalformed { cause: "nft_digest is not a sha256 hex digest" as NonEmptyStr }
+              match std.content_hash.sha256_hex_digest(hex: hex) {
+                Absent => ConvergedSlotNetworkMalformed { cause: "nft_digest is not a sha256 hex digest" as std.types.NonEmptyStr }
                 Present { value: digest } =>
                   match parse_helper_standing(lines: lines) {
-                    Absent => ConvergedSlotNetworkMalformed { cause: "a helper reading is missing or malformed" as NonEmptyStr }
+                    Absent => ConvergedSlotNetworkMalformed { cause: "a helper reading is missing or malformed" as std.types.NonEmptyStr }
                     Present { value: helpers } =>
                       parse_converged_slots(lines: lines, candidates: candidates, host: host, generation: generation, digest: digest, helpers: helpers)
                   }
@@ -1276,7 +1236,7 @@ fn parse_converged_body(lines: List<String>, candidates: List<RunnerSlotIdentity
   }
 }
 
-fn parse_helper_standing(lines: List<String>) -> HelperStanding? {
+fn parse_helper_standing(lines: std.types.List<String>) -> HelperStanding? {
   match wire_value(lines: lines, key: "helper_auto") {
     Absent => none
     Present { value: autoraw } =>
@@ -1310,23 +1270,23 @@ fn parse_helper_standing(lines: List<String>) -> HelperStanding? {
   }
 }
 
-fn parse_helper_surface_at(lines: List<String>, key: String) -> HelperSurfaceReading? {
+fn parse_helper_surface_at(lines: std.types.List<String>, key: String) -> HelperSurfaceReading? {
   match wire_value(lines: lines, key: key) {
     Absent => none
     Present { value: raw } => parse_helper_surface(raw: raw)
   }
 }
 
-fn slot_lines(lines: List<String>) -> List<String> {
-  filter(xs: lines, predicate: fn(l) { trim(s: l).starts_with(prefix: "slot=") })
+fn slot_lines(lines: std.types.List<String>) -> std.types.List<String> {
+  filter(xs: lines, predicate: fn(l) { std.algebra.trim(s: l).starts_with(prefix: "slot=") })
 }
 
 fn parse_converged_slots(
-  lines: List<String>,
-  candidates: List<RunnerSlotIdentity>,
+  lines: std.types.List<String>,
+  candidates: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
   host: String,
   generation: String,
-  digest: Sha256Digest,
+  digest: std.content_hash.Sha256Digest,
   helpers: HelperStanding,
 ) -> ConvergedSlotNetworkParse {
   let raw = slot_lines(lines: lines)
@@ -1337,11 +1297,11 @@ fn parse_converged_slots(
     }
   )
   if length(parsed) != length(raw) {
-    ConvergedSlotNetworkMalformed { cause: "a slot line named a slot this host does not own, or disagreed with the address this fleet derives for it" as NonEmptyStr }
+    ConvergedSlotNetworkMalformed { cause: "a slot line named a slot this host does not own, or disagreed with the address this fleet derives for it" as std.types.NonEmptyStr }
   } else {
     ConvergedSlotNetworkParsed {
       receipt: ConvergedSlotNetwork {
-        host: host as HostIdentity,
+        host: host as product.host_identity.HostIdentity,
         generation: generation as ConvergeGeneration,
         slots: parsed,
         helpers: helpers,

@@ -1,33 +1,29 @@
 module gunbc.fleet.bmc_network_attachment
 
-import std.types { List, NonEmptyStr }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.boards.types { OnboardEthernetPortRow }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 
 type BmcNetworkAttachment
-  = BmcOnDedicatedPort { grounds: NonEmptyStr }
-  | BmcOnSharedPort { port: OnboardEthernetPortRow, grounds: NonEmptyStr }
+  = BmcOnDedicatedPort { grounds: std.types.NonEmptyStr }
+  | BmcOnSharedPort { port: extdeps.boards.types.OnboardEthernetPortRow, grounds: std.types.NonEmptyStr }
 
 type BmcNetworkAttachmentRow {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   attachment: BmcNetworkAttachment
 }
 
-data altrad8ud_operator_reading: NonEmptyStr = "the operator read on 2026-11-02 that every ALTRAD8UD-1L2T host's BMC cable is in the rightmost rear RJ-45, which the manual's panel order (extdeps.boards.asrock_rack asrock_altrad8ud_rear_io_ports) makes the dedicated IPMI LAN"
+data altrad8ud_operator_reading: std.types.NonEmptyStr = "the operator read on 2026-11-02 that every ALTRAD8UD-1L2T host's BMC cable is in the rightmost rear RJ-45, which the manual's panel order (extdeps.boards.asrock_rack asrock_altrad8ud_rear_io_ports) makes the dedicated IPMI LAN"
 
-data bmc_network_attachment_rows: List<BmcNetworkAttachmentRow> = [
+data bmc_network_attachment_rows: std.types.List<BmcNetworkAttachmentRow> = [
   BmcNetworkAttachmentRow {
-    host: operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     attachment: BmcOnDedicatedPort {
       grounds: "the operator's panel reading, and srv1's in-band read of 2026-11-02 (ipmitool lan print over /dev/ipmi0, no credential): LAN channel 1 holds the BMC's DHCP lease 192.168.1.183 at MAC 48:21:0b:81:c5:03, the MAC srv1's neighbour table holds for that address on enP3p6s0, while channel 2 holds no address (0.0.0.0, MAC 48:21:0b:81:c4:37); the BMC reports only these two channels",
     },
   },
-  BmcNetworkAttachmentRow { host: operator_host_srv2, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },
-  BmcNetworkAttachmentRow { host: operator_host_srv3, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },
-  BmcNetworkAttachmentRow { host: operator_host_srv4, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },
+  BmcNetworkAttachmentRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },
+  BmcNetworkAttachmentRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },
+  BmcNetworkAttachmentRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },
 ]
 
-fn bmc_network_attachment(host: HostIdentity) -> BmcNetworkAttachment? {
-  map(filter(bmc_network_attachment_rows, r => host_identity_eq(a: r.host, b: host)), r => r.attachment).first()
+fn bmc_network_attachment(host: product.host_identity.HostIdentity) -> BmcNetworkAttachment? {
+  map(filter(bmc_network_attachment_rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)), r => r.attachment).first()
 }

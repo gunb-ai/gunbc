@@ -1,46 +1,27 @@
 module test.claim.self_compile_blocking_disposition_witness
 
-import std.types { Bool, String }
-import std.dissolution { UnboundDissolution, BoundDissolution }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.self_compile_blocking_disposition {
-  SelfCompileDispositionJoin,
-  SelfCompileDiagnosticIdentity,
-  DeclaredSelfCompileDisposition,
-  ObservedAcceptance,
-  ObservedRefusal,
-  Accepts,
-  RefusesWithThisDiagnostic,
-  diagnostic_identity,
-  current_self_compile_identities,
-  declared_current_self_compile_dispositions,
-  observed_current_self_compile_dispositions,
-  current_self_compile_disposition_join,
-  self_compile_receipt_standing,
-  self_compile_disposition_join_holds,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn current_identity_and_disposition_join_holds() -> Bool {
-  count(current_self_compile_identities()) > 0
-    && count(declared_current_self_compile_dispositions()) > 0
-    && count(observed_current_self_compile_dispositions()) > 0
-    && self_compile_disposition_join_holds(j: current_self_compile_disposition_join)
+  count(gunbc.self_compile_blocking_disposition.current_self_compile_identities()) > 0
+    && count(gunbc.self_compile_blocking_disposition.declared_current_self_compile_dispositions()) > 0
+    && count(gunbc.self_compile_blocking_disposition.observed_current_self_compile_dispositions()) > 0
+    && gunbc.self_compile_blocking_disposition.self_compile_disposition_join_holds(j: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join)
 }
 
 test fn receipt_declares_its_stale_historical_rung() -> Bool {
-  self_compile_receipt_standing.bounded_population > 0
-    && self_compile_receipt_standing.stale_by_at_least_commits > 0
-    && self_compile_receipt_standing.stale_against_revision != current_self_compile_disposition_join.source_revision
-    && match self_compile_receipt_standing.restoration_trigger {
-      UnboundDissolution { description: d } => (d as String) != ""
-      BoundDissolution { trigger: _ } => false
+  gunbc.self_compile_blocking_disposition.self_compile_receipt_standing.bounded_population > 0
+    && gunbc.self_compile_blocking_disposition.self_compile_receipt_standing.stale_by_at_least_commits > 0
+    && gunbc.self_compile_blocking_disposition.self_compile_receipt_standing.stale_against_revision != gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.source_revision
+    && match gunbc.self_compile_blocking_disposition.self_compile_receipt_standing.restoration_trigger {
+      std.dissolution.UnboundDissolution { description: d } => (d as String) != ""
+      std.dissolution.BoundDissolution { trigger: _ } => false
     }
 }
 
-fn first_identity() -> SelfCompileDiagnosticIdentity {
-  diagnostic_identity(
+fn first_identity() -> gunbc.self_compile_blocking_disposition.SelfCompileDiagnosticIdentity {
+  gunbc.self_compile_blocking_disposition.diagnostic_identity(
     module_path: "v2.test.manual.ownership_movable",
     site: "<module-import>",
     diagnostic: "unresolved import: module 'v1.compiler.ownership' not found",
@@ -49,57 +30,57 @@ fn first_identity() -> SelfCompileDiagnosticIdentity {
 }
 
 test fn a_lost_subject_is_refused_RED() -> Bool {
-  let observed = observed_current_self_compile_dispositions() |> skip(1)
-  !self_compile_disposition_join_holds(j: SelfCompileDispositionJoin {
-    source_revision: current_self_compile_disposition_join.source_revision,
-    primary_root: current_self_compile_disposition_join.primary_root,
-    dependency_pool_root: current_self_compile_disposition_join.dependency_pool_root,
-    render_target: current_self_compile_disposition_join.render_target,
-    declared: declared_current_self_compile_dispositions(),
+  let observed = gunbc.self_compile_blocking_disposition.observed_current_self_compile_dispositions() |> skip(1)
+  !gunbc.self_compile_blocking_disposition.self_compile_disposition_join_holds(j: gunbc.self_compile_blocking_disposition.SelfCompileDispositionJoin {
+    source_revision: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.source_revision,
+    primary_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.primary_root,
+    dependency_pool_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.dependency_pool_root,
+    render_target: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.render_target,
+    declared: gunbc.self_compile_blocking_disposition.declared_current_self_compile_dispositions(),
     observed: observed,
   })
 }
 
 test fn a_new_subject_is_refused_RED() -> Bool {
-  let observed = concat(observed_current_self_compile_dispositions(), [ObservedRefusal { identity: first_identity() }])
-  !self_compile_disposition_join_holds(j: SelfCompileDispositionJoin {
-    source_revision: current_self_compile_disposition_join.source_revision,
-    primary_root: current_self_compile_disposition_join.primary_root,
-    dependency_pool_root: current_self_compile_disposition_join.dependency_pool_root,
-    render_target: current_self_compile_disposition_join.render_target,
-    declared: declared_current_self_compile_dispositions(),
+  let observed = concat(gunbc.self_compile_blocking_disposition.observed_current_self_compile_dispositions(), [gunbc.self_compile_blocking_disposition.ObservedRefusal { identity: first_identity() }])
+  !gunbc.self_compile_blocking_disposition.self_compile_disposition_join_holds(j: gunbc.self_compile_blocking_disposition.SelfCompileDispositionJoin {
+    source_revision: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.source_revision,
+    primary_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.primary_root,
+    dependency_pool_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.dependency_pool_root,
+    render_target: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.render_target,
+    declared: gunbc.self_compile_blocking_disposition.declared_current_self_compile_dispositions(),
     observed: observed,
   })
 }
 
 test fn an_equal_count_identity_substitution_is_refused_RED() -> Bool {
-  let replacement = diagnostic_identity(
+  let replacement = gunbc.self_compile_blocking_disposition.diagnostic_identity(
     module_path: "v2.test.manual.ownership_movable",
     site: "invented_site",
     diagnostic: "invented diagnostic",
     occurrence: 1,
   )
-  let observed = concat(observed_current_self_compile_dispositions() |> skip(1), [ObservedRefusal { identity: replacement }])
-  count(observed) == count(declared_current_self_compile_dispositions())
-    && !self_compile_disposition_join_holds(j: SelfCompileDispositionJoin {
-      source_revision: current_self_compile_disposition_join.source_revision,
-      primary_root: current_self_compile_disposition_join.primary_root,
-      dependency_pool_root: current_self_compile_disposition_join.dependency_pool_root,
-      render_target: current_self_compile_disposition_join.render_target,
-      declared: declared_current_self_compile_dispositions(),
+  let observed = concat(gunbc.self_compile_blocking_disposition.observed_current_self_compile_dispositions() |> skip(1), [gunbc.self_compile_blocking_disposition.ObservedRefusal { identity: replacement }])
+  count(observed) == count(gunbc.self_compile_blocking_disposition.declared_current_self_compile_dispositions())
+    && !gunbc.self_compile_blocking_disposition.self_compile_disposition_join_holds(j: gunbc.self_compile_blocking_disposition.SelfCompileDispositionJoin {
+      source_revision: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.source_revision,
+      primary_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.primary_root,
+      dependency_pool_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.dependency_pool_root,
+      render_target: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.render_target,
+      declared: gunbc.self_compile_blocking_disposition.declared_current_self_compile_dispositions(),
       observed: observed,
     })
 }
 
 test fn a_changed_disposition_is_refused_RED() -> Bool {
   let first = first_identity()
-  let declared = [DeclaredSelfCompileDisposition { identity: first, expected: Accepts }]
-  let observed = [ObservedRefusal { identity: first }]
-  !self_compile_disposition_join_holds(j: SelfCompileDispositionJoin {
-    source_revision: current_self_compile_disposition_join.source_revision,
-    primary_root: current_self_compile_disposition_join.primary_root,
-    dependency_pool_root: current_self_compile_disposition_join.dependency_pool_root,
-    render_target: current_self_compile_disposition_join.render_target,
+  let declared = [gunbc.self_compile_blocking_disposition.DeclaredSelfCompileDisposition { identity: first, expected: gunbc.self_compile_blocking_disposition.Accepts }]
+  let observed = [gunbc.self_compile_blocking_disposition.ObservedRefusal { identity: first }]
+  !gunbc.self_compile_blocking_disposition.self_compile_disposition_join_holds(j: gunbc.self_compile_blocking_disposition.SelfCompileDispositionJoin {
+    source_revision: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.source_revision,
+    primary_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.primary_root,
+    dependency_pool_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.dependency_pool_root,
+    render_target: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.render_target,
     declared: declared,
     observed: observed,
   })
@@ -107,13 +88,13 @@ test fn a_changed_disposition_is_refused_RED() -> Bool {
 
 test fn declared_refusal_regresses_when_it_starts_accepting_RED() -> Bool {
   let first = first_identity()
-  let declared = [DeclaredSelfCompileDisposition { identity: first, expected: RefusesWithThisDiagnostic }]
-  let observed = [ObservedAcceptance { identity: first }]
-  !self_compile_disposition_join_holds(j: SelfCompileDispositionJoin {
-    source_revision: current_self_compile_disposition_join.source_revision,
-    primary_root: current_self_compile_disposition_join.primary_root,
-    dependency_pool_root: current_self_compile_disposition_join.dependency_pool_root,
-    render_target: current_self_compile_disposition_join.render_target,
+  let declared = [gunbc.self_compile_blocking_disposition.DeclaredSelfCompileDisposition { identity: first, expected: gunbc.self_compile_blocking_disposition.RefusesWithThisDiagnostic }]
+  let observed = [gunbc.self_compile_blocking_disposition.ObservedAcceptance { identity: first }]
+  !gunbc.self_compile_blocking_disposition.self_compile_disposition_join_holds(j: gunbc.self_compile_blocking_disposition.SelfCompileDispositionJoin {
+    source_revision: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.source_revision,
+    primary_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.primary_root,
+    dependency_pool_root: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.dependency_pool_root,
+    render_target: gunbc.self_compile_blocking_disposition.current_self_compile_disposition_join.render_target,
     declared: declared,
     observed: observed,
   })

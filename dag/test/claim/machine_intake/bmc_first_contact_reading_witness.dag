@@ -1,83 +1,23 @@
 module test.claim.machine_intake.bmc_first_contact_reading_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { list_at_optional, list_snoc_item }
-import std.content_hash { sha256_hex_of_text }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import extdeps.firmware.types { FirmwareSemanticVersion }
-import extdeps.bmc.serial_console { SolConsoleTransport, IpmiSol, RedfishSerialInterface }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.bmc.endpoint { BmcFirmwareFamily, OpenBmc, AmiMegaRac, SupermicroAten }
-import extdeps.bmc.capability {
-  BmcCapability, CapabilityVirtualMedia, CapabilitySerialConsole, CapabilityOemRemoteMedia, CapabilityNbdProxyVirtualMedia,
-  BmcFirmwareReleaseIdentity, BmcFirmwareReleaseCapabilityRow, bmc_firmware_release_identity_of_wire,
-}
-import extdeps.bmc.ipmi { IpmiDeviceIdentity }
-import extdeps.bmc.ipmitool_mc_info { IpmiMcInfoReport, IpmiMcInfoFields, IpmiMcInfoFirmwareRevision, render_ipmitool_mc_info }
-import extdeps.bmc.ipmitool_print_read { IpmiSolConfiguration }
-import gunbc.bmc_model { BmcWorld, bmc_world, bmc_with_mc_info, bmc_with_sol_configuration, bmc_with_network_boot }
-import gunbc.machine_intake.bmc_inband_recovery_receipts { asrock_altrad8ud_1l2t_inband_device_identity, asrock_altrad8ud_inband_device_identity_from_capture }
-import extdeps.bmc.redfish_network_boot {
-  RedfishEthernetInterfaceRead, RedfishBootOptionRead, RedfishBootOptionsRead,
-  BootOptionsListed, BootOptionsNotServed, LinkUp,
-  render_redfish_ethernet_interface, render_redfish_boot_options, render_redfish_boot_options_not_served,
-}
-import extdeps.network.mac { Eui48Address, mac_address, render_mac_address, mac_addresses_are_equal }
-import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, TranscribedUncited, CitedToAuthority }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import gunbc.machine_intake.bmc_first_contact_standing { BmcFirmwareFamilyStanding, FamilyObserved, FamilyUnobserved }
-import gunbc.machine_intake.bmc_first_contact_reading {
-  BmcReadSource, CommittedCaptureSet, ModeledController,
-  BmcCaptureManifestRow, BmcModeledResponse,
-  BmcReadOperation, RedfishGet, IpmiToolCommand,
-  BmcReadOutcome, HttpStatusRecorded, CommandExitRecorded, OutcomeNotRecorded,
-  BmcFirstContactReading, BmcBatteryRequest, BmcReadingStandings,
-  FirstContactReading, ReadingEstablished, ReadingRefused, ReadingNotTaken,
-  FirmwareIdentityReading, FirmwareIdentityEvidence, ExactFirmwareIdentityEvidence, PartialFirmwareIdentityEvidence,
-  CapabilityReading, CapabilitiesEstablished, CapabilitiesOwed, CapabilitiesRefused,
-  BmcCapabilityBinding, BindingCatalogued, BindingAbsent,
-  BmcCapabilityEvidence, CapabilityEvidenceBasis, Catalogued, SurfaceOffered,
-  SensorTypingObservation, IpmiSdrTyping, RedfishThermalTyping,
-  ConsoleRouteReading, ConsoleConfigured, ConsoleServiceAdvertised, ConsoleSessionObservedHistorically,
-  ConsoleSessionEvidence,
-  BootNicReading, InventoriedCandidate, ConfiguredBootSelection, ObservedBootUseHistorical, BootNicRefused,
-  BootNicCandidate, HostBootNicEvidence,
-  BmcAcquisitionFold, BmcRecordsRead, BmcAcquisitionRefused,
-  bmc_first_contact_reading_of, bmc_read_manifest, bmc_modeled_standings, bmc_modeled_controller_of_world,
-  bmc_capability_evidence_of, bmc_firmware_identity_of, bmc_evidence_disagrees, bmc_established_release,
-  bmc_component, bmc_identity_components, bmc_exact_release_obligation,
-  FirmwareIdentitySourceName, McInfoSource, RedfishManagerSource, SupermicroCgiGenericInfoSource,
-  bmc_mc_info_read, bmc_redfish_manager_read, bmc_supermicro_cgi_generic_info_read,
-  bmc_ipmi_sdr_elist_read, bmc_redfish_thermal_read, bmc_redfish_sensors_read,
-  bmc_ipmi_sol_info_read, bmc_redfish_serial_interfaces_read,
-  bmc_redfish_boot_options_read, bmc_redfish_ethernet_interface_read, bmc_redfish_virtual_media_read,
-  bmc_redfish_ethernet_interfaces_collection_read,
-  srv13_first_contact_manifest, srv13_first_contact_reading_2026_10_07,
-  mtjade1_first_contact_manifest, mtjade1_first_contact_reading_2026_10_06,
-  h11ssl_unit1_first_contact_manifest, h11ssl_unit1_first_contact_reading_2026_10_27,
-  h11ssl_unit2_first_contact_manifest, h11ssl_unit2_first_contact_reading,
-  mtcollins1_first_contact_manifest, mtcollins1_first_contact_reading,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn dry_identity() -> IpmiDeviceIdentity {
-  IpmiDeviceIdentity {
+fn dry_identity() -> extdeps.bmc.ipmi.IpmiDeviceIdentity {
+  extdeps.bmc.ipmi.IpmiDeviceIdentity {
     device_id: 32,
     device_revision: 1,
     firmware_revision_major: 3,
     firmware_revision_minor: 22,
     manufacturer_id: 49622,
-    manufacturer_name: "ASRock Rack Incorporation" as NonEmptyStr,
+    manufacturer_name: "ASRock Rack Incorporation" as std.types.NonEmptyStr,
     product_id: 8245,
-    product_name: "ALTRAD8UD-1L2T" as NonEmptyStr,
+    product_name: "ALTRAD8UD-1L2T" as std.types.NonEmptyStr,
   }
 }
 
 fn dry_mc_info_body() -> String {
-  render_ipmitool_mc_info(report: IpmiMcInfoReport {
+  extdeps.bmc.ipmitool_mc_info.render_ipmitool_mc_info(report: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReport {
     identity: dry_identity(),
     device_available: true,
     provides_device_sdrs: false,
@@ -114,29 +54,29 @@ fn dry_thermal_body() -> String {
   "{\"Members\": [{\"@odata.id\": \"/redfish/v1/Chassis/1/Thermal/Sensors/InletTemp\"}]}"
 }
 
-fn c1_dry_nic_mac() -> Eui48Address {
-  mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 176)
+fn c1_dry_nic_mac() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 176)
 }
 
-fn c1_second_nic_mac() -> Eui48Address {
-  mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 177)
+fn c1_second_nic_mac() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 177)
 }
 
 fn dry_nic_body() -> String {
-  render_redfish_ethernet_interface(read: RedfishEthernetInterfaceRead {
-    id: "1" as NonEmptyStr,
-    name: Present { value: "OnBoard LAN 1" },
-    mac_address: Present { value: c1_dry_nic_mac },
-    link_status: Present { value: LinkUp },
+  extdeps.bmc.redfish_network_boot.render_redfish_ethernet_interface(read: extdeps.bmc.redfish_network_boot.RedfishEthernetInterfaceRead {
+    id: "1" as std.types.NonEmptyStr,
+    name: std.optional.Present { value: "OnBoard LAN 1" },
+    mac_address: std.optional.Present { value: c1_dry_nic_mac },
+    link_status: std.optional.Present { value: extdeps.bmc.redfish_network_boot.LinkUp },
   })
 }
 
 fn dry_pxe_boot_options_body() -> String {
-  render_redfish_boot_options(options: [RedfishBootOptionRead {
-    id: "Boot0001" as NonEmptyStr,
-    display_name: Present { value: "UEFI: PXE IPv4 Realtek" },
-    uefi_device_path: Present { value: "PciRoot(0x0)/Pci(0x1C,0x4)/Pci(0x0,0x0)/MAC(ac1f6be3f6b0,0x0)" },
-    enabled: Present { value: true },
+  extdeps.bmc.redfish_network_boot.render_redfish_boot_options(options: [extdeps.bmc.redfish_network_boot.RedfishBootOptionRead {
+    id: "Boot0001" as std.types.NonEmptyStr,
+    display_name: std.optional.Present { value: "UEFI: PXE IPv4 Realtek" },
+    uefi_device_path: std.optional.Present { value: "PciRoot(0x0)/Pci(0x1C,0x4)/Pci(0x0,0x0)/MAC(ac1f6be3f6b0,0x0)" },
+    enabled: std.optional.Present { value: true },
   }])
 }
 
@@ -147,80 +87,80 @@ fn dry_virtual_media_body() -> String {
   ], "")
 }
 
-fn dry_responses() -> List<BmcModeledResponse> {
+fn dry_responses() -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
   [
-    BmcModeledResponse { read: bmc_mc_info_read, operation: IpmiToolCommand { command: "ipmitool mc info" }, outcome: CommandExitRecorded { code: 0 }, body: dry_mc_info_body() },
-    BmcModeledResponse { read: bmc_redfish_manager_read, operation: RedfishGet { uri: "/redfish/v1/Managers/bmc" }, outcome: HttpStatusRecorded { code: 200 }, body: dry_manager_body(version: "3.22") },
-    BmcModeledResponse { read: bmc_ipmi_sdr_elist_read, operation: IpmiToolCommand { command: "ipmitool sdr elist" }, outcome: CommandExitRecorded { code: 0 }, body: dry_sdr_body() },
-    BmcModeledResponse { read: bmc_redfish_thermal_read, operation: RedfishGet { uri: "/redfish/v1/Chassis/1/Thermal" }, outcome: HttpStatusRecorded { code: 200 }, body: dry_thermal_body() },
-    BmcModeledResponse { read: bmc_ipmi_sol_info_read, operation: IpmiToolCommand { command: "ipmitool sol info 1" }, outcome: CommandExitRecorded { code: 0 }, body: dry_sol_info_body() },
-    BmcModeledResponse { read: bmc_redfish_boot_options_read, operation: RedfishGet { uri: "/redfish/v1/Systems/1/BootOptions" }, outcome: HttpStatusRecorded { code: 200 }, body: dry_pxe_boot_options_body() },
-    BmcModeledResponse { read: bmc_redfish_ethernet_interface_read, operation: RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces/1" }, outcome: HttpStatusRecorded { code: 200 }, body: dry_nic_body() },
-    BmcModeledResponse { read: bmc_redfish_virtual_media_read, operation: RedfishGet { uri: "/redfish/v1/Managers/1/VirtualMedia/CD1" }, outcome: HttpStatusRecorded { code: 200 }, body: dry_virtual_media_body() },
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read, operation: gunbc.machine_intake.bmc_first_contact_reading.IpmiToolCommand { command: "ipmitool mc info" }, outcome: gunbc.machine_intake.bmc_first_contact_reading.CommandExitRecorded { code: 0 }, body: dry_mc_info_body() },
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_manager_read, operation: gunbc.machine_intake.bmc_first_contact_reading.RedfishGet { uri: "/redfish/v1/Managers/bmc" }, outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 200 }, body: dry_manager_body(version: "3.22") },
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sdr_elist_read, operation: gunbc.machine_intake.bmc_first_contact_reading.IpmiToolCommand { command: "ipmitool sdr elist" }, outcome: gunbc.machine_intake.bmc_first_contact_reading.CommandExitRecorded { code: 0 }, body: dry_sdr_body() },
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_thermal_read, operation: gunbc.machine_intake.bmc_first_contact_reading.RedfishGet { uri: "/redfish/v1/Chassis/1/Thermal" }, outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 200 }, body: dry_thermal_body() },
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read, operation: gunbc.machine_intake.bmc_first_contact_reading.IpmiToolCommand { command: "ipmitool sol info 1" }, outcome: gunbc.machine_intake.bmc_first_contact_reading.CommandExitRecorded { code: 0 }, body: dry_sol_info_body() },
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_boot_options_read, operation: gunbc.machine_intake.bmc_first_contact_reading.RedfishGet { uri: "/redfish/v1/Systems/1/BootOptions" }, outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 200 }, body: dry_pxe_boot_options_body() },
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read, operation: gunbc.machine_intake.bmc_first_contact_reading.RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces/1" }, outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 200 }, body: dry_nic_body() },
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_virtual_media_read, operation: gunbc.machine_intake.bmc_first_contact_reading.RedfishGet { uri: "/redfish/v1/Managers/1/VirtualMedia/CD1" }, outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 200 }, body: dry_virtual_media_body() },
   ]
 }
 
-fn dry_source(responses: List<BmcModeledResponse>) -> BmcReadSource {
-  ModeledController {
-    controller: "ac:1f:6b:e3:f6:b0" as NonEmptyStr,
-    observed_at: "2026-11-02T00:00:00Z" as NonEmptyStr,
-    realization: "test.claim.machine_intake.bmc_first_contact_reading_witness" as NonEmptyStr,
+fn dry_source(responses: std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse>) -> gunbc.machine_intake.bmc_first_contact_reading.BmcReadSource {
+  gunbc.machine_intake.bmc_first_contact_reading.ModeledController {
+    controller: "ac:1f:6b:e3:f6:b0" as std.types.NonEmptyStr,
+    observed_at: "2026-11-02T00:00:00Z" as std.types.NonEmptyStr,
+    realization: "test.claim.machine_intake.bmc_first_contact_reading_witness" as std.types.NonEmptyStr,
     responses: responses,
   }
 }
 
-fn openbmc_gate() -> BmcFirmwareFamilyStanding {
-  FamilyObserved { family: OpenBmc }
+fn openbmc_gate() -> gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding {
+  gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.OpenBmc }
 }
 
-fn binding_of(capabilities: List<BmcCapability>) -> BmcCapabilityBinding {
-  BindingCatalogued {
-    rows: [BmcFirmwareReleaseCapabilityRow {
-      firmware: BmcFirmwareReleaseIdentity {
-        family: OpenBmc,
-        raw_version: "3.22" as NonEmptyStr,
-        semantic_version: Present { value: dry_semantic() },
+fn binding_of(capabilities: std.types.List<extdeps.bmc.capability.BmcCapability>) -> gunbc.machine_intake.bmc_first_contact_reading.BmcCapabilityBinding {
+  gunbc.machine_intake.bmc_first_contact_reading.BindingCatalogued {
+    rows: [extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+      firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+        family: extdeps.bmc.endpoint.OpenBmc,
+        raw_version: "3.22" as std.types.NonEmptyStr,
+        semantic_version: std.optional.Present { value: dry_semantic() },
       },
       capabilities: capabilities,
     }],
-    catalogued_in: "test.claim.machine_intake.bmc_first_contact_reading_witness" as NonEmptyStr,
-    standing: TranscribedUncited { read_obligation: c1_fixture_catalogue_obligation },
+    catalogued_in: "test.claim.machine_intake.bmc_first_contact_reading_witness" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: c1_fixture_catalogue_obligation },
   }
 }
 
-data c1_fixture_catalogue_obligation: NonEmptyStr =
-  "the fixture capability row is typed out in this witness, not read from a cited catalogue" as NonEmptyStr
+data c1_fixture_catalogue_obligation: std.types.NonEmptyStr =
+  "the fixture capability row is typed out in this witness, not read from a cited catalogue" as std.types.NonEmptyStr
 
-fn dry_semantic() -> FirmwareSemanticVersion {
-  FirmwareSemanticVersion { major: 3, minor: 22, patch: 0 }
+fn dry_semantic() -> extdeps.firmware.types.FirmwareSemanticVersion {
+  extdeps.firmware.types.FirmwareSemanticVersion { major: 3, minor: 22, patch: 0 }
 }
 
-fn no_binding() -> BmcCapabilityBinding {
-  BindingAbsent { obligation: "OpenBMC 3.22 has no capability row in any catalogue" as NonEmptyStr }
+fn no_binding() -> gunbc.machine_intake.bmc_first_contact_reading.BmcCapabilityBinding {
+  gunbc.machine_intake.bmc_first_contact_reading.BindingAbsent { obligation: "OpenBMC 3.22 has no capability row in any catalogue" as std.types.NonEmptyStr }
 }
 
-fn battery(responses: List<BmcModeledResponse>, binding: BmcCapabilityBinding) -> BmcFirstContactReading uses fs: std.resources.Filesystem {
-  bmc_first_contact_reading_of(request: BmcBatteryRequest {
+fn battery(responses: std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse>, binding: gunbc.machine_intake.bmc_first_contact_reading.BmcCapabilityBinding) -> gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading uses fs: std.resources.Filesystem {
+  gunbc.machine_intake.bmc_first_contact_reading.bmc_first_contact_reading_of(request: gunbc.machine_intake.bmc_first_contact_reading.BmcBatteryRequest {
     source: dry_source(responses: responses),
-    controller: "ac:1f:6b:e3:f6:b0" as NonEmptyStr,
-    observed_at: "2026-11-02T00:00:00Z" as NonEmptyStr,
+    controller: "ac:1f:6b:e3:f6:b0" as std.types.NonEmptyStr,
+    observed_at: "2026-11-02T00:00:00Z" as std.types.NonEmptyStr,
     family: openbmc_gate(),
-    standings: bmc_modeled_standings(),
+    standings: gunbc.machine_intake.bmc_first_contact_reading.bmc_modeled_standings(),
     binding: binding,
-    interface_reads: [bmc_redfish_ethernet_interface_read],
+    interface_reads: [gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read],
     console_session: none,
     observed_boot_use: none,
   })
 }
 
-fn battery_of_dry_controller() -> BmcFirstContactReading uses fs: std.resources.Filesystem {
-  battery(responses: dry_responses(), binding: binding_of([CapabilityVirtualMedia]))
+fn battery_of_dry_controller() -> gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading uses fs: std.resources.Filesystem {
+  battery(responses: dry_responses(), binding: binding_of([extdeps.bmc.capability.CapabilityVirtualMedia]))
 }
 
 test fn dry_controller_is_read_end_to_end_with_no_hardware_standing() -> Bool {
   let reading = battery_of_dry_controller()
   match reading.firmware {
-    ReadingEstablished { value: firmware, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } =>
       count(firmware.agreed) == 2
         && is_transcribed(standing: standing)
         && bmc_sensor_typing_has(reading: reading)
@@ -233,24 +173,24 @@ test fn dry_controller_is_read_end_to_end_with_no_hardware_standing() -> Bool {
 
 test fn firmware_keeps_one_row_per_source_that_answered() -> Bool {
   match battery_of_dry_controller().firmware {
-    ReadingEstablished { value: firmware, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } =>
       count(firmware.agreed) == 2
-        && bmc_named_sources_include(sources: map(firmware.agreed, evidence => evidence.source), wanted: bmc_mc_info_read)
-        && bmc_named_sources_include(sources: map(firmware.agreed, evidence => evidence.source), wanted: bmc_redfish_manager_read)
+        && bmc_named_sources_include(sources: map(firmware.agreed, evidence => evidence.source), wanted: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read)
+        && bmc_named_sources_include(sources: map(firmware.agreed, evidence => evidence.source), wanted: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_manager_read)
     _ => false
   }
 }
 
 test fn firmware_sources_that_disagree_refuse_rather_than_choosing() -> Bool {
-  let split = battery(responses: bmc_replaced(responses: dry_responses(), read: bmc_redfish_manager_read, body: dry_manager_body(version: "2.11")), binding: no_binding())
+  let split = battery(responses: bmc_replaced(responses: dry_responses(), read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_manager_read, body: dry_manager_body(version: "2.11")), binding: no_binding())
   let agreed = battery_of_dry_controller()
   match split.firmware {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "disagree")
         && string_contains(s: cause as String, pattern: "3.22")
         && string_contains(s: cause as String, pattern: "2.11")
         && match agreed.firmware {
-             ReadingEstablished { value: firmware, standing: standing } => count(firmware.agreed) == 2
+             gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } => count(firmware.agreed) == 2
              _ => false
            }
     _ => false
@@ -258,10 +198,10 @@ test fn firmware_sources_that_disagree_refuse_rather_than_choosing() -> Bool {
 }
 
 test fn an_unscheduled_read_reports_its_obligation_not_an_absence() -> Bool {
-  let without = battery(responses: bmc_without(responses: dry_responses(), read: bmc_ipmi_sol_info_read), binding: no_binding())
+  let without = battery(responses: bmc_without(responses: dry_responses(), read: gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read), binding: no_binding())
   let with_it = battery_of_dry_controller()
   match without.console {
-    ReadingNotTaken { obligation: obligation } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } =>
       string_contains(s: obligation as String, pattern: "sol info")
         && bmc_console_is_configured(reading: with_it)
     _ => false
@@ -271,40 +211,40 @@ test fn an_unscheduled_read_reports_its_obligation_not_an_absence() -> Bool {
 test fn a_served_not_served_resource_is_an_answer_not_a_failure() -> Bool {
   let reading = battery(
     responses: bmc_replaced_status(
-      responses: bmc_replaced(responses: dry_responses(), read: bmc_redfish_boot_options_read, body: render_redfish_boot_options_not_served(code: "Base.1.16.0.ResourceNotFound")),
-      read: bmc_redfish_boot_options_read,
-      outcome: HttpStatusRecorded { code: 404 },
+      responses: bmc_replaced(responses: dry_responses(), read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_boot_options_read, body: extdeps.bmc.redfish_network_boot.render_redfish_boot_options_not_served(code: "Base.1.16.0.ResourceNotFound")),
+      read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_boot_options_read,
+      outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 404 },
     ),
     binding: no_binding(),
   )
   match reading.boot_nic {
-    ReadingEstablished { value: InventoriedCandidate { candidate: candidate }, standing: standing } =>
-      render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.InventoriedCandidate { candidate: candidate }, standing: standing } =>
+      extdeps.network.mac.render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
     _ => false
   }
 }
 
 test fn virtual_media_comes_only_from_the_service_never_from_a_host_nic() -> Bool {
   let without = battery(
-    responses: bmc_without(responses: dry_responses(), read: bmc_redfish_virtual_media_read),
+    responses: bmc_without(responses: dry_responses(), read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_virtual_media_read),
     binding: no_binding(),
   )
   let with_it = battery_of_dry_controller()
-  bmc_capability_missing(reading: without, wanted: CapabilityVirtualMedia)
-    && bmc_capability_present_with_basis(reading: with_it, wanted: CapabilityVirtualMedia)
+  bmc_capability_missing(reading: without, wanted: extdeps.bmc.capability.CapabilityVirtualMedia)
+    && bmc_capability_present_with_basis(reading: with_it, wanted: extdeps.bmc.capability.CapabilityVirtualMedia)
 }
 
 test fn an_established_boot_nic_and_a_pxe_path_mint_no_capability() -> Bool {
   let reading = battery_of_dry_controller()
   bmc_boot_nic_is_configured_selection(reading: reading)
-    && bmc_capability_missing(reading: reading, wanted: CapabilityOemRemoteMedia)
-    && bmc_capability_missing(reading: reading, wanted: CapabilityNbdProxyVirtualMedia)
+    && bmc_capability_missing(reading: reading, wanted: extdeps.bmc.capability.CapabilityOemRemoteMedia)
+    && bmc_capability_missing(reading: reading, wanted: extdeps.bmc.capability.CapabilityNbdProxyVirtualMedia)
 }
 
 test fn a_sol_configuration_reading_is_not_a_console_session() -> Bool {
   let reading = battery_of_dry_controller()
   match reading.console {
-    ReadingEstablished { value: ConsoleConfigured { transport: transport, configuration: configuration }, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ConsoleConfigured { transport: transport, configuration: configuration }, standing: standing } =>
       string_contains(s: configuration as String, pattern: "not a host-payload capture")
         && bmc_session_arm_is_impossible(reading: reading)
     _ => false
@@ -312,63 +252,63 @@ test fn a_sol_configuration_reading_is_not_a_console_session() -> Bool {
 }
 
 test fn a_console_account_is_admitted_only_from_a_read_the_source_holds() -> Bool {
-  let invented = battery_with_session(read: "GET /pre_os/console/boot_selection" as NonEmptyStr)
-  let held = battery_with_session(read: bmc_ipmi_sol_info_read)
+  let invented = battery_with_session(read: "GET /pre_os/console/boot_selection" as std.types.NonEmptyStr)
+  let held = battery_with_session(read: gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read)
   bmc_console_is_configured(reading: invented)
     && match held.console {
-         ReadingEstablished { value: ConsoleSessionObservedHistorically { transport: t, evidence: e }, standing: standing } =>
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ConsoleSessionObservedHistorically { transport: t, evidence: e }, standing: standing } =>
            is_transcribed(standing: standing) && string_contains(s: e as String, pattern: "operator")
          _ => false
        }
 }
 
-fn battery_with_session(read: NonEmptyStr) -> BmcFirstContactReading uses fs: std.resources.Filesystem {
-  bmc_first_contact_reading_of(request: BmcBatteryRequest {
+fn battery_with_session(read: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading uses fs: std.resources.Filesystem {
+  gunbc.machine_intake.bmc_first_contact_reading.bmc_first_contact_reading_of(request: gunbc.machine_intake.bmc_first_contact_reading.BmcBatteryRequest {
     source: dry_source(responses: dry_responses()),
-    controller: "ac:1f:6b:e3:f6:b0" as NonEmptyStr,
-    observed_at: "2026-11-02T00:00:00Z" as NonEmptyStr,
+    controller: "ac:1f:6b:e3:f6:b0" as std.types.NonEmptyStr,
+    observed_at: "2026-11-02T00:00:00Z" as std.types.NonEmptyStr,
     family: openbmc_gate(),
-    standings: bmc_modeled_standings(),
+    standings: gunbc.machine_intake.bmc_first_contact_reading.bmc_modeled_standings(),
     binding: no_binding(),
-    interface_reads: [bmc_redfish_ethernet_interface_read],
-    console_session: Present { value: ConsoleSessionEvidence {
-      transport: IpmiSol,
-      evidence: "operator account of an SOL session" as NonEmptyStr,
+    interface_reads: [gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read],
+    console_session: std.optional.Present { value: gunbc.machine_intake.bmc_first_contact_reading.ConsoleSessionEvidence {
+      transport: extdeps.bmc.serial_console.IpmiSol,
+      evidence: "operator account of an SOL session" as std.types.NonEmptyStr,
       kind: OperatorSessionAttestation,
       from_read: read,
-      standing: TranscribedUncited { read_obligation: "the session itself was never captured" as NonEmptyStr },
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the session itself was never captured" as std.types.NonEmptyStr },
     } },
     observed_boot_use: none,
   })
 }
 
-fn ambiguous_interfaces() -> List<BmcModeledResponse> {
-  let second = BmcModeledResponse {
-    read: "GET /redfish/v1/Systems/1/EthernetInterfaces/2" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces/2" },
-    outcome: HttpStatusRecorded { code: 200 },
-    body: render_redfish_ethernet_interface(read: RedfishEthernetInterfaceRead {
-      id: "2" as NonEmptyStr,
-      name: Present { value: "OnBoard LAN 2" },
-      mac_address: Present { value: c1_second_nic_mac },
+fn ambiguous_interfaces() -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
+  let second = gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse {
+    read: "GET /redfish/v1/Systems/1/EthernetInterfaces/2" as std.types.NonEmptyStr,
+    operation: gunbc.machine_intake.bmc_first_contact_reading.RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces/2" },
+    outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 200 },
+    body: extdeps.bmc.redfish_network_boot.render_redfish_ethernet_interface(read: extdeps.bmc.redfish_network_boot.RedfishEthernetInterfaceRead {
+      id: "2" as std.types.NonEmptyStr,
+      name: std.optional.Present { value: "OnBoard LAN 2" },
+      mac_address: std.optional.Present { value: c1_second_nic_mac },
       link_status: none,
     }),
   }
-  list_snoc_item(
-    xs: bmc_without(responses: dry_responses(), read: bmc_redfish_boot_options_read),
+  std.algebra.list_snoc_item(
+    xs: bmc_without(responses: dry_responses(), read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_boot_options_read),
     item: second,
   )
 }
 
-fn ambiguous_reading() -> BmcFirstContactReading uses fs: std.resources.Filesystem {
-  bmc_first_contact_reading_of(request: BmcBatteryRequest {
+fn ambiguous_reading() -> gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading uses fs: std.resources.Filesystem {
+  gunbc.machine_intake.bmc_first_contact_reading.bmc_first_contact_reading_of(request: gunbc.machine_intake.bmc_first_contact_reading.BmcBatteryRequest {
     source: dry_source(responses: ambiguous_interfaces()),
-    controller: "ac:1f:6b:e3:f6:b0" as NonEmptyStr,
-    observed_at: "2026-11-02T00:00:00Z" as NonEmptyStr,
+    controller: "ac:1f:6b:e3:f6:b0" as std.types.NonEmptyStr,
+    observed_at: "2026-11-02T00:00:00Z" as std.types.NonEmptyStr,
     family: openbmc_gate(),
-    standings: bmc_modeled_standings(),
+    standings: gunbc.machine_intake.bmc_first_contact_reading.bmc_modeled_standings(),
     binding: no_binding(),
-    interface_reads: [bmc_redfish_ethernet_interface_read, "GET /redfish/v1/Systems/1/EthernetInterfaces/2" as NonEmptyStr],
+    interface_reads: [gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read, "GET /redfish/v1/Systems/1/EthernetInterfaces/2" as std.types.NonEmptyStr],
     console_session: none,
     observed_boot_use: none,
   })
@@ -376,7 +316,7 @@ fn ambiguous_reading() -> BmcFirstContactReading uses fs: std.resources.Filesyst
 
 test fn an_ambiguous_boot_nic_refuses_and_never_picks_the_first_interface() -> Bool {
   match ambiguous_reading().boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "ambiguous")
         && string_contains(s: cause as String, pattern: "ac:1f:6b:e3:f6:b1")
         && bmc_boot_nic_is_configured_selection(reading: battery_of_dry_controller())
@@ -384,39 +324,39 @@ test fn an_ambiguous_boot_nic_refuses_and_never_picks_the_first_interface() -> B
   }
 }
 
-fn mtjade1_row(read: NonEmptyStr, path: NonEmptyStr, digest: NonEmptyStr, outcome: BmcReadOutcome) -> BmcCaptureManifestRow {
-  BmcCaptureManifestRow {
-    controller: "192.168.1.246" as NonEmptyStr,
+fn mtjade1_row(read: std.types.NonEmptyStr, path: std.types.NonEmptyStr, digest: std.types.NonEmptyStr, outcome: gunbc.machine_intake.bmc_first_contact_reading.BmcReadOutcome) -> gunbc.machine_intake.bmc_first_contact_reading.BmcCaptureManifestRow {
+  gunbc.machine_intake.bmc_first_contact_reading.BmcCaptureManifestRow {
+    controller: "192.168.1.246" as std.types.NonEmptyStr,
     read: read,
-    observed_at: "2026-10-06T18:46:26Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "ipmitool mc info" },
+    observed_at: "2026-10-06T18:46:26Z" as std.types.NonEmptyStr,
+    operation: gunbc.machine_intake.bmc_first_contact_reading.IpmiToolCommand { command: "ipmitool mc info" },
     outcome: outcome,
-    path: path as NonEmptyStr,
-    digest: digest as NonEmptyStr,
+    path: path as std.types.NonEmptyStr,
+    digest: digest as std.types.NonEmptyStr,
     intake_key: none,
   }
 }
 
 test fn a_digest_mismatch_refuses_the_acquisition_naming_the_file() -> Bool {
   let truth = sha256_of(path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt")
-  let good = bmc_read_manifest(manifest: [mtjade1_row(
-    read: bmc_mc_info_read,
+  let good = gunbc.machine_intake.bmc_first_contact_reading.bmc_read_manifest(manifest: [mtjade1_row(
+    read: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read,
     path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt",
     digest: truth,
-    outcome: CommandExitRecorded { code: 0 },
+    outcome: gunbc.machine_intake.bmc_first_contact_reading.CommandExitRecorded { code: 0 },
   )])
-  let bad = bmc_read_manifest(manifest: [mtjade1_row(
-    read: bmc_mc_info_read,
+  let bad = gunbc.machine_intake.bmc_first_contact_reading.bmc_read_manifest(manifest: [mtjade1_row(
+    read: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read,
     path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt",
     digest: "0000000000000000000000000000000000000000000000000000000000000000",
-    outcome: CommandExitRecorded { code: 0 },
+    outcome: gunbc.machine_intake.bmc_first_contact_reading.CommandExitRecorded { code: 0 },
   )])
   match good {
-    BmcRecordsRead { records: records } =>
+    gunbc.machine_intake.bmc_first_contact_reading.BmcRecordsRead { records: records } =>
       count(records) == 1
         && match bad {
-             BmcAcquisitionRefused { path: path, cause: cause } =>
-               path == "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt" as NonEmptyStr
+             gunbc.machine_intake.bmc_first_contact_reading.BmcAcquisitionRefused { path: path, cause: cause } =>
+               path == "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt" as std.types.NonEmptyStr
                  && string_contains(s: cause, pattern: "digest mismatch")
              _ => false
            }
@@ -425,22 +365,22 @@ test fn a_digest_mismatch_refuses_the_acquisition_naming_the_file() -> Bool {
 }
 
 test fn a_manifest_row_whose_file_is_gone_refuses_naming_the_path() -> Bool {
-  let missing = bmc_read_manifest(manifest: [mtjade1_row(
-    read: bmc_mc_info_read,
+  let missing = gunbc.machine_intake.bmc_first_contact_reading.bmc_read_manifest(manifest: [mtjade1_row(
+    read: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read,
     path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/no_such_capture.txt",
     digest: "0000000000000000000000000000000000000000000000000000000000000000",
-    outcome: CommandExitRecorded { code: 0 },
+    outcome: gunbc.machine_intake.bmc_first_contact_reading.CommandExitRecorded { code: 0 },
   )])
   match missing {
-    BmcAcquisitionRefused { path: path, cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.BmcAcquisitionRefused { path: path, cause: cause } =>
       string_contains(s: path as String, pattern: "no_such_capture.txt")
-        && match bmc_read_manifest(manifest: [mtjade1_row(
-                 read: bmc_mc_info_read,
+        && match gunbc.machine_intake.bmc_first_contact_reading.bmc_read_manifest(manifest: [mtjade1_row(
+                 read: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read,
                  path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt",
                  digest: sha256_of(path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt"),
-                 outcome: CommandExitRecorded { code: 0 },
+                 outcome: (gunbc.machine_intake.bmc_first_contact_reading.CommandExitRecorded { code: 0 }),
                )]) {
-             BmcRecordsRead { records: records } => count(records) == 1
+             gunbc.machine_intake.bmc_first_contact_reading.BmcRecordsRead { records: records } => count(records) == 1
              _ => false
            }
     _ => false
@@ -448,151 +388,151 @@ test fn a_manifest_row_whose_file_is_gone_refuses_naming_the_path() -> Bool {
 }
 
 fn sha256_of(path: String) -> String uses fs: std.resources.Filesystem {
-  sha256_hex_of_text(text: read_file_text(path: path))
+  std.content_hash.sha256_hex_of_text(text: read_file_text(path: path))
 }
 
 fn read_file_text(path: String) -> String uses fs: std.resources.Filesystem {
-  Filesystem.Read(path: path).content
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).content
 }
 
-fn is_transcribed(standing: CitedFigureStanding) -> Bool {
+fn is_transcribed(standing: extdeps.external_authority.CitedFigureStanding) -> Bool {
   match standing {
-    TranscribedUncited { read_obligation: obligation } => true
+    extdeps.external_authority.TranscribedUncited { read_obligation: obligation } => true
     _ => false
   }
 }
 
-fn bmc_named_sources_include(sources: List<NonEmptyStr>, wanted: NonEmptyStr) -> Bool {
+fn bmc_named_sources_include(sources: std.types.List<std.types.NonEmptyStr>, wanted: std.types.NonEmptyStr) -> Bool {
   count(filter(sources, source => source == wanted)) > 0
 }
 
-fn bmc_sensor_typing_has(reading: BmcFirstContactReading) -> Bool {
+fn bmc_sensor_typing_has(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
   match reading.sensor_typing {
-    ReadingEstablished { value: observations, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: observations, standing: standing } =>
       count(filter(observations, observation => match observation {
-        IpmiSdrTyping { population: population, decoded: decoded, unstructured: unstructured } => count(decoded) > 0
-        RedfishThermalTyping { surface: surface, population: population, members: members } => count(members) > 0
+        gunbc.machine_intake.bmc_first_contact_reading.IpmiSdrTyping { population: population, decoded: decoded, unstructured: unstructured } => count(decoded) > 0
+        gunbc.machine_intake.bmc_first_contact_reading.RedfishThermalTyping { surface: surface, population: population, members: members } => count(members) > 0
       })) > 0
     _ => false
   }
 }
 
-fn bmc_console_is_configured(reading: BmcFirstContactReading) -> Bool {
+fn bmc_console_is_configured(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
   match reading.console {
-    ReadingEstablished { value: ConsoleConfigured { transport: transport, configuration: configuration }, standing: standing } => true
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ConsoleConfigured { transport: transport, configuration: configuration }, standing: standing } => true
     _ => false
   }
 }
 
-fn bmc_session_arm_is_impossible(reading: BmcFirstContactReading) -> Bool {
+fn bmc_session_arm_is_impossible(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
   match reading.console {
-    ReadingEstablished { value: ConsoleSessionObservedHistorically { transport: transport, evidence: evidence }, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ConsoleSessionObservedHistorically { transport: transport, evidence: evidence }, standing: standing } => false
     _ => true
   }
 }
 
-fn bmc_boot_nic_is_configured_selection(reading: BmcFirstContactReading) -> Bool {
+fn bmc_boot_nic_is_configured_selection(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
   match reading.boot_nic {
-    ReadingEstablished { value: ConfiguredBootSelection { candidate: candidate, boot_option: boot_option, device_path: device_path }, standing: standing } =>
-      render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0" && boot_option == "Boot0001" as NonEmptyStr
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ConfiguredBootSelection { candidate: candidate, boot_option: boot_option, device_path: device_path }, standing: standing } =>
+      extdeps.network.mac.render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0" && boot_option == "Boot0001" as std.types.NonEmptyStr
     _ => false
   }
 }
 
-fn bmc_capabilities_established(reading: BmcFirstContactReading) -> Bool {
+fn bmc_capabilities_established(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
   match reading.capabilities {
-    CapabilitiesEstablished { evidence: evidence } => count(evidence) > 0
+    gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesEstablished { evidence: evidence } => count(evidence) > 0
     _ => false
   }
 }
 
-fn c1_capability_evidence_list(reading: BmcFirstContactReading) -> List<BmcCapabilityEvidence> {
+fn c1_capability_evidence_list(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcCapabilityEvidence> {
   match reading.capabilities {
-    CapabilitiesEstablished { evidence: evidence } => evidence
+    gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesEstablished { evidence: evidence } => evidence
     _ => []
   }
 }
 
-fn bmc_capability_missing(reading: BmcFirstContactReading, wanted: BmcCapability) -> Bool {
+fn bmc_capability_missing(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading, wanted: extdeps.bmc.capability.BmcCapability) -> Bool {
   count(filter(c1_capability_evidence_list(reading: reading), item => item.capability == wanted)) == 0
 }
 
-fn bmc_capability_present_with_basis(reading: BmcFirstContactReading, wanted: BmcCapability) -> Bool {
+fn bmc_capability_present_with_basis(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading, wanted: extdeps.bmc.capability.BmcCapability) -> Bool {
   count(filter(c1_capability_evidence_list(reading: reading), item => item.capability == wanted && match item.basis {
-    SurfaceOffered { read: read } => true
+    gunbc.machine_intake.bmc_first_contact_reading.SurfaceOffered { read: read } => true
     _ => false
   })) > 0
 }
 
-fn bmc_replaced(responses: List<BmcModeledResponse>, read: NonEmptyStr, body: String) -> List<BmcModeledResponse> {
+fn bmc_replaced(responses: std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse>, read: std.types.NonEmptyStr, body: String) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
   map(responses, response => if response.read == read {
-    BmcModeledResponse { read: response.read, operation: response.operation, outcome: response.outcome, body: body }
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: response.read, operation: response.operation, outcome: response.outcome, body: body }
   } else {
     response
   })
 }
 
-fn bmc_replaced_status(responses: List<BmcModeledResponse>, read: NonEmptyStr, outcome: BmcReadOutcome) -> List<BmcModeledResponse> {
+fn bmc_replaced_status(responses: std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse>, read: std.types.NonEmptyStr, outcome: gunbc.machine_intake.bmc_first_contact_reading.BmcReadOutcome) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
   map(responses, response => if response.read == read {
-    BmcModeledResponse { read: response.read, operation: response.operation, outcome: outcome, body: response.body }
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: response.read, operation: response.operation, outcome: outcome, body: response.body }
   } else {
     response
   })
 }
 
-fn bmc_without(responses: List<BmcModeledResponse>, read: NonEmptyStr) -> List<BmcModeledResponse> {
+fn bmc_without(responses: std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse>, read: std.types.NonEmptyStr) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
   filter(responses, response => response.read != read)
 }
 
-fn world_mc_info_fields() -> IpmiMcInfoFields {
-  IpmiMcInfoFields {
-    device_id: Present { value: 32 },
-    device_revision: Present { value: 1 },
-    firmware: Present { value: IpmiMcInfoFirmwareRevision { major: 1, minor: 52 } },
-    manufacturer_id: Present { value: 10876 },
-    manufacturer_name: Present { value: "Super Micro Computer Inc." },
-    product_id: Present { value: 6659 },
-    product_name: Present { value: "H11SSL-i/c/nc" },
-    device_available: Present { value: true },
-    provides_device_sdrs: Present { value: false },
+fn world_mc_info_fields() -> extdeps.bmc.ipmitool_mc_info.IpmiMcInfoFields {
+  extdeps.bmc.ipmitool_mc_info.IpmiMcInfoFields {
+    device_id: std.optional.Present { value: 32 },
+    device_revision: std.optional.Present { value: 1 },
+    firmware: std.optional.Present { value: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoFirmwareRevision { major: 1, minor: 52 } },
+    manufacturer_id: std.optional.Present { value: 10876 },
+    manufacturer_name: std.optional.Present { value: "Super Micro Computer Inc." },
+    product_id: std.optional.Present { value: 6659 },
+    product_name: std.optional.Present { value: "H11SSL-i/c/nc" },
+    device_available: std.optional.Present { value: true },
+    provides_device_sdrs: std.optional.Present { value: false },
   }
 }
 
-fn world_sol_configuration() -> IpmiSolConfiguration {
-  IpmiSolConfiguration {
+fn world_sol_configuration() -> extdeps.bmc.ipmitool_print_read.IpmiSolConfiguration {
+  extdeps.bmc.ipmitool_print_read.IpmiSolConfiguration {
     enabled: true,
-    privilege_level: "OPERATOR" as NonEmptyStr,
-    volatile_bit_rate_kbps: "115200" as NonEmptyStr,
-    payload_channel: "1" as NonEmptyStr,
+    privilege_level: "OPERATOR" as std.types.NonEmptyStr,
+    volatile_bit_rate_kbps: "115200" as std.types.NonEmptyStr,
+    payload_channel: "1" as std.types.NonEmptyStr,
     payload_port: 623,
   }
 }
 
-fn world_modeling_controller() -> BmcWorld {
-  bmc_with_sol_configuration(
-    world: bmc_with_mc_info(
-      world: bmc_world(power: BmcPowerOn),
-      fields: Present { value: world_mc_info_fields() },
+fn world_modeling_controller() -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_with_sol_configuration(
+    world: gunbc.bmc_model.bmc_with_mc_info(
+      world: gunbc.bmc_model.bmc_world(power: BmcPowerOn),
+      fields: std.optional.Present { value: world_mc_info_fields() },
     ),
-    configuration: Present { value: world_sol_configuration() },
+    configuration: std.optional.Present { value: world_sol_configuration() },
   )
 }
 
-fn battery_from(source: BmcReadSource, binding: BmcCapabilityBinding) -> BmcFirstContactReading uses fs: std.resources.Filesystem {
+fn battery_from(source: gunbc.machine_intake.bmc_first_contact_reading.BmcReadSource, binding: gunbc.machine_intake.bmc_first_contact_reading.BmcCapabilityBinding) -> gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading uses fs: std.resources.Filesystem {
   battery_reading(source: source, binding: binding, interface_reads: [])
 }
 
-fn battery_with_ports(source: BmcReadSource, binding: BmcCapabilityBinding, interface_reads: List<NonEmptyStr>) -> BmcFirstContactReading uses fs: std.resources.Filesystem {
+fn battery_with_ports(source: gunbc.machine_intake.bmc_first_contact_reading.BmcReadSource, binding: gunbc.machine_intake.bmc_first_contact_reading.BmcCapabilityBinding, interface_reads: std.types.List<std.types.NonEmptyStr>) -> gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading uses fs: std.resources.Filesystem {
   battery_reading(source: source, binding: binding, interface_reads: interface_reads)
 }
 
-fn battery_reading(source: BmcReadSource, binding: BmcCapabilityBinding, interface_reads: List<NonEmptyStr>) -> BmcFirstContactReading uses fs: std.resources.Filesystem {
-  bmc_first_contact_reading_of(request: BmcBatteryRequest {
+fn battery_reading(source: gunbc.machine_intake.bmc_first_contact_reading.BmcReadSource, binding: gunbc.machine_intake.bmc_first_contact_reading.BmcCapabilityBinding, interface_reads: std.types.List<std.types.NonEmptyStr>) -> gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading uses fs: std.resources.Filesystem {
+  gunbc.machine_intake.bmc_first_contact_reading.bmc_first_contact_reading_of(request: gunbc.machine_intake.bmc_first_contact_reading.BmcBatteryRequest {
     source: source,
-    controller: "sim-aten-1" as NonEmptyStr,
-    observed_at: "2026-11-02T00:00:00Z" as NonEmptyStr,
-    family: FamilyObserved { family: SupermicroAten },
-    standings: bmc_modeled_standings(),
+    controller: "sim-aten-1" as std.types.NonEmptyStr,
+    observed_at: "2026-11-02T00:00:00Z" as std.types.NonEmptyStr,
+    family: gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.SupermicroAten },
+    standings: gunbc.machine_intake.bmc_first_contact_reading.bmc_modeled_standings(),
     binding: binding,
     interface_reads: interface_reads,
     console_session: none,
@@ -600,46 +540,46 @@ fn battery_reading(source: BmcReadSource, binding: BmcCapabilityBinding, interfa
   })
 }
 
-fn world_source(world: BmcWorld) -> BmcReadSource {
-  bmc_modeled_controller_of_world(
-    controller: "sim-aten-1" as NonEmptyStr,
-    observed_at: "2026-11-02T00:00:00Z" as NonEmptyStr,
-    realization: "test.claim.machine_intake.bmc_first_contact_reading_witness" as NonEmptyStr,
+fn world_source(world: gunbc.bmc_model.BmcWorld) -> gunbc.machine_intake.bmc_first_contact_reading.BmcReadSource {
+  gunbc.machine_intake.bmc_first_contact_reading.bmc_modeled_controller_of_world(
+    controller: "sim-aten-1" as std.types.NonEmptyStr,
+    observed_at: "2026-11-02T00:00:00Z" as std.types.NonEmptyStr,
+    realization: "test.claim.machine_intake.bmc_first_contact_reading_witness" as std.types.NonEmptyStr,
     world: world,
   )
 }
 
-fn firmware_established_from_model_as_transcription(reading: BmcFirstContactReading) -> Bool {
+fn firmware_established_from_model_as_transcription(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
   match reading.firmware {
-    ReadingEstablished { value: identity, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: identity, standing: standing } =>
       (identity.agreed.length() == 1
         && match identity.agreed.first() {
-             Absent => false
-             Present { value: evidence } => evidence.identified.raw_version == "1.52" as NonEmptyStr
+             std.optional.Absent => false
+             std.optional.Present { value: evidence } => evidence.identified.raw_version == "1.52" as std.types.NonEmptyStr
            }
         && match standing {
-             TranscribedUncited { read_obligation: _ } => true
+             extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true
              _ => false
            })
     _ => false
   }
 }
 
-fn console_configured_without_a_session(reading: BmcFirstContactReading) -> Bool {
+fn console_configured_without_a_session(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
   match reading.console {
-    ReadingEstablished { value: route, standing: _ } => match route {
-      ConsoleConfigured { transport: _ , configuration: _ } => true
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: route, standing: _ } => match route {
+      gunbc.machine_intake.bmc_first_contact_reading.ConsoleConfigured { transport: _ , configuration: _ } => true
       _ => false
     }
     _ => false
   }
 }
 
-fn owed_readings(reading: BmcFirstContactReading) -> Bool {
+fn owed_readings(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
   match reading.sensor_typing {
-    ReadingNotTaken { obligation: _ } => match reading.boot_nic {
-      ReadingNotTaken { obligation: _ } => match reading.capabilities {
-        CapabilitiesOwed { obligation: _ } => true
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: _ } => match reading.boot_nic {
+      gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: _ } => match reading.capabilities {
+        gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesOwed { obligation: _ } => true
         _ => false
       }
       _ => false
@@ -656,32 +596,32 @@ test fn the_dry_battery_reads_the_world_model_and_a_model_never_observes() -> Bo
 }
 
 test fn a_world_that_models_no_mc_info_mints_no_firmware_identity() -> Bool {
-  let reading = battery_from(source: world_source(world: bmc_world(power: BmcPowerOn)), binding: no_binding())
+  let reading = battery_from(source: world_source(world: gunbc.bmc_model.bmc_world(power: BmcPowerOn)), binding: no_binding())
   match reading.firmware {
-    ReadingEstablished { value: _, standing: _ } => false
-    ReadingRefused { cause: _ } => match reading.console {
-      ReadingEstablished { value: _, standing: _ } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: _, standing: _ } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: _ } => match reading.console {
+      gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: _, standing: _ } => false
       _ => true
     }
-    ReadingNotTaken { obligation: _ } => match reading.console {
-      ReadingEstablished { value: _, standing: _ } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: _ } => match reading.console {
+      gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: _, standing: _ } => false
       _ => true
     }
   }
 }
 
 fn inband_identities_agree() -> Bool {
-  match asrock_altrad8ud_inband_device_identity_from_capture() {
-    Absent => false
-    Present { value: derived } =>
-      derived.device_id == asrock_altrad8ud_1l2t_inband_device_identity.device_id
-        && derived.device_revision == asrock_altrad8ud_1l2t_inband_device_identity.device_revision
-        && derived.firmware_revision_major == asrock_altrad8ud_1l2t_inband_device_identity.firmware_revision_major
-        && derived.firmware_revision_minor == asrock_altrad8ud_1l2t_inband_device_identity.firmware_revision_minor
-        && derived.manufacturer_id == asrock_altrad8ud_1l2t_inband_device_identity.manufacturer_id
-        && derived.manufacturer_name == asrock_altrad8ud_1l2t_inband_device_identity.manufacturer_name
-        && derived.product_id == asrock_altrad8ud_1l2t_inband_device_identity.product_id
-        && derived.product_name == asrock_altrad8ud_1l2t_inband_device_identity.product_name
+  match gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_inband_device_identity_from_capture() {
+    std.optional.Absent => false
+    std.optional.Present { value: derived } =>
+      derived.device_id == gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity.device_id
+        && derived.device_revision == gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity.device_revision
+        && derived.firmware_revision_major == gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity.firmware_revision_major
+        && derived.firmware_revision_minor == gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity.firmware_revision_minor
+        && derived.manufacturer_id == gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity.manufacturer_id
+        && derived.manufacturer_name == gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity.manufacturer_name
+        && derived.product_id == gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity.product_id
+        && derived.product_name == gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity.product_name
   }
 }
 
@@ -689,265 +629,265 @@ test fn the_hand_authored_inband_identity_is_what_the_capture_parses_to() -> Boo
   inband_identities_agree()
 }
 
-fn world_modeling_port(options: RedfishBootOptionsRead?) -> BmcWorld {
-  bmc_with_network_boot(
+fn world_modeling_port(options: extdeps.bmc.redfish_network_boot.RedfishBootOptionsRead?) -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_with_network_boot(
     world: world_modeling_controller(),
-    interface: Present {
-      value: RedfishEthernetInterfaceRead {
-        id: "PCIe1" as NonEmptyStr,
-        name: Present { value: "Primary" },
-        mac_address: Present { value: c1_dry_nic_mac },
-        link_status: Present { value: LinkUp },
+    interface: std.optional.Present {
+      value: extdeps.bmc.redfish_network_boot.RedfishEthernetInterfaceRead {
+        id: "PCIe1" as std.types.NonEmptyStr,
+        name: std.optional.Present { value: "Primary" },
+        mac_address: std.optional.Present { value: c1_dry_nic_mac },
+        link_status: std.optional.Present { value: extdeps.bmc.redfish_network_boot.LinkUp },
       }
     },
     options: options,
   )
 }
 
-fn modeled_enabled_boot_option() -> RedfishBootOptionsRead {
-  BootOptionsListed {
-    options: [RedfishBootOptionRead {
-      id: "Boot0001" as NonEmptyStr,
+fn modeled_enabled_boot_option() -> extdeps.bmc.redfish_network_boot.RedfishBootOptionsRead {
+  extdeps.bmc.redfish_network_boot.BootOptionsListed {
+    options: [extdeps.bmc.redfish_network_boot.RedfishBootOptionRead {
+      id: "Boot0001" as std.types.NonEmptyStr,
       display_name: none,
-      uefi_device_path: Present { value: "PciRoot(0x0)/Pci(0x1C,0x4)/MAC(ac1f6be3f6b0,0x1)" },
-      enabled: Present { value: true },
+      uefi_device_path: std.optional.Present { value: "PciRoot(0x0)/Pci(0x1C,0x4)/MAC(ac1f6be3f6b0,0x1)" },
+      enabled: std.optional.Present { value: true },
     }],
   }
 }
 
 test fn a_modeled_port_and_an_enabled_boot_option_join_to_a_configured_selection() -> Bool {
   let reading = battery_with_ports(
-    source: world_source(world: world_modeling_port(options: Present { value: modeled_enabled_boot_option() })),
+    source: world_source(world: world_modeling_port(options: std.optional.Present { value: modeled_enabled_boot_option() })),
     binding: no_binding(),
-    interface_reads: [bmc_redfish_ethernet_interface_read],
+    interface_reads: [gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read],
   )
   match reading.boot_nic {
-    ReadingEstablished { value: selection, standing: standing } => match selection {
-      BootNicRefused { cause: cause } => false
-      ConfiguredBootSelection { candidate: candidate, boot_option: option, device_path: path } =>
-        render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
-          && candidate.name == "Primary" as NonEmptyStr
-          && candidate.source == bmc_redfish_ethernet_interface_read
-          && option == "Boot0001" as NonEmptyStr
-          && path == "PciRoot(0x0)/Pci(0x1C,0x4)/MAC(ac1f6be3f6b0,0x1)" as NonEmptyStr
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: selection, standing: standing } => match selection {
+      gunbc.machine_intake.bmc_first_contact_reading.BootNicRefused { cause: cause } => false
+      gunbc.machine_intake.bmc_first_contact_reading.ConfiguredBootSelection { candidate: candidate, boot_option: option, device_path: path } =>
+        extdeps.network.mac.render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
+          && candidate.name == "Primary" as std.types.NonEmptyStr
+          && candidate.source == gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read
+          && option == "Boot0001" as std.types.NonEmptyStr
+          && path == "PciRoot(0x0)/Pci(0x1C,0x4)/MAC(ac1f6be3f6b0,0x1)" as std.types.NonEmptyStr
           && !is_observed_by_receipt(standing: standing)
-      InventoriedCandidate { candidate: _ } => false
-      ObservedBootUseHistorical { candidate: _, evidence: _ } => false
+      gunbc.machine_intake.bmc_first_contact_reading.InventoriedCandidate { candidate: _ } => false
+      gunbc.machine_intake.bmc_first_contact_reading.ObservedBootUseHistorical { candidate: _, evidence: _ } => false
     }
-    ReadingRefused { cause: _ } => false
-    ReadingNotTaken { obligation: _ } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: _ } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: _ } => false
   }
 }
 
 test fn a_modeled_service_that_says_boot_options_are_not_served_invents_no_selection() -> Bool {
   let reading = battery_with_ports(
-    source: world_source(world: world_modeling_port(options: Present {
-      value: BootOptionsNotServed { message: "Base.1.16.0.ResourceNotFound" }
+    source: world_source(world: world_modeling_port(options: std.optional.Present {
+      value: extdeps.bmc.redfish_network_boot.BootOptionsNotServed { message: "Base.1.16.0.ResourceNotFound" }
     })),
     binding: no_binding(),
-    interface_reads: [bmc_redfish_ethernet_interface_read],
+    interface_reads: [gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read],
   )
   match reading.boot_nic {
-    ReadingEstablished { value: value, standing: standing } => match value {
-      ConfiguredBootSelection { candidate: _, boot_option: _, device_path: _ } => false
-      ObservedBootUseHistorical { candidate: _, evidence: _ } => false
-      BootNicRefused { cause: cause } => false
-      InventoriedCandidate { candidate: candidate } =>
-        render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
-          && candidate.source == bmc_redfish_ethernet_interface_read
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: value, standing: standing } => match value {
+      gunbc.machine_intake.bmc_first_contact_reading.ConfiguredBootSelection { candidate: _, boot_option: _, device_path: _ } => false
+      gunbc.machine_intake.bmc_first_contact_reading.ObservedBootUseHistorical { candidate: _, evidence: _ } => false
+      gunbc.machine_intake.bmc_first_contact_reading.BootNicRefused { cause: cause } => false
+      gunbc.machine_intake.bmc_first_contact_reading.InventoriedCandidate { candidate: candidate } =>
+        extdeps.network.mac.render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
+          && candidate.source == gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read
           && !is_observed_by_receipt(standing: standing)
     }
-    ReadingRefused { cause: _ } => false
-    ReadingNotTaken { obligation: _ } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: _ } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: _ } => false
   }
 }
 
-fn is_observed_by_receipt(standing: CitedFigureStanding) -> Bool {
+fn is_observed_by_receipt(standing: extdeps.external_authority.CitedFigureStanding) -> Bool {
   match standing {
-    ObservedByReceipt { observed: observed } => true
+    extdeps.external_authority.ObservedByReceipt { observed: observed } => true
     _ => false
   }
 }
 
-fn manifest_rows_digest_their_own_bytes(manifest: List<BmcCaptureManifestRow>) -> Bool {
+fn manifest_rows_digest_their_own_bytes(manifest: std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcCaptureManifestRow>) -> Bool {
   count(filter(manifest, row => sha256_of(path: row.path as String) == (row.digest as String))) == count(manifest)
     && count(manifest) > 0
 }
 
 test fn every_committed_manifest_digests_the_bytes_it_ships() -> Bool {
-  manifest_rows_digest_their_own_bytes(manifest: srv13_first_contact_manifest)
-    && manifest_rows_digest_their_own_bytes(manifest: mtjade1_first_contact_manifest)
-    && manifest_rows_digest_their_own_bytes(manifest: h11ssl_unit1_first_contact_manifest)
-    && manifest_rows_digest_their_own_bytes(manifest: h11ssl_unit2_first_contact_manifest)
-    && manifest_rows_digest_their_own_bytes(manifest: mtcollins1_first_contact_manifest)
+  manifest_rows_digest_their_own_bytes(manifest: gunbc.machine_intake.bmc_first_contact_reading.srv13_first_contact_manifest)
+    && manifest_rows_digest_their_own_bytes(manifest: gunbc.machine_intake.bmc_first_contact_reading.mtjade1_first_contact_manifest)
+    && manifest_rows_digest_their_own_bytes(manifest: gunbc.machine_intake.bmc_first_contact_reading.h11ssl_unit1_first_contact_manifest)
+    && manifest_rows_digest_their_own_bytes(manifest: gunbc.machine_intake.bmc_first_contact_reading.h11ssl_unit2_first_contact_manifest)
+    && manifest_rows_digest_their_own_bytes(manifest: gunbc.machine_intake.bmc_first_contact_reading.mtcollins1_first_contact_manifest)
 }
 
-fn firmware_from_named(sources: List<NonEmptyStr>, first: NonEmptyStr, second: NonEmptyStr) -> Bool {
+fn firmware_from_named(sources: std.types.List<std.types.NonEmptyStr>, first: std.types.NonEmptyStr, second: std.types.NonEmptyStr) -> Bool {
   bmc_named_sources_include(sources: sources, wanted: first)
     && bmc_named_sources_include(sources: sources, wanted: second)
 }
 
-fn srv13_claims(reading: BmcFirstContactReading) -> Bool {
-  reading.controller == "srv13-bmc" as NonEmptyStr
-    && reading.observed_at == "2026-10-07T00:00:00Z" as NonEmptyStr
-    && match reading.family { FamilyObserved { family: family } => true  _ => false }
+fn srv13_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
+  reading.controller == "srv13-bmc" as std.types.NonEmptyStr
+    && reading.observed_at == "2026-10-07T00:00:00Z" as std.types.NonEmptyStr
+    && match reading.family { gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: family } => true  _ => false }
     && match reading.firmware {
-         ReadingEstablished { value: firmware, standing: standing } =>
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } =>
            is_observed_by_receipt(standing: standing)
              && count(firmware.agreed) == 1
-             && bmc_named_sources_include(sources: map(firmware.agreed, evidence => evidence.source), wanted: bmc_redfish_manager_read)
+             && bmc_named_sources_include(sources: map(firmware.agreed, evidence => evidence.source), wanted: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_manager_read)
              && count(firmware.owed) > 0
          _ => false
        }
     && match reading.capabilities {
-         CapabilitiesOwed { obligation: obligation } => string_contains(s: obligation as String, pattern: "capability row")
+         gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesOwed { obligation: obligation } => string_contains(s: obligation as String, pattern: "capability row")
          _ => false
        }
     && bmc_sensor_typing_has(reading: reading)
     && match reading.console {
-         ReadingEstablished { value: ConsoleSessionObservedHistorically { transport: transport, evidence: evidence }, standing: standing } =>
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ConsoleSessionObservedHistorically { transport: transport, evidence: evidence }, standing: standing } =>
            is_observed_by_receipt(standing: standing) && string_contains(s: evidence as String, pattern: "log")
          _ => false
        }
     && match reading.boot_nic {
-         ReadingEstablished { value: InventoriedCandidate { candidate: candidate }, standing: standing } => false
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.InventoriedCandidate { candidate: candidate }, standing: standing } => false
          _ => true
        }
 }
 
 test fn srv13_first_contact_reports_what_its_capture_set_holds() -> Bool {
-  srv13_claims(reading: srv13_first_contact_reading_2026_10_07())
+  srv13_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.srv13_first_contact_reading_2026_10_07())
 }
 
-fn mtjade1_claims(reading: BmcFirstContactReading) -> Bool {
-  reading.controller == "192.168.1.246" as NonEmptyStr
-    && reading.observed_at == "2026-10-06T18:46:26Z" as NonEmptyStr
+fn mtjade1_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
+  reading.controller == "192.168.1.246" as std.types.NonEmptyStr
+    && reading.observed_at == "2026-10-06T18:46:26Z" as std.types.NonEmptyStr
     && match reading.firmware {
-         ReadingEstablished { value: firmware, standing: standing } =>
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } =>
            is_observed_by_receipt(standing: standing)
              && firmware_from_named(
                   sources: map(firmware.agreed, evidence => evidence.source),
-                  first: bmc_mc_info_read,
-                  second: bmc_redfish_manager_read,
+                  first: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read,
+                  second: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_manager_read,
                 )
          _ => false
        }
     && match reading.sensor_typing {
-         ReadingEstablished { value: observations, standing: standing } =>
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: observations, standing: standing } =>
            count(observations) == 2
-             && any(observations, observation => match observation { IpmiSdrTyping { population: population, decoded: decoded, unstructured: unstructured } => true  _ => false })
-             && any(observations, observation => match observation { RedfishThermalTyping { surface: surface, population: population, members: members } => count(members) > 0  _ => false })
+             && any(observations, observation => match observation { gunbc.machine_intake.bmc_first_contact_reading.IpmiSdrTyping { population: population, decoded: decoded, unstructured: unstructured } => true  _ => false })
+             && any(observations, observation => match observation { gunbc.machine_intake.bmc_first_contact_reading.RedfishThermalTyping { surface: surface, population: population, members: members } => count(members) > 0  _ => false })
          _ => false
        }
     && match reading.boot_nic {
-         ReadingNotTaken { obligation: obligation } =>
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } =>
            string_contains(s: obligation as String, pattern: "BootSourceOverrideEnabled=Disabled")
              && !(string_contains(s: obligation as String, pattern: "ac:1f:6b"))
          _ => false
        }
     && match reading.console {
-         ReadingEstablished { value: ConsoleSessionObservedHistorically { transport: transport, evidence: evidence }, standing: standing } =>
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ConsoleSessionObservedHistorically { transport: transport, evidence: evidence }, standing: standing } =>
            is_transcribed(standing: standing)
          _ => false
        }
 }
 
 test fn mtjade1_first_contact_reports_what_its_probe_holds() -> Bool {
-  mtjade1_claims(reading: mtjade1_first_contact_reading_2026_10_06())
+  mtjade1_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.mtjade1_first_contact_reading_2026_10_06())
 }
 
-fn h11ssl_unit1_claims(reading: BmcFirstContactReading) -> Bool {
-  reading.controller == "h11ssl-unit1" as NonEmptyStr
-    && reading.observed_at == "2026-10-27T00:00:00Z" as NonEmptyStr
+fn h11ssl_unit1_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
+  reading.controller == "h11ssl-unit1" as std.types.NonEmptyStr
+    && reading.observed_at == "2026-10-27T00:00:00Z" as std.types.NonEmptyStr
     && match reading.firmware {
-         ReadingEstablished { value: firmware, standing: standing } =>
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } =>
            is_observed_by_receipt(standing: standing)
              && firmware_from_named(
                   sources: map(firmware.agreed, evidence => evidence.source),
-                  first: bmc_mc_info_read,
-                  second: bmc_redfish_manager_read,
+                  first: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read,
+                  second: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_manager_read,
                 )
          _ => false
        }
     && bmc_console_is_configured(reading: reading)
     && bmc_session_arm_is_impossible(reading: reading)
     && match reading.boot_nic {
-         ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "announces")
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "announces")
          _ => false
        }
     && match reading.capabilities {
-         CapabilitiesOwed { obligation: obligation } => string_contains(s: obligation as String, pattern: "no capability row")
+         gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesOwed { obligation: obligation } => string_contains(s: obligation as String, pattern: "no capability row")
          _ => false
        }
 }
 
 test fn h11ssl_unit1_first_contact_reports_what_its_capture_set_holds() -> Bool {
-  h11ssl_unit1_claims(reading: h11ssl_unit1_first_contact_reading_2026_10_27())
+  h11ssl_unit1_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.h11ssl_unit1_first_contact_reading_2026_10_27())
 }
 
-fn unit2_claims(reading: BmcFirstContactReading) -> Bool {
-  reading.controller == "h11ssl-unit2" as NonEmptyStr
-    && reading.observed_at == "2026-10-23T00:00:00Z" as NonEmptyStr
+fn unit2_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
+  reading.controller == "h11ssl-unit2" as std.types.NonEmptyStr
+    && reading.observed_at == "2026-10-23T00:00:00Z" as std.types.NonEmptyStr
     && match reading.family {
-         FamilyUnobserved { discriminator: discriminator } => string_contains(s: discriminator as String, pattern: "Managers")
+         gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: discriminator } => string_contains(s: discriminator as String, pattern: "Managers")
          _ => false
        }
     && match reading.firmware {
-         ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "family")
+         gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "family")
          _ => false
        }
-    && match reading.capabilities { CapabilitiesOwed { obligation: obligation } => true  _ => false }
-    && match reading.sensor_typing { ReadingNotTaken { obligation: obligation } => true  _ => false }
-    && match reading.console { ReadingNotTaken { obligation: obligation } => true  _ => false }
-    && match reading.boot_nic { ReadingNotTaken { obligation: obligation } => true  _ => false }
+    && match reading.capabilities { gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesOwed { obligation: obligation } => true  _ => false }
+    && match reading.sensor_typing { gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => true  _ => false }
+    && match reading.console { gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => true  _ => false }
+    && match reading.boot_nic { gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => true  _ => false }
 }
 
 test fn h11ssl_unit2_first_contact_reports_only_the_read_it_holds() -> Bool {
-  unit2_claims(reading: h11ssl_unit2_first_contact_reading())
+  unit2_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.h11ssl_unit2_first_contact_reading())
 }
 
-fn mtcollins1_claims(reading: BmcFirstContactReading) -> Bool {
+fn mtcollins1_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading) -> Bool {
   match reading.family {
-    FamilyUnobserved { discriminator: discriminator } =>
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: discriminator } =>
       string_contains(s: discriminator as String, pattern: "Managers")
         && match reading.firmware {
-             ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "family")
+             gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "family")
              _ => false
            }
-        && match reading.capabilities { CapabilitiesOwed { obligation: obligation } => true  _ => false }
-        && match reading.console { ReadingNotTaken { obligation: obligation } => true  _ => false }
-        && match reading.boot_nic { ReadingNotTaken { obligation: obligation } => true  _ => false }
+        && match reading.capabilities { gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesOwed { obligation: obligation } => true  _ => false }
+        && match reading.console { gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => true  _ => false }
+        && match reading.boot_nic { gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => true  _ => false }
     _ => false
   }
 }
 
 test fn mtcollins1_intake_alone_gates_no_family_and_mints_no_identity() -> Bool {
-  mtcollins1_claims(reading: mtcollins1_first_contact_reading())
+  mtcollins1_claims(reading: gunbc.machine_intake.bmc_first_contact_reading.mtcollins1_first_contact_reading())
 }
 
 fn mc_info_battery_at(
-  row_controller: NonEmptyStr,
-  row_epoch: NonEmptyStr,
-  asked_controller: NonEmptyStr,
-  asked_epoch: NonEmptyStr,
-) -> BmcFirstContactReading uses fs: std.resources.Filesystem {
+  row_controller: std.types.NonEmptyStr,
+  row_epoch: std.types.NonEmptyStr,
+  asked_controller: std.types.NonEmptyStr,
+  asked_epoch: std.types.NonEmptyStr,
+) -> gunbc.machine_intake.bmc_first_contact_reading.BmcFirstContactReading uses fs: std.resources.Filesystem {
   let path = "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt"
-  let rows = [BmcCaptureManifestRow {
+  let rows = [gunbc.machine_intake.bmc_first_contact_reading.BmcCaptureManifestRow {
     controller: row_controller,
-    read: bmc_mc_info_read,
+    read: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read,
     observed_at: row_epoch,
-    operation: IpmiToolCommand { command: "ipmitool mc info" },
-    outcome: CommandExitRecorded { code: 0 },
-    path: path as NonEmptyStr,
+    operation: gunbc.machine_intake.bmc_first_contact_reading.IpmiToolCommand { command: "ipmitool mc info" },
+    outcome: gunbc.machine_intake.bmc_first_contact_reading.CommandExitRecorded { code: 0 },
+    path: path as std.types.NonEmptyStr,
     digest: sha256_of(path: path),
     intake_key: none,
   }]
-  bmc_first_contact_reading_of(request: BmcBatteryRequest {
-    source: CommittedCaptureSet { controller: asked_controller, manifest: rows },
+  gunbc.machine_intake.bmc_first_contact_reading.bmc_first_contact_reading_of(request: gunbc.machine_intake.bmc_first_contact_reading.BmcBatteryRequest {
+    source: gunbc.machine_intake.bmc_first_contact_reading.CommittedCaptureSet { controller: asked_controller, manifest: rows },
     controller: asked_controller,
     observed_at: asked_epoch,
-    family: FamilyObserved { family: AmiMegaRac },
-    standings: bmc_modeled_standings(),
+    family: gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.AmiMegaRac },
+    standings: gunbc.machine_intake.bmc_first_contact_reading.bmc_modeled_standings(),
     binding: no_binding(),
     interface_reads: [],
     console_session: none,
@@ -956,71 +896,71 @@ fn mc_info_battery_at(
 }
 
 test fn a_capture_is_never_reused_for_another_board_or_another_moment() -> Bool {
-  let board = "192.168.1.246" as NonEmptyStr
-  let epoch = "2026-10-06T18:46:26Z" as NonEmptyStr
+  let board = "192.168.1.246" as std.types.NonEmptyStr
+  let epoch = "2026-10-06T18:46:26Z" as std.types.NonEmptyStr
   let own = mc_info_battery_at(row_controller: board, row_epoch: epoch, asked_controller: board, asked_epoch: epoch)
-  let other_board = mc_info_battery_at(row_controller: board, row_epoch: epoch, asked_controller: "192.168.1.247" as NonEmptyStr, asked_epoch: epoch)
-  let other_moment = mc_info_battery_at(row_controller: board, row_epoch: epoch, asked_controller: board, asked_epoch: "2026-10-06T19:00:00Z" as NonEmptyStr)
+  let other_board = mc_info_battery_at(row_controller: board, row_epoch: epoch, asked_controller: "192.168.1.247" as std.types.NonEmptyStr, asked_epoch: epoch)
+  let other_moment = mc_info_battery_at(row_controller: board, row_epoch: epoch, asked_controller: board, asked_epoch: "2026-10-06T19:00:00Z" as std.types.NonEmptyStr)
   match own.firmware {
-    ReadingEstablished { value: firmware, standing: standing } =>
-      bmc_named_sources_include(sources: map(firmware.agreed, evidence => evidence.source), wanted: bmc_mc_info_read)
-        && match other_board.firmware { ReadingEstablished { value: borrowed, standing: s } => false  _ => true }
-        && match other_moment.firmware { ReadingEstablished { value: borrowed, standing: s } => false  _ => true }
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } =>
+      bmc_named_sources_include(sources: map(firmware.agreed, evidence => evidence.source), wanted: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read)
+        && match other_board.firmware { gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: borrowed, standing: s } => false  _ => true }
+        && match other_moment.firmware { gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: borrowed, standing: s } => false  _ => true }
     _ => false
   }
 }
 
 test fn a_capability_bound_from_a_catalogue_carries_the_catalogues_standing_not_the_releases() -> Bool {
-  let release_reading = bmc_firmware_identity_of(evidences: [c1_manager_evidence(wire: "3.22")], refused: [], owed: [])
-  match bmc_capability_evidence_of(
+  let release_reading = gunbc.machine_intake.bmc_first_contact_reading.bmc_firmware_identity_of(evidences: [c1_manager_evidence(wire: "3.22")], refused: [], owed: [])
+  match gunbc.machine_intake.bmc_first_contact_reading.bmc_capability_evidence_of(
     from_release: release_reading,
-    binding: binding_of([CapabilityVirtualMedia, CapabilitySerialConsole]),
+    binding: binding_of([extdeps.bmc.capability.CapabilityVirtualMedia, extdeps.bmc.capability.CapabilitySerialConsole]),
     source: dry_source(responses: dry_responses()),
-    controller: "ac:1f:6b:e3:f6:b0" as NonEmptyStr,
-    observed_at: "2026-11-02T00:00:00Z" as NonEmptyStr,
-    standings: bmc_modeled_standings(),
+    controller: "ac:1f:6b:e3:f6:b0" as std.types.NonEmptyStr,
+    observed_at: "2026-11-02T00:00:00Z" as std.types.NonEmptyStr,
+    standings: gunbc.machine_intake.bmc_first_contact_reading.bmc_modeled_standings(),
   ) {
-    CapabilitiesEstablished { evidence: items } =>
+    gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesEstablished { evidence: items } =>
       match release_reading {
-        ReadingEstablished { value: firmware, standing: CitedToAuthority { authority: authority } } => count(firmware.exact) == 1
+        gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: extdeps.external_authority.CitedToAuthority { authority: authority } } => count(firmware.exact) == 1
         _ => false
       }
-      && count(filter(items, item => match item.standing { CitedToAuthority { authority: authority } => true  _ => false })) == 0
+      && count(filter(items, item => match item.standing { extdeps.external_authority.CitedToAuthority { authority: authority } => true  _ => false })) == 0
       && count(filter(items, item => match item.basis {
-           Catalogued { catalogued_in: catalogue } => match item.standing {
-             TranscribedUncited { read_obligation: obligation } => obligation == c1_fixture_catalogue_obligation
+           gunbc.machine_intake.bmc_first_contact_reading.Catalogued { catalogued_in: catalogue } => match item.standing {
+             extdeps.external_authority.TranscribedUncited { read_obligation: obligation } => obligation == c1_fixture_catalogue_obligation
              _ => false
            }
            _ => false
          })) == 2
-    CapabilitiesRefused { cause: cause } => false
-    CapabilitiesOwed { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesOwed { obligation: obligation } => false
   }
 }
 
 test fn a_surface_offered_capability_carries_the_standing_of_the_read_that_offered_it() -> Bool {
-  let release_reading = bmc_firmware_identity_of(evidences: [c1_manager_evidence(wire: "3.22")], refused: [], owed: [])
-  match bmc_capability_evidence_of(
+  let release_reading = gunbc.machine_intake.bmc_first_contact_reading.bmc_firmware_identity_of(evidences: [c1_manager_evidence(wire: "3.22")], refused: [], owed: [])
+  match gunbc.machine_intake.bmc_first_contact_reading.bmc_capability_evidence_of(
     from_release: release_reading,
-    binding: binding_of([CapabilityVirtualMedia]),
+    binding: binding_of([extdeps.bmc.capability.CapabilityVirtualMedia]),
     source: dry_source(responses: dry_responses()),
-    controller: "ac:1f:6b:e3:f6:b0" as NonEmptyStr,
-    observed_at: "2026-11-02T00:00:00Z" as NonEmptyStr,
-    standings: bmc_modeled_standings(),
+    controller: "ac:1f:6b:e3:f6:b0" as std.types.NonEmptyStr,
+    observed_at: "2026-11-02T00:00:00Z" as std.types.NonEmptyStr,
+    standings: gunbc.machine_intake.bmc_first_contact_reading.bmc_modeled_standings(),
   ) {
-    CapabilitiesEstablished { evidence: items } =>
+    gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesEstablished { evidence: items } =>
       count(filter(items, item => match item.basis {
-        SurfaceOffered { read: read } =>
-          read == bmc_ipmi_sol_info_read
+        gunbc.machine_intake.bmc_first_contact_reading.SurfaceOffered { read: read } =>
+          read == gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read
             && match item.standing {
-                 TranscribedUncited { read_obligation: obligation } => obligation != c1_fixture_catalogue_obligation
+                 extdeps.external_authority.TranscribedUncited { read_obligation: obligation } => obligation != c1_fixture_catalogue_obligation
                  _ => false
                }
         _ => false
       })) == 1
       && count(filter(items, item => match item.basis {
-           Catalogued { catalogued_in: catalogue } => match item.standing {
-             TranscribedUncited { read_obligation: obligation } => obligation == c1_fixture_catalogue_obligation
+           gunbc.machine_intake.bmc_first_contact_reading.Catalogued { catalogued_in: catalogue } => match item.standing {
+             extdeps.external_authority.TranscribedUncited { read_obligation: obligation } => obligation == c1_fixture_catalogue_obligation
              _ => false
            }
            _ => false
@@ -1030,12 +970,12 @@ test fn a_surface_offered_capability_carries_the_standing_of_the_read_that_offer
 }
 
 test fn a_partial_release_observation_corroborates_and_never_becomes_the_bound_release() -> Bool {
-  match bmc_firmware_identity_of(
+  match gunbc.machine_intake.bmc_first_contact_reading.bmc_firmware_identity_of(
     evidences: [c1_mc_info_evidence(wire: "1.52", major: 1, minor: 52), c1_manager_evidence(wire: "01.52.25")],
     refused: [],
     owed: [],
   ) {
-    ReadingEstablished { value: firmware, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } =>
       count(firmware.exact) == 1
         && c1_bound_release_text(firmware: firmware) == "01.52.25"
         && count(firmware.partials) == 1
@@ -1046,12 +986,12 @@ test fn a_partial_release_observation_corroborates_and_never_becomes_the_bound_r
 }
 
 test fn reversing_the_order_of_the_firmware_sources_binds_the_same_release() -> Bool {
-  let forward = bmc_firmware_identity_of(
+  let forward = gunbc.machine_intake.bmc_first_contact_reading.bmc_firmware_identity_of(
     evidences: [c1_mc_info_evidence(wire: "1.52", major: 1, minor: 52), c1_manager_evidence(wire: "01.52.25")],
     refused: [],
     owed: [],
   )
-  let reversed = bmc_firmware_identity_of(
+  let reversed = gunbc.machine_intake.bmc_first_contact_reading.bmc_firmware_identity_of(
     evidences: [c1_manager_evidence(wire: "01.52.25"), c1_mc_info_evidence(wire: "1.52", major: 1, minor: 52)],
     refused: [],
     owed: [],
@@ -1062,74 +1002,74 @@ test fn reversing_the_order_of_the_firmware_sources_binds_the_same_release() -> 
 }
 
 test fn two_sources_naming_different_full_releases_refuse_rather_than_competing() -> Bool {
-  match bmc_firmware_identity_of(
+  match gunbc.machine_intake.bmc_first_contact_reading.bmc_firmware_identity_of(
     evidences: [c1_manager_evidence(wire: "01.52.25"), c1_cgi_evidence(wire: "1.52.25")],
     refused: [],
     owed: [],
   ) {
-    ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "more than one exact release identity")
-    ReadingEstablished { value: firmware, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "more than one exact release identity")
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn one_source_reading_one_controller_twice_with_different_answers_refuses() -> Bool {
-  match bmc_firmware_identity_of(
+  match gunbc.machine_intake.bmc_first_contact_reading.bmc_firmware_identity_of(
     evidences: [c1_manager_evidence(wire: "01.52.25"), c1_manager_evidence(wire: "1.52.25")],
     refused: [],
     owed: [],
   ) {
-    ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "the firmware sources disagree")
-    ReadingEstablished { value: firmware, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "the firmware sources disagree")
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn two_readings_from_one_source_are_never_treated_as_corroboration() -> Bool {
-  bmc_evidence_disagrees(
+  gunbc.machine_intake.bmc_first_contact_reading.bmc_evidence_disagrees(
     a: c1_manager_evidence(wire: "01.52.25"),
     b: c1_manager_evidence(wire: "1.52.25"),
   )
-  && bmc_evidence_disagrees(
+  && gunbc.machine_intake.bmc_first_contact_reading.bmc_evidence_disagrees(
     a: c1_manager_evidence(wire: "01.52.25"),
     b: c1_cgi_evidence(wire: "1.52.25"),
   ) == false
 }
 
 test fn a_release_no_source_stated_in_full_owes_the_read_that_would_state_it() -> Bool {
-  let reading = bmc_firmware_identity_of(evidences: [c1_mc_info_evidence(wire: "1.52", major: 1, minor: 52)], refused: [], owed: [])
+  let reading = gunbc.machine_intake.bmc_first_contact_reading.bmc_firmware_identity_of(evidences: [c1_mc_info_evidence(wire: "1.52", major: 1, minor: 52)], refused: [], owed: [])
   match reading {
-    ReadingEstablished { value: firmware, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } =>
       count(firmware.exact) == 0
         && count(firmware.partials) == 1
-        && bmc_named_sources_include(sources: firmware.owed, wanted: bmc_exact_release_obligation)
+        && bmc_named_sources_include(sources: firmware.owed, wanted: gunbc.machine_intake.bmc_first_contact_reading.bmc_exact_release_obligation)
     _ => false
   }
-  && match bmc_capability_evidence_of(
+  && match gunbc.machine_intake.bmc_first_contact_reading.bmc_capability_evidence_of(
     from_release: reading,
-    binding: binding_of([CapabilityVirtualMedia]),
+    binding: binding_of([extdeps.bmc.capability.CapabilityVirtualMedia]),
     source: dry_source(responses: dry_responses()),
-    controller: "ac:1f:6b:e3:f6:b0" as NonEmptyStr,
-    observed_at: "2026-11-02T00:00:00Z" as NonEmptyStr,
-    standings: bmc_modeled_standings(),
+    controller: "ac:1f:6b:e3:f6:b0" as std.types.NonEmptyStr,
+    observed_at: "2026-11-02T00:00:00Z" as std.types.NonEmptyStr,
+    standings: gunbc.machine_intake.bmc_first_contact_reading.bmc_modeled_standings(),
   ) {
-    CapabilitiesOwed { obligation: obligation } => string_contains(s: obligation as String, pattern: "partial observation")
-    CapabilitiesEstablished { evidence: items } => false
-    CapabilitiesRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesOwed { obligation: obligation } => string_contains(s: obligation as String, pattern: "partial observation")
+    gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesEstablished { evidence: items } => false
+    gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesRefused { cause: cause } => false
   }
 }
 
-fn c1_nic_responses(body: String) -> List<BmcModeledResponse> {
-  map(dry_responses(), response => if response.read == bmc_redfish_ethernet_interface_read {
-    BmcModeledResponse { read: response.read, operation: response.operation, outcome: response.outcome, body: body }
+fn c1_nic_responses(body: String) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
+  map(dry_responses(), response => if response.read == gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read {
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: response.read, operation: response.operation, outcome: response.outcome, body: body }
   } else {
     response
   })
 }
 
-fn c1_boot_options_responses(body: String) -> List<BmcModeledResponse> {
-  map(dry_responses(), response => if response.read == bmc_redfish_boot_options_read {
-    BmcModeledResponse { read: response.read, operation: response.operation, outcome: response.outcome, body: body }
+fn c1_boot_options_responses(body: String) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
+  map(dry_responses(), response => if response.read == gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_boot_options_read {
+    gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse { read: response.read, operation: response.operation, outcome: response.outcome, body: body }
   } else {
     response
   })
@@ -1137,68 +1077,68 @@ fn c1_boot_options_responses(body: String) -> List<BmcModeledResponse> {
 
 test fn a_malformed_mac_address_refuses_and_names_the_property() -> Bool {
   match battery(responses: c1_nic_responses(body: "{\"Id\": \"1\", \"Name\": \"OnBoard LAN 1\", \"MACAddress\": 12345}"), binding: no_binding()).boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "MACAddress")
         && string_contains(s: cause as String, pattern: "cannot decode")
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn an_interface_publishing_no_mac_address_refuses_with_its_own_cause() -> Bool {
   match battery(responses: c1_nic_responses(body: "{\"Id\": \"1\", \"Name\": \"OnBoard LAN 1\"}"), binding: no_binding()).boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "publishes no MACAddress")
         && string_contains(s: cause as String, pattern: "cannot decode") == false
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn a_malformed_boot_option_property_refuses_and_names_the_property() -> Bool {
   match battery(responses: c1_boot_options_responses(body: "{\"Members\": [{\"Id\": \"Boot0001\", \"DisplayName\": \"UEFI: PXE IPv4 Realtek\", \"UefiDevicePath\": \"PciRoot(0x0)/Pci(0x1C,0x4)/MAC(ac1f6be3f6b0,0x0)\", \"BootOptionEnabled\": \"yes\"}]}"), binding: no_binding()).boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "BootOptionEnabled")
         && string_contains(s: cause as String, pattern: "cannot decode")
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn an_absent_boot_option_enabled_property_leaves_the_inventory_to_speak() -> Bool {
   match battery(responses: c1_boot_options_responses(body: "{\"Members\": [{\"Id\": \"Boot0001\", \"DisplayName\": \"UEFI: PXE IPv4 Realtek\", \"UefiDevicePath\": \"PciRoot(0x0)/Pci(0x1C,0x4)/MAC(ac1f6be3f6b0,0x0)\"}]}"), binding: no_binding()).boot_nic {
-    ReadingEstablished { value: selection, standing: standing } => match selection {
-      InventoriedCandidate { candidate: candidate } => render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
-      ConfiguredBootSelection { candidate: candidate, boot_option: option, device_path: path } => false
-      ObservedBootUseHistorical { candidate: _, evidence: _ } => false
-      BootNicRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: selection, standing: standing } => match selection {
+      gunbc.machine_intake.bmc_first_contact_reading.InventoriedCandidate { candidate: candidate } => extdeps.network.mac.render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
+      gunbc.machine_intake.bmc_first_contact_reading.ConfiguredBootSelection { candidate: candidate, boot_option: option, device_path: path } => false
+      gunbc.machine_intake.bmc_first_contact_reading.ObservedBootUseHistorical { candidate: _, evidence: _ } => false
+      gunbc.machine_intake.bmc_first_contact_reading.BootNicRefused { cause: cause } => false
     }
-    ReadingRefused { cause: cause } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn a_malformed_uefi_device_path_names_that_property_not_another() -> Bool {
   match battery(responses: c1_boot_options_responses(body: "{\"Members\": [{\"Id\": \"Boot0001\", \"UefiDevicePath\": 7, \"BootOptionEnabled\": true}]}"), binding: no_binding()).boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "UefiDevicePath")
         && string_contains(s: cause as String, pattern: "BootOptionEnabled") == false
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
-fn c1_without_member_read(responses: List<BmcModeledResponse>) -> List<BmcModeledResponse> {
-  filter(responses, response => response.read != bmc_redfish_ethernet_interface_read)
+fn c1_without_member_read(responses: std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse>) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
+  filter(responses, response => response.read != gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interface_read)
 }
 
-fn c1_collection_only_responses(body: String) -> List<BmcModeledResponse> {
+fn c1_collection_only_responses(body: String) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
   concat(
     c1_without_member_read(dry_responses()),
-    [BmcModeledResponse {
-      read: bmc_redfish_ethernet_interfaces_collection_read,
-      operation: RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces" },
-      outcome: HttpStatusRecorded { code: 200 },
+    [gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse {
+      read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_ethernet_interfaces_collection_read,
+      operation: gunbc.machine_intake.bmc_first_contact_reading.RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces" },
+      outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 200 },
       body: body,
     }],
   )
@@ -1206,75 +1146,75 @@ fn c1_collection_only_responses(body: String) -> List<BmcModeledResponse> {
 
 test fn a_refused_port_collection_refuses_even_with_no_candidate_to_count() -> Bool {
   match battery(responses: c1_collection_only_responses(body: "{\"Members\": 7}"), binding: no_binding()).boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "EthernetInterfaces collection")
         && string_contains(s: cause as String, pattern: "Members")
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn an_untaken_port_collection_with_no_candidate_is_coverage_debt() -> Bool {
   match battery(responses: c1_without_member_read(dry_responses()), binding: no_binding()).boot_nic {
-    ReadingNotTaken { obligation: obligation } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } =>
       string_contains(s: obligation as String, pattern: "EthernetInterface")
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => false
   }
 }
 
-fn c1_cited_standing() -> CitedFigureStanding {
-  CitedToAuthority { authority: ExternalAuthority { uri: Uri { scheme: Https, locator: "example.invalid/c1-fixture" } } }
+fn c1_cited_standing() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.CitedToAuthority { authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "example.invalid/c1-fixture" } } }
 }
 
-fn c1_manager_evidence(wire: String) -> FirmwareIdentityEvidence {
-  FirmwareIdentityEvidence {
-    source: bmc_redfish_manager_read,
-    named: RedfishManagerSource,
-    identified: bmc_firmware_release_identity_of_wire(family: OpenBmc, wire: wire as NonEmptyStr),
-    components: bmc_identity_components(wire: wire as NonEmptyStr),
+fn c1_manager_evidence(wire: String) -> gunbc.machine_intake.bmc_first_contact_reading.FirmwareIdentityEvidence {
+  gunbc.machine_intake.bmc_first_contact_reading.FirmwareIdentityEvidence {
+    source: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_manager_read,
+    named: gunbc.machine_intake.bmc_first_contact_reading.RedfishManagerSource,
+    identified: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: wire as std.types.NonEmptyStr),
+    components: gunbc.machine_intake.bmc_first_contact_reading.bmc_identity_components(wire: wire as std.types.NonEmptyStr),
     states_full_release: true,
     standing: c1_cited_standing(),
     device_available: none,
   }
 }
 
-fn c1_cgi_evidence(wire: String) -> FirmwareIdentityEvidence {
-  FirmwareIdentityEvidence {
-    source: bmc_supermicro_cgi_generic_info_read,
-    named: SupermicroCgiGenericInfoSource,
-    identified: bmc_firmware_release_identity_of_wire(family: OpenBmc, wire: wire as NonEmptyStr),
-    components: bmc_identity_components(wire: wire as NonEmptyStr),
+fn c1_cgi_evidence(wire: String) -> gunbc.machine_intake.bmc_first_contact_reading.FirmwareIdentityEvidence {
+  gunbc.machine_intake.bmc_first_contact_reading.FirmwareIdentityEvidence {
+    source: gunbc.machine_intake.bmc_first_contact_reading.bmc_supermicro_cgi_generic_info_read,
+    named: gunbc.machine_intake.bmc_first_contact_reading.SupermicroCgiGenericInfoSource,
+    identified: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: wire as std.types.NonEmptyStr),
+    components: gunbc.machine_intake.bmc_first_contact_reading.bmc_identity_components(wire: wire as std.types.NonEmptyStr),
     states_full_release: true,
     standing: c1_cited_standing(),
     device_available: none,
   }
 }
 
-fn c1_mc_info_evidence(wire: String, major: Int, minor: Int) -> FirmwareIdentityEvidence {
-  FirmwareIdentityEvidence {
-    source: bmc_mc_info_read,
-    named: McInfoSource,
-    identified: bmc_firmware_release_identity_of_wire(family: OpenBmc, wire: wire as NonEmptyStr),
-    components: [bmc_component(part: "major", value: major), bmc_component(part: "minor", value: minor)],
+fn c1_mc_info_evidence(wire: String, major: Int, minor: Int) -> gunbc.machine_intake.bmc_first_contact_reading.FirmwareIdentityEvidence {
+  gunbc.machine_intake.bmc_first_contact_reading.FirmwareIdentityEvidence {
+    source: gunbc.machine_intake.bmc_first_contact_reading.bmc_mc_info_read,
+    named: gunbc.machine_intake.bmc_first_contact_reading.McInfoSource,
+    identified: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: wire as std.types.NonEmptyStr),
+    components: [gunbc.machine_intake.bmc_first_contact_reading.bmc_component(part: "major", value: major), gunbc.machine_intake.bmc_first_contact_reading.bmc_component(part: "minor", value: minor)],
     states_full_release: false,
     standing: c1_cited_standing(),
-    device_available: Present { value: true },
+    device_available: std.optional.Present { value: true },
   }
 }
 
-fn c1_bound_release_text(firmware: FirmwareIdentityReading) -> String {
-  match bmc_established_release(reading: firmware) {
-    Present { value: identity } => identity.raw_version as String
-    Absent => "(none)"
+fn c1_bound_release_text(firmware: gunbc.machine_intake.bmc_first_contact_reading.FirmwareIdentityReading) -> String {
+  match gunbc.machine_intake.bmc_first_contact_reading.bmc_established_release(reading: firmware) {
+    std.optional.Present { value: identity } => identity.raw_version as String
+    std.optional.Absent => "(none)"
   }
 }
 
-fn c1_established_text_of(reading: FirstContactReading<FirmwareIdentityReading>) -> String {
+fn c1_established_text_of(reading: gunbc.machine_intake.bmc_first_contact_reading.FirstContactReading<gunbc.machine_intake.bmc_first_contact_reading.FirmwareIdentityReading>) -> String {
   match reading {
-    ReadingEstablished { value: firmware, standing: standing } => c1_bound_release_text(firmware: firmware)
-    ReadingRefused { cause: cause } => "(refused)"
-    ReadingNotTaken { obligation: obligation } => "(owed)"
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: firmware, standing: standing } => c1_bound_release_text(firmware: firmware)
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => "(refused)"
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => "(owed)"
   }
 }
 
@@ -1283,164 +1223,164 @@ test fn a_port_published_uppercase_and_a_boot_option_lowercase_join_on_the_addre
     responses: c1_nic_responses(body: "{\"Id\": \"1\", \"Name\": \"OnBoard LAN 1\", \"MACAddress\": \"AC:1F:6B:E3:F6:B0\", \"LinkStatus\": \"LinkUp\"}"),
     binding: no_binding(),
   ).boot_nic {
-    ReadingEstablished { value: ConfiguredBootSelection { candidate: candidate, boot_option: boot_option, device_path: device_path }, standing: standing } =>
-      render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
-        && boot_option == "Boot0001" as NonEmptyStr
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ConfiguredBootSelection { candidate: candidate, boot_option: boot_option, device_path: device_path }, standing: standing } =>
+      extdeps.network.mac.render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
+        && boot_option == "Boot0001" as std.types.NonEmptyStr
         && string_contains(s: device_path as String, pattern: "MAC(ac1f6be3f6b0")
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingRefused { cause: cause } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn hex_digits_outside_a_mac_node_do_not_name_the_boot_nic() -> Bool {
   match battery(
-    responses: c1_boot_options_responses(body: render_redfish_boot_options(options: [RedfishBootOptionRead {
-      id: "Boot0002" as NonEmptyStr,
-      display_name: Present { value: "UEFI: PXE IPv4 Realtek" },
-      uefi_device_path: Present { value: "PciRoot(0x0)/Pci(0xac1f6be3f6b0,0x0)" },
-      enabled: Present { value: true },
-    }])),
+    responses: c1_boot_options_responses(body: extdeps.bmc.redfish_network_boot.render_redfish_boot_options(options: [(extdeps.bmc.redfish_network_boot.RedfishBootOptionRead {
+      id: "Boot0002" as std.types.NonEmptyStr,
+      display_name: (std.optional.Present { value: "UEFI: PXE IPv4 Realtek" }),
+      uefi_device_path: (std.optional.Present { value: "PciRoot(0x0)/Pci(0xac1f6be3f6b0,0x0)" }),
+      enabled: (std.optional.Present { value: true }),
+    })])),
     binding: no_binding(),
   ).boot_nic {
-    ReadingEstablished { value: InventoriedCandidate { candidate: candidate }, standing: standing } =>
-      render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
-    ReadingEstablished { value: ConfiguredBootSelection { candidate: candidate, boot_option: boot_option, device_path: device_path }, standing: standing } => false
-    ReadingEstablished { value: ObservedBootUseHistorical { candidate: _, evidence: _ }, standing: _ } => false
-    ReadingEstablished { value: BootNicRefused { cause: _ }, standing: _ } => false
-    ReadingRefused { cause: cause } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.InventoriedCandidate { candidate: candidate }, standing: standing } =>
+      extdeps.network.mac.render_mac_address(addr: candidate.mac_address) == "ac:1f:6b:e3:f6:b0"
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ConfiguredBootSelection { candidate: candidate, boot_option: boot_option, device_path: device_path }, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.ObservedBootUseHistorical { candidate: _, evidence: _ }, standing: _ } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: gunbc.machine_intake.bmc_first_contact_reading.BootNicRefused { cause: _ }, standing: _ } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn a_mac_node_that_is_not_an_address_refuses_and_names_the_device_path() -> Bool {
   match battery(
-    responses: c1_boot_options_responses(body: render_redfish_boot_options(options: [RedfishBootOptionRead {
-      id: "Boot0003" as NonEmptyStr,
-      display_name: Present { value: "UEFI: Broken NIC" },
-      uefi_device_path: Present { value: "PciRoot(0x0)/Pci(0x1C,0x4)/MAC(00ff,0x1)" },
-      enabled: Present { value: true },
-    }])),
+    responses: c1_boot_options_responses(body: extdeps.bmc.redfish_network_boot.render_redfish_boot_options(options: [(extdeps.bmc.redfish_network_boot.RedfishBootOptionRead {
+      id: "Boot0003" as std.types.NonEmptyStr,
+      display_name: (std.optional.Present { value: "UEFI: Broken NIC" }),
+      uefi_device_path: (std.optional.Present { value: "PciRoot(0x0)/Pci(0x1C,0x4)/MAC(00ff,0x1)" }),
+      enabled: (std.optional.Present { value: true }),
+    })])),
     binding: no_binding(),
   ).boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "MAC(...) node")
         && string_contains(s: cause as String, pattern: "MAC(00ff,0x1)")
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn a_mac_address_that_is_not_six_octets_refuses_and_names_the_property() -> Bool {
   match battery(responses: c1_nic_responses(body: "{\"Id\": \"1\", \"Name\": \"OnBoard LAN 1\", \"MACAddress\": \"zz:1f\"}"), binding: no_binding()).boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "MACAddress")
         && string_contains(s: cause as String, pattern: "cannot decode")
         && string_contains(s: cause as String, pattern: "publishes no MACAddress") == false
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn an_empty_mac_address_is_a_malformed_value_not_an_absent_one() -> Bool {
   match battery(responses: c1_nic_responses(body: "{\"Id\": \"1\", \"Name\": \"OnBoard LAN 1\", \"MACAddress\": \"\"}"), binding: no_binding()).boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "MACAddress")
         && string_contains(s: cause as String, pattern: "publishes no MACAddress") == false
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn a_link_status_outside_the_dmtf_enum_refuses_and_names_the_property() -> Bool {
   match battery(responses: c1_nic_responses(body: "{\"Id\": \"1\", \"Name\": \"OnBoard LAN 1\", \"MACAddress\": \"AC:1F:6B:E3:F6:B0\", \"LinkStatus\": \"LinkOn\"}"), binding: no_binding()).boot_nic {
-    ReadingRefused { cause: cause } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } =>
       string_contains(s: cause as String, pattern: "LinkStatus")
         && string_contains(s: cause as String, pattern: "cannot decode")
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn a_thermal_surface_publishing_no_members_is_an_answer_not_a_debt() -> Bool {
   match battery(responses: c1_thermal_responses(body: "{\"Members\": []}"), binding: no_binding()).sensor_typing {
-    ReadingEstablished { value: observations, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: observations, standing: standing } =>
       count(observations) == 1
         && match observations |> first() {
-             Present { value: RedfishThermalTyping { surface: surface, population: population, members: members } } =>
+             std.optional.Present { value: gunbc.machine_intake.bmc_first_contact_reading.RedfishThermalTyping { surface: surface, population: population, members: members } } =>
                count(members) == 0 && string_contains(s: population as String, pattern: "publishes no members")
              _ => false
            }
-    ReadingRefused { cause: cause } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn a_sensors_surface_publishing_no_members_is_an_answer_not_a_debt() -> Bool {
   match battery(responses: c1_sensors_responses(body: "{\"Members\": []}"), binding: no_binding()).sensor_typing {
-    ReadingEstablished { value: observations, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: observations, standing: standing } =>
       count(observations) == 1
         && match observations |> first() {
-             Present { value: RedfishThermalTyping { surface: surface, population: population, members: members } } =>
+             std.optional.Present { value: gunbc.machine_intake.bmc_first_contact_reading.RedfishThermalTyping { surface: surface, population: population, members: members } } =>
                count(members) == 0
                  && string_contains(s: population as String, pattern: "sensor collection, which publishes no members")
              _ => false
            }
-    ReadingRefused { cause: cause } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn a_console_read_that_arrived_unreadable_refuses_rather_than_owing() -> Bool {
   match battery(responses: c1_sol_responses(body: "ipmitool: could not get SEL/SOL information"), binding: no_binding()).console {
-    ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "Sol section")
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingNotTaken { obligation: obligation } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => string_contains(s: cause as String, pattern: "Sol section")
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => false
   }
 }
 
 test fn a_console_read_never_taken_owes_a_named_debt() -> Bool {
   match battery(
-    responses: filter(dry_responses(), response => response.read != bmc_ipmi_sol_info_read),
+    responses: filter(dry_responses(), response => response.read != gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read),
     binding: no_binding(),
   ).console {
-    ReadingNotTaken { obligation: obligation } => count(obligation as String) > 0
-    ReadingEstablished { value: reading, standing: standing } => false
-    ReadingRefused { cause: cause } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingNotTaken { obligation: obligation } => count(obligation as String) > 0
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } => false
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: cause } => false
   }
 }
 
-fn c1_thermal_responses(body: String) -> List<BmcModeledResponse> {
+fn c1_thermal_responses(body: String) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
   concat(
-    filter(dry_responses(), response => response.read != bmc_redfish_thermal_read && response.read != bmc_ipmi_sdr_elist_read),
-    [BmcModeledResponse {
-      read: bmc_redfish_thermal_read,
-      operation: RedfishGet { uri: "/redfish/v1/Chassis/1/Thermal" },
-      outcome: HttpStatusRecorded { code: 200 },
+    filter(dry_responses(), response => response.read != gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_thermal_read && response.read != gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sdr_elist_read),
+    [gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse {
+      read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_thermal_read,
+      operation: gunbc.machine_intake.bmc_first_contact_reading.RedfishGet { uri: "/redfish/v1/Chassis/1/Thermal" },
+      outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 200 },
       body: body,
     }],
   )
 }
 
-fn c1_sensors_responses(body: String) -> List<BmcModeledResponse> {
+fn c1_sensors_responses(body: String) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
   concat(
-    filter(dry_responses(), response => response.read != bmc_redfish_thermal_read && response.read != bmc_ipmi_sdr_elist_read),
-    [BmcModeledResponse {
-      read: bmc_redfish_sensors_read,
-      operation: RedfishGet { uri: "/redfish/v1/Chassis/1/Sensors" },
-      outcome: HttpStatusRecorded { code: 200 },
+    filter(dry_responses(), response => response.read != gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_thermal_read && response.read != gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sdr_elist_read),
+    [gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse {
+      read: gunbc.machine_intake.bmc_first_contact_reading.bmc_redfish_sensors_read,
+      operation: gunbc.machine_intake.bmc_first_contact_reading.RedfishGet { uri: "/redfish/v1/Chassis/1/Sensors" },
+      outcome: gunbc.machine_intake.bmc_first_contact_reading.HttpStatusRecorded { code: 200 },
       body: body,
     }],
   )
 }
 
-fn c1_sol_responses(body: String) -> List<BmcModeledResponse> {
+fn c1_sol_responses(body: String) -> std.types.List<gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse> {
   concat(
-    filter(dry_responses(), response => response.read != bmc_ipmi_sol_info_read),
-    [BmcModeledResponse {
-      read: bmc_ipmi_sol_info_read,
-      operation: IpmiToolCommand { command: "ipmitool sol info 1" },
-      outcome: CommandExitRecorded { code: 0 },
+    filter(dry_responses(), response => response.read != gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read),
+    [gunbc.machine_intake.bmc_first_contact_reading.BmcModeledResponse {
+      read: gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read,
+      operation: gunbc.machine_intake.bmc_first_contact_reading.IpmiToolCommand { command: "ipmitool sol info 1" },
+      outcome: gunbc.machine_intake.bmc_first_contact_reading.CommandExitRecorded { code: 0 },
       body: body,
     }],
   )
@@ -1449,7 +1389,7 @@ fn c1_sol_responses(body: String) -> List<BmcModeledResponse> {
 test fn a_full_statement_and_a_partial_one_agree_without_promoting_the_partial() -> Bool {
   let identity = battery_of_dry_controller().firmware
   match identity {
-    ReadingEstablished { value: reading, standing: standing } =>
+    gunbc.machine_intake.bmc_first_contact_reading.ReadingEstablished { value: reading, standing: standing } =>
       count(reading.exact) == 1
         && count(reading.partials) == 1
         && count(reading.agreed) == 2

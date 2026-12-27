@@ -1,67 +1,40 @@
 module test.claim.fleet.site_pxe_edge_live_evidence_witness
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.content_hash { ContentHash, Sha256Hash, Sha256Digest, content_hash_equal }
-import gunbc.machine_intake.mtcollins1_census_member_readback { MemberRead, MemberUnread, MemberReading, IsoReading, IsoMeasured, IsoUnmeasured, HostLeg, LegAnswered }
-import gunbc.fleet.site_pxe_edge_live_boot_pair { ServedBootFileMeasured, ServedBootFileUnread, SitePxeEdgeLiveServedReading }
-import gunbc.fleet.site_pxe_edge_live_evidence {
-  site_pxe_edge_live_served_reading,
-  site_pxe_edge_live_extraction_of,
-  SitePxeEdgeLiveExtractionReading,
-  LiveExtractionRead,
-  LiveExtractionUnread,
-}
-import gunbc.host_command_binding { LocalCommandHost, LegUnanswered, LegNotDispatched }
-import gunbc.fleet.site_pxe_edge_live_evidence {
-  site_pxe_edge_live_served_file_on,
-  site_pxe_edge_live_realpath_contained,
-  site_pxe_edge_live_containment_verdict,
-  SitePxeEdgeLiveContainment,
-  Contained,
-  NotContained,
-  ContainmentUnverifiable,
-  site_pxe_edge_live_classify_published_digest,
-  SitePxeEdgeLivePublishedMatch,
-  PublishedDigestMatch,
-  PublishedDigestMismatch,
-  PublishedDigestUnverified,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data hex_one: String = "1111111111111111111111111111111111111111111111111111111111111111"
 data hex_two: String = "2222222222222222222222222222222222222222222222222222222222222222"
 data hex_three: String = "3333333333333333333333333333333333333333333333333333333333333333"
 
-data asked_rel: NonEmptyStr = "casper/vmlinuz" as NonEmptyStr
-data asked_abs: NonEmptyStr = "/srv/gunbc-site-pxe-edge/tftp/casper/vmlinuz" as NonEmptyStr
+data asked_rel: std.types.NonEmptyStr = "casper/vmlinuz" as std.types.NonEmptyStr
+data asked_abs: std.types.NonEmptyStr = "/srv/gunbc-site-pxe-edge/tftp/casper/vmlinuz" as std.types.NonEmptyStr
 
-fn answered(exit_code: Int, stdout: String) -> HostLeg {
-  LegAnswered { exit_code: exit_code, stdout: stdout, stderr: "" }
+fn answered(exit_code: Int, stdout: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: exit_code, stdout: stdout, stderr: "" }
 }
 
-fn hash_of(hex: String) -> ContentHash {
-  Sha256Hash(Sha256Digest { hex: hex })
+fn hash_of(hex: String) -> std.content_hash.ContentHash {
+  std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: hex })
 }
 
 fn line_for(hex: String, path: String) -> String {
   concat(hex, concat("  ", concat(path, "\n")))
 }
 
-fn served(answer: HostLeg) -> SitePxeEdgeLiveServedReading {
-  site_pxe_edge_live_served_reading(tftp_path: asked_rel, absolute: asked_abs, answer: answer)
+fn served(answer: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveServedReading {
+  gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_served_reading(tftp_path: asked_rel, absolute: asked_abs, answer: answer)
 }
 
 test fn a_served_file_is_measured_at_the_path_asked_and_the_digest_printed() -> Bool {
   match served(answer: answered(exit_code: 0, stdout: line_for(hex: hex_one, path: asked_abs as String))) {
-    ServedBootFileMeasured { path: p, digest: d } => (p as String) == (asked_rel as String) && content_hash_equal(left: d, right: hash_of(hex: hex_one))
-    ServedBootFileUnread { reason: _ } => false
+    gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: p, digest: d } => (p as String) == (asked_rel as String) && std.content_hash.content_hash_equal(left: d, right: hash_of(hex: hex_one))
+    gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: _ } => false
   }
 }
 
 test fn a_served_answer_that_is_not_the_asked_files_is_unread() -> Bool {
-  let unread = r => match r { ServedBootFileUnread { reason: _ } => true ServedBootFileMeasured { path: _, digest: _ } => false }
+  let unread = r => match r { gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: _ } => true gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: _, digest: _ } => false }
   unread(served(answer: answered(exit_code: 0, stdout: line_for(hex: hex_one, path: "/srv/gunbc-site-pxe-edge/tftp/casper/initrd"))))
     && unread(served(answer: answered(exit_code: 1, stdout: "")))
     && unread(served(answer: answered(exit_code: 0, stdout: "")))
@@ -74,26 +47,26 @@ test fn a_served_answer_that_is_not_the_asked_files_is_unread() -> Bool {
     && unread(served(answer: answered(exit_code: 0, stdout: concat(" ", line_for(hex: hex_one, path: asked_abs as String)))))
 }
 
-fn extraction(iso: IsoReading, kernel: MemberReading, initrd: MemberReading) -> SitePxeEdgeLiveExtractionReading {
-  site_pxe_edge_live_extraction_of(iso: iso, kernel: kernel, initrd: initrd)
+fn extraction(iso: gunbc.machine_intake.mtcollins1_census_member_readback.IsoReading, kernel: gunbc.machine_intake.mtcollins1_census_member_readback.MemberReading, initrd: gunbc.machine_intake.mtcollins1_census_member_readback.MemberReading) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveExtractionReading {
+  gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_extraction_of(iso: iso, kernel: kernel, initrd: initrd)
 }
 
 test fn an_extraction_is_a_receipt_only_when_all_three_readings_were_read() -> Bool {
-  let ok = extraction(iso: IsoMeasured { digest: hex_one as NonEmptyStr }, kernel: MemberRead { digest: hex_two as NonEmptyStr }, initrd: MemberRead { digest: hex_three as NonEmptyStr })
+  let ok = extraction(iso: gunbc.machine_intake.mtcollins1_census_member_readback.IsoMeasured { digest: hex_one as std.types.NonEmptyStr }, kernel: gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: hex_two as std.types.NonEmptyStr }, initrd: gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: hex_three as std.types.NonEmptyStr })
   (match ok {
-    LiveExtractionRead { extraction: e } => content_hash_equal(left: e.iso_digest, right: hash_of(hex: hex_one)) && content_hash_equal(left: e.kernel.digest, right: hash_of(hex: hex_two)) && content_hash_equal(left: e.initrd.digest, right: hash_of(hex: hex_three))
-    LiveExtractionUnread { reason: _ } => false
+    gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionRead { extraction: e } => std.content_hash.content_hash_equal(left: e.iso_digest, right: hash_of(hex: hex_one)) && std.content_hash.content_hash_equal(left: e.kernel.digest, right: hash_of(hex: hex_two)) && std.content_hash.content_hash_equal(left: e.initrd.digest, right: hash_of(hex: hex_three))
+    gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionUnread { reason: _ } => false
   })
-    && (match extraction(iso: IsoUnmeasured { reason: "no iso" }, kernel: MemberRead { digest: hex_two as NonEmptyStr }, initrd: MemberRead { digest: hex_three as NonEmptyStr }) { LiveExtractionUnread { reason: r } => contains(r, "image was not measured") LiveExtractionRead { extraction: _ } => false })
-    && (match extraction(iso: IsoMeasured { digest: hex_one as NonEmptyStr }, kernel: MemberUnread { reason: "xorriso exit=1" }, initrd: MemberRead { digest: hex_three as NonEmptyStr }) { LiveExtractionUnread { reason: r } => contains(r, "kernel was not extracted") LiveExtractionRead { extraction: _ } => false })
-    && (match extraction(iso: IsoMeasured { digest: hex_one as NonEmptyStr }, kernel: MemberRead { digest: hex_two as NonEmptyStr }, initrd: MemberUnread { reason: "xorriso exit=1" }) { LiveExtractionUnread { reason: r } => contains(r, "initrd was not extracted") LiveExtractionRead { extraction: _ } => false })
-    && (match extraction(iso: IsoMeasured { digest: hex_one as NonEmptyStr }, kernel: MemberRead { digest: "zz" as NonEmptyStr }, initrd: MemberRead { digest: hex_three as NonEmptyStr }) { LiveExtractionUnread { reason: _ } => true LiveExtractionRead { extraction: _ } => false })
+    && (match extraction(iso: (gunbc.machine_intake.mtcollins1_census_member_readback.IsoUnmeasured { reason: "no iso" }), kernel: (gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: hex_two as std.types.NonEmptyStr }), initrd: (gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: hex_three as std.types.NonEmptyStr })) { gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionUnread { reason: r } => contains(r, "image was not measured") gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionRead { extraction: _ } => false })
+    && (match extraction(iso: (gunbc.machine_intake.mtcollins1_census_member_readback.IsoMeasured { digest: hex_one as std.types.NonEmptyStr }), kernel: (gunbc.machine_intake.mtcollins1_census_member_readback.MemberUnread { reason: "xorriso exit=1" }), initrd: (gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: hex_three as std.types.NonEmptyStr })) { gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionUnread { reason: r } => contains(r, "kernel was not extracted") gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionRead { extraction: _ } => false })
+    && (match extraction(iso: (gunbc.machine_intake.mtcollins1_census_member_readback.IsoMeasured { digest: hex_one as std.types.NonEmptyStr }), kernel: (gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: hex_two as std.types.NonEmptyStr }), initrd: (gunbc.machine_intake.mtcollins1_census_member_readback.MemberUnread { reason: "xorriso exit=1" })) { gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionUnread { reason: r } => contains(r, "initrd was not extracted") gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionRead { extraction: _ } => false })
+    && (match extraction(iso: (gunbc.machine_intake.mtcollins1_census_member_readback.IsoMeasured { digest: hex_one as std.types.NonEmptyStr }), kernel: (gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: "zz" as std.types.NonEmptyStr }), initrd: (gunbc.machine_intake.mtcollins1_census_member_readback.MemberRead { digest: hex_three as std.types.NonEmptyStr })) { gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionUnread { reason: _ } => true gunbc.fleet.site_pxe_edge_live_evidence.LiveExtractionRead { extraction: _ } => false })
 }
 
 test fn a_tftp_path_outside_the_root_is_refused_before_dispatch() -> Bool {
-  let refused = p => match site_pxe_edge_live_served_file_on(host: LocalCommandHost, tftp_root: "/srv/gunbc-site-pxe-edge/tftp" as NonEmptyStr, tftp_path: p as NonEmptyStr) {
-    ServedBootFileUnread { reason: r } => contains(r, "nothing was dispatched")
-    ServedBootFileMeasured { path: _, digest: _ } => false
+  let refused = p => match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_served_file_on(host: gunbc.host_command_binding.LocalCommandHost, tftp_root: "/srv/gunbc-site-pxe-edge/tftp" as std.types.NonEmptyStr, tftp_path: p as std.types.NonEmptyStr) {
+    gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: r } => contains(r, "nothing was dispatched")
+    gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: _, digest: _ } => false
   }
   refused("../other/image") && refused("/etc/passwd") && refused("casper//vmlinuz") && refused("casper/./vmlinuz") && refused("casper/../../x")
 }
@@ -105,13 +78,13 @@ test fn a_served_file_resolving_outside_the_root_is_not_contained() -> Bool {
   let sibling = answered(exit_code: 0, stdout: "/srv/gunbc-site-pxe-edge/tftp-other/x\n")
   let failed = answered(exit_code: 1, stdout: "")
   let dotted = answered(exit_code: 0, stdout: "/srv/gunbc-site-pxe-edge/tftp/../x\n")
-  site_pxe_edge_live_realpath_contained(root: ok, file: under)
-    && !site_pxe_edge_live_realpath_contained(root: ok, file: out)
-    && !site_pxe_edge_live_realpath_contained(root: ok, file: sibling)
-    && !site_pxe_edge_live_realpath_contained(root: ok, file: failed)
-    && !site_pxe_edge_live_realpath_contained(root: ok, file: dotted)
-    && !site_pxe_edge_live_realpath_contained(root: ok, file: ok)
-    && !site_pxe_edge_live_realpath_contained(root: failed, file: under)
+  gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: ok, file: under)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: ok, file: out)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: ok, file: sibling)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: ok, file: failed)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: ok, file: dotted)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: ok, file: ok)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: failed, file: under)
 }
 
 test fn realpath_output_must_be_one_absolute_line_for_root_and_file() -> Bool {
@@ -124,51 +97,51 @@ test fn realpath_output_must_be_one_absolute_line_for_root_and_file() -> Bool {
   let two_root = answered(exit_code: 0, stdout: "/srv/e/tftp\n/srv/other\n")
   let empty_root = answered(exit_code: 0, stdout: "\n")
   let sibling = answered(exit_code: 0, stdout: "/srv/e/tftp-other/x\n")
-  site_pxe_edge_live_realpath_contained(root: root, file: file)
-    && !site_pxe_edge_live_realpath_contained(root: root, file: multiline)
-    && !site_pxe_edge_live_realpath_contained(root: root, file: doubled)
-    && !site_pxe_edge_live_realpath_contained(root: root, file: relative)
-    && !site_pxe_edge_live_realpath_contained(root: bad_root, file: file)
-    && !site_pxe_edge_live_realpath_contained(root: two_root, file: file)
-    && !site_pxe_edge_live_realpath_contained(root: empty_root, file: file)
-    && !site_pxe_edge_live_realpath_contained(root: root, file: sibling)
+  gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: root, file: file)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: root, file: multiline)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: root, file: doubled)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: root, file: relative)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: bad_root, file: file)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: two_root, file: file)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: empty_root, file: file)
+    && !gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_realpath_contained(root: root, file: sibling)
 }
 
 test fn an_unanswered_realpath_read_is_unverifiable_not_a_does_not_resolve_claim() -> Bool {
   let ok = answered(exit_code: 0, stdout: "/srv/gunbc-site-pxe-edge/tftp\n")
   let under = answered(exit_code: 0, stdout: "/srv/gunbc-site-pxe-edge/tftp/casper/vmlinuz\n")
-  let lost = LegUnanswered { cause: "the process group was killed before the host answered" }
-  let never = LegNotDispatched { reason: "the exec was refused" }
-  let file_lost = match site_pxe_edge_live_containment_verdict(root: ok, file: lost) {
-    ContainmentUnverifiable { reason: r } => contains(r, "dispatched but got no answer") && contains(r, "killed before the host answered")
+  let lost = gunbc.host_command_binding.LegUnanswered { cause: "the process group was killed before the host answered" }
+  let never = gunbc.host_command_binding.LegNotDispatched { reason: "the exec was refused" }
+  let file_lost = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_containment_verdict(root: ok, file: lost) {
+    gunbc.fleet.site_pxe_edge_live_evidence.ContainmentUnverifiable { reason: r } => contains(r, "dispatched but got no answer") && contains(r, "killed before the host answered")
     _ => false
   }
-  let root_never = match site_pxe_edge_live_containment_verdict(root: never, file: under) {
-    ContainmentUnverifiable { reason: r } => contains(r, "never dispatched")
+  let root_never = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_containment_verdict(root: never, file: under) {
+    gunbc.fleet.site_pxe_edge_live_evidence.ContainmentUnverifiable { reason: r } => contains(r, "never dispatched")
     _ => false
   }
-  let contained = match site_pxe_edge_live_containment_verdict(root: ok, file: under) {
-    Contained => true
+  let contained = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_containment_verdict(root: ok, file: under) {
+    gunbc.fleet.site_pxe_edge_live_evidence.Contained => true
     _ => false
   }
-  let escaping = match site_pxe_edge_live_containment_verdict(root: ok, file: answered(exit_code: 0, stdout: "/etc/shadow\n")) {
-    NotContained => true
+  let escaping = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_containment_verdict(root: ok, file: answered(exit_code: 0, stdout: "/etc/shadow\n")) {
+    gunbc.fleet.site_pxe_edge_live_evidence.NotContained => true
     _ => false
   }
   file_lost && root_never && contained && escaping
 }
 
 test fn an_unanswered_digest_read_is_unverified_not_a_mismatch() -> Bool {
-  let unread = match site_pxe_edge_live_classify_published_digest(reading: ServedBootFileUnread { reason: "the readback was dispatched but got no answer: deadline" }, expected: hash_of(hex: hex_one)) {
-    PublishedDigestUnverified { reason: r } => contains(r, "dispatched but got no answer")
+  let unread = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_classify_published_digest(reading: (gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: "the readback was dispatched but got no answer: deadline" }), expected: hash_of(hex: hex_one)) {
+    gunbc.fleet.site_pxe_edge_live_evidence.PublishedDigestUnverified { reason: r } => contains(r, "dispatched but got no answer")
     _ => false
   }
-  let matched = match site_pxe_edge_live_classify_published_digest(reading: ServedBootFileMeasured { path: asked_abs as String, digest: hash_of(hex: hex_one) }, expected: hash_of(hex: hex_one)) {
-    PublishedDigestMatch => true
+  let matched = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_classify_published_digest(reading: (gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: asked_abs as String, digest: hash_of(hex: hex_one) }), expected: hash_of(hex: hex_one)) {
+    gunbc.fleet.site_pxe_edge_live_evidence.PublishedDigestMatch => true
     _ => false
   }
-  let mismatched = match site_pxe_edge_live_classify_published_digest(reading: ServedBootFileMeasured { path: asked_abs as String, digest: hash_of(hex: hex_two) }, expected: hash_of(hex: hex_one)) {
-    PublishedDigestMismatch => true
+  let mismatched = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_classify_published_digest(reading: (gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: asked_abs as String, digest: hash_of(hex: hex_two) }), expected: hash_of(hex: hex_one)) {
+    gunbc.fleet.site_pxe_edge_live_evidence.PublishedDigestMismatch => true
     _ => false
   }
   unread && matched && mismatched

@@ -26,24 +26,12 @@ use sha2::{Digest, Sha256};
 use crate::v1_compiler_compile::SourceFile;
 use crate::v1_rt::{self, Hash};
 
-fn extract_module_path(content: &str) -> Option<String> {
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("module ") {
-            return Some(rest.trim().to_string());
-        }
-        if !trimmed.is_empty() && !trimmed.starts_with("//") {
-            break;
-        }
-    }
-    None
-}
-
 pub fn closure_content_digest(sources: &[Rc<SourceFile>]) -> Hash {
     let mut pairs: Vec<(String, &str)> = sources
         .iter()
         .map(|s| {
-            let module = extract_module_path(&s.content).unwrap_or_else(|| s.path.clone());
+            let module = crate::cli_run::extract_module_path_public(&s.content)
+                .unwrap_or_else(|| s.path.clone());
             (module, s.content.as_str())
         })
         .collect();

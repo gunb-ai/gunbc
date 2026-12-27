@@ -1,52 +1,14 @@
 module extdeps.apple.app_attest
 
-import std.types { NonEmptyStr, String, Int, List, Timestamp, brand }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.measure { byte_size_count }
-import std.encoding { base64_decode, base64_encode, base64_octets, Standard, UrlSafe }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.native_realization_proof { NativeRealizationProof }
-import extdeps.crypto.sha2 { sha256, sha384 }
-import extdeps.crypto.nist_prime_curve { PrimeCurve, curve_ecdsa_verify_octets }
-import extdeps.crypto.nist_p256 { p256_curve }
-import extdeps.crypto.nist_p384 { p384_curve }
-import extdeps.standards.rfc_8949 {
-  CborValue, CborDocumentDecoded, CborDocumentRefused, cbor_decode_document, cbor_decode_item, CborDecoded, CborRefused,
-  CborMemberFound, CborMemberAbsent, CborMemberDuplicated, CborMemberNotAMap, cbor_map_unique_text_member,
-  cbor_byte_string_octets, cbor_text_string_value, cbor_array_items, cbor_unsigned_value,
-}
-import extdeps.standards.webauthn_authenticator_data {
-  AuthenticatorData, AuthenticatorDataDecoded, AuthenticatorDataRefused, decode_authenticator_data,
-  AuthenticatorDataPrefix, AuthenticatorDataPrefixDecoded, AuthenticatorDataPrefixRefused, decode_authenticator_data_prefix,
-  authenticator_data_prefix_size,
-}
-import extdeps.standards.x690_der {
-  DerContextSpecific, DerElementRead, DerRefused, der_read_element, der_expect_sequence, der_expect, der_value, der_tag_octet_string,
-}
-import extdeps.standards.rfc_5280 {
-  X509Certificate, X509Decoded, X509Refused, decode_certificate,
-  x509_extension, X509ExtensionFound, X509ExtensionAbsent, X509ExtensionDuplicated,
-  ecdsa_sig_value, EcdsaSigValueRead, EcdsaSigValueRefused, EcdsaSigValueTooWide,
-  x509_ca_authority, X509CaAuthorized, X509CaRefused,
-  X509BasicConstraintsAbsent, X509BasicConstraintsDuplicated, X509BasicConstraintsMalformed, X509NotACa,
-  X509PathLengthExceeded, X509KeyUsageDuplicated, X509KeyUsageMalformed, X509KeyCertSignAbsent,
-  X509IntermediatesBelowNegative,
-  x509_validity_at, X509ValidAt, X509NotYetValid, X509Expired, X509ValidityUndecodable,
-  oid_ecdsa_with_sha256, oid_ecdsa_with_sha384, oid_prime256v1, oid_secp384r1,
-}
-import extdeps.standards.rfc_7468 { pem_decode, PemDecoded, PemRefused, pem_certificate_label }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server"
   }
 }
 
-type AttestKeyId = NonEmptyStr where brand("AttestKeyId")
+type AttestKeyId = std.types.NonEmptyStr where brand("AttestKeyId")
 
 type AppAttestEnvironment
   = AppAttestDevelopment
@@ -57,7 +19,7 @@ type AttestationRefusal
   | AttestationChainUntrusted { detail: String }
   | AttestationNonceMismatch
   | AttestationKeyIdMismatch { declared: AttestKeyId }
-  | AttestationAppIdMismatch { expected_app_id: NonEmptyStr }
+  | AttestationAppIdMismatch { expected_app_id: std.types.NonEmptyStr }
   | AttestationCounterNonZero { counter: Int }
   | AttestationEnvironmentUnexpected { expected: AppAttestEnvironment }
   | AttestationCredentialIdMismatch { declared: AttestKeyId }
@@ -68,10 +30,10 @@ type AttestationRefusal
   | AttestationUndecodable { cause: String }
 
 
-data app_attest_nonce_extension_oid: NonEmptyStr = "1.2.840.113635.100.8.2"
+data app_attest_nonce_extension_oid: std.types.NonEmptyStr = "1.2.840.113635.100.8.2"
 
 
-data apple_app_attestation_root_ca_pem_lines: List<String> = [
+data apple_app_attestation_root_ca_pem_lines: std.types.List<String> = [
   "-----BEGIN CERTIFICATE-----",
   "MIICITCCAaegAwIBAgIQC/O+DvHN0uD7jG5yH2IXmDAKBggqhkjOPQQDAzBSMSYw",
   "JAYDVQQDDB1BcHBsZSBBcHAgQXR0ZXN0YXRpb24gUm9vdCBDQTETMBEGA1UECgwK",
@@ -92,22 +54,22 @@ fn apple_app_attestation_root_ca_pem() -> String {
   join(apple_app_attestation_root_ca_pem_lines, "\n")
 }
 
-data apple_app_attestation_root_ca_sha256_hex: NonEmptyStr = "1cb9823ba28ba6ad2d33a006941de2ae4f513ef1d4e831b9f7e0fa7b6242c932"
+data apple_app_attestation_root_ca_sha256_hex: std.types.NonEmptyStr = "1cb9823ba28ba6ad2d33a006941de2ae4f513ef1d4e831b9f7e0fa7b6242c932"
 
 data app_attest_nonce_extension_context_tag: Int = 1
 
-type AppIdPrefix = NonEmptyStr where brand("AppIdPrefix")
+type AppIdPrefix = std.types.NonEmptyStr where brand("AppIdPrefix")
 
-fn app_attest_app_id(prefix: AppIdPrefix, bundle_id: NonEmptyStr) -> NonEmptyStr {
-  join([prefix as String, bundle_id as String], ".") as NonEmptyStr
+fn app_attest_app_id(prefix: AppIdPrefix, bundle_id: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([prefix as String, bundle_id as String], ".") as std.types.NonEmptyStr
 }
 
 type VerifiedAttestation sole_constructor {
   key_id: AttestKeyId
-  public_key_point_b64url: NonEmptyStr
-  receipt_b64: NonEmptyStr
+  public_key_point_b64url: std.types.NonEmptyStr
+  receipt_b64: std.types.NonEmptyStr
   environment: AppAttestEnvironment
-  client_data: NonEmptyStr
+  client_data: std.types.NonEmptyStr
 }
 
 type AttestationVerification
@@ -116,17 +78,17 @@ type AttestationVerification
 
 fn attestation_verification_from_implementation(
   key_id: AttestKeyId,
-  public_key_point_b64url: NonEmptyStr,
-  receipt_b64: NonEmptyStr,
+  public_key_point_b64url: std.types.NonEmptyStr,
+  receipt_b64: std.types.NonEmptyStr,
   environment: AppAttestEnvironment,
-  client_data: NonEmptyStr,
+  client_data: std.types.NonEmptyStr,
   refusal: AttestationRefusal?,
 ) -> AttestationVerification
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "verify_attestation"),
-    decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "fx_attestation"),
-    decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "witness_enrolment_refuses_a_refused_attestation"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_attestation"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "verify_attestation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "fx_attestation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "witness_enrolment_refuses_a_refused_attestation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_attestation"),
   ]
 {
   match refusal {
@@ -139,24 +101,24 @@ fn attestation_verification_from_implementation(
 
 
 fn verified_attestation_from_native_realization(
-  proof: NativeRealizationProof,
+  proof: std.native_realization_proof.NativeRealizationProof,
   key_id: AttestKeyId,
-  public_key_point_b64url: NonEmptyStr,
-  receipt_b64: NonEmptyStr,
+  public_key_point_b64url: std.types.NonEmptyStr,
+  receipt_b64: std.types.NonEmptyStr,
   environment: AppAttestEnvironment,
-  client_data: NonEmptyStr,
+  client_data: std.types.NonEmptyStr,
 ) -> VerifiedAttestation?
   admit_callers: [
-    decl_ref(module_path: "gunbc.auth.approval_device_crypto_client", decl_name: "attested_from"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_device_crypto_client", decl_name: "attested_from"),
   ]
 {
-  if proof.fold == decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "verify_attestation") { Present { value: VerifiedAttestation { key_id: key_id, public_key_point_b64url: public_key_point_b64url, receipt_b64: receipt_b64, environment: environment, client_data: client_data } } } else { none }
+  if proof.fold == std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "verify_attestation") { Present { value: VerifiedAttestation { key_id: key_id, public_key_point_b64url: public_key_point_b64url, receipt_b64: receipt_b64, environment: environment, client_data: client_data } } } else { none }
 }
 
 
 type AssertionRefusal
   = AssertionSignatureInvalid
-  | AssertionAppIdMismatch { expected_app_id: NonEmptyStr }
+  | AssertionAppIdMismatch { expected_app_id: std.types.NonEmptyStr }
   | AssertionValidationCategoryRefused { category: Int }
   | AssertionValidationCategoryAbsent
   | AssertionBundleVersionAbsent
@@ -165,9 +127,9 @@ type AssertionRefusal
 
 type AuthenticAssertion sole_constructor {
   key_id: AttestKeyId
-  public_key_point_b64url: NonEmptyStr
+  public_key_point_b64url: std.types.NonEmptyStr
   counter: Int
-  client_data: NonEmptyStr
+  client_data: std.types.NonEmptyStr
 }
 
 type AssertionVerification
@@ -176,16 +138,16 @@ type AssertionVerification
 
 fn assertion_verification_from_implementation(
   key_id: AttestKeyId,
-  public_key_point_b64url: NonEmptyStr,
+  public_key_point_b64url: std.types.NonEmptyStr,
   counter: Int,
-  client_data: NonEmptyStr,
+  client_data: std.types.NonEmptyStr,
   refusal: AssertionRefusal?,
 ) -> AssertionVerification
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "verify_assertion"),
-    decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "assertion_over"),
-    decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "witness_device_admission_refuses_an_assertion_under_another_public_key"),
-    decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "witness_device_admission_refuses_a_refused_assertion"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "verify_assertion"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "assertion_over"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "witness_device_admission_refuses_an_assertion_under_another_public_key"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "witness_device_admission_refuses_a_refused_assertion"),
   ]
 {
   match refusal {
@@ -195,17 +157,17 @@ fn assertion_verification_from_implementation(
 }
 
 fn authentic_assertion_from_native_realization(
-  proof: NativeRealizationProof,
+  proof: std.native_realization_proof.NativeRealizationProof,
   key_id: AttestKeyId,
-  public_key_point_b64url: NonEmptyStr,
+  public_key_point_b64url: std.types.NonEmptyStr,
   counter: Int,
-  client_data: NonEmptyStr,
+  client_data: std.types.NonEmptyStr,
 ) -> AuthenticAssertion?
   admit_callers: [
-    decl_ref(module_path: "gunbc.auth.approval_device_crypto_client", decl_name: "asserted_from"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_device_crypto_client", decl_name: "asserted_from"),
   ]
 {
-  if proof.fold == decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "verify_assertion") { Present { value: AuthenticAssertion { key_id: key_id, public_key_point_b64url: public_key_point_b64url, counter: counter, client_data: client_data } } } else { none }
+  if proof.fold == std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "verify_assertion") { Present { value: AuthenticAssertion { key_id: key_id, public_key_point_b64url: public_key_point_b64url, counter: counter, client_data: client_data } } } else { none }
 }
 
 
@@ -214,61 +176,61 @@ data app_attest_aaguid_development: String = "appattestdevelop"
 data app_attest_validation_category_extension_key: String = "apple_validation_category_01"
 data app_attest_bundle_version_extension_key: String = "apple_bundle_version_01"
 
-fn app_attest_aaguid_octets(environment: AppAttestEnvironment) -> List<Int> {
+fn app_attest_aaguid_octets(environment: AppAttestEnvironment) -> std.types.List<Int> {
   match environment {
-    AppAttestDevelopment => bytes_octets(b: utf8_encode_bytes(s: app_attest_aaguid_development))
-    AppAttestProduction => concat(bytes_octets(b: utf8_encode_bytes(s: "appattest")), [0, 0, 0, 0, 0, 0, 0])
+    AppAttestDevelopment => std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: app_attest_aaguid_development))
+    AppAttestProduction => concat(std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: "appattest")), [0, 0, 0, 0, 0, 0, 0])
   }
 }
 
 type AttestationExpectation {
   key_id: AttestKeyId
-  client_data: NonEmptyStr
-  app_id: NonEmptyStr
+  client_data: std.types.NonEmptyStr
+  app_id: std.types.NonEmptyStr
   environment: AppAttestEnvironment
-  observed_at: Timestamp
-  admitted_validation_categories: List<Int>
-  expected_bundle_version: NonEmptyStr
+  observed_at: std.types.Timestamp
+  admitted_validation_categories: std.types.List<Int>
+  expected_bundle_version: std.types.NonEmptyStr
 }
 
 fn app_attest_undecodable(cause: String) -> AttestationRefusal {
   AttestationUndecodable { cause: cause }
 }
 
-fn app_attest_member(v: CborValue, key: String) -> CborValue? {
-  match cbor_map_unique_text_member(v: v, key: key) {
-    CborMemberFound { value: m } => Present { value: m }
-    CborMemberAbsent { key: _ } => none
-    CborMemberDuplicated { key: _ } => none
-    CborMemberNotAMap => none
+fn app_attest_member(v: extdeps.standards.rfc_8949.CborValue, key: String) -> extdeps.standards.rfc_8949.CborValue? {
+  match extdeps.standards.rfc_8949.cbor_map_unique_text_member(v: v, key: key) {
+    extdeps.standards.rfc_8949.CborMemberFound { value: m } => Present { value: m }
+    extdeps.standards.rfc_8949.CborMemberAbsent { key: _ } => none
+    extdeps.standards.rfc_8949.CborMemberDuplicated { key: _ } => none
+    extdeps.standards.rfc_8949.CborMemberNotAMap => none
   }
 }
 
-fn app_attest_member_octets(v: CborValue, key: String) -> List<Int>? {
+fn app_attest_member_octets(v: extdeps.standards.rfc_8949.CborValue, key: String) -> std.types.List<Int>? {
   match app_attest_member(v: v, key: key) {
     Absent => none
-    Present { value: m } => cbor_byte_string_octets(v: m)
+    Present { value: m } => extdeps.standards.rfc_8949.cbor_byte_string_octets(v: m)
   }
 }
 
 type AttestationParts {
-  leaf: List<Int>
-  ca: List<Int>
-  receipt: List<Int>
-  auth_data: List<Int>
+  leaf: std.types.List<Int>
+  ca: std.types.List<Int>
+  receipt: std.types.List<Int>
+  auth_data: std.types.List<Int>
 }
 
 type AttestationPartsRead
   = AttestationPartsOk { parts: AttestationParts }
   | AttestationPartsRefused { cause: AttestationRefusal }
 
-fn attestation_parts(object: List<Int>) -> AttestationPartsRead {
-  match cbor_decode_document(octets: object) {
-    CborDocumentRefused { cause: _ } => AttestationPartsRefused { cause: app_attest_undecodable(cause: "attestation object is not one CBOR item") }
-    CborDocumentDecoded { value: att } => {
+fn attestation_parts(object: std.types.List<Int>) -> AttestationPartsRead {
+  match extdeps.standards.rfc_8949.cbor_decode_document(octets: object) {
+    extdeps.standards.rfc_8949.CborDocumentRefused { cause: _ } => AttestationPartsRefused { cause: app_attest_undecodable(cause: "attestation object is not one CBOR item") }
+    extdeps.standards.rfc_8949.CborDocumentDecoded { value: att } => {
       let fmt = match app_attest_member(v: att, key: "fmt") {
         Absent => ""
-        Present { value: f } => match cbor_text_string_value(v: f) {
+        Present { value: f } => match extdeps.standards.rfc_8949.cbor_text_string_value(v: f) {
           Present { value: t } => t
           Absent => ""
         }
@@ -281,21 +243,21 @@ fn attestation_parts(object: List<Int>) -> AttestationPartsRead {
             match app_attest_member(v: stmt, key: "x5c") {
               Absent => AttestationPartsRefused { cause: app_attest_undecodable(cause: "x5c absent") }
               Present { value: x5c_v } =>
-                match cbor_array_items(v: x5c_v) {
+                match extdeps.standards.rfc_8949.cbor_array_items(v: x5c_v) {
                   Absent => AttestationPartsRefused { cause: app_attest_undecodable(cause: "x5c is not an array") }
                   Present { value: x5c } =>
                     if count(x5c) != 2 { AttestationPartsRefused { cause: AttestationChainUntrusted { detail: "x5c carries " + to_string(count(x5c)) + " certificates, not the credential certificate and the intermediate" } } }
                     else {
                       let leaf = match x5c |> get(0) {
                         Absent => []
-                        Present { value: c } => match cbor_byte_string_octets(v: c) {
+                        Present { value: c } => match extdeps.standards.rfc_8949.cbor_byte_string_octets(v: c) {
                           Present { value: o } => o
                           Absent => []
                         }
                       }
                       let ca = match x5c |> get(1) {
                         Absent => []
-                        Present { value: c } => match cbor_byte_string_octets(v: c) {
+                        Present { value: c } => match extdeps.standards.rfc_8949.cbor_byte_string_octets(v: c) {
                           Present { value: o } => o
                           Absent => []
                         }
@@ -319,46 +281,46 @@ fn attestation_parts(object: List<Int>) -> AttestationPartsRead {
   }
 }
 
-fn credential_certificate_nonce(leaf: X509Certificate) -> List<Int>? {
-  match x509_extension(cert: leaf, oid: app_attest_nonce_extension_oid as String) {
-    X509ExtensionFound { extension: x } =>
-      match der_expect_sequence(octets: x.value, at: 0) {
-        DerRefused { cause: _ } => none
-        DerElementRead { element: seq } =>
-          match der_expect(octets: x.value, at: seq.value_at, class: DerContextSpecific, tag_number: app_attest_nonce_extension_context_tag, constructed: true) {
-            DerRefused { cause: _ } => none
-            DerElementRead { element: ctx } =>
-              match der_read_element(octets: x.value, at: ctx.value_at) {
-                DerRefused { cause: _ } => none
-                DerElementRead { element: inner } => if inner.tag_number == der_tag_octet_string { Present { value: der_value(octets: x.value, e: inner) } } else { none }
+fn credential_certificate_nonce(leaf: extdeps.standards.rfc_5280.X509Certificate) -> std.types.List<Int>? {
+  match extdeps.standards.rfc_5280.x509_extension(cert: leaf, oid: app_attest_nonce_extension_oid as String) {
+    extdeps.standards.rfc_5280.X509ExtensionFound { extension: x } =>
+      match extdeps.standards.x690_der.der_expect_sequence(octets: x.value, at: 0) {
+        extdeps.standards.x690_der.DerRefused { cause: _ } => none
+        extdeps.standards.x690_der.DerElementRead { element: seq } =>
+          match extdeps.standards.x690_der.der_expect(octets: x.value, at: seq.value_at, class: extdeps.standards.x690_der.DerContextSpecific, tag_number: app_attest_nonce_extension_context_tag, constructed: true) {
+            extdeps.standards.x690_der.DerRefused { cause: _ } => none
+            extdeps.standards.x690_der.DerElementRead { element: ctx } =>
+              match extdeps.standards.x690_der.der_read_element(octets: x.value, at: ctx.value_at) {
+                extdeps.standards.x690_der.DerRefused { cause: _ } => none
+                extdeps.standards.x690_der.DerElementRead { element: inner } => if inner.tag_number == extdeps.standards.x690_der.der_tag_octet_string { Present { value: extdeps.standards.x690_der.der_value(octets: x.value, e: inner) } } else { none }
               }
           }
       }
-    X509ExtensionAbsent { oid: _ } => none
-    X509ExtensionDuplicated { oid: _ } => none
+    extdeps.standards.rfc_5280.X509ExtensionAbsent { oid: _ } => none
+    extdeps.standards.rfc_5280.X509ExtensionDuplicated { oid: _ } => none
   }
 }
 
-fn app_attest_certificate(octets: List<Int>) -> X509Certificate? {
-  match decode_certificate(octets: octets) {
-    X509Decoded { certificate: c } => Present { value: c }
-    X509Refused { cause: _ } => none
+fn app_attest_certificate(octets: std.types.List<Int>) -> extdeps.standards.rfc_5280.X509Certificate? {
+  match extdeps.standards.rfc_5280.decode_certificate(octets: octets) {
+    extdeps.standards.rfc_5280.X509Decoded { certificate: c } => Present { value: c }
+    extdeps.standards.rfc_5280.X509Refused { cause: _ } => none
   }
 }
 
-fn app_attest_root() -> X509Certificate? {
-  match pem_decode(text: apple_app_attestation_root_ca_pem(), label: pem_certificate_label) {
-    PemRefused { cause: _ } => none
-    PemDecoded { der: der } => app_attest_certificate(octets: der)
+fn app_attest_root() -> extdeps.standards.rfc_5280.X509Certificate? {
+  match extdeps.standards.rfc_7468.pem_decode(text: apple_app_attestation_root_ca_pem(), label: extdeps.standards.rfc_7468.pem_certificate_label) {
+    extdeps.standards.rfc_7468.PemRefused { cause: _ } => none
+    extdeps.standards.rfc_7468.PemDecoded { der: der } => app_attest_certificate(octets: der)
   }
 }
 
-fn chain_link_digest_of(subject: X509Certificate) -> List<Int> {
-  if subject.signature_algorithm == oid_ecdsa_with_sha256 { sha256(message: subject.tbs.tbs_octets) } else { sha384(message: subject.tbs.tbs_octets) }
+fn chain_link_digest_of(subject: extdeps.standards.rfc_5280.X509Certificate) -> std.types.List<Int> {
+  if subject.signature_algorithm == extdeps.standards.rfc_5280.oid_ecdsa_with_sha256 { extdeps.crypto.sha2.sha256(message: subject.tbs.tbs_octets) } else { extdeps.crypto.sha2.sha384(message: subject.tbs.tbs_octets) }
 }
 
-fn chain_link_verifies(subject: X509Certificate, issuer: X509Certificate) -> Bool? {
-  if subject.signature_algorithm != oid_ecdsa_with_sha256 && subject.signature_algorithm != oid_ecdsa_with_sha384 { none } else {
+fn chain_link_verifies(subject: extdeps.standards.rfc_5280.X509Certificate, issuer: extdeps.standards.rfc_5280.X509Certificate) -> Bool? {
+  if subject.signature_algorithm != extdeps.standards.rfc_5280.oid_ecdsa_with_sha256 && subject.signature_algorithm != extdeps.standards.rfc_5280.oid_ecdsa_with_sha384 { none } else {
     match issuer.tbs.spki_named_curve {
       Absent => none
       Present { value: curve } =>
@@ -370,21 +332,21 @@ fn chain_link_verifies(subject: X509Certificate, issuer: X509Certificate) -> Boo
   }
 }
 
-fn issuer_curve(named_curve: String) -> PrimeCurve? {
-  if named_curve == oid_secp384r1 { Present { value: p384_curve } }
-  else if named_curve == oid_prime256v1 { Present { value: p256_curve } }
+fn issuer_curve(named_curve: String) -> extdeps.crypto.nist_prime_curve.PrimeCurve? {
+  if named_curve == extdeps.standards.rfc_5280.oid_secp384r1 { Present { value: extdeps.crypto.nist_p384.p384_curve } }
+  else if named_curve == extdeps.standards.rfc_5280.oid_prime256v1 { Present { value: extdeps.crypto.nist_p256.p256_curve } }
   else { none }
 }
 
-fn ecdsa_verifies_on(c: PrimeCurve, key: List<Int>, signature_octets: List<Int>, digest: List<Int>) -> Bool? {
-  match ecdsa_sig_value(octets: signature_octets, width: c.coordinate_octets) {
-    EcdsaSigValueRead { r_s_fixed: rs } => curve_ecdsa_verify_octets(c: c, key: key, signature: rs, digest: digest)
-    EcdsaSigValueRefused { cause: _ } => none
-    EcdsaSigValueTooWide { component_octets: _, width: _ } => none
+fn ecdsa_verifies_on(c: extdeps.crypto.nist_prime_curve.PrimeCurve, key: std.types.List<Int>, signature_octets: std.types.List<Int>, digest: std.types.List<Int>) -> Bool? {
+  match extdeps.standards.rfc_5280.ecdsa_sig_value(octets: signature_octets, width: c.coordinate_octets) {
+    extdeps.standards.rfc_5280.EcdsaSigValueRead { r_s_fixed: rs } => extdeps.crypto.nist_prime_curve.curve_ecdsa_verify_octets(c: c, key: key, signature: rs, digest: digest)
+    extdeps.standards.rfc_5280.EcdsaSigValueRefused { cause: _ } => none
+    extdeps.standards.rfc_5280.EcdsaSigValueTooWide { component_octets: _, width: _ } => none
   }
 }
 
-fn chain_link_refusal(subject: X509Certificate, issuer: X509Certificate, which: String) -> AttestationRefusal? {
+fn chain_link_refusal(subject: extdeps.standards.rfc_5280.X509Certificate, issuer: extdeps.standards.rfc_5280.X509Certificate, which: String) -> AttestationRefusal? {
   match chain_link_verifies(subject: subject, issuer: issuer) {
     Absent => Present { value: AttestationChainUntrusted { detail: which + " signature is not an admitted encoding for the issuer's key" } }
     Present { value: true } => none
@@ -396,33 +358,33 @@ fn ca_authority_refused(reason: String) -> AttestationRefusal? {
   Present { value: AttestationChainUntrusted { detail: "the intermediate is not authorized to act as a CA: " + reason } }
 }
 
-fn ca_authority_refusal(ca: X509Certificate) -> AttestationRefusal?
+fn ca_authority_refusal(ca: extdeps.standards.rfc_5280.X509Certificate) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
-  match x509_ca_authority(cert: ca, intermediates_below: 0) {
-    X509CaAuthorized { path_len_constraint: _ } => none
-    X509CaRefused { cause: c } => match c {
-      X509BasicConstraintsAbsent => ca_authority_refused(reason: "basicConstraints is absent")
-      X509BasicConstraintsDuplicated => ca_authority_refused(reason: "basicConstraints appears twice")
-      X509BasicConstraintsMalformed { cause: _ } => ca_authority_refused(reason: "basicConstraints does not decode")
-      X509NotACa => ca_authority_refused(reason: "basicConstraints cA is not TRUE")
-      X509PathLengthExceeded { path_len_constraint: n, intermediates_below: _ } => ca_authority_refused(reason: "pathLenConstraint " + to_string(n) + " is exceeded")
-      X509KeyUsageDuplicated => ca_authority_refused(reason: "keyUsage appears twice")
-      X509KeyUsageMalformed { cause: _ } => ca_authority_refused(reason: "keyUsage does not decode")
-      X509KeyCertSignAbsent => ca_authority_refused(reason: "keyUsage lacks keyCertSign")
-      X509IntermediatesBelowNegative { intermediates_below: _ } => ca_authority_refused(reason: "the intermediate count below it is negative")
+  match extdeps.standards.rfc_5280.x509_ca_authority(cert: ca, intermediates_below: 0) {
+    extdeps.standards.rfc_5280.X509CaAuthorized { path_len_constraint: _ } => none
+    extdeps.standards.rfc_5280.X509CaRefused { cause: c } => match c {
+      extdeps.standards.rfc_5280.X509BasicConstraintsAbsent => ca_authority_refused(reason: "basicConstraints is absent")
+      extdeps.standards.rfc_5280.X509BasicConstraintsDuplicated => ca_authority_refused(reason: "basicConstraints appears twice")
+      extdeps.standards.rfc_5280.X509BasicConstraintsMalformed { cause: _ } => ca_authority_refused(reason: "basicConstraints does not decode")
+      extdeps.standards.rfc_5280.X509NotACa => ca_authority_refused(reason: "basicConstraints cA is not TRUE")
+      extdeps.standards.rfc_5280.X509PathLengthExceeded { path_len_constraint: n, intermediates_below: _ } => ca_authority_refused(reason: "pathLenConstraint " + to_string(n) + " is exceeded")
+      extdeps.standards.rfc_5280.X509KeyUsageDuplicated => ca_authority_refused(reason: "keyUsage appears twice")
+      extdeps.standards.rfc_5280.X509KeyUsageMalformed { cause: _ } => ca_authority_refused(reason: "keyUsage does not decode")
+      extdeps.standards.rfc_5280.X509KeyCertSignAbsent => ca_authority_refused(reason: "keyUsage lacks keyCertSign")
+      extdeps.standards.rfc_5280.X509IntermediatesBelowNegative { intermediates_below: _ } => ca_authority_refused(reason: "the intermediate count below it is negative")
     }
   }
 }
 
-fn validity_refusal(cert: X509Certificate, observed_at: Timestamp, which: String) -> AttestationRefusal? {
-  match x509_validity_at(cert: cert, observed_at: observed_at) {
-    X509ValidAt => none
-    X509NotYetValid { not_before: nb, observed_at: _ } => Present { value: AttestationChainUntrusted { detail: which + " certificate is not valid before " + nb } }
-    X509Expired { not_after: na, observed_at: _ } => Present { value: AttestationChainUntrusted { detail: which + " certificate expired at " + na } }
-    X509ValidityUndecodable { text: t } => Present { value: AttestationChainUntrusted { detail: which + " certificate carries an undecodable time " + t } }
+fn validity_refusal(cert: extdeps.standards.rfc_5280.X509Certificate, observed_at: std.types.Timestamp, which: String) -> AttestationRefusal? {
+  match extdeps.standards.rfc_5280.x509_validity_at(cert: cert, observed_at: observed_at) {
+    extdeps.standards.rfc_5280.X509ValidAt => none
+    extdeps.standards.rfc_5280.X509NotYetValid { not_before: nb, observed_at: _ } => Present { value: AttestationChainUntrusted { detail: which + " certificate is not valid before " + nb } }
+    extdeps.standards.rfc_5280.X509Expired { not_after: na, observed_at: _ } => Present { value: AttestationChainUntrusted { detail: which + " certificate expired at " + na } }
+    extdeps.standards.rfc_5280.X509ValidityUndecodable { text: t } => Present { value: AttestationChainUntrusted { detail: which + " certificate carries an undecodable time " + t } }
   }
 }
 
@@ -440,14 +402,14 @@ type BundleVersionReading
   | BundleVersionReadUnexpected { declared: String }
   | BundleVersionReadUndecodable { cause: String }
 
-fn read_validation_category(extensions: CborValue?, admitted: List<Int>) -> ValidationCategoryReading {
+fn read_validation_category(extensions: extdeps.standards.rfc_8949.CborValue?, admitted: std.types.List<Int>) -> ValidationCategoryReading {
   match extensions {
     Absent => ValidationCategoryNotCarried
     Present { value: ext } =>
       match app_attest_member(v: ext, key: app_attest_validation_category_extension_key) {
         Absent => ValidationCategoryReadAbsent
         Present { value: v } =>
-          match cbor_unsigned_value(v: v) {
+          match extdeps.standards.rfc_8949.cbor_unsigned_value(v: v) {
             Absent => ValidationCategoryReadUndecodable { cause: "apple_validation_category_01 is not a CBOR unsigned integer" }
             Present { value: category } =>
               if any(admitted, a => a == category) { ValidationCategoryAdmitted } else { ValidationCategoryReadRefused { category: category } }
@@ -456,14 +418,14 @@ fn read_validation_category(extensions: CborValue?, admitted: List<Int>) -> Vali
   }
 }
 
-fn read_bundle_version(extensions: CborValue?, expected: NonEmptyStr) -> BundleVersionReading {
+fn read_bundle_version(extensions: extdeps.standards.rfc_8949.CborValue?, expected: std.types.NonEmptyStr) -> BundleVersionReading {
   match extensions {
     Absent => BundleVersionNotCarried
     Present { value: ext } =>
       match app_attest_member(v: ext, key: app_attest_bundle_version_extension_key) {
         Absent => BundleVersionReadAbsent
         Present { value: v } =>
-          match cbor_text_string_value(v: v) {
+          match extdeps.standards.rfc_8949.cbor_text_string_value(v: v) {
             Absent => BundleVersionReadUndecodable { cause: "apple_bundle_version_01 is not a CBOR text string" }
             Present { value: declared } => if declared == (expected as String) { BundleVersionMatched } else { BundleVersionReadUnexpected { declared: declared } }
           }
@@ -471,9 +433,9 @@ fn read_bundle_version(extensions: CborValue?, expected: NonEmptyStr) -> BundleV
   }
 }
 
-fn validation_category_refusal(extensions: CborValue?, admitted: List<Int>) -> AttestationRefusal?
+fn validation_category_refusal(extensions: extdeps.standards.rfc_8949.CborValue?, admitted: std.types.List<Int>) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   match read_validation_category(extensions: extensions, admitted: admitted) {
@@ -485,9 +447,9 @@ fn validation_category_refusal(extensions: CborValue?, admitted: List<Int>) -> A
   }
 }
 
-fn bundle_version_refusal(extensions: CborValue?, expected: NonEmptyStr) -> AttestationRefusal?
+fn bundle_version_refusal(extensions: extdeps.standards.rfc_8949.CborValue?, expected: std.types.NonEmptyStr) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   match read_bundle_version(extensions: extensions, expected: expected) {
@@ -499,10 +461,10 @@ fn bundle_version_refusal(extensions: CborValue?, expected: NonEmptyStr) -> Atte
   }
 }
 
-fn base64_of(octets: List<Int>, url_safe: Bool) -> String? {
-  match base64_octets(values: octets) {
-    QualifiedOctetsRefused { observed: _ } => none
-    QualifiedOctetsReady { value: q } => Present { value: base64_encode(octets: q, variant: if url_safe { UrlSafe } else { Standard }) }
+fn base64_of(octets: std.types.List<Int>, url_safe: Bool) -> String? {
+  match std.encoding.base64_octets(values: octets) {
+    std.integer.QualifiedOctetsRefused { observed: _ } => none
+    std.integer.QualifiedOctetsReady { value: q } => Present { value: std.encoding.base64_encode(octets: q, variant: if url_safe { std.encoding.UrlSafe } else { std.encoding.Standard }) }
   }
 }
 
@@ -522,7 +484,7 @@ type AttestationStep
   | ValidationCategoryStep
   | BundleVersionStep
 
-fn attestation_step_order() -> List<AttestationStep> {
+fn attestation_step_order() -> std.types.List<AttestationStep> {
   [
     KeyIdLengthStep, NonceStep, KeyIdStep, AppIdStep, CounterStep, EnvironmentStep, CredentialIdStep,
     LeafIssuerStep, IntermediateIssuerStep, LeafValidityStep, IntermediateValidityStep,
@@ -530,8 +492,8 @@ fn attestation_step_order() -> List<AttestationStep> {
   ]
 }
 
-fn expected_key_id_octets(e: AttestationExpectation) -> List<Int> {
-  match base64_decode(s: e.key_id as String, variant: Standard) {
+fn expected_key_id_octets(e: AttestationExpectation) -> std.types.List<Int> {
+  match std.encoding.base64_decode(s: e.key_id as String, variant: std.encoding.Standard) {
     Present { value: o } => o
     Absent => []
   }
@@ -539,7 +501,7 @@ fn expected_key_id_octets(e: AttestationExpectation) -> List<Int> {
 
 fn key_id_length_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   if count(expected_key_id_octets(e: e)) != 32 { Present { value: AttestationKeyIdMismatch { declared: e.key_id } } } else { none }
@@ -547,36 +509,36 @@ fn key_id_length_step(d: AttestationDecoded, e: AttestationExpectation) -> Attes
 
 fn nonce_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   match credential_certificate_nonce(leaf: d.leaf) {
     Absent => Present { value: AttestationNonceMismatch }
     Present { value: n } =>
-      if n == sha256(message: concat(d.parts.auth_data, sha256(message: bytes_octets(b: utf8_encode_bytes(s: e.client_data as String))))) { none }
+      if n == extdeps.crypto.sha2.sha256(message: concat(d.parts.auth_data, extdeps.crypto.sha2.sha256(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: e.client_data as String))))) { none }
       else { Present { value: AttestationNonceMismatch } }
   }
 }
 
 fn key_id_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
-  if sha256(message: d.leaf.tbs.spki_public_key) == expected_key_id_octets(e: e) { none } else { Present { value: AttestationKeyIdMismatch { declared: e.key_id } } }
+  if extdeps.crypto.sha2.sha256(message: d.leaf.tbs.spki_public_key) == expected_key_id_octets(e: e) { none } else { Present { value: AttestationKeyIdMismatch { declared: e.key_id } } }
 }
 
 fn app_id_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
-  if d.auth.rp_id_hash == sha256(message: bytes_octets(b: utf8_encode_bytes(s: e.app_id as String))) { none } else { Present { value: AttestationAppIdMismatch { expected_app_id: e.app_id } } }
+  if d.auth.rp_id_hash == extdeps.crypto.sha2.sha256(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: e.app_id as String))) { none } else { Present { value: AttestationAppIdMismatch { expected_app_id: e.app_id } } }
 }
 
 fn counter_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   if d.auth.sign_count == 0 { none } else { Present { value: AttestationCounterNonZero { counter: d.auth.sign_count } } }
@@ -584,7 +546,7 @@ fn counter_step(d: AttestationDecoded, e: AttestationExpectation) -> Attestation
 
 fn environment_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   match d.auth.attested_credential {
@@ -595,7 +557,7 @@ fn environment_step(d: AttestationDecoded, e: AttestationExpectation) -> Attesta
 
 fn credential_id_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   match d.auth.attested_credential {
@@ -606,7 +568,7 @@ fn credential_id_step(d: AttestationDecoded, e: AttestationExpectation) -> Attes
 
 fn leaf_issuer_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   if d.leaf.tbs.issuer_octets == d.ca.tbs.subject_octets { none } else { Present { value: AttestationChainUntrusted { detail: "the credential certificate's issuer is not the intermediate" } } }
@@ -614,7 +576,7 @@ fn leaf_issuer_step(d: AttestationDecoded, e: AttestationExpectation) -> Attesta
 
 fn intermediate_issuer_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   if d.ca.tbs.issuer_octets == d.root.tbs.subject_octets { none } else { Present { value: AttestationChainUntrusted { detail: "the intermediate's issuer is not the Apple App Attestation Root CA" } } }
@@ -622,7 +584,7 @@ fn intermediate_issuer_step(d: AttestationDecoded, e: AttestationExpectation) ->
 
 fn leaf_validity_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   validity_refusal(cert: d.leaf, observed_at: e.observed_at, which: "credential")
@@ -630,7 +592,7 @@ fn leaf_validity_step(d: AttestationDecoded, e: AttestationExpectation) -> Attes
 
 fn intermediate_validity_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
   ]
 {
   validity_refusal(cert: d.ca, observed_at: e.observed_at, which: "intermediate")
@@ -638,8 +600,8 @@ fn intermediate_validity_step(d: AttestationDecoded, e: AttestationExpectation) 
 
 fn attestation_step_refusal(step: AttestationStep, d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_structural_refusal"),
-    decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "ordered_step_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_structural_refusal"),
+    std.decl_ref.decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "ordered_step_refusal"),
   ]
 {
   match step {
@@ -678,17 +640,17 @@ fn attestation_structural_refusal(d: AttestationDecoded, e: AttestationExpectati
 
 type AttestationDecoded {
   parts: AttestationParts
-  leaf: X509Certificate
-  ca: X509Certificate
-  root: X509Certificate
-  auth: AuthenticatorData
+  leaf: extdeps.standards.rfc_5280.X509Certificate
+  ca: extdeps.standards.rfc_5280.X509Certificate
+  root: extdeps.standards.rfc_5280.X509Certificate
+  auth: extdeps.standards.webauthn_authenticator_data.AuthenticatorData
 }
 
 type AttestationDecode
   = AttestationDecodeOk { decoded: AttestationDecoded }
   | AttestationDecodeRefused { cause: AttestationRefusal }
 
-fn decode_attestation(object: List<Int>) -> AttestationDecode {
+fn decode_attestation(object: std.types.List<Int>) -> AttestationDecode {
   match attestation_parts(object: object) {
     AttestationPartsRefused { cause: c } => AttestationDecodeRefused { cause: c }
     AttestationPartsOk { parts: parts } =>
@@ -701,9 +663,9 @@ fn decode_attestation(object: List<Int>) -> AttestationDecode {
               match app_attest_root() {
                 Absent => AttestationDecodeRefused { cause: AttestationChainUntrusted { detail: "the pinned root does not decode" } }
                 Present { value: root } =>
-                  match decode_authenticator_data(octets: parts.auth_data) {
-                    AuthenticatorDataRefused { cause: _ } => AttestationDecodeRefused { cause: app_attest_undecodable(cause: "authData does not decode as WebAuthn authenticator data") }
-                    AuthenticatorDataDecoded { data: auth } => AttestationDecodeOk { decoded: AttestationDecoded { parts: parts, leaf: leaf, ca: ca, root: root, auth: auth } }
+                  match extdeps.standards.webauthn_authenticator_data.decode_authenticator_data(octets: parts.auth_data) {
+                    extdeps.standards.webauthn_authenticator_data.AuthenticatorDataRefused { cause: _ } => AttestationDecodeRefused { cause: app_attest_undecodable(cause: "authData does not decode as WebAuthn authenticator data") }
+                    extdeps.standards.webauthn_authenticator_data.AuthenticatorDataDecoded { data: auth } => AttestationDecodeOk { decoded: AttestationDecoded { parts: parts, leaf: leaf, ca: ca, root: root, auth: auth } }
                   }
               }
           }
@@ -722,7 +684,7 @@ fn attestation_refusal(d: AttestationDecoded, e: AttestationExpectation) -> Atte
   }
 }
 
-fn verify_attestation(object: List<Int>, e: AttestationExpectation) -> AttestationVerification {
+fn verify_attestation(object: std.types.List<Int>, e: AttestationExpectation) -> AttestationVerification {
   match decode_attestation(object: object) {
     AttestationDecodeRefused { cause: c } => AttestationRefused { cause: c }
     AttestationDecodeOk { decoded: d } =>
@@ -735,7 +697,7 @@ fn verify_attestation(object: List<Int>, e: AttestationExpectation) -> Attestati
               match base64_of(octets: d.parts.receipt, url_safe: false) {
                 Absent => AttestationRefused { cause: app_attest_undecodable(cause: "receipt octets are not bytes") }
                 Present { value: receipt } =>
-                  attestation_verification_from_implementation(key_id: e.key_id, public_key_point_b64url: point as NonEmptyStr, receipt_b64: receipt as NonEmptyStr, environment: e.environment, client_data: e.client_data, refusal: none)
+                  attestation_verification_from_implementation(key_id: e.key_id, public_key_point_b64url: point as std.types.NonEmptyStr, receipt_b64: receipt as std.types.NonEmptyStr, environment: e.environment, client_data: e.client_data, refusal: none)
               }
           }
       }
@@ -743,20 +705,20 @@ fn verify_attestation(object: List<Int>, e: AttestationExpectation) -> Attestati
 }
 
 type AssertionAuthenticatorData {
-  prefix: AuthenticatorDataPrefix
-  extensions: CborValue?
+  prefix: extdeps.standards.webauthn_authenticator_data.AuthenticatorDataPrefix
+  extensions: extdeps.standards.rfc_8949.CborValue?
 }
 
-fn apple_assertion_authenticator_data(octets: List<Int>) -> AssertionAuthenticatorData? {
-  match decode_authenticator_data_prefix(octets: octets |> take(byte_size_count(b: authenticator_data_prefix_size))) {
-    AuthenticatorDataPrefixRefused { cause: _ } => none
-    AuthenticatorDataPrefixDecoded { prefix: p } =>
-      if count(octets) == byte_size_count(b: authenticator_data_prefix_size) { Present { value: AssertionAuthenticatorData { prefix: p, extensions: none } } }
+fn apple_assertion_authenticator_data(octets: std.types.List<Int>) -> AssertionAuthenticatorData? {
+  match extdeps.standards.webauthn_authenticator_data.decode_authenticator_data_prefix(octets: octets |> take(std.measure.byte_size_count(b: extdeps.standards.webauthn_authenticator_data.authenticator_data_prefix_size))) {
+    extdeps.standards.webauthn_authenticator_data.AuthenticatorDataPrefixRefused { cause: _ } => none
+    extdeps.standards.webauthn_authenticator_data.AuthenticatorDataPrefixDecoded { prefix: p } =>
+      if count(octets) == std.measure.byte_size_count(b: extdeps.standards.webauthn_authenticator_data.authenticator_data_prefix_size) { Present { value: AssertionAuthenticatorData { prefix: p, extensions: none } } }
       else if !p.flags.extension_data_included { none }
       else {
-        match cbor_decode_item(octets: octets, at: byte_size_count(b: authenticator_data_prefix_size), depth: 0) {
-          CborRefused { cause: _ } => none
-          CborDecoded { value: v, next: n } => if n == count(octets) { Present { value: AssertionAuthenticatorData { prefix: p, extensions: Present { value: v } } } } else { none }
+        match extdeps.standards.rfc_8949.cbor_decode_item(octets: octets, at: std.measure.byte_size_count(b: extdeps.standards.webauthn_authenticator_data.authenticator_data_prefix_size), depth: 0) {
+          extdeps.standards.rfc_8949.CborRefused { cause: _ } => none
+          extdeps.standards.rfc_8949.CborDecoded { value: v, next: n } => if n == count(octets) { Present { value: AssertionAuthenticatorData { prefix: p, extensions: Present { value: v } } } } else { none }
         }
       }
   }
@@ -764,27 +726,27 @@ fn apple_assertion_authenticator_data(octets: List<Int>) -> AssertionAuthenticat
 
 type AssertionExpectation {
   key_id: AttestKeyId
-  public_key_point_b64url: NonEmptyStr
-  client_data: NonEmptyStr
-  app_id: NonEmptyStr
-  admitted_validation_categories: List<Int>
-  expected_bundle_version: NonEmptyStr
+  public_key_point_b64url: std.types.NonEmptyStr
+  client_data: std.types.NonEmptyStr
+  app_id: std.types.NonEmptyStr
+  admitted_validation_categories: std.types.List<Int>
+  expected_bundle_version: std.types.NonEmptyStr
 }
 
 type AssertionParts {
-  signature: List<Int>
+  signature: std.types.List<Int>
   auth: AssertionAuthenticatorData
-  auth_octets: List<Int>
+  auth_octets: std.types.List<Int>
 }
 
 type AssertionPartsRead
   = AssertionPartsOk { parts: AssertionParts }
   | AssertionPartsRefused { cause: AssertionRefusal }
 
-fn assertion_parts(object: List<Int>) -> AssertionPartsRead {
-  match cbor_decode_document(octets: object) {
-    CborDocumentRefused { cause: _ } => AssertionPartsRefused { cause: AssertionUndecodable { cause: "assertion is not one CBOR item" } }
-    CborDocumentDecoded { value: v } =>
+fn assertion_parts(object: std.types.List<Int>) -> AssertionPartsRead {
+  match extdeps.standards.rfc_8949.cbor_decode_document(octets: object) {
+    extdeps.standards.rfc_8949.CborDocumentRefused { cause: _ } => AssertionPartsRefused { cause: AssertionUndecodable { cause: "assertion is not one CBOR item" } }
+    extdeps.standards.rfc_8949.CborDocumentDecoded { value: v } =>
       match app_attest_member_octets(v: v, key: "signature") {
         Absent => AssertionPartsRefused { cause: AssertionUndecodable { cause: "signature absent or not a byte string" } }
         Present { value: sig } =>
@@ -800,7 +762,7 @@ fn assertion_parts(object: List<Int>) -> AssertionPartsRead {
   }
 }
 
-fn assertion_category_refusal(extensions: CborValue?, admitted: List<Int>) -> AssertionRefusal? {
+fn assertion_category_refusal(extensions: extdeps.standards.rfc_8949.CborValue?, admitted: std.types.List<Int>) -> AssertionRefusal? {
   match read_validation_category(extensions: extensions, admitted: admitted) {
     ValidationCategoryAdmitted => none
     ValidationCategoryNotCarried => none
@@ -810,7 +772,7 @@ fn assertion_category_refusal(extensions: CborValue?, admitted: List<Int>) -> As
   }
 }
 
-fn assertion_version_refusal(extensions: CborValue?, expected: NonEmptyStr) -> AssertionRefusal? {
+fn assertion_version_refusal(extensions: extdeps.standards.rfc_8949.CborValue?, expected: std.types.NonEmptyStr) -> AssertionRefusal? {
   match read_bundle_version(extensions: extensions, expected: expected) {
     BundleVersionMatched => none
     BundleVersionNotCarried => none
@@ -825,7 +787,7 @@ type AssertionStep
   | AssertionValidationCategoryStep
   | AssertionBundleVersionStep
 
-fn assertion_step_order() -> List<AssertionStep> {
+fn assertion_step_order() -> std.types.List<AssertionStep> {
   [AssertionAppIdStep, AssertionValidationCategoryStep, AssertionBundleVersionStep]
 }
 
@@ -834,7 +796,7 @@ fn assertion_app_id_refused(e: AssertionExpectation) -> AssertionRefusal? {
 }
 
 fn assertion_app_id_step(parts: AssertionParts, e: AssertionExpectation) -> AssertionRefusal? {
-  if parts.auth.prefix.rp_id_hash == sha256(message: bytes_octets(b: utf8_encode_bytes(s: e.app_id as String))) { none } else { assertion_app_id_refused(e: e) }
+  if parts.auth.prefix.rp_id_hash == extdeps.crypto.sha2.sha256(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: e.app_id as String))) { none } else { assertion_app_id_refused(e: e) }
 }
 
 fn assertion_step_refusal(step: AssertionStep, parts: AssertionParts, e: AssertionExpectation) -> AssertionRefusal? {
@@ -865,24 +827,24 @@ fn assertion_refusal(parts: AssertionParts, e: AssertionExpectation) -> Assertio
 }
 
 fn assertion_signature_verifies(parts: AssertionParts, e: AssertionExpectation) -> Bool? {
-  match base64_decode(s: e.public_key_point_b64url as String, variant: UrlSafe) {
+  match std.encoding.base64_decode(s: e.public_key_point_b64url as String, variant: std.encoding.UrlSafe) {
     Absent => none
     Present { value: key } => {
-      let client_data_hash = sha256(message: bytes_octets(b: utf8_encode_bytes(s: e.client_data as String)))
-      let nonce = sha256(message: concat(parts.auth_octets, client_data_hash))
-      ecdsa_verifies_on(c: p256_curve, key: key, signature_octets: parts.signature, digest: sha256(message: nonce))
+      let client_data_hash = extdeps.crypto.sha2.sha256(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: e.client_data as String)))
+      let nonce = extdeps.crypto.sha2.sha256(message: concat(parts.auth_octets, client_data_hash))
+      ecdsa_verifies_on(c: extdeps.crypto.nist_p256.p256_curve, key: key, signature_octets: parts.signature, digest: extdeps.crypto.sha2.sha256(message: nonce))
     }
   }
 }
 
-fn assertion_signature_verifies_for(object: List<Int>, e: AssertionExpectation) -> Bool? {
+fn assertion_signature_verifies_for(object: std.types.List<Int>, e: AssertionExpectation) -> Bool? {
   match assertion_parts(object: object) {
     AssertionPartsRefused { cause: _ } => none
     AssertionPartsOk { parts: parts } => assertion_signature_verifies(parts: parts, e: e)
   }
 }
 
-fn verify_assertion(object: List<Int>, e: AssertionExpectation) -> AssertionVerification {
+fn verify_assertion(object: std.types.List<Int>, e: AssertionExpectation) -> AssertionVerification {
   match assertion_parts(object: object) {
     AssertionPartsRefused { cause: c } => AssertionRefused { cause: c }
     AssertionPartsOk { parts: parts } =>

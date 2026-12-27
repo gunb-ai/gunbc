@@ -1,14 +1,7 @@
 module test.claim.optional_carrier_signature
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn optional_string_return_source() -> String {
   "module optcarrierstr\n\nimport std.types { Bool, String }\n\nfn maybe_label(flag: Bool) -> String? {\n  if flag { Present { value: \"x\" } } else { none }\n}\n"
@@ -26,14 +19,14 @@ fn non_optional_shared_type_return_source() -> String {
   "module optcarriernodebare\n\nimport std.types { Bool }\n\ntype Node = Product { child: Node? }\n\nfn always_node(flag: Bool) -> Node {\n  Node { child: none }\n}\n"
 }
 
-test data optional_string_return_renders_option_signature: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(optional_string_return_source())), "src/optcarrierstr.rs", ["fn maybe_label(flag: bool) -> Option<String>"], [])
+test data optional_string_return_renders_option_signature: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optional_string_return_source())), "src/optcarrierstr.rs", ["fn maybe_label(flag: bool) -> Option<String>"], [])
 
-test data non_optional_string_return_stays_bare: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(non_optional_string_return_source())), "src/optcarrierstrbare.rs", ["fn always_label(flag: bool) -> String"], ["fn always_label(flag: bool) -> Option<"])
+test data non_optional_string_return_stays_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(non_optional_string_return_source())), "src/optcarrierstrbare.rs", ["fn always_label(flag: bool) -> String"], ["fn always_label(flag: bool) -> Option<"])
 
-test data optional_shared_type_return_renders_option_rc_signature: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(optional_shared_type_return_source())), "src/optcarriernode.rs", ["fn maybe_node(flag: bool) -> Option<Rc<Node>>"], [])
+test data optional_shared_type_return_renders_option_rc_signature: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optional_shared_type_return_source())), "src/optcarriernode.rs", ["fn maybe_node(flag: bool) -> Option<Rc<Node>>"], [])
 
-test data non_optional_shared_type_return_stays_bare_rc: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(non_optional_shared_type_return_source())), "src/optcarriernodebare.rs", ["fn always_node(flag: bool) -> Rc<Node>"], ["fn always_node(flag: bool) -> Option<"])
+test data non_optional_shared_type_return_stays_bare_rc: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(non_optional_shared_type_return_source())), "src/optcarriernodebare.rs", ["fn always_node(flag: bool) -> Rc<Node>"], ["fn always_node(flag: bool) -> Option<"])

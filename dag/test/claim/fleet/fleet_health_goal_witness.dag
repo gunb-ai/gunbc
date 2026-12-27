@@ -1,21 +1,16 @@
 module test.claim.fleet.fleet_health_goal_witness
 
-import std.types { Bool, List }
-import std.goal_assessment { ObservationEstablished, ObservationRefused }
-import gunbc.fleet.fleet_intent { fleet_intent_known_hosts }
-import gunbc.fleet.fleet_health { fleet_health_goals, host_telemetry_profile }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn every_rostered_host_gets_a_goal_and_a_telemetry_profile() -> Bool {
-  let goals = match fleet_health_goals() {
-    ObservationEstablished { observed: gs } => map(gs, g => g.host) == map(fleet_intent_known_hosts, h => h.identity)
-    ObservationRefused { cause: _ } => false
+  let goals = match gunbc.fleet.fleet_health.fleet_health_goals() {
+    std.goal_assessment.ObservationEstablished { observed: gs } => map(gs, g => g.host) == map(gunbc.fleet.fleet_intent.fleet_intent_known_hosts, h => h.identity)
+    std.goal_assessment.ObservationRefused { cause: _ } => false
   }
-  let profiles = all(fleet_intent_known_hosts, h => match host_telemetry_profile(host: h) {
-    ObservationEstablished { observed: p } => p.host == h.identity
-    ObservationRefused { cause: _ } => false
+  let profiles = all(gunbc.fleet.fleet_intent.fleet_intent_known_hosts, h => match gunbc.fleet.fleet_health.host_telemetry_profile(host: h) {
+    std.goal_assessment.ObservationEstablished { observed: p } => p.host == h.identity
+    std.goal_assessment.ObservationRefused { cause: _ } => false
   })
   goals && profiles
 }
