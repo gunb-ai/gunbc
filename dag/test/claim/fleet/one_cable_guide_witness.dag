@@ -164,7 +164,18 @@ test fn a_hold_covers_resets_and_never_a_power_off() -> Bool {
 test fn every_machine_accounts_for_its_physical_board() -> Bool {
   length(gunbc.fleet.machine_board.machine_board_rows) == length(gunbc.hostname_allocation.operator_hosts)
     && all(gunbc.hostname_allocation.operator_hosts, h => length(filter(gunbc.fleet.machine_board.machine_board_rows, r => product.host_identity.host_identity_eq(a: r.host, b: h))) == 1)
-    && all(gunbc.fleet.machine_board.machine_board_rows, r => gunbc.fleet.machine_board.machine_board_map_named(board: r.board))
+    && all(gunbc.fleet.machine_board.machine_board_rows, r => gunbc.fleet.machine_board.machine_board_accounted_for(board: r.board))
+}
+
+test fn a_machine_on_an_unregistered_or_altered_board_is_not_accounted_for() -> Bool {
+  let c = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog
+  let source = std.decl_ref.decl_ref(module_path: "designed", decl_name: "designed")
+  let altered = extdeps.boards.types.BaseboardCatalogRow {
+    model: c.model, model_label: c.model_label, vendor: c.vendor, bmc_firmware: c.bmc_firmware, onboard_ethernet_ports: c.onboard_ethernet_ports,
+    layout: map_with_paths(layout: c.layout, paths: []),
+  }
+  gunbc.fleet.machine_board.machine_board_accounted_for(board: gunbc.fleet.machine_board.MachineBoardCatalogued { catalog: c, source: source })
+    && !gunbc.fleet.machine_board.machine_board_accounted_for(board: gunbc.fleet.machine_board.MachineBoardCatalogued { catalog: altered, source: source })
 }
 
 fn map_with_paths(layout: extdeps.boards.types.BoardLayout, paths: std.types.List<extdeps.boards.types.BoardPath>) -> extdeps.boards.types.BoardLayout {
