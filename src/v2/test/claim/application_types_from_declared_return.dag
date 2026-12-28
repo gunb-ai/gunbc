@@ -70,6 +70,33 @@ fn atd_diagnostic_reasons_are_carried(bare: v2.std.diagnostic.Diagnostics, full:
   }
 }
 
+fn atd_argument_alone_diagnostic_answer(wanted: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: v2.test.claim.application_types_from_declared_return.atd_argument_without_the_projection) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: bare_tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: bare_tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: bare_d } =>
+          v2.std.diagnostic.diagnostics_has_reason(d: bare_d, reason: wanted)
+      }
+  }
+}
+
+fn atd_argument_alone_carries_no_diagnostic() -> Bool {
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: v2.test.claim.application_types_from_declared_return.atd_argument_without_the_projection) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: bare_tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: bare_tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: bare_d } =>
+          match bare_d {
+            v2.std.diagnostic.None => true
+            v2.std.diagnostic.Some { diagnostics: _ } => false
+          }
+      }
+  }
+}
+
 fn atd_argument_diagnostics_are_carried_beside_the_result(bare_src: String, full_src: String) -> Bool {
   match v2.test.claim.type_param_binder_frame.tpb_assemble(src: bare_src) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -293,7 +320,7 @@ fn atd_accepted_and_call_has_no_grounding() -> Bool {
   }
 }
 
-test fn atd_field_off_a_call_with_an_undecided_argument_types_as_its_declared_field_type() -> Bool {
+fn atd_row_a_declared_field_off_a_call_with_an_undecided_argument_is_derived_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_declared_field_type_node_count(
     src: v2.test.claim.application_types_from_declared_return.atd_undecided_argument_call,
     field: ^reason
@@ -304,12 +331,20 @@ test fn atd_field_off_a_call_with_an_undecided_argument_types_as_its_declared_fi
     )
 }
 
-test fn atd_undeclared_field_off_a_typed_call_result_refuses_at_the_field() -> Bool {
+test fn atd_field_off_a_call_with_an_undecided_argument_types_as_its_declared_field_type() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_a_declared_field_off_a_call_with_an_undecided_argument_is_derived_held()
+}
+
+fn atd_row_b_undeclared_field_off_a_typed_call_result_is_refused_at_the_field_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_infer_reason(src: v2.test.claim.application_types_from_declared_return.atd_undeclared_field_call)
     == ^infer_reason_field_not_declared_on_receiver
 }
 
-test fn atd_the_argument_alone_keeps_every_diagnostic_it_gets_beside_the_typed_result() -> Bool {
+test fn atd_undeclared_field_off_a_typed_call_result_refuses_at_the_field() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_b_undeclared_field_off_a_typed_call_result_is_refused_at_the_field_held()
+}
+
+fn atd_row_c_the_argument_alone_keeps_every_diagnostic_it_gets_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_argument_diagnostics_are_carried_beside_the_result(
     bare_src: v2.test.claim.application_types_from_declared_return.atd_argument_without_the_projection,
     full_src: v2.test.claim.application_types_from_declared_return.atd_undecided_argument_call
@@ -320,12 +355,20 @@ test fn atd_the_argument_alone_keeps_every_diagnostic_it_gets_beside_the_typed_r
     )
 }
 
-test fn atd_wrong_typed_argument_refuses_with_the_inhabitance_reason_not_the_field_reason() -> Bool {
+test fn atd_the_argument_alone_keeps_every_diagnostic_it_gets_beside_the_typed_result() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_c_the_argument_alone_keeps_every_diagnostic_it_gets_held()
+}
+
+fn atd_row_d_wrong_typed_argument_is_refused_with_the_inhabitance_reason_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_infer_reason(src: v2.test.claim.application_types_from_declared_return.atd_wrong_typed_argument_call)
     == ^application_argument_does_not_inhabit
 }
 
-test fn atd_generic_call_never_grounds_to_the_bare_parameter_and_otherwise_to_what_the_argument_declares() -> Bool {
+test fn atd_wrong_typed_argument_refuses_with_the_inhabitance_reason_not_the_field_reason() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_d_wrong_typed_argument_is_refused_with_the_inhabitance_reason_held()
+}
+
+fn atd_row_e_generic_call_never_grounds_to_the_bare_parameter_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_call_count(
     src: v2.test.claim.application_types_from_declared_return.atd_generic_call_on_a_written_parameter,
     callee_dotted: "p.pick"
@@ -345,16 +388,28 @@ test fn atd_generic_call_never_grounds_to_the_bare_parameter_and_otherwise_to_wh
     )
 }
 
-test fn atd_callee_without_a_declared_result_leaves_the_call_ungrounded() -> Bool {
+test fn atd_generic_call_never_grounds_to_the_bare_parameter_and_otherwise_to_what_the_argument_declares() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_e_generic_call_never_grounds_to_the_bare_parameter_held()
+}
+
+fn atd_row_f_one_callee_without_a_declared_result_leaves_the_call_ungrounded_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_accepted_and_call_has_no_grounding()
 }
 
-test fn atd_roster_primitive_call_keeps_its_verdict_and_fatal_reason() -> Bool {
+test fn atd_callee_without_a_declared_result_leaves_the_call_ungrounded() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_f_one_callee_without_a_declared_result_leaves_the_call_ungrounded_held()
+}
+
+fn atd_row_f_two_roster_primitive_call_keeps_its_verdict_and_fatal_reason_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_primitive_infer_reason(src: v2.test.claim.application_types_from_declared_return.atd_roster_primitive_call)
     == ^accepted
 }
 
-test fn atd_call_with_every_argument_decided_types_as_its_declared_field_type() -> Bool {
+test fn atd_roster_primitive_call_keeps_its_verdict_and_fatal_reason() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_f_two_roster_primitive_call_keeps_its_verdict_and_fatal_reason_held()
+}
+
+fn atd_row_g_call_with_every_argument_decided_is_derived_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_declared_field_type_node_count(
     src: v2.test.claim.application_types_from_declared_return.atd_decided_argument_call,
     field: ^reason
@@ -365,8 +420,16 @@ test fn atd_call_with_every_argument_decided_types_as_its_declared_field_type() 
     )
 }
 
-test fn atd_field_off_a_call_result_is_usable_as_an_argument() -> Bool {
+test fn atd_call_with_every_argument_decided_types_as_its_declared_field_type() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_g_call_with_every_argument_decided_is_derived_held()
+}
+
+fn atd_row_h_projection_off_a_call_result_is_usable_as_an_argument_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_infer_reason(
     src: v2.test.claim.application_types_from_declared_return.atd_projection_off_a_call_result_as_an_argument
   ) == ^accepted
+}
+
+test fn atd_field_off_a_call_result_is_usable_as_an_argument() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_h_projection_off_a_call_result_is_usable_as_an_argument_held()
 }
