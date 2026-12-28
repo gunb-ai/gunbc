@@ -8322,11 +8322,12 @@ pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireT
 pub(crate) fn declared_property_arm(
     node: &Rc<Node>,
     inputs: &im::Vector<Rc<Node>>,
-    owner_module: &str,
-    owner_type: &str,
+    property_type: Rc<crate::std_decl_ref::DeclarationRef>,
     ctx: &InterpContext,
 ) -> Result<(String, im::Vector<Rc<Node>>), String> {
     use crate::std_target_representation::{VariantParentIdentity, VariantParentKey};
+    let owner_module = property_type.module_path.as_str();
+    let owner_type = property_type.decl_name.as_str();
     let owner = format!("{owner_module}.{owner_type}");
     let written = authored_name_at(ctx.si(), node.clone());
     let (path, arm) = match written.rsplit_once('.') {
@@ -23616,10 +23617,7 @@ fn file_transport_path(
         "base_path".to_string(),
         ctx.si(),
     ) {
-        Some(path_node) => {
-            let path_val = eval_expr(&path_node, param_env, ctx)?;
-            substitute_template(&format!("{}", path_val), param_env, ctx)
-        }
+        Some(path_node) => transport_path_text(&path_node, param_env, ctx)?,
         None => {
             return Err(InterpError::TypeError {
                 msg: "file transport has no path".to_string(),
@@ -24694,11 +24692,7 @@ fn dispatch_rest(
     let base_url = find_service_config_string(service_node, "endpoint", &si, param_env, ctx)?;
 
     let path = match find_property(transport.properties.clone(), "path".to_string(), si.clone()) {
-        Some(path_node) => {
-            let path_val = eval_expr(&path_node, param_env, ctx)?;
-            let path_str = format!("{}", path_val);
-            substitute_template(&path_str, param_env, ctx)
-        }
+        Some(path_node) => transport_path_text(&path_node, param_env, ctx)?,
         None => String::new(),
     };
 
@@ -24711,8 +24705,7 @@ fn dispatch_rest(
             declared_property_arm(
                 &m_node,
                 &op_node.params,
-                "extdeps.ietf.http_semantics",
-                "HttpMethod",
+                crate::v1_compiler_infer_service::rest_http_method_declaration(),
                 ctx,
             )
             .map_err(|reason| InterpError::TypeError {
@@ -24811,8 +24804,7 @@ fn dispatch_rest(
         Some(node) => match declared_property_arm(
             &node,
             &op_node.params,
-            "std.serialization",
-            "WireFormat",
+            crate::v1_compiler_infer_service::rest_wire_format_declaration(),
             ctx,
         ) {
             Ok((arm, _)) => arm,
@@ -24841,8 +24833,7 @@ fn dispatch_rest(
         let (posture, _) = declared_property_arm(
             &tls_node,
             &op_node.params,
-            "extdeps.transports.rest",
-            "TlsPosture",
+            crate::v1_compiler_infer_service::rest_tls_posture_declaration(),
             ctx,
         )
         .map_err(|reason| InterpError::TypeError {
@@ -25111,8 +25102,7 @@ pub fn resolve_auth(
                 match declared_property_arm(
                     &val_node,
                     &im::Vector::new(),
-                    "std.types",
-                    "AuthScheme",
+                    crate::v1_compiler_infer_service::rest_auth_scheme_declaration(),
                     ctx,
                 ) {
                     Ok((arm, _)) if arm == "Bearer" => header = AuthHeader::Bearer,
@@ -25266,30 +25256,58 @@ fn find_service_config_string(
         service: service_node.name.clone(),
     })
 }
-fn substitute_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> String {
-    let mut result = String::new();
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '{' {
-            let mut var_name = String::new();
-            for c2 in chars.by_ref() {
-                if c2 == '}' {
-                    break;
+fn transport_path_text(
+    path_node: &Rc<Node>,
+    param_env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<String> {
+    match path_node.expr_data.as_ref() {
+        ExprData::ExprStringInterp => {
+            let mut path = String::new();
+            for part in extract_string_interp_parts(path_node.clone()).iter() {
+                match part.as_ref() {
+                    StringPart::Text { value } => {
+                        path.push_str(&fill_path_template(value.as_str(), param_env, ctx)?)
+                    }
+                    StringPart::Interpolation { expr } => {
+                        let value = eval_expr(expr, param_env, ctx)?;
+                        path.push_str(&value_to_host_string(&value));
+                    }
                 }
-                var_name.push(c2);
             }
-            if let Some(val) = env.lookup(ctx.sym(&var_name)) {
-                result.push_str(&value_to_host_string(&val));
-            } else {
-                result.push('{');
-                result.push_str(&var_name);
-                result.push('}');
-            }
-        } else {
-            result.push(c);
+            Ok(path)
         }
+        _ => match extract_string_value(path_node) {
+            Some(template) => fill_path_template(&template, param_env, ctx),
+            None => Err(InterpError::TypeError {
+                msg: "the transport path is neither a string literal nor an interpolation"
+                    .to_string(),
+            }),
+        },
     }
-    result
+}
+
+fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<String> {
+    let mut filled = String::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        filled.push_str(&rest[..open]);
+        let Some(close) = rest[open..].find('}') else {
+            return Err(InterpError::TypeError {
+                msg: "the transport path opens a placeholder and does not close it".to_string(),
+            });
+        };
+        let name = &rest[open + 1..open + close];
+        let Some(value) = env.lookup(ctx.sym(name)) else {
+            return Err(InterpError::NoSuchVariable {
+                name: name.to_string(),
+            });
+        };
+        filled.push_str(&value_to_host_string(&value));
+        rest = &rest[open + close + 1..];
+    }
+    filled.push_str(rest);
+    Ok(filled)
 }
 
 fn map_response_to_value(text: &str, op_node: &Rc<Node>, ctx: &InterpContext) -> Value {

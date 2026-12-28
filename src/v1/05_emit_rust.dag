@@ -16063,14 +16063,6 @@ fn emit_rest_call(op_name: String, transport: v1.std.core.Node, registry: Map<St
   }
 }
 
-data rest_http_method_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.ietf.http_semantics", decl_name: "HttpMethod")
-
-data rest_tls_posture_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.transports.rest", decl_name: "TlsPosture")
-
-data rest_wire_format_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.serialization", decl_name: "WireFormat")
-
-data rest_auth_scheme_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.types", decl_name: "AuthScheme")
-
 type RestDeclaredArm
   = RestArmOfDeclaration { arm: String }
   | RestArmRefused { reason: String }
@@ -16143,7 +16135,7 @@ fn rest_arm_refused_compile_error(property: String, reason: String) -> String {
 fn emit_rest_client_init(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
   match v1.std.core.transport_tls(t: transport, source_indices: source_indices) {
     Present { value: tls } =>
-      match rest_declared_arm(value: tls, owner: rest_tls_posture_declaration, source_indices: source_indices, env: env) {
+      match rest_declared_arm(value: tls, owner: v1.compiler.infer_service.rest_tls_posture_declaration, source_indices: source_indices, env: env) {
         RestArmOfDeclaration { arm: p } =>
           if p == "InsecureAcceptAnyCert" {
             "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").danger_accept_invalid_certs(true).build()?;"
@@ -16180,7 +16172,7 @@ fn emit_rest_basic_auth_line(transport: v1.std.core.Node, source_indices: Map<St
 fn emit_rest_http_method(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
   match v1.std.core.transport_method(t: transport, source_indices: source_indices) {
     Present { value: m } =>
-      match rest_declared_arm(value: m, owner: rest_http_method_declaration, source_indices: source_indices, env: env) {
+      match rest_declared_arm(value: m, owner: v1.compiler.infer_service.rest_http_method_declaration, source_indices: source_indices, env: env) {
         RestArmOfDeclaration { arm: method_name } => std.unicode.scalar.ascii_lowercase(s: method_name)
         RestArmRefused { reason: r } => concat("compile_error!(\"rest transport method: ", concat(v1.compiler.emit_core_support.escape_string_literal_body(s: r), "\")"))
       }
@@ -16250,7 +16242,7 @@ fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.No
           Absent => "compile_error!(\"service config has auth but no auth_input or auth_source\")"
         }
       }
-      match rest_declared_arm(value: auth, owner: rest_auth_scheme_declaration, source_indices: source_indices, env: env) {
+      match rest_declared_arm(value: auth, owner: v1.compiler.infer_service.rest_auth_scheme_declaration, source_indices: source_indices, env: env) {
         RestArmOfDeclaration { arm: scheme } =>
           if scheme == "Bearer" {
             concat("let request = client.", http_method, "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ", token_param, "));")
@@ -16529,7 +16521,7 @@ fn emit_plain_response_body(op_node: v1.std.core.Node, transport: v1.std.core.No
   let json_body = "let result = serde_json::from_str(&__rest_text)?;\nOk(result)"
   match v1.std.core.transport_response_format(t: transport, source_indices: source_indices) {
     Present { value: fmt } =>
-      match rest_declared_arm(value: fmt, owner: rest_wire_format_declaration, source_indices: source_indices, env: env) {
+      match rest_declared_arm(value: fmt, owner: v1.compiler.infer_service.rest_wire_format_declaration, source_indices: source_indices, env: env) {
         RestArmOfDeclaration { arm: a } => if a == "Text" { "Ok(__rest_text.clone())" } else { json_body }
         RestArmRefused { reason: r } => rest_arm_refused_compile_error(property: "response_format", reason: r)
       }

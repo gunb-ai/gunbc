@@ -119,9 +119,9 @@ fn realization_line() -> String {
 data fleet_health_receipt_env: std.types.NonEmptyStr = "GUNBC_FLEET_HEALTH_RECEIPT"
 
 fn write_receipt(rendered: String) -> Bool {
-  match extdeps.shell.shell.Env.Get(name: fleet_health_receipt_env).value {
-    Absent => true
-    Present { value: path } => if std.algebra.trim(s: path) == "" { true } else { extdeps.filesystem.filesystem_io.Filesystem.Write(path: std.algebra.trim(s: path), content: concat(rendered, "\n")).success }
+  match gunbc.environment_value.environment_value_trimmed(name: fleet_health_receipt_env) {
+    std.optional.Absent => true
+    std.optional.Present { value: path } => extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: concat(rendered, "\n")).success
   }
 }
 
