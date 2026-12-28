@@ -1826,9 +1826,9 @@ fn fixture_rust_module(source: &str) -> Result<String, String> {
 
 /// Emit one in-memory `.dag` fixture's closure and hand it to rustc.
 ///
-/// The fixture's imports are resolved transitively against the live tree by
-/// `resolve_virtual_source_with_imports` — the same resolver the fixture-row compile uses,
-/// so a fixture that compiles under one reaches the same closure under the other.
+/// The fixture settles through `settle_single_source_fixture_over` — the same declaration-grain
+/// route the fixture-row compile uses, so a fixture that compiles under one reaches the same
+/// closure under the other.
 #[cfg(test)]
 pub(crate) fn fixture_closure_rustc_verdict(
     source: &str,
@@ -1839,23 +1839,28 @@ pub(crate) fn fixture_closure_rustc_verdict(
         Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
     };
     eprintln!("fixture-closure: {rust_module} emitting");
-    let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
-    let sources = match crate::cli_run::resolve_virtual_source_with_imports(
-        "fixture.dag",
-        source,
-        &module_index,
-    ) {
-        Ok(sources) => sources,
-        Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
-    };
+    // The rustc fixture providers live under `fixtures/fixture_closure_rustc/`, outside the witness
+    // layer roots, so that directory is named as one more source root of the settle.
+    let mut roots = crate::cli_run::default_source_roots();
+    roots.push(
+        crate::cli_run::process_workspace_root()
+            .join("fixtures/fixture_closure_rustc")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let resolved =
+        match crate::cli_run::settle_single_source_fixture_over(&roots, "fixture.dag", source) {
+            Ok((_, resolved)) => resolved,
+            Err(refusal) => {
+                return FixtureClosureOutcome::CrateNotWritten {
+                    cause: refusal.to_string(),
+                }
+            }
+        };
     // The fixture's emission is written as a partitioned workspace by `write_probe_crate_files`, so
     // the request states `WorkspaceFinalFiles` -- a workspace-writing consumer must not receive the
     // two bodies it discards (a_producer_renders_an_output_its_consumer_discards). This mirrors the
     // lane's route, which reaches `write_probe_crate_files` through a `WorkspaceFinalFiles` run.
-    let resolved = crate::v1_compiler_compile::compile_to_resolved_with_options(
-        std::rc::Rc::new(sources.into()),
-        crate::v1_compiler_compile::default_compile_pipeline_options(),
-    );
     let result = crate::v1_compiler_compile::emit_resolved_for_target_in_output_form(
         resolved,
         crate::v1_compiler_artifact::RenderTarget::Rust,

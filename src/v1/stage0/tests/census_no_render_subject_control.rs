@@ -244,7 +244,7 @@ fn a_whole_graph_render_really_moves_the_counter() {
     let resolved = compile_to_resolved(sources.clone());
 
     // Leg 1: the census route's own shape -- a `RenderSelectedMirrors` with no basenames -- moves
-    // NEITHER counter. This is the request `compile_fixture_rendering_nothing` makes, so the
+    // NEITHER counter. This is the request `emit_fixture_rendering_nothing` makes, so the
     // census-side zeros above are the same shape proven here, not an absence of evidence. No file
     // assertion here on purpose: an empty selection still emits the artifact scaffold (the
     // selection gates which MODULES render, not whether the artifact exists -- see
