@@ -227,10 +227,9 @@ pub(crate) fn guard_lossless_key(path: &Path) {
 /// A SOURCE NAME THE KEY CANNOT HOLD IS REFUSED WHERE IT ENTERS, on the routes that gather
 /// files under one key: the entry, a source root, a claim root, the directory walker, a layout
 /// lookup, and a link's target and resolved place -- each passes its name here BEFORE any
-/// lookup or fold, and gets back a typed refusal naming the file. That keeps two files from
-/// ever becoming one key. Routes that read a name without gathering (an emission read_entry,
-/// a native probe, a binary-slice lookup, a roster enumeration) stay cold as on main: the
-/// recorder's mark above is what stops such a read set publishing, on every route.
+/// lookup or fold, and gets back a typed refusal naming the file. On THESE routes no two files
+/// become one key. Other routes answer as on main, and the recorder's mark above is what stops
+/// such a read set publishing.
 pub(crate) fn refuse_unholdable_name(where_: &str, path: &Path) -> Result<(), String> {
     match reason_under_root(path) {
         Some(reason) => Err(format!("{where_} refuses {}: {reason}", path.display())),
@@ -1457,7 +1456,10 @@ pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
     }
     // A ROOT THE KEY CANNOT HOLD IS NOT GOVERNED ANYTHING: the predicate answers by reading, it
     // never admits -- the fallible admission below is what refuses it, with the root's own words.
-    if lossy_key_reason(Path::new(spelling)).is_some() {
+    // The reason is asked AS THE KEY HOLDS IT: an absolute root inside the checkout narrows to
+    // the part below the workspace root, so a checkout under a backslash-named folder still
+    // sees its `dag` as governed, as on main; outside the workspace the whole spelling counts.
+    if reason_under_root(Path::new(spelling)).is_some() {
         return false;
     }
     // NO PANIC ON THE READER'S ROUTE: this predicate runs before the typed admission, so it

@@ -12658,7 +12658,7 @@ pub(crate) fn load_program(
     // file, BEFORE the store lookup and before any fold. The rule is asked about the path as
     // the key holds it (the part below the workspace root), so an ordinary checkout standing
     // under a backslash-named folder is served as on main. The store keys on the entry's raw
-    // spelling, so no folded spelling can answer with another file's program.
+    // spelling.
     for spelled in match &entry {
         ProgramEntry::Path(path) => vec![std::path::PathBuf::from(path)],
         ProgramEntry::Read { source, .. } => vec![std::path::PathBuf::from(&source.path)],
