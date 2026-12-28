@@ -289,6 +289,7 @@ fn board_standard_location_roster(
 
 type BoardPartKind
   = LayoutChip | LayoutFan | LayoutHeader | LayoutManager | LayoutMemory | LayoutNic
+  | LayoutStorage | LayoutPower | LayoutJumper | LayoutIndicator | LayoutIndicatorHeader
   | LayoutPassive | LayoutPhy | LayoutSensor | LayoutSlot | LayoutSocket
   | LayoutRear { outlets: std.types.List<RearConnector> }
   | LayoutJack { below: std.types.List<RearConnector>, stacked_over_next: Bool }
@@ -296,6 +297,7 @@ type BoardPartKind
 
 type RearOrder
   = RearOrderStated { citation: std.types.NonEmptyStr }
+  | RearOrderConflicting { citation: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
   | RearOrderUnread { read_obligation: std.types.NonEmptyStr }
 
 type BoardConnection
@@ -336,7 +338,29 @@ type BoardPath {
   basis: std.types.NonEmptyStr
 }
 
+type PartInventory
+  = PartsListed
+  | PartsNamed { keys: std.types.List<std.types.NonEmptyStr> }
+  | PartsAbsent { citation: std.types.NonEmptyStr }
+  | PartsUnread { read_obligation: std.types.NonEmptyStr }
+
+type BoardCoverage {
+  network_controllers: PartInventory
+  bmc: PartInventory
+  storage: PartInventory
+  memory: PartInventory
+  slots: PartInventory
+  power: PartInventory
+  fan_headers: PartInventory
+  sensors: PartInventory
+  jumpers_and_switches: PartInventory
+  rear_ports: PartInventory
+  indicators: PartInventory
+  service_headers: PartInventory
+}
+
 type BoardLayout {
+  coverage: BoardCoverage
   subject: std.types.NonEmptyStr
   source: std.types.NonEmptyStr
   frame: std.types.NonEmptyStr
@@ -385,6 +409,9 @@ fn scan_rear_part(scan: RearAssemblyScan, part: BoardPart) -> RearAssemblyScan {
 
 fn layout_rear_panel(layout: BoardLayout) -> RearPanel {
   match layout.rear_order {
+    RearOrderConflicting { citation, read_obligation } => RearPanelNotRead {
+      obligation: join([citation as String, " ", read_obligation as String], "") as std.types.NonEmptyStr,
+    }
     RearOrderUnread { read_obligation } => RearPanelNotRead { obligation: read_obligation }
     RearOrderStated { citation } => {
       let scan = fold(layout.parts, init: RearAssemblyScan { columns: [], pending: [], valid: true },
@@ -398,6 +425,11 @@ fn layout_rear_panel(layout: BoardLayout) -> RearPanel {
 
 fn layout_rear_consistent(layout: BoardLayout) -> Bool {
   match layout.rear_order {
+    RearOrderConflicting { citation: _, read_obligation: _ } => {
+      let scan = fold(layout.parts, init: RearAssemblyScan { columns: [], pending: [], valid: true },
+        f: (acc, p) => scan_rear_part(scan: acc, part: p))
+      scan.valid && length(scan.pending) == 0 && length(scan.columns) > 0
+    }
     RearOrderUnread { read_obligation: _ } => !any(layout.parts, p => match p.kind {
       LayoutRear { outlets: _ } => true
       _ => layout_host_jack(kind: p.kind)
@@ -455,7 +487,7 @@ fn connected_layout_keys(layout: BoardLayout) -> std.types.Map<String, Bool> {
     else { map_insert(map_insert(acc, e.origin as String, true), e.target as String, true) })
 }
 
-fn board_layout_well_formed(layout: BoardLayout) -> Bool {
+fn board_graph_well_formed(layout: BoardLayout) -> Bool {
   let connected = connected_layout_keys(layout: layout)
   let keys = layout_keys(layout: layout)
   length(layout.parts) > 0 && length(layout.paths) > 0
@@ -468,6 +500,73 @@ fn board_layout_well_formed(layout: BoardLayout) -> Bool {
     && all(layout.paths, e => e.origin != e.target
       && site_key_present(keys: keys, key: e.origin)
       && site_key_present(keys: keys, key: e.target))
+}
+
+fn inventory_keys(keys: std.types.List<std.types.NonEmptyStr>) -> std.types.Map<String, Bool> {
+  fold(keys, init: empty_map(), f: (acc, k) => map_insert(acc, k as String, true))
+}
+
+fn inventory_matches(inventory: PartInventory, sites: std.types.List<BoardPart>) -> Bool {
+  match inventory {
+    PartsListed => length(sites) > 0
+    PartsAbsent { citation: _ } => length(sites) == 0
+    PartsUnread { read_obligation: _ } => length(sites) == 0
+    PartsNamed { keys } => {
+      let names = inventory_keys(keys: keys)
+      length(keys) > 0 && length(keys) == length(sites)
+        && all(sites, p => site_key_present(keys: names, key: p.key))
+    }
+  }
+}
+
+fn rear_site(kind: BoardPartKind) -> Bool {
+  match kind {
+    LayoutRear { outlets: _ } => true
+    LayoutUnorderedRear => true
+    _ => layout_host_jack(kind: kind)
+  }
+}
+
+fn board_switch_site(kind: BoardPartKind) -> Bool {
+  match kind {
+    LayoutRear { outlets } => any(outlets, c => match c { RearButton { label: _ } => true  _ => false })
+    _ => kind == LayoutJumper
+  }
+}
+
+fn board_indicator_site(kind: BoardPartKind) -> Bool {
+  match kind {
+    LayoutRear { outlets } => any(outlets, c => match c { RearIndicator { label: _ } => true  _ => false })
+    _ => kind == LayoutIndicator || kind == LayoutIndicatorHeader
+  }
+}
+
+fn board_layout_well_formed(layout: BoardLayout) -> Bool {
+  let c = layout.coverage
+  let parts = layout.parts
+  board_graph_well_formed(layout: layout)
+    && any([c.network_controllers, c.bmc, c.storage, c.memory, c.slots, c.power, c.fan_headers, c.sensors, c.jumpers_and_switches, c.rear_ports],
+      r => match r { PartsListed => true  PartsNamed { keys: _ } => true  _ => false })
+    && inventory_matches(inventory: c.network_controllers, sites: filter(parts, p => p.kind == LayoutNic))
+    && inventory_matches(inventory: c.bmc, sites: filter(parts, p => p.kind == LayoutManager))
+    && inventory_matches(inventory: c.storage, sites: filter(parts, p => p.kind == LayoutStorage))
+    && inventory_matches(inventory: c.memory, sites: filter(parts, p => p.kind == LayoutMemory))
+    && inventory_matches(inventory: c.slots, sites: filter(parts, p => p.kind == LayoutSlot))
+    && inventory_matches(inventory: c.power, sites: filter(parts, p => p.kind == LayoutPower))
+    && inventory_matches(inventory: c.fan_headers, sites: filter(parts, p => p.kind == LayoutFan))
+    && inventory_matches(inventory: c.sensors, sites: filter(parts, p => p.kind == LayoutSensor))
+    && inventory_matches(inventory: c.jumpers_and_switches, sites: filter(parts, p => board_switch_site(kind: p.kind)))
+    && inventory_matches(inventory: c.rear_ports, sites: filter(parts, p => rear_site(kind: p.kind)))
+    && inventory_matches(inventory: c.indicators, sites: filter(parts, p => board_indicator_site(kind: p.kind)))
+    && inventory_matches(inventory: c.service_headers, sites: filter(parts, p => p.kind == LayoutHeader))
+}
+
+fn board_catalog_well_formed(catalog: BaseboardCatalogRow) -> Bool {
+  catalog.model_label == catalog.layout.subject && board_layout_well_formed(layout: catalog.layout)
+    && (match catalog.onboard_ethernet_ports {
+      PortRowsNotRead { obligation: _ } => true
+      PortRowsStated { rows } => board_ports_accounted_for(layout: catalog.layout, rows: rows)
+    })
 }
 
 fn board_nic_instance(layout: BoardLayout, port: OnboardEthernetPortRow) -> std.types.NonEmptyStr? {

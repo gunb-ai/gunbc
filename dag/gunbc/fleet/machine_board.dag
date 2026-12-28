@@ -51,6 +51,13 @@ fn provider_owned(host: product.host_identity.HostIdentity) -> MachineBoardRow {
   }
 }
 
+data board_catalogs: std.types.List<extdeps.boards.types.BaseboardCatalogRow> = [
+  extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
+  extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog,
+  extdeps.boards.gigabyte.gigabyte_mp72_hb0_catalog,
+  extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog,
+]
+
 data machine_board_rows: std.types.List<MachineBoardRow> = [
   fleet_intent_board(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, decl_name: "srv1_baseboard", catalog: gunbc.fleet.fleet_intent.srv1_baseboard.catalog),
   fleet_intent_board(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, decl_name: "srv2_baseboard", catalog: gunbc.fleet.fleet_intent.srv2_baseboard.catalog),
@@ -87,6 +94,6 @@ fn machine_board_map_named(board: MachineBoardStanding) -> Bool {
         SurveyInProgress { layout } => layout.subject == label && extdeps.boards.types.board_layout_well_formed(layout: layout)
       }
     MachineBoardCatalogued { catalog: c, source: _ } =>
-      c.model_label == c.layout.subject && extdeps.boards.types.board_layout_well_formed(layout: c.layout)
+      extdeps.boards.types.board_catalog_well_formed(catalog: c)
   }
 }

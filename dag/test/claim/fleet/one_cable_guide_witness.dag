@@ -4,13 +4,14 @@ module test.claim.fleet.one_cable_guide_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn text_for(catalog: extdeps.boards.types.BaseboardCatalogRow) -> String {
-  gunbc.fleet.one_cable_guide.one_cable_text(jacks: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: catalog.onboard_ethernet_ports, panel: extdeps.boards.types.layout_rear_panel(layout: catalog.layout)))
+  let board = gunbc.fleet.machine_board.MachineBoardCatalogued { catalog: catalog, source: catalog.model.subject }
+  gunbc.fleet.one_cable_guide.one_cable_text(jacks: gunbc.fleet.one_cable_guide.machine_one_cable_jacks(board: board))
 }
 
 fn unknown(j: gunbc.fleet.one_cable_guide.OneCableJacks) -> Bool {
   match j {
     gunbc.fleet.one_cable_guide.OneCableJacksUnknown { cause: _ } => true
-    gunbc.fleet.one_cable_guide.OneCableJacksNamed { candidate: _, dedicated: _ } => false
+    gunbc.fleet.one_cable_guide.OneCableJacksNamed { candidate: _, dedicated: _, shared: _ } => false
   }
 }
 
@@ -167,7 +168,7 @@ test fn every_machine_accounts_for_its_physical_board() -> Bool {
 }
 
 fn map_with_paths(layout: extdeps.boards.types.BoardLayout, paths: std.types.List<extdeps.boards.types.BoardPath>) -> extdeps.boards.types.BoardLayout {
-  extdeps.boards.types.BoardLayout { subject: layout.subject, source: layout.source, frame: layout.frame, rear_order: layout.rear_order, parts: layout.parts, paths: paths, read_obligation: layout.read_obligation }
+  extdeps.boards.types.BoardLayout { coverage: layout.coverage, subject: layout.subject, source: layout.source, frame: layout.frame, rear_order: layout.rear_order, parts: layout.parts, paths: paths, read_obligation: layout.read_obligation }
 }
 
 test fn missing_or_ambiguous_paths_never_name_a_controller() -> Bool {
@@ -234,13 +235,24 @@ test fn h8_layout_uses_unique_sites_and_resolved_ends() -> Bool {
   extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.h8dg6_layout.h8_physical_layout)
 }
 
+data fixture_unread: extdeps.boards.types.PartInventory = extdeps.boards.types.PartsUnread { read_obligation: "Survey this fixture against the assembly list." }
+
+fn fixture_coverage(manager: extdeps.boards.types.PartInventory, rear: extdeps.boards.types.PartInventory, headers: extdeps.boards.types.PartInventory) -> extdeps.boards.types.BoardCoverage {
+  extdeps.boards.types.BoardCoverage {
+    network_controllers: fixture_unread, bmc: manager, storage: fixture_unread, memory: fixture_unread,
+    slots: fixture_unread, power: fixture_unread, fan_headers: fixture_unread, sensors: fixture_unread,
+    jumpers_and_switches: fixture_unread, rear_ports: rear, indicators: fixture_unread, service_headers: headers,
+  }
+}
+
 fn isolation_fixture(connection: extdeps.boards.types.BoardConnection) -> extdeps.boards.types.BoardLayout {
   let place = extdeps.boards.types.BoardPlaceUnread { read_obligation: "Survey fixture coordinates." }
   extdeps.boards.types.BoardLayout {
+    coverage: fixture_coverage(manager: extdeps.boards.types.PartsListed, rear: fixture_unread, headers: extdeps.boards.types.PartsListed),
     subject: "designed", source: "designed", frame: "designed",
     rear_order: extdeps.boards.types.RearOrderUnread { read_obligation: "Read the fixture panel." },
     parts: [
-      extdeps.boards.types.BoardPart { key: "A", label: "A", kind: extdeps.boards.types.LayoutChip, place: place, connection: extdeps.boards.types.PathRequired },
+      extdeps.boards.types.BoardPart { key: "A", label: "A", kind: extdeps.boards.types.LayoutManager, place: place, connection: extdeps.boards.types.PathRequired },
       extdeps.boards.types.BoardPart { key: "B", label: "B", kind: extdeps.boards.types.LayoutChip, place: place, connection: extdeps.boards.types.PathRequired },
       extdeps.boards.types.BoardPart { key: "C", label: "C", kind: extdeps.boards.types.LayoutHeader, place: place, connection: connection },
     ],
@@ -312,6 +324,7 @@ fn panel_with_last_jack(kind: extdeps.boards.types.BoardPartKind) -> extdeps.boa
     connection: extdeps.boards.types.ConnectionUnread { read_obligation: "Trace LAN." },
   }
   extdeps.boards.types.BoardLayout {
+    coverage: fixture_coverage(manager: extdeps.boards.types.PartsListed, rear: extdeps.boards.types.PartsListed, headers: extdeps.boards.types.PartsListed),
     subject: base.subject, source: base.source, frame: base.frame,
     rear_order: extdeps.boards.types.RearOrderStated { citation: "designed" },
     parts: concat(base.parts, [last]), paths: base.paths, read_obligation: base.read_obligation,
@@ -350,4 +363,166 @@ test fn a_sysfs_route_needs_one_stated_upstream_path_to_this_controller() -> Boo
     })
     && (match gunbc.fleet.board_function_topology.ethernet_controller_detach_route(catalog: without, port: lan) { std.optional.Absent => true  _ => false })
     && (match gunbc.fleet.board_function_topology.ethernet_controller_detach_route(catalog: ambiguous, port: lan) { std.optional.Absent => true  _ => false })
+}
+
+test fn boards_without_an_enrolled_machine_are_checked_too() -> Bool {
+  let catalogs = gunbc.fleet.machine_board.board_catalogs
+  any(catalogs, c => extdeps.board_authority.board_authority_ref_eq(a: c.model, b: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog.model))
+    && any(catalogs, c => extdeps.board_authority.board_authority_ref_eq(a: c.model, b: extdeps.boards.gigabyte.gigabyte_mp72_hb0_catalog.model))
+    && all(catalogs, c => extdeps.boards.types.board_catalog_well_formed(catalog: c))
+    && all(gunbc.fleet.machine_board.machine_board_rows, r => match r.board {
+      gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } =>
+        length(filter(catalogs, c => extdeps.board_authority.board_authority_ref_eq(a: c.model, b: catalog.model))) == 1
+      _ => true
+    })
+}
+
+test fn two_connected_chips_do_not_cover_a_board() -> Bool {
+  let base = isolation_fixture(connection: extdeps.boards.types.PathRequired)
+  let place = extdeps.boards.types.BoardPlaceUnread { read_obligation: "Locate on the fixture." }
+  let layout = extdeps.boards.types.BoardLayout {
+    subject: base.subject, source: base.source, frame: base.frame, rear_order: base.rear_order,
+    coverage: fixture_coverage(manager: fixture_unread, rear: fixture_unread, headers: fixture_unread),
+    parts: [
+      extdeps.boards.types.BoardPart { key: "A", label: "A", kind: extdeps.boards.types.LayoutChip, place: place, connection: extdeps.boards.types.PathRequired },
+      extdeps.boards.types.BoardPart { key: "B", label: "B", kind: extdeps.boards.types.LayoutChip, place: place, connection: extdeps.boards.types.PathRequired },
+    ],
+    paths: base.paths, read_obligation: base.read_obligation,
+  }
+  let row = gunbc.fleet.machine_board.uncatalogued(
+    physical: gunbc.fleet.machine_board.SurveyInProgress { layout: layout },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: layout.subject,
+  )
+  extdeps.boards.types.board_graph_well_formed(layout: layout)
+    && !extdeps.boards.types.board_layout_well_formed(layout: layout)
+    && !gunbc.fleet.machine_board.machine_board_map_named(board: row.board)
+}
+
+fn altra_with_headers(parts: std.types.List<extdeps.boards.types.BoardPart>) -> extdeps.boards.types.BoardLayout {
+  let a = extdeps.boards.asrock_rack.altra_physical_layout
+  extdeps.boards.types.BoardLayout {
+    subject: a.subject, source: a.source, frame: a.frame, rear_order: a.rear_order, coverage: a.coverage,
+    parts: parts, paths: a.paths, read_obligation: a.read_obligation,
+  }
+}
+
+test fn a_known_header_cannot_disappear_or_be_replaced_by_another_name() -> Bool {
+  let a = extdeps.boards.asrock_rack.altra_physical_layout
+  let keep = filter(a.parts, p => p.key != "PSU_SMB1")
+  let missing = altra_with_headers(parts: keep)
+  let other = extdeps.boards.types.BoardPart {
+    key: "SPARE", label: "SPARE", kind: extdeps.boards.types.LayoutHeader,
+    place: extdeps.boards.types.BoardPlaceUnread { read_obligation: "Locate on the fixture." },
+    connection: extdeps.boards.types.ConnectionUnread { read_obligation: "Trace on the fixture." },
+  }
+  let replaced = altra_with_headers(parts: concat(keep, [other]))
+  let catalog = altra_catalog_with_map(layout: missing)
+  let board = gunbc.fleet.machine_board.MachineBoardCatalogued { catalog: catalog, source: catalog.model.subject }
+  length(keep) + 1 == length(a.parts)
+    && extdeps.boards.types.board_graph_well_formed(layout: missing)
+    && extdeps.boards.types.catalog_ports_mapped(catalog: catalog)
+    && !gunbc.fleet.machine_board.machine_board_map_named(board: board)
+    && extdeps.boards.types.board_graph_well_formed(layout: replaced)
+    && !extdeps.boards.types.board_layout_well_formed(layout: replaced)
+}
+
+test fn a_category_absent_or_unread_cannot_hide_a_listed_part() -> Bool {
+  let a = extdeps.boards.asrock_rack.altra_managed_fans
+  let absent = extdeps.boards.types.PartsAbsent { citation: "Fixture parts list states no fans." }
+  extdeps.boards.types.inventory_matches(inventory: absent, sites: [])
+    && !extdeps.boards.types.inventory_matches(inventory: absent, sites: a)
+    && !extdeps.boards.types.inventory_matches(inventory: fixture_unread, sites: a)
+    && !extdeps.boards.types.inventory_matches(inventory: extdeps.boards.types.PartsListed, sites: [])
+}
+
+fn guide_line_for_altra(layout: extdeps.boards.types.BoardLayout) -> String {
+  let row = gunbc.fleet.machine_board.fleet_intent_board(
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, decl_name: "srv1_baseboard",
+    catalog: altra_catalog_with_map(layout: layout),
+  )
+  gunbc.fleet.one_cable_guide.machine_line(r: row)
+}
+
+test fn an_unmapped_sideband_names_neither_a_jack_nor_its_interruptions() -> Bool {
+  let a = extdeps.boards.asrock_rack.altra_physical_layout
+  let without = map_with_paths(layout: a, paths: filter(a.paths, e => e.signal != extdeps.boards.types.PathSideband))
+  let yes = guide_line_for_altra(layout: a)
+  let no = guide_line_for_altra(layout: without)
+  let host = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+  length(split(yes, "candidate LAN1")) == 2 && length(split(yes, "on LAN1 a host PCIe reset")) == 2
+    && no == join([
+      gunbc.fleet.one_cable_guide.machine_name_text(host: host), ": ",
+      gunbc.fleet.one_cable_guide.cable_standing_text(s: gunbc.fleet.one_cable_guide.cable_standing(host: host)),
+      "; not known: reconcile the controller instance, BMC connection and rear port with the board map",
+    ], "")
+}
+
+fn h11_variant_sites(variant: extdeps.boards.supermicro_h11ssl.H11sslVariant) -> extdeps.boards.types.BoardLayout {
+  extdeps.boards.supermicro_h11ssl.h11_layout_for_population(variant: std.optional.Present { value: variant })
+}
+
+fn h11_population_matches(layout: extdeps.boards.types.BoardLayout, sas: Bool, sata: Bool, nvme: Bool) -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: layout)
+    && all(["JPS1", "LEDSAS", "LSI3008", "L-SAS0~3", "L-SAS4~7"], k => any(layout.parts, p => (p.key as String) == k) == sas)
+    && all(["SATA8~SATA11", "SATA12~SATA15"], k => any(layout.parts, p => (p.key as String) == k) == sata)
+    && all(["JNVME0", "JNVME1"], k => any(layout.parts, p => (p.key as String) == k) == nvme)
+    && !any(layout.parts, p => p.key == "JNVME2")
+}
+
+test fn the_h11_family_does_not_choose_a_storage_population() -> Bool {
+  h11_population_matches(layout: extdeps.boards.supermicro_h11ssl.h11_physical_layout, sas: false, sata: false, nvme: false)
+}
+
+test fn the_h11_i_uses_the_two_sata_groups() -> Bool {
+  h11_population_matches(layout: h11_variant_sites(variant: extdeps.boards.supermicro_h11ssl.VariantI), sas: false, sata: true, nvme: false)
+}
+
+test fn the_h11_c_has_sas_without_the_extra_pair() -> Bool {
+  h11_population_matches(layout: h11_variant_sites(variant: extdeps.boards.supermicro_h11ssl.VariantC), sas: true, sata: false, nvme: false)
+}
+
+test fn the_h11_nc_uses_both_nvme_connectors_and_sas() -> Bool {
+  let layout = h11_variant_sites(variant: extdeps.boards.supermicro_h11ssl.VariantNc)
+  h11_population_matches(layout: layout, sas: true, sata: false, nvme: true)
+    && any(layout.parts, p => p.key == "JNVME0" && (match p.place {
+      extdeps.boards.types.EstimatedBoardCentre { u, depth: _ } => u == std.measure.micrometer(count: 226000)
+      _ => false
+    }))
+    && any(layout.parts, p => p.key == "JNVME1" && (match p.place {
+      extdeps.boards.types.EstimatedBoardCentre { u, depth: _ } => u == std.measure.micrometer(count: 241000)
+      _ => false
+    }))
+}
+
+fn jade_tach(origin: std.types.NonEmptyStr, target: std.types.NonEmptyStr) -> Bool {
+  any(extdeps.ocp.mt_jade.platform.jade_physical_layout.paths, e =>
+    e.signal == extdeps.boards.types.PathTach && e.standing == extdeps.boards.types.NamedDesignNet && e.origin == origin && e.target == target)
+}
+
+test fn jade_tach_returns_to_the_bmc_and_the_rear_conflict_withholds_order() -> Bool {
+  let layout = extdeps.ocp.mt_jade.platform.jade_physical_layout
+  length(filter(layout.paths, e => e.signal == extdeps.boards.types.PathTach)) == 3
+    && jade_tach(origin: "FAN1", target: "R1846")
+    && jade_tach(origin: "R1846", target: "R1845")
+    && jade_tach(origin: "R1845", target: "SU1")
+    && (match layout.rear_order { extdeps.boards.types.RearOrderConflicting { citation: _, read_obligation: _ } => true  _ => false })
+    && (match extdeps.boards.types.layout_rear_panel(layout: layout) {
+      extdeps.boards.types.RearPanelNotRead { obligation: _ } => true
+      _ => false
+    })
+}
+
+test fn the_h11_pcie_labels_follow_the_designated_devices_in_figure_1_3() -> Bool {
+  let paths = extdeps.boards.supermicro_h11ssl.h11_physical_layout.paths
+  let pcie = filter(paths, e => e.origin == "CPU" && e.signal == extdeps.boards.types.PathPciExpress && e.standing == extdeps.boards.types.DiagramStated)
+  any(pcie, e => e.target == "NIC1" && e.basis == "MNL-2085 rev 1.1a p.17 Fig 1-3 LAN1 i210 P0 [8]")
+    && any(pcie, e => e.target == "NIC2" && e.basis == "MNL-2085 rev 1.1a p.17 Fig 1-3 LAN2 i210 P0 [12]")
+    && any(pcie, e => e.target == "BMC" && e.basis == "MNL-2085 rev 1.1a p.17 Fig 1-3 BMC AST2500 P0 [0]")
+}
+
+test fn the_altra_service_sites_in_section_1_4_are_present_by_designator() -> Bool {
+  let a = extdeps.boards.asrock_rack.altra_physical_layout
+  let service = ["ATX4PIN1", "ATX12V1", "PSU_SMB1", "ATX12V2", "ATX12V3",
+    "FAN1", "FAN2", "FAN3", "FAN4", "FAN5", "PANEL1", "AUX_PANEL1"]
+  all(service, k => length(filter(a.parts, p => (p.key as String) == k)) == 1)
 }
