@@ -41,13 +41,15 @@ test fn an_unclosed_declaration_is_no_answer() -> Bool {
   repair_key(answer: "```\nfn pick<T>(a: T) -> T {\n  id(x: a)\n```") == "no_answer"
 }
 
+data fixture_elapsed: std.observation.Measured<std.measure.Nanosecond> = std.observation.MeasuredValue { value: std.measure.nanosecond(count: 5000000) }
+
 fn chat_graded(body: String, key: String) -> Bool {
   all(gunbc.frontend_eval.principle_task.principle_tasks, t =>
-    gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: body, answered_by: "").grade) == key)
+    gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: body, answered_by: "", elapsed: fixture_elapsed).grade) == key)
 }
 
 fn chat_body(finish: String, content: String) -> String {
-  join(["\{\"id\":\"x\",\"object\":\"chat.completion\",\"model\":\"m\",\"choices\":[\{\"index\":0,\"message\":\{\"role\":\"assistant\",\"content\":\"", content, "\"},\"finish_reason\":\"", finish, "\"}],\"usage\":\{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}"], "")
+  join(["\{\"id\":\"x\",\"object\":\"chat.completion\",\"model\":\"m\",\"choices\":[\{\"index\":0,\"message\":\{\"role\":\"assistant\",\"content\":\"", content, "\"},\"finish_reason\":\"", finish, "\"}],\"usage\":\{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}"], "")
 }
 
 test fn an_empty_or_cut_off_reply_did_not_run() -> Bool {
@@ -57,9 +59,37 @@ test fn an_empty_or_cut_off_reply_did_not_run() -> Bool {
     && chat_graded(body: chat_body(finish: "stop", content: "I cannot say."), key: "no_answer")
 }
 
-test fn a_reply_without_a_token_count_says_so() -> Bool {
-  let rows = map(gunbc.frontend_eval.principle_task.principle_tasks, t => gunbc.frontend_eval.comparison.row_not_run(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, detail: ""))
-  gunbc.frontend_eval.comparison.output_tokens_text(rows: rows) == join(["0 (", to_string(count(rows)), " answers without a count)"], "")
+fn fixture_row(finish: String) -> std.types.List<gunbc.frontend_eval.comparison.ComparisonRow> {
+  map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t =>
+    gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: chat_body(finish: finish, content: "ANSWER: A"), answered_by: "server-1", elapsed: fixture_elapsed))
+}
+
+fn unsent_row() -> std.types.List<gunbc.frontend_eval.comparison.ComparisonRow> {
+  map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t =>
+    gunbc.frontend_eval.comparison_run.row_not_sent(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, detail: ""))
+}
+
+test fn a_cut_off_reply_keeps_what_it_spent() -> Bool {
+  let line = gunbc.frontend_eval.comparison.family_line(rows: fixture_row(finish: "length"), family: gunbc.frontend_eval.comparison.PrincipleBareFamily)
+  line == "| principle_bare | 0/1 | 0 | 0 | 0 | 1 | 11 | 7 | 5 | 5 |"
+    && all(fixture_row(finish: "length"), r => r.answered_by == "server-1")
+}
+
+test fn waiting_for_a_busy_router_is_kept_apart_from_answering() -> Bool {
+  let rows = flat_map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t => {
+    let task = gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }
+    let waited = std.observation.MeasuredValue { value: std.measure.nanosecond(count: 9000000) }
+    concat(
+      map(fixture_row(finish: "stop"), r => gunbc.frontend_eval.comparison_run.settled_row(task: task, outcome: gunbc.frontend_eval.comparison_run.Settled { row: r }, elapsed: waited)),
+      [gunbc.frontend_eval.comparison_run.settled_row(task: task, outcome: gunbc.frontend_eval.comparison_run.RouterBusy { detail: "HTTP 429" }, elapsed: waited)],
+    )
+  })
+  gunbc.frontend_eval.comparison.family_line(rows: rows, family: gunbc.frontend_eval.comparison.PrincipleBareFamily).ends_with(" | 11 (1 unread) | 7 (1 unread) | 5 (1 unread) | 18 |")
+}
+
+test fn an_unread_amount_is_counted_as_unread_and_not_as_zero() -> Bool {
+  let line = gunbc.frontend_eval.comparison.family_line(rows: concat(fixture_row(finish: "length"), unsent_row()), family: gunbc.frontend_eval.comparison.PrincipleBareFamily)
+  line == "| principle_bare | 0/2 | 0 | 0 | 0 | 2 | 11 (1 unread) | 7 (1 unread) | 5 (1 unread) | 5 (1 unread) |"
 }
 
 test fn a_changed_text_literal_or_word_break_is_not_a_pass() -> Bool {

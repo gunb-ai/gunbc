@@ -228,10 +228,38 @@ fn grade_answer(task: ComparisonTask, original: String, answer: String) -> Grade
   }
 }
 
+type AnswerSpend {
+  usage: gunbc.harness.harness_wire.HarnessUsageRead
+  elapsed: std.observation.Measured<std.measure.Nanosecond>
+  elapsed_with_waits: std.observation.Measured<std.measure.Nanosecond>
+}
+
+fn nothing_spent(cause: std.types.NonEmptyStr) -> AnswerSpend {
+  AnswerSpend {
+    usage: gunbc.harness.harness_wire.UsageUnreadable { cause: cause as String },
+    elapsed: std.observation.MeasuredUnavailable { cause: cause },
+    elapsed_with_waits: std.observation.MeasuredUnavailable { cause: cause },
+  }
+}
+
+fn attempt_spend(usage: gunbc.harness.harness_wire.HarnessUsageRead, elapsed: std.observation.Measured<std.measure.Nanosecond>) -> AnswerSpend {
+  AnswerSpend { usage: usage, elapsed: elapsed, elapsed_with_waits: elapsed }
+}
+
+fn row_with_waits(row: ComparisonRow, elapsed: std.observation.Measured<std.measure.Nanosecond>) -> ComparisonRow {
+  ComparisonRow {
+    task: row.task,
+    grade: row.grade,
+    spend: AnswerSpend { usage: row.spend.usage, elapsed: row.spend.elapsed, elapsed_with_waits: elapsed },
+    answer: row.answer,
+    answered_by: row.answered_by,
+  }
+}
+
 type ComparisonRow {
   task: ComparisonTask
   grade: Grade
-  output_tokens: Int?
+  spend: AnswerSpend
   answer: String
   answered_by: String
 }
@@ -261,18 +289,39 @@ fn answering_server(asked: ComparedModel, dump: extdeps.http.header_dump.HttpHea
   }
 }
 
-fn row_not_run(task: ComparisonTask, detail: String) -> ComparisonRow {
-  ComparisonRow { task: task, grade: NotRun { detail: detail }, output_tokens: none, answer: "", answered_by: "" }
+fn row_not_run(task: ComparisonTask, detail: String, spend: AnswerSpend, answered_by: String) -> ComparisonRow {
+  ComparisonRow { task: task, grade: NotRun { detail: detail }, spend: spend, answer: "", answered_by: answered_by }
 }
 
 fn count_grade(rows: std.types.List<ComparisonRow>, key: String) -> Int {
   count(filter(rows, r => grade_key(grade: r.grade) == key))
 }
 
-fn output_tokens_text(rows: std.types.List<ComparisonRow>) -> String {
-  let unread = count(filter(rows, r => match r.output_tokens { std.optional.Absent => true std.optional.Present { value: _ } => false }))
-  let read = fold(rows, init: 0, f: (acc, r) => match r.output_tokens { std.optional.Absent => acc std.optional.Present { value: n } => acc + n })
-  if unread == 0 { to_string(read) } else { join([to_string(read), " (", to_string(unread), " answers without a count)"], "") }
+fn spent_total(amounts: std.types.List<Int?>) -> String {
+  let read = flat_map(amounts, a => match a { std.optional.Absent => [] std.optional.Present { value: n } => [n] })
+  let total = to_string(fold(read, init: 0, f: (acc, n) => acc + n))
+  if count(read) == count(amounts) { total } else { join([total, " (", to_string(count(amounts) - count(read)), " unread)"], "") }
+}
+
+fn input_tokens(row: ComparisonRow) -> Int? {
+  match row.spend.usage {
+    gunbc.harness.harness_wire.UsageRead { input_tokens: n, output_tokens: _ } => std.optional.Present { value: std.measure.token_count_value(t: n) }
+    gunbc.harness.harness_wire.UsageUnreadable { cause: _ } => none
+  }
+}
+
+fn output_tokens(row: ComparisonRow) -> Int? {
+  match row.spend.usage {
+    gunbc.harness.harness_wire.UsageRead { input_tokens: _, output_tokens: n } => std.optional.Present { value: std.measure.token_count_value(t: n) }
+    gunbc.harness.harness_wire.UsageUnreadable { cause: _ } => none
+  }
+}
+
+fn measured_milliseconds(elapsed: std.observation.Measured<std.measure.Nanosecond>) -> Int? {
+  match elapsed {
+    std.observation.MeasuredValue { value: d } => std.optional.Present { value: std.measure.nanosecond_count(n: d) / 1000000 }
+    std.observation.MeasuredUnavailable { cause: _ } => none
+  }
 }
 
 fn family_line(rows: std.types.List<ComparisonRow>, family: ComparisonFamily) -> String {
@@ -284,7 +333,10 @@ fn family_line(rows: std.types.List<ComparisonRow>, family: ComparisonFamily) ->
     " | ", to_string(count_grade(rows: own, key: "needs_compile")),
     " | ", to_string(count_grade(rows: own, key: "no_answer")),
     " | ", to_string(count_grade(rows: own, key: "not_run")),
-    " | ", output_tokens_text(rows: own), " |",
+    " | ", spent_total(amounts: map(own, r => input_tokens(row: r))),
+    " | ", spent_total(amounts: map(own, r => output_tokens(row: r))),
+    " | ", spent_total(amounts: map(own, r => measured_milliseconds(elapsed: r.spend.elapsed))),
+    " | ", spent_total(amounts: map(own, r => measured_milliseconds(elapsed: r.spend.elapsed_with_waits))), " |",
   ], "")
 }
 
@@ -298,7 +350,7 @@ fn row_line(row: ComparisonRow) -> String {
 
 fn comparison_report(model: ComparedModel, rows: std.types.List<ComparisonRow>) -> String {
   join(concat(
-    concat([join(["# ", compared_model_id(model: model), " (", compared_model_weights(model: model), " weights)"], ""), "", join(["Weights: ", compared_model_weights(model: model), ", the router's label for this model name and not read from the serving engine. KV cache: ", compared_model_configured_kv_cache(model: model), ", from the serving configuration and not reported by the router."], ""), "", "| tasks | passed | failed | needs compile | no answer | not run | output tokens |", "| --- | --- | --- | --- | --- | --- | --- |"], map(comparison_families, f => family_line(rows: rows, family: f))),
+    concat([join(["# ", compared_model_id(model: model), " (", compared_model_weights(model: model), " weights)"], ""), "", join(["Weights: ", compared_model_weights(model: model), ", the router's label for this model name and not read from the serving engine. KV cache: ", compared_model_configured_kv_cache(model: model), ", from the serving configuration and not reported by the router."], ""), "", "| tasks | passed | failed | needs compile | no answer | not run | input tokens | output tokens | elapsed ms | elapsed ms with waits |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"], map(comparison_families, f => family_line(rows: rows, family: f))),
     concat([""], map(rows, r => row_line(row: r)))), "\n")
 }
 
