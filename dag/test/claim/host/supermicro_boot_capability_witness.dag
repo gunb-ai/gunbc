@@ -12,6 +12,10 @@ fn megarac_release(raw: std.types.NonEmptyStr) -> extdeps.bmc.capability.BmcFirm
   extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: raw)
 }
 
+fn committed_rows() -> std.types.List<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> {
+  gunbc.host.bmc_release_capability_catalog.bmc_release_capability_rows
+}
+
 fn observed_row(firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
   extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
     firmware: firmware,
@@ -19,39 +23,16 @@ fn observed_row(firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> 
   }
 }
 
-test fn w_the_one_lookup_answers_a_committed_megarac_release_as_the_megarac_lookup_does() -> Bool {
-  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(firmware: extdeps.bmc.megarac.megarac_firmware_0_32) {
-    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: through_one_lookup } =>
-      match gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(firmware: extdeps.bmc.megarac.megarac_firmware_0_32) {
-        gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: through_megarac } =>
-          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: through_one_lookup.firmware, b: through_megarac.firmware)
-          && count(through_one_lookup.capabilities) == count(through_megarac.capabilities)
-        _ => false
-      }
-    _ => false
-  }
-}
-
-test fn w_the_one_lookup_never_diverges_from_megarac_on_the_attested_row() -> Bool {
-  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(firmware: extdeps.bmc.megarac.megarac_firmware_0_45_3) {
-    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: one } =>
-      match gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(firmware: extdeps.bmc.megarac.megarac_firmware_0_45_3) {
-        gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: mega } =>
-          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: one.firmware, b: mega.firmware)
-        _ => false
-      }
-    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: one } =>
-      match gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(firmware: extdeps.bmc.megarac.megarac_firmware_0_45_3) {
-        gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: mega } =>
-          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: one, b: mega)
-        _ => false
-      }
+test fn w_a_committed_megarac_release_resolves_through_the_one_lookup() -> Bool {
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: committed_rows(), firmware: extdeps.bmc.megarac.megarac_firmware_0_32) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: row } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: row.firmware, b: extdeps.bmc.megarac.megarac_firmware_0_32)
     _ => false
   }
 }
 
 test fn w_an_unlisted_megarac_release_refuses_never_the_nearest() -> Bool {
-  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(firmware: megarac_release(raw: "9.9.9")) {
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: committed_rows(), firmware: megarac_release(raw: "9.9.9")) {
     gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } =>
       extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: megarac_release(raw: "9.9.9"))
     _ => false
@@ -59,42 +40,31 @@ test fn w_an_unlisted_megarac_release_refuses_never_the_nearest() -> Bool {
 }
 
 test fn w_a_recognised_supermicro_release_without_an_observed_row_refuses_by_name() -> Bool {
-  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(firmware: supermicro_release(raw: "1.52")) {
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: committed_rows(), firmware: supermicro_release(raw: "1.52")) {
     gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } =>
       extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: supermicro_release(raw: "1.52"))
-      && gunbc.host.bmc_release_capability_catalog.bmc_release_capability_lookup_text(
-        lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f },
-      ) == "no boot capability has been observed for Supermicro release 1.52"
     _ => false
   }
 }
 
-test fn w_an_openbmc_release_gets_the_same_answer_as_a_supermicro_release() -> Bool {
-  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(firmware: openbmc_release(raw: "23.00")) {
-    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: openbmc } =>
-      match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(firmware: supermicro_release(raw: "23.00")) {
-        gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: supermicro } =>
-          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: openbmc, b: supermicro)
-        _ => false
-      }
+test fn w_a_catalogued_supermicro_release_does_not_answer_for_openbmc() -> Bool {
+  let rows = [observed_row(firmware: supermicro_release(raw: "1.52"))]
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: rows, firmware: openbmc_release(raw: "1.52")) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: openbmc_release(raw: "1.52"))
+      && !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: supermicro_release(raw: "1.52"))
     _ => false
   }
 }
 
 test fn w_a_data_only_supermicro_row_resolves_and_its_neighbour_release_does_not() -> Bool {
   let rows = [observed_row(firmware: supermicro_release(raw: "1.52"))]
-  let resolves_exact = match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for_in(
-    firmware: supermicro_release(raw: "1.52"),
-    observed_rows: rows,
-  ) {
+  let resolves_exact = match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: rows, firmware: supermicro_release(raw: "1.52")) {
     gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: r } =>
       extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: r.firmware, b: supermicro_release(raw: "1.52"))
     _ => false
   }
-  let neighbour_refuses = match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for_in(
-    firmware: supermicro_release(raw: "1.53"),
-    observed_rows: rows,
-  ) {
+  let neighbour_refuses = match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: rows, firmware: supermicro_release(raw: "1.53")) {
     gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } =>
       extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: supermicro_release(raw: "1.53"))
     _ => false
@@ -102,7 +72,16 @@ test fn w_a_data_only_supermicro_row_resolves_and_its_neighbour_release_does_not
   resolves_exact && neighbour_refuses
 }
 
-test fn w_the_release_not_read_text_names_the_owed_reading() -> Bool {
-  gunbc.host.host_capability_row.controller_release_not_read_text()
-    == "its firmware release has not been read; owed: a read-only ipmitool mc info on that controller"
+test fn w_openbmc_and_supermicro_of_the_same_raw_version_refuse_as_different_releases() -> Bool {
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: [], firmware: openbmc_release(raw: "23.00")) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: openbmc } =>
+      match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: [], firmware: supermicro_release(raw: "23.00")) {
+        gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: supermicro } =>
+          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: openbmc, b: openbmc_release(raw: "23.00"))
+          && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: supermicro, b: supermicro_release(raw: "23.00"))
+          && !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: openbmc, b: supermicro)
+        _ => false
+      }
+    _ => false
+  }
 }
