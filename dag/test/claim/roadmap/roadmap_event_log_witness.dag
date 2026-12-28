@@ -440,7 +440,14 @@ test fn a_bound_result_is_refused_for_a_second_answer_a_foreign_claim_or_another
   let c1 = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let c2 = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: legacy("lead@gunb.ai") , grain: Pathless }, parent: Present { value: c1.id }, author: human_principal(), at: "t2")
   let failed = ev(kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: c1.id, outcome: evlog_failed_outcome() }, parent: Present { value: c2.id }, author: fabric, at: "t3")
-  let revised = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed], binding: evlog_binding(claim: c1.id), outcome: evlog_published_outcome()), step: "result-duplicate")
+  let published = test.claim.roadmap.roadmap_event_log_witness.ev(kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: c1.id, outcome: test.claim.roadmap.roadmap_event_log_witness.evlog_published_outcome() }, parent: std.optional.Present { value: failed.id }, author: fabric, at: "t4")
+  let ending_after_failure = match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed], binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_event_log_witness.evlog_published_outcome()) {
+    gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: _ } => true
+    gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: _, reason: _ } => false
+  }
+  let differing_failure = test.claim.roadmap.roadmap_event_log_witness.evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed], binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultVerificationFailed { head: "52c56a8" as std.types.NonEmptyStr, cause: "a different verdict" as std.types.NonEmptyStr }), step: "result-duplicate")
+  let second_ending = test.claim.roadmap.roadmap_event_log_witness.evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed, published], binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "the person asked for the work back" as std.types.NonEmptyStr }), step: "result-duplicate")
   let reclaimed = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed], binding: evlog_binding(claim: c2.id), outcome: evlog_failed_outcome()), step: "result-duplicate")
   let other_identity = "rn_FIXTURE_OTHER_NODE" as gunbc.planning.piece.MintedIdentity
   let b1 = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: other_identity, author: human_principal(), parent: none, kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, recorded_at: "t1" })
@@ -452,7 +459,7 @@ test fn a_bound_result_is_refused_for_a_second_answer_a_foreign_claim_or_another
   let foreign_claim = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, b1], binding: evlog_binding(claim: b1.id), outcome: evlog_failed_outcome()), step: "result-claim")
   let fork = ev(kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a writer who never saw the second claim" as std.types.NonEmptyStr }, parent: Present { value: c1.id }, author: fabric, at: "t2")
   let forked = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, fork], binding: evlog_binding(claim: c1.id), outcome: evlog_failed_outcome()), step: "result-history")
-  revised && reclaimed && elsewhere && absent_claim && not_a_claim && foreign_claim && forked
+  ending_after_failure && differing_failure && second_ending && reclaimed && elsewhere && absent_claim && not_a_claim && foreign_claim && forked
 }
 
 test fn progress_actor_does_not_replace_the_committed_holder() -> Bool {
