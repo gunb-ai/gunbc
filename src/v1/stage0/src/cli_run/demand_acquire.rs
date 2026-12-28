@@ -205,11 +205,21 @@ pub(crate) fn lossy_key_reason(path: &Path) -> Option<String> {
     None
 }
 
+/// THE REASON FOR A PATH AS THE KEY HOLDS IT: an absolute path is narrowed to the part BELOW
+/// the workspace root first -- the resolved form of the root is compared too, so a place reached
+/// through a link strips the same way -- and only then is the ONE rule asked; a place outside
+/// the workspace keeps its whole path, a relative path is asked as given. The single funnel:
+/// nobody else asks the rule about an absolute path.
+pub(crate) fn reason_under_root(path: &Path) -> Option<String> {
+    let ws = super::process_workspace_root();
+    lossy_key_reason(&name_under_root(path, &ws))
+}
+
 /// The guard every route to the recorder passes: where a fact would be recorded, a path the rule
 /// refuses marks the read set as publishable by nothing, with the path as the reason. The fact
 /// still goes where facts go -- a refusal that records nothing leaves the decision unrecorded.
 pub(crate) fn guard_lossless_key(path: &Path) {
-    if let Some(reason) = lossy_key_reason(path) {
+    if let Some(reason) = reason_under_root(path) {
         mark_read_set_unpublishable(&reason);
     }
 }
@@ -222,13 +232,7 @@ pub(crate) fn guard_lossless_key(path: &Path) {
 /// a native probe, a binary-slice lookup, a roster enumeration) stay cold as on main: the
 /// recorder's mark above is what stops such a read set publishing, on every route.
 pub(crate) fn refuse_unholdable_name(where_: &str, path: &Path) -> Result<(), String> {
-    // ONE PLACE THE NARROWING: an absolute path is asked about the part BELOW the workspace
-    // root, which is what the key holds; a place outside the workspace keeps its whole path.
-    // The resolved form of the workspace root is compared too, so a place reached through a
-    // link strips the same way. A relative path is asked as given.
-    let ws = super::process_workspace_root();
-    let asked = name_under_root(path, &ws);
-    match lossy_key_reason(&asked) {
+    match reason_under_root(path) {
         Some(reason) => Err(format!("{where_} refuses {}: {reason}", path.display())),
         None => Ok(()),
     }
@@ -1972,6 +1976,21 @@ mod tests {
             ))
             .is_some(),
             "a backslash below the workspace root is still refused"
+        );
+        // An ODD FOLDER ABOVE the given root is none of the key's business: the narrowing
+        // gives the part below it, and the rule finds no reason there.
+        assert_eq!(
+            super::name_under_root(Path::new("/we\\ird/ws/dag/a.dag"), Path::new("/we\\ird/ws")),
+            Path::new("dag/a.dag"),
+            "the odd folder above the given root must not survive the narrowing"
+        );
+        assert!(
+            super::lossy_key_reason(&super::name_under_root(
+                Path::new("/we\\ird/ws/dag/a.dag"),
+                Path::new("/we\\ird/ws"),
+            ))
+            .is_none(),
+            "a backslash above the workspace root gives no reason through the narrowing"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -12655,14 +12655,15 @@ pub(crate) fn load_program(
     workspace_root: &std::path::Path,
 ) -> Result<LoadedProgram, LoadEntryRefusal> {
     // A SOURCE NAME THE KEY CANNOT HOLD IS REFUSED HERE, at the entry, typed and naming the
-    // file, BEFORE the store lookup and before any fold: the warm answer is keyed by the entry's
-    // spelling, and a folded spelling could hand back the CLEAN twin's program without the
-    // supplied file ever being consulted.
+    // file, BEFORE the store lookup and before any fold. The rule is asked about the path as
+    // the key holds it (the part below the workspace root), so an ordinary checkout standing
+    // under a backslash-named folder is served as on main. The store keys on the entry's raw
+    // spelling, so no folded spelling can answer with another file's program.
     for spelled in match &entry {
         ProgramEntry::Path(path) => vec![std::path::PathBuf::from(path)],
         ProgramEntry::Read { source, .. } => vec![std::path::PathBuf::from(&source.path)],
     } {
-        if let Some(reason) = demand_acquire::lossy_key_reason(&spelled) {
+        if let Some(reason) = demand_acquire::reason_under_root(&spelled) {
             return Err(LoadEntryRefusal::Resolve(
                 EntryResolveRefusal::ResolveInfrastructure {
                     message: format!("the entry cannot be loaded: {reason}"),
