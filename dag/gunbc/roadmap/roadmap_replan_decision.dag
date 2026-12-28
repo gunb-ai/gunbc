@@ -60,6 +60,22 @@ fn rd_children_idents(children: std.types.List<String>) -> std.types.List<gunbc.
   fold(children, init: gunbc.roadmap.roadmap_replan_decision.rd_no_children(), f: (acc, child) => concat(acc, [child as gunbc.planning.piece.MintedIdentity]))
 }
 
+fn rd_count_equal_in(xs: std.types.List<String>, item: String) -> Int {
+  fold(xs, init: 0, f: (acc, e) => if e == item { acc + 1 } else { acc })
+}
+
+fn rd_split_children_distinct(first_child: String, second_child: String, further: std.types.List<String>) -> Bool {
+  if first_child == second_child {
+    false
+  } else if gunbc.roadmap.roadmap_replan_decision.rd_count_equal_in(xs: further, item: first_child) > 0 {
+    false
+  } else if gunbc.roadmap.roadmap_replan_decision.rd_count_equal_in(xs: further, item: second_child) > 0 {
+    false
+  } else {
+    fold(further, init: true, f: (acc, e) => acc && gunbc.roadmap.roadmap_replan_decision.rd_count_equal_in(xs: further, item: e) <= 1)
+  }
+}
+
 fn replan_decision_outcome_payload(outcome: gunbc.roadmap.roadmap_replan_decision.ReplanDecisionOutcome) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match outcome {
     gunbc.roadmap.roadmap_replan_decision.BriefCorrected { revision, cause, admitted_again } => [
@@ -251,11 +267,16 @@ fn rd_outcome(word: String, payload: extdeps.languages.json.emit.JsonValue) -> g
             match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "second_child") {
               gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: second_child } =>
                 match gunbc.roadmap.roadmap_replan_decision.rd_strings(obj: payload, key: "further_children") {
-                  gunbc.roadmap.roadmap_replan_decision.RdStringsOk { values: children } => gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.Split {
-                    first_child: first_child as gunbc.planning.piece.MintedIdentity,
-                    second_child: second_child as gunbc.planning.piece.MintedIdentity,
-                    further_children: gunbc.roadmap.roadmap_replan_decision.rd_children_idents(children: children),
-                  } }
+                  gunbc.roadmap.roadmap_replan_decision.RdStringsOk { values: children } =>
+                    if gunbc.roadmap.roadmap_replan_decision.rd_split_children_distinct(first_child: first_child, second_child: second_child, further: children) {
+                      gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.Split {
+                        first_child: first_child as gunbc.planning.piece.MintedIdentity,
+                        second_child: second_child as gunbc.planning.piece.MintedIdentity,
+                        further_children: gunbc.roadmap.roadmap_replan_decision.rd_children_idents(children: children),
+                      } }
+                    } else {
+                      gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a split names one child twice" }
+                    }
                   gunbc.roadmap.roadmap_replan_decision.RdStringsFault => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a split names a further child that is not a word, or an empty one" }
                 }
               _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a split names no second child" }
