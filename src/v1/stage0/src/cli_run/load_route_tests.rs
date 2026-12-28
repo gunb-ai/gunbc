@@ -1,6 +1,6 @@
 use super::demand_acquire::{
-    read_set_collect_begin, read_set_collect_take, with_read_facts, CustomRootDuplicate,
-    DemandAcquisition,
+    read_set_collect_begin, read_set_collect_take, read_set_record_acquired, with_read_facts,
+    CustomRootDuplicate, DemandAcquisition,
 };
 use super::{
     load_program, run_claim_route, witness_layer_roots, workspace_root, ClaimMemberOutcome,
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 static FIXTURE: AtomicUsize = AtomicUsize::new(0);
-static COLLECTOR: Mutex<()> = Mutex::new(());
+pub(crate) static COLLECTOR: Mutex<()> = Mutex::new(());
 
 struct Package {
     dir: PathBuf,
@@ -2162,4 +2162,53 @@ fn an_entry_named_with_a_backslash_is_refused_after_its_clean_twin_is_warm() {
     )
     .expect("the clean entry resolves again");
     assert!(stored(&replay), "the clean program replays from the store");
+    // The MARKED arm of the same control: a resolve whose read set carries a second,
+    // different observation of one fact is marked, publishes nothing, and the next clean
+    // resolve publishes. The collision is recorded into the collection the resolve adopts.
+    let marked_package = Package::create("zz_load_foldmarked");
+    marked_package.shared(7);
+    marked_package.consumer("b");
+    read_set_collect_begin();
+    read_set_record_acquired(None, "file", "dag/two.dag", Some("sha256:first"));
+    read_set_record_acquired(None, "file", "dag/two.dag", Some("sha256:second"));
+    let marked = load_program(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&marked_package.rel("b.dag")),
+        &["b_holds".to_string()],
+        Some(marked_package.store.as_path()),
+        &workspace_root(),
+    );
+    let _ = read_set_collect_take();
+    match marked {
+        Ok(loaded) => panic!(
+            "MARKED_PUBLISHED: a resolve whose set carried a second, different observation of \
+             one fact answered anyway (stored={})",
+            stored(&loaded)
+        ),
+        Err(refusal) => {
+            let said = refusal.to_string();
+            assert!(
+                said.contains("the read set can key no program"),
+                "the marked set refused with a different sentence: {said}"
+            );
+        }
+    }
+    assert_eq!(
+        store_program_records(marked_package.store.as_path()),
+        0,
+        "MARKED_PUBLISHED: the marked resolve left a record in the store"
+    );
+    let after_mark = load_program(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&marked_package.rel("b.dag")),
+        &["b_holds".to_string()],
+        Some(marked_package.store.as_path()),
+        &workspace_root(),
+    )
+    .expect("the marked resolve poisoned nothing: the clean entry resolves again");
+    assert!(
+        store_program_records(marked_package.store.as_path()) > 0,
+        "AFTER_MARKED_BLOCKED: the marked resolve kept this clean resolve from publishing"
+    );
+    let _ = after_mark;
 }

@@ -150,9 +150,13 @@ pub(crate) fn read_set_replay(reads: &AcquiredReads) {
 }
 
 /// Start collecting every read-set fact this process records, until [`read_set_collect_take`].
+/// A collection already running is KEPT: a fact marked into it by an earlier acquire on this
+/// thread survives the resolve that adopts it, so a marked set can never be diluted to publish.
 pub(crate) fn read_set_collect_begin() {
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
-        *slot = Some(AcquiredReads::default());
+        if slot.is_none() {
+            *slot = Some(AcquiredReads::default());
+        }
     }
 }
 
@@ -409,7 +413,12 @@ fn read_set_record_to(
     read_set_record_acquired(out, kind, path, observation.as_deref());
 }
 
-fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>) {
+pub(crate) fn read_set_record_acquired(
+    out: Option<String>,
+    kind: &str,
+    path: &str,
+    listing: Option<&str>,
+) {
     READ_FACT_FRAMES.with(|frames| {
         for frame in frames.borrow_mut().iter_mut() {
             frame.insert(kind, path, listing);
@@ -696,7 +705,7 @@ fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<S
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
     let anchored = workspace_anchored(&super::process_workspace_root(), Path::new(path));
     guard_lossless_key(&anchored);
-    let rel = super::workspace_relative_entry_path(&anchored.to_string_lossy());
+    let rel = super::workspace_relative_entry_path(path);
     let content = read_source_snapshot(&anchored, &rel)
         .map_err(|e| EntryResolveRefusal::ResolveInfrastructure {
             message: format!("failed to read entry {path}: {e}"),
@@ -5210,6 +5219,11 @@ mod sc267_admission_twin_tests {
     }
     #[test]
     fn a_fact_observed_twice_with_different_bytes_publishes_nothing_and_replay_keeps_the_mark() {
+        // The same ordering mutex the load-route tests take around the process-wide collector:
+        // this test marks it, and a parallel resolve must not see that mark.
+        let _held = super::super::load_route_tests::COLLECTOR
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let ((), reads) = super::with_read_facts(|| {
             super::read_set_record_acquired(None, "file", "dag/two.dag", Some("sha256:first"));
             super::read_set_record_acquired(None, "file", "dag/two.dag", Some("sha256:second"));

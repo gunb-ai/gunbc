@@ -343,14 +343,21 @@ pub(super) fn program_scope(
     let mut h = Sha256::new();
     field(&mut h, KEY_TAG);
     field(&mut h, b"scope");
-    field(&mut h, workspace_root.to_string_lossy().as_bytes());
+    // The link referents of a record are stored relative to the RESOLVED workspace, so the
+    // scope keys that place too: a spelled root whose link moved to another checkout answers
+    // under its own scope, never with the program the old referent published. Bytes, not lossy
+    // text -- a place that cannot be written losslessly still keys itself exactly.
+    let (spelled, resolved) = scope_workspace_fields(workspace_root);
+    field(&mut h, &spelled);
+    field(&mut h, b"resolved");
+    field(&mut h, &resolved);
     h.update((source_roots.len() as u64).to_le_bytes());
     for root in source_roots {
         field(
             &mut h,
             super::demand_acquire::canonical_under_workspace(workspace_root, Path::new(root))
-                .to_string_lossy()
-                .as_bytes(),
+                .as_os_str()
+                .as_encoded_bytes(),
         );
     }
     Ok(finish_scope(
@@ -361,6 +368,19 @@ pub(super) fn program_scope(
         entry_file,
         functions,
     ))
+}
+
+/// The workspace root as the scope keys it: spelled exactly, and resolved where that
+/// differs. Testable with a given root, as `name_under_root` is.
+pub(crate) fn scope_workspace_fields(workspace_root: &Path) -> (Vec<u8>, Vec<u8>) {
+    (
+        workspace_root.as_os_str().as_encoded_bytes().to_vec(),
+        std::fs::canonicalize(workspace_root)
+            .unwrap_or_else(|_| workspace_root.to_path_buf())
+            .as_os_str()
+            .as_encoded_bytes()
+            .to_vec(),
+    )
 }
 
 /// Both scope tags use the same ordered invocation fields and compiler slot.
@@ -1795,6 +1815,31 @@ mod key_algebra_tests {
         let two = scope(&s.0, "sha256:aaaa", &["serve", "helper"]);
         assert_ne!(one.scope, two.scope);
         assert_ne!(one.slot, two.slot);
+        // THE WORKSPACE PLACE MOVES THE SCOPE AXIS TOO: a record stores its link referents
+        // relative to the RESOLVED workspace, so the same spelled root -- a link -- aimed first
+        // at one checkout and then at another is two scopes (one holding a program with the
+        // other's old bytes can never answer warm); the same target is one scope.
+        let ws = s.0.join("ws");
+        let first_folder = s.0.join("A");
+        let second_folder = s.0.join("B");
+        std::fs::create_dir_all(&first_folder).unwrap();
+        std::fs::create_dir_all(&second_folder).unwrap();
+        std::os::unix::fs::symlink(&first_folder, &ws).unwrap();
+        let at_first = scope(&ws, "sha256:aaaa", &["serve"]);
+        std::fs::remove_file(&ws).unwrap();
+        std::os::unix::fs::symlink(&second_folder, &ws).unwrap();
+        let at_second = scope(&ws, "sha256:aaaa", &["serve"]);
+        assert_ne!(
+            at_first.scope, at_second.scope,
+            "the same spelled root linked first to A then to B must give two scopes"
+        );
+        std::fs::remove_file(&ws).unwrap();
+        std::os::unix::fs::symlink(&second_folder, &ws).unwrap();
+        assert_eq!(
+            at_second.scope,
+            scope(&ws, "sha256:aaaa", &["serve"]).scope,
+            "the same target must answer with the same scope"
+        );
     }
 
     /// THE MANIFEST ROUND-TRIPS, and a manifest of another compiler or with a flipped observation does not

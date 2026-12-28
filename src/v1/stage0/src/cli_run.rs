@@ -2511,14 +2511,6 @@ fn resolve_process_workspace_root() -> (PathBuf, WorkspaceRootBasis) {
     (discovered, WorkspaceRootBasis::Discovered)
 }
 
-/// Repo-relative path under [`process_workspace_root`]. Fail-closed: returns a typed refusal
-/// when `path` is not under the runtime root — never widens to cwd-relative or absolute keys.
-///
-/// Authority: modeled by `gunbc.cli_run_repo_grant` (`cli_run_repo_path_admissible`);
-/// witness: `dag/test/claim/cli_run_repo_grant_witness.dag`.
-/// 🟡 dissolve-on: HAND-RUST gate retires when cli_run.rs Chunk F lands
-/// (docs/plans/cli-run-reconcile-defork.md) — refusal becomes the located
-/// `std.access.AccessDecision::Deny` from the single grant policy, not a parallel string check.
 /// THE ONE STRIP: the part of a path below the workspace root, in its GIVEN or its RESOLVED
 /// form, or none. Admission, the key builders and the recorder all strip through this function,
 /// so a path below the checkout answers the same way everywhere -- including a checkout reached
@@ -2538,6 +2530,14 @@ pub(crate) fn part_below_workspace_root<'a>(
     None
 }
 
+/// Repo-relative path under [`process_workspace_root`]. Fail-closed: returns a typed refusal
+/// when `path` is not under the runtime root — never widens to cwd-relative or absolute keys.
+///
+/// Authority: modeled by `gunbc.cli_run_repo_grant` (`cli_run_repo_path_admissible`);
+/// witness: `dag/test/claim/cli_run_repo_grant_witness.dag`.
+/// 🟡 dissolve-on: HAND-RUST gate retires when cli_run.rs Chunk F lands
+/// (docs/plans/cli-run-reconcile-defork.md) — refusal becomes the located
+/// `std.access.AccessDecision::Deny` from the single grant policy, not a parallel string check.
 fn repo_relative_path(path: &Path) -> Result<String, String> {
     let ws = process_workspace_root();
     // STRIP FIRST, REWRITE ONLY THE RESULT: the unchanged path goes to the one strip function
