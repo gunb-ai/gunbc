@@ -175,9 +175,12 @@ test fn a_fill_needs_both_its_grant_and_its_share() -> Bool {
     && fill_label(threads: test.claim.fabric.fabric_grant_issuance_witness.exhausted_threads, watts: 60) == "grant refused"
 }
 
+fn empty_batch(from: WattOutcome, at: std.types.EpochSecs) -> WattOutcome {
+  after(outcome: from, next: b => product.capacity.delegated_budget.draw_all(budget: b, wanted: [], at: at, term_seconds: long))
+}
+
 test fn neither_a_batch_nor_a_reading_may_be_dated_before_the_budget() -> Bool {
   let moved = after(outcome: two_hosts(law: std.resource_release_law.QuiescenceRequired, term: long), next: b => product.capacity.delegated_budget.return_share(budget: b, share: "host a", reason: "done", at: 5))
-  let empty = fn(at: std.types.EpochSecs) { after(outcome: moved, next: b => product.capacity.delegated_budget.draw_all(budget: b, wanted: [], at: at, term_seconds: long)) }
   committed(outcome: moved, at: 5) == 40 && committed(outcome: moved, at: 4) == -2
-    && advanced(outcome: empty(5)) && !advanced(outcome: empty(4))
+    && advanced(outcome: empty_batch(from: moved, at: 5)) && !advanced(outcome: empty_batch(from: moved, at: 4))
 }
