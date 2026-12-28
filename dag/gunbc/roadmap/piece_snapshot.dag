@@ -48,10 +48,32 @@ fn deliveries(item: Item, pulls: std.types.List<Pull>) -> std.types.List<Pull> {
   filter(pulls, pr => pr.merged > 0 && named(pr: pr, id: item.piece.id as String, finishes: false))
 }
 
+fn queued(item: Item) -> Bool { item.history.state == "finished" || item.history.state == "judging" }
+
+fn delivery_changed(item: Item, pulls: std.types.List<Pull>) -> Bool {
+  let judged = gunbc.roadmap.piece_history.strings(doc: item.history.finish, key: "merges")
+  let merged = deliveries(item: item, pulls: pulls)
+  count(judged) != count(merged) || any(merged, pr => !any(judged, m => m == pr.commit))
+}
+
+fn upstream(items: std.types.List<Item>, found: std.types.List<Item>, budget: Int) -> std.types.List<Item> {
+  let more = filter(items, i => !any(found, f => f.piece.id == i.piece.id) && any(found, f => any(f.piece.needs, n => n == i.piece.id)))
+  if budget <= 0 || count(more) == 0 { found } else { upstream(items: items, found: concat(found, more), budget: budget - 1) }
+}
+
+fn paused_by(items: std.types.List<Item>, item: Item) -> std.types.List<String> {
+  let refused = filter(items, i => i.history.state != "accepted" && (i.history.verdict == "reject" || i.history.verdict == "revoked"))
+  if count(refused) == 0 { [] }
+  else {
+    let above = upstream(items: items, found: [item], budget: count(items))
+    map(filter(refused, i => i.piece.id != item.piece.id && any(above, a => a.piece.id == i.piece.id)), i => i.piece.id as String)
+  }
+}
+
 fn finish_order(item: Item, pulls: std.types.List<Pull>) -> Int {
   let id = item.piece.id as String
   let merged = filter(deliveries(item: item, pulls: pulls), pr => pr.merged > item.history.after_merge)
-  if backlog(item: item) || changed(item: item) || count(item.piece.checks) == 0 || item.history.state != "started" || !any(merged, pr => named(pr: pr, id: id, finishes: true))
+  if backlog(item: item) || changed(item: item) || count(item.piece.checks) == 0 || (item.history.state != "started" && !(queued(item: item) && delivery_changed(item: item, pulls: pulls))) || !any(merged, pr => named(pr: pr, id: id, finishes: true))
     || any(pulls, pr => pr.merged == 0 && named(pr: pr, id: id, finishes: false)) { 0 }
   else { fold(merged, init: 0, f: (last, pr) => if pr.merged > last { pr.merged } else { last }) }
 }
@@ -69,7 +91,7 @@ fn backlog(item: Item) -> Bool {
   item.history.state == "started" && gunbc.roadmap.piece_history.text(doc: item.history.saved, key: "main") == ""
 }
 
-fn export_item(item: Item) -> extdeps.languages.json.emit.JsonValue {
+fn export_item(item: Item, items: std.types.List<Item>) -> extdeps.languages.json.emit.JsonValue {
   let h = item.history
   extdeps.languages.json.emit.json_object(members: concat(gunbc.roadmap.piece_history.requirements(p: item.piece), [
     gunbc.roadmap.piece_history.list_member(key: "dependencies", values: map(item.piece.needs, n => n as String)),
@@ -80,6 +102,7 @@ fn export_item(item: Item) -> extdeps.languages.json.emit.JsonValue {
     gunbc.roadmap.piece_history.integer_member(key: "after_merge", n: h.after_merge),
     gunbc.roadmap.piece_history.integer_member(key: "sequence", n: gunbc.roadmap.piece_history.number(doc: h.finish, key: "sequence")),
     gunbc.roadmap.piece_history.list_member(key: "merges", values: gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges")),
+    gunbc.roadmap.piece_history.list_member(key: "paused_by", values: paused_by(items: items, item: item)),
     gunbc.roadmap.piece_history.string_member(key: "last_verdict", value: h.verdict),
     gunbc.roadmap.piece_history.list_member(key: "missing", values: h.missing),
   ]))
@@ -91,7 +114,7 @@ fn document(snapshot: Snapshot) -> extdeps.languages.json.emit.JsonValue {
     gunbc.roadmap.piece_history.string_member(key: "main", value: snapshot.main),
     gunbc.roadmap.piece_history.integer_member(key: "max_ahead", n: gunbc.planning.plan.max_ahead),
     gunbc.roadmap.piece_history.list_member(key: "active_results", values: gunbc.planning.plan.active_roots()),
-    extdeps.languages.json.emit.json_kv(key: "pieces", value: extdeps.languages.json.emit.json_array(elements: map(snapshot.items, item => export_item(item: item)))),
+    extdeps.languages.json.emit.json_kv(key: "pieces", value: extdeps.languages.json.emit.json_array(elements: map(snapshot.items, item => export_item(item: item, items: snapshot.items)))),
     extdeps.languages.json.emit.json_kv(key: "prs", value: extdeps.languages.json.emit.json_array(elements: map(snapshot.pulls, pr => pull_json(pr: pr)))),
   ])
 }

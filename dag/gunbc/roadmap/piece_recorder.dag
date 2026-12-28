@@ -96,9 +96,10 @@ fn finish(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, index: Int) -> 
 
 fn queue_head(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {
   let position = gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "sequence")
-  position >= 0 && !any(ctx.snapshot.items, other => other.piece.id != item.piece.id
-    && (other.history.state == "finished" || other.history.state == "judging")
-    && gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence") <= position)
+  position >= 0 && count(gunbc.roadmap.piece_snapshot.paused_by(items: ctx.snapshot.items, item: item)) == 0
+    && !any(ctx.snapshot.items, other => other.piece.id != item.piece.id && gunbc.roadmap.piece_snapshot.queued(item: other)
+      && gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence") <= position
+      && count(gunbc.roadmap.piece_snapshot.paused_by(items: ctx.snapshot.items, item: other)) == 0)
 }
 
 fn lease(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
