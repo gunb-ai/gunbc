@@ -1034,6 +1034,41 @@ fn named_reads_lie_within_the_hold(route: std.types.List<v2.std.operation_realiz
   }
 }
 
+type OwnHoldWindow { acquired: Int, released: Int }
+
+fn own_hold_window(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.Optional<OwnHoldWindow> {
+  let holds = ordinals_where(route: route, keep: is_hold_write)
+  match holds.last() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: released } =>
+      match filter(holds, o => o < released).last() {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: acquired } => std.optional.Present { value: OwnHoldWindow { acquired: acquired, released: released } }
+      }
+  }
+}
+
+fn named_reads_lie_within_the_own_hold(route: std.types.List<v2.std.operation_realization.DispatchRecord>, name: String) -> Bool {
+  match own_hold_window(route: route) {
+    std.optional.Absent => false
+    std.optional.Present { value: window } => {
+      let reads = ordinals_where(route: route, keep: fn(r) { operation_name(r: r) == name })
+      !is_empty(reads) && all(reads, o => window.acquired < o && o < window.released)
+    }
+  }
+}
+
+fn named_read_follows_within_the_own_hold(route: std.types.List<v2.std.operation_realization.DispatchRecord>, after: String, name: String) -> Bool {
+  match own_hold_window(route: route) {
+    std.optional.Absent => false
+    std.optional.Present { value: window } => {
+      let earlier = ordinals_where(route: route, keep: fn(r) { operation_name(r: r) == after })
+      let later = ordinals_where(route: route, keep: fn(r) { operation_name(r: r) == name })
+      any(later, o => window.acquired < o && o < window.released && any(earlier, e => e < o))
+    }
+  }
+}
+
 fn no_controller_call_outlives_the_hold(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
   match ordinals_where(route: route, keep: is_hold_write).last() {
     Present { value: released } => all(ordinals_where(route: route, keep: is_controller_call), o => o < released)
@@ -1082,6 +1117,7 @@ test fn the_closing_diagnostics_are_taken_while_the_unit_hold_is_held() -> Bool 
         && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached")
         && named_reads_lie_within_the_hold(route: route, name: "redfish.Http.GetResourceByPath")
         && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.MasterWriteReadAuthenticated")
+        && named_read_follows_within_the_own_hold(route: route, after: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached", name: "diagnostic.ipmi.Tool.MasterWriteReadAuthenticated")
         && no_controller_call_outlives_the_hold(route: route)
     _ => false
   }
@@ -1108,9 +1144,11 @@ test fn a_recovered_dead_holder_still_takes_its_closing_diagnostics() -> Bool {
     Present { value: v2.std.witness_evaluation.WitnessReturned { value: bundle, route } } =>
       !string_contains(s: bundle.outcome, pattern: "is held by")
         && closing_was_read(v: bundle.sel_after)
-        && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SelListAuthenticatedCached")
-        && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached")
-        && named_reads_lie_within_the_hold(route: route, name: "redfish.Http.GetResourceByPath")
+        && count_named(route: route, name: "diagnostic.ipmi.Tool.SelListAuthenticatedCached") >= 2
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.SelListAuthenticatedCached")
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached")
+        && named_reads_lie_within_the_own_hold(route: route, name: "redfish.Http.GetResourceByPath")
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.MasterWriteReadAuthenticated")
         && no_controller_call_outlives_the_hold(route: route)
     _ => false
   }
