@@ -1927,12 +1927,20 @@ fn roadmap_retired_identities_step(
   }
 }
 
-fn roadmap_revocation_names_live_acceptance(envs: std.types.List<RoadmapEventEnvelope>, receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
+type RoadmapAcceptanceHistoryAdmission
+  = AcceptanceHistoryAdmitted
+  | AcceptanceHistoryRefused
+  | AcceptanceHistoryUnreadable { detail: String }
+
+fn roadmap_acceptance_history_admission(envs: std.types.List<RoadmapEventEnvelope>, line: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent) -> RoadmapAcceptanceHistoryAdmission {
   match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: envs) {
-    std.optional.Absent => false
+    std.optional.Absent => AcceptanceHistoryUnreadable { detail: "the events written for this node do not order into one line after another" }
     std.optional.Present { value: rows } => match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: map(rows, row => row.line)) {
-      std.optional.Absent => false
-      std.optional.Present { value: state } => gunbc.roadmap.roadmap_model.receipt_present_exact(receipts: state.live, receipt: receipt)
+      std.optional.Absent => AcceptanceHistoryUnreadable { detail: "the acceptances and revocations already written for this node do not replay" }
+      std.optional.Present { value: state } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: state, event: line) {
+        std.optional.Absent => AcceptanceHistoryRefused
+        std.optional.Present { value: _ } => AcceptanceHistoryAdmitted
+      }
     }
   }
 }
@@ -2025,11 +2033,22 @@ fn roadmap_event_admitted_after(envs: std.types.List<RoadmapEventEnvelope>, even
     }
     AcceptanceRecordedEvent { receipt, evidence } =>
       match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_hands_name_one_pull_request(receipt: receipt, evidence: evidence) {
-        std.optional.Absent => true
         std.optional.Present { value: _ } => false
+        std.optional.Absent => match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_history_admission(
+          envs: envs, line: gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: receipt)) {
+          gunbc.roadmap.roadmap_event_log.AcceptanceHistoryAdmitted => true
+          _ => false
+        }
       }
-    AcceptanceRevokedEvent { receipt, disposition: _, revoked_by: _, revoked_on: _, reason: _ } =>
-      gunbc.roadmap.roadmap_event_log.roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt)
+    AcceptanceRevokedEvent { receipt, disposition, revoked_by, revoked_on, reason } =>
+      match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_history_admission(
+        envs: envs,
+        line: gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_revocation(facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
+          receipt: receipt, disposition: disposition, reason: reason as std.types.NonEmptyStr,
+          revoked_by: revoked_by as std.types.NonEmptyStr, revoked_on: revoked_on as std.types.NonEmptyStr })) {
+        gunbc.roadmap.roadmap_event_log.AcceptanceHistoryAdmitted => true
+        _ => false
+      }
     PieceTransition { action: _, payload: _ } => false
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => true
     RedTreeRecorded { observation: ob } => gunbc.roadmap.roadmap_status.red_observation_holds(o: ob) && roadmap_node_accepted_without_red_tree(envs: envs)
