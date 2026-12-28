@@ -71,8 +71,12 @@ fn factory_merge_guarded_check_name() -> std.optional.Optional<std.types.NonEmpt
   }
 }
 
+fn factory_merge_commit_id_holds(head_sha: std.types.CommitSha) -> Bool {
+  std.types.commit_sha_text_holds(head: head_sha) && head_sha != extdeps.git.hooks.zero_sha
+}
+
 fn factory_merge_head_answer(head_sha: std.types.CommitSha) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeStepAnswer {
-  if std.types.commit_sha_text_holds(head: head_sha) { gunbc.roadmap.roadmap_factory_merge.StepPassed }
+  if gunbc.roadmap.roadmap_factory_merge.factory_merge_commit_id_holds(head_sha: head_sha) { gunbc.roadmap.roadmap_factory_merge.StepPassed }
   else { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: gunbc.roadmap.roadmap_factory_merge.factory_merge_head_refusal_rule } }
 }
 
@@ -185,8 +189,11 @@ fn factory_merge_changed_answer(changed: gunbc.roadmap.roadmap_factory_merge.Mer
 }
 
 fn factory_merge_check_state_at_head(name: std.types.NonEmptyStr, head_sha: std.types.CommitSha, checks: std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeCheckReading>) -> gunbc.roadmap.roadmap_factory_merge.MergeCheckState {
-  let reported = filter(checks, reading => reading.name == name && reading.head_sha == head_sha)
-  if count(reported) == 0 { gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported }
+  let named = filter(checks, reading => reading.name == name)
+  let reported = filter(named, reading => reading.head_sha == head_sha)
+  if count(named) == 0 { gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported }
+  else if any(named, reading => !gunbc.roadmap.roadmap_factory_merge.factory_merge_commit_id_holds(head_sha: reading.head_sha)) { gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable }
+  else if count(reported) == 0 { gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported }
   else if any(reported, reading => reading.state == gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed) { gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed }
   else if any(reported, reading => reading.state == gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable) { gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable }
   else if any(reported, reading => reading.state == gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning) { gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning }
@@ -255,7 +262,7 @@ fn factory_merge_decision(inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMer
 fn factory_merge_after(expected_head_sha: std.types.CommitSha, reading: gunbc.roadmap.roadmap_factory_merge.MergeSendReading) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeAfterAnswer {
   match reading {
     gunbc.roadmap.roadmap_factory_merge.MergedAt { head_sha: merged_head_sha } =>
-      if !std.types.commit_sha_text_holds(head: merged_head_sha) || !std.types.commit_sha_text_holds(head: expected_head_sha) { gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: "merged answer unreadable" } }
+      if !gunbc.roadmap.roadmap_factory_merge.factory_merge_commit_id_holds(head_sha: merged_head_sha) || !gunbc.roadmap.roadmap_factory_merge.factory_merge_commit_id_holds(head_sha: expected_head_sha) { gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: "merged answer unreadable" } }
       else if merged_head_sha == expected_head_sha { gunbc.roadmap.roadmap_factory_merge.MergedAtOurHead { head_sha: merged_head_sha } }
       else { gunbc.roadmap.roadmap_factory_merge.MergedAtOtherHead { expected: expected_head_sha, actual: merged_head_sha } }
     gunbc.roadmap.roadmap_factory_merge.StillOpen => gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: "still open" }
