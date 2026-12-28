@@ -73,11 +73,24 @@ fn emit_slice_unit_doc(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.layou
   std.layout.doc_text(text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: live_deploy_slice_unit_file(spec: spec)))
 }
 
+data user_manager_runtime_dir_env: std.types.NonEmptyStr = "XDG_RUNTIME_DIR"
+
+data user_manager_bus_address_env: std.types.NonEmptyStr = "DBUS_SESSION_BUS_ADDRESS"
+
+fn user_manager_bus_address(runtime_dir: String) -> String {
+  join(["unix:path=", runtime_dir, "/bus"], "")
+}
+
 fn user_manager_environment_directives(uid: Int) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
+  let runtime = concat("/run/user/", to_string(uid))
   [
-    extdeps.systemd.unit_file.Environment { assignment: join(["XDG_RUNTIME_DIR=/run/user/", to_string(uid)], "") as std.types.NonEmptyStr },
-    extdeps.systemd.unit_file.Environment { assignment: join(["DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/", to_string(uid), "/bus"], "") as std.types.NonEmptyStr },
+    extdeps.systemd.unit_file.Environment { assignment: join([user_manager_runtime_dir_env as String, "=", runtime], "") as std.types.NonEmptyStr },
+    extdeps.systemd.unit_file.Environment { assignment: join([user_manager_bus_address_env as String, "=", user_manager_bus_address(runtime_dir: runtime)], "") as std.types.NonEmptyStr },
   ]
+}
+
+fn live_deploy_serve_environment_directives(spec: gunbc.live_deploy.spec.DeploymentSpec, start_path: ServeUnitStartPath, oidc_env: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
+  concat(pair_launch_environment_directives(start_path: start_path, binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary)), concat(user_manager_environment_directives(uid: spec.service.service_uid), oidc_env))
 }
 
 type LiveDeployServeUnitEmission
@@ -192,12 +205,12 @@ fn live_deploy_serve_unit_file_over_listener(
       extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
       extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
       extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root },
-    ], concat(pair_launch_environment_directives(start_path: start_path, binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary)), concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
+    ], concat(live_deploy_serve_environment_directives(spec: spec, start_path: start_path, oidc_env: oidc_env), [
       extdeps.systemd.unit_file.ExecStart { command: live_deploy_serve_unit_execstart(
         svc: svc, ingress: ingress, revision: revision, start_path: start_path,
       ) },
       extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr },
-    ])))),
+    ])),
     install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }

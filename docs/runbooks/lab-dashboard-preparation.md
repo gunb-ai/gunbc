@@ -37,10 +37,10 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 
 `bootstrap` turns a fixed install into the first pair. It requires the fixed executable, checkout and admitted ref to agree with the fixed receipt. It then places that release under `releases/<sha>`, seeds `serving/current`, and links `bin/.gunbc-tree-receipt` through `serving/current/.gunbc-pair-receipt`. It installs the launcher drop-ins and reloads systemd. It is idempotent.
 
-`prepare` changes nothing the running instance uses:
+`prepare` changes nothing the running instance uses. Every step reads first and reuses what already matches the target, so running `prepare` again for the same revision and digest changes nothing (`instance_move_prepare_over`):
 
 1. **Check the candidate.** Its checkout must be clean at the revision and its executable must carry the digest. Then run `stage0 verify-compiler <candidate> <rustc>`, which must match the instance toolchain's `rustc`. On a refusal, rebuild the candidate with locked dependencies.
-2. **Place the release.** The release source is a fresh clone at `releases/<sha>/source`. The executable is hard-linked to `releases/<sha>/gunbc`. Fetch the revision into the instance checkout. Install the attempt-worker helper snapshot under `/opt/gunbc/attempt-system-unit-helpers/<instance>/<revision>`.
+2. **Place the release.** If the release at `releases/<sha>` already verifies (`instance_move_ready`), it is kept. Otherwise the release source is a fresh clone at `releases/<sha>/source` and the executable is hard-linked to `releases/<sha>/gunbc`. The revision is fetched into the instance checkout only if the checkout lacks it. The attempt-worker helper snapshot under `/opt/gunbc/attempt-system-unit-helpers/<instance>/<revision>` is verified first and written only when it does not verify (`gunbc.host.host_effect_realize` `dark_helper_snapshot_over`), so a pinned worker holding it does not block a retry.
 3. **Run the gate and preparation.** The release gate runs from one call site, `gunbc.live_deploy.release_pair_activation_exec` `exec_rehearse_release`. Then `stage0 prepare-programs` runs over every entry the selected release serves. Preparation must report a `prepare-programs: ready <entry> <function> key=<key>` line for every entry, or the move stops. The entries are derived by `gunbc.live_deploy.dashboard_release_programs` `dashboard_release_program_entries`:
 
 | Binary | Entry | Function |
@@ -51,11 +51,12 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 | `bin/gunbc` | `dag/gunbc/live_deploy/release_pair_deliver_cli.dag` | `release_pair_launch_admit_cli` |
 | `bin/gunbc` | `dag/gunbc/roadmap/roadmap_belt_tick_cli.dag` | `belt_observe_once_cli` |
 
-4. **Rehearse the placed release.** `gunbc.live_deploy.startup_rehearsal` `rehearse_deployment_startup` starts every served ingress of the row from `releases/<sha>/gunbc` over `releases/<sha>/source` at the target revision. It listens on private sockets under the instance root, and each ingress must answer. Any refusal fails `prepare`, and the running release keeps serving. The report is written beside the release in `.gunbc-move-rehearsal`.
+4. **Rehearse the placed release.** `gunbc.live_deploy.startup_rehearsal` `rehearse_deployment_startup` starts every served ingress of the row from `releases/<sha>/gunbc` over `releases/<sha>/source` at the target revision. It runs inside the execution lease, as the unit's user, with an emptied environment built from the unit's own `Environment=` lines (`live_deploy_serve_environment_directives`): the user-manager runtime directory and bus point into the rehearsal directory, `HOME` and `TMPDIR` are the rehearsal directory, the launcher-only variables are dropped, and the read-only OIDC config path is kept. A variable or environment file no class covers, or a different running user, refuses the rehearsal and names the cause. Each ingress listens on a private socket and must answer. Any refusal fails `prepare`, and the running release keeps serving. The report is written beside the release in `.gunbc-move-rehearsal`. An admitted report for the same revision and digest is reused by a retry. The directory of the latest failed rehearsal is kept as `<instance root>/startup-rehearsal-failed`, older rehearsal directories are removed, and the refusal names it.
 
-`switch` publishes the release:
+`switch` publishes the release. Its steps are one typed fold (`instance_move_switch_steps`):
 
-1. **Classify workers.** Every active worker is classified by `gunbc.live_deploy.instance_release_move` `instance_move_worker_safety`. A worker pinned to this instance's helper snapshot continues across the restart. Each of these defers the switch with exit 75 and is named in the message:
+1. **Pause the triggers.** The trigger set is derived from the row's emitted install plan: every `.path` and `.timer` unit it installs or starts, less the move's own units (`instance_move_trigger_units`). The active ones are stopped and added to `<instance root>/.gunbc-move-paused-triggers`, which keeps any units an earlier attempt left paused.
+2. **Classify workers.** With the triggers paused, every active worker is classified by `gunbc.live_deploy.instance_release_move` `instance_move_worker_safety`. A worker pinned to this instance's helper snapshot continues across the restart. Each of these defers the switch and is named in the message:
    - an unpinned worker;
    - an unattributable worker;
    - a unit in transition;
@@ -63,9 +64,8 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
    - another writer of the instance;
    - an unobservable manager.
 
-   There is no per-move exemption.
-2. **Record the predecessor.** The predecessor is recorded in the incoming release's `.gunbc-rollback`. The worker classification is written beside it in `.gunbc-move-workers`. When a pinned worker continued across the restart, check that its capture completed: that is the acceptance receipt until a harness can witness it (the frontier `instance_move_mid_work_restart_frontier`).
-3. **Pause the triggers.** The trigger units that were active are recorded in `<instance root>/.gunbc-move-paused-triggers` and stopped.
+   On a deferral the triggers this attempt paused are started again and the record goes back to what it was, then the move exits 75. There is no per-move exemption.
+3. **Record the predecessor.** The predecessor is recorded in the incoming release's `.gunbc-rollback`, unless the selector already names the target. The worker classification is written beside it in `.gunbc-move-workers`. When a pinned worker continued across the restart, check that its capture completed: that is the acceptance receipt until a harness can witness it (the frontier `instance_move_mid_work_restart_frontier`).
 4. **Move the fixed release.** The instance checkout, admitted ref (compare-and-swap from the predecessor) and fixed executable move to the release, and the fixed programs are prepared.
 5. **Install units.** The launcher drop-ins and the attempt-drain unit for the revision are installed, then systemd reloads.
 6. **Publish and restart.** The shared continuation (`gunbc.live_deploy.release_pair_activation_exec` `exec_run_activation_continuation`) publishes the selector and restarts every release-bound unit.
@@ -78,11 +78,15 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 
 Run `confirm` from a clean checkout of the target revision.
 
-`move` runs `prepare`, `switch` and `confirm` in order.
+`move` first reads the instance the way `verify` does (`instance_move_route`):
+
+- The target is already selected and verifies, and no trigger is recorded as paused: `move` reports `already current` and exits 0. Nothing is paused, installed, restarted or rehearsed.
+- The target verifies but triggers are still recorded as paused (an earlier attempt failed after its restart): `move` runs `confirm`, which resumes them.
+- Otherwise `move` runs `prepare`, `switch` and `confirm` in order.
 
 ## Failure
 
-A failed step leaves the instance as found at that step and names the step. Paused triggers stay recorded until `confirm`. What happens next is the deployment's failure disposition (`gunbc.convergence_failure_disposition`), not a property of this route. Both srv1 rows are `LeaveRefused`: the refused state is kept for investigation and nothing is restored automatically. `rollback` restores the recorded predecessor only for a row whose disposition is `RestoreCapturedPrior`. It requires the exact `.gunbc-rollback` record, and it refuses a tampered record, a foreign selection or a fixed install. To roll back, pass the predecessor's revision and digest.
+A failed step names the step. If it failed before the first release-bound restart (`instance_move_as_found`: the selector and every release-bound unit still answer as the running release), the triggers this attempt paused are started again and nothing else changed. If it failed after a restart, or `confirm`'s verify fails, the triggers stay paused and recorded, and the message lists which ones are still paused. Run `move` again: it converges forward from the record. What happens next is the deployment's failure disposition (`gunbc.convergence_failure_disposition`), not a property of this route. Both srv1 rows are `LeaveRefused`: the refused state is kept for investigation and nothing is restored automatically. `rollback` restores the recorded predecessor only for a row whose disposition is `RestoreCapturedPrior`. It requires the exact `.gunbc-rollback` record, and it refuses a tampered record, a foreign selection or a fixed install. To roll back, pass the predecessor's revision and digest.
 
 ## Verify service and publication separately
 

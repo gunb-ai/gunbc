@@ -24,6 +24,7 @@ fn selected_prior() -> gunbc.live_deploy.instance_release_move.CurrentSelectionR
 fn admission(row: gunbc.live_deploy.desired.DesiredDeployment, rev: String, sum: String, current: gunbc.live_deploy.instance_release_move.CurrentSelectionReading) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
   gunbc.live_deploy.instance_release_move.instance_move_admit(
     row: row, revision: rev, digest: sum, current: current, disposition: gunbc.convergence_failure_disposition.LeaveRefused,
+    approval: fn() { gunbc.live_deploy.instance_release_move.MoveApprovalNotOwed { risk: gunbc.deployment_risk.TestRisk } },
   )
 }
 
@@ -58,17 +59,35 @@ test fn a_fixed_install_is_admitted_only_as_a_bootstrap_from_its_own_receipt() -
   }
 }
 
-test fn the_lab_owes_no_approval_by_derivation_and_a_prod_move_refuses_at_admission() -> Bool {
-  let legs = gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: lab(), revision: next as std.types.CommitSha)
-  let effect = gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: lab(), legs: legs)
+fn lab_now() -> std.measure.Second? {
+  test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab()))
+}
+
+fn lab_target() -> gunbc.live_deploy.release_pair_delivery.PairInvocationSelection {
+  gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: lab().instance.instance_root as String, head: next as std.types.CommitSha, digest: held as std.types.NonEmptyStr)
+}
+
+test fn the_lab_owes_no_approval_by_derivation() -> Bool {
+  match gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: lab(), target: lab_target(), oidc_now: lab_now()) {
+    gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause: _ } => false
+    gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units } => {
+      let legs = gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: lab(), revision: next as std.types.CommitSha, triggers: units)
+      let effect = gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: lab(), legs: legs)
+      count(legs) > 0
+        && !gunbc.auth.authorization_pattern_selection.witness_required(e: effect)
+        && gunbc.live_deploy.instance_release_move.instance_move_approval(row: lab(), legs: legs) == (gunbc.live_deploy.instance_release_move.MoveApprovalNotOwed { risk: gunbc.deployment_risk.TestRisk })
+        && effect == gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: lab(), legs: [])
+    }
+  }
+}
+
+test fn a_prod_move_refuses_at_admission_naming_the_filing_frontier() -> Bool {
   let prod = admitted_at_root(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
-  let prod_refusal = refusal(a: admission(row: prod, rev: next, sum: held, current: selected_prior()))
-  count(legs) > 0
-    && !gunbc.auth.authorization_pattern_selection.witness_required(e: effect)
-    && gunbc.live_deploy.instance_release_move.instance_move_approval(row: lab(), legs: legs) == gunbc.live_deploy.instance_release_move.MoveApprovalNotOwed { risk: gunbc.deployment_risk.TestRisk }
-    && effect == gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: lab(), legs: [])
-    && gunbc.auth.authorization_pattern_selection.witness_required(e: gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: prod, legs: legs))
-    && std.algebra.string_contains(s: prod_refusal, pattern: "derives a witness")
+  let owed = gunbc.live_deploy.instance_release_move.instance_move_approval_for(row: prod, revision: next, digest: held, oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: prod)))
+  let prod_refusal = refusal(a: gunbc.live_deploy.instance_release_move.instance_move_admit(
+    row: prod, revision: next, digest: held, current: selected_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused, approval: fn() { owed },
+  ))
+  std.algebra.string_contains(s: prod_refusal, pattern: "derives a witness")
     && std.algebra.string_contains(s: prod_refusal, pattern: gunbc.live_deploy.provisioned_host_fact.live_deploy_host_provisioning_route_frontier)
 }
 
@@ -135,16 +154,29 @@ test fn every_release_bound_unit_gets_a_launcher_without_a_revision() -> Bool {
     && std.algebra.string_contains(s: agent, pattern: "\"wall_limit_ms=1200000\"")
 }
 
-test fn the_move_pauses_every_trigger_and_never_its_own_release_units() -> Bool {
+test fn the_move_pauses_every_emitted_path_and_timer_unit_and_never_its_own_release_units() -> Bool {
   let row = lab()
-  let triggers = map(gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: row), u => u as String)
   let excluded = gunbc.live_deploy.instance_release_move.instance_move_excluded_units(row: row)
   let released = gunbc.live_deploy.instance_release_move.instance_move_release_unit_names(row: row)
-  count(triggers) == 8
-    && any(triggers, t => t == (gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: row.names) as String))
-    && !any(triggers, t => any(excluded, e => e == t))
-    && all(released, u => any(excluded, e => e == u))
-    && any(excluded, e => e == (gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: row.names) as String))
+  match gunbc.live_deploy.instance_release_move.instance_move_emitted_plan(row: row, target: lab_target(), oidc_now: lab_now()) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => {
+      let triggers = gunbc.live_deploy.instance_release_move.instance_move_trigger_units_of(legs: legs)
+      let installed = flat_map(legs, l => match l {
+        gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: _, dest, source: _ } => [dest]
+        _ => []
+      })
+      let emitted = filter(map(installed, d => std.filesystem.path_basename(path: d)), u => gunbc.live_deploy.instance_release_move.instance_move_unit_can_start_work(unit: u))
+      count(emitted) > 0
+        && all(emitted, u => any(triggers, t => t == u))
+        && all(triggers, t => gunbc.live_deploy.instance_release_move.instance_move_unit_can_start_work(unit: t))
+        && any(triggers, t => t == (gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: row.names) as String))
+        && any(triggers, t => t == (gunbc.live_deploy.spec.deployment_belt_answer_path_unit_name(names: row.names) as String))
+        && !any(triggers, t => any(excluded, e => e == t))
+        && all(released, u => any(excluded, e => e == u))
+        && any(excluded, e => e == (gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: row.names) as String))
+    }
+  }
 }
 
 test fn a_worker_deferral_reaches_the_operator_as_the_lease_held_exit() -> Bool {
@@ -230,11 +262,11 @@ test fn the_rehearsal_runs_the_placed_release_under_the_instance_root() -> Bool 
 test fn a_refused_rehearsal_fails_prepare_and_nothing_is_switched() -> Bool {
   let refused = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_exit(
     rehearsal: rehearsed(verdict: gunbc.live_deploy.startup_rehearsal.RehearsalExitedBeforeListening { exit: "exited 1", diagnostics: ["error: the source root does not resolve"] }),
-    report_written: true,
+    report_written: true, scratch_root: "/opt/x",
   )
   let unprepared = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_exit(
     rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentRehearsalUnprepared { detail: "no private rehearsal directory" },
-    report_written: true,
+    report_written: true, scratch_root: "/opt/x",
   )
   let sequenced = gunbc.live_deploy.instance_release_move.instance_move_sequence(
     prepare_step: fn() { refused }, switch_step: fn() { switch_ran() }, confirm_step: fn() { confirm_ran() },
@@ -242,18 +274,19 @@ test fn a_refused_rehearsal_fails_prepare_and_nothing_is_switched() -> Bool {
   exit_code(e: refused) == 1
     && std.algebra.string_contains(s: exit_reason(e: refused), pattern: "nothing was switched")
     && std.algebra.string_contains(s: exit_reason(e: refused), pattern: "the source root does not resolve")
+    && std.algebra.string_contains(s: exit_reason(e: refused), pattern: gunbc.live_deploy.startup_rehearsal.rehearsal_failed_dir(scratch_root: "/opt/x"))
     && exit_code(e: unprepared) == 1
     && sequenced == refused
 }
 
 test fn an_admitted_rehearsal_lets_prepare_succeed_and_the_move_go_on() -> Bool {
   let admitted = rehearsed(verdict: gunbc.live_deploy.startup_rehearsal.RehearsalServed { status: 200 })
-  let passed = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_exit(rehearsal: admitted, report_written: true)
+  let passed = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_exit(rehearsal: admitted, report_written: true, scratch_root: "/opt/x")
   let sequenced = gunbc.live_deploy.instance_release_move.instance_move_sequence(
     prepare_step: fn() { passed }, switch_step: fn() { std.process.ExitSuccess }, confirm_step: fn() { confirm_ran() },
   )
   passed == std.process.ExitSuccess
-    && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_rehearsal_exit(rehearsal: admitted, report_written: false)) == 1
+    && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_rehearsal_exit(rehearsal: admitted, report_written: false, scratch_root: "/opt/x")) == 1
     && exit_code(e: sequenced) == 98
 }
 
