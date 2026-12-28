@@ -40,7 +40,8 @@ fn start_one(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, backlog: Boo
   let worker = gunbc.roadmap.piece_history.text(doc: ctx.request, key: "worker")
   let snapshot = ctx.snapshot
   let problems = if backlog { [] } else { gunbc.roadmap.piece_rules.blockers(rows: map(snapshot.items, r => gunbc.roadmap.piece_snapshot.row(item: r)), roots: gunbc.planning.plan.active_roots(), id: id, limit: gunbc.planning.plan.max_ahead) }
-  let body = gunbc.roadmap.piece_history.freeze(p: item.piece, main: snapshot.main, backlog: backlog)
+  let body = if gunbc.roadmap.piece_snapshot.already_delivered(item: item, pulls: snapshot.pulls) { gunbc.roadmap.piece_history.freeze_at_finish(p: item.piece, main: snapshot.main) }
+    else { gunbc.roadmap.piece_history.freeze(p: item.piece, main: snapshot.main, backlog: backlog) }
   let declared = filter(gunbc.roadmap.piece_history.items(doc: ctx.request, key: "starts"), s => gunbc.roadmap.piece_history.text(doc: s, key: "id") == id && gunbc.roadmap.piece_history.text(doc: s, key: "requirements_digest") == gunbc.roadmap.piece_history.criteria(p: item.piece) && gunbc.roadmap.piece_history.text(doc: s, key: "name") == item.piece.name && gunbc.roadmap.piece_history.text(doc: s, key: "main") == snapshot.main)
   if count(problems) > 0 { Refuse { reason: join(problems, " ") } }
   else if count(declared) != 1 { Refuse { reason: concat("stale start ", id) } }

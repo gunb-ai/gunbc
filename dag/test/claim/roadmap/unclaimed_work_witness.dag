@@ -137,3 +137,25 @@ test fn only_work_with_no_recorded_start_or_an_approval_needs_the_operator() -> 
   !gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: started)
     && gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: gunbc.roadmap.piece_history.freeze_at_finish(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new()))
 }
+
+fn started_over(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, backlog: Bool, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> String {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: events)
+  let base = context(item: item, merged: merged)
+  let asked = extdeps.languages.json.emit.json_object(members: [
+    gunbc.roadmap.piece_history.string_member(key: "worker", value: gunbc.roadmap.piece_history.worker(events: events)),
+    extdeps.languages.json.emit.json_kv(key: "starts", value: extdeps.languages.json.emit.json_array(elements: [gunbc.roadmap.piece_history.freeze(p: piece, main: base.snapshot.main, backlog: backlog)]))])
+  match gunbc.roadmap.piece_recorder.start_one(ctx: gunbc.roadmap.piece_recorder.Context { layout: base.layout, snapshot: base.snapshot, request: asked, principal: base.principal, now: base.now, at: base.at, day: base.day, probe_store: "" }, item: item, backlog: backlog) {
+    gunbc.roadmap.piece_recorder.Refuse { reason } => reason
+    gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => {
+      let h = gunbc.roadmap.piece_history.history(events: concat(written, events))
+      if gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: h.saved) { "operator" } else { h.state }
+    }
+  }
+}
+
+test fn a_claim_after_the_merge_still_needs_the_operator() -> Bool {
+  [started_over(events: claimed(), backlog: true, merged: [pull(merged: 80, line: "Finishes: ")]),
+    started_over(events: claimed(), backlog: true, merged: [pull(merged: 80, line: "Piece: ")]),
+    started_over(events: claimed(), backlog: true, merged: [pull(merged: 0, line: "Finishes: ")])]
+    == ["operator", "started", "started"]
+}
