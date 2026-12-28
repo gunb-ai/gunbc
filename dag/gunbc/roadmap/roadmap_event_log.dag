@@ -1928,17 +1928,12 @@ fn roadmap_retired_identities_step(
 }
 
 fn roadmap_revocation_names_live_acceptance(envs: std.types.List<RoadmapEventEnvelope>, receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
-  match roadmap_node_standing(envs: envs) {
-    NodeAccepted { by: _, receipt: live } => gunbc.roadmap.roadmap_model.acceptance_receipt_eq(a: live, b: receipt)
-    NodeRetired { by: _, reason: _ } => false
-    NodeOpen => false
-    NodeClaimed { by: _, since: _ } => false
-    NodeInProgress { by: _, last_note: _ } => false
-    NodeBlocked { by: _, reason: _ } => false
-    NodeHandedBack { by: _, reason: _ } => false
-    NodeReadyForReview { by: _, pr: _, head: _ } => false
-    NodeForked { heads: _ } => false
-    NodeHistoryIncomplete { missing_parents: _ } => false
+  match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: envs) {
+    std.optional.Absent => false
+    std.optional.Present { value: rows } => match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: map(rows, row => row.line)) {
+      std.optional.Absent => false
+      std.optional.Present { value: state } => gunbc.roadmap.roadmap_model.receipt_present_exact(receipts: state.live, receipt: receipt)
+    }
   }
 }
 
@@ -1989,6 +1984,33 @@ fn roadmap_red_control_upgraded(envs: std.types.List<RoadmapEventEnvelope>, base
   }
 }
 
+fn roadmap_acceptance_hands_name_one_pull_request(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence) -> String? {
+  match receipt.handback {
+    gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: handed_pr, head_sha: handed_head } =>
+      if !std.types.commit_sha_text_holds(head: handed_head) {
+        std.optional.Present { value: join(["the handback names pull request '", handed_pr as String, "' at head '", handed_head as String,
+          "': the head an acceptance hands back is one commit, 40 lowercase hex characters, and this is not one"], "") }
+      }
+      else { match evidence {
+        gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: proved_pr, head_sha: proved_head } =>
+          if (handed_pr as String) == (proved_pr as String) && (handed_head as String) == (proved_head as String) { none }
+          else {
+            std.optional.Present { value: join(["the handback names pull request '", handed_pr as String, "' at head '", handed_head as String,
+              "', the evidence names the pull request '", proved_pr as String, "' at the head '", proved_head as String,
+              "': one acceptance names one pull request and its head in both hands"], "") }
+          }
+        gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: proved_pr, merged_at: proved_at, head_sha: proved_head } =>
+          std.optional.Present { value: join(["the handback names pull request '", handed_pr as String, "' at head '", handed_head as String,
+            "', the evidence names the pull request '", proved_pr as String, "' at the head '", proved_head as String,
+            "' and a merge at '", proved_at as String, "': an acceptance hands back and proves one pull request head, and the merge is written as its own event"], "") }
+        gunbc.roadmap.roadmap_event_log.NoPullRequest =>
+          std.optional.Present { value: join(["the handback names pull request '", handed_pr as String, "' at head '", handed_head as String,
+            "', the evidence names no pull request and no head: an acceptance that hands back a pull request head proves the same one"], "") }
+      } }
+    _ => none
+  }
+}
+
 fn roadmap_event_admitted_after(envs: std.types.List<RoadmapEventEnvelope>, event: RoadmapEvent) -> Bool {
   match event.kind {
     ResultReturned { attempt: _, claim: _, outcome: _ } => false
@@ -2001,9 +2023,13 @@ fn roadmap_event_admitted_after(envs: std.types.List<RoadmapEventEnvelope>, even
       NodeRetired { by: _, reason: _ } => false
       _ => true
     }
-    AcceptanceRecordedEvent { receipt: _, evidence: _ } => true
+    AcceptanceRecordedEvent { receipt, evidence } =>
+      match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_hands_name_one_pull_request(receipt: receipt, evidence: evidence) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
+      }
     AcceptanceRevokedEvent { receipt, disposition: _, revoked_by: _, revoked_on: _, reason: _ } =>
-      roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt)
+      gunbc.roadmap.roadmap_event_log.roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt)
     PieceTransition { action: _, payload: _ } => false
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => true
     RedTreeRecorded { observation: ob } => gunbc.roadmap.roadmap_status.red_observation_holds(o: ob) && roadmap_node_accepted_without_red_tree(envs: envs)
