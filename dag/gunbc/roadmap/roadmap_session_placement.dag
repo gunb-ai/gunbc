@@ -1,9 +1,5 @@
 module gunbc.roadmap.roadmap_session_placement
 
-
-
-
-
 data session_worker_role: String = "worker"
 
 data session_placement_schema: String = "gunbc.session-placement/v1"
@@ -16,63 +12,6 @@ fn session_placement_pool(instance: gunbc.roadmap.roadmap_dashboard_instance.Hos
 
 fn session_attempt_identity(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
   join([node_id as String, ":", attempt_key], "")
-}
-
-fn session_unit(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> extdeps.systemd.SystemdUnitNameAdmission {
-  if ordinal <= 0 {
-    gunbc.systemd_unit_names.dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key)
-  } else {
-    gunbc.systemd_unit_names.dispatch_attempt_unit_name_resumed(
-      node_id: node_id,
-      attempt_key: attempt_key,
-      resume_segment: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_unit_role_token(role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerResumedRole { ordinal: ordinal }),
-    )
-  }
-}
-
-fn session_unit_wire(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> std.types.NonEmptyStr? {
-  match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    extdeps.systemd.SystemdUnitNameAdmitted { name } => Present { value: extdeps.systemd.systemd_unit_name_wire(name: name) }
-    extdeps.systemd.SystemdUnitNameStemEmpty => none
-    extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => none
-    extdeps.systemd.SystemdUnitNameOverlong { length: _ } => none
-  }
-}
-
-fn session_unit_unnameable_detail(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> String {
-  extdeps.systemd.systemd_unit_name_refusal_detail(admission: session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal))
-}
-
-fn session_reference_ordinal(reference: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Int? {
-  let base_wire = match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
-    Present { value: base } => base as String
-    Absent => ""
-  }
-  if reference == base_wire {
-    Present { value: 0 }
-  } else {
-    let stem_prefix = join([gunbc.systemd_unit_names.dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key), "-"], "")
-    if !starts_with(s: reference, prefix: stem_prefix) || !ends_with(s: reference, suffix: ".service") {
-      Absent
-    } else {
-      let token = substring(s: reference, start: string_length(s: stem_prefix), end: string_length(s: reference) - string_length(s: ".service"))
-      match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_unit_role_of(token: token) {
-        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptUnitRoleDecoded { role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerResumedRole { ordinal } } =>
-          match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-            Present { value: re_render } => if (re_render as String) == reference { Present { value: ordinal } } else { Absent }
-            Absent => Absent
-          }
-        _ => Absent
-      }
-    }
-  }
-}
-
-fn session_reference_is_this_attempt_unit(reference: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Bool {
-  match session_reference_ordinal(reference: reference, node_id: node_id, attempt_key: attempt_key) {
-    Present { value: _ } => true
-    Absent => false
-  }
 }
 
 type SessionWorkerOrdinalReading
@@ -163,7 +102,7 @@ fn session_ordinals_fold_by_keys(
       if named.node_id != node_id || named.attempt_key != attempt_key {
         acc
       } else {
-        match session_reference_ordinal(reference: reference, node_id: node_id, attempt_key: attempt_key) {
+        match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: reference, node_id: node_id, attempt_key: attempt_key) {
           Absent =>
             SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", reference, " binds this attempt's identity but its reference ", reference, " is not a unit this attempt's naming can produce"], ""), ordinals: acc.ordinals }
           Present { value: ordinal } =>
@@ -223,7 +162,7 @@ fn session_slot_binding_mismatch(record: gunbc.compute.attempt_lifecycle.Attempt
     join(["the slot's unit is ", record.unit, " and this attempt's reference is ", expected], "")
   } else if gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record) != session_attempt_identity(node_id: node_id, attempt_key: attempt_key) {
     join(["the slot binds ", gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record), " and this attempt is ", session_attempt_identity(node_id: node_id, attempt_key: attempt_key)], "")
-  } else if !session_reference_is_this_attempt_unit(reference: expected, node_id: node_id, attempt_key: attempt_key) {
+  } else if !gunbc.roadmap.session_unit_naming.session_reference_is_this_attempt_unit(reference: expected, node_id: node_id, attempt_key: attempt_key) {
     join(["the slot's reference ", expected, " is not a unit this attempt's own naming can produce (nor its first placement, nor any resumed worker)"], "")
   } else {
     ""
@@ -324,7 +263,7 @@ fn session_attempt_record(node_id: gunbc.planning.piece.MintedIdentity, attempt_
 }
 
 fn session_placement_acquire(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, stores: SessionPlacementStores, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> SessionPlacementAcquisition {
-  match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     extdeps.systemd.SystemdUnitNameStemEmpty =>
       SessionPlacementRefused { detail: extdeps.systemd.systemd_unit_name_refusal_detail(admission: extdeps.systemd.SystemdUnitNameStemEmpty) }
     extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: s, character: ch } =>
@@ -589,8 +528,8 @@ fn session_release_detail(r: gunbc.compute.host_capacity.ComputeRelease) -> Stri
 
 fn session_placement_release_write(records_dir: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int, grant_binding: SessionGrantBinding?, reason: std.types.NonEmptyStr, freed: gunbc.compute.host_capacity.ComputeRelease) -> SessionPlacementWrite {
   let path = join([records_dir, "/", session_placement_release_basename(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)], "")
-  match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    Absent => SessionPlacementWriteFailed { path: path, error: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+    Absent => SessionPlacementWriteFailed { path: path, error: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
     Present { value: unit } => {
   let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat([
     extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: session_placement_schema)),
@@ -751,7 +690,7 @@ fn session_record_binding_mismatch(r: SessionPlacementRecord, node_id: gunbc.pla
     join(["the placement record belongs to ", r.node_id, ":", r.attempt_key, ", not ", node_id, ":", attempt_key], "")
   } else if r.unit != r.reference {
     join(["the placement record names unit ", r.unit, " but reference ", r.reference, " -- they must name the same unit"], "")
-  } else if !session_reference_is_this_attempt_unit(reference: r.reference, node_id: node_id, attempt_key: attempt_key) {
+  } else if !gunbc.roadmap.session_unit_naming.session_reference_is_this_attempt_unit(reference: r.reference, node_id: node_id, attempt_key: attempt_key) {
     join(["the placement record's reference ", r.reference, " is not a unit this attempt's own naming can produce (nor its first placement, nor any resumed worker)"], "")
   } else if r.host != host {
     join(["the placement record was written on host ", r.host, ", not ", host], "")
@@ -859,7 +798,7 @@ fn session_release_observation_of(path: String, obs: extdeps.filesystem.filesyst
             Absent => {
               let mismatch = if session_string_or(r: nd) != node_id || session_string_or(r: ak) != attempt_key {
                 join(["the release belongs to ", session_string_or(r: nd), ":", session_string_or(r: ak), ", not ", node_id, ":", attempt_key], "")
-              } else if !session_reference_is_this_attempt_unit(reference: session_string_or(r: rf), node_id: node_id, attempt_key: attempt_key) {
+              } else if !gunbc.roadmap.session_unit_naming.session_reference_is_this_attempt_unit(reference: session_string_or(r: rf), node_id: node_id, attempt_key: attempt_key) {
                 join(["the release names reference ", session_string_or(r: rf), ", which is not a unit this attempt's own naming can produce"], "")
               } else {
                 session_release_grant_mismatch(doc: doc, grant: grant)
@@ -908,9 +847,9 @@ fn session_placement_observation_of(
   record_path: String, record: extdeps.filesystem.filesystem_io.FilesystemFileObservation,
   release_path: String, released: extdeps.filesystem.filesystem_io.FilesystemFileObservation,
 ) -> SessionPlacementObservation {
-  match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementUnnameable {
-      detail: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
+      detail: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
     }
     Present { value: named } => {
   let unit = named as String
@@ -949,9 +888,9 @@ fn session_placement_file(dir: String, name: String) -> extdeps.filesystem.files
 }
 
 fn session_placement_observe_at(stores: SessionPlacementStores, host: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
-  match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementUnnameable {
-      detail: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
+      detail: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
     }
     Present { value: unit } => {
   let record_name = session_placement_record_basename(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)
@@ -967,9 +906,9 @@ fn session_placement_observe_at(stores: SessionPlacementStores, host: String, no
 }
 
 fn session_placement_observe_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
-  match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementUnnameable {
-      detail: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
+      detail: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
     }
     Present { value: unit } =>
   match session_placement_stores(instance: instance) {
@@ -980,7 +919,6 @@ fn session_placement_observe_for_attempt(instance: gunbc.roadmap.roadmap_dashboa
 }
 
 data session_holder_boot_skew_bound_seconds: std.types.Seconds = 120
-
 
 type SessionLaunchManagerReading
   = LaunchManagerRead { manager: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute? }
@@ -1110,7 +1048,7 @@ fn session_recorded_launch_manager_for_unit(stores: SessionPlacementStores, unit
       match session_attempt_name_of(identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec)) {
         Absent => LaunchManagerUnreadable { detail: join(["the slot for ", unit as String, " carries the identity ", gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec), ", which names no node and attempt key"], "") }
         Present { value: named } =>
-          match session_reference_ordinal(reference: unit as String, node_id: named.node_id, attempt_key: named.attempt_key) {
+          match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: unit as String, node_id: named.node_id, attempt_key: named.attempt_key) {
             Absent => LaunchManagerUnreadable { detail: join(["the slot's reference ", unit as String, " is not a unit the identity ", gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec), "'s own naming can produce"], "") }
             Present { value: ordinal } => session_recorded_launch_manager(stores: stores, node_id: named.node_id, attempt_key: named.attempt_key, ordinal: ordinal)
           }
@@ -1254,7 +1192,7 @@ fn session_unit_exit_record(unit: String, listings: std.types.List<gunbc.spool_q
 fn session_exit_subject_is_unit(unit: String, subject: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntrySubject) -> Bool {
   match subject {
     gunbc.roadmap.roadmap_attempt_exit_spool.RoadmapEntrySubject { node_id: n, attempt_key: a, role: token, invocation_id: _ } =>
-      match session_reference_ordinal(reference: unit, node_id: n, attempt_key: a) {
+      match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: unit, node_id: n, attempt_key: a) {
         Absent => false
         Present { value: ordinal } =>
           match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_worker_role_of(invocation: ordinal) {
@@ -1319,7 +1257,7 @@ fn session_worker_unit_reboot_liveness_for_instance(instance: gunbc.roadmap.road
           match session_holder_evidence(stores: stores, unit: unit, recorded: recorded) {
             SessionHolderEvidenceRead { evidence: e } => session_holder_evidence_read_liveness(e: e, holder_unit: unit)
             SessionHolderEvidenceRefused { detail: _ } =>
-              match session_reference_ordinal(reference: unit as String, node_id: node_id, attempt_key: attempt_key) {
+              match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: unit as String, node_id: node_id, attempt_key: attempt_key) {
                 Absent => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the unit is not a name this attempt's placement family can produce, so no placement record of this attempt binds its hold instant" as std.types.NonEmptyStr }
                 Present { value: placement_ordinal } =>
                   match session_placement_observe_at(stores: stores, host: instance.host_identity as String, node_id: node_id, attempt_key: attempt_key, ordinal: placement_ordinal) {
@@ -1412,7 +1350,7 @@ fn attempt_worker_unit_observe_for_instance(instance: gunbc.roadmap.roadmap_dash
 }
 
 fn attempt_worker_unit_observe_with_manager(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int, loaded_of: fn(std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation {
-  match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     extdeps.systemd.SystemdUnitNameStemEmpty =>
       gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: extdeps.systemd.systemd_unit_name_refusal_detail(admission: extdeps.systemd.SystemdUnitNameStemEmpty) }
     extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: s, character: ch } =>
@@ -1590,7 +1528,7 @@ fn session_release_settled_for_slot(stores: SessionPlacementStores, host: String
       match session_attempt_name_of(identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec)) {
         Absent => false
         Present { value: n } =>
-          match session_reference_ordinal(reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
+          match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
             Absent => false
             Present { value: ordinal } =>
               match session_placement_observe_at(stores: stores, host: host, node_id: n.node_id, attempt_key: n.attempt_key, ordinal: ordinal) {
@@ -1655,7 +1593,7 @@ fn session_operator_settle_one(stores: SessionPlacementStores, host: String, key
 }
 
 fn session_settle_release(stores: SessionPlacementStores, host: String, unit: std.types.NonEmptyStr, attempt: SessionAttemptName, reason: String) -> SessionSettlement {
-  match session_reference_ordinal(reference: unit as String, node_id: attempt.node_id, attempt_key: attempt.attempt_key) {
+  match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: unit as String, node_id: attempt.node_id, attempt_key: attempt.attempt_key) {
     Absent => SessionSettlementRefused { unit: unit as String, detail: join(["the slot's reference ", unit as String, " is not a unit ", attempt.node_id, ":", attempt.attempt_key, "'s own naming can produce; it is not released"], "") }
     Present { value: ordinal } => {
   let binding = match session_placement_observe_at(stores: stores, host: host, node_id: attempt.node_id, attempt_key: attempt.attempt_key, ordinal: ordinal) {

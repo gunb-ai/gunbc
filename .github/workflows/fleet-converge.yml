@@ -995,11 +995,13 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Checkout
+        id: checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           fetch-depth: 0
           ref: ${{ needs.build.outputs.revision || github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -1120,6 +1122,16 @@ jobs:
           RELEASE_BINS_KEY: ${{ needs.build.outputs.release_bins_key }}
           FLEET_CONVERGE_MODE: ${{ github.event.inputs.mode }}
         timeout-minutes: 5
+      - name: "Managed host network install preflight: check the committed inputs before any secret is read"
+        id: managed_host_network_install_preflight
+        run: |-
+          ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/host/network_install_ci.dag --function network_install_ci_preflight
+        env:
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_ARRIVAL_SUBJECT: ${{ github.event.inputs.arrival_subject }}
+        if: github.event.inputs.mode == 'managed_host_network_install'
+        timeout-minutes: 15
       - name: WIF auth (OIDC -> fleet-cloud-convergence SA at main; run-scoped account after this run's grant on a branch)
         id: wif_auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
@@ -1141,6 +1153,7 @@ jobs:
         if: github.event.inputs.mode == 'hetzner_cloud_server_read'
         timeout-minutes: 5
       - name: Materialize fleet key in-run (SM versions/1 pinned -> RUNNER_TEMP 0600 -> ssh-agent -> wipe file)
+        id: fleet_key_agent
         run: |-
           # 🟡 dissolve-on: gunbc_ci_fleet_key_agent_script - orch-emitted foreign-executor (GitHub Actions run:) credential runner: WIF access token by env, one PINNED secret version fetched over curl, a 0600 key file under RUNNER_TEMP with a trap armed BEFORE the credential touches disk, fingerprint verified against the modeled authority, ssh-agent load, file wipe. The pipeline steps are modeled (gunbc_ci_fleet_key_agent_prelude) but the runner transport itself remains hand-shell; DISSOLVES WHEN the runner is authored as v2.extdeps.languages.bash_build nodes (typed, grammar-quoted words; command substitution; assignment; pipe; if/test; redirect; || true) emitted by v2.workflow.bash_emit bash_emit_stmts -- a route AVAILABLE today (#12422 retired the sibling pack runner on it), so this migration is unauthored, not blocked on a missing capability; set -euo pipefail, umask, export and trap are ordinary commands on that route, and the trap body is itself built from nodes and passed as one grammar-quoted word, so no new orchestration intent is a prerequisite
           set -euo pipefail
@@ -3193,6 +3206,26 @@ jobs:
           FLEET_CONVERGE_ARRIVAL_SUBJECT: ${{ github.event.inputs.arrival_subject }}
         if: github.event.inputs.mode == 'managed_host_network_install'
         timeout-minutes: 45
+      - name: "Managed host network install receipt of record: write what stopped the run when no step did"
+        id: managed_host_network_install_receipt_fallback
+        run: |-
+          ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/host/network_install_ci.dag --function network_install_ci_workflow_gap_receipt
+        env:
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_ARRIVAL_SUBJECT: ${{ github.event.inputs.arrival_subject }}
+          FLEET_CONVERGE_JOB_STATUS: ${{ job.status }}
+          FLEET_CONVERGE_STEP_OUTCOMES: |
+            checkout=${{ steps.checkout.outcome }}
+            release_bins_download=${{ steps.release_bins_download.outcome }}
+            release_bins=${{ steps.release_bins.outcome }}
+            wif_auth=${{ steps.wif_auth.outcome }}
+            wif_auth_hetzner_cloud_control=${{ steps.wif_auth_hetzner_cloud_control.outcome }}
+            fleet_key_agent=${{ steps.fleet_key_agent.outcome }}
+            managed_host_network_install_preflight=${{ steps.managed_host_network_install_preflight.outcome }}
+            managed_host_network_install=${{ steps.managed_host_network_install.outcome }}
+        if: always() && (github.event.inputs.mode == 'managed_host_network_install') && steps.release_bins.outcome == 'success'
+        timeout-minutes: 15
       - name: Upload managed host network install receipt
         id: managed_host_network_install_receipt_upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -3342,6 +3375,7 @@ jobs:
           create_credentials_file: false
         timeout-minutes: 5
       - name: Materialize fleet key in-run (SM versions/1 pinned -> RUNNER_TEMP 0600 -> ssh-agent -> wipe file)
+        id: fleet_key_agent
         run: |-
           # 🟡 dissolve-on: gunbc_ci_fleet_key_agent_script - orch-emitted foreign-executor (GitHub Actions run:) credential runner: WIF access token by env, one PINNED secret version fetched over curl, a 0600 key file under RUNNER_TEMP with a trap armed BEFORE the credential touches disk, fingerprint verified against the modeled authority, ssh-agent load, file wipe. The pipeline steps are modeled (gunbc_ci_fleet_key_agent_prelude) but the runner transport itself remains hand-shell; DISSOLVES WHEN the runner is authored as v2.extdeps.languages.bash_build nodes (typed, grammar-quoted words; command substitution; assignment; pipe; if/test; redirect; || true) emitted by v2.workflow.bash_emit bash_emit_stmts -- a route AVAILABLE today (#12422 retired the sibling pack runner on it), so this migration is unauthored, not blocked on a missing capability; set -euo pipefail, umask, export and trap are ordinary commands on that route, and the trap body is itself built from nodes and passed as one grammar-quoted word, so no new orchestration intent is a prerequisite
           set -euo pipefail
@@ -3595,6 +3629,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -3642,6 +3677,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -3731,11 +3767,13 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Checkout
+        id: checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           fetch-depth: 0
           ref: ${{ needs.build.outputs.revision || github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -3915,6 +3953,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -3997,6 +4036,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -4051,6 +4091,7 @@ jobs:
         if: always()
         timeout-minutes: 10
       - name: Materialize fleet key in-run (SM versions/1 pinned -> RUNNER_TEMP 0600 -> ssh-agent -> wipe file)
+        id: fleet_key_agent
         run: |-
           # 🟡 dissolve-on: gunbc_ci_fleet_key_agent_script - orch-emitted foreign-executor (GitHub Actions run:) credential runner: WIF access token by env, one PINNED secret version fetched over curl, a 0600 key file under RUNNER_TEMP with a trap armed BEFORE the credential touches disk, fingerprint verified against the modeled authority, ssh-agent load, file wipe. The pipeline steps are modeled (gunbc_ci_fleet_key_agent_prelude) but the runner transport itself remains hand-shell; DISSOLVES WHEN the runner is authored as v2.extdeps.languages.bash_build nodes (typed, grammar-quoted words; command substitution; assignment; pipe; if/test; redirect; || true) emitted by v2.workflow.bash_emit bash_emit_stmts -- a route AVAILABLE today (#12422 retired the sibling pack runner on it), so this migration is unauthored, not blocked on a missing capability; set -euo pipefail, umask, export and trap are ordinary commands on that route, and the trap body is itself built from nodes and passed as one grammar-quoted word, so no new orchestration intent is a prerequisite
           set -euo pipefail
@@ -4115,6 +4156,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -4231,6 +4273,7 @@ jobs:
           run-id: ${{ inputs.revision_job_image_run_id }}
         timeout-minutes: 10
       - name: Materialize fleet key in-run (SM versions/1 pinned -> RUNNER_TEMP 0600 -> ssh-agent -> wipe file)
+        id: fleet_key_agent
         run: |-
           # 🟡 dissolve-on: gunbc_ci_fleet_key_agent_script - orch-emitted foreign-executor (GitHub Actions run:) credential runner: WIF access token by env, one PINNED secret version fetched over curl, a 0600 key file under RUNNER_TEMP with a trap armed BEFORE the credential touches disk, fingerprint verified against the modeled authority, ssh-agent load, file wipe. The pipeline steps are modeled (gunbc_ci_fleet_key_agent_prelude) but the runner transport itself remains hand-shell; DISSOLVES WHEN the runner is authored as v2.extdeps.languages.bash_build nodes (typed, grammar-quoted words; command substitution; assignment; pipe; if/test; redirect; || true) emitted by v2.workflow.bash_emit bash_emit_stmts -- a route AVAILABLE today (#12422 retired the sibling pack runner on it), so this migration is unauthored, not blocked on a missing capability; set -euo pipefail, umask, export and trap are ordinary commands on that route, and the trap body is itself built from nodes and passed as one grammar-quoted word, so no new orchestration intent is a prerequisite
           set -euo pipefail
@@ -4294,6 +4337,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -4315,6 +4359,7 @@ jobs:
           create_credentials_file: false
         timeout-minutes: 5
       - name: Materialize fleet key in-run (SM versions/1 pinned -> RUNNER_TEMP 0600 -> ssh-agent -> wipe file)
+        id: fleet_key_agent
         run: |-
           # 🟡 dissolve-on: gunbc_ci_fleet_key_agent_script - orch-emitted foreign-executor (GitHub Actions run:) credential runner: WIF access token by env, one PINNED secret version fetched over curl, a 0600 key file under RUNNER_TEMP with a trap armed BEFORE the credential touches disk, fingerprint verified against the modeled authority, ssh-agent load, file wipe. The pipeline steps are modeled (gunbc_ci_fleet_key_agent_prelude) but the runner transport itself remains hand-shell; DISSOLVES WHEN the runner is authored as v2.extdeps.languages.bash_build nodes (typed, grammar-quoted words; command substitution; assignment; pipe; if/test; redirect; || true) emitted by v2.workflow.bash_emit bash_emit_stmts -- a route AVAILABLE today (#12422 retired the sibling pack runner on it), so this migration is unauthored, not blocked on a missing capability; set -euo pipefail, umask, export and trap are ordinary commands on that route, and the trap body is itself built from nodes and passed as one grammar-quoted word, so no new orchestration intent is a prerequisite
           set -euo pipefail
@@ -4424,6 +4469,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -4512,6 +4558,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -4561,6 +4608,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -4668,6 +4716,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -4823,6 +4872,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins
@@ -4883,6 +4933,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Download release-bins artifact
+        id: release_bins_download
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: release-bins

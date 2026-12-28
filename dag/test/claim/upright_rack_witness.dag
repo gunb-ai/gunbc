@@ -25,11 +25,22 @@ test fn collins_datasheet_depth_adds_supports_on_same_grid() -> Bool {
  let l=product.printed_chassis.cassette_layout.layout_from_outline(width_um:board.second_board_dimension,depth_um:board.first_board_dimension,edge_margin_um:product.printed_chassis.cassette_layout.tray_margin)
  let b=product.printed_chassis.upright_rack.bay(layout:l,projection:product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.trial.provisional_cooler_projection))
  let end=product.printed_chassis.upright_rack.rear+product.printed_chassis.upright_rack.um(m:l.tray_depth)
- count(b.shoes)>count(product.printed_chassis.upright_rack.altra().shoes) && all(b.shoes,s=>s-27000>=product.printed_chassis.upright_rack.rear && s+27000<=end)
+ let radius=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.shoe_design.depth)/2
+ count(b.shoes)>count(product.printed_chassis.upright_rack.altra().shoes) && all(b.shoes,s=>s-radius>=product.printed_chassis.upright_rack.rear && s+radius<=end)
  && b.channel_z-25000>end+product.printed_chassis.upright_rack.um(m:product.printed_chassis.tray_panel_features.front_handle_overhang_um()) && b.rows*product.printed_chassis.upright_rack.tile>=b.channel_z+25000
 }
 test fn optional_card_support_separates_flange_and_tip() -> Bool {
  let rear=product.printed_chassis.upright_rack.card_post(x:165000,z:75000,height:140000,bracket:true)
  let tip=product.printed_chassis.upright_rack.card_post(x:165000,z:285000,height:135000,bracket:false)
  rear.id!=tip.id && count(rear.cuts)==1 && count(tip.cuts)==0 && count(rear.adds)==count(tip.adds)+1
+}
+test fn fit_parts_are_reused_in_assembly() -> Bool {
+ let all_parts=product.printed_chassis.upright_rack.review()
+ let fit=product.printed_chassis.upright_rack.fit_parts()
+ let w=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.shoe_design.width)
+ let back=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.shoe_design.back_reach)
+ count(filter(fit,p=>starts_with(s:p.id,prefix:"Shoe-")))==2 &&
+ product.printed_chassis.upright_rack.rail_x>=back && product.printed_chassis.upright_rack.rail_x+w-back<=2*product.printed_chassis.upright_rack.tile &&
+ product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.shoe_design.depth)<2*product.printed_chassis.upright_rack.pitch &&
+ all(fit,p=>any(all_parts,q=>q.id==p.id && q.adds==p.adds && q.cuts==p.cuts))
 }
