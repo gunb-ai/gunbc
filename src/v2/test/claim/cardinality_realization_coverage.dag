@@ -288,7 +288,7 @@ type RowJudgment
   | RowUnobserved { why: String }
 
 fn judge_printed_tag(printed: String, expected: String) -> RowJudgment {
-  if printed == expected {
+  if v2.std.text.string_eq(a: printed, b: expected) {
     RowHeld
   } else {
     RowDisagrees { why: concat("printed tag ", concat(printed, concat(" where ", concat(expected, " is the specimen's answer")))) }
@@ -296,7 +296,7 @@ fn judge_printed_tag(printed: String, expected: String) -> RowJudgment {
 }
 
 fn judge_refusal_cause(refused: v2.std.node.Symbol, expected: v2.std.node.Symbol) -> RowJudgment {
-  if refused == expected {
+  if v2.std.node.symbol_eq(a: refused, b: expected) {
     RowHeld
   } else {
     RowDisagrees { why: concat("refused for ", concat(v2.std.node.symbol_lexeme(sym: refused), concat(" where the entry declares ", v2.std.node.symbol_lexeme(sym: expected)))) }
@@ -344,14 +344,10 @@ fn observations_of_row(observations: std.types.List<ObservationRecord>, row: Rea
 }
 
 fn judge_row(row: RealizationSupportRow, observations: std.types.List<ObservationRecord>) -> RowJudgment {
-  let found = observations_of_row(observations: observations, row: row)
-  let n = std.algebra.length(xs: found)
-  if n == 0 {
-    RowUnobserved { why: "no observation record" }
-  } else if n > 1 {
-    RowUnobserved { why: "more than one observation record" }
-  } else {
-    std.algebra.fold_list(xs: found, empty: RowUnobserved { why: "no observation record" }, cons: fn(acc, o) { judge_outcome(row: row, o: o) })
+  match observations_of_row(observations: observations, row: row) {
+    std.algebra.Empty => RowUnobserved { why: "no observation record" }
+    std.algebra.Cons { head: o, tail: std.algebra.Empty } => judge_outcome(row: row, o: o)
+    _ => RowUnobserved { why: "more than one observation record" }
   }
 }
 
@@ -375,17 +371,13 @@ fn judgment_lines(rows: std.types.List<RealizationSupportRow>, observations: std
   })
 }
 
-fn joined_lines(lines: std.types.List<String>) -> String {
-  std.algebra.fold_list(xs: lines, empty: "", cons: fn(acc, l) { if acc == "" { l } else { concat(acc, concat("; ", l)) } })
-}
-
 fn cardinality_realization_standing_over(rows: std.types.List<RealizationSupportRow>, observations: std.types.List<ObservationRecord>) -> std.process.ProcessExit {
   let disagreements = judgment_lines(rows: rows, observations: observations, want_disagreement: true)
   let unobserved = judgment_lines(rows: rows, observations: observations, want_disagreement: false)
-  if std.algebra.length(xs: disagreements) > 0 {
-    std.process.ExitFailure { code: 1, reason: concat("not held: ", joined_lines(lines: disagreements)) }
-  } else if std.algebra.length(xs: unobserved) > 0 {
-    std.process.ExitFailure { code: 2, reason: concat("no observation: ", joined_lines(lines: unobserved)) }
+  if std.algebra.non_empty(xs: disagreements) {
+    std.process.ExitFailure { code: 1, reason: concat("not held: ", join(disagreements, "; ")) }
+  } else if std.algebra.non_empty(xs: unobserved) {
+    std.process.ExitFailure { code: 2, reason: concat("no observation: ", join(unobserved, "; ")) }
   } else {
     std.process.ExitSuccess
   }
