@@ -2277,13 +2277,9 @@ fn roadmap_bound_result_admission(envs: std.types.List<RoadmapEventEnvelope>, bi
 }
 
 fn roadmap_result_admission_of_history(node_envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, binding: gunbc.roadmap.roadmap_event_log.RoadmapResultBinding, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome) -> gunbc.roadmap.roadmap_event_log.RoadmapResultAdmission {
-  match gunbc.roadmap.roadmap_event_log.roadmap_history_unordered_reason(envs: node_envs) {
-    std.optional.Present { value: why } => gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-history", reason: join(["issue ", binding.identity as String, " has no single head for a result to follow: ", why], "") }
-    std.optional.Absent =>
-      match gunbc.roadmap.roadmap_event_log.roadmap_claim_return_to(envs: node_envs, claim: binding.claim) {
-        std.optional.Absent => gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-claim", reason: join(["claim ", binding.claim as String, " is not a claim on issue ", binding.identity as String, "'s history"], "") }
-        std.optional.Present { value: _ } => gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: match gunbc.roadmap.roadmap_event_log.roadmap_event_heads(envs: node_envs).first() { std.optional.Present { value: h } => std.optional.Present { value: h.id }  std.optional.Absent => none } }
-      }
+  match gunbc.roadmap.roadmap_event_log.roadmap_claim_return_to(envs: node_envs, claim: binding.claim) {
+    std.optional.Absent => gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-claim", reason: join(["claim ", binding.claim as String, " is not a claim on issue ", binding.identity as String, "'s history"], "") }
+    std.optional.Present { value: _ } => gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: match gunbc.roadmap.roadmap_event_log.roadmap_event_heads(envs: node_envs).first() { std.optional.Present { value: h } => std.optional.Present { value: h.id }  std.optional.Absent => none } }
   }
 }
 
