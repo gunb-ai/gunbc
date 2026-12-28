@@ -31,6 +31,7 @@ type HostSmbiosReadRefusal
   | BoardSerialPathsDisagree { sysfs: std.types.NonEmptyStr, table: std.types.NonEmptyStr }
   | BoardSerialBlank
   | BoardSerialNotAttributedToARead
+  | HostHasNoAllocatedName { machine: product.host_identity.HostIdentity }
   | HostAnsweredAsAnotherHost { asked: std.types.NonEmptyStr, answered_as: std.types.NonEmptyStr }
   | BoardModelNotTheFleetRow { asked: std.types.NonEmptyStr, board_read: std.types.NonEmptyStr, fleet_row: std.types.NonEmptyStr }
   | BoardModelUnreadable { detail: std.types.NonEmptyStr }
@@ -80,64 +81,62 @@ fn host_smbios_board_serial_standing(
 ) -> HostSmbiosBoardSerialStanding {
   if !board_serial_read_is_attributed(invocations: reading.invocations) {
     BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialNotAttributedToARead }
-  } else if !host_identity_named_as(reading: reading) {
-    BoardSerialReadRefused {
-      machine: reading.machine,
-      cause: HostAnsweredAsAnotherHost { asked: reading.machine as std.types.NonEmptyStr, answered_as: reading.kernel_hostname },
-    }
   } else {
-    match reading.board_name {
-      SmbiosFieldUnreadable { detail: d } =>
-        BoardSerialReadRefused { machine: reading.machine, cause: BoardModelUnreadable { detail: d } }
-      SmbiosFieldBlank =>
-        BoardSerialReadRefused {
-          machine: reading.machine,
-          cause: BoardModelNotTheFleetRow { asked: reading.machine as std.types.NonEmptyStr, board_read: "(blank)", fleet_row: fleet_board_row },
-        }
-      SmbiosFieldValue { value: name } =>
-        if !std.algebra.string_contains(s: fleet_board_row as String, pattern: name as String) {
-          BoardSerialReadRefused {
-            machine: reading.machine,
-            cause: BoardModelNotTheFleetRow { asked: reading.machine as std.types.NonEmptyStr, board_read: name, fleet_row: fleet_board_row },
-          }
-        } else {
-          match reading.board_serial {
-            SmbiosFieldUnreadable { detail: d } =>
-              BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialUnreadable { detail: d } }
-            SmbiosFieldBlank => BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialBlank }
-            SmbiosFieldValue { value: serial } => {
-              match reading.board_serial_from_smbios_table {
-                SmbiosFieldValue { value: table_serial } =>
-                  if table_serial != (serial as String) {
-                    BoardSerialReadRefused {
-                      machine: reading.machine,
-                      cause: BoardSerialPathsDisagree { sysfs: serial, table: table_serial },
-                    }
-                  } else {
-                    BoardSerialObserved {
-                      machine: reading.machine,
-                      observation: gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: serial },
-                      observed_at_utc: reading.observed_at_utc,
-                      evidence: reading.transcript,
-                    }
+    match gunbc.hostname_allocation.host_name_verdict(machine: reading.machine, reported_name: reading.kernel_hostname) {
+      gunbc.hostname_allocation.HostNameUnallocated { machine: _ } =>
+        BoardSerialReadRefused { machine: reading.machine, cause: HostHasNoAllocatedName { machine: reading.machine } }
+      gunbc.hostname_allocation.HostNameAnsweredAsAnother { asked: a, answered_as: b } =>
+        BoardSerialReadRefused { machine: reading.machine, cause: HostAnsweredAsAnotherHost { asked: a, answered_as: b } }
+      gunbc.hostname_allocation.HostNameMatches =>
+        match reading.board_name {
+          SmbiosFieldUnreadable { detail: d } =>
+            BoardSerialReadRefused { machine: reading.machine, cause: BoardModelUnreadable { detail: d } }
+          SmbiosFieldBlank =>
+            BoardSerialReadRefused {
+              machine: reading.machine,
+              cause: BoardModelNotTheFleetRow { asked: reading.kernel_hostname, board_read: "(blank)", fleet_row: fleet_board_row },
+            }
+          SmbiosFieldValue { value: name } =>
+            if !std.algebra.string_contains(s: fleet_board_row as String, pattern: name as String) {
+              BoardSerialReadRefused {
+                machine: reading.machine,
+                cause: BoardModelNotTheFleetRow { asked: reading.kernel_hostname, board_read: name, fleet_row: fleet_board_row },
+              }
+            } else {
+              match reading.board_serial {
+                SmbiosFieldUnreadable { detail: d } =>
+                  BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialUnreadable { detail: d } }
+                SmbiosFieldBlank => BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialBlank }
+                SmbiosFieldValue { value: serial } => {
+                  match reading.board_serial_from_smbios_table {
+                    SmbiosFieldValue { value: table_serial } =>
+                      if table_serial != (serial as String) {
+                        BoardSerialReadRefused {
+                          machine: reading.machine,
+                          cause: BoardSerialPathsDisagree { sysfs: serial, table: table_serial },
+                        }
+                      } else {
+                        BoardSerialObserved {
+                          machine: reading.machine,
+                          observation: gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: serial },
+                          observed_at_utc: reading.observed_at_utc,
+                          evidence: reading.transcript,
+                        }
+                      }
+                    _ =>
+                      BoardSerialObserved {
+                        machine: reading.machine,
+                        observation: gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: serial },
+                        observed_at_utc: reading.observed_at_utc,
+                        evidence: reading.transcript,
+                      }
                   }
-                _ =>
-                  BoardSerialObserved {
-                    machine: reading.machine,
-                    observation: gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: serial },
-                    observed_at_utc: reading.observed_at_utc,
-                    evidence: reading.transcript,
-                  }
+                }
               }
             }
-          }
         }
     }
   }
-}
-
-fn host_identity_named_as(reading: HostSmbiosReading) -> Bool {
-  std.algebra.trim(s: reading.kernel_hostname as String) == (reading.machine as String)
 }
 
 fn host_smbios_board_serial_observations(standing: HostSmbiosBoardSerialStanding) -> std.types.List<gunbc.machine_intake.subject.BoardSerialObservation> {
