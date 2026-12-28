@@ -386,7 +386,9 @@ fn restricted_compile_built_bytes_command() -> std.types.List<String> {
 }
 
 fn restricted_compile_supplied_commands() -> std.types.List<std.types.List<String>> {
-  [restricted_compile_supplied_mode_command()]
+  let store = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: restricted_compile_supplied_gunbc() as std.types.FilePath)
+  let create = extdeps.tools.gnu_coreutils.mkdir_create_only_with_mode_command(path: store as String, octal_mode: "0700" as std.types.NonEmptyStr)
+  [restricted_compile_supplied_mode_command(), concat(["/usr/bin/mkdir"], create.arguments)]
 }
 
 fn restricted_compile_built_binary_commands() -> std.types.List<std.types.List<String>> {
