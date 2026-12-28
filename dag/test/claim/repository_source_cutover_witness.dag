@@ -7,6 +7,16 @@ data comparison_revision: std.types.NonEmptyStr = "aa51b03"
 
 data other_revision: std.types.NonEmptyStr = "ff00aa1"
 
+data switched_snapshot: std.types.NonEmptyStr = "beef1a2"
+
+data comparison_snapshot: std.types.NonEmptyStr = "cafe3b4"
+
+data switched_tree: std.types.NonEmptyStr = "tree-of-the-switched-revision"
+
+data comparison_tree: std.types.NonEmptyStr = "tree-of-the-comparison-revision"
+
+data other_tree: std.types.NonEmptyStr = "tree-of-another-revision"
+
 data emitting_slice: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity = "slice-of-the-emitting-binary" as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
 
 data old_slice: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity = "slice-of-the-old-compiler" as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
@@ -49,13 +59,13 @@ fn clean_heal() -> gunbc.heal_check.HealCheckOutcome {
 
 fn accepted_run() -> gunbc.repository_source_cutover_run.CutoverRun {
   gunbc.repository_source_cutover_run.CutoverRun {
-    switched: gunbc.repository_source_cutover_run.CutoverSwitched { revision: switched_revision, checkout_slice: emitting_slice, binary_slice: emitting_slice, heal: clean_heal(), work: complete_work(by: emitting_slice) },
-    comparison: gunbc.repository_source_cutover_run.CutoverComparison { revision: comparison_revision, work: complete_work(by: old_slice) },
+    switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: switched_snapshot, snapshot_tree: switched_tree, checkout_slice: emitting_slice, binary_slice: emitting_slice, heal: clean_heal(), work: complete_work(by: emitting_slice) },
+    comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: comparison_snapshot, snapshot_tree: comparison_tree, work: complete_work(by: old_slice) },
   }
 }
 
 fn declared() -> gunbc.repository_source_cutover_run.CutoverDeclaredPair {
-  gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched: switched_revision, comparison: comparison_revision }
+  gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched_revision: switched_revision, switched_tree: switched_tree, comparison_revision: comparison_revision, comparison_tree: comparison_tree }
 }
 
 fn arm_of(run: gunbc.repository_source_cutover_run.CutoverRun) -> String {
@@ -79,22 +89,22 @@ fn with_comparison(run: gunbc.repository_source_cutover_run.CutoverRun, comparis
 
 fn switched_with_work(run: gunbc.repository_source_cutover_run.CutoverRun, work: gunbc.repository_source_cutover_run.CutoverWork) -> gunbc.repository_source_cutover_run.CutoverRun {
   let s = run.switched
-  with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { revision: s.revision, checkout_slice: s.checkout_slice, binary_slice: s.binary_slice, heal: s.heal, work: work })
+  with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: s.snapshot_commit, snapshot_tree: s.snapshot_tree, checkout_slice: s.checkout_slice, binary_slice: s.binary_slice, heal: s.heal, work: work })
 }
 
 fn comparison_with_work(run: gunbc.repository_source_cutover_run.CutoverRun, work: gunbc.repository_source_cutover_run.CutoverWork) -> gunbc.repository_source_cutover_run.CutoverRun {
   let c = run.comparison
-  with_comparison(run: run, comparison: gunbc.repository_source_cutover_run.CutoverComparison { revision: c.revision, work: work })
+  with_comparison(run: run, comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: c.snapshot_commit, snapshot_tree: c.snapshot_tree, work: work })
 }
 
 fn switched_with_heal(run: gunbc.repository_source_cutover_run.CutoverRun, heal: gunbc.heal_check.HealCheckOutcome) -> gunbc.repository_source_cutover_run.CutoverRun {
   let s = run.switched
-  with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { revision: s.revision, checkout_slice: s.checkout_slice, binary_slice: s.binary_slice, heal: heal, work: s.work })
+  with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: s.snapshot_commit, snapshot_tree: s.snapshot_tree, checkout_slice: s.checkout_slice, binary_slice: s.binary_slice, heal: heal, work: s.work })
 }
 
 fn switched_with_slices(run: gunbc.repository_source_cutover_run.CutoverRun, checkout: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity, binary: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) -> gunbc.repository_source_cutover_run.CutoverRun {
   let s = run.switched
-  with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { revision: s.revision, checkout_slice: checkout, binary_slice: binary, heal: s.heal, work: s.work })
+  with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: s.snapshot_commit, snapshot_tree: s.snapshot_tree, checkout_slice: checkout, binary_slice: binary, heal: s.heal, work: s.work })
 }
 
 fn switched_answer_at(run: gunbc.repository_source_cutover_run.CutoverRun, kind: gunbc.repository_source_cutover_run.CutoverWorkKind, value: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>) -> gunbc.repository_source_cutover_run.CutoverRun {
@@ -113,6 +123,23 @@ fn comparison_claims(run: gunbc.repository_source_cutover_run.CutoverRun, reques
   comparison_with_work(run: run, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: run.comparison.work, requests: some_requests(requests: requests)))
 }
 
+fn report_of(run: gunbc.repository_source_cutover_run.CutoverRun) -> String {
+  match gunbc.repository_source_cutover_run.cutover_run_verdict(run: run, declared: declared()) {
+    gunbc.repository_source_cutover_run.CutoverAccepted => "accepted"
+    gunbc.repository_source_cutover_run.Refused { cause } => gunbc.repository_source_cutover_run.cutover_refusal_report(cause: cause)
+  }
+}
+
+fn switched_snapshot_of(run: gunbc.repository_source_cutover_run.CutoverRun, commit: std.types.NonEmptyStr, tree: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.CutoverRun {
+  let s = run.switched
+  with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: commit, snapshot_tree: tree, checkout_slice: s.checkout_slice, binary_slice: s.binary_slice, heal: s.heal, work: s.work })
+}
+
+fn comparison_snapshot_of(run: gunbc.repository_source_cutover_run.CutoverRun, commit: std.types.NonEmptyStr, tree: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.CutoverRun {
+  let c = run.comparison
+  with_comparison(run: run, comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: commit, snapshot_tree: tree, work: c.work })
+}
+
 fn some_requests(requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> std.optional.Optional<std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>> {
   std.optional.Present { value: requests }
 }
@@ -122,8 +149,8 @@ fn run_with_claims_on_both_sides(switched_requests: std.types.List<gunbc.reposit
   let sw = base.switched
   let co = base.comparison
   gunbc.repository_source_cutover_run.CutoverRun {
-    switched: gunbc.repository_source_cutover_run.CutoverSwitched { revision: sw.revision, checkout_slice: sw.checkout_slice, binary_slice: sw.binary_slice, heal: sw.heal, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: sw.work, requests: some_requests(requests: switched_requests)) },
-    comparison: gunbc.repository_source_cutover_run.CutoverComparison { revision: co.revision, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: co.work, requests: some_requests(requests: comparison_requests)) },
+    switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: sw.snapshot_commit, snapshot_tree: sw.snapshot_tree, checkout_slice: sw.checkout_slice, binary_slice: sw.binary_slice, heal: sw.heal, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: sw.work, requests: some_requests(requests: switched_requests)) },
+    comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: co.snapshot_commit, snapshot_tree: co.snapshot_tree, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: co.work, requests: some_requests(requests: comparison_requests)) },
   }
 }
 
@@ -147,18 +174,30 @@ test fn the_accepted_run_is_accepted() -> Bool {
   arm_of(run: accepted_run()) == "accepted"
 }
 
-test fn a_switched_side_read_at_another_revision_is_refused() -> Bool {
-  let s = accepted_run().switched
-  arm_of(run: with_switched(run: accepted_run(), switched: gunbc.repository_source_cutover_run.CutoverSwitched { revision: other_revision, checkout_slice: s.checkout_slice, binary_slice: s.binary_slice, heal: s.heal, work: s.work })) == "revisions-not-the-declared-pair"
+test fn a_switched_receipt_whose_snapshot_is_not_the_declared_revision_is_refused() -> Bool {
+  arm_of(run: switched_snapshot_of(run: accepted_run(), commit: other_revision, tree: other_tree)) == "snapshot-tree-differs"
 }
 
-test fn a_comparison_side_read_at_another_revision_is_refused() -> Bool {
-  let c = accepted_run().comparison
-  arm_of(run: with_comparison(run: accepted_run(), comparison: gunbc.repository_source_cutover_run.CutoverComparison { revision: other_revision, work: c.work })) == "revisions-not-the-declared-pair"
+test fn a_comparison_receipt_whose_snapshot_is_not_the_declared_revision_is_refused() -> Bool {
+  arm_of(run: comparison_snapshot_of(run: accepted_run(), commit: other_revision, tree: other_tree)) == "snapshot-tree-differs"
+}
+
+test fn a_snapshot_tree_line_names_the_snapshot_and_both_trees() -> Bool {
+  report_of(run: switched_snapshot_of(run: accepted_run(), commit: other_revision, tree: other_tree)) == join(["the switched receipt was emitted from ", other_revision, ", whose tree ", other_tree, " is not the tree of the declared revision ", switched_revision, " (", switched_tree, ")"], "")
+}
+
+test fn a_run_that_asked_for_no_claims_is_refused() -> Bool {
+  let run = switched_claims(run: accepted_run(), requests: [])
+  arm_of(run: run) == "work-kind-missing" && std.algebra.string_contains(s: report_of(run: run), pattern: "did not run the claims")
+}
+
+test fn a_comparison_run_that_asked_for_no_claims_is_refused() -> Bool {
+  let run = comparison_claims(run: accepted_run(), requests: [])
+  arm_of(run: run) == "work-kind-missing" && std.algebra.string_contains(s: report_of(run: run), pattern: "comparison did not run the claims")
 }
 
 test fn a_run_that_declares_one_tree_twice_is_refused() -> Bool {
-  let same = gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched: switched_revision, comparison: switched_revision }
+  let same = gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched_revision: switched_revision, switched_tree: switched_tree, comparison_revision: switched_revision, comparison_tree: comparison_tree }
   arm_of_pair(run: accepted_run(), declared: same) == "revisions-equal"
 }
 
@@ -230,6 +269,31 @@ test fn a_label_answered_twice_is_refused() -> Bool {
   arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label, by: emitting_slice), held_answer(label: asked_label, by: emitting_slice)], exit: 0)])) == "label-answered-twice"
 }
 
+test fn an_answer_nobody_asked_for_on_the_comparison_side_is_refused() -> Bool {
+  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: other_label, by: old_slice)], exit: 0)])
+  arm_of(run: run) == "label-not-asked-for" && std.algebra.string_contains(s: report_of(run: run), pattern: other_label as String)
+}
+
+test fn a_label_that_read_one_way_before_and_another_after_names_both_verdicts() -> Bool {
+  let run = switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [gunbc.repository_source_cutover_run.ClaimAnswer { label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 }, answered_by: emitting_slice }], exit: 0)])
+  arm_of(run: run) == "verdict-differs" && report_of(run: run) == join([asked_label, " read held before the switch and did-not-hold after"], "")
+}
+
+test fn a_label_over_its_budget_on_the_comparison_side_is_refused() -> Bool {
+  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [blocked_answer(label: asked_label, by: old_slice)], exit: 0)])
+  arm_of(run: run) == "over-eval-step-budget" && std.algebra.string_contains(s: report_of(run: run), pattern: "comparison side put")
+}
+
+test fn a_label_left_unjudged_on_the_comparison_side_is_refused() -> Bool {
+  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [unjudged_answer(label: asked_label, by: old_slice)], exit: 0)])
+  arm_of(run: run) == "budget-unjudged" && std.algebra.string_contains(s: report_of(run: run), pattern: asked_label as String)
+}
+
+test fn a_held_label_whose_command_failed_on_the_comparison_side_is_refused() -> Bool {
+  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label, by: old_slice)], exit: 3)])
+  arm_of(run: run) == "held-with-non-zero-exit" && std.algebra.string_contains(s: report_of(run: run), pattern: "comparison side held")
+}
+
 test fn a_label_that_fell_on_one_side_only_is_refused() -> Bool {
   arm_of(run: comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold, by: old_slice)], exit: 1)])) == "verdict-differs"
 }
@@ -262,10 +326,11 @@ test fn a_held_label_whose_command_failed_is_refused() -> Bool {
   arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label, by: emitting_slice)], exit: 1)])) == "held-with-non-zero-exit"
 }
 
-test fn every_kind_of_work_says_what_its_answer_is() -> Bool {
+test fn the_refusal_for_a_kind_never_run_says_what_its_answer_is() -> Bool {
   all(gunbc.repository_source_cutover_run.cutover_work_kinds, k => {
-    let meaning = gunbc.repository_source_cutover_run.cutover_work_kind_answer_meaning(kind: k)
-    count(meaning as String) > 4
+    let run = if k == gunbc.repository_source_cutover_run.Claims { switched_claims(run: accepted_run(), requests: []) } else { switched_answer_at(run: accepted_run(), kind: k, value: absent()) }
+    let line = report_of(run: run)
+    arm_of(run: run) == "work-kind-missing" && std.algebra.string_contains(s: line, pattern: gunbc.repository_source_cutover_run.cutover_work_kind_answer_meaning(kind: k) as String)
   })
 }
 
@@ -273,7 +338,7 @@ test fn every_refusal_of_the_accepted_run_reads_as_a_line() -> Bool {
   let causes = [
     gunbc.repository_source_cutover_run.SliceDiffers { checkout: "a" as std.types.NonEmptyStr, binary: "b" as std.types.NonEmptyStr },
     gunbc.repository_source_cutover_run.RevisionsEqual { revision: "a" as std.types.NonEmptyStr },
-    gunbc.repository_source_cutover_run.RevisionsNotTheDeclaredPair { side: gunbc.repository_source_cutover_run.Switched, declared: "a" as std.types.NonEmptyStr, read: "b" as std.types.NonEmptyStr },
+    gunbc.repository_source_cutover_run.SnapshotTreeDiffers { side: gunbc.repository_source_cutover_run.Switched, snapshot: "a" as std.types.NonEmptyStr, snapshot_tree: "b" as std.types.NonEmptyStr, declared: "c" as std.types.NonEmptyStr, declared_tree: "d" as std.types.NonEmptyStr },
     gunbc.repository_source_cutover_run.HealNotEmittable { cause: "no" },
     gunbc.repository_source_cutover_run.HealFindings { findings: [gunbc.heal_check.MirrorDrifted { basename: "main.rs" }] },
     gunbc.repository_source_cutover_run.WorkKindMissing { side: gunbc.repository_source_cutover_run.Comparison, kind: gunbc.repository_source_cutover_run.Claims },
