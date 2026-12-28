@@ -991,6 +991,88 @@ test fn an_unobservable_holder_is_refused_not_recovered() -> Bool {
   }
 }
 
+data controller_call_prefixes: std.types.List<String> = ["diagnostic.ipmi.Tool.", "megarac.Media.", "redfish.Http.", "gunbc.machine_intake.sol_hold."]
+
+fn is_controller_call(r: v2.std.operation_realization.DispatchRecord) -> Bool {
+  any(controller_call_prefixes, p => starts_with(s: operation_name(r: r), prefix: p))
+}
+
+data closing_diagnostic_reads: std.types.List<String> = ["diagnostic.ipmi.Tool.SelListAuthenticated", "diagnostic.ipmi.Tool.SelListAuthenticatedCached", "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached"]
+
+fn count_closing_reads(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Int {
+  count(filter(route, r => any(closing_diagnostic_reads, n => operation_name(r: r) == n)))
+}
+
+fn closed_boot_of_run(toolchain: gunbc.runner.runner_browser_toolchain.RunnerBrowserToolchainResolution) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_bundle_of_attempt(attempt: boot_with_toolchain(toolchain: toolchain), run: gunbc.host.boot_attempt.AttemptRunId { run_id: "4141" as std.types.NonEmptyStr }, capture_path: sol_capture_path)
+}
+
+fn closed_run_attempt(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame(world: world), subject: fn(_scope) { closed_boot_of_run(toolchain: ready_toolchain()) })
+}
+
+fn closed_run_after(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>? {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame_over(realization: realization), subject: fn(_scope) { boot_with_toolchain(toolchain: ready_toolchain()) }) {
+    v2.std.witness_evaluation.WitnessInterrupted { at, state, now: interrupted_clock } => {
+      let next = as_another_run_in(w: state, run_id: "4243", pid_namespace: worker_pid_namespace)
+      if at.invocation.at.operation != "StartMedia" { none } else {
+        Present { value: v2.std.witness_evaluation.evaluate_in_witness_frame(
+          frame: matrix_frame_over(realization: gunbc.machine_intake.mtcollins1_boot_dry_realization.mtcollins1_boot_dry_realization(identity: realization_identity, initial: next, epoch: interrupted_clock)),
+          subject: fn(_scope) { closed_boot_of_run(toolchain: ready_toolchain()) }
+        ) }
+      }
+    }
+    _ => none
+  }
+}
+
+test fn the_closing_diagnostics_are_taken_while_the_unit_hold_is_held() -> Bool {
+  match closed_run_attempt(world: healthy_census_world()) {
+    v2.std.witness_evaluation.WitnessReturned { route } =>
+      count_closing_reads(route: route) >= 2
+        && match ordinals_where(route: route, keep: is_hold_write).last() {
+          Present { value: released } => all(ordinals_where(route: route, keep: is_controller_call), o => o < released)
+          Absent => false
+        }
+    _ => false
+  }
+}
+
+fn sel_snapshot_not_taken(v: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading) -> Bool {
+  match v { gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotNotTaken { reason: _ } => true  _ => false }
+}
+
+fn sensors_not_taken(v: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorReading) -> Bool {
+  match v { gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorsNotTaken { reason: _ } => true  _ => false }
+}
+
+fn inventory_not_read(v: gunbc.machine_intake.megarac_boot_diagnostic_bundle.InventoryReading) -> Bool {
+  match v.memory { gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersNotTaken { reason: _ } => true  _ => false }
+}
+
+test fn a_run_refused_a_live_holder_reads_no_controller_at_conclusion() -> Bool {
+  match closed_run_after(realization: stopped_after_start_media(realization: fresh_realization())) {
+    Present { value: v2.std.witness_evaluation.WitnessReturned { value: bundle, route } } =>
+      string_contains(s: bundle.outcome, pattern: "which is alive")
+        && count(filter(route, r => is_controller_call(r: r))) == 0
+        && sel_snapshot_not_taken(v: bundle.sel_after)
+        && sensors_not_taken(v: bundle.sensors)
+        && inventory_not_read(v: bundle.inventory)
+        && match bundle.smpro { gunbc.host.smpro_platform_capability.SmproNotTaken { reason: _ } => true  _ => false }
+    _ => false
+  }
+}
+
+test fn a_recovered_dead_holder_still_takes_its_closing_diagnostics() -> Bool {
+  match closed_run_after(realization: killed_after_start_media(realization: fresh_realization())) {
+    Present { value: v2.std.witness_evaluation.WitnessReturned { value: bundle, route } } =>
+      !string_contains(s: bundle.outcome, pattern: "is held by")
+        && count_closing_reads(route: route) >= 2
+        && count_named(route: route, name: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached") > 0
+    _ => false
+  }
+}
+
 test fn a_successor_in_another_pid_namespace_refuses_rather_than_recovering() -> Bool {
   match resumed_in(realization: killed_after_start_media(realization: fresh_realization()), refuse_holder_stat: false, pid_namespace: "pid:[4026532999]") {
     Present { value: v2.std.witness_evaluation.WitnessReturned { value, route } } =>
