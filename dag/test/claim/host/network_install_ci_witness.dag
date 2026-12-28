@@ -670,6 +670,14 @@ fn fleet_converge_job_steps() -> std.types.List<extdeps.github.actions.Step> {
   }
 }
 
+fn managed_host_install_fallback_step() -> std.optional.Optional<extdeps.github.actions.Step> {
+  v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_receipt_fallback_step())
+}
+
+fn managed_host_install_preflight_step() -> std.optional.Optional<extdeps.github.actions.Step> {
+  v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step())
+}
+
 fn managed_host_install_step_id_at(st: extdeps.github.actions.Step) -> String {
   match st {
     extdeps.github.actions.RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
@@ -924,8 +932,7 @@ test fn w_a_fallback_without_always_is_refused_by_the_same_rule() -> Bool {
 }
 
 test fn w_the_fallback_step_names_the_run_it_speaks_for() -> Bool {
-  let steps = fleet_converge_job_steps()
-  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
+  match managed_host_install_fallback_step() {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
       any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name as String)
@@ -1017,9 +1024,8 @@ fn managed_host_install_entry_outcome(step: String, outcome: String) -> gunbc.ho
 }
 
 test fn w_the_generated_block_reports_the_install_entry_itself() -> Bool {
-  let steps = fleet_converge_job_steps()
   let entry = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id
-  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
+  match managed_host_install_fallback_step() {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
       any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String)
@@ -1051,8 +1057,7 @@ test fn w_the_entry_reading_distinguishes_skipped_failed_and_missing() -> Bool {
 }
 
 test fn w_the_fallback_waits_for_verified_binaries_before_it_writes() -> Bool {
-  let steps = fleet_converge_job_steps()
-  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
+  match managed_host_install_fallback_step() {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
       managed_host_install_fallback_guards_verified_bins(condition: managed_host_install_step_if(st: fallback))
@@ -1060,8 +1065,7 @@ test fn w_the_fallback_waits_for_verified_binaries_before_it_writes() -> Bool {
 }
 
 test fn w_a_fallback_that_writes_without_verified_binaries_is_refused_by_the_same_rule() -> Bool {
-  let steps = fleet_converge_job_steps()
-  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
+  match managed_host_install_fallback_step() {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
       managed_host_install_fallback_guards_verified_bins(condition: managed_host_install_step_if(st: fallback))
@@ -1072,8 +1076,7 @@ test fn w_a_fallback_that_writes_without_verified_binaries_is_refused_by_the_sam
 }
 
 test fn w_the_preflight_step_reads_no_secret_and_speaks_only_in_this_mode() -> Bool {
-  let steps = fleet_converge_job_steps()
-  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step_id) {
+  match managed_host_install_preflight_step() {
     std.optional.Absent => false
     std.optional.Present { value: preflight } =>
       managed_host_install_env_is_identity_only(st: preflight)
