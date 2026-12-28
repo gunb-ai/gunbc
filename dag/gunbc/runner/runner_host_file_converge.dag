@@ -934,11 +934,33 @@ fn runner_slot_unit_standing_wire(standing: RunnerSlotUnitStanding) -> String {
 type SlotReloadStatus = SlotReloadNotPending | SlotReloadOwed | SlotReloadUnobserved
 type SlotReloadReach = ReachesLiveCgroup | ReloadInert
 
+type SlotActivity = SlotRuns | SlotStopped | SlotActivityUnread
+
 type RunnerSlotUnitResult {
   unit: std.types.NonEmptyStr
   standing: RunnerSlotUnitStanding
   reload: SlotReloadStatus
   reach: SlotReloadReach
+  activity: SlotActivity
+}
+
+fn slot_activity_for(unit: std.types.NonEmptyStr, show_stdout: String) -> SlotActivity {
+  fold(split(s: show_stdout, delimiter: "\n\n"), init: SlotActivityUnread, f: (acc, b) => {
+    let lines = map(split(s: b, delimiter: "\n"), l => std.algebra.trim(s: l))
+    match show_block_value(lines: lines, property: extdeps.systemd.IdProperty) {
+      std.optional.Absent => acc
+      std.optional.Present { value: id } =>
+        if std.algebra.trim(s: id) != (unit as String) { acc } else {
+          match show_block_value(lines: lines, property: extdeps.systemd.ActiveState) {
+            std.optional.Absent => SlotActivityUnread
+            std.optional.Present { value: active } => match extdeps.systemd.parse_systemd_unit_active_state(raw: std.algebra.trim(s: active)) {
+              std.optional.Absent => SlotActivityUnread
+              std.optional.Present { value: st } => if extdeps.systemd.systemd_unit_active_state_is_stopped(s: st) { SlotStopped } else { SlotRuns }
+            }
+          }
+        }
+    }
+  })
 }
 
 fn slot_reload_status_for(unit: std.types.NonEmptyStr, show_stdout: String) -> SlotReloadStatus {
@@ -1072,6 +1094,7 @@ fn classify_runner_slot_population_with_fabric(units: std.types.List<std.types.N
         },
         reload: r.reload,
         reach: r.reach,
+        activity: r.activity,
       }
     } else { r })
 }
@@ -1095,6 +1118,7 @@ fn classify_runner_slot_population(units: std.types.List<std.types.NonEmptyStr>,
         if (r.unit as String) == (u as String) { classify_runner_slot_unit_against_retirement(reading: r, expect: expect, retirements: retirements) } else { acc }),
       reload: slot_reload_status_for(unit: u, show_stdout: show_stdout),
       reach: slot_reload_reach_for(unit: u, show_stdout: show_stdout),
+      activity: slot_activity_for(unit: u, show_stdout: show_stdout),
     })
 }
 
@@ -3180,28 +3204,41 @@ fn runner_host_hand_started_units(
 type RunnerSlotCount
   = SlotCountUnread { reason: String }
   | SlotCountAsDeclared { count: std.nat.Nat }
-  | SlotCountDiffers { declared: std.nat.Nat, running: std.nat.Nat, stopped: std.types.List<std.types.NonEmptyStr>, extra: std.types.List<std.types.NonEmptyStr> }
+  | SlotCountDiffers {
+      declared: std.nat.Nat,
+      running: std.nat.Nat,
+      stopped: std.types.List<std.types.NonEmptyStr>,
+      retiring: std.types.List<std.types.NonEmptyStr>,
+      hand_started: std.types.List<std.types.NonEmptyStr>,
+    }
 
-fn runner_slot_unit_was_read(result: RunnerSlotUnitResult) -> Bool {
-  match result.standing { SlotUnitUnread => false _ => true }
+fn slot_activity_is_unread(result: RunnerSlotUnitResult) -> Bool {
+  match result.activity { SlotRuns => false SlotStopped => false SlotActivityUnread => true }
 }
 
-fn runner_slot_unit_runs(result: RunnerSlotUnitResult) -> Bool {
-  match result.reach { ReachesLiveCgroup => true ReloadInert => false }
+fn slot_activity_is_running(result: RunnerSlotUnitResult) -> Bool {
+  match result.activity { SlotRuns => true SlotStopped => false SlotActivityUnread => false }
+}
+
+fn names_unit(names: std.types.List<std.types.NonEmptyStr>, unit: std.types.NonEmptyStr) -> Bool {
+  any(names, n => (n as String) == (unit as String))
 }
 
 fn runner_slot_count(subject: RunnerHostFileSubject, population: RunnerSlotPopulation) -> RunnerSlotCount {
   match population {
     SlotPopulationUnobservable { reason: why } => SlotCountUnread { reason: why }
-    SlotPopulationObserved { units: us } => {
-      let unread = map(filter(us, u => !runner_slot_unit_was_read(result: u)), u => u.unit as String)
-      let running = filter(us, u => runner_slot_unit_runs(result: u) && !any(subject.fabric_units, f => (f as String) == (u.unit as String)))
-      let stopped = filter(subject.desired_units, d => !any(running, u => (u.unit as String) == (d as String)))
-      let extra = map(filter(running, u => !any(subject.desired_units, d => (d as String) == (u.unit as String))), u => u.unit)
+    SlotPopulationObserved { units: all_units } => {
+      let us = filter(all_units, u => !names_unit(names: subject.fabric_units, unit: u.unit))
+      let unread = map(filter(us, u => slot_activity_is_unread(result: u)), u => u.unit as String)
+      let running = map(filter(us, u => slot_activity_is_running(result: u)), u => u.unit)
+      let stopped = filter(subject.desired_units, d => !names_unit(names: running, unit: d))
+      let undeclared = filter(running, u => !names_unit(names: subject.desired_units, unit: u))
+      let retiring = filter(undeclared, u => names_unit(names: subject.retired_units, unit: u))
+      let hand_started = filter(undeclared, u => !names_unit(names: subject.retired_units, unit: u))
       if std.algebra.non_empty(xs: unread) {
-        SlotCountUnread { reason: concat("no reading of ", join(unread, ", ")) }
-      } else if std.algebra.non_empty(xs: stopped) || std.algebra.non_empty(xs: extra) {
-        SlotCountDiffers { declared: std.algebra.length(xs: subject.desired_units), running: std.algebra.length(xs: running), stopped: stopped, extra: extra }
+        SlotCountUnread { reason: concat("no activity was read for ", join(unread, ", ")) }
+      } else if std.algebra.non_empty(xs: stopped) || std.algebra.non_empty(xs: undeclared) {
+        SlotCountDiffers { declared: std.algebra.length(xs: subject.desired_units), running: std.algebra.length(xs: running), stopped: stopped, retiring: retiring, hand_started: hand_started }
       } else {
         SlotCountAsDeclared { count: std.algebra.length(xs: running) }
       }
@@ -3217,9 +3254,10 @@ fn runner_slot_count_line(count: RunnerSlotCount) -> String {
   match count {
     SlotCountUnread { reason: why } => join(["slot-count UNREAD ", why, "\n"], "")
     SlotCountAsDeclared { count: n } => join(["slot-count as declared: ", to_string(n), " running\n"], "")
-    SlotCountDiffers { declared: d, running: n, stopped: s, extra: x } => join([
+    SlotCountDiffers { declared: d, running: n, stopped: s, retiring: r, hand_started: h } => join([
       "slot-count DIFFERS from the repository: ", to_string(n), " running, ", to_string(d), " declared; declared but not running: ", runner_slot_names_text(names: s),
-      "; running but not declared (reported, not drained): ", runner_slot_names_text(names: x), "\n",
+      "; still running while being retired: ", runner_slot_names_text(names: r),
+      "; started by hand (reported, not drained): ", runner_slot_names_text(names: h), "\n",
     ], "")
   }
 }
