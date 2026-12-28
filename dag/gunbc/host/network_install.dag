@@ -1687,33 +1687,7 @@ fn network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_
       gunbc.fleet.site_pxe_edge_converge.InstallerImageServable { image: _ } =>
         "install-image-not-servable: the image standing reports the image servable"
     }
-    gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnresolved { name: name, probe: probe } => match probe {
-      gunbc.site_pxe_edge.BootNetworkProbeSucceeded { observation: _, observed_at: observed_at } => join(
-        [
-          "seed-origin-name-unresolved: the boot network answered at ",
-          std.integer.int_to_decimal_string(value: observed_at),
-          ", but not with ",
-          name as String,
-        ],
-        ""
-      )
-      gunbc.site_pxe_edge.BootNetworkProbeFailed { observation: _, observed_at: observed_at } => join(
-        [
-          "seed-origin-name-unresolved: the boot-network probe failed at ",
-          std.integer.int_to_decimal_string(value: observed_at),
-          " and ",
-          name as String,
-          " stands unproven",
-        ],
-        ""
-      )
-      gunbc.site_pxe_edge.BootNetworkProbeUnobserved => join(
-        ["seed-origin-name-unresolved: the boot-network probe gave no reading for ", name as String],
-        ""
-      )
-    }
-    gunbc.fleet.site_pxe_edge_converge.SeedOriginNameRowUnallocated { host: host } =>
-      join(["seed-origin-name-row-unallocated: no seed origin name row is allocated for ", host as String], "")
+    gunbc.fleet.site_pxe_edge_converge.EdgeAddressUnobserved => "edge-address-unobserved: the edge's own LAN address was not read, so no boot URL can name it"
     gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable => "install-chain-not-servable: no served chain admits this client"
     gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: mac } =>
       join(
