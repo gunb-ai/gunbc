@@ -1031,6 +1031,42 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+/// The client program for one dispatch: the one this process already carries when the key is the
+/// same, else `load`ed once and carried for the rest of the process. A process is bound to the one
+/// source slice its first resolve exported, so a second load that took the resolve arm would export
+/// another slice and refuse ("the workspace root was already bound"); carrying is what makes a
+/// later label run rather than load.
+fn carried_client(
+    key: CarriedClientKey,
+    load: impl FnOnce() -> Result<
+        (
+            Rc<crate::v1_compiler_compile::ResolvedGraph>,
+            crate::v1_interpreter::InterpContext,
+        ),
+        RemoteClientUnavailable,
+    >,
+) -> Result<&'static CarriedClient, RemoteClientUnavailable> {
+    // A later label of this process: the program its first label loaded is the same program (the
+    // key is the running binary's own slice, entry and declaration), is still retained and still
+    // charged, so it is run again rather than loaded again. A different program in the same process
+    // would be a second retained load the charge does not cover, so it refuses.
+    if let Some(held) = CARRIED_CLIENT.with(|c| c.get()) {
+        if held.key != key {
+            return Err(RemoteClientUnavailable::ClientRunRefused {
+                detail: format!(
+                    "this process already carries the client program {:?} and was asked for {key:?}; a second retained program would be uncharged, so nothing was loaded",
+                    held.key
+                ),
+            });
+        }
+        return Ok(held);
+    }
+    let (graph, ctx) = load()?;
+    let held: &'static CarriedClient = Box::leak(Box::new(CarriedClient { key, graph, ctx }));
+    CARRIED_CLIENT.with(|c| c.set(Some(held)));
+    Ok(held)
+}
+
 /// The operation whose operands the remote client answers together
 /// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_test_word`).
 const REMOTE_TEST_OPERATION: &str = "test";
@@ -1099,19 +1135,7 @@ pub fn try_remote_dag_operation(
         declaration: qualified_declaration.clone(),
         closure: slice.closure.to_string(),
     };
-    let carried = CARRIED_CLIENT.with(|c| c.get().map(|held| held.key.clone()));
-    // A later label of this process: the program its first label loaded is the same program (the
-    // key is the running binary's own slice, entry and declaration), is still retained and still
-    // charged, so it is run again rather than loaded again. A different program in the same process
-    // would be a second retained load the charge does not cover, so it refuses.
-    if let Some(held) = carried.as_ref().filter(|held| **held != carried_key) {
-        return refused(RemoteClientUnavailable::ClientRunRefused {
-            detail: format!(
-                "this process already carries the client program {held:?} and was asked for {carried_key:?}; a second retained program would be uncharged, so nothing was loaded"
-            ),
-        });
-    }
-    if carried.is_none() {
+    let held = carried_client(carried_key, || {
         // The slice and the store are read before admission because together they decide
         // the load mode the client is charged for; neither loads anything. If the stored
         // entry is gone by the time the loader looks, the loader's resolve arm extends the
@@ -1123,9 +1147,8 @@ pub fn try_remote_dag_operation(
             &program.entry_path,
             std::slice::from_ref(&qualified_declaration),
         );
-        if let Err(detail) = admit_remote_client(&verb, mode) {
-            return refused(RemoteClientUnavailable::ClientSlotRefused { detail });
-        }
+        admit_remote_client(&verb, mode)
+            .map_err(|detail| RemoteClientUnavailable::ClientSlotRefused { detail })?;
         let mut admitted_resolve: Option<String> = None;
         let loaded = super::load_entry_from_binary_slice(
             &repo,
@@ -1140,26 +1163,22 @@ pub fn try_remote_dag_operation(
                     .inspect_err(|detail| admitted_resolve = Some(detail.clone()))
             },
         );
-        let (graph, ctx, _subject) = match loaded {
-            Ok(loaded) => loaded,
+        match loaded {
+            Ok((graph, ctx, _subject)) => Ok((graph, ctx)),
             Err(_) if admitted_resolve.is_some() => {
-                return refused(RemoteClientUnavailable::ClientSlotRefused {
+                Err(RemoteClientUnavailable::ClientSlotRefused {
                     detail: admitted_resolve.unwrap_or_default(),
                 })
             }
-            Err(cause) => {
-                return refused(RemoteClientUnavailable::ClientLoadRefused {
-                    detail: cause.to_string(),
-                })
-            }
-        };
-        let held: &'static CarriedClient = Box::leak(Box::new(CarriedClient {
-            key: carried_key,
-            graph,
-            ctx,
-        }));
-        CARRIED_CLIENT.with(|c| c.set(Some(held)));
-    }
+            Err(cause) => Err(RemoteClientUnavailable::ClientLoadRefused {
+                detail: cause.to_string(),
+            }),
+        }
+    });
+    let held = match held {
+        Ok(held) => held,
+        Err(cause) => return refused(cause),
+    };
     let receipt_path = match bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT) {
         Ok(path) => path.to_string_lossy().into_owned(),
         Err(detail) => return refused(RemoteClientUnavailable::ReceiptPathRefused { detail }),
@@ -1175,14 +1194,9 @@ pub fn try_remote_dag_operation(
     ];
     // The program stays in the process's carried slot for the rest of the process (it was retained
     // before too); the run borrows it.
-    let ran = match CARRIED_CLIENT.with(|c| c.get()) {
-        None => Err("the client program this process loaded is not held".to_string()),
-        Some(held) => {
-            match super::run_named_function(&held.ctx, &qualified_declaration, &operands) {
-                Ok(value) => Ok(super::classify_exit(&value, &held.ctx)),
-                Err(err) => Err(format!("{err:?}")),
-            }
-        }
+    let ran = match super::run_named_function(&held.ctx, &qualified_declaration, &operands) {
+        Ok(value) => Ok(super::classify_exit(&value, &held.ctx)),
+        Err(err) => Err(format!("{err:?}")),
     };
     let terminal = match ran {
         Ok(terminal) => terminal,
@@ -1636,6 +1650,127 @@ mod tests {
             charged_units(&d),
             EXPENSIVE.footprint_units(),
             "the grown charge holds its whole footprint and nothing beside it"
+        );
+    }
+
+    /// Run `body` in a child of this test binary, so the process-wide workspace-root binding it
+    /// makes is that child's alone.
+    fn in_child_process(test: &str, body: impl FnOnce()) {
+        const CHILD: &str = "GUNBC_REMOTE_CLIENT_SLOTS_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            body();
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([test, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "the child running {test} failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("test result: ok. 1 passed"),
+            "the child must run {test} itself, not match nothing and pass:\n{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+
+    fn git(repo: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// A committed one-module slice, so a load takes the resolve arm (no store) and exports it.
+    fn one_module_slice() -> (
+        PathBuf,
+        super::super::resolved_program_store::BinarySourceSlice,
+    ) {
+        use super::super::resolved_program_store::{BinarySourceRevision, BinarySourceSlice};
+        let repo = scratch("slice-repo");
+        git(&repo, &["init", "-q"]);
+        std::fs::create_dir_all(repo.join("dag")).unwrap();
+        std::fs::write(
+            repo.join("dag/carried.dag"),
+            "module carried\n\nfn main() -> Bool {\n  true\n}\n",
+        )
+        .unwrap();
+        git(&repo, &["add", "dag"]);
+        git(&repo, &["commit", "-q", "-m", "slice"]);
+        let slice = BinarySourceSlice {
+            revision: BinarySourceRevision::Commit {
+                commit: git(&repo, &["rev-parse", "HEAD"]),
+            },
+            roots: vec![("dag".to_string(), git(&repo, &["rev-parse", "HEAD:dag"]))],
+            closure: "carried-fixture".to_string(),
+        };
+        (repo, slice)
+    }
+
+    #[test]
+    fn a_second_operand_runs_the_carried_program_where_a_second_load_refuses_on_the_bound_root() {
+        in_child_process(
+            "cli_run::remote_client_slots::tests::a_second_operand_runs_the_carried_program_where_a_second_load_refuses_on_the_bound_root",
+            || {
+                let (repo, slice) = one_module_slice();
+                let load = || {
+                    super::super::load_entry_from_binary_slice(
+                        &repo,
+                        &slice,
+                        &["dag".to_string()],
+                        "dag/carried.dag",
+                        &["carried.main".to_string()],
+                        crate::v1_interpreter::ExecutionMode::Hermetic,
+                        None,
+                        &mut || Ok(()),
+                    )
+                };
+                let key = || CarriedClientKey {
+                    entry_path: "dag/carried.dag".to_string(),
+                    declaration: "carried.main".to_string(),
+                    closure: slice.closure.clone(),
+                };
+                let mut loads = 0;
+                let mut operand = || {
+                    carried_client(key(), || {
+                        loads += 1;
+                        load()
+                            .map(|(graph, ctx, _)| (graph, ctx))
+                            .map_err(|cause| RemoteClientUnavailable::ClientLoadRefused {
+                                detail: cause.to_string(),
+                            })
+                    })
+                    .map(|held| held as *const CarriedClient)
+                };
+                let first = operand().expect("the first operand loads the client");
+                let second = operand().expect("the second operand runs the carried client");
+                assert_eq!(first, second, "both operands run one program");
+                assert_eq!(loads, 1, "the second operand loads nothing");
+                // Main's client loaded once per operand: a second load takes the resolve arm,
+                // exports a second slice and refuses on the root the first one bound.
+                let again = load().map(|_| ()).expect_err("a second load in one process refuses");
+                assert!(
+                    again.to_string().contains("the workspace root was already bound"),
+                    "{again}"
+                );
+            },
         );
     }
 
