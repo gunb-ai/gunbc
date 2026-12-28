@@ -2,9 +2,10 @@ module test.claim.roadmap.roadmap_worker_end_read_witness
 
 data resumed_activity_newest_silent: String = "resumed, nothing written yet"
 
-data resumed_activity_own_flip: String = "resumed"
-
 data resumed_activity_run_unread: String = "which run wrote this can't be read"
+
+data resumed_activity_boundary: String = "resumed"
+
 
 fn started_line() -> String {
   "{\"type\":\"turn.started\"}"
@@ -23,11 +24,11 @@ fn malformed_line() -> String {
 }
 
 fn resumed_named(unit: Int) -> String {
-  gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: unit, round: 2, cause: "engine refused", unit_ordinal: std.optional.Present { value: unit })
+  gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: unit + 1, round: 2, cause: "engine refused", unit_ordinal: std.optional.Present { value: unit })
 }
 
 fn redelivered_named(unit: Int) -> String {
-  gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: unit, round: 2, at: 1796449343, unit_ordinal: std.optional.Present { value: unit })
+  gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: unit + 1, round: 2, at: 1796449343, unit_ordinal: std.optional.Present { value: unit })
 }
 
 fn resumed_unnamed_old() -> String {
@@ -36,6 +37,14 @@ fn resumed_unnamed_old() -> String {
 
 fn stream_of(lines: std.types.List<String>) -> String {
   join(concat(lines, [""]), "\n")
+}
+
+fn counted(ordinal: Int) -> gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus {
+  gunbc.roadmap.roadmap_session_placement.SlotsCounted { ordinal: ordinal }
+}
+
+fn census_unreadable() -> gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus {
+  gunbc.roadmap.roadmap_session_placement.SlotCensusUnreadable
 }
 
 fn running_process() -> gunbc.worker_lifecycle.WorkerProcessEvidence {
@@ -64,7 +73,7 @@ fn fixture_verification_subject() -> gunbc.roadmap.roadmap_verification_receipt.
 fn fixture_evidence(
   events: String,
   process: gunbc.worker_lifecycle.WorkerProcessEvidence,
-  worker_newest_started_slot: Int?,
+  worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus,
 ) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
   gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: "rn_node-1",
@@ -119,11 +128,11 @@ fn fixture_evidence(
 fn progress_of(
   lines: std.types.List<String>,
   process: gunbc.worker_lifecycle.WorkerProcessEvidence,
-  worker_newest_started_slot: Int?,
+  worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus,
 ) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
   gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(
-    evidence: fixture_evidence(
-      events: stream_of(lines: lines),
+    evidence: test.claim.roadmap.roadmap_worker_end_read_witness.fixture_evidence(
+      events: test.claim.roadmap.roadmap_worker_end_read_witness.stream_of(lines: lines),
       process: process,
       worker_newest_started_slot: worker_newest_started_slot,
     ),
@@ -141,7 +150,7 @@ fn submission_pending_segments() -> std.types.List<gunbc.roadmap.roadmap_workflo
   [gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
     kind: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment,
     state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending,
-    detail: "",
+    detail: "fixture: submission not yet recorded",
   }]
 }
 
@@ -158,19 +167,19 @@ fn capture_is_owed(
 fn worker_end_row_body_1() -> Bool {
   let progress = progress_of(
     lines: [started_line(), failed_line()],
-    process: running_process(),
-    worker_newest_started_slot: std.optional.Present { value: 1 },
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.running_process(),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 0),
   )
   gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "failed"
     && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
-    && capture_is_owed(provider: progress.provider, run_gone_session_ended: false)
+    && test.claim.roadmap.roadmap_worker_end_read_witness.capture_is_owed(provider: progress.provider, run_gone_session_ended: false)
 }
 
 fn worker_end_row_body_2() -> Bool {
   let progress = progress_of(
     lines: [started_line(), completed_line()],
-    process: exited_process(code: 0),
-    worker_newest_started_slot: std.optional.Present { value: 1 },
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 0),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 0),
   )
   gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "completed"
     && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
@@ -178,9 +187,9 @@ fn worker_end_row_body_2() -> Bool {
 
 fn worker_end_row_body_3() -> Bool {
   let progress = progress_of(
-    lines: [started_line(), resumed_named(unit: 2), failed_line()],
-    process: exited_process(code: 3),
-    worker_newest_started_slot: std.optional.Present { value: 2 },
+    lines: [started_line(), failed_line(), resumed_named(unit: 1), failed_line()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 3),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 1),
   )
   gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "failed"
     && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
@@ -188,108 +197,129 @@ fn worker_end_row_body_3() -> Bool {
 
 fn worker_end_row_body_4() -> Bool {
   let progress = progress_of(
-    lines: [started_line(), resumed_named(unit: 1), failed_line()],
-    process: running_process(),
-    worker_newest_started_slot: std.optional.Present { value: 2 },
+    lines: [started_line(), failed_line()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 1),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 1),
   )
-  is_starting_with(state: progress.provider, activity: resumed_activity_newest_silent)
+  test.claim.roadmap.roadmap_worker_end_read_witness.is_starting_with(state: progress.provider, activity: resumed_activity_newest_silent)
     && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 fn worker_end_row_body_5() -> Bool {
   let progress = progress_of(
-    lines: [started_line(), redelivered_named(unit: 2), completed_line()],
-    process: exited_process(code: 0),
-    worker_newest_started_slot: std.optional.Present { value: 2 },
+    lines: [started_line(), failed_line(), redelivered_named(unit: 1), failed_line()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 3),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 1),
   )
-  gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "completed"
+  gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "failed"
     && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 fn worker_end_row_body_6() -> Bool {
   let progress = progress_of(
-    lines: [started_line(), redelivered_named(unit: 1), failed_line()],
-    process: running_process(),
-    worker_newest_started_slot: std.optional.Present { value: 2 },
+    lines: [started_line(), failed_line(), redelivered_named(unit: 1)],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.running_process(),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 2),
   )
-  is_starting_with(state: progress.provider, activity: resumed_activity_newest_silent)
+  test.claim.roadmap.roadmap_worker_end_read_witness.is_starting_with(state: progress.provider, activity: resumed_activity_boundary)
     && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 fn worker_end_row_body_7() -> Bool {
   let progress = progress_of(
-    lines: [started_line(), failed_line()],
-    process: running_process(),
-    worker_newest_started_slot: std.optional.Present { value: 2 },
+    lines: [started_line(), failed_line(), resumed_named(unit: 1), failed_line()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.running_process(),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 2),
   )
-  is_starting_with(state: progress.provider, activity: resumed_activity_newest_silent)
+  test.claim.roadmap.roadmap_worker_end_read_witness.is_starting_with(state: progress.provider, activity: resumed_activity_newest_silent)
     && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 fn worker_end_row_body_8() -> Bool {
   let progress = progress_of(
     lines: [started_line(), failed_line(), resumed_unnamed_old()],
-    process: exited_process(code: 2),
-    worker_newest_started_slot: std.optional.Present { value: 2 },
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 2),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 0),
   )
-  is_starting_with(state: progress.provider, activity: resumed_activity_run_unread)
-    && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+  gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "failed"
+    && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 fn worker_end_row_body_9() -> Bool {
   let progress = progress_of(
-    lines: [started_line(), failed_line()],
-    process: exited_process(code: 1),
-    worker_newest_started_slot: std.optional.Absent,
+    lines: [started_line(), failed_line(), resumed_unnamed_old()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 2),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 1),
   )
-  is_starting_with(state: progress.provider, activity: resumed_activity_run_unread)
+  test.claim.roadmap.roadmap_worker_end_read_witness.is_starting_with(state: progress.provider, activity: resumed_activity_run_unread)
     && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 fn worker_end_row_body_10() -> Bool {
   let progress = progress_of(
-    lines: [started_line(), failed_line(), malformed_line()],
-    process: running_process(),
-    worker_newest_started_slot: std.optional.Present { value: 1 },
+    lines: [started_line(), failed_line()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 1),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.census_unreadable(),
   )
-  gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "events_refused"
+  test.claim.roadmap.roadmap_worker_end_read_witness.is_starting_with(state: progress.provider, activity: resumed_activity_run_unread)
     && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 fn worker_end_row_body_11() -> Bool {
   let progress = progress_of(
-    lines: [started_line(), resumed_named(unit: 1), failed_line()],
-    process: exited_process(code: 1),
-    worker_newest_started_slot: std.optional.Present { value: 2 },
+    lines: [started_line(), failed_line(), resumed_named(unit: 1), malformed_line()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.running_process(),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 1),
   )
-  is_starting_with(state: progress.provider, activity: resumed_activity_newest_silent)
+  test.claim.roadmap.roadmap_worker_end_read_witness.is_starting_with(state: progress.provider, activity: resumed_activity_run_unread)
     && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
-    && capture_is_owed(provider: progress.provider, run_gone_session_ended: true)
 }
 
 fn worker_end_row_body_12() -> Bool {
   let progress = progress_of(
-    lines: [started_line(), resumed_named(unit: 1), failed_line()],
-    process: exited_process(code: 1),
-    worker_newest_started_slot: std.optional.Present { value: 2 },
+    lines: [started_line(), failed_line(), malformed_line()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.running_process(),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 0),
   )
-  gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: true)
-    && capture_is_owed(provider: progress.provider, run_gone_session_ended: true)
-    && !capture_is_owed(provider: progress.provider, run_gone_session_ended: false)
+  gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "events_refused"
+    && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 fn worker_end_row_body_13() -> Bool {
+  let progress = progress_of(
+    lines: [started_line(), failed_line()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 3),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 1),
+  )
+  test.claim.roadmap.roadmap_worker_end_read_witness.is_starting_with(state: progress.provider, activity: resumed_activity_newest_silent)
+    && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+    && test.claim.roadmap.roadmap_worker_end_read_witness.capture_is_owed(provider: progress.provider, run_gone_session_ended: true)
+}
+
+fn worker_end_row_body_14() -> Bool {
+  let progress = progress_of(
+    lines: [started_line(), failed_line()],
+    process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 3),
+    worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: 1),
+  )
+  gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: true)
+    && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+    && test.claim.roadmap.roadmap_worker_end_read_witness.capture_is_owed(provider: progress.provider, run_gone_session_ended: true)
+    && !test.claim.roadmap.roadmap_worker_end_read_witness.capture_is_owed(provider: progress.provider, run_gone_session_ended: false)
+}
+
+fn worker_end_row_body_15() -> Bool {
   let only_the_first_may_have_started = gunbc.roadmap.roadmap_session_placement.session_newest_started_worker_slot_over(
-    reading: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [1, 2] },
-    start_of: o => if o == 1 {
+    reading: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0, 1] },
+    start_of: o => if o == 0 {
       gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded
     } else {
       gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted
     },
   )
   let unread_is_counted = gunbc.roadmap.roadmap_session_placement.session_newest_started_worker_slot_over(
-    reading: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [1, 2] },
-    start_of: o => if o == 1 {
+    reading: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0, 1] },
+    start_of: o => if o == 0 {
       gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded
     } else {
       gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartUnread { reason: "fixture" }
@@ -300,30 +330,85 @@ fn worker_end_row_body_13() -> Bool {
     start_of: o => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded,
   )
   match only_the_first_may_have_started {
-    std.optional.Present { value: n } => n == 1
-    std.optional.Absent => false
+    gunbc.roadmap.roadmap_session_placement.SlotsCounted { ordinal: n } => n == 0
+    _ => false
   }
     && match unread_is_counted {
-      std.optional.Present { value: n } => n == 2
-      std.optional.Absent => false
+      gunbc.roadmap.roadmap_session_placement.SlotsCounted { ordinal: n } => n == 1
+      _ => false
     }
     && match census_unreadable {
-      std.optional.Absent => true
-      std.optional.Present { value: _ } => false
+      gunbc.roadmap.roadmap_session_placement.SlotCensusUnreadable => true
+      _ => false
     }
 }
 
-fn worker_end_row_body_14() -> Bool {
-  let progress = progress_of(
-    lines: [started_line(), failed_line(), resumed_named(unit: 2)],
-    process: running_process(),
-    worker_newest_started_slot: std.optional.Present { value: 2 },
+fn worker_end_row_body_16() -> Bool {
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let working = gunbc.roadmap.roadmap_belt_actuate.belt_workflow_newest_started_worker_slot(
+    parsed_log: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: test.claim.roadmap.roadmap_worker_end_read_witness.stream_of(lines: [started_line()])),
+    workflow_observation: gunbc.roadmap.roadmap_belt_actuate.ObserveCurrentWorkflow,
+    instance: instance,
+    node_id: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    attempt_key: "feedfacefeedface",
   )
-  is_starting_with(state: progress.provider, activity: resumed_activity_own_flip)
-    && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+  let concluded = gunbc.roadmap.roadmap_belt_actuate.belt_workflow_newest_started_worker_slot(
+    parsed_log: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: test.claim.roadmap.roadmap_worker_end_read_witness.stream_of(lines: [started_line(), failed_line()])),
+    workflow_observation: gunbc.roadmap.roadmap_belt_actuate.ObserveCurrentWorkflow,
+    instance: instance,
+    node_id: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    attempt_key: "feedfacefeedface",
+  )
+  match working {
+    gunbc.roadmap.roadmap_session_placement.SlotCensusLogWorking => true
+    _ => false
+  }
+    && match concluded {
+      gunbc.roadmap.roadmap_session_placement.SlotCensusLogWorking => false
+      _ => true
+    }
 }
 
-test fn the_first_runs_failed_conclusion_ends_the_worker_when_only_slot_one_started() -> Bool {
+fn argv_worker_unit_ordinal(argv: std.types.List<String>) -> Int? {
+  match filter(argv, w => starts_with(s: w, prefix: "worker_unit_ordinal=")).last() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: w } =>
+      match split(s: w, delimiter: "=").last() {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: v } => parse_int(s: v)
+      }
+  }
+}
+
+fn worker_end_row_body_17() -> Bool {
+  let repo = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance().repo_root as String
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_harness_worker_argv_for_attempt(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
+    node_id: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    attempt_key: "feedfacefeedface",
+    run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: 1 },
+    gunbc_program: "/bin/gunbc",
+    repo_root: repo,
+    worktree_path: "/wt",
+    brief: "b",
+    alignment_chain_fingerprint: "f",
+    supervision_prompt: "p",
+  )
+  match test.claim.roadmap.roadmap_worker_end_read_witness.argv_worker_unit_ordinal(argv: argv) {
+    std.optional.Absent => false
+    std.optional.Present { value: n } => {
+      let progress = progress_of(
+        lines: [started_line(), failed_line(), test.claim.roadmap.roadmap_worker_end_read_witness.resumed_named(unit: n), failed_line()],
+        process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 3),
+        worker_newest_started_slot: test.claim.roadmap.roadmap_worker_end_read_witness.counted(ordinal: n),
+      )
+      gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "failed"
+        && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+    }
+  }
+}
+
+test fn the_first_runs_failed_conclusion_ends_the_worker_when_no_later_slot_started() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_1()
 }
 
@@ -331,11 +416,11 @@ test fn a_completed_conclusion_with_a_compatible_exit_ends_the_worker() -> Bool 
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_2()
 }
 
-test fn a_conclusion_named_by_the_newest_started_slot_keeps_todays_answer() -> Bool {
+test fn a_failed_run_after_a_named_resume_ends_when_no_newer_slot_started() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_3()
 }
 
-test fn a_conclusion_from_an_earlier_run_while_the_newest_slot_writes_nothing_is_not_an_end() -> Bool {
+test fn a_first_resume_that_started_and_wrote_nothing_is_not_ended_by_the_first_runs_failure() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_4()
 }
 
@@ -347,34 +432,46 @@ test fn a_redelivery_of_an_earlier_run_is_not_the_newest_slots_end() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_6()
 }
 
-test fn a_concluded_run_while_a_newer_slot_has_written_nothing_is_not_an_end() -> Bool {
+test fn a_conclusion_from_an_earlier_run_while_the_newest_slot_writes_nothing_is_not_an_end() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_7()
 }
 
-test fn an_unnamed_boundary_line_says_nothing_while_a_newer_slot_stands() -> Bool {
+test fn an_old_logs_unnamed_boundary_changes_nothing_while_no_newer_slot_started() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_8()
 }
 
-test fn an_unreadable_slot_census_ends_nothing() -> Bool {
+test fn an_unnamed_boundary_line_says_nothing_while_a_newer_slot_stands() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_9()
 }
 
-test fn a_refused_stream_with_only_the_first_slot_keeps_todays_answer() -> Bool {
+test fn an_unreadable_slot_census_ends_nothing() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_10()
 }
 
-test fn an_exit_without_a_line_owes_the_capture_over_the_process() -> Bool {
+test fn a_refused_stream_after_a_boundary_line_cannot_name_the_newest_run() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_11()
 }
 
-test fn the_run_gone_session_ended_reading_from_the_process_closes_the_silent_slot() -> Bool {
+test fn a_refused_stream_without_a_boundary_line_keeps_todays_refusal() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_12()
 }
 
-test fn the_census_names_only_slots_that_may_have_started() -> Bool {
+test fn an_exit_without_a_line_owes_the_capture_over_the_process() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_13()
 }
 
-test fn a_newer_run_that_wrote_its_boundary_line_is_not_ended() -> Bool {
+test fn the_run_gone_session_ended_reading_from_the_process_closes_the_silent_slot() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_14()
+}
+
+test fn the_census_names_only_slots_that_may_have_started() -> Bool {
+  test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_15()
+}
+
+test fn the_newest_started_slot_is_asked_only_where_the_log_concluded() -> Bool {
+  test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_16()
+}
+
+test fn the_spawn_named_slot_is_the_slot_the_conclusion_is_read_from() -> Bool {
+  test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_17()
 }

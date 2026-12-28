@@ -1270,10 +1270,9 @@ fn dispatch_harness_worker_argv_for_attempt(
     alignment_chain_fingerprint: alignment_chain_fingerprint,
     supervision_prompt: supervision_prompt,
     supervision_dir: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker),
-    worker_unit_ordinal: match run {
-      DispatchWorkerResumed { ordinal } => to_string(value: ordinal)
-      DispatchWorkerFirst => "1"
-      DispatchWorkerContinuedFrom { branch: _ } => "1"
+    worker_unit_ordinal: match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: run) {
+      std.optional.Present { value: n } => to_string(value: n)
+      std.optional.Absent => ""
     },
   )
 }

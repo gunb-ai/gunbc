@@ -1989,7 +1989,7 @@ fn belt_continuation_decision_for_instance(instance: gunbc.roadmap.roadmap_dashb
 }
 
 fn belt_prior_worker_terminal_reading(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress) -> Bool {
-  gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process)
+  belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process)
     || belt_prior_worker_unit_ended_by_seat_ledger(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key)
 }
 
@@ -2028,7 +2028,7 @@ fn belt_continuation_decision_for_progress(instance: gunbc.roadmap.roadmap_dashb
       prior_run_host_liveness: belt_prior_worker_run_host_liveness(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
       operator_worker_gone: belt_operator_worker_gone(),
       worker_slot_ordinals: slots,
-      capture_obligation: gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: progress.provider, run_gone_session_ended: gunbc.roadmap.roadmap_belt_actuate.belt_capture_run_gone_session_ended(instance: instance, progress: progress), segments: progress.segments, worker_never_started: gunbc.roadmap.roadmap_belt_actuate.belt_prior_worker_never_started(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key, slots: slots)),
+      capture_obligation: gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: progress.provider, run_gone_session_ended: belt_capture_run_gone_session_ended(instance: instance, progress: progress), segments: progress.segments, worker_never_started: belt_prior_worker_never_started(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key, slots: slots)),
       standing: standing,
       verification: gunbc.roadmap.roadmap_workflow_stage.workflow_segment_of_kind(segments: progress.segments, kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment),
       review: gunbc.roadmap.roadmap_workflow_stage.workflow_segment_of_kind(segments: progress.segments, kind: gunbc.roadmap.roadmap_workflow_stage.ReviewWorkflowSegment),
@@ -5530,7 +5530,7 @@ fn belt_workflow_attempt_evidence_without_modeled_state(
     review: review_report_standing_for_pointer(pointer_state: pointer_state),
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail: placement_detail },
-    worker_newest_started_slot: std.optional.Absent,
+    worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.SlotCensusNoModeledState,
   }
 }
 
@@ -5717,7 +5717,7 @@ fn belt_attempt_verification_evidence(
               unit: "not read",
               detail: "the verification-only observation does not read the held worker census",
             },
-            worker_newest_started_slot: std.optional.Absent,
+            worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.SlotCensusNotAsked,
           }
           match gunbc.roadmap.roadmap_workflow_stage.workflow_segment_of_kind(segments: gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: evidence).segments, kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment) {
             Absent =>
@@ -5757,7 +5757,6 @@ fn belt_workflow_attempt_evidence_for_ref(
         belt_workflow_attempt_evidence_for_key(workflow_observation: workflow_observation, instance: instance, panes: panes, attempt: attempt, current_key: std.algebra.trim(content))
       }
   }
-    worker_newest_started_slot: std.optional.Absent,
 }
 
 fn belt_workflow_attempt_evidence_for_key(
@@ -7786,7 +7785,7 @@ fn belt_metering_for_attempt(
   match gunbc.roadmap.roadmap_attempt_metering.metering_attempt_index_admit(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key) {
     Present { value: e } => gunbc.roadmap.roadmap_attempt_metering.MeteringPersistRefused { cause: join(["the metering attempt index could not be written: ", e], "") }
     Absent =>
-      if gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process) {
+      if belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process) {
         gunbc.roadmap.roadmap_attempt_metering.metering_persist_for_attempt(instance: instance, node_id: progress.node_id as gunbc.planning.piece.MintedIdentity, attempt_key: progress.attempt_key, departed: false)
       } else {
         gunbc.roadmap.roadmap_attempt_metering.MeteringNotDue
@@ -7923,7 +7922,7 @@ attempt_key: progress.attempt_key,
                 ], ""),
               }
             CaptureRosterObserved { captures } =>
-              match gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(provider: progress.provider, run_gone_session_ended: gunbc.roadmap.roadmap_belt_actuate.belt_capture_run_gone_session_ended(instance: instance, progress: progress), node_id: node_id, attempt_key: progress.attempt_key, entries_nul: stdout, submission: observation, captures: captures) {
+              match gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(provider: progress.provider, run_gone_session_ended: belt_capture_run_gone_session_ended(instance: instance, progress: progress), node_id: node_id, attempt_key: progress.attempt_key, entries_nul: stdout, submission: observation, captures: captures) {
                 gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason } => CommitSkipped { node_id: node_id, reason: reason as String }
                 gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message, note } =>
                   match belt_commit_staged(instance: instance, worktree: worktree, message: message) {
@@ -9532,7 +9531,7 @@ fn belt_attempt_unrecoverable(provider: gunbc.roadmap.roadmap_provider_events.Pr
 }
 
 fn belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, evidence: gunbc.worker_lifecycle.WorkerProcessEvidence) -> Bool {
-  gunbc.roadmap.roadmap_belt_actuate.belt_provider_is_terminal(provider: provider)
+  belt_provider_is_terminal(provider: provider)
     || belt_worker_process_terminal(evidence: evidence)
     || belt_attempt_unrecoverable(provider: provider, evidence: evidence)
     || belt_attempt_never_ran(provider: provider, evidence: evidence)
@@ -10278,14 +10277,11 @@ fn belt_workflow_newest_started_worker_slot(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
-) -> Int? {
-  match parsed_log {
-    gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events: _ } =>
-      match workflow_observation {
-        ObserveCurrentWorkflow => gunbc.roadmap.roadmap_session_placement.session_newest_started_worker_slot(instance: instance, node_id: node_id, attempt_key: attempt_key)
-        ObserveServedWorkflow { plan: _, slots } => gunbc.roadmap.roadmap_session_placement.session_snapshot_newest_worker_slot(snapshot: slots, host: instance.host_identity as String, node_id: node_id, attempt_key: attempt_key)
-      }
-    gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } =>
+) -> gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus {
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed_log)) {
+    gunbc.roadmap.roadmap_provider_events.TerminalityNotStarted => gunbc.roadmap.roadmap_session_placement.SlotCensusLogWorking
+    gunbc.roadmap.roadmap_provider_events.TerminalityWorking => gunbc.roadmap.roadmap_session_placement.SlotCensusLogWorking
+    _ =>
       match workflow_observation {
         ObserveCurrentWorkflow => gunbc.roadmap.roadmap_session_placement.session_newest_started_worker_slot(instance: instance, node_id: node_id, attempt_key: attempt_key)
         ObserveServedWorkflow { plan: _, slots } => gunbc.roadmap.roadmap_session_placement.session_snapshot_newest_worker_slot(snapshot: slots, host: instance.host_identity as String, node_id: node_id, attempt_key: attempt_key)
@@ -14891,7 +14887,7 @@ fn belt_attempt_obligations_run(instance: gunbc.roadmap.roadmap_dashboard_instan
   let folded = fold(gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_order, init: BeltAttemptObligationsFold { read: belt_attempt_progress_read(instance: instance, node_id: node_id, attempt_key: attempt_key), steps: [] }, f: fn(acc, kind) {
     match acc.read {
       BeltAttemptProgressFound { progress } =>
-        if gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, run_gone_session_ended: gunbc.roadmap.roadmap_belt_actuate.belt_capture_run_gone_for_kind(instance: instance, progress: progress, kind: kind), segments: progress.segments)
+        if gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, run_gone_session_ended: belt_capture_run_gone_for_kind(instance: instance, progress: progress, kind: kind), segments: progress.segments)
           || belt_verify_retry_wakes(instance: instance, progress: progress, kind: kind) {
           let step = belt_attempt_obligation_step(instance: instance, admitted: admitted, progress: progress, kind: kind)
           BeltAttemptObligationsFold { read: belt_attempt_progress_read(instance: instance, node_id: node_id, attempt_key: attempt_key), steps: concat(acc.steps, [step]) }
@@ -15147,7 +15143,7 @@ type BeltDiscovery
   | BeltDiscoveryWithheld { withheld: gunbc.roadmap.roadmap_spawn_mode.WorkWithheld }
 
 fn belt_discovery_owed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempts: std.types.List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, node_terminal_of: fn(gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress) -> Bool) -> std.types.List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress> {
-  attempts |> filter(p => !node_terminal_of(p) && (count(gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: p.provider, run_gone_session_ended: gunbc.roadmap.roadmap_belt_actuate.belt_capture_run_gone_session_ended(instance: instance, progress: p), segments: p.segments)) > 0
+  attempts |> filter(p => !node_terminal_of(p) && (count(gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: p.provider, run_gone_session_ended: belt_capture_run_gone_session_ended(instance: instance, progress: p), segments: p.segments)) > 0
     || gunbc.roadmap.roadmap_refused_retry.refused_retry_wakes(standing: belt_verify_retry_standing(instance: instance, progress: p))))
 }
 
@@ -16168,7 +16164,7 @@ fn belt_operator_step_run_admitted(instance: gunbc.roadmap.roadmap_dashboard_ins
         BeltAttemptNotCurrent { reason } => OperatorStepRefused { reason: join(["the attempt is not the node's current attempt: ", reason], "") }
         BeltAttemptProgressRefused { reason } => OperatorStepRefused { reason: join(["the attempt's evidence could not be observed: ", reason], "") }
         BeltAttemptProgressFound { progress } =>
-          if !gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, run_gone_session_ended: gunbc.roadmap.roadmap_belt_actuate.belt_capture_run_gone_for_kind(instance: instance, progress: progress, kind: kind), segments: progress.segments) {
+          if !gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, run_gone_session_ended: belt_capture_run_gone_for_kind(instance: instance, progress: progress, kind: kind), segments: progress.segments) {
             OperatorStepRefused { reason: join(["the ", gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_kind_key(kind: kind), " step is not outstanding for this attempt; nothing was run"], "") }
           } else {
             match belt_operator_step_precondition(instance: instance, kind: kind, node_id: node_id, attempt_key: attempt_key, head: expected_head) {
