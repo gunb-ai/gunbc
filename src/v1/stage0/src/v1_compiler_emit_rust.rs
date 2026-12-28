@@ -40068,6 +40068,40 @@ pub fn record_lit_is_host_freemonoid_cons(tn: String, effective_parent: Option<S
     ((tn.clone() == "Cons".to_string()) && parent_enum_is_freemonoid(effective_parent))
 }
 
+pub fn record_lit_alias_target_struct_name(
+    alias_name: String,
+    scope: Rc<InferScope>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Option<String> {
+    match crate::v1_compiler_infer_env::lookup_binding_by_name(
+        scope.type_env.clone(),
+        alias_name.clone(),
+    ) {
+        Some(binding) => match binding.alias_rhs.clone() {
+            Some(rhs) => {
+                let head = crate::v1_std_core::qualified_last_segment(
+                    crate::v1_std_core::authored_name_at(
+                        scope.type_env.source_indices.clone(),
+                        rhs.clone(),
+                    ),
+                );
+                if (((head.clone() != "".to_string()) && (head.clone() != alias_name.clone()))
+                    && (crate::v1_compiler_infer_emit_info::type_summary_decided(
+                        emit_info.value_refs.type_summaries.clone(),
+                        head.clone(),
+                    ) != std::option::Option::None))
+                {
+                    Some(head.clone())
+                } else {
+                    std::option::Option::None
+                }
+            }
+            std::option::Option::None => std::option::Option::None,
+        },
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
 pub fn emit_typed_record_lit(
     type_name: Option<String>,
     fields: Rc<Vec<Rc<Node>>>,
@@ -40150,8 +40184,8 @@ pub fn emit_typed_record_lit(
                             resolved_struct.clone(),
                         );
                         if ((((resolved_struct.connective.clone() == Connective::Conj)
-                            && (resolved_struct.ident_span.clone() != std::option::Option::None))
                             && (canonical.clone() != "".to_string()))
+                            && (canonical.clone() != tn.clone()))
                             && (crate::v1_compiler_infer_emit_info::type_summary_decided(
                                 emit_info.value_refs.type_summaries.clone(),
                                 canonical.clone(),
@@ -40159,7 +40193,14 @@ pub fn emit_typed_record_lit(
                         {
                             canonical.clone()
                         } else {
-                            tn.clone()
+                            match record_lit_alias_target_struct_name(
+                                tn.clone(),
+                                scope.clone(),
+                                emit_info.clone(),
+                            ) {
+                                Some(target) => target.clone(),
+                                std::option::Option::None => tn.clone(),
+                            }
                         }
                     }
                 };

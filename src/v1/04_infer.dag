@@ -6479,6 +6479,12 @@ fn builtin_text_argument_crossing_diags(func_name: String, typed_args: List<v1.s
 }
 
 fn builtin_call_application_plan(func_name: String, typed_args: List<v1.std.core.Node>, scope: InferScope) -> List<v1.std.core.ResolvedCallFormal> {
+  if func_name == "with" && match typed_args |> first {
+    Present { value: ta } => with_receiver_is_record_update(receiver_type: expression_value_type(e: v1.std.core.arg_value(n: ta)), scope: scope)
+    Absent => false
+  } {
+    return []
+  }
   match v1.compiler.infer_method.builtin_signature(name: func_name) {
     Absent => []
     Present { value: sig } => {
@@ -6600,10 +6606,7 @@ fn infer_tier2b_builtin_with_kernel_diags(func_name: String, typed_args: List<v1
         Present { value: receiver_arg } =>
           match v1.std.core.arg_value(n: receiver_arg).inferred {
             Present { value: v1.std.core.Resolved { node: receiver_type } } =>
-              if v1.compiler.infer_types.node_is_keyed_collection(n: receiver_type, source_indices: scope.type_env.source_indices) {
-                v1.compiler.infer_method.resolve_builtin_call_type(name: func_name)
-              } else if v1.compiler.type_head_exposure.type_head_exposure_is_product(
-                  exposure: expected_type_head_exposure(formal: receiver_type, scope: scope)) {
+              if with_receiver_is_record_update(receiver_type: receiver_type, scope: scope) {
                 receiver_type
               } else {
                 v1.compiler.infer_method.resolve_builtin_call_type(name: func_name)
@@ -7929,6 +7932,118 @@ fn result_closed_builtin_operand_expectation(call_target: v1.compiler.infer_sigs
   }
 }
 
+fn with_receiver_is_record_update(receiver_type: v1.std.core.Node, scope: InferScope) -> Bool {
+  !v1.compiler.infer_types.node_is_keyed_collection(n: receiver_type, source_indices: scope.type_env.source_indices)
+    && v1.compiler.type_head_exposure.type_head_exposure_is_product(exposure: expected_type_head_exposure(formal: receiver_type, scope: scope))
+}
+
+fn minted_anonymous_product(fi_infer_results: List<FieldInferResult>, scope: InferScope) -> v1.std.core.Node {
+  let child_nodes = fi_infer_results |> map(fir =>
+    v1.std.core.Node {
+      ident: Absent,
+      occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: v1.std.core.field_init_node_name_at(n: fir.typed_field, source_indices: scope.type_env.source_indices), span: fir.typed_field.span, ident_span: fir.typed_field.ident_span,
+      children: [], connective: v1.std.core.NoConnective,
+             params: [], inferred: fir.infer_result.typed.inferred, return_cardinality: v1.std.core.Required, uses: [],
+      body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
+    }
+  )
+  v1.std.core.Node {
+    ident: Absent,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none,
+    children: child_nodes, connective: v1.std.core.Conj,
+         params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [],
+    body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
+  }
+}
+
+fn infer_with_call_arguments(call_args: List<v1.std.core.Node>, scope: InferScope) -> ArgGenericFoldState {
+  let si = scope.type_env.source_indices
+  let receiver_results = match call_args |> first {
+    Present { value: a } =>
+      let ar = infer_expr(texpr: v1.std.core.arg_value(n: a), scope: scope, expected: none)
+      [ArgInferResult {
+        typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: si), value: ar.typed, span: a.span, name_span: a.span),
+        emissions: ar.emissions
+      }]
+    Absent => []
+  }
+  let receiver_type = match receiver_results |> first {
+    Present { value: r } => Present { value: expression_value_type(e: v1.std.core.arg_value(n: r.typed_arg)) }
+    Absent => none
+  }
+  let patch_results = call_args |> skip(1) |> map(a =>
+    let value = v1.std.core.arg_value(n: a)
+    let ar = match receiver_type {
+      Present { value: rt } =>
+        if with_receiver_is_record_update(receiver_type: rt, scope: scope) {
+          infer_record_update_patch(patch: value, receiver_type: rt, scope: scope)
+        } else { infer_expr(texpr: value, scope: scope, expected: none) }
+      Absent => infer_expr(texpr: value, scope: scope, expected: none)
+    }
+    ArgInferResult {
+      typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: si), value: ar.typed, span: a.span, name_span: a.span),
+      emissions: ar.emissions
+    })
+  ArgGenericFoldState { subst: empty_map(), arg_formal_correspondence: none, results: concat(receiver_results, patch_results) }
+}
+
+fn patch_is_unnamed_record_literal(patch: v1.std.core.Node, scope: InferScope) -> Bool {
+  v1.std.core.record_lit_type_name_at(texpr: patch, source_indices: scope.type_env.source_indices) == none && match patch.expr_data {
+    v1.std.core.ExprRecordLit { parent_enum: pe } => pe == none
+    _ => false
+  }
+}
+
+fn infer_record_update_patch(patch: v1.std.core.Node, receiver_type: v1.std.core.Node, scope: InferScope) -> InferResult {
+  let si = scope.type_env.source_indices
+  let receiver_shape = v1.compiler.infer_types.node_type_shape(n: receiver_type, source_indices: si)
+  if !patch_is_unnamed_record_literal(patch: patch, scope: scope) {
+    let unjudged = infer_expr(texpr: patch, scope: scope, expected: none)
+    return InferResult {
+      typed: unjudged.typed,
+      emissions: infer_emissions_concat(left: unjudged.emissions, right: infer_emissions_of_diagnostics(diagnostics: [type_mismatch_error(
+        expected: concat("record-update patch \{ field: value \} over ", receiver_shape),
+        got: v1.compiler.infer_types.node_type_shape(n: v1.compiler.infer_types.resolved_type(n: unjudged.typed), source_indices: si),
+        span: patch.span,
+        module_name: scope.module_name)]))
+    }
+  }
+  match anonymous_record_literal_expectation(type_name: none, expected: Present { value: receiver_type }, scope: scope) {
+    Absent =>
+      let unjudged = infer_expr(texpr: patch, scope: scope, expected: none)
+      InferResult {
+        typed: unjudged.typed,
+        emissions: infer_emissions_concat(left: unjudged.emissions, right: infer_emissions_of_diagnostics(diagnostics: [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.UnresolvedType { name: concat("record-update receiver roster of ", receiver_shape), span: patch.span },
+          module_name: scope.module_name)]))
+      }
+    Present { value: ae } =>
+      let roster = first_record_fields(fields: ae.roster, source_indices: scope.type_env.source_indices)
+      let ctx = RecordFieldInferContext {
+        caller_instantiation: none,
+        construction_fields: Present { value: roster },
+        expected: none,
+        owner_for_params: none,
+        roster_label: ae.label,
+        scope: scope,
+        declared_fields: roster,
+        tn_str: ae.label,
+        unbound_owner_param_variables: empty_map(),
+        uninstantiated_owner_param_names: []
+      }
+      let field_inits = patch.children
+      let fi_infer_results = if field_inits |> any(fi => is_lambda_expr(e: v1.std.core.field_init_node_value(n: fi))) {
+        infer_record_fields_lambdas_last(field_inits: field_inits, ctx: ctx)
+      } else {
+        map(field_inits, fi => infer_record_field_init(fi: fi, sibling_bound_expected: none, ctx: ctx))
+      }
+      InferResult {
+        typed: v1.std.core.make_expr_node(occurrence_identity: patch.occurrence_identity, expr_data: v1.std.core.ExprRecordLit { parent_enum: none }, children: fi_infer_results |> map(fir => fir.typed_field), inferred: Present { value: v1.std.core.Resolved { node: minted_anonymous_product(fi_infer_results: fi_infer_results, scope: scope) } }, span: patch.span),
+        emissions: infer_emissions_concat_all(chunks: fi_infer_results |> map(fir => fir.emissions))
+      }
+  }
+}
+
 fn infer_call_arguments_generic(call_args: List<v1.std.core.Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<v1.std.core.ResolvedFormal>, generic_names: List<String>, already_settled: SettledCallArgument?, scope: InferScope) -> ArgGenericFoldState {
   let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: empty_map() }, f: (st, pair) =>
     let presettled = match already_settled {
@@ -8915,6 +9030,11 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
           Absent =>
             []
         } }
+      } else if func_name == "with" && (call_args |> count) == 2 && match call_target {
+        v1.compiler.infer_sigs.BuiltinCallableResolved { primitive_name: _, declared: _ } => true
+        _ => false
+      } {
+        infer_with_call_arguments(call_args: call_args, scope: scope)
       } else if operand_expected != none {
         fold(call_args, init: ArgGenericFoldState { subst: empty_map(), results: [], arg_formal_correspondence: none }, f: (st, a) =>
           let ar = infer_expr(texpr: v1.std.core.arg_value(n: a), scope: scope, expected: operand_expected)
@@ -11742,22 +11862,7 @@ fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.Node
     )
   ))
   if type_name == none {
-    let child_nodes = fi_infer_results |> map(fir =>
-      v1.std.core.Node {
-        ident: Absent,
-        occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: v1.std.core.field_init_node_name_at(n: fir.typed_field, source_indices: scope.type_env.source_indices), span: fir.typed_field.span, ident_span: fir.typed_field.ident_span,
-        children: [], connective: v1.std.core.NoConnective,
-               params: [], inferred: fir.infer_result.typed.inferred, return_cardinality: v1.std.core.Required, uses: [],
-        body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
-      }
-    )
-    let anon_node = v1.std.core.Node {
-      ident: Absent,
-      occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none,
-      children: child_nodes, connective: v1.std.core.Conj,
-           params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [],
-      body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
-    }
+    let anon_node = minted_anonymous_product(fi_infer_results: fi_infer_results, scope: scope)
     let typed_field_nodes = typed_fields
     let literal_type = match anonymous_expectation {
       Present { value: ae } => ae.declared

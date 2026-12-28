@@ -14314,6 +14314,21 @@ fn record_lit_is_host_freemonoid_cons(tn: String, effective_parent: String?) -> 
   tn == "Cons" && parent_enum_is_freemonoid(p: effective_parent)
 }
 
+fn record_lit_alias_target_struct_name(alias_name: String, scope: v1.compiler.infer.InferScope, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String? {
+  match v1.compiler.infer_env.lookup_binding_by_name(env: scope.type_env, name: alias_name) {
+    Present { value: binding } =>
+      match binding.alias_rhs {
+        Present { value: rhs } =>
+          let head = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: rhs))
+          if head != "" && head != alias_name && v1.compiler.infer_emit_info.type_summary_decided(index: emit_info.value_refs.type_summaries, key: head) != none {
+            Present { value: head }
+          } else { none }
+        Absent => none
+      }
+    Absent => none
+  }
+}
+
 fn emit_typed_record_lit(type_name: String?, fields: List<v1.std.core.Node>, parent_enum: String?, resolved_type: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let realization = record_literal_realization(type_name: type_name, resolved_type: resolved_type, shared_types: shared_types, emit_info: emit_info, si: scope.type_env.source_indices)
   let bare_qualified_name = match realization {
@@ -14345,10 +14360,15 @@ fn emit_typed_record_lit(type_name: String?, fields: List<v1.std.core.Node>, par
         else {
           let resolved_struct = v1.compiler.infer_resolve.resolve_node(n: resolved_type, env: scope.type_env, module_name: scope.module_name).resolved
           let canonical = v1.std.core.authored_name_at(source_indices: si, node: resolved_struct)
-          if resolved_struct.connective == v1.std.core.Conj && resolved_struct.ident_span != none && canonical != ""
+          if resolved_struct.connective == v1.std.core.Conj && canonical != "" && canonical != tn
             && v1.compiler.infer_emit_info.type_summary_decided(index: emit_info.value_refs.type_summaries, key: canonical) != none {
             canonical
-          } else { tn }
+          } else {
+            match record_lit_alias_target_struct_name(alias_name: tn, scope: scope, emit_info: emit_info) {
+              Present { value: target } => target
+              Absent => tn
+            }
+          }
         }
       let ctor_alias_resolved = ctor_name != tn
       let effective_parent = record_lit_variant_parent(variant_surface_name: variant_surface_name, bare_parent_enum: bare_parent_enum, resolved_type: resolved_type, emit_info: emit_info, si: si)
