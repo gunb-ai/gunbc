@@ -5,7 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 type RealizationExpectation
   = Realizes
-  | RefusesWith { causes: std.types.List<v2.std.node.Symbol> }
+  | RefusesWith { cause: v2.std.node.Symbol }
   | ExpectedRed { defects: std.types.List<v2.std.node.Symbol>, owner: std.decl_ref.DeclarationRef }
 
 type RealizationSupportRow {
@@ -69,14 +69,8 @@ data all_specimens: std.types.List<std.decl_ref.DeclarationRef> = [
 
 data all_targets: std.types.List<std.decl_ref.DeclarationRef> = [evaluator_target, seed_rust_target, native_v2_target]
 
-data native_closure_causes: std.types.List<v2.std.node.Symbol> = [
-  ^body_lowering_reason_field_refinement_unmodeled,
-  ^normalized_tree_reason_wrapper_retention_not_normalized,
-  ^infer_grounding_not_derived
-]
-
-fn refuses(target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef, causes: std.types.List<v2.std.node.Symbol>) -> RealizationSupportRow {
-  RealizationSupportRow { target: target, specimen: specimen, expectation: RefusesWith { causes: causes } }
+fn native_refusal(specimen: std.decl_ref.DeclarationRef, cause: v2.std.node.Symbol) -> RealizationSupportRow {
+  RealizationSupportRow { target: native_v2_target, specimen: specimen, expectation: RefusesWith { cause: cause } }
 }
 
 fn supported(target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> RealizationSupportRow {
@@ -110,17 +104,17 @@ data realization_support_rows: std.types.List<RealizationSupportRow> = [
   supported(target: seed_rust_target, specimen: specimen_8_foreign_null),
   supported(target: seed_rust_target, specimen: specimen_9_foreign_invalid),
   supported(target: seed_rust_target, specimen: specimen_10_char_at_position),
-  refuses(target: native_v2_target, specimen: specimen_1_absent, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_2_present_absent, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_3_present_present, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_4_absent_collection, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_5_present_empty_collection, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_6_present_absent_entries, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_6_list_present_absent_list_entries, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_7_foreign_missing, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_8_foreign_null, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_9_foreign_invalid, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_10_char_at_position, causes: native_closure_causes)
+  native_refusal(specimen: specimen_1_absent, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_2_present_absent, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_3_present_present, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_4_absent_collection, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_5_present_empty_collection, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_6_present_absent_entries, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_6_list_present_absent_list_entries, cause: ^record_field_value_does_not_inhabit),
+  native_refusal(specimen: specimen_7_foreign_missing, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_8_foreign_null, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_9_foreign_invalid, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_10_char_at_position, cause: ^application_argument_does_not_inhabit)
 ]
 
 fn row_matches(row: RealizationSupportRow, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> Bool {
@@ -164,7 +158,7 @@ fn target_is_covered(rows: std.types.List<RealizationSupportRow>, target: std.de
 fn expectation_is_realizes(l: RealizationLookup) -> Bool {
   match l {
     RealizationDeclared { expectation: Realizes } => true
-    RealizationDeclared { expectation: RefusesWith { causes: _ } } => false
+    RealizationDeclared { expectation: RefusesWith { cause: _ } } => false
     RealizationDeclared { expectation: ExpectedRed { defects: _, owner: _ } } => false
     RealizationUndeclared { target: _, specimen: _ } => false
     RealizationDuplicated { target: _, specimen: _ } => false
@@ -297,10 +291,6 @@ type RowJudgment
   | RowDisagrees { why: String }
   | RowUnobserved { why: String }
 
-fn causes_include(causes: std.types.List<v2.std.node.Symbol>, cause: v2.std.node.Symbol) -> Bool {
-  std.algebra.fold_list(xs: causes, empty: false, cons: fn(acc, c) { acc || c == cause })
-}
-
 fn judge_outcome(row: RealizationSupportRow, o: ObservationRecord) -> RowJudgment {
   match o.outcome {
     ObservedUnreached { detail: d } => RowUnobserved { why: concat("unreached: ", d) }
@@ -312,26 +302,26 @@ fn judge_outcome(row: RealizationSupportRow, o: ObservationRecord) -> RowJudgmen
           } else {
             RowDisagrees { why: concat("printed tag ", concat(t, concat(" where ", concat(program_field(specimen: row.specimen, want_entry: false), " is the specimen's answer")))) }
           }
-        RefusesWith { causes: _ } => RowDisagrees { why: "realized where a refusal is declared" }
+        RefusesWith { cause: _ } => RowDisagrees { why: "realized where a refusal is declared" }
         ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: "realized where a red is declared: the row must be updated" }
       }
     ObservedRefused { cause: c } =>
       match row.expectation {
         Realizes => RowDisagrees { why: concat("refused (", concat(v2.std.node.symbol_lexeme(sym: c), ") where Realizes is declared")) }
-        RefusesWith { causes: cs } =>
-          if causes_include(causes: cs, cause: c) { RowHeld } else { RowDisagrees { why: concat("refused for ", concat(v2.std.node.symbol_lexeme(sym: c), ", a cause the row does not declare")) } }
+        RefusesWith { cause: expected } =>
+          if c == expected { RowHeld } else { RowDisagrees { why: concat("refused for ", concat(v2.std.node.symbol_lexeme(sym: c), concat(" where the entry declares ", v2.std.node.symbol_lexeme(sym: expected)))) } }
         ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: concat("refused (", concat(v2.std.node.symbol_lexeme(sym: c), ") where a red is declared")) }
       }
     ObservedRed { detail: d } =>
       match row.expectation {
         Realizes => RowDisagrees { why: concat("red (", concat(d, ") where Realizes is declared")) }
-        RefusesWith { causes: _ } => RowDisagrees { why: concat("red (", concat(d, ") where a typed refusal is declared")) }
+        RefusesWith { cause: _ } => RowDisagrees { why: concat("red (", concat(d, ") where a typed refusal is declared")) }
         ExpectedRed { defects: _, owner: _ } => RowHeld
       }
     ObservedEmitted =>
       match row.expectation {
         Realizes => RowDisagrees { why: "emission observed, execution of the emitted program is not" }
-        RefusesWith { causes: _ } => RowDisagrees { why: "emitted where a refusal is declared" }
+        RefusesWith { cause: _ } => RowDisagrees { why: "emitted where a refusal is declared" }
         ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: "emitted where a red is declared" }
       }
   }
@@ -407,8 +397,8 @@ fn seed_observed(specimen: std.decl_ref.DeclarationRef, outcome: ObservationKind
   observed(target: seed_rust_target, specimen: specimen, outcome: outcome)
 }
 
-fn native_refused(specimen: std.decl_ref.DeclarationRef) -> ObservationRecord {
-  observed(target: native_v2_target, specimen: specimen, outcome: ObservedRefused { cause: ^infer_grounding_not_derived })
+fn observed_native_refusal(specimen: std.decl_ref.DeclarationRef, cause: v2.std.node.Symbol) -> ObservationRecord {
+  observed(target: native_v2_target, specimen: specimen, outcome: ObservedRefused { cause: cause })
 }
 
 data green_observations: std.types.List<ObservationRecord> = [
@@ -423,17 +413,17 @@ data green_observations: std.types.List<ObservationRecord> = [
   seed_observed(specimen: specimen_8_foreign_null, outcome: ObservedRealized { tag: "81" }),
   seed_observed(specimen: specimen_9_foreign_invalid, outcome: ObservedRealized { tag: "92" }),
   seed_observed(specimen: specimen_10_char_at_position, outcome: ObservedRealized { tag: "103" }),
-  native_refused(specimen: specimen_1_absent),
-  native_refused(specimen: specimen_2_present_absent),
-  native_refused(specimen: specimen_3_present_present),
-  native_refused(specimen: specimen_4_absent_collection),
-  native_refused(specimen: specimen_5_present_empty_collection),
-  native_refused(specimen: specimen_6_present_absent_entries),
-  native_refused(specimen: specimen_6_list_present_absent_list_entries),
-  native_refused(specimen: specimen_7_foreign_missing),
-  native_refused(specimen: specimen_8_foreign_null),
-  native_refused(specimen: specimen_9_foreign_invalid),
-  native_refused(specimen: specimen_10_char_at_position)
+  observed_native_refusal(specimen: specimen_1_absent, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_2_present_absent, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_3_present_present, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_4_absent_collection, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_5_present_empty_collection, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_6_present_absent_entries, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_6_list_present_absent_list_entries, cause: ^record_field_value_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_7_foreign_missing, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_8_foreign_null, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_9_foreign_invalid, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_10_char_at_position, cause: ^application_argument_does_not_inhabit)
 ]
 
 fn exit_code_of(e: std.process.ProcessExit) -> Int {
@@ -501,6 +491,16 @@ test fn the_list_spelling_must_keep_the_absent_entry() -> Bool {
     && standing_code(obs: replaced_pair(obs: green_observations, record: erased, target: seed_rust_target, specimen: specimen)) == 1
 }
 
+test fn the_first_diagnostic_and_a_peer_cause_are_rejected() -> Bool {
+  let list = specimen_6_list_present_absent_list_entries
+  let from_list = observed_native_refusal(specimen: specimen_1_absent, cause: ^record_field_value_does_not_inhabit)
+  let from_other = observed_native_refusal(specimen: list, cause: ^application_argument_does_not_inhabit)
+  let first = observed_native_refusal(specimen: list, cause: ^infer_grounding_not_derived)
+  standing_code(obs: replaced_pair(obs: green_observations, record: from_list, target: native_v2_target, specimen: specimen_1_absent)) == 1
+    && standing_code(obs: replaced_pair(obs: green_observations, record: from_other, target: native_v2_target, specimen: list)) == 1
+    && standing_code(obs: replaced_pair(obs: green_observations, record: first, target: native_v2_target, specimen: list)) == 1
+}
+
 test fn a_refusal_row_flipped_goes_red() -> Bool {
   standing_code(obs: replaced_pair(obs: green_observations, record: observed(target: native_v2_target, specimen: specimen_1_absent, outcome: ObservedRefused { cause: ^some_other_cause }), target: native_v2_target, specimen: specimen_1_absent)) == 1
     && standing_code(obs: replaced_pair(obs: green_observations, record: observed(target: native_v2_target, specimen: specimen_1_absent, outcome: ObservedEmitted), target: native_v2_target, specimen: specimen_1_absent)) == 1
@@ -515,5 +515,5 @@ test fn a_pair_with_no_observation_is_exit_two_and_a_disagreement_outranks_it() 
 
 test fn a_respelled_refusal_cause_goes_red() -> Bool {
   standing_code(obs: green_observations) == 0
-    && standing_code(obs: replaced_pair(obs: green_observations, record: observed(target: native_v2_target, specimen: specimen_1_absent, outcome: ObservedRefused { cause: ^infer_grounding_not_derived_ }), target: native_v2_target, specimen: specimen_1_absent)) == 1
+    && standing_code(obs: replaced_pair(obs: green_observations, record: observed(target: native_v2_target, specimen: specimen_1_absent, outcome: ObservedRefused { cause: ^application_argument_does_not_inhabit_ }), target: native_v2_target, specimen: specimen_1_absent)) == 1
 }
