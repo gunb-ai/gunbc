@@ -95,3 +95,34 @@ test fn the_listing_ends_each_record_of_its_own_folder_with_a_null_byte() -> Boo
     }
   }
 }
+
+test fn a_regular_file_record_with_a_link_target_is_a_fault() -> Bool {
+  match extdeps.shell.listing_record_of(record: "f\t644\tpath\t//5\ttarget") {
+    extdeps.shell.RecordFault { fault: f } => extdeps.shell.file_listing_fault_words(fault: f) == "a regular file record carries a link target"
+    _ => false
+  }
+}
+
+test fn a_symlink_record_without_a_target_is_a_fault() -> Bool {
+  match extdeps.shell.listing_record_of(record: "l\t777\tpath\t//0\t") {
+    extdeps.shell.RecordFault { fault: f } => extdeps.shell.file_listing_fault_words(fault: f) == "a symlink record carries no link target"
+    _ => false
+  }
+}
+
+test fn a_regular_file_record_without_a_target_still_decodes() -> Bool {
+  match extdeps.shell.listing_record_of(record: "f\t644\tpath\t//5\t") {
+    extdeps.shell.RecordOk { record: r } =>
+      r.kind == "f" && (r.path as String) == "path" && r.link_target == ""
+        && std.measure.measure_count(m: r.size) == 5
+    _ => false
+  }
+}
+
+test fn a_symlink_record_with_a_target_still_decodes() -> Bool {
+  match extdeps.shell.listing_record_of(record: "l\t777\tpath\t//0\tlink\ttarget") {
+    extdeps.shell.RecordOk { record: r } =>
+      r.kind == "l" && (r.path as String) == "path" && r.link_target == "link\ttarget"
+    _ => false
+  }
+}

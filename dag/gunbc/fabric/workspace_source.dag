@@ -665,6 +665,7 @@ type WorkspacePackRefusal
   | PackRefusedPlaceholderSize { member: std.types.NonEmptyStr, planned: std.measure.ByteSize, archived: std.measure.ByteSize }
   | PackRefusedPlaceholderUnread { member: std.types.NonEmptyStr }
   | PackRefusedPlaceholderDigest { member: std.types.NonEmptyStr, expected: String, archived: String }
+  | PackRefusedMemberNameHoldsLineFeed { which_list: std.types.NonEmptyStr, position: Int }
 
 fn workspace_pack_refusal_words(refusal: WorkspacePackRefusal) -> String {
   match refusal {
@@ -680,6 +681,7 @@ fn workspace_pack_refusal_words(refusal: WorkspacePackRefusal) -> String {
     PackRefusedPlaceholderSize { member: m, planned: p, archived: a } => join(["refused-placeholder-size member=", m as String, " planned=", to_string(std.measure.measure_count(m: p)), " archived=", to_string(std.measure.measure_count(m: a))], "")
     PackRefusedPlaceholderUnread { member: m } => concat("refused-placeholder-unread member=", m as String)
     PackRefusedPlaceholderDigest { member: m, expected: e, archived: a } => join(["refused-placeholder-digest member=", m as String, " expected=", e, " archived=", a], "")
+    PackRefusedMemberNameHoldsLineFeed { which_list: l, position: p } => join(["refused-member-name-holds-line-feed list=", l as String, " position=", to_string(p)], "")
   }
 }
 
@@ -687,7 +689,40 @@ type WorkspacePackArchive
   = WorkspacePackBuilt { archive: String, readback: WorkspacePackReadback }
   | WorkspacePackRefused { refusal: WorkspacePackRefusal, why: String }
 
+type ListingFeedAcc {
+  index: Int
+  found: Int?
+}
+
+fn first_line_feed_position(names: std.types.List<std.types.NonEmptyStr>) -> Int? {
+  fold(names, init: gunbc.fabric.workspace_source.ListingFeedAcc { index: 1, found: std.optional.Absent }, f: (acc, name) =>
+    if acc.found == std.optional.Absent && string_contains(s: name as String, pattern: "\n") {
+      gunbc.fabric.workspace_source.ListingFeedAcc { index: acc.index + 1, found: std.optional.Present { value: acc.index } }
+    } else {
+      gunbc.fabric.workspace_source.ListingFeedAcc { index: acc.index + 1, found: acc.found }
+    }
+  ).found
+}
+
+fn workspace_pack_line_feed_refused(which_list: std.types.NonEmptyStr, position: Int) -> WorkspacePackArchive {
+  gunbc.fabric.workspace_source.WorkspacePackRefused {
+    refusal: gunbc.fabric.workspace_source.PackRefusedMemberNameHoldsLineFeed { which_list: which_list, position: position },
+    why: "a name holds a line feed, which the member lists cannot hold"
+  }
+}
+
 fn workspace_pack_archive(staging: String, members: std.types.List<std.types.NonEmptyStr>, placeholders: std.types.List<WorkspaceStagedPlaceholder>, placeholder_root: String) -> WorkspacePackArchive {
+  match gunbc.fabric.workspace_source.first_line_feed_position(names: members) {
+    std.optional.Present { value: p } => gunbc.fabric.workspace_source.workspace_pack_line_feed_refused(which_list: "members" as std.types.NonEmptyStr, position: p)
+    std.optional.Absent =>
+      match gunbc.fabric.workspace_source.first_line_feed_position(names: map(placeholders, p => p.member)) {
+        std.optional.Present { value: p } => gunbc.fabric.workspace_source.workspace_pack_line_feed_refused(which_list: "placeholders" as std.types.NonEmptyStr, position: p)
+        std.optional.Absent => gunbc.fabric.workspace_source.workspace_pack_archive_of_listable_names(staging: staging, members: members, placeholders: placeholders, placeholder_root: placeholder_root)
+      }
+  }
+}
+
+fn workspace_pack_archive_of_listable_names(staging: String, members: std.types.List<std.types.NonEmptyStr>, placeholders: std.types.List<WorkspaceStagedPlaceholder>, placeholder_root: String) -> WorkspacePackArchive {
   let list_path = join([staging, "/members"], "")
   let placeholder_list_path = join([staging, "/placeholder-members"], "")
   let archive = join([staging, "/workspace-source.tar"], "")

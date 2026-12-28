@@ -25,6 +25,8 @@ type FileListingFault
   | FaultEmptyPath
   | FaultUnreadableSize
   | FaultCutShort
+  | FaultFileCarriesTarget
+  | FaultLinkWithoutTarget
 
 type FileListing
   = FileListingRecords { records: std.types.List<FileListingRecord> }
@@ -58,6 +60,8 @@ fn file_listing_fault_words(fault: FileListingFault) -> String {
     FaultEmptyPath => "it carries no path"
     FaultUnreadableSize => "its size is not a non-negative number"
     FaultCutShort => "it is cut short before its end"
+    FaultFileCarriesTarget => "a regular file record carries a link target"
+    FaultLinkWithoutTarget => "a symlink record carries no link target"
   }
 }
 
@@ -131,8 +135,13 @@ fn listing_record_of(record: String) -> FileListingRecordOutcome {
                                         RecordFault { fault: FaultUnreadableSize }
                                       } else {
                                         let path = listing_path_after_two_fields(head_region: head_region)
+                                        let target = join(target_fields, "\t")
                                         if path == "" {
                                           RecordFault { fault: FaultEmptyPath }
+                                        } else if kind == "f" && target != "" {
+                                          RecordFault { fault: FaultFileCarriesTarget }
+                                        } else if kind == "l" && target == "" {
+                                          RecordFault { fault: FaultLinkWithoutTarget }
                                         } else {
                                           RecordOk {
                                             record: FileListingRecord {
@@ -140,7 +149,7 @@ fn listing_record_of(record: String) -> FileListingRecordOutcome {
                                               mode: mode
                                               path: path
                                               size: std.measure.byte_size(count: n)
-                                              link_target: join(target_fields, "\t")
+                                              link_target: target
                                             },
                                           }
                                         }

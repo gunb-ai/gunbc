@@ -83,3 +83,41 @@ test fn one_ordinary_file_and_zero_placeholders_packs_clean_by_real_execution() 
     made && readme && pack(dir: dir, plan: [], swap_in_real_content: false) == "clean 1"
   })
 }
+
+test fn pack_refuses_a_member_name_holding_a_line_feed() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let staging = join([dir, "/staging"], "")
+    let root = join([staging, "/placeholders"], "")
+    let members_dir = join([staging, "/real"], "")
+    let made_root = extdeps.shell.shell.Mkdir.Parents(path: root as std.types.FilePath).success
+    let made_members = extdeps.shell.shell.Mkdir.Parents(path: members_dir as std.types.FilePath).success
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([members_dir, "/x\ny"], ""), content: "hello").success
+    if made_root == false || made_members == false || wrote == false {
+      false
+    } else {
+      match gunbc.fabric.workspace_source.workspace_pack_archive(staging: staging, members: [test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([members_dir, "/x\ny"], "")) as std.types.NonEmptyStr], placeholders: [] as std.types.List<gunbc.fabric.workspace_source.WorkspaceStagedPlaceholder>, placeholder_root: root) {
+        gunbc.fabric.workspace_source.WorkspacePackRefused { refusal: v, why: _ } => gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: v) == "refused-member-name-holds-line-feed list=members position=1"
+        _ => false
+      }
+    }
+  })
+}
+
+test fn pack_refuses_a_placeholder_name_holding_a_line_feed() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let staging = join([dir, "/staging"], "")
+    let root = join([staging, "/placeholders"], "")
+    let made_root = extdeps.shell.shell.Mkdir.Parents(path: root as std.types.FilePath).success
+    if made_root == false {
+      false
+    } else {
+      let member = test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([root, "/x\ny"], "")) as std.types.NonEmptyStr
+      let plain = gunbc.fabric.workspace_source.WorkspaceStagedPlaceholder { member: test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([root, "/x"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: 5), expected_digest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" } }
+      let placeholder = gunbc.fabric.workspace_source.WorkspaceStagedPlaceholder { member: member, size: std.measure.byte_size(count: 5), expected_digest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" } }
+      match gunbc.fabric.workspace_source.workspace_pack_archive(staging: staging, members: [] as std.types.List<std.types.NonEmptyStr>, placeholders: [plain, placeholder], placeholder_root: root) {
+        gunbc.fabric.workspace_source.WorkspacePackRefused { refusal: v, why: _ } => gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: v) == "refused-member-name-holds-line-feed list=placeholders position=2"
+        _ => false
+      }
+    }
+  })
+}

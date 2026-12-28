@@ -588,7 +588,7 @@ fn workspace_chunk_of_record(root: std.types.NonEmptyStr, record: extdeps.shell.
 fn workspace_chunk_of_checked_file(root: std.types.NonEmptyStr, checked: std.checked_paths.CheckedRelativePath, record_number: Int, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceChunkOutcome {
   let relative = std.checked_paths.checked_relative_path_text(path: checked) as String
   match std.fabric_blob.read_staged_fabric_blob(path: join([root as String, "/", relative], "") as std.types.NonEmptyStr) {
-    std.fabric_blob.FabricBlobReadRefused { fault: f } => ChunkRefused { detail: join(["record ", to_string(record_number), ": ", std.fabric_blob.fabric_blob_fault_text(fault: f)], ""), custody: workspace_custody_clean }
+    std.fabric_blob.FabricBlobReadRefused { fault: _ } => ChunkRefused { detail: join(["record ", to_string(record_number), ": the staged blob could not be read"], ""), custody: workspace_custody_clean }
     std.fabric_blob.FabricBlobRead { reading: r } => {
       let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: r) }
       let entry = std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: address, size: std.fabric_blob.fabric_blob_reading_size(reading: r) }
