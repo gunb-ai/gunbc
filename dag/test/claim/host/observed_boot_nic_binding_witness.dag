@@ -653,8 +653,11 @@ test fn w_the_newest_carrier_reading_selects_the_cabled_port() -> Bool {
 }
 
 test fn w_the_cabled_port_is_named_when_the_controller_excludes_it() -> Bool {
-  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [controller_candidate(host: bobo_host, mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac)], carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host)) {
-    gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: _, cabled: std.optional.Present { value: c } } => product.host_identity.host_identity_eq(a: named, b: bobo_host) && gunbc.host.network_install.boot_nic_mac_eq(a: c.mac, b: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac) && (c.observed_at as String) == "2026-12-27T19:23:13Z"
+  let carrier_at = "2099-01-01T00:00:00Z"
+  let row = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: carrier_at, carrying: [gunbc.host.host_primary_network_observed.bobo_x550_port0_mac], unread: [] }
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [controller_candidate(host: bobo_host, mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac)], carrier: gunbc.host.network_install.boot_nic_carrier_from(host: bobo_host, rows: [row])) {
+    gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: _, cabled: std.optional.Present { value: c } } => product.host_identity.host_identity_eq(a: named, b: bobo_host) && gunbc.host.network_install.boot_nic_mac_eq(a: c.mac, b: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac) && (c.observed_at as String) == (carrier_at as String)
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _, cabled: std.optional.Absent } => false
     gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
     gunbc.host.network_install.BootNicUnread { host: _ } => false
     gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
