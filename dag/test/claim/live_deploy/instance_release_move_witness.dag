@@ -82,19 +82,16 @@ fn unreceipted(head: String, sum: String) -> gunbc.live_deploy.instance_release_
   gunbc.live_deploy.instance_release_move.CurrentFixedUnreceipted { head: head as std.types.CommitSha, digest: sum as std.types.NonEmptyStr }
 }
 
-fn unfiled_frontier(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) -> std.decl_ref.DeclarationRef? {
+fn admitted_standing(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) -> gunbc.live_deploy.instance_release_move.MoveApprovalStanding? {
   match a {
-    gunbc.live_deploy.instance_release_move.MoveApprovalUnfiled { instance_id: _, selection: _, frontier } => std.optional.Present { value: frontier }
+    gunbc.live_deploy.instance_release_move.MoveAdmitted { move } => std.optional.Present { value: move.approval }
     _ => std.optional.Absent
   }
 }
 
-fn unfiled_selects_operator_approval(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) -> Bool {
-  match a {
-    gunbc.live_deploy.instance_release_move.MoveApprovalUnfiled { instance_id: _, selection, frontier: _ } => match selection {
-      gunbc.auth.authorization_pattern_selection.PatternSelected { pattern, receipt: _ } => pattern == gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability
-      _ => false
-    }
+fn owes_operator_capability(standing: gunbc.live_deploy.instance_release_move.MoveApprovalStanding?) -> Bool {
+  match standing {
+    std.optional.Present { value: gunbc.live_deploy.instance_release_move.MoveOwesCapability { selection } } => gunbc.live_deploy.instance_release_move.instance_move_selects_capability(selection: selection)
     _ => false
   }
 }
@@ -123,20 +120,40 @@ test fn the_lab_owes_no_approval_by_derivation() -> Bool {
 
 test fn the_real_approval_of_a_prod_move_is_owed_over_its_derived_triggers() -> Bool {
   match gunbc.live_deploy.instance_release_move.instance_move_owed_approval(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, revision: next, digest: held) {
-    gunbc.live_deploy.instance_release_move.MoveApprovalOwed { selection: _, frontier } => frontier == gunbc.live_deploy.instance_release_move.instance_move_filing_frontier
+    gunbc.live_deploy.instance_release_move.MoveApprovalOwed { selection } => gunbc.live_deploy.instance_release_move.instance_move_selects_capability(selection: selection)
     _ => false
   }
 }
 
-test fn a_prod_move_refuses_at_admission_naming_the_filing_frontier() -> Bool {
-  let prod_admission = admission(row: prod(), rev: next, sum: held, current: selected_prior())
-  let prod_refusal = refusal(a: prod_admission)
+test fn a_prod_move_admits_owing_the_operator_capability_and_a_lab_move_runs_unwitnessed() -> Bool {
   gunbc.auth.authorization_pattern_selection.witness_required(e: gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: prod(), legs: gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: prod(), revision: next as std.types.CommitSha, triggers: [])))
-    && unfiled_frontier(a: prod_admission) == (std.optional.Present { value: gunbc.live_deploy.instance_release_move.instance_move_filing_frontier })
-    && unfiled_selects_operator_approval(a: prod_admission)
-    && unfiled_frontier(a: admission(row: lab(), rev: next, sum: held, current: selected_prior())) == std.optional.Absent
-    && std.algebra.string_contains(s: prod_refusal, pattern: "derives a witness")
-    && std.algebra.string_contains(s: prod_refusal, pattern: gunbc.live_deploy.provisioned_host_fact.live_deploy_host_provisioning_route_frontier)
+    && owes_operator_capability(standing: admitted_standing(a: admission(row: prod(), rev: next, sum: held, current: selected_prior())))
+    && admitted_standing(a: admission(row: lab(), rev: next, sum: held, current: selected_prior())) == (std.optional.Present { value: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed })
+}
+
+test fn an_owed_selection_that_is_not_the_operator_capability_refuses_at_admission() -> Bool {
+  let manual = gunbc.live_deploy.instance_release_move.instance_move_root_step_selection(row: prod())
+  let a = gunbc.live_deploy.instance_release_move.instance_move_admit(
+    row: prod(), revision: next, digest: held, current: selected_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused,
+    approval: fn() { gunbc.live_deploy.instance_release_move.MoveApprovalOwed { selection: manual } },
+  )
+  !gunbc.live_deploy.instance_release_move.instance_move_selects_capability(selection: manual)
+    && match a {
+      gunbc.live_deploy.instance_release_move.MoveApprovalUnadmissible { instance_id: _, selection: _ } => std.algebra.string_contains(s: refusal(a: a), pattern: "not the operator-approved capability")
+      _ => false
+    }
+}
+
+test fn a_move_owing_a_capability_runs_no_root_leg_until_it_holds_one() -> Bool {
+  match admitted(a: admission(row: prod(), rev: next, sum: held, current: selected_prior())) {
+    std.optional.Absent => false
+    std.optional.Present { value: move } =>
+      std.algebra.string_contains(
+        s: match gunbc.live_deploy.instance_release_move.instance_move_admits_legs(move: move, legs: [gunbc.live_deploy.instance_release_move.instance_move_daemon_reload_leg()]) { std.optional.Present { value } => value  std.optional.Absent => "" },
+        pattern: "does not hold",
+      )
+      && gunbc.live_deploy.instance_release_move.instance_move_admits_legs(move: move, legs: []) == (std.optional.Present { value: "the move owes an operator approval it does not hold, so no root leg runs" })
+  }
 }
 
 test fn an_underivable_trigger_set_owes_an_approval_and_never_admits() -> Bool {
@@ -165,8 +182,10 @@ test fn reading_owes_no_approval_and_a_prod_bootstrap_is_the_selected_human_root
   step_selected
     && plan != std.optional.Absent && boot != std.optional.Absent
     && admitted(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveVerify, rev: next, sum: held, current: selected_prior())) != std.optional.Absent
-    && unfiled_frontier(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: held, current: selected_prior())) != std.optional.Absent
-    && unfiled_frontier(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: prior, sum: held, current: fixed)) != std.optional.Absent
+    && match plan { std.optional.Present { value: m } => m.approval == gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed  std.optional.Absent => false }
+    && match boot { std.optional.Present { value: m } => m.approval == gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed  std.optional.Absent => false }
+    && owes_operator_capability(standing: admitted_standing(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: held, current: selected_prior())))
+    && owes_operator_capability(standing: admitted_standing(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: prior, sum: held, current: fixed)))
 }
 
 test fn an_unreceipted_fixed_install_is_admitted_only_at_its_observed_revision_and_digest() -> Bool {
@@ -190,6 +209,7 @@ fn prod_root_step(receipted: Bool, ref_head: String?) -> String {
     target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     bootstrap: true,
     disposition: gunbc.convergence_failure_disposition.LeaveRefused,
+    approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
   }
   gunbc.live_deploy.instance_release_move.instance_move_root_step_text(move: move, checkout: "/work/gunbc", receipted: receipted, admitted_ref_head: ref_head)
 }
@@ -224,6 +244,7 @@ fn failed_move(disposition: gunbc.convergence_failure_disposition.ConvergenceFai
     target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: next as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     bootstrap: bootstrap,
     disposition: disposition,
+    approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
   }
 }
 

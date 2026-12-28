@@ -54,7 +54,11 @@ fn install_of(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan, observe: fn(St
 }
 
 fn install_enabled(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan, observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation, changed_before: Bool, enabled: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMoveInstall {
-  gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: lab(), plan: plan, observe: observe, changed_before: changed_before, enabled: fn(unit) { enabled })
+  gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: lab(), plan: plan, observe: observe, changed_before: changed_before, enabled: fn(unit) { enabled }, approval: unapproved())
+}
+
+fn unapproved() -> gunbc.live_deploy.apply_warrant.RouteApproval {
+  gunbc.live_deploy.apply_warrant.RouteHoldsNoApproval { route: gunbc.live_deploy.instance_release_move.instance_move_install_route }
 }
 
 fn mutating(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> Bool {
@@ -167,21 +171,30 @@ test fn prepare_takes_only_legs_no_running_unit_can_observe() -> Bool {
     && any(switch, l => mutating(leg: l))
 }
 
-test fn a_deployment_holding_the_role_singletons_refuses_the_install_and_names_the_broker_route() -> Bool {
-  let move = gunbc.live_deploy.instance_release_move.InstanceMove {
-    row: prod(),
-    current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
-    target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: next as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
-    bootstrap: false,
-    disposition: gunbc.convergence_failure_disposition.LeaveRefused,
-  }
-  let candidate = gunbc.live_deploy.candidate_identity.CandidateRelease { revision: next as std.types.CommitSha, expected_surface_identity: std.content_hash.content_hash_atom(value: "surface" as std.types.NonEmptyStr) }
-  gunbc.live_deploy.spec.deployment_owns_the_host_approval_broker(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: prod()))
+test fn a_deployment_holding_the_role_singletons_installs_everything_but_the_broker_routes_legs() -> Bool {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: prod())
+  let broker = gunbc.live_deploy.instance_release_move.instance_move_broker_legs(spec: spec, revision: next as std.types.CommitSha)
+  let reload = gunbc.live_deploy.instance_release_move.instance_move_daemon_reload_leg()
+  let others = [reload, gunbc.live_deploy.apply_legs.apply_root_leg(step: "flex-aws-loop-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())]
+  gunbc.live_deploy.spec.deployment_owns_the_host_approval_broker(spec: spec)
     && !gunbc.live_deploy.spec.deployment_owns_the_host_approval_broker(spec: lab_spec())
-    && match gunbc.live_deploy.instance_release_move.instance_move_install_plan(move: move, candidate: candidate) {
-      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step, reason } => step == "approval-broker" && std.algebra.string_contains(s: reason, pattern: "gunbc_ci_approval_broker_dark_install_target")
-      _ => false
-    }
+    && any(broker, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l) == "approval-broker-tree")
+    && any(broker, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l) == "broker-state-directories")
+    && any(broker, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l) == "approval-broker-unit")
+    && gunbc.live_deploy.instance_release_move.instance_move_without_broker_legs(spec: spec, revision: next as std.types.CommitSha, legs: concat(broker, others)) == others
+    && count(gunbc.live_deploy.instance_release_move.instance_move_broker_legs(spec: lab_spec(), revision: next as std.types.CommitSha)) == 0
+}
+
+test fn a_production_install_refuses_without_an_approval_and_plans_its_owed_legs_under_one() -> Bool {
+  let plan = gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: [gunbc.live_deploy.apply_legs.apply_root_leg(step: "install-probe", argv: ["/bin/true"])] }
+  let observe = fn(path) { extdeps.filesystem.filesystem_io.FilesystemFileRead { path: path, content: "" } }
+  let without = gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: prod(), plan: plan, observe: observe, changed_before: false, enabled: fn(unit) { true }, approval: unapproved())
+  let under = gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: prod(), plan: plan, observe: observe, changed_before: false, enabled: fn(unit) { true },
+    approval: gunbc.live_deploy.apply_warrant.RouteHoldsApproval { route: gunbc.live_deploy.instance_release_move.instance_move_install_route, approval: "instance-move-0000000000000000-20261228T120000Z" })
+  match without {
+    gunbc.live_deploy.instance_release_move.InstallRefused { step, reason: _ } => step == "route-approval"
+    _ => false
+  } && switch_steps(install: under) == ["install-probe"]
 }
 
 test fn the_install_enables_every_release_unit_that_is_not_enabled_and_only_those() -> Bool {
