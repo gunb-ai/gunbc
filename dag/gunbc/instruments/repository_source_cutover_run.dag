@@ -25,11 +25,15 @@ data entry_slice_checkout_label: String = "checkout"
 
 data entry_slice_carried_label: String = "carried"
 
+data entry_claim_all_function: String = "all"
+
 data entry_heal_roster_name: String = "generated.txt"
 
 data entry_heal_roster_missing_cause: String = "the heal work folder holds no generated roster at "
 
 data entry_missing_rounds_cause: String = "the receipt carries no rounds of requests"
+
+data entry_round_without_requests_cause: String = "a round of the receipt carries no requests this entry can read"
 
 data entry_missing_modules_cause: String = "the receipt carries no modules of claim rows"
 
@@ -176,43 +180,79 @@ fn entry_claims_asked(claims: std.types.List<extdeps.languages.json.emit.JsonVal
   )
 }
 
-fn entry_request_asked(request: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
-  match entry_array(v: request, key: "operation") {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: operations } =>
-      match std.algebra.list_at_optional(xs: operations, index: 0) {
+fn entry_element_strings(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.optional.Optional<std.types.List<String>> {
+  fold(elements, init: std.optional.Present { value: [] }, f: (acc, element) =>
+    match acc {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: kept } =>
+        match element {
+          extdeps.languages.json.emit.JsonString { value: text } => std.optional.Present { value: concat(kept, [text]) }
+          extdeps.languages.json.emit.JsonObject { members: _ } => std.optional.Absent
+          extdeps.languages.json.emit.JsonArray { elements: _ } => std.optional.Absent
+          extdeps.languages.json.emit.JsonBool { value: _ } => std.optional.Absent
+          extdeps.languages.json.emit.JsonNumber { lexeme: _ } => std.optional.Absent
+          extdeps.languages.json.emit.JsonNull => std.optional.Absent
+        }
+    }
+  )
+}
+
+fn entry_operation_claims_asked(request: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  match extdeps.languages.json.parse.json_field(obj: request, key: "operation") {
+    extdeps.languages.json.parse.FieldRead { value: operation } =>
+      match entry_array(v: operation, key: "claims") {
         std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: operation } =>
-          match entry_array(v: operation, key: "claims") {
-            std.optional.Absent => std.optional.Absent
-            std.optional.Present { value: claims } => entry_claims_asked(claims: claims)
-          }
+        std.optional.Present { value: claims } => entry_claims_asked(claims: claims)
       }
+    extdeps.languages.json.parse.FieldAbsent => std.optional.Absent
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
+  }
+}
+
+fn entry_request_asked(request: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  match request {
+    extdeps.languages.json.emit.JsonArray { elements } =>
+      match entry_element_strings(elements: elements) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: entries } => std.optional.Present { value: map(entries, asked => entry_label_of(entry: asked, function: entry_claim_all_function)) }
+      }
+    extdeps.languages.json.emit.JsonObject { members: _ } => entry_operation_claims_asked(request: request)
+    extdeps.languages.json.emit.JsonBool { value: _ } => std.optional.Absent
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => std.optional.Absent
+    extdeps.languages.json.emit.JsonString { value: _ } => std.optional.Absent
+    extdeps.languages.json.emit.JsonNull => std.optional.Absent
+  }
+}
+
+fn entry_requests_asked(requests: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  fold(requests, init: std.optional.Present { value: [] }, f: (acc, r) =>
+    match acc {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: kept } =>
+        match entry_request_asked(request: r) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: labels } => std.optional.Present { value: concat(kept, labels) }
+        }
+    }
+  )
+}
+
+fn entry_round_requests_fallback(round: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  match entry_array(v: round, key: "requests") {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: requests } => entry_requests_asked(requests: requests)
   }
 }
 
 fn entry_round_asked(round: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
-  match entry_array(v: round, key: "run") {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: runs } =>
-      match std.algebra.list_at_optional(xs: runs, index: 0) {
-        std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: run } =>
-          match entry_array(v: run, key: "requests") {
-            std.optional.Absent => std.optional.Absent
-            std.optional.Present { value: requests } =>
-              fold(requests, init: std.optional.Present { value: [] }, f: (acc, r) =>
-                match acc {
-                  std.optional.Absent => std.optional.Absent
-                  std.optional.Present { value: kept } =>
-                    match entry_request_asked(request: r) {
-                      std.optional.Absent => std.optional.Absent
-                      std.optional.Present { value: labels } => std.optional.Present { value: concat(kept, labels) }
-                    }
-                }
-              )
-          }
+  match extdeps.languages.json.parse.json_field(obj: round, key: "run") {
+    extdeps.languages.json.parse.FieldRead { value: run } =>
+      match entry_array(v: run, key: "requests") {
+        std.optional.Absent => entry_round_requests_fallback(round: round)
+        std.optional.Present { value: requests } => entry_requests_asked(requests: requests)
       }
+    extdeps.languages.json.parse.FieldAbsent => entry_round_requests_fallback(round: round)
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
   }
 }
 
@@ -225,7 +265,7 @@ fn entry_asked_labels(doc: extdeps.languages.json.emit.JsonValue) -> EntryReadou
           EntryReadoutBad { cause } => EntryReadoutBad { cause: cause }
           EntryReadoutOk { value: kept } =>
             match entry_round_asked(round: r) {
-              std.optional.Absent => EntryReadoutBad { cause: entry_missing_rounds_cause }
+              std.optional.Absent => EntryReadoutBad { cause: entry_round_without_requests_cause }
               std.optional.Present { value: labels } => EntryReadoutOk { value: concat(kept, labels) }
             }
         }
