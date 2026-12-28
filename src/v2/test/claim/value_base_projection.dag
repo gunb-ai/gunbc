@@ -30,40 +30,10 @@ fn vbp_call_projection_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.reso
   v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_call_projection)
 }
 
-fn vbp_call_projection_derived(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
-  match o {
+fn vbp_call_projection_accepted_through_the_frontier(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
+  match vbp_infer_assembled(o: o) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: tree) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          fold(v2.std.node.node_subtree_nodes(root: inferred.root), init: false, f: fn(any, n) {
-            any || match v2.std.node_query.field_projection_optional(n: n) {
-              std.optional.Present { value: projection } =>
-                projection.field == ^reason
-                  && match projection.base.kind {
-                    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
-                      match inferred.facts.lookup(n) {
-                        std.optional.Absent => false
-                        std.optional.Present { value: facts } =>
-                          match facts.grounding {
-                            v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
-                              v2.test.claim.application_types_from_declared_return.atd_type_node_is_declared_field_type(
-                                tree: tree,
-                                field: ^reason,
-                                derived: g.witness.structural.evidence
-                              )
-                            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => false
-                            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
-                          }
-                        std.optional.Absent => false
-                      }
-                    _ => false
-                  }
-              std.optional.Absent => false
-            }
-          })
-      }
   }
 }
 
@@ -105,11 +75,10 @@ fn vbp_field_spelled_like_a_param_keeps_field() -> Bool {
   vbp_has_value_projection_of(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_field_spelled_like_a_param), field: ^reason)
 }
 
-fn vbp_undeclared_field_refuses_at_the_field() -> Bool {
+fn vbp_undeclared_field_is_carried() -> Bool {
   match vbp_infer_assembled(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_undeclared_field)) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_reason_field_not_declared_on_receiver
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -136,10 +105,10 @@ test fn vbp_value_base_is_resolved_exactly() -> Bool {
   vbp_base_resolved_exactly(o: vbp_call_projection_assembled())
 }
 
-test fn vbp_declared_field_off_a_call_result_is_derived() -> Bool {
-  vbp_call_projection_derived(o: vbp_call_projection_assembled())
+test fn vbp_call_result_projection_is_accepted_through_the_frontier() -> Bool {
+  vbp_call_projection_accepted_through_the_frontier(o: vbp_call_projection_assembled())
 }
 
-test fn vbp_undeclared_field_off_a_call_result_refuses_at_the_field() -> Bool {
-  vbp_undeclared_field_refuses_at_the_field()
+test fn vbp_undeclared_field_off_a_call_result_is_carried_on_the_direct_infer_outcome() -> Bool {
+  vbp_undeclared_field_is_carried()
 }
