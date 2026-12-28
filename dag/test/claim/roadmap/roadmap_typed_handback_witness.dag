@@ -478,11 +478,18 @@ fn acceptance_line_of_kind(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKin
   }
 }
 
-fn every_step_of(replay: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> Bool {
+fn every_step_of(replay: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>, live_wanted: Int, revoked_wanted: Int) -> Bool {
   match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: replay) {
     std.optional.Absent => false
-    std.optional.Present { value: state } => count(state.live) == 1 && count(state.revoked) == 1
+    std.optional.Present { value: state } => count(state.live) == live_wanted && count(state.revoked) == revoked_wanted
   }
+}
+
+fn revocation_line(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent {
+  gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_revocation(facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
+    receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier,
+    reason: "the work the acceptance named was undone" as std.types.NonEmptyStr,
+    revoked_by: "operator" as std.types.NonEmptyStr, revoked_on: "2026-12-27" as std.types.NonEmptyStr })
 }
 
 fn fixture_chain_admits(remaining: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, seen: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Int {
@@ -515,7 +522,7 @@ fn fixture_admits_over(envs: std.types.List<gunbc.roadmap.roadmap_event_log.Road
   }
 }
 
-test fn a_second_revocation_of_a_receipt_already_revoked_is_refused_and_the_three_steps_replay() -> Bool {
+test fn a_second_revocation_of_a_receipt_recorded_again_is_admitted_and_the_four_steps_replay() -> Bool {
   let live = test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt()
   let accepted = test.claim.roadmap.roadmap_typed_handback_witness.acceptance_envelope(receipt: live)
   let first_revoked = test.claim.roadmap.roadmap_typed_handback_witness.revocation_envelope(
@@ -529,15 +536,14 @@ test fn a_second_revocation_of_a_receipt_already_revoked_is_refused_and_the_thre
     && gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(
       envs: [accepted, first_revoked], event: test.claim.roadmap.roadmap_typed_handback_witness.acceptance_event(
         receipt: live, evidence: test.claim.roadmap.roadmap_typed_handback_witness.evidence_of(pr_url: test.claim.roadmap.roadmap_typed_handback_witness.handback_pr_url, head_sha: test.claim.roadmap.roadmap_typed_handback_witness.handback_head)))
-    && !gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(
+    && gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(
       envs: [accepted, first_revoked, accepted_again], event: second_revoked)
     && test.claim.roadmap.roadmap_typed_handback_witness.every_step_of(replay: [
       gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: live },
-      gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_revocation(facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
-        receipt: live, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier,
-        reason: "the work the acceptance named was undone" as std.types.NonEmptyStr,
-        revoked_by: "operator" as std.types.NonEmptyStr, revoked_on: "2026-12-27" as std.types.NonEmptyStr }),
-      gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: live }])
+      test.claim.roadmap.roadmap_typed_handback_witness.revocation_line(receipt: live),
+      gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: live },
+      test.claim.roadmap.roadmap_typed_handback_witness.revocation_line(receipt: live)
+    ], live_wanted: 0, revoked_wanted: 2)
 }
 
 test fn a_second_acceptance_on_a_live_one_is_refused_until_that_acceptance_is_revoked() -> Bool {
