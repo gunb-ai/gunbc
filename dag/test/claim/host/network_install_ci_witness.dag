@@ -49,8 +49,9 @@ test fn w_the_admitted_binding_carries_bobo_s_bound_mac_from_his_nic_row() -> Bo
     std.optional.Absent => false
     std.optional.Present { value: request } =>
       match gunbc.host.network_install_ci.network_install_ci_binding(request: request, decided_at: ci_decided_at) {
-        std.optional.Absent => false
-        std.optional.Present { value: binding } =>
+        gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } =>
           (extdeps.network.mac.render_mac_address(addr: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_binding_mac(binding: binding)) as String)
             == (gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac as String)
       }
@@ -453,7 +454,11 @@ fn controller_row_with(admission: gunbc.machine_intake.bmc_write_controller.BmcW
 }
 
 test fn w_a_run_that_never_authorized_a_disk_gets_a_reading_that_cannot_complete() -> Bool {
-  let readings = gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(decided_at: ci_decided_at)
+  let readings = gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(
+    decided_at: ci_decided_at,
+    why: "no target disk was authorized for this run" as std.types.NonEmptyStr,
+    unasked: gunbc.host.network_install_host_reader.UnaskedForWantOfADisk
+  )
   match readings.host.root {
     gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } =>
       std.algebra.string_contains(s: why as String, pattern: "no target disk")

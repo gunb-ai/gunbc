@@ -70,7 +70,7 @@ test fn an_unmatched_label_executes_no_entry() -> std.process.ProcessExit {
 
 test fn mixing_a_target_and_a_function_request_never_executes_the_function() -> Bool {
   let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_built_binary()
-  all([["--entry", "dag/test/claim/selected_path_left.dag"], ["--function", "probe_selected_path"], ["--arg", "x=1"]], conflict => {
+  all([["--entry", "dag/test/claim/selected_path_left.dag"], ["--function", "probe_selected_path"], ["--arg", "x=1"], ["--native"]], conflict => {
     let result = test.claim.serving.demand_serve_program_image_wet_witness.w_run(
       bin: bin,
       args: concat(["run", "--local", left_label], conflict)
@@ -86,7 +86,7 @@ test fn the_run_help_shows_both_request_forms_and_the_legacy_spelling_cannot_run
   let invalid = test.claim.serving.demand_serve_program_image_wet_witness.w_run(
     bin: bin, args: ["test", "--source-root", "dag", "--entry", "dag/test/claim/selected_path_left.dag", "--function", "probe_selected_path"]
   )
-  help.code == 0 && all(["--entry", "--function", "TARGET_PATTERN", "--wet", "--local"], option =>
+  help.code == 0 && all(["--entry", "--function", "--native", "TARGET_PATTERN", "--wet", "--local"], option =>
     std.algebra.string_contains(s: help.stdout, pattern: option))
     && invalid.code == 2 && !std.algebra.string_contains(s: invalid.stderr, pattern: "[workspace-root]")
 }

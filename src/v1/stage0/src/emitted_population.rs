@@ -27,6 +27,7 @@
 // src/extdeps_languages_string_literal.rs
 // src/extdeps_linux_cgroup_v2_memory.rs
 // src/extdeps_posix_clock_gettime.rs
+// src/extdeps_process_posix_exit.rs
 // src/extdeps_rust_cargo.rs
 // src/extdeps_rust_version.rs
 // src/extdeps_units_dimensionless.rs
@@ -37,16 +38,20 @@
 // src/extdeps_uri_path.rs
 // src/extdeps_version.rs
 // src/extdeps_version_semver.rs
+// src/gunbc_cli_diagnostic.rs
 // src/gunbc_cli_dispatch_generated.rs
 // src/gunbc_cli_dispatch_host_generated.rs
 // src/gunbc_cli_dispatch_surface.rs
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
 // src/gunbc_host_memory_policy.rs
+// src/gunbc_host_placement.rs
 // src/gunbc_instruments_multi_module_compile_fixture.rs
 // src/gunbc_invocation_termination.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
+// src/gunbc_native_claim_program.rs
+// src/gunbc_native_hit_evidence.rs
 // src/gunbc_rust_crate_package_ident.rs
 // src/gunbc_rust_decl_type_overlay.rs
 // src/gunbc_rust_emitted_crate.rs
@@ -108,6 +113,7 @@
 // src/std_operator_realization.rs
 // src/std_optional.rs
 // src/std_primitive_projection.rs
+// src/std_process.rs
 // src/std_reference_binding_observation.rs
 // src/std_render_repeat_string_bootstrap.rs
 // src/std_repair_input_origin.rs
