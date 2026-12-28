@@ -409,48 +409,19 @@ fn run_cli_wire_census(
     entry: &'static str,
     function: &'static str,
 ) -> InvocationOutcome {
-    let label_name = label;
-    let function_name = function;
-    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
-        };
+    if let Err(outcome) = enter_instrument_workspace(label) {
+        return outcome;
     }
-    let roots = cli_run::default_source_roots();
-    let (_, ctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(entry),
-        &[function],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    ) {
-        Ok(loaded) => loaded,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: resolve failed for {entry}: {cause}"),
-            };
-        }
+    let reader = match InstrumentReader::load(entry, &cli_run::default_source_roots(), &[function])
+    {
+        Ok(reader) => reader,
+        Err(cause) => return subject_unreached(format!("{label}: {cause}")),
     };
-    let value = match cli_run::run_named_function(&ctx, function, &[]) {
+    let value = match reader.call(function, vec![]) {
         Ok(value) => value,
-        Err(refusal) => {
-            let cause = match refusal {
-                cli_run::NamedFunctionRefusal::FunctionAbsent => {
-                    format!("function `{function}` is absent")
-                }
-                cli_run::NamedFunctionRefusal::ArgumentRefused(cause) => cause,
-                cli_run::NamedFunctionRefusal::EvaluationFailed(error) => error.to_string(),
-            };
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: eval failed: {cause}"),
-            };
-        }
+        Err(cause) => return subject_unreached(format!("{label}: {cause}")),
     };
-    match cli_run::classify_cli_wire(&value, &ctx) {
+    match cli_run::classify_cli_wire(&value, &reader.ctx) {
         cli_run::CliWireClass::Printable { bytes, exit } => {
             let termination = match &exit {
                 cli_run::ExitClass::Success => InvocationTermination::InvocationObservationHeld,
@@ -463,12 +434,12 @@ fn run_cli_wire_census(
                 }
             };
             let reason = match exit {
-                cli_run::ExitClass::Success => format!("{label_name}: held"),
+                cli_run::ExitClass::Success => format!("{label}: held"),
                 cli_run::ExitClass::Failure { reason, .. } => {
-                    reason.unwrap_or_else(|| format!("{label_name}: failed"))
+                    reason.unwrap_or_else(|| format!("{label}: failed"))
                 }
                 cli_run::ExitClass::NotProcessExit { type_name } => {
-                    format!("{label_name}: wire exit is `{type_name}`, not a ProcessExit")
+                    format!("{label}: wire exit is `{type_name}`, not a ProcessExit")
                 }
             };
             InvocationOutcome {
@@ -478,17 +449,15 @@ fn run_cli_wire_census(
         }
         cli_run::CliWireClass::Unprintable { cause } => InvocationOutcome {
             termination: InvocationTermination::InvocationRefused,
-            message: format!("{label_name}: renderer refused: {cause}"),
+            message: format!("{label}: renderer refused: {cause}"),
         },
         cli_run::CliWireClass::NotCliWire { type_name } => InvocationOutcome {
             termination: InvocationTermination::InvocationRefused,
-            message: format!(
-                "{label_name}: {function_name} returned `{type_name}`, not a CliWireResponse"
-            ),
+            message: format!("{label}: {function} returned `{type_name}`, not a CliWireResponse"),
         },
         cli_run::CliWireClass::MalformedCliWire { detail } => InvocationOutcome {
             termination: InvocationTermination::InvocationRefused,
-            message: format!("{label_name}: malformed CliWireResponse: {detail}"),
+            message: format!("{label}: malformed CliWireResponse: {detail}"),
         },
     }
 }
@@ -685,6 +654,13 @@ fn run_emitted_crate_workspace(source_roots: &[String]) -> InvocationOutcome {
     }
 }
 
+fn enter_instrument_workspace(label: &str) -> Result<(), InvocationOutcome> {
+    std::env::set_current_dir(cli_run::workspace_root()).map_err(|cause| InvocationOutcome {
+        termination: InvocationTermination::InvocationRefused,
+        message: format!("{label}: refused: could not anchor at the workspace root: {cause}"),
+    })
+}
+
 /// Load only the projections this instrument will call. As for `run --function`,
 /// a bare name belongs to the entry file, even when an import has a homonym.
 struct InstrumentReader<'a> {
@@ -728,6 +704,61 @@ impl<'a> InstrumentReader<'a> {
     }
 }
 
+fn instrument_optional(ctx: &InterpContext, value: &Value) -> Result<Option<Value>, String> {
+    if !crate::v1_interpreter::value_is_std_optional(value, ctx).map_err(|e| e.to_string())? {
+        return Err(format!("expected std.optional.Optional, got {value:?}"));
+    }
+    crate::v1_interpreter::optional_present_payload(value, ctx).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod instrument_reader_tests {
+    use super::*;
+
+    #[test]
+    fn only_requested_projections_owned_by_the_entry_can_run() {
+        let root = create_private_probe_root(&cli_run::workspace_root().join("target")).unwrap();
+        let entry = root.join("reader.dag");
+        std::fs::write(
+            &entry,
+            "module reader\nfn score() -> Int { peer.score() + 1 }\nfn load_peer() -> Int { peer.foreign() }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("peer.dag"),
+            "module peer\nfn score() -> Int { 40 }\nfn foreign() -> Int { 99 }\n",
+        )
+        .unwrap();
+        let path = entry.to_str().unwrap();
+        let roots = [root.display().to_string()];
+        let reader = InstrumentReader::load(path, &roots, &["score", "load_peer"]).unwrap();
+        assert!(matches!(reader.call("score", vec![]), Ok(Value::Int(41))));
+        assert!(reader.call("peer.foreign", vec![]).is_err());
+        assert!(InstrumentReader::load(path, &roots, &["load_peer", "foreign"]).is_err());
+    }
+
+    #[test]
+    fn a_malformed_fixture_cannot_impersonate_an_absent_boot() {
+        let path = cli_run::workspace_root().join(PARITY_WITNESS);
+        let ctx = InstrumentReader::load(
+            path.to_str().unwrap(),
+            &cli_run::default_source_roots(),
+            &["canned_boot"],
+        )
+        .unwrap()
+        .ctx;
+        let absent = variant_value(&ctx, "Optional", "Absent", vec![]);
+        assert!(matches!(instrument_optional(&ctx, &absent), Ok(None)));
+        for malformed in [
+            Value::Bool(false),
+            variant_value(&ctx, "Other", "Absent", vec![]),
+            variant_value(&ctx, "Optional", "Present", vec![]),
+        ] {
+            assert!(instrument_optional(&ctx, &malformed).is_err());
+        }
+    }
+}
+
 fn instrument_binding<T>(
     entry: &str,
     function: &str,
@@ -748,10 +779,7 @@ fn instrument_strings(value: &Value, what: &str) -> Result<Vec<String>, String> 
     };
     items
         .iter()
-        .map(|item| match item {
-            Value::Str(s) => Ok(s.to_string()),
-            _ => Err(format!("{what} carries a non-String: {item:?}")),
-        })
+        .map(|item| instrument_text(item, what))
         .collect()
 }
 
@@ -803,26 +831,12 @@ fn native_claim_child_deadline_from_binding(
     entry: &str,
     label_name: &str,
 ) -> Result<std::time::Duration, InvocationOutcome> {
-    use crate::v1_interpreter::Value;
     let authority = NATIVE_CLAIM_RUNTIME_AUTHORITY_MODULES[0];
     const DEADLINE: &str = "native_claim_child_deadline_count";
     instrument_binding(entry, DEADLINE, |ctx, value| {
-        let Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } = value
-        else {
-            return Err(format!("{DEADLINE} is not an Optional"));
-        };
-        if ctx.sym_eq(*variant_name, "Absent") {
-            return Err("no NativeClaimProgramProducer binding for this entry".to_string());
-        }
-        if !ctx.sym_eq(*variant_name, "Present") {
-            return Err(format!("{DEADLINE} is not Present or Absent"));
-        }
-        match ctx.field(fields, "value") {
-            Some(Value::Int(n)) if *n > 0 => Ok(std::time::Duration::from_millis(*n as u64)),
+        match instrument_optional(ctx, value)? {
+            None => Err("no NativeClaimProgramProducer binding for this entry".to_string()),
+            Some(Value::Int(n)) if n > 0 => Ok(std::time::Duration::from_millis(n as u64)),
             Some(Value::Int(n)) => Err(format!(
                 "{DEADLINE} returned {n}ms — a child deadline must be strictly positive"
             )),
@@ -846,266 +860,177 @@ fn native_claim_child_deadline_from_binding(
 /// failed to build or run), `ObservedUnreached` (no observation could be taken). Emission is never read as
 /// execution: a native module that emitted is `ObservedEmitted`.
 fn run_cardinality_realization() -> InvocationOutcome {
-    use crate::v1_interpreter::{list_value, str_value, Value};
-    let label_name = "cardinality-realization";
+    const LABEL: &str = "cardinality-realization";
     const READER: &str = "src/v2/test/claim/cardinality_realization_coverage.dag";
-    let unreached = |message: String| InvocationOutcome {
-        termination: InvocationTermination::InvocationSubjectUnreached,
-        message: format!("{label_name}: {message}"),
-    };
-    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
-        };
-    }
     const PLAN: &str = "instrument_plan";
     const STANDING: &str = "cardinality_realization_standing";
+    if let Err(outcome) = enter_instrument_workspace(LABEL) {
+        return outcome;
+    }
     let roots = v2_native_cli_source_roots();
-    let (_, ctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(READER),
-        &[PLAN, STANDING],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    ) {
-        Ok(resolved) => resolved,
-        Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
-    };
-    let plan_value = match crate::v1_interpreter::evaluate_entry(&ctx, PLAN, &[]) {
-        Ok(value) => value,
-        Err(cause) => return unreached(format!("instrument_plan failed: {cause}")),
-    };
-    let Value::List(plan) = &plan_value else {
-        return unreached(format!(
-            "instrument_plan returned {plan_value:?}, not a list"
-        ));
-    };
-    // One planned pair: the route (read from the typed variant), and the target and specimen
-    // references, kept as the plan's own values so the outcome echoes them back unchanged.
-    struct Planned {
-        seed_entry: Option<String>,
-        native_module: Option<String>,
-        target: Value,
-        specimen: Value,
-    }
-    let field = |fields: &[(crate::v1_interpreter::Symbol, Value)], name: &str| {
-        let want = ctx.sym(name);
-        fields
-            .iter()
-            .find(|(k, _)| *k == want)
-            .map(|(_, v)| v.clone())
-    };
-    let mut planned: Vec<Planned> = Vec::new();
-    for item in plan.iter() {
-        let Value::Record { fields, .. } = item else {
-            return unreached(format!(
-                "instrument_plan row {item:?} is not a PlannedObservation"
-            ));
+    let run = || -> Result<InvocationOutcome, String> {
+        let reader = InstrumentReader::load(READER, &roots, &[PLAN, STANDING])?;
+        let ctx = &reader.ctx;
+        let Value::List(plan) = &reader.call(PLAN, vec![])? else {
+            return Err(format!("{PLAN} did not return a list"));
         };
-        let (Some(route), Some(target), Some(specimen)) = (
-            field(fields, "route"),
-            field(fields, "target"),
-            field(fields, "specimen"),
-        ) else {
-            return unreached(format!(
-                "instrument_plan row {item:?} lacks route, target or specimen"
-            ));
-        };
-        let Value::Variant {
-            variant_name,
-            fields: route_fields,
-            ..
-        } = &route
-        else {
-            return unreached(format!(
-                "instrument_plan route {route:?} is not a PlannedRoute"
-            ));
-        };
-        let text = |name: &str| {
-            let found = field(route_fields, name);
-            match &found {
-                Some(Value::Str(s)) => Some(s.to_string()),
-                _ => None,
-            }
-        };
-        let (seed_entry, native_module) = if *variant_name == ctx.sym("SeedRoute") {
-            (text("entry"), None)
-        } else if *variant_name == ctx.sym("NativeRoute") {
-            (None, text("module"))
-        } else {
-            return unreached(format!(
-                "instrument_plan route {route:?} is neither SeedRoute nor NativeRoute"
-            ));
-        };
-        if seed_entry.is_none() && native_module.is_none() {
-            return unreached(format!(
-                "instrument_plan route {route:?} names no entry or module"
-            ));
+        // Validate the whole plan before starting either kind of work.
+        // Each route has one destination and carries its own declaration pair.
+        let mut seed = Vec::new();
+        let mut native = Vec::new();
+        for item in plan.iter() {
+            let field = |name| instrument_field(ctx, item, name);
+            let route = field("route")?;
+            let Value::Variant {
+                variant_name,
+                fields,
+                ..
+            } = route
+            else {
+                return Err(format!("{PLAN} route {route:?} is not a PlannedRoute"));
+            };
+            let (rows, name) = if ctx.sym_eq(*variant_name, "SeedRoute") {
+                (&mut seed, "entry")
+            } else if ctx.sym_eq(*variant_name, "NativeRoute") {
+                (&mut native, "module")
+            } else {
+                return Err(format!(
+                    "{PLAN} route {route:?} is neither SeedRoute nor NativeRoute"
+                ));
+            };
+            let Some(Value::Str(path)) = ctx.field(fields, name) else {
+                return Err(format!("{PLAN} route {route:?} names no {name}"));
+            };
+            rows.push((path.as_ref(), field("target")?, field("specimen")?));
         }
-        planned.push(Planned {
-            seed_entry,
-            native_module,
-            target,
-            specimen,
-        });
-    }
-    let deadline = std::time::Duration::from_secs(1800);
-    // (planned index, ObservationKind variant name, its one field name, its text)
-    let mut outcomes: Vec<(usize, &'static str, &'static str, String)> = Vec::new();
-    for (i, p) in planned.iter().enumerate() {
-        let Some(entry) = &p.seed_entry else { continue };
-        let outcome = match cli_run::run_native_claim_program(&roots, entry, deadline) {
-            Ok(cli_run::NativeClaimProgramAttempt::Completed(run)) => {
-                let tag = run
-                    .stdout
-                    .lines()
-                    .find_map(|l| l.strip_prefix("tag="))
-                    .map(str::to_string);
-                match (run.status, tag) {
-                    (Some(0), Some(tag)) => ("ObservedRealized", "tag", tag),
-                    (status, _) => (
-                        "ObservedRed",
-                        "detail",
-                        format!("exit {status:?}: {}", run.stderr.trim_end()),
+
+        let mut observations = Vec::with_capacity(plan.len());
+        let mut rendered = Vec::with_capacity(plan.len());
+        let mut record = |(entry, target, specimen): (&str, &Value, &Value),
+                          (kind, field, text): (&str, &str, String)| {
+            rendered.push(format!(
+                "{entry} | {kind} | {}",
+                text.lines().next().unwrap_or("")
+            ));
+            let fields = if field.is_empty() {
+                vec![]
+            } else {
+                vec![(field, str_value(text))]
+            };
+            observations.push(record_value(
+                ctx,
+                "ObservationRecord",
+                vec![
+                    ("target", target.clone()),
+                    ("specimen", specimen.clone()),
+                    (
+                        "outcome",
+                        variant_value(ctx, "ObservationKind", kind, fields),
                     ),
-                }
-            }
-            Ok(cli_run::NativeClaimProgramAttempt::DeadlineExceeded { .. }) => (
-                "ObservedUnreached",
-                "detail",
-                format!("{entry} exceeded its deadline"),
-            ),
-            Err(refusal) => match refusal.cause {
-                cli_run::PreparationCause::EmissionRefused => {
-                    ("ObservedRefused", "cause", "EmissionRefused".to_string())
-                }
-                cli_run::PreparationCause::EmittedCompilerBuildFailed => {
-                    ("ObservedRed", "detail", refusal.message)
-                }
-                cli_run::PreparationCause::Other => {
-                    ("ObservedUnreached", "detail", refusal.message)
-                }
-            },
+                ],
+            ));
         };
-        outcomes.push((i, outcome.0, outcome.1, outcome.2));
-    }
-    let mut modules: Vec<String> = planned
-        .iter()
-        .filter_map(|p| p.native_module.clone())
-        .collect();
-    modules.sort();
-    modules.dedup();
-    let emitted = if modules.is_empty() {
-        Ok(Vec::new())
-    } else {
-        cli_run::run_v2_native_cli_emit(&roots, &modules)
-    };
-    for (i, p) in planned.iter().enumerate() {
-        let Some(entry) = &p.native_module else {
-            continue;
-        };
-        let outcome = match &emitted {
-            Err(cause) => ("ObservedUnreached", "detail", cause.clone()),
-            Ok(runs) => match runs.iter().find(|r| &r.0 == entry) {
-                None => (
-                    "ObservedUnreached",
-                    "detail",
-                    format!("no native emit run for {entry}"),
-                ),
-                Some((_, status, stdout, stderr)) => {
-                    let own = serde_json::from_str::<serde_json::Value>(stdout)
-                        .ok()
-                        .and_then(|doc| {
-                            doc.get("modules")?.as_array()?.iter().find_map(|m| {
-                                (m.get("module")?.as_str()? == entry.as_str()).then(|| {
-                                    m.get("refused")
-                                        .and_then(|r| r.as_str())
-                                        .map(str::to_string)
-                                })
-                            })
-                        });
-                    match (own, status) {
-                        (Some(Some(cause)), _) => ("ObservedRefused", "cause", cause),
-                        (Some(None), Some(0)) => ("ObservedEmitted", "", String::new()),
-                        _ => (
-                            "ObservedUnreached",
+        let deadline = std::time::Duration::from_secs(1800);
+        for row @ (entry, _, _) in seed {
+            let outcome = match cli_run::run_native_claim_program(&roots, entry, deadline) {
+                Ok(cli_run::NativeClaimProgramAttempt::Completed(run)) => {
+                    let tag = run
+                        .stdout
+                        .lines()
+                        .find_map(|l| l.strip_prefix("tag="))
+                        .map(str::to_string);
+                    match (run.status, tag) {
+                        (Some(0), Some(tag)) => ("ObservedRealized", "tag", tag),
+                        (status, _) => (
+                            "ObservedRed",
                             "detail",
-                            format!(
-                                "native emit of {entry}: status {status:?} {}",
-                                stderr.lines().next().unwrap_or("")
-                            ),
+                            format!("exit {status:?}: {}", run.stderr.trim_end()),
                         ),
                     }
                 }
-            },
-        };
-        outcomes.push((i, outcome.0, outcome.1, outcome.2));
-    }
-    let rendered: Vec<String> = outcomes
-        .iter()
-        .map(|(i, variant, _, text)| {
-            let p = &planned[*i];
-            let entry = p.seed_entry.as_ref().or(p.native_module.as_ref());
-            format!(
-                "{} | {variant} | {}",
-                entry.map(String::as_str).unwrap_or(""),
-                text.lines().next().unwrap_or("")
-            )
-        })
-        .collect();
-    let observations = list_value(
-        outcomes
+                Ok(cli_run::NativeClaimProgramAttempt::DeadlineExceeded { .. }) => (
+                    "ObservedUnreached",
+                    "detail",
+                    format!("{entry} exceeded its deadline"),
+                ),
+                Err(refusal) => match refusal.cause {
+                    cli_run::PreparationCause::EmissionRefused => {
+                        ("ObservedRefused", "cause", "EmissionRefused".to_string())
+                    }
+                    cli_run::PreparationCause::EmittedCompilerBuildFailed => {
+                        ("ObservedRed", "detail", refusal.message)
+                    }
+                    cli_run::PreparationCause::Other => {
+                        ("ObservedUnreached", "detail", refusal.message)
+                    }
+                },
+            };
+            record(row, outcome);
+        }
+        let mut modules: Vec<String> = native
             .iter()
-            .map(|(i, variant, field_name, text)| {
-                let p = &planned[*i];
-                let outcome_fields = if field_name.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![(ctx.sym(field_name), str_value(text))]
-                };
-                Value::Record {
-                    type_name: ctx.sym("ObservationRecord"),
-                    fields: std::rc::Rc::new(vec![
-                        (ctx.sym("target"), p.target.clone()),
-                        (ctx.sym("specimen"), p.specimen.clone()),
-                        (
-                            ctx.sym("outcome"),
-                            Value::Variant {
-                                type_name: ctx.sym("ObservationKind"),
-                                variant_name: ctx.sym(variant),
-                                fields: std::rc::Rc::new(outcome_fields),
-                            },
-                        ),
-                    ]),
-                }
-            })
-            .collect::<Vec<_>>(),
-    );
-    let standing = match crate::v1_interpreter::evaluate_entry(
-        &ctx,
-        STANDING,
-        &[(Some("observations".to_string()), observations)],
-    ) {
-        Ok(value) => cli_run::classify_exit(&value, &ctx),
-        Err(cause) => return unreached(format!("the standing failed: {cause}")),
+            .map(|(module, _, _)| module.to_string())
+            .collect();
+        modules.sort();
+        modules.dedup();
+        let emitted = if modules.is_empty() {
+            Ok(Vec::new())
+        } else {
+            cli_run::run_v2_native_cli_emit(&roots, &modules)
+        };
+        for row @ (entry, _, _) in native {
+            let outcome = match &emitted {
+                Err(cause) => ("ObservedUnreached", "detail", cause.clone()),
+                Ok(runs) => match runs.iter().find(|r| r.0 == entry) {
+                    None => (
+                        "ObservedUnreached",
+                        "detail",
+                        format!("no native emit run for {entry}"),
+                    ),
+                    Some((_, status, stdout, stderr)) => {
+                        let own = serde_json::from_str::<serde_json::Value>(stdout)
+                            .ok()
+                            .and_then(|doc| {
+                                doc.get("modules")?.as_array()?.iter().find_map(|m| {
+                                    (m.get("module")?.as_str()? == entry).then(|| {
+                                        m.get("refused")
+                                            .and_then(|r| r.as_str())
+                                            .map(str::to_string)
+                                    })
+                                })
+                            });
+                        match (own, status) {
+                            (Some(Some(cause)), _) => ("ObservedRefused", "cause", cause),
+                            (Some(None), Some(0)) => ("ObservedEmitted", "", String::new()),
+                            _ => (
+                                "ObservedUnreached",
+                                "detail",
+                                format!(
+                                    "native emit of {entry}: status {status:?} {}",
+                                    stderr.lines().next().unwrap_or("")
+                                ),
+                            ),
+                        }
+                    }
+                },
+            };
+            record(row, outcome);
+        }
+        let standing = reader.call(STANDING, vec![("observations", list_value(observations))])?;
+        let (termination, verdict) = probe_verdict(cli_run::classify_exit(&standing, ctx));
+        Ok(InvocationOutcome {
+            termination,
+            message: format!("{}\n{LABEL}: {verdict}", rendered.join("\n")),
+        })
     };
-    let (termination, verdict) = probe_verdict(standing);
-    InvocationOutcome {
-        termination,
-        message: format!("{}\n{label_name}: {verdict}", rendered.join("\n")),
-    }
+    run().unwrap_or_else(|cause| subject_unreached(format!("{LABEL}: {cause}")))
 }
 
 /// Run a NativeClaimDriver and classify its report with gunbc.native_claim_program.
 fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
     let label_name = "native-claim";
-    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
-        };
+    if let Err(outcome) = enter_instrument_workspace(label_name) {
+        return outcome;
     }
     let deadline = match native_claim_child_deadline_from_binding(entry, label_name) {
         Ok(deadline) => deadline,
@@ -1175,51 +1100,36 @@ fn read_serve_binding<T>(
     entry: &str,
     function: &str,
     producer: &str,
-    decode: impl FnOnce(
-        String,
-        &crate::v1_interpreter::InterpContext,
-        &[(crate::v1_interpreter::Symbol, crate::v1_interpreter::Value)],
-    ) -> Result<T, String>,
+    decode: impl FnOnce(String, &InterpContext, &Value) -> Result<T, String>,
 ) -> Result<T, String> {
-    use crate::v1_interpreter::Value;
     instrument_binding(entry, function, |ctx, value| {
-        let fields = match present_value(ctx, value) {
-            Some(Value::Record { fields, .. }) => fields,
-            Some(other) => {
-                return Err(format!(
-                    "{function} returned a malformed binding: {other:?}"
-                ))
-            }
-            None => return Err(format!("no {producer} binding names the entry {entry}")),
-        };
-        let reader = match ctx.field(fields, "reader") {
-            Some(Value::Str(s)) => s.to_string(),
-            other => return Err(format!("the probe reader is not a String: {other:?}")),
-        };
-        decode(reader, ctx, fields)
+        let binding = instrument_optional(ctx, value)?
+            .ok_or_else(|| format!("no {producer} binding names the entry {entry}"))?;
+        let reader = instrument_text(
+            instrument_field(ctx, &binding, "reader")?,
+            "the probe reader",
+        )?;
+        decode(reader, ctx, &binding)
     })
 }
 
 fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, String> {
-    use crate::v1_interpreter::Value;
     const READ: &str = "native_serve_binding_for_entry";
     read_serve_binding(
         entry,
         READ,
         "NativeServeProgramProducer",
-        |reader, ctx, fields| {
+        |reader, ctx, binding| {
             // Only strings cross into the reader's separate symbol table.
-            let declared = match ctx.field(fields, "declared") {
-                Some(Value::List(items)) => {
-                    if let Some(other) = items.iter().find(|item| !matches!(item, Value::Str(_))) {
-                        return Err(format!("a declared phase is not a String: {other:?}"));
-                    }
-                    items.clone()
-                }
-                other => return Err(format!("the declared phases are not a List: {other:?}")),
+            let declared = instrument_field(ctx, binding, "declared")?;
+            let Value::List(items) = declared else {
+                return Err(format!("the declared phases are not a List: {declared:?}"));
             };
-            let flag = |name: &str| match ctx.field(fields, name) {
-                Some(Value::Bool(b)) => Ok(*b),
+            if let Some(other) = items.iter().find(|item| !matches!(item, Value::Str(_))) {
+                return Err(format!("a declared phase is not a String: {other:?}"));
+            }
+            let flag = |name: &str| match instrument_field(ctx, binding, name)? {
+                Value::Bool(b) => Ok(*b),
                 other => Err(format!("{READ}.{name} is not a Bool: {other:?}")),
             };
             Ok(NativeServeBindingRead {
@@ -1230,38 +1140,20 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
                     deadline_exit: flag("deadline_exit")?,
                     unix_socket: flag("unix_socket")?,
                 },
-                declared,
+                declared: items.clone(),
             })
         },
     )
 }
 
-/// THE `Optional` A READER PROJECTION ANSWERS: the value a `Present` carries, or nothing. One
-/// shape-checked read, so a projection that answers `Absent` is indistinguishable from a projection
-/// that answers the wrong type -- both are the refusal the caller already spells.
-fn present_value<'a>(
-    ctx: &crate::v1_interpreter::InterpContext,
-    value: &'a crate::v1_interpreter::Value,
-) -> Option<&'a crate::v1_interpreter::Value> {
-    match value {
-        crate::v1_interpreter::Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "Present") => ctx.field(fields, "value"),
-        _ => None,
-    }
-}
-
 fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> {
-    use crate::v1_interpreter::Value;
     read_serve_binding(
         entry,
         "interpreted_serve_binding_for_entry",
         "InterpretedServeProgramProducer",
-        |reader, ctx, fields| match ctx.field(fields, "admit_deadline_ms") {
-            Some(Value::Int(ms)) if *ms > 0 => Ok((reader, *ms as u64)),
-            Some(Value::Int(_)) => Err(format!(
+        |reader, ctx, binding| match instrument_field(ctx, binding, "admit_deadline_ms")? {
+            Value::Int(ms) if *ms > 0 => Ok((reader, *ms as u64)),
+            Value::Int(_) => Err(format!(
                 "the binding's boot budget for {entry} is not positive"
             )),
             _ => Err(format!("the binding names no boot budget for {entry}")),
@@ -1310,13 +1202,15 @@ struct ParityProbe<'a> {
 
 const PARITY_PLAN: &str = "interpreted_serve_probe_plan";
 const PARITY_READ: &str = "interpreted_serve_parity_read";
+const PARITY_WITNESS: &str =
+    "dag/test/claim/serving/demand_serve_program_image_parity_wet_witness.dag";
 
 impl<'a> ParityProbe<'a> {
     fn load(reader: InstrumentReader<'a>, entry: &str) -> Result<Self, String> {
         let result = reader.call(PARITY_PLAN, vec![("entry", str_value(entry))])?;
-        let plan = present_value(&reader.ctx, &result)
+        let plan = instrument_optional(&reader.ctx, &result)?
             .ok_or_else(|| format!("{} returned no plan for {entry}", reader.path))?;
-        let field = |name| instrument_field(&reader.ctx, plan, name);
+        let field = |name| instrument_field(&reader.ctx, &plan, name);
         let argv = instrument_strings(field("argv")?, "the launch argv")?;
         let requests = instrument_strings(field("requests")?, "the requests")?;
         let prefix = instrument_text(field("announce_prefix")?, "the announcement prefix")?;
@@ -1328,7 +1222,7 @@ impl<'a> ParityProbe<'a> {
             ));
         }
         Ok(Self {
-            plan: plan.clone(),
+            plan,
             reader,
             argv,
             requests,
@@ -1381,8 +1275,7 @@ fn run_interpreted_serve_program(entry: &str, fixture: Option<&str>) -> Invocati
     };
     let unreached = |cause: String| subject_unreached(format!("{label}: {cause}"));
     let run = || -> Result<InvocationOutcome, InvocationOutcome> {
-        std::env::set_current_dir(cli_run::workspace_root())
-            .map_err(|cause| refuse(format!("could not anchor at the workspace root: {cause}")))?;
+        enter_instrument_workspace(label)?;
         let (reader_path, deadline) = read_interpreted_serve_binding(entry)
             .map_err(|cause| refuse(format!("the binding row is unreadable: {cause}")))?;
         let roots = cli_run::default_source_roots();
@@ -1447,11 +1340,9 @@ fn run_interpreted_serve_parity_witness(
     fixture: &str,
     roots: &[String],
 ) -> Result<InvocationOutcome, String> {
-    const WITNESS: &str =
-        "dag/test/claim/serving/demand_serve_program_image_parity_wet_witness.dag";
     const BOOT: &str = "canned_boot";
     const MATCHES: &str = "canned_observation_matches";
-    let witness = InstrumentReader::load(WITNESS, roots, &[BOOT, MATCHES])?;
+    let witness = InstrumentReader::load(PARITY_WITNESS, roots, &[BOOT, MATCHES])?;
     let ctx = &witness.ctx;
     let observation = |arm, fields| variant_value(ctx, "CannedObservation", arm, fields);
     let check = |observed: Value, detail: String| -> Result<InvocationOutcome, String> {
@@ -1487,21 +1378,18 @@ fn run_interpreted_serve_parity_witness(
                 ("announce_suffix", str_value(&probe.suffix)),
             ],
         )?;
-        if matches!(&result, Value::Variant { variant_name, .. } if ctx.sym_eq(*variant_name, "Absent"))
-        {
+        let Some(boot) = instrument_optional(ctx, &result)? else {
             return check(
                 observation("BootExited", vec![]),
                 "the door died before exchanging".into(),
             );
-        }
-        let boot = present_value(ctx, &result)
-            .ok_or_else(|| format!("{BOOT} did not return an Optional"))?;
+        };
         let receipt = instrument_text(
-            instrument_field(ctx, boot, "receipt")?,
+            instrument_field(ctx, &boot, "receipt")?,
             "the canned receipt",
         )?;
         let frames = instrument_strings(
-            instrument_field(ctx, boot, "responses")?,
+            instrument_field(ctx, &boot, "responses")?,
             "the canned responses",
         )?;
         let mut answers = Vec::new();
@@ -1799,11 +1687,8 @@ fn interpreted_serve_boot(
 /// exactly as the claim producer's does.
 fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let label_name = "native-serve";
-    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
-        };
+    if let Err(outcome) = enter_instrument_workspace(label_name) {
+        return outcome;
     }
     let binding = match read_native_serve_binding(entry) {
         Ok(binding) => binding,
@@ -4252,11 +4137,8 @@ fn typed_graph_exclusive_bytes_over(
     subject: impl Fn() -> Result<std::rc::Rc<crate::v1_compiler_compile::ResolvedGraph>, String>,
 ) -> InvocationOutcome {
     use cli_run::TypedModuleClass as C;
-    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label}: refused: could not anchor at the workspace root: {e}"),
-        };
+    if let Err(outcome) = enter_instrument_workspace(label) {
+        return outcome;
     }
     // Every single class, then the union's carriers JOINTLY: the per-module import union is
     // materialized both as TypeEnv.ancestry_str_bindings and as the TypeEnvCache the module's
@@ -4299,77 +4181,39 @@ fn typed_graph_exclusive_bytes_over(
     const ENTRY: &str = "dag/gunbc/floor/typed_graph_exclusive_bytes.dag";
     const REPORT: &str = "typed_graph_exclusive_report";
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    let (_, ctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(ENTRY),
-        &[REPORT],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    ) {
-        Ok(resolved) => resolved,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label}: resolve failed for {ENTRY}: {cause}"),
-            }
-        }
+    let reader = match InstrumentReader::load(ENTRY, &roots, &[REPORT]) {
+        Ok(reader) => reader,
+        Err(cause) => return subject_unreached(format!("{label}: {cause}")),
     };
-    use crate::v1_interpreter::Value;
-    let int = |v: u64| i64::try_from(v).map(Value::Int);
+    let ctx = &reader.ctx;
     let mut readings = Vec::new();
-    for (class, r) in &raw {
-        let counts = [
-            r.members as u64,
-            r.modules as u64,
-            r.in_use_all,
-            r.in_use_after_class,
-            r.in_use_end,
-            r.ancestry_entries,
-            r.own_entries,
-        ];
-        let Ok(vals) = counts
-            .iter()
-            .map(|v| int(*v))
-            .collect::<Result<Vec<_>, _>>()
-        else {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!(
-                    "{label}: class {} carries a count past the i64 the fold reads",
-                    class
-                ),
+    for (class, r) in raw {
+        let mut fields = vec![("class", str_value(&class))];
+        for (name, count) in [
+            ("members", r.members as u64),
+            ("modules", r.modules as u64),
+            ("in_use_all", r.in_use_all),
+            ("in_use_after_class", r.in_use_after_class),
+            ("in_use_end", r.in_use_end),
+            ("ancestry_entries", r.ancestry_entries),
+            ("own_entries", r.own_entries),
+        ] {
+            let Ok(value) = i64::try_from(count) else {
+                return InvocationOutcome {
+                    termination: InvocationTermination::InvocationRefused,
+                    message: format!(
+                        "{label}: class {class} carries a {name} count past the i64 the fold reads"
+                    ),
+                };
             };
-        };
-        let names = [
-            "members",
-            "modules",
-            "in_use_all",
-            "in_use_after_class",
-            "in_use_end",
-            "ancestry_entries",
-            "own_entries",
-        ];
-        let mut fields = vec![(ctx.sym("class"), crate::v1_interpreter::str_value(class))];
-        for (n, v) in names.iter().zip(vals) {
-            fields.push((ctx.sym(n), v));
+            fields.push((name, Value::Int(value)));
         }
-        readings.push(Value::Record {
-            type_name: ctx.sym("TypedGraphClassReading"),
-            fields: std::rc::Rc::new(fields),
-        });
+        readings.push(record_value(ctx, "TypedGraphClassReading", fields));
     }
-    let args = vec![(
-        Some("readings".to_string()),
-        crate::v1_interpreter::list_value(readings),
-    )];
-    let report = match crate::v1_interpreter::evaluate_entry(&ctx, REPORT, &args) {
+    let report = match reader.call(REPORT, vec![("readings", list_value(readings))]) {
         Ok(v) => v,
         Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label}: the report could not be reached: {cause}"),
-            }
+            return subject_unreached(format!("{label}: the report could not be reached: {cause}"))
         }
     };
     let bytes = |v: Option<&Value>| -> String {

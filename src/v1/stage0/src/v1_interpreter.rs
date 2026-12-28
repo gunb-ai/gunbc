@@ -11898,7 +11898,7 @@ fn coalesce_present(left: &Value, ctx: &InterpContext) -> InterpResult<Option<Va
 }
 
 /// Whether a value is a std `Optional`, by the question a body asks: another type may have that name.
-fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
+pub(crate) fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
     let Value::Variant {
         type_name,
         variant_name,
@@ -11919,7 +11919,10 @@ fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
 /// not an `Optional` variant (host null or a bare element) refuses: there is one representation.
 /// An `Optional.Present` without its `value` field is malformed and refuses rather than reading
 /// as absent.
-fn optional_present_payload(value: &Value, ctx: &InterpContext) -> InterpResult<Option<Value>> {
+pub(crate) fn optional_present_payload(
+    value: &Value,
+    ctx: &InterpContext,
+) -> InterpResult<Option<Value>> {
     match value {
         Value::Variant {
             variant_name,
