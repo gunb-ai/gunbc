@@ -5684,6 +5684,21 @@ fn direct_call_sibling_effect_order_diags(
   sibling_effect_order_diags(construct: func_name, effectful: effectful, span: span, module_name: scope.module_name)
 }
 
+fn record_field_sibling_effect_order_diags(
+  construct: String,
+  typed_fields: List<v1.std.core.Node>,
+  span: std.types.SourceSpan,
+  scope: InferScope
+) -> List<v1.std.core.ErrorNode> {
+  let effectful = flat_map(typed_fields, tf =>
+    match effectful_callee_name_of_expr(v: v1.std.core.field_init_node_value(n: tf), scope: scope) {
+      Present { value: n } => [n]
+      Absent => []
+    }
+  )
+  sibling_effect_order_diags(construct: construct, effectful: effectful, span: span, module_name: scope.module_name)
+}
+
 fn direct_call_argument_inhabitance_diags(
   plan: List<v1.std.core.ResolvedCallFormal>,
   typed_args: List<v1.std.core.Node>,
@@ -8040,9 +8055,13 @@ fn infer_record_update_patch(patch: v1.std.core.Node, receiver_type: v1.std.core
       } else {
         map(field_inits, fi => infer_record_field_init(fi: fi, sibling_bound_expected: none, ctx: ctx))
       }
+      let typed_fields = fi_infer_results |> map(fir => fir.typed_field)
       InferResult {
-        typed: v1.std.core.make_expr_node(occurrence_identity: patch.occurrence_identity, expr_data: v1.std.core.ExprRecordLit { parent_enum: none }, children: fi_infer_results |> map(fir => fir.typed_field), inferred: Present { value: v1.std.core.Resolved { node: minted_anonymous_product(fi_infer_results: fi_infer_results, scope: scope) } }, span: patch.span),
-        emissions: infer_emissions_concat_all(chunks: fi_infer_results |> map(fir => fir.emissions))
+        typed: v1.std.core.make_expr_node(occurrence_identity: patch.occurrence_identity, expr_data: v1.std.core.ExprRecordLit { parent_enum: none }, children: typed_fields, inferred: Present { value: v1.std.core.Resolved { node: minted_anonymous_product(fi_infer_results: fi_infer_results, scope: scope) } }, span: patch.span),
+        emissions: infer_emissions_concat(
+          left: infer_emissions_concat_all(chunks: fi_infer_results |> map(fir => fir.emissions)),
+          right: infer_emissions_of_diagnostics(diagnostics: record_field_sibling_effect_order_diags(construct: ae.label, typed_fields: typed_fields, span: patch.span, scope: scope))
+        )
       }
   }
 }
@@ -11883,17 +11902,11 @@ fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.Node
   }
   let typed_fields = fi_infer_results |> map(fir => fir.typed_field)
   let fi_own_emissions = infer_emissions_concat_all(chunks: fi_infer_results |> map(fir => fir.emissions))
-  let record_effectful_fields = flat_map(typed_fields, tf =>
-    match effectful_callee_name_of_expr(v: v1.std.core.field_init_node_value(n: tf), scope: scope) {
-      Present { value: n } => [n]
-      Absent => []
-    }
-  )
-  let fi_emissions = infer_emissions_concat(left: fi_own_emissions, right: infer_emissions_of_diagnostics(diagnostics: sibling_effect_order_diags(
+  let fi_emissions = infer_emissions_concat(left: fi_own_emissions, right: infer_emissions_of_diagnostics(diagnostics: record_field_sibling_effect_order_diags(
       construct: match type_name { Present { value: tn } => tn  Absent => "record literal" },
-      effectful: record_effectful_fields,
+      typed_fields: typed_fields,
       span: span,
-      module_name: scope.module_name
+      scope: scope
     )
   ))
   if type_name == none {

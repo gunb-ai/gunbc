@@ -11942,6 +11942,34 @@ pub fn direct_call_sibling_effect_order_diags(
     }
 }
 
+pub fn record_field_sibling_effect_order_diags(
+    construct: String,
+    typed_fields: Rc<Vec<Rc<Node>>>,
+    span: Rc<SourceSpan>,
+    scope: Rc<InferScope>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let effectful = Rc::new({
+            let mut __result = Vec::new();
+            for tf in typed_fields.iter().cloned() {
+                __result.extend(
+                    (*match effectful_callee_name_of_expr(
+                        crate::v1_std_core::field_init_node_value(tf.clone()),
+                        scope.clone(),
+                    ) {
+                        Some(n) => Rc::new(vec![n.clone()]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        sibling_effect_order_diags(construct, effectful, span, scope.module_name.clone())
+    }
+}
+
 pub fn direct_call_argument_inhabitance_diags(
     plan: Rc<Vec<Rc<ResolvedCallFormal>>>,
     typed_args: Rc<Vec<Rc<Node>>>,
@@ -17399,31 +17427,40 @@ pub fn infer_record_update_patch(
                         __result
                     })
                 };
+                let typed_fields = Rc::new({
+                    let mut __result = Vec::new();
+                    for fir in fi_infer_results.iter().cloned() {
+                        __result.push(fir.typed_field.clone());
+                    }
+                    __result
+                });
                 Rc::new(InferResult {
                     typed: crate::v1_std_core::make_expr_node(
                         patch.occurrence_identity.clone(),
                         Rc::new(ExprData::ExprRecordLit {
                             parent_enum: std::option::Option::None,
                         }),
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for fir in fi_infer_results.iter().cloned() {
-                                __result.push(fir.typed_field.clone());
-                            }
-                            __result
-                        }),
+                        typed_fields.clone(),
                         Some(Rc::new(InferredNode::Resolved {
                             node: minted_anonymous_product(fi_infer_results.clone(), scope.clone()),
                         })),
                         patch.span.clone(),
                     ),
-                    emissions: infer_emissions_concat_all(Rc::new({
-                        let mut __result = Vec::new();
-                        for fir in fi_infer_results.iter().cloned() {
-                            __result.push(fir.emissions.clone());
-                        }
-                        __result
-                    })),
+                    emissions: infer_emissions_concat(
+                        infer_emissions_concat_all(Rc::new({
+                            let mut __result = Vec::new();
+                            for fir in fi_infer_results.iter().cloned() {
+                                __result.push(fir.emissions.clone());
+                            }
+                            __result
+                        })),
+                        infer_emissions_of_diagnostics(record_field_sibling_effect_order_diags(
+                            ae.label.clone(),
+                            typed_fields.clone(),
+                            patch.span.clone(),
+                            scope.clone(),
+                        )),
+                    ),
                 })
             }
         }
@@ -25286,33 +25323,16 @@ pub fn infer_record_lit_structural(
             }
             __result
         }));
-        let record_effectful_fields = Rc::new({
-            let mut __result = Vec::new();
-            for tf in typed_fields.iter().cloned() {
-                __result.extend(
-                    (*match effectful_callee_name_of_expr(
-                        crate::v1_std_core::field_init_node_value(tf.clone()),
-                        scope.clone(),
-                    ) {
-                        Some(n) => Rc::new(vec![n.clone()]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
         let fi_emissions = infer_emissions_concat(
             fi_own_emissions,
-            infer_emissions_of_diagnostics(sibling_effect_order_diags(
+            infer_emissions_of_diagnostics(record_field_sibling_effect_order_diags(
                 match type_name.clone() {
                     Some(tn) => tn.clone(),
                     std::option::Option::None => "record literal".to_string(),
                 },
-                record_effectful_fields,
+                typed_fields.clone(),
                 span.clone(),
-                scope.module_name.clone(),
+                scope.clone(),
             )),
         );
         if (type_name.clone() == std::option::Option::None) {
