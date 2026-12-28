@@ -133,3 +133,44 @@ test fn a_fixed_install_becomes_a_pair_moves_coherently_and_restores_only_under_
     passed && removed.success
   }
 }
+
+fn running_checkout() -> String {
+  std.algebra.trim(extdeps.git.inspect.git.Inspect.Toplevel().path as String)
+}
+
+test fn the_move_admits_only_the_checkout_it_runs_from_as_its_candidate() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-instance-move-candidate.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let made = sh(script: join([
+      "set -eu", "cd \"$1\"", "git init -q -b main candidate",
+      "echo target/ > candidate/.gitignore", "git -C candidate add .gitignore",
+      "git -C candidate -c user.name=lab -c user.email=lab@example.test -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm one",
+      "mkdir -p candidate/target/release", "echo built > candidate/target/release/gunbc",
+    ], "\n"), root: root)
+    let other = concat(root, "/candidate")
+    let refused = match gunbc.live_deploy.instance_release_move.instance_move_candidate_refusal(path: other, head: text(script: "git -C \"$1/candidate\" rev-parse HEAD", root: root) as std.types.CommitSha) {
+      std.optional.Present { value } => string_contains(s: value, pattern: "not the candidate")
+      std.optional.Absent => false
+    }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    made && refused && removed.success
+  }
+}
+
+test fn the_running_checkout_is_judged_as_confirm_judges_it() -> Bool {
+  let here = running_checkout()
+  let head = text(script: "git -C \"$1\" rev-parse HEAD", root: here)
+  let verdict = gunbc.live_deploy.instance_release_move.instance_move_candidate_refusal(path: here, head: head as std.types.CommitSha)
+  let agrees = match gunbc.live_deploy.candidate.observe_candidate_checkout() {
+    gunbc.live_deploy.candidate.CandidateCheckoutClean => verdict == std.optional.Absent
+    _ => verdict != std.optional.Absent
+  }
+  let wrong_head = gunbc.live_deploy.instance_release_move.instance_move_candidate_refusal(path: here, head: "0000000000000000000000000000000000000000" as std.types.CommitSha) != std.optional.Absent
+  head != "" && agrees && wrong_head
+}
+
+test fn an_ignored_build_output_is_outside_the_deployed_tree_and_an_ignored_source_file_is_not() -> Bool {
+  gunbc.live_deploy.candidate.scan_ignored_deployed_paths(paths_nul: "target/release/gunbc\u{0}dag/zz_scratch/render_units.dag\u{0}src/v2/stray.dag\u{0}")
+    == ["dag/zz_scratch/render_units.dag", "src/v2/stray.dag"]
+}
