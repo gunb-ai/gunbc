@@ -525,3 +525,38 @@ test fn the_live_disposition_rows_dispose_the_live_row_they_name() -> Bool {
     std.optional.Absent {} => true
   }
 }
+
+test fn the_claim_route_preserves_the_floor_tiers_and_declared_drop() -> Bool {
+  let fresh = "test.claim.fixture.an_identity_in_no_floor_roster"
+  let over = std.measure.eval_step_count_value(s: drop_probe_steps())
+  let cap = std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: fresh))
+  v2.workflow.required_floor.claim_eval_step_subjects(identity: fresh) == []
+    && v2.workflow.required_floor.claim_eval_step_decision(identity: fresh, observed: cap, subject_content: "")
+      == v2.workflow.required_floor.ClaimEvalStepJudged { budget: cap, blocks: false }
+    && v2.workflow.required_floor.claim_eval_step_decision(identity: fresh, observed: over, subject_content: "")
+      == v2.workflow.required_floor.ClaimEvalStepJudged { budget: cap, blocks: true }
+    && match v2.workflow.required_floor.claim_eval_step_decision(identity: drop_member_identity(), observed: over, subject_content: "") {
+      v2.workflow.required_floor.ClaimEvalStepJudged { budget: _, blocks } => !blocks
+      _ => false
+    }
+    && match v2.workflow.required_floor.claim_eval_step_decision(identity: a_real_grandfathered_identity(), observed: over, subject_content: "") {
+      v2.workflow.required_floor.ClaimEvalStepJudged { budget, blocks } => budget > cap && !blocks
+      _ => false
+    }
+}
+
+test fn the_claim_route_rejudges_the_census_subject_without_a_tier_fallback() -> Bool {
+  let identity = "test.claim.action_use_admission_witness.census_fleet_converge_uses_are_modeled_and_executed_exactly"
+  let subject = "one: value\ntwo: value\n"
+  v2.workflow.required_floor.claim_eval_step_subjects(identity: identity) == [".github/workflows/fleet-converge.yml"]
+    && match v2.workflow.required_floor.corpus_census_eval_step_allowance(identity: identity, subject_content: subject) {
+      v2.workflow.required_floor.CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps } =>
+        v2.workflow.required_floor.claim_eval_step_decision(identity: identity, observed: 0, subject_content: subject)
+          == v2.workflow.required_floor.ClaimEvalStepJudged { budget: std.measure.eval_step_count_value(s: budget_steps), blocks: false }
+      _ => false
+    }
+    && match v2.workflow.required_floor.claim_eval_step_decision(identity: identity, observed: 0, subject_content: "") {
+      v2.workflow.required_floor.ClaimEvalStepUnjudged { reason } => reason != ""
+      _ => false
+    }
+}

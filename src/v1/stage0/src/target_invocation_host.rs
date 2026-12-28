@@ -2508,68 +2508,44 @@ fn claim_eval_step_standing_fields(standing: &ClaimEvalStepStanding) -> String {
 /// The floor authority the standing is evaluated from, in the corpus this run reads -- the workspace's own
 /// tree, as the floor's discovery authority is (`FLOOR_DISCOVERY_PRODUCER_ENTRY`).
 const REQUIRED_FLOOR_STANDING_ENTRY: &str = "src/v2/workflow/required_floor.dag";
-const REQUIRED_FLOOR_STANDING_FUNCTIONS: [&str; 5] = [
-    "claim_eval_step_budget_for_identity",
-    "claim_eval_step_standing_for_identity",
-    "claim_eval_step_standing_blocks",
-    "corpus_census_member_for",
-    "corpus_census_eval_step_allowance",
-];
+const REQUIRED_FLOOR_STANDING_FUNCTIONS: [&str; 2] =
+    ["claim_eval_step_subjects", "claim_eval_step_decision"];
 
-/// `--eval-step-standing`: THE STANDING OF EVERY HELD CLAIM, aligned with `members`, judged by the required
-/// floor's own chain, evaluated from the corpus this run reads, so the tiers, the rate, the census line and
-/// the declared drop are the floor's and none of them is restated here. The budget is the floor's for the
-/// identity: an identity `corpus_census_roster` names is judged ONLY by its corpus-census allowance
-/// (`corpus_census_eval_step_allowance` over the bytes of the subject its row names), never by a tier;
-/// every other identity by `claim_eval_step_budget_for_identity`. The standing is then
-/// `claim_eval_step_standing_for_identity` over the claim's measured eval steps and that budget, and
-/// `claim_eval_step_standing_blocks` decides it. A claim that did not hold or was not observed is not
-/// judged: it is never stored, so its standing decides nothing. The floor's questions about a change's diff
-/// (the edit tier, the enrolment margin) are not asked: a run has no base.
-///
-/// No answer is `Unjudged`, never a guess and never a fallback to another budget: the authority not
-/// resolving makes every held claim unjudged; a census subject that cannot be read, or an allowance the
-/// floor refuses, makes that claim unjudged; one evaluation failing makes that claim unjudged; each with
-/// its cause on stderr.
+/// Share only the prepared floor program. Each held member is judged against
+/// its own measured steps and the current bytes of any census subject.
 fn claim_eval_step_standings(
     acquisition: &cli_run::DemandAcquisition,
     members: &[cli_run::ClaimRouteMember],
+    store: Option<&std::path::Path>,
 ) -> Vec<Option<ClaimEvalStepStanding>> {
-    let held: Vec<bool> = members
-        .iter()
-        .map(|m| claim_route_verdict(&m.outcome) == ClaimRouteVerdict::ClaimHeld)
-        .collect();
-    if !held.iter().any(|h| *h) {
+    let held = |m: &cli_run::ClaimRouteMember| {
+        claim_route_verdict(&m.outcome) == ClaimRouteVerdict::ClaimHeld
+    };
+    if !members.iter().any(held) {
         return vec![None; members.len()];
     }
     let entry = cli_run::process_workspace_root().join(REQUIRED_FLOOR_STANDING_ENTRY);
-    let resolved = match acquisition
-        .resolve_path(&entry.to_string_lossy(), &REQUIRED_FLOOR_STANDING_FUNCTIONS)
-    {
-        Ok(resolved) => resolved,
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::shared(acquisition),
+        cli_run::ProgramEntry::Path(&entry.to_string_lossy()),
+        &REQUIRED_FLOOR_STANDING_FUNCTIONS,
+        crate::v1_interpreter::ExecutionMode::Hermetic,
+        store,
+        None,
+    ) {
+        Ok(loaded) => loaded,
         Err(refusal) => {
-            eprintln!(
-                "claim route: eval-step standing unjudged: {} did not resolve: {}: {}",
-                REQUIRED_FLOOR_STANDING_ENTRY,
-                refusal.kind(),
-                refusal.message()
-            );
-            return held
+            eprintln!("claim route: eval-step standing unjudged: {REQUIRED_FLOOR_STANDING_ENTRY} did not load: {refusal}");
+            return members
                 .iter()
-                .map(|h| h.then_some(ClaimEvalStepStanding::Unjudged))
+                .map(|m| held(m).then_some(ClaimEvalStepStanding::Unjudged))
                 .collect();
         }
     };
-    let ctx = cli_run::make_eval_context(
-        &resolved.graph,
-        resolved.source_indices,
-        crate::v1_interpreter::ExecutionMode::Hermetic,
-    );
     members
         .iter()
-        .zip(held)
-        .map(|(m, held)| {
-            if !held {
+        .map(|m| {
+            if !held(m) {
                 return None;
             }
             let identity = format!("{}.{}", m.module_path, m.function);
@@ -2587,92 +2563,6 @@ fn claim_eval_step_standings(
         .collect()
 }
 
-/// THE FLOOR'S BUDGET FOR ONE IDENTITY. Membership in `corpus_census_roster` is asked of the floor
-/// (`corpus_census_member_for`), never mirrored: a member's budget is its census allowance, derived by the
-/// floor from the subject's bytes, which the host only reads (reading a file is transport); a refused
-/// allowance refuses the judgement rather than falling back to the tier the identity would otherwise have.
-fn claim_eval_step_budget_of(
-    ctx: &crate::v1_interpreter::InterpContext,
-    identity: &str,
-    call: &dyn Fn(
-        &str,
-        &[(Option<String>, crate::v1_interpreter::Value)],
-    ) -> Result<crate::v1_interpreter::Value, String>,
-) -> Result<crate::v1_interpreter::Value, String> {
-    use crate::v1_interpreter::{eval_data_item_value, str_value, Value};
-    let named = |name: &str, value: Value| (Some(name.to_string()), value);
-    let roster = eval_data_item_value(ctx, "v2.workflow.required_floor.corpus_census_roster")
-        .map_err(|e| format!("corpus_census_roster: {e}"))?
-        .ok_or_else(|| "corpus_census_roster is not in the floor's closure".to_string())?;
-    let members = call(
-        REQUIRED_FLOOR_STANDING_FUNCTIONS[3],
-        &[
-            named("identity", str_value(identity)),
-            named("roster", roster),
-        ],
-    )?;
-    let subject_path = match &members {
-        Value::List(rows) if rows.is_empty() => None,
-        Value::List(rows) => match rows.iter().next() {
-            Some(Value::Record { fields, .. }) => match ctx.field(fields, "subject_path") {
-                Some(Value::Str(path)) => Some(path.to_string()),
-                _ => return Err("a corpus_census_roster row carries no subject_path".to_string()),
-            },
-            _ => return Err("a corpus_census_roster row is not a record".to_string()),
-        },
-        other => {
-            return Err(format!(
-                "corpus_census_member_for returned {}",
-                ctx.format_value(other)
-            ))
-        }
-    };
-    let Some(subject_path) = subject_path else {
-        return call(
-            REQUIRED_FLOOR_STANDING_FUNCTIONS[0],
-            &[named("identity", str_value(identity))],
-        );
-    };
-    let subject = cli_run::process_workspace_root().join(&subject_path);
-    let content = std::fs::read_to_string(&subject)
-        .map_err(|e| format!("the corpus-census subject {subject_path} could not be read: {e}"))?;
-    let allowance = call(
-        REQUIRED_FLOOR_STANDING_FUNCTIONS[4],
-        &[
-            named("identity", str_value(identity)),
-            named("subject_content", str_value(content)),
-        ],
-    )?;
-    match &allowance {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "CensusAllowanceDerived") => ctx
-            .field(fields, "budget_steps")
-            .cloned()
-            .ok_or_else(|| "a derived census allowance carries no budget_steps".to_string()),
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "CensusAllowanceRefused") => Err(format!(
-            "the floor refused the corpus-census allowance: {}",
-            match ctx.field(fields, "reason") {
-                Some(reason) => ctx.format_value(reason),
-                None => String::new(),
-            }
-        )),
-        other => Err(format!(
-            "corpus_census_eval_step_allowance returned {}",
-            ctx.format_value(other)
-        )),
-    }
-}
-
-/// One identity through the floor's chain. The observed count is carried in the budget's own carrier
-/// (`std.measure` `EvalStepCount`, the value the budget function returned) so the standing compares two
-/// values of one type, as the floor does.
 fn claim_eval_step_standing_of(
     ctx: &crate::v1_interpreter::InterpContext,
     identity: &str,
@@ -2684,62 +2574,72 @@ fn claim_eval_step_standing_of(
             .map_err(|e| format!("{function}: {e}"))
     };
     let named = |name: &str, value: Value| (Some(name.to_string()), value);
-    let budget = claim_eval_step_budget_of(ctx, identity, &call)?;
-    let (budget_steps, observed) = match &budget {
-        Value::Record { type_name, fields } => {
-            let budget_steps = match ctx.field(fields, "count") {
-                Some(Value::Int(n)) => *n,
-                _ => {
-                    return Err(format!(
-                        "the budget is not a count: {}",
-                        ctx.format_value(&budget)
-                    ))
-                }
-            };
-            let observed = i64::try_from(eval_steps)
-                .map_err(|_| format!("{eval_steps} eval steps do not fit the count"))?;
-            let observed_fields = fields
-                .iter()
-                .map(|(name, value)| {
-                    if ctx.sym_eq(*name, "count") {
-                        (*name, Value::Int(observed))
-                    } else {
-                        (*name, value.clone())
-                    }
-                })
-                .collect();
-            (
-                budget_steps,
-                Value::Record {
-                    type_name: *type_name,
-                    fields: std::rc::Rc::new(observed_fields),
-                },
-            )
-        }
-        other => {
-            return Err(format!(
-                "the budget is not a count: {}",
-                ctx.format_value(other)
-            ))
-        }
-    };
-    let standing = call(
+    let identity_arg = named("identity", str_value(identity));
+    let subjects = call(
+        REQUIRED_FLOOR_STANDING_FUNCTIONS[0],
+        std::slice::from_ref(&identity_arg),
+    )?;
+    let content =
+        match &subjects {
+            Value::List(paths) => match paths.iter().next() {
+                None => String::new(),
+                Some(Value::Str(path)) => std::fs::read_to_string(
+                    cli_run::process_workspace_root().join(path.to_string()),
+                )
+                .map_err(|e| format!("the corpus-census subject {path} could not be read: {e}"))?,
+                _ => return Err("a corpus-census subject path is not text".to_string()),
+            },
+            _ => {
+                return Err(format!(
+                    "unexpected census subjects: {}",
+                    ctx.format_value(&subjects)
+                ))
+            }
+        };
+    let observed = i64::try_from(eval_steps)
+        .map_err(|_| format!("{eval_steps} eval steps do not fit the count"))?;
+    let decision = call(
         REQUIRED_FLOOR_STANDING_FUNCTIONS[1],
         &[
-            named("identity", str_value(identity)),
-            named("observed_eval_steps", observed),
-            named("budget_steps", budget),
+            identity_arg,
+            named("observed", Value::Int(observed)),
+            named("subject_content", str_value(content)),
         ],
     )?;
-    match call(
-        REQUIRED_FLOOR_STANDING_FUNCTIONS[2],
-        &[named("standing", standing)],
-    )? {
-        Value::Bool(true) => Ok(ClaimEvalStepStanding::Blocks { budget_steps }),
-        Value::Bool(false) => Ok(ClaimEvalStepStanding::Admits { budget_steps }),
-        other => Err(format!(
-            "claim_eval_step_standing_blocks returned {}",
-            ctx.format_value(&other)
+    match &decision {
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } if ctx.sym_eq(*variant_name, "ClaimEvalStepJudged") => {
+            match (ctx.field(fields, "budget"), ctx.field(fields, "blocks")) {
+                (Some(Value::Int(budget)), Some(Value::Bool(blocks))) => {
+                    let budget_steps = *budget;
+                    Ok(if *blocks {
+                        ClaimEvalStepStanding::Blocks { budget_steps }
+                    } else {
+                        ClaimEvalStepStanding::Admits { budget_steps }
+                    })
+                }
+                _ => Err(format!(
+                    "invalid floor decision: {}",
+                    ctx.format_value(&decision)
+                )),
+            }
+        }
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } if ctx.sym_eq(*variant_name, "ClaimEvalStepUnjudged") => Err(format!(
+            "the floor refused the corpus-census allowance: {}",
+            ctx.field(fields, "reason")
+                .map(|r| ctx.format_value(r))
+                .unwrap_or_default()
+        )),
+        _ => Err(format!(
+            "unexpected floor decision: {}",
+            ctx.format_value(&decision)
         )),
     }
 }
@@ -2809,7 +2709,7 @@ fn run_claim_selection(
             store.as_deref(),
         )?;
         let standings = if eval_step_standing {
-            claim_eval_step_standings(&acquisition, &members)
+            claim_eval_step_standings(&acquisition, &members, store.as_deref())
         } else {
             Vec::new()
         };
@@ -4322,6 +4222,59 @@ mod claim_route_result_contract_tests {
         let fold = claim_route_fold(&[], members, &[]);
         let status = invocation_exit_status(fold.termination()) as i32;
         (fold.lines.clone(), status, fold)
+    }
+
+    #[test]
+    fn standing_reuses_the_floor_program_and_rejudges_each_measurement() {
+        let root = cli_run::workspace_root();
+        std::env::set_current_dir(&root).expect("enter workspace");
+        let store = root
+            .join("target")
+            .join(format!("standing-store-{}", std::process::id()));
+        std::fs::create_dir_all(&store).unwrap();
+        let roots = ["dag".to_string(), "src/v2".to_string()];
+        let judge = |steps| {
+            let acquisition = cli_run::DemandAcquisition::for_claims(&roots).unwrap();
+            let mut measured = member("test.claim.zz", "small", O::Pass);
+            measured.eval_steps = steps;
+            let failed = member("test.claim.zz", "failed", O::Fail);
+            claim_eval_step_standings(&acquisition, &[measured, failed], Some(&store))
+        };
+        let first = judge(0);
+        let [Some(ClaimEvalStepStanding::Admits { budget_steps }), None] = first.as_slice() else {
+            panic!("expected a budget and an unjudged failure: {first:?}");
+        };
+        let acquisition = cli_run::DemandAcquisition::for_claims(&roots).unwrap();
+        let session = cli_run::EntrySession::shared(&acquisition);
+        let scope = session
+            .program_scope(
+                &store,
+                &root,
+                &root.join(REQUIRED_FLOOR_STANDING_ENTRY).to_string_lossy(),
+                &REQUIRED_FLOOR_STANDING_FUNCTIONS.map(str::to_owned),
+            )
+            .unwrap();
+        let key = match cli_run::resolved_program_store::lookup(&store, &root, &scope) {
+            cli_run::resolved_program_store::Lookup::Hit { key, .. } => key,
+            _ => panic!("the second selection must be able to reuse the floor"),
+        };
+        assert_eq!(judge(*budget_steps as u64), first);
+        assert_eq!(
+            judge(*budget_steps as u64 + 1),
+            [
+                Some(ClaimEvalStepStanding::Blocks {
+                    budget_steps: *budget_steps
+                }),
+                None
+            ]
+        );
+        std::fs::write(
+            cli_run::resolved_program_store::program_path(&store, &key),
+            b"invalid",
+        )
+        .unwrap();
+        assert_eq!(judge(0), [Some(ClaimEvalStepStanding::Unjudged), None]);
+        std::fs::remove_dir_all(store).unwrap();
     }
 
     /// A JUDGED LINE CLOSES WITH ITS STANDING, after `cpu_ms=`, so `gunbc.target_invocation`
