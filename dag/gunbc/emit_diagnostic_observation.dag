@@ -1,16 +1,9 @@
 module gunbc.emit_diagnostic_observation
 
 
-data emit_error_bracket_prefix: String = "error["
-data emit_advisory_bracket_prefix: String = "advisory["
-data emit_error_bare_prefix: String = "error: "
-data emit_advisory_bare_prefix: String = "advisory: "
-data emit_location_separator: String = "]: "
 data emit_summary_prefix: String = "compiled: "
 data emit_compile_statement_prefix: String = "gunbc compile: "
 data emit_entry_scope_marker: String = "reference-derived closure"
-data emit_severity_blocking_marker: String = " blocking error(s), "
-data emit_severity_error_suffix: String = " error(s)"
 
 type GunbcDiagnostic {
   severity: String
@@ -64,16 +57,16 @@ type EmitLineRead
   | EmitLineOther
 
 fn emit_line_severity(line: String) -> String {
-  if starts_with(s: line, prefix: emit_error_bracket_prefix) {
+  if starts_with(s: line, prefix: gunbc.cli_diagnostic.emit_error_bracket_prefix) {
     "error"
   } else {
-    if starts_with(s: line, prefix: emit_advisory_bracket_prefix) {
+    if starts_with(s: line, prefix: gunbc.cli_diagnostic.emit_advisory_bracket_prefix) {
       "advisory"
     } else {
-      if starts_with(s: line, prefix: emit_error_bare_prefix) {
+      if starts_with(s: line, prefix: gunbc.cli_diagnostic.emit_error_bare_prefix) {
         "error"
       } else {
-        if starts_with(s: line, prefix: emit_advisory_bare_prefix) {
+        if starts_with(s: line, prefix: gunbc.cli_diagnostic.emit_advisory_bare_prefix) {
           "advisory"
         } else {
           ""
@@ -84,8 +77,8 @@ fn emit_line_severity(line: String) -> String {
 }
 
 fn emit_line_is_bracketed(line: String) -> Bool {
-  starts_with(s: line, prefix: emit_error_bracket_prefix)
-    || starts_with(s: line, prefix: emit_advisory_bracket_prefix)
+  starts_with(s: line, prefix: gunbc.cli_diagnostic.emit_error_bracket_prefix)
+    || starts_with(s: line, prefix: gunbc.cli_diagnostic.emit_advisory_bracket_prefix)
 }
 
 fn emit_line_read(line: String) -> EmitLineRead {
@@ -94,12 +87,12 @@ fn emit_line_read(line: String) -> EmitLineRead {
     EmitLineOther
   } else {
     if emit_line_is_bracketed(line: line) {
-      let parts = split(s: line, delimiter: emit_location_separator)
+      let parts = split(s: line, delimiter: gunbc.cli_diagnostic.emit_location_separator)
       match get(xs: parts, index: 0) {
         Absent => EmitLineOther
         Present { value: head } => {
           let open = severity.length() + 1
-          let body_start = head.length() + emit_location_separator.length()
+          let body_start = head.length() + gunbc.cli_diagnostic.emit_location_separator.length()
           if body_start > line.length() || head.length() < open {
             EmitLineOther
           } else {
@@ -180,7 +173,7 @@ fn emit_severity_of_line(line: String) -> EmitSeverityRead {
       match parse_int(s: first) {
         Absent => EmitSeverityMalformed { line: line }
         Present { value: blocking } =>
-          if string_contains(s: line, pattern: emit_severity_blocking_marker) {
+          if string_contains(s: line, pattern: gunbc.cli_diagnostic.emit_severity_blocking_marker) {
             match get(xs: words, index: 3) {
               Absent => EmitSeverityMalformed { line: line }
               Present { value: advisory_word } =>
@@ -198,8 +191,8 @@ fn emit_severity_of_line(line: String) -> EmitSeverityRead {
 }
 
 fn emit_line_is_severity_summary(line: String) -> Bool {
-  string_contains(s: line, pattern: emit_severity_blocking_marker)
-    || line.ends_with(suffix: emit_severity_error_suffix)
+  string_contains(s: line, pattern: gunbc.cli_diagnostic.emit_severity_blocking_marker)
+    || line.ends_with(suffix: gunbc.cli_diagnostic.emit_severity_error_suffix)
 }
 
 fn emit_severity_fold(acc: EmitSeverityRead, line: String) -> EmitSeverityRead {
