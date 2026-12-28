@@ -153,6 +153,7 @@ test fn a_merge_recorded_later_on_a_lower_pull_number_is_the_delivery() -> Bool 
 fn owes(prs: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, urls: std.types.List<String>) -> Bool {
   let owed = gunbc.roadmap.piece_recorder.deliveries_without_event(prs: prs, events: events)
   count(owed) == count(urls) && !any(owed, pr => !any(urls, u => u == pr.url))
+    && !any(urls, u => !any(owed, pr => u == pr.url))
 }
 
 test fn two_pulls_on_one_merge_commit_owe_two_events() -> Bool {
@@ -191,8 +192,9 @@ test fn an_event_differing_in_one_field_owes_the_pull() -> Bool {
     && test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_new()], events: [other_commit], urls: [test.claim.roadmap.piece_latest_delivery_witness.thread_new()])
 }
 
-test fn a_saved_merge_list_that_repeats_one_commit_is_not_the_pull_set() -> Bool {
+test fn a_saved_merge_list_with_another_count_of_a_commit_is_not_the_pull_set() -> Bool {
   !gunbc.roadmap.piece_recorder.merge_commit_list_matches(pulls: [test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_low(), test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_high()], merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), test.claim.roadmap.piece_latest_delivery_witness.sha_new()])
+    && !gunbc.roadmap.piece_recorder.merge_commit_list_matches(pulls: [test.claim.roadmap.piece_latest_delivery_witness.pull_old(), test.claim.roadmap.piece_latest_delivery_witness.pull_new()], merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old(), test.claim.roadmap.piece_latest_delivery_witness.sha_old()])
 }
 
 test fn a_saved_merge_list_in_another_order_is_the_pull_set() -> Bool {
