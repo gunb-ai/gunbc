@@ -15,11 +15,9 @@ data atd_generic_call_on_a_written_parameter: String = "module p\n\ntype D {\n  
 
 data atd_projection_off_a_call_result_as_an_argument: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn take(n: Int) -> Bool {\n  n == 1\n}\n\nfn r() -> Bool {\n  take(n: mk(x: 1).seen)\n}\n"
 
-data atd_roster_primitive_call: String = "module p\n\nimport std.types { List }\n\nfn r() -> List<Int> {\n  collection_concat_shape([], [])\n}\n"
+data atd_uncontracted_primitive_call: String = "module p\n\nfn f(x: Int) -> Int {\n  reverse(x)\n}\n"
 
-data atd_primitive_peers: String = "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n"
-
-data atd_primitive_roster: String = "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n"
+data atd_primitive_contract_peer: String = "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata reverse_contract: PrimitiveContract = {\n  name: \"reverse\"\n}\n"
 
 fn atd_infer_reason(src: String) -> v2.std.node.Symbol {
   match v2.test.claim.type_param_binder_frame.tpb_assemble(src: src) {
@@ -78,12 +76,7 @@ fn atd_primitive_infer_reason(src: String) -> v2.std.node.Symbol {
     p_src: src,
     peers: [
       v2.test.claim.application_types_from_declared_return.atd_source(
-        src: v2.test.claim.application_types_from_declared_return.atd_primitive_peers,
-        artifact: v2.test.claim.application_types_from_declared_return.atd_q_artifact,
-        cu: ^application_types_from_declared_return_q_cu
-      ),
-      v2.test.claim.application_types_from_declared_return.atd_source(
-        src: v2.test.claim.application_types_from_declared_return.atd_primitive_roster,
+        src: v2.test.claim.application_types_from_declared_return.atd_primitive_contract_peer,
         artifact: v2.test.claim.application_types_from_declared_return.atd_r_artifact,
         cu: ^application_types_from_declared_return_r_cu
       )
@@ -296,7 +289,7 @@ fn atd_supplied_outcome_carries(node: v2.std.node.Node, wanted: v2.std.node.Symb
   }
 }
 
-fn atd_supplied_call_grounds_as(node: v2.std.node.Node, wanted: v2.std.node.Node) -> Bool {
+fn atd_supplied_call_is_not_derived_at_the_reference_site(node: v2.std.node.Node) -> Bool {
   match v2.compiler.infer.infer(
     tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: node)
   ) {
@@ -306,27 +299,15 @@ fn atd_supplied_call_grounds_as(node: v2.std.node.Node, wanted: v2.std.node.Node
         std.optional.Absent => false
         std.optional.Present { value: facts } =>
           match facts.grounding {
-            v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
-              v2.std.node.node_equal_ignoring_provenance(a: g.witness.structural.evidence, b: wanted)
-            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => false
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: site, cause: _ } =>
+              v2.std.node.symbol_eq(
+                a: v2.compiler.infer.infer_grounding_site_symbol(site: site),
+                b: ^grounding_site_declaration_reference_without_path
+              )
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => false
             v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
           }
       }
-  }
-}
-
-fn atd_supplied_call_grounds_as_the_denotation_of(node: v2.std.node.Node, binding: v2.std.node.Symbol) -> Bool {
-  match v2.extdeps.languages.dag.dag_binding_denotation(sym: binding) {
-    std.optional.Absent => false
-    std.optional.Present { value: denoted } =>
-      v2.test.claim.application_types_from_declared_return.atd_supplied_call_grounds_as(node: node, wanted: denoted)
-  }
-}
-
-fn atd_kernel_denotation_exists(sym: v2.std.node.Symbol) -> Bool {
-  match v2.extdeps.languages.dag.dag_binding_denotation(sym: sym) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
   }
 }
 
@@ -410,20 +391,19 @@ test fn atd_undeclared_field_off_a_typed_call_result_refuses_at_the_field() -> B
   v2.test.claim.application_types_from_declared_return.atd_row_b_undeclared_field_off_a_typed_call_result_is_refused_at_the_field_held()
 }
 
-fn atd_row_c_an_undecidable_formal_keeps_its_reason_and_the_call_is_typed_held() -> Bool {
+fn atd_row_c_an_undeclarable_formal_keeps_its_reason_and_leaves_the_call_ungrounded_held() -> Bool {
   let application = v2.test.claim.application_types_from_declared_return.atd_call_of_a_formal_nobody_declares()
   v2.test.claim.application_types_from_declared_return.atd_supplied_outcome_carries(
     node: application,
     wanted: ^inhabitance_undecidable_formal_unresolved
   )
-    && v2.test.claim.application_types_from_declared_return.atd_supplied_call_grounds_as_the_denotation_of(
-      node: application,
-      binding: ^Bool
+    && v2.test.claim.application_types_from_declared_return.atd_supplied_call_is_not_derived_at_the_reference_site(
+      node: application
     )
 }
 
-test fn atd_an_undecidable_formal_keeps_its_reason_and_the_call_types_as_its_declared_result() -> Bool {
-  v2.test.claim.application_types_from_declared_return.atd_row_c_an_undecidable_formal_keeps_its_reason_and_the_call_is_typed_held()
+test fn atd_an_undeclarable_formal_keeps_its_reason_and_leaves_the_call_ungrounded() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_c_an_undeclarable_formal_keeps_its_reason_and_leaves_the_call_ungrounded_held()
 }
 
 fn atd_row_d_wrong_typed_argument_is_refused_with_the_inhabitance_reason_held() -> Bool {
@@ -467,13 +447,13 @@ test fn atd_callee_without_a_declared_result_leaves_the_call_ungrounded() -> Boo
   v2.test.claim.application_types_from_declared_return.atd_row_f_one_callee_without_a_declared_result_leaves_the_call_ungrounded_held()
 }
 
-fn atd_row_f_two_roster_primitive_call_refuses_without_declared_signature_authority_held() -> Bool {
-  v2.test.claim.application_types_from_declared_return.atd_primitive_infer_reason(src: v2.test.claim.application_types_from_declared_return.atd_roster_primitive_call)
+fn atd_row_f_two_an_uncontracted_primitive_call_refuses_with_its_own_reason_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_primitive_infer_reason(src: v2.test.claim.application_types_from_declared_return.atd_uncontracted_primitive_call)
     == ^infer_reason_primitive_without_declared_signature_authority
 }
 
-test fn atd_roster_primitive_call_refuses_without_declared_signature_authority() -> Bool {
-  v2.test.claim.application_types_from_declared_return.atd_row_f_two_roster_primitive_call_refuses_without_declared_signature_authority_held()
+test fn atd_an_uncontracted_primitive_call_refuses_with_its_own_reason() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_f_two_an_uncontracted_primitive_call_refuses_with_its_own_reason_held()
 }
 
 fn atd_row_g_call_with_every_argument_decided_is_derived_held() -> Bool {
@@ -495,8 +475,61 @@ fn atd_row_h_projection_off_a_call_result_is_usable_as_an_argument_held() -> Boo
   v2.test.claim.application_types_from_declared_return.atd_infer_reason(
     src: v2.test.claim.application_types_from_declared_return.atd_projection_off_a_call_result_as_an_argument
   ) == ^accepted
+    && v2.test.claim.application_types_from_declared_return.atd_field_type_is_the_declared_one(
+      src: v2.test.claim.application_types_from_declared_return.atd_projection_off_a_call_result_as_an_argument,
+      field: ^seen
+    )
 }
 
 test fn atd_field_off_a_call_result_is_usable_as_an_argument() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_row_h_projection_off_a_call_result_is_usable_as_an_argument_held()
+}
+
+fn atd_call_with_an_undetyped_argument() -> v2.std.node.Node {
+  let param = v2.std.node_query.binder_edge(
+    name: ^atd_undetyped_argument_param_x,
+    type_node: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bool_node_symbol)
+  )
+  let source = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [ param ]
+  )
+  let arrow = v2.extdeps.languages.dag.dag_arrow_with_body_node(
+    domain: source,
+    return_type_binding: ^dag_binding_type_int,
+    body: v2.extdeps.languages.dag.dag_int_literal_fixture_one()
+  )
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: arrow,
+        declaration: v2.std.node.NotADeclaration
+      },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
+          children: []
+        ),
+        declaration: v2.std.node.NotADeclaration
+      }
+    ]
+  )
+}
+
+fn atd_row_i_an_undetyped_argument_keeps_its_own_reason_and_leaves_the_call_ungrounded_held() -> Bool {
+  let application = v2.test.claim.application_types_from_declared_return.atd_call_with_an_undetyped_argument()
+  v2.test.claim.application_types_from_declared_return.atd_supplied_outcome_carries(
+    node: application,
+    wanted: ^inhabitance_undecidable_argument_type_not_derived
+  )
+    && v2.test.claim.application_types_from_declared_return.atd_supplied_call_is_not_derived_at_the_reference_site(
+      node: application
+    )
+}
+
+test fn atd_an_undetyped_argument_keeps_its_own_reason_and_leaves_the_call_ungrounded() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_i_an_undetyped_argument_keeps_its_own_reason_and_leaves_the_call_ungrounded_held()
 }
