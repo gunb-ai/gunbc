@@ -1,0 +1,57 @@
+module gunbc.fleet.part_heat_recordings
+
+
+data recorded_means_path: std.types.NonEmptyStr = "artifacts/host-observations/part-heat-2026-12-28/ten-minute-means.csv" as std.types.NonEmptyStr
+
+type PartMean { machine: String, part: String, reading: product.part_power_rule.PartReading }
+
+type RecordedMachine { fitted: std.types.List<String>, means: std.types.List<PartMean> }
+
+fn field(fields: std.types.List<String>, at: std.nat.Nat) -> String {
+  match fields.skip(n: at).first() {
+    std.optional.Present { value: f } => f
+    std.optional.Absent => ""
+  }
+}
+
+fn mean_line(line: String) -> std.types.List<PartMean> {
+  let f = split(line, separator: ",")
+  if field(fields: f, at: 0) == "mean" {
+    match extdeps.nvidia.system_management_interface.parse_nat(raw: field(fields: f, at: 4)) {
+      std.optional.Absent => [] as std.types.List<PartMean>
+      std.optional.Present { value: milliwatts } => match extdeps.nvidia.system_management_interface.parse_nat(raw: field(fields: f, at: 5)) {
+        std.optional.Absent => [] as std.types.List<PartMean>
+        std.optional.Present { value: tenths } => [PartMean {
+          machine: field(fields: f, at: 1),
+          part: field(fields: f, at: 3),
+          reading: product.part_power_rule.PartReading { mean_draw: std.measure.milliwatt(count: milliwatts), mean_tenths_celsius: tenths },
+        }]
+      }
+    }
+  } else { [] as std.types.List<PartMean> }
+}
+
+fn recorded_machines_of(text: String) -> std.types.List<RecordedMachine> {
+  let lines = split(text, separator: "\n")
+  let means = flat_map(lines, l => mean_line(line: l))
+  map(filter(lines, l => starts_with(s: l, prefix: "fitted,")), l => {
+    let f = split(l, separator: ",")
+    RecordedMachine { fitted: split(field(fields: f, at: 2), separator: " "), means: filter(means, m => m.machine == field(fields: f, at: 1)) }
+  })
+}
+
+fn recorded_text(path: std.types.NonEmptyStr) -> String { extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String).content }
+
+fn recorded_machines() -> std.types.List<RecordedMachine> { recorded_machines_of(text: recorded_text(path: recorded_means_path)) }
+
+fn means_on_the_same_parts(recorded: std.types.List<RecordedMachine>, installed: std.types.List<String>) -> std.types.List<PartMean> {
+  flat_map(filter(recorded, r => std.list.list_cover(held: installed, expected: r.fitted, eq: fn(a, b) { a == b })), r => r.means)
+}
+
+fn reading_at_most_work(means: std.types.List<PartMean>, part: String) -> product.part_power_rule.PartReading? {
+  fold(filter(means, m => m.part == part), init: std.optional.Absent, f: (best, m) => match best {
+    std.optional.Absent => std.optional.Present { value: m.reading }
+    std.optional.Present { value: b } =>
+      if std.measure.milliwatt_count(w: m.reading.mean_draw) > std.measure.milliwatt_count(w: b.mean_draw) { std.optional.Present { value: m.reading } } else { best }
+  })
+}

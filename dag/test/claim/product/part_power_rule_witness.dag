@@ -1,0 +1,92 @@
+module test.claim.product.part_power_rule_witness
+
+
+fn watts(n: std.nat.Nat) -> std.measure.Milliwatt { std.measure.milliwatt(count: n * 1000) }
+
+fn mhz(n: std.nat.Nat) -> std.measure.Hertz { std.measure.hertz(count: n * 1000000) }
+
+fn curve(rated: std.nat.Nat) -> product.part_power_rule.PartCurve { product.part_power_rule.PartCurve { rated: watts(n: rated), flat_share: std.measure.percent(count: 55) } }
+
+data figures: product.part_power_rule.RuleFigures = product.part_power_rule.RuleFigures {
+  air: std.measure.celsius(count: 30),
+  margin: 5,
+  share_of_a_borrowed_figure: std.measure.percent(count: 80),
+  worth_changing: std.measure.percent(count: 10),
+}
+
+fn read_at(draw: std.nat.Nat, degrees: std.nat.Nat) -> product.part_power_rule.PartReading? {
+  std.optional.Present { value: product.part_power_rule.PartReading { mean_draw: watts(n: draw), mean_tenths_celsius: degrees * 10 } }
+}
+
+fn a_part(name: String, reading: product.part_power_rule.PartReading?, maker_sheds: std.measure.Milliwatt?) -> product.part_power_rule.Part {
+  product.part_power_rule.Part {
+    name: name,
+    curve: curve(rated: 200),
+    clock: std.optional.Present { value: mhz(n: 1500) },
+    cooling: product.part_power_rule.AirOfTheCase,
+    hottest: std.measure.celsius(count: 85),
+    reading: reading,
+    maker_sheds: maker_sheds,
+    lowest_limit: watts(n: 100),
+    highest_limit: watts(n: 150),
+    today: watts(n: 150),
+  }
+}
+
+fn read_cards() -> std.types.List<product.part_power_rule.Part> {
+  [a_part(name: "cooler", reading: read_at(draw: 100, degrees: 50), maker_sheds: std.optional.Absent), a_part(name: "hotter", reading: read_at(draw: 100, degrees: 80), maker_sheds: std.optional.Absent)]
+}
+
+fn sheds(part: product.part_power_rule.Part, recorded: std.types.List<product.part_power_rule.Part>) -> std.nat.Nat {
+  match product.part_power_rule.heat_allowance(part: part, recorded: recorded, figures: figures) {
+    std.optional.Present { value: a } => std.measure.milliwatt_count(w: a.watts) / 1000
+    std.optional.Absent => 0
+  }
+}
+
+fn milliwatts_at(permille: std.nat.Nat) -> std.nat.Nat { std.measure.milliwatt_count(w: product.part_power_rule.draw_at(curve: curve(rated: 200), clock: std.measure.permille(count: permille))) }
+
+test fn the_line_runs_from_the_flat_share_to_the_rated_watts() -> Bool {
+  milliwatts_at(permille: 0) == 110000 && milliwatts_at(permille: 1000) == 200000 && milliwatts_at(permille: 500) == 121250
+}
+
+test fn a_read_part_sheds_what_its_own_degrees_per_watt_allow() -> Bool {
+  sheds(part: a_part(name: "read", reading: read_at(draw: 100, degrees: 80), maker_sheds: std.optional.Absent), recorded: []) == 100
+    && sheds(part: a_part(name: "read", reading: read_at(draw: 100, degrees: 55), maker_sheds: std.optional.Absent), recorded: []) == 200
+}
+
+test fn a_part_nobody_read_gets_less_than_the_worst_read_part_with_its_cooling() -> Bool {
+  let worst = sheds(part: a_part(name: "hotter", reading: read_at(draw: 100, degrees: 80), maker_sheds: std.optional.Absent), recorded: [])
+  let unread = sheds(part: a_part(name: "new", reading: std.optional.Absent, maker_sheds: std.optional.Absent), recorded: read_cards())
+  unread == 80 && unread < worst
+}
+
+test fn a_part_like_none_that_was_read_gets_no_answer() -> Bool {
+  sheds(part: a_part(name: "new", reading: std.optional.Absent, maker_sheds: std.optional.Absent), recorded: []) == 0
+}
+
+test fn a_coolers_own_rating_is_used_before_another_parts_reading() -> Bool {
+  sheds(part: a_part(name: "new", reading: std.optional.Absent, maker_sheds: std.optional.Present { value: watts(n: 280) }), recorded: read_cards()) == 200
+    && sheds(part: a_part(name: "new", reading: std.optional.Absent, maker_sheds: std.optional.Present { value: watts(n: 150) }), recorded: read_cards()) == 120
+}
+
+fn work(part: product.part_power_rule.Part) -> product.part_power_rule.PartWork? {
+  match product.part_power_rule.heat_allowance(part: part, recorded: read_cards(), figures: figures) {
+    std.optional.Present { value: a } => std.optional.Present { value: product.part_power_rule.work_of(part: part, allowance: a, figures: figures) }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+test fn a_part_that_sheds_less_than_its_lowest_limit_rests() -> Bool {
+  match work(part: a_part(name: "new", reading: std.optional.Absent, maker_sheds: std.optional.Absent)) {
+    std.optional.Present { value: w } => std.measure.milliwatt_count(w: w.limit) == 100000 && std.measure.permille_count(p: w.at_work) == 800 && std.measure.milliwatt_count(w: w.mean) == 80000
+    std.optional.Absent => false
+  }
+}
+
+test fn a_change_the_line_cannot_tell_apart_leaves_todays_limit() -> Bool {
+  match work(part: a_part(name: "read", reading: read_at(draw: 140, degrees: 80), maker_sheds: std.optional.Absent)) {
+    std.optional.Present { value: w } => std.measure.milliwatt_count(w: w.limit) == 150000 && std.measure.permille_count(p: w.at_work) == 931
+    std.optional.Absent => false
+  }
+}

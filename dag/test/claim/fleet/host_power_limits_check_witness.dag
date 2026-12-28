@@ -51,8 +51,9 @@ fn red_card() -> gunbc.fleet.card_limit_reading.ExpectedCard {
 
 fn expecting(cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>) -> gunbc.fleet.host_power_limits_check.ExpectedLimits {
   gunbc.fleet.host_power_limits_check.ExpectedLimits {
-    clock: gunbc.fleet.host_power_limits_check.ClockShouldBe { clock: std.measure.hertz(count: 1500000000), boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff, notes: [] },
+    clock: gunbc.fleet.host_power_limits_check.ClockShouldBe { clock: std.measure.hertz(count: 1500000000), boost: gunbc.fleet.power_rule_parts.BoostSwitchedOff, notes: [] },
     cards: cards,
+    plan: ["what the plan says" as String],
     clock_unit: clock_unit,
     card_units: [cap_unit],
   }
@@ -196,7 +197,7 @@ test fn a_limit_that_dan_lost_is_reported_although_his_cap_units_say_active() ->
 }
 
 test fn an_r9700_of_dan_that_lost_its_limit_or_does_not_answer_stops_a_raise() -> Bool {
-  against_dans_raise(nvidia: dans_t10_row, second_amd_line: "/sys/bus/pci/devices/0000:c3:00.0/hwmon/hwmon5/power1_cap:300000000\n") == ["card gpu-board-03 stands at 300 W, above its approved 210 W", dans_t10_objection]
+  against_dans_raise(nvidia: dans_t10_row, second_amd_line: "/sys/bus/pci/devices/0000:c3:00.0/hwmon/hwmon5/power1_cap:300000000\n") == ["card gpu-board-03 stands at 300 W, above the 210 W it should stand at", dans_t10_objection]
     && against_dans_raise(nvidia: dans_t10_row, second_amd_line: "") == ["the limit of card gpu-board-03 was not read: the card did not answer", dans_t10_objection]
 }
 
@@ -212,4 +213,12 @@ test fn a_wrong_limit_and_one_that_was_not_read_are_two_answers() -> Bool {
   let wrong = flat_map(fs, f => match f { gunbc.fleet.host_power_limits_check.LimitWrong { device: d, cause: _ } => [d]  _ => [] as std.types.List<String> })
   let unread = flat_map(fs, f => match f { gunbc.fleet.host_power_limits_check.LimitNotRead { device: d, cause: _ } => [d]  _ => [] as std.types.List<String> })
   join(wrong, ",") == "card green" && join(unread, ",") == "card slot"
+}
+
+test fn the_check_prints_what_the_plan_says_of_the_machine() -> Bool {
+  contains(gunbc.fleet.host_power_limits_check.check_text(c: checked(nvidia_rows: concat(green_row, slot_row), amd: red_line)), "NOTE: what the plan says")
+}
+
+test fn peaks_nobody_read_stop_nothing() -> Bool {
+  gunbc.fleet.peak_text.peaks_line(peaks: product.peak_power.MachinePeaks { moments: [], estimated: ["a", "b"], standing: product.peak_power.PeakNotKnown { cards: ["a", "b"] } }) == "short peaks not known for a, b; no processor clock goes up; nothing is stopped"
 }

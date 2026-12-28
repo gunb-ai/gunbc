@@ -3,12 +3,10 @@ module test.claim.compute.restricted_compile_time_rule_architecture_witness
 
 data w_aarch64_row: gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow = gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.Aarch64, work: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkMeasured { build: gunbc.compute.restricted_compile_time_rule.restricted_compile_build_work, setup: gunbc.compute.restricted_compile_time_rule.restricted_compile_setup_work } }
 
-data w_x86_build_work: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkRead = gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkRead { cycles: std.measure.clock_tick_count(count: 400000000000), read: "witness" }
-
 data w_x86_measured_row: gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow = gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow {
   architecture: extdeps.toolchain.types.X86_64,
   work: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkMeasured {
-    build: w_x86_build_work,
+    build: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkRead { cycles: std.measure.clock_tick_count(count: 400000000000), read: "witness" },
     setup: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkRead { cycles: std.measure.clock_tick_count(count: 500000000000), read: "witness" },
   },
 }
@@ -98,22 +96,11 @@ test fn an_unmeasured_host_leaves_aarch64_times_unchanged_and_stands_measuring()
   aarch64 && ken && standing
 }
 
-fn w_is_twice_the_x86_work_at_kens_clock_on_record(seconds: Int) -> Bool {
-  match gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
-    std.optional.Present { value: c } => {
-      let hz = std.measure.hertz_count(h: c) as Int
-      let ticks = 2 * (std.measure.clock_tick_count_value(t: w_x86_build_work.cycles) as Int)
-      seconds * hz >= ticks && (seconds - 1) * hz < ticks
-    }
-    std.optional.Absent => false
-  }
-}
-
 test fn a_measured_x86_64_is_timed_on_its_own_work_and_clock() -> Bool {
   let table = [w_aarch64_row, w_x86_measured_row]
   let intended = gunbc.compute.remote_build_hosts.remote_build_restricted_compile_intended_hosts()
   let ken = match gunbc.compute.restricted_compile_time_rule.restricted_compile_build_seconds_for(table: table, intended: intended, host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
-    gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => w_is_twice_the_x86_work_at_kens_clock_on_record(seconds: seconds)
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 400
     _ => false
   }
   let srv4 = match gunbc.compute.restricted_compile_time_rule.restricted_compile_build_seconds_for(table: table, intended: intended, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {

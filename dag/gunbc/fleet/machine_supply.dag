@@ -1,0 +1,70 @@
+module gunbc.fleet.machine_supply
+
+
+type MachineSupply {
+  basis: product.power_supply_input.SupplyInputBasis
+  output: std.measure.Watt
+  short_peaks: extdeps.power.atx_power_excursion.SupplyColumn
+  on_file_as_built_to_the_guide: Bool
+  tested: Bool
+  named: Bool
+}
+
+data supply_test_reports: std.types.List<extdeps.power.types.SupplyTestReport> = [
+  extdeps.power.asrock_pg_1600g_test_report.asrock_pg_1600g_test_report,
+  extdeps.power.corsair_rm750e_test_report.corsair_rm750e_test_report,
+  extdeps.power.corsair_sf1000_test_report.corsair_sf1000_test_report,
+]
+
+data supplies_built_to_the_guide: std.types.List<extdeps.power.atx_power_excursion.SupplyBuiltToTheGuide> = [
+  extdeps.power.asrock_pg_1600g_test_report.asrock_pg_1600g_built_to_the_guide,
+  extdeps.power.corsair_rm_e.corsair_rm750e_built_to_the_guide,
+  extdeps.power.corsair_sf.corsair_sf1000_2024_built_to_the_guide,
+  extdeps.power.lian_li_sp_v2.lian_li_sp750_v2_built_to_the_guide,
+  extdeps.power.rosewill_vmg.rosewill_vmg1000_built_to_the_guide,
+]
+
+data untested_supply: product.power_supply_input.SupplyInputBasis = product.power_supply_input.InputEstimated {
+  efficiency: gunbc.fleet.power_rule_figures.untested_supply_efficiency.figure,
+  power_factor: gunbc.fleet.power_rule_figures.untested_supply_power_factor.figure,
+}
+
+fn fitted_rows(host: product.host_identity.HostIdentity) -> std.types.List<std.decl_ref.DeclarationRef> {
+  flat_map(filter(gunbc.fleet.fleet_host_assembly.srv_assembly_components, c => product.host_identity.host_identity_eq(a: c.host, b: host)), c => match product.inventory.lot_catalog_exact_row(catalog: c.catalog) {
+    std.optional.Present { value: row } => [row]
+    std.optional.Absent => [] as std.types.List<std.decl_ref.DeclarationRef>
+  })
+}
+
+fn rated_output(host: product.host_identity.HostIdentity) -> std.measure.Watt? {
+  match filter(gunbc.fleet.host_power_constraints.host_power_constraint_rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => match r.psu {
+      gunbc.fleet.host_power_constraints.PsuCatalogued { component: _, catalog: c, catalog_source: _, efficiency_floor: _ } => std.optional.Present { value: c.rated_output }
+      gunbc.fleet.host_power_constraints.PsuRatedOutputOperatorStated { component: _, rated_output: w, rating_basis: _, stated_by: _, efficiency_floor: _, model_read_obligation: _ } => std.optional.Present { value: w }
+      gunbc.fleet.host_power_constraints.PsuUnread { component: _, read_obligation: _ } => std.optional.Absent
+    }
+  }
+}
+
+fn machine_supply(host: product.host_identity.HostIdentity) -> MachineSupply {
+  let fitted = fitted_rows(host: host)
+  let report = filter(supply_test_reports, r => any(fitted, row => std.decl_ref.declaration_ref_eq(a: row, b: r.supply))).first()
+  let output = rated_output(host: host)
+  let built_to_the_guide = filter(supplies_built_to_the_guide, r => any(fitted, row => std.decl_ref.declaration_ref_eq(a: row, b: r.supply))).first()
+  MachineSupply {
+    basis: match report {
+      std.optional.Present { value: r } => product.power_supply_input.InputTested { points: r.points }
+      std.optional.Absent => untested_supply
+    },
+    output: match output { std.optional.Present { value: w } => w  std.optional.Absent => gunbc.fleet.power_rule_figures.unnamed_supply_output.figure },
+    short_peaks: match built_to_the_guide { std.optional.Present { value: r } => r.column  std.optional.Absent => gunbc.fleet.power_rule_figures.column_of_a_supply_without_a_claim.figure },
+    on_file_as_built_to_the_guide: match built_to_the_guide { std.optional.Present { value: _ } => true  std.optional.Absent => false },
+    tested: match report { std.optional.Present { value: _ } => true  std.optional.Absent => false },
+    named: match output { std.optional.Present { value: _ } => true  std.optional.Absent => false },
+  }
+}
+
+fn output_for(supply: MachineSupply, lasts: std.measure.Millisecond) -> std.measure.Watt {
+  extdeps.power.atx_power_excursion.output_for(rated: supply.output, column: supply.short_peaks, lasts: std.measure.microsecond(count: std.measure.millisecond_count(m: lasts) * 1000))
+}

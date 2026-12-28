@@ -130,8 +130,8 @@ fn host_draw_power_state_attribution(profile: gunbc.fleet.fleet_host_power.HostP
 
 fn work_energy_cost_on(profile: gunbc.fleet.fleet_host_power.HostPowerProfile, installed: std.types.List<product.placement_supply.PhysicalAssetIdentity>, duration: std.measure.Second) -> WorkEnergyCostOutcome {
   let host = profile.host as std.types.NonEmptyStr
-  match gunbc.fleet.reading_parts.parts_change(applies_to: profile.applies_to, installed: installed) {
-    std.optional.Absent => EnergyCostDerived {
+  if std.list.list_cover(held: installed, expected: profile.applies_to, eq: product.placement_supply.physical_asset_identity_eq) {
+    EnergyCostDerived {
       cost: WorkEnergyCost {
         host: host,
         duration: duration,
@@ -141,7 +141,8 @@ fn work_energy_cost_on(profile: gunbc.fleet.fleet_host_power.HostPowerProfile, i
         power_state_attribution: host_draw_power_state_attribution(profile: profile),
       }
     }
-    std.optional.Present { value: _ } => EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: profile.provenance, current: installed) }
+  } else {
+    EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: profile.provenance, current: installed) }
   }
 }
 

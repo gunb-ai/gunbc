@@ -115,7 +115,7 @@ fn derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.HostCpuHeatRejecti
 
 test fn a_candidate_set_is_answered_by_its_worse_member() -> Bool {
   let subject = gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject {
-    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     processor: gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog },
     cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerOneOf {
       candidates: [
@@ -127,7 +127,7 @@ test fn a_candidate_set_is_answered_by_its_worse_member() -> Bool {
     },
     bound_on: "supplied" as std.types.NonEmptyStr,
   }
-  derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [], installed: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
+  derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
 }
 
 test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
@@ -139,73 +139,14 @@ test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
   }
   let reading = gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading {
     host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
-    ceiling: std.measure.hertz(count: 1500000000),
-    boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch,
+    ceiling: std.measure.hertz(count: 2000000000),
     package_power: std.measure.watt(count: 80),
     observed_on: "supplied for this claim" as std.types.NonEmptyStr,
-    applies_to: [],
   }
-  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [reading], installed: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
+  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [reading], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
     gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, cooler: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatMeasuredAtCeiling { reading: _ }, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
       speed_of(r: b) == 4164 && speed_of(r: x) == 4164
     _ => false
-  }
-}
-
-fn supplied_reading(host: product.host_identity.HostIdentity, megahertz: std.nat.Nat, boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch, watts: std.nat.Nat) -> gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading {
-  gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading {
-    host: host, ceiling: std.measure.hertz(count: megahertz * 1000000), boost: boost, package_power: std.measure.watt(count: watts),
-    observed_on: "supplied for this claim" as std.types.NonEmptyStr, applies_to: gunbc.fleet.reading_parts.dan_parts_2026_12_27,
-  }
-}
-
-fn watts_at_2000(readings: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading>) -> String {
-  match gunbc.fleet.fleet_cpu_heat_rejection.reading_at(
-    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, point: gunbc.fleet.fleet_cpu_heat_rejection.CpuOperatingPoint { clock: std.measure.hertz(count: 2000000000), boosted: false },
-    readings: readings, installed: gunbc.fleet.reading_parts.dan_parts_2026_12_27,
-  ) {
-    gunbc.fleet.fleet_cpu_heat_rejection.ReadingHolds { reading: r } => std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: r.package_power))
-    gunbc.fleet.fleet_cpu_heat_rejection.ReadingsDisagree { readings: rs } => join(["disagree: ", gunbc.fleet.fleet_cpu_heat_rejection.readings_text(readings: rs)], "")
-    gunbc.fleet.fleet_cpu_heat_rejection.ReadingOnOtherParts { reading: _, change: _ } => "other parts"
-    gunbc.fleet.fleet_cpu_heat_rejection.NoReadingAtPoint => "none"
-  }
-}
-
-test fn a_reading_is_chosen_by_its_clock_and_boost_and_not_by_its_place() -> Bool {
-  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
-  let slow = supplied_reading(host: dan, megahertz: 1800, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff, watts: 132)
-  let boosted = supplied_reading(host: dan, megahertz: 2000, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn, watts: 180)
-  let wanted = supplied_reading(host: dan, megahertz: 2000, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff, watts: 141)
-  watts_at_2000(readings: [slow, boosted, wanted]) == "141" && watts_at_2000(readings: [wanted, boosted, slow]) == "141" && watts_at_2000(readings: [slow, boosted]) == "none"
-}
-
-test fn two_readings_for_one_point_that_disagree_give_no_figure() -> Bool {
-  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
-  let one = supplied_reading(host: dan, megahertz: 2000, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff, watts: 141)
-  let other = supplied_reading(host: dan, megahertz: 2000, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff, watts: 150)
-  starts_with(s: watts_at_2000(readings: [one, other]), prefix: "disagree: 141 W") && watts_at_2000(readings: [one, one]) == "141"
-}
-
-test fn johns_heat_at_the_clock_he_is_held_at_is_not_answered_by_a_reading_at_another_clock() -> Bool {
-  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) {
-    std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, cooler: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatFromCatalogPower { power: _, bound: _, expected: _ }, bound_requirement: _, expected_requirement: _, candidate_count: _ } } => true
-    _ => false
-  }
-}
-
-test fn a_reading_taken_on_other_parts_answers_nothing_about_heat() -> Bool {
-  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
-  match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: dan) {
-    std.optional.Absent => false
-    std.optional.Present { value: s } => match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(
-      subject: s,
-      readings: [supplied_reading(host: dan, megahertz: 1500, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff, watts: 120)],
-      installed: [gunbc.fleet.fleet_host_assembly.psu_dan],
-      target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target,
-    ) {
-      gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: gunbc.fleet.fleet_cpu_heat_rejection.PackagePowerReadOnOtherParts { reading: _, change: _ } } => true
-      _ => false
-    }
   }
 }
 

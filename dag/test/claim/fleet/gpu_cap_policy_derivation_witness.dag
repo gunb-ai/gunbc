@@ -28,7 +28,6 @@ test fn the_rule_lands_each_held_card_where_the_operator_worked_it() -> Bool {
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), board: gunbc.fleet.fleet_asset_identity.gpu_board_04), rated: 300, unclamped: 180, target: 250, raised: true)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), board: gunbc.fleet.fleet_asset_identity.gpu_board_05), rated: 70, unclamped: 42, target: 42, raised: false)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), board: gunbc.fleet.fleet_asset_identity.gpu_board_02), rated: 300, unclamped: 180, target: 210, raised: true)
-    && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), board: gunbc.fleet.fleet_asset_identity.gpu_board_03), rated: 300, unclamped: 180, target: 210, raised: true)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7), board: gunbc.fleet.fleet_asset_identity.gpu_board_11), rated: 150, unclamped: 90, target: 100, raised: true)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_14), rated: 300, unclamped: 180, target: 180, raised: false)
     && lands_at(t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_15), rated: 250, unclamped: 150, target: 150, raised: false)
@@ -62,7 +61,7 @@ test fn every_gpu_host_is_withheld_today_for_the_reads_its_rows_name() -> Bool {
   let srv3 = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let h11 = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
   let lionel = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
-  lionel.length() > 0 && !any(lionel, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: _, read_obligation: _ } => true  _ => false })
+  any(lionel, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: r, read_obligation: _ } => std.algebra.string_contains(s: r as String, pattern: "T10")  _ => false })
     && all(ds, d => match d { gunbc.fleet.gpu_cap_policy_derivation.HostHeadroomUnestablished { host: _, targets: _, needs: ns } => ns.length() > 0  _ => false })
     && any(srv1, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuEfficiencyFloorUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && any(srv1, n => match n { gunbc.fleet.gpu_cap_policy_derivation.NonGpuCeilingUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
@@ -72,7 +71,7 @@ test fn every_gpu_host_is_withheld_today_for_the_reads_its_rows_name() -> Bool {
     && !any(srv3, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && any(srv3, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuEfficiencyFloorUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && !any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.CircuitRatingUnreadNeed { circuit: _, read_obligation: _ } => true  _ => false })
-    && !any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: _, read_obligation: _ } => true  _ => false })
+    && any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: r, read_obligation: _ } => std.algebra.string_contains(s: r as String, pattern: "T10")  _ => false })
 }
 
 fn conforms_on(inputs: gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs, t: gunbc.fleet.gpu_cap_policy_derivation.DeviceRuleTarget?) -> Bool {
@@ -102,22 +101,6 @@ test fn the_standing_decisions_conform_or_depart_with_the_operators_words() -> B
     && departs_on(inputs: inputs, t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_14), cap: 150, rule: 180)
     && departs_on(inputs: inputs, t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_15), cap: 125, rule: 150)
     && departs_on(inputs: inputs, t: target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9), board: gunbc.fleet.fleet_asset_identity.gpu_board_16), cap: 100, rule: 150)
-}
-
-fn t10_raised_to_its_floor_and_undecided(host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity) -> Bool {
-  let inputs = gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs()
-  match target_of(ts: gunbc.fleet.gpu_cap_policy_derivation.rule_targets_on(inputs: inputs, host: host), board: board) {
-    std.optional.Present { value: t } =>
-      lands_at(t: std.optional.Present { value: t }, rated: 150, unclamped: 90, target: 100, raised: true)
-        && match gunbc.fleet.gpu_cap_policy_derivation.decision_conformance(inputs: inputs, t: t) { gunbc.fleet.gpu_cap_policy_derivation.NoOperatorDecision => true  _ => false }
-    std.optional.Absent => false
-  }
-}
-
-test fn the_four_t10_of_dan_and_lionel_get_the_rules_100_w_and_carry_no_decision_of_the_operator() -> Bool {
-  t10_raised_to_its_floor_and_undecided(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, board: gunbc.fleet.fleet_asset_identity.gpu_board_19)
-    && all([gunbc.fleet.fleet_asset_identity.gpu_board_20, gunbc.fleet.fleet_asset_identity.gpu_board_21, gunbc.fleet.fleet_asset_identity.gpu_board_22],
-      b => t10_raised_to_its_floor_and_undecided(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, board: b))
 }
 
 fn constraint_rows_of(host: product.host_identity.HostIdentity) -> std.nat.Nat {
@@ -229,8 +212,8 @@ fn cap_on(caps: std.types.List<gunbc.fleet.gpu_cap_policy_derivation.DerivedDevi
 
 test fn a_known_host_with_room_selects_the_default_through_std_decision() -> Bool {
   match gunbc.fleet.gpu_cap_policy_derivation.derive_host_caps_with(inputs: known_fleet(psu_a: 1600, carry: 3000), host: host_a) {
-    gunbc.fleet.gpu_cap_policy_derivation.HostCapsSelected { host: _, targets: _, caps: cs, allocation: a, receipt: r } =>
-      cap_on(caps: cs, board: board_a1) == 360 && cap_on(caps: cs, board: board_a2) == 250
+    gunbc.fleet.gpu_cap_policy_derivation.HostCapsSelected { host: _, targets: _, caps: cs, allocation: a, conditions: on, receipt: r } =>
+      on.length() == 0 && cap_on(caps: cs, board: board_a1) == 360 && cap_on(caps: cs, board: board_a2) == 250
         && match a { gunbc.fleet.gpu_cap_policy_derivation.PolicyDefaultFits { tightest: _, slack: _ } => true  _ => false }
         && std.algebra.string_contains(s: r.scope.decision_subject.decl_name as String, pattern: "fixture-host-a")
     _ => false
@@ -263,7 +246,7 @@ test fn circuit_density_is_summed_over_every_member_and_leaves_both_over_budget(
     && over_is(d: gunbc.fleet.gpu_cap_policy_derivation.derive_host_caps_with(inputs: inputs, host: host_b), budget: 564, targets: 710, minima: 500)
     && match a {
       gunbc.fleet.gpu_cap_policy_derivation.HostSelectionNeedsPolicy { host: _, targets: _, over: o } => match o.binding {
-        gunbc.fleet.gpu_cap_policy_derivation.CircuitContinuousAllowance { circuit: _, carry_limit: l, continuous_fraction: _, lowest_efficiency_floor: _, members_non_gpu: n } => std.measure.watt_count(w: l) == 1200 && std.measure.watt_count(w: n) == 300
+        gunbc.fleet.gpu_cap_policy_derivation.CircuitContinuousAllowance { circuit: _, carry_limit: l, continuous_fraction: _, lowest_efficiency_floor: _, members_non_gpu: n, assumptions: _ } => std.measure.watt_count(w: l) == 1200 && std.measure.watt_count(w: n) == 300
         _ => false
       }
       _ => false
@@ -354,11 +337,12 @@ fn john_with_floor(stated_by_override: Bool) -> gunbc.fleet.host_power_constrain
 
 data breaker_as_stated_2026_11_28: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "breaker_as_stated_2026_11_28"),
-  label: "fixture: the 1800 W breaker with the four members of 2026-11-28" as std.types.NonEmptyStr,
+  label: "fixture: the 15 A breaker with the four members of 2026-11-28" as std.types.NonEmptyStr,
   members: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7],
   rating: gunbc.fleet.fleet_power_circuit.RatingOperatorStated {
     stated_current: std.measure.ampere(count: 15),
     at: gunbc.fleet.fleet_power_circuit.assumed_supply_voltage,
+    power_factor: gunbc.fleet.fleet_power_circuit.assumed_load_power_factor,
     stated_by: gunbc.design_ruling.breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
   },
   member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: "fixture: no member bound" as std.types.NonEmptyStr },
@@ -388,18 +372,18 @@ fn refused_on_the_breaker(d: gunbc.fleet.gpu_cap_policy_derivation.HostCapDeriva
     gunbc.fleet.gpu_cap_policy_derivation.HostCapsRefused { host: _, targets: _, violated: v, causes: cz, scope: _ } =>
       v.length() == 1 && cz.length() > 0
         && all(v, b => match b {
-          gunbc.fleet.gpu_cap_policy_derivation.CircuitContinuousAllowance { circuit: _, carry_limit: l, continuous_fraction: f, lowest_efficiency_floor: e, members_non_gpu: n } =>
-            std.measure.watt_count(w: l) == 1800 && std.measure.percent_count(p: f) == 80 && std.measure.percent_count(p: e) == 88 && std.measure.watt_count(w: n) == 700
+          gunbc.fleet.gpu_cap_policy_derivation.CircuitContinuousAllowance { circuit: _, carry_limit: l, continuous_fraction: f, lowest_efficiency_floor: e, members_non_gpu: n, assumptions: x } =>
+            x.length() == 2 && std.measure.watt_count(w: l) == 1620 && std.measure.percent_count(p: f) == 80 && std.measure.percent_count(p: e) == 88 && std.measure.watt_count(w: n) == 700
           _ => false
         })
     _ => false
   }
 }
 
-test fn the_breaker_with_every_fact_supplied_refuses_because_its_floors_exceed_567_w() -> Bool {
+test fn the_breaker_with_every_fact_supplied_refuses_because_its_floors_exceed_440_w() -> Bool {
   let inputs = breaker_fleet(john_row: john_with_floor(stated_by_override: false))
   match gunbc.fleet.gpu_cap_policy_derivation.resolve_circuit(inputs: inputs, c: breaker_as_stated_2026_11_28) {
-    gunbc.fleet.gpu_cap_policy_derivation.CircuitResolved { circuit: _, members: ms, binding: _, budget: b, minima: m, targets: t } => ms.length() == 4 && b == 567 && m == 1075 && t == 1390
+    gunbc.fleet.gpu_cap_policy_derivation.CircuitResolved { circuit: _, members: ms, binding: _, budget: b, minima: m, targets: t } => ms.length() == 4 && b == 440 && m == 1075 && t == 1390
     gunbc.fleet.gpu_cap_policy_derivation.CircuitUnresolved { needs: _ } => false
   }
     && refused_on_the_breaker(d: gunbc.fleet.gpu_cap_policy_derivation.derive_host_caps_with(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9))
@@ -448,19 +432,16 @@ fn circuit_sum_is_withheld(cards_on_a: std.types.List<gunbc.fleet.host_power_con
   }
 }
 
-data three_cards_without_identity: gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu = gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu {
-  host: host_a, reported: "made-up card" as std.types.NonEmptyStr, count: 3, reading: "seen in the machine" as std.types.NonEmptyStr,
-  standing: extdeps.external_authority.CitedToAuthority { authority: fixture_authority },
-  identity_obligation: "read serial and UUID" as std.types.NonEmptyStr,
-}
-
-test fn a_sum_that_would_leave_out_cards_without_an_identity_is_withheld() -> Bool {
-  circuit_sum_is_withheld(cards_on_a: [three_cards_without_identity])
+test fn a_sum_that_would_leave_out_lionels_three_cards_is_withheld() -> Bool {
+  let cards = gunbc.fleet.host_power_constraints.lionel_c33c42_power_constraints.unidentified_gpus
+  cards.length() == 1 && cards.all(g => g.count == 3 && g.reported as String == "NVIDIA Tesla T10")
+    && circuit_sum_is_withheld(cards_on_a: cards)
     && !circuit_sum_is_withheld(cards_on_a: [])
 }
 
-fn strip_on_host_a(carry: std.nat.Nat, effect: gunbc.fleet.fleet_power_circuit.StripCapEffect) -> gunbc.fleet.fleet_power_circuit.StripBeneathBreaker {
+fn strip_on_host_a(identity: std.decl_ref.DeclarationRef, carry: std.nat.Nat, effect: gunbc.fleet.fleet_power_circuit.StripCapEffect) -> gunbc.fleet.fleet_power_circuit.StripBeneathBreaker {
   gunbc.fleet.fleet_power_circuit.StripBeneathBreaker {
+    identity: identity,
     strip: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
       identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "fixture_strip"),
       label: "fixture strip" as std.types.NonEmptyStr,
@@ -474,27 +455,131 @@ fn strip_on_host_a(carry: std.nat.Nat, effect: gunbc.fleet.fleet_power_circuit.S
   }
 }
 
-fn over_the_strip(effect: gunbc.fleet.fleet_power_circuit.StripCapEffect) -> Bool {
-  let base = known_fleet(psu_a: 1600, carry: 3000)
-  let inputs = gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs {
+data the_ruled_strip: std.decl_ref.DeclarationRef = gunbc.fleet.fleet_power_circuit.surge_strip_beneath_breaker_a.identity
+data another_strip: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "another_strip")
+
+fn with_circuits(base: gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs, circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>, strips: std.types.List<gunbc.fleet.fleet_power_circuit.StripBeneathBreaker>) -> gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs {
+  gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs {
     policy: base.policy, continuous_fraction: base.continuous_fraction, constraint_rows: base.constraint_rows, installed: base.installed,
-    devices: base.devices, circuits: base.circuits, strips: [strip_on_host_a(carry: 1000, effect: effect)], decisions: base.decisions,
+    devices: base.devices, circuits: circuits, strips: strips, decisions: base.decisions,
   }
-  match gunbc.fleet.gpu_cap_policy_derivation.derive_host_caps_with(inputs: inputs, host: host_a) {
+}
+
+fn behind_a_strip(identity: std.decl_ref.DeclarationRef, carry: std.nat.Nat, effect: gunbc.fleet.fleet_power_circuit.StripCapEffect) -> gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs {
+  let base = known_fleet(psu_a: 1600, carry: 3000)
+  with_circuits(base: base, circuits: base.circuits, strips: [strip_on_host_a(identity: identity, carry: carry, effect: effect)])
+}
+
+fn over_the_strip(identity: std.decl_ref.DeclarationRef, effect: gunbc.fleet.fleet_power_circuit.StripCapEffect) -> Bool {
+  match gunbc.fleet.gpu_cap_policy_derivation.derive_host_caps_with(inputs: behind_a_strip(identity: identity, carry: 1000, effect: effect), host: host_a) {
     gunbc.fleet.gpu_cap_policy_derivation.HostSelectionNeedsPolicy { host: _, targets: _, over: _ } => true
     _ => false
   }
 }
 
-test fn a_strip_bounds_caps_unless_a_rostered_ruling_spares_them() -> Bool {
-  over_the_strip(effect: gunbc.fleet.fleet_power_circuit.StripBoundsCaps)
-    && over_the_strip(effect: gunbc.fleet.fleet_power_circuit.StripLowersNoCap { ruled_by: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "not_a_ruling") })
-    && !over_the_strip(effect: gunbc.fleet.fleet_power_circuit.StripLowersNoCap { ruled_by: gunbc.design_ruling.surge_strip_lowers_no_cap_2026_12_27.reference })
+fn spared_by(r: gunbc.design_ruling.DesignRuling) -> gunbc.fleet.fleet_power_circuit.StripCapEffect {
+  gunbc.fleet.fleet_power_circuit.StripLowersNoCap { ruled_by: r.reference }
+}
+
+test fn a_strip_bounds_caps_unless_a_rostered_ruling_that_governs_it_spares_them() -> Bool {
+  over_the_strip(identity: the_ruled_strip, effect: gunbc.fleet.fleet_power_circuit.StripBoundsCaps)
+    && over_the_strip(identity: the_ruled_strip, effect: gunbc.fleet.fleet_power_circuit.StripLowersNoCap { ruled_by: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "not_a_ruling") })
+    && !over_the_strip(identity: the_ruled_strip, effect: spared_by(r: gunbc.design_ruling.surge_strip_lowers_no_cap_2026_12_27))
+}
+
+test fn a_rostered_ruling_about_something_else_does_not_spare_the_caps() -> Bool {
+  over_the_strip(identity: the_ruled_strip, effect: spared_by(r: gunbc.design_ruling.breaker_a_members_and_rating_2026_12_27))
+    && over_the_strip(identity: the_ruled_strip, effect: spared_by(r: gunbc.design_ruling.surge_strip_identity_and_members_2026_12_27))
+    && over_the_strip(identity: another_strip, effect: spared_by(r: gunbc.design_ruling.surge_strip_lowers_no_cap_2026_12_27))
+    && std.algebra.string_contains(
+      s: gunbc.fleet.fleet_power_circuit.strip_text(s: strip_on_host_a(identity: the_ruled_strip, carry: 1000, effect: spared_by(r: gunbc.design_ruling.breaker_a_members_and_rating_2026_12_27))),
+      pattern: "it bounds the caps of its hosts, because the ruling cited to spare them (gunbc.design_ruling::breaker_a_members_and_rating_2026_12_27) governs gunbc.fleet.fleet_power_circuit::breaker_a_circuit and not this strip",
+    )
+}
+
+fn selected_conditions(inputs: gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs) -> std.optional.Optional<std.types.List<gunbc.fleet.gpu_cap_policy_derivation.CapCondition>> {
+  match gunbc.fleet.gpu_cap_policy_derivation.derive_host_caps_with(inputs: inputs, host: host_a) {
+    gunbc.fleet.gpu_cap_policy_derivation.HostCapsSelected { host: _, targets: _, caps: _, allocation: _, conditions: on, receipt: _ } => std.optional.Present { value: on }
+    _ => std.optional.Absent
+  }
+}
+
+test fn a_spared_strip_that_cannot_hold_the_targets_still_says_so_and_conditions_the_cap() -> Bool {
+  let spared = spared_by(r: gunbc.design_ruling.surge_strip_lowers_no_cap_2026_12_27)
+  let small = behind_a_strip(identity: the_ruled_strip, carry: 1000, effect: spared)
+  let large = behind_a_strip(identity: the_ruled_strip, carry: 3000, effect: spared)
+  match selected_conditions(inputs: small) {
+    std.optional.Present { value: on } => on.length() == 1 && any(on, c => match c {
+      gunbc.fleet.gpu_cap_policy_derivation.SparedStripOverloaded { strip: _, over: o } => o.budget == 520 && o.targets == 610
+      _ => false
+    })
+    std.optional.Absent => false
+  }
+    && match selected_conditions(inputs: large) { std.optional.Present { value: on } => on.length() == 0  std.optional.Absent => false }
+    && any(gunbc.fleet.gpu_cap_policy_derivation.limit_lines(inputs: small), l => std.algebra.string_contains(s: l, pattern: "it lowers no cap (") && std.algebra.string_contains(s: l, pattern: "Physically: it does not hold the rule targets of its hosts: "))
+    && any(gunbc.fleet.gpu_cap_policy_derivation.limit_lines(inputs: large), l => std.algebra.string_contains(s: l, pattern: "Physically: it holds every rule target of its hosts: 610 W within "))
+}
+
+fn breaker_in_amperes(amperes: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  let c = circuit_of(carry: 3000)
+  gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+    identity: c.identity, label: c.label, members: c.members, member_draw_bound: c.member_draw_bound, trips: c.trips,
+    rating: gunbc.fleet.fleet_power_circuit.RatingOperatorStated {
+      stated_current: std.measure.ampere(count: amperes),
+      at: gunbc.fleet.fleet_power_circuit.assumed_supply_voltage,
+      power_factor: gunbc.fleet.fleet_power_circuit.assumed_load_power_factor,
+      stated_by: gunbc.design_ruling.breaker_a_members_and_rating_2026_12_27.reference,
+    },
+  }
+}
+
+fn outcome_of_board_a1(inputs: gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs) -> std.types.List<gunbc.fleet.gpu_cap_policy_derivation.DerivedCapOutcome> {
+  flat_map(gunbc.fleet.gpu_cap_policy_derivation.derived_cap_rows_with(inputs: inputs), r => match r.subject {
+    gunbc.fleet.gpu_cap_policy_derivation.IdentifiedDevice { board: b, gpu_uuid: _, control: _ } => if product.placement_supply.physical_asset_identity_eq(a: b, b: board_a1) { [r.outcome] } else { [] as std.types.List<gunbc.fleet.gpu_cap_policy_derivation.DerivedCapOutcome> }
+    gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedCards { reported: _, count: _, reading: _ } => [] as std.types.List<gunbc.fleet.gpu_cap_policy_derivation.DerivedCapOutcome>
+  })
+}
+
+test fn a_cap_that_rests_on_an_assumed_voltage_and_power_factor_is_conditional_and_names_both() -> Bool {
+  let base = known_fleet(psu_a: 1600, carry: 3000)
+  let assumed = outcome_of_board_a1(inputs: with_circuits(base: base, circuits: [breaker_in_amperes(amperes: 30)], strips: []))
+  let read = outcome_of_board_a1(inputs: base)
+  assumed.length() == 1 && all(assumed, o => match o {
+    gunbc.fleet.gpu_cap_policy_derivation.CapDerivedConditionally { cap: c, allocation: _, conditions: on } =>
+      std.measure.watt_count(w: c) == 360 && on.length() == 2
+        && gunbc.fleet.gpu_cap_policy_derivation.outcome_cap_cell(o: o) == "360 W (conditional)"
+        && std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.outcome_reason_cell(o: o), pattern: "fixture_circuit assumes: 120 V (120 V is assumed, not read")
+        && std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.outcome_reason_cell(o: o), pattern: "fixture_circuit assumes: a power factor of 90% (")
+    _ => false
+  })
+    && read.length() == 1 && all(read, o => match o {
+      gunbc.fleet.gpu_cap_policy_derivation.CapDerived { cap: c, allocation: _ } => std.measure.watt_count(w: c) == 360
+      _ => false
+    })
+}
+
+test fn an_over_budget_answer_that_rests_on_assumptions_prints_them() -> Bool {
+  let base = known_fleet(psu_a: 1600, carry: 3000)
+  let assumed = outcome_of_board_a1(inputs: with_circuits(base: base, circuits: [breaker_in_amperes(amperes: 11)], strips: []))
+  let read = outcome_of_board_a1(inputs: known_fleet(psu_a: 1600, carry: 1200))
+  let marked = "[assumed, not read: 120 V; a power factor of 90%]"
+  assumed.length() == 1 && all(assumed, o => std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.outcome_reason_cell(o: o), pattern: marked))
+    && read.length() == 1 && all(read, o => std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.outcome_reason_cell(o: o), pattern: "over budget") && !std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.outcome_reason_cell(o: o), pattern: "assumed"))
+}
+
+test fn lionels_three_unidentified_cards_are_counted_beside_its_zero_identified_boards() -> Bool {
+  let inputs = gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs()
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  gunbc.fleet.gpu_cap_policy_derivation.installed_boards_of(inputs: inputs, host: lionel).length() == 0
+    && gunbc.fleet.gpu_cap_policy_derivation.unidentified_cards_of(inputs: inputs, host: lionel) == 3
+    && std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.host_relation_line(inputs: inputs, h: lionel), pattern: " | 0 | 3 |")
+    && gunbc.fleet.gpu_cap_policy_derivation.unidentified_cards_of(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == 0
 }
 
 test fn the_real_report_names_the_strip_with_its_figures_and_the_ruling_that_spares_caps() -> Bool {
   let md = gunbc.fleet.gpu_cap_policy_derivation.fleet_gpu_cap_report_md_with(inputs: gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs())
-  std.algebra.string_contains(s: md, pattern: "- surge_strip_srv3_srv4: surge strip (10 A, 1200 W at an assumed 120 V), beneath breaker_a, opened 3 times on record; it lowers no cap (gunbc.design_ruling::surge_strip_lowers_no_cap_2026_12_27). Still to read: ")
+  std.algebra.string_contains(s: md, pattern: "- surge_strip_srv3_srv4: surge strip (10 A, 1200 VA at an assumed 120 V, 1080 W at an assumed power factor of 90%), beneath breaker_a, opened 3 times on record; it lowers no cap (gunbc.design_ruling::surge_strip_lowers_no_cap_2026_12_27). Physically: not established whether it holds the rule targets of its hosts: ")
+    && std.algebra.string_contains(s: md, pattern: "| GPU boards, identified | GPU cards, not identified |")
     && std.algebra.string_contains(s: md, pattern: "| breaker_a, surge_strip_srv3_srv4 |")
     && !std.algebra.string_contains(s: md, pattern: "is named on several circuits")
 }

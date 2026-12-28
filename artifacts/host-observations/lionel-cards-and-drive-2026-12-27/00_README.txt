@@ -6,4 +6,4 @@ temps-around-the-stop.csv: part of the temperature log, lines 8474 to 8479, the 
 
 At the time of the stop card 2 was at 42:00.0. The drive has that address since it was fitted, and card 2 is at 43:00.0.
 
-Read by gunbc.fleet.gpu_device_observation, gunbc.fleet.host_power_operating_facts and gunbc.fleet.fleet_host_assembly.
+Read by gunbc.fleet.gpu_device_observation and gunbc.fleet.fleet_host_assembly.

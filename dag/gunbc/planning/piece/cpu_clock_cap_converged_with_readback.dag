@@ -11,6 +11,7 @@ data cpu_clock_cap_converged_with_readback: gunbc.planning.piece.Piece = gunbc.p
   produces: [
     gunbc.planning.piece.creates(module_path: cpu_clock_cap_converge_witness_module),
     gunbc.planning.piece.changes(module_path: "gunbc.fleet.cpu_clock_cap_converge", decl_name: "converge_clock_cap"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.operating_point_converge", decl_name: "converge_point"),
     gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_fan_tier_policy", decl_name: "cpu_clock_cap_desired_state_frontier"),
     gunbc.planning.piece.changes(module_path: "gunbc.fleet.card_limit_reading", decl_name: "cards_against_a_raise"),
     gunbc.planning.piece.changes(module_path: "gunbc.fleet.host_power_limits_check", decl_name: "check_limits"),
@@ -18,6 +19,7 @@ data cpu_clock_cap_converged_with_readback: gunbc.planning.piece.Piece = gunbc.p
   delivers: [],
   needs: [gunbc.planning.piece.circuit_budget_selects_each_hosts_power_point.circuit_budget_selects_each_hosts_power_point.id],
   checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.operating_point_converge_witness", anchor: "a_small_supply_needs_lower_card_limits_and_while_one_of_them_is_missing_nothing_goes_up"),
     gunbc.planning.piece.owed_tests(module_path: cpu_clock_cap_converge_witness_module),
     gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.host_power_limits_check_witness", anchor: "an_active_unit_whose_limit_is_gone_fails"),
     gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.cpu_freq_cap_boot_state_witness", anchor: "every_recorded_host_is_read_holding_under_its_applied_ceiling"),

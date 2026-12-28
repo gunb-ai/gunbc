@@ -40,9 +40,9 @@ data asrock_altrad8ud_srv3_nbd_proxy_ws_dry_run_authority: extdeps.external_auth
   }
 }
 
-data asrock_altrad8ud_1l2t_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)" }
-data asrock_altrad8ud_1l2t_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)" }
-data asrock_altrad8ud_1l2t_lan3: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)" }
+data asrock_altrad8ud_1l2t_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)", management_hold: std.optional.Present { value: extdeps.network.intel_x550.intel_x550_mng_veto } }
+data asrock_altrad8ud_1l2t_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)", management_hold: std.optional.Present { value: extdeps.network.intel_x550.intel_x550_mng_veto } }
+data asrock_altrad8ud_1l2t_lan3: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)", management_hold: std.optional.Present { value: extdeps.network.intel_i210.intel_i210_keep_phy_link_up } }
 
 data asrock_altrad8ud_1l2t_catalog: extdeps.boards.types.BaseboardCatalogRow = extdeps.boards.types.BaseboardCatalogRow {
   model: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
@@ -50,6 +50,7 @@ data asrock_altrad8ud_1l2t_catalog: extdeps.boards.types.BaseboardCatalogRow = e
   vendor: extdeps.vendor.asrock_rack.asrock_rack,
   bmc_firmware: OpenBmc,
   onboard_ethernet_ports: extdeps.boards.types.PortRowsStated { rows: [asrock_altrad8ud_1l2t_lan1, asrock_altrad8ud_1l2t_lan2, asrock_altrad8ud_1l2t_lan3] },
+  rear_panel: asrock_altrad8ud_1l2t_rear_panel,
 }
 
 data asrock_altrad8ud_redfish_system_id: std.types.NonEmptyStr = "system"
@@ -720,16 +721,17 @@ data asrock_altrad8ud_fan_header_current_limit_standing: extdeps.external_author
   read_obligation: "Manual v1.20 states no per-header current limit for FAN1-FAN5. Ground against an ASRock Rack support statement before loading one header with a daisy-chained fan bank.",
 }
 
-type RearIoPort
-  = RearVga
-  | RearLan2TenGbe
-  | RearLan1TenGbeSharedNic
-  | RearUsb3Pair12
-  | RearLan3OneGbe
-  | RearUsb3Pair34
-  | RearIpmiLan
-  | RearUidSwitch
-data asrock_altrad8ud_rear_io_ports: std.types.List<RearIoPort> = [RearVga, RearLan2TenGbe, RearLan1TenGbeSharedNic, RearUsb3Pair12, RearLan3OneGbe, RearUsb3Pair34, RearIpmiLan, RearUidSwitch]
+data asrock_altrad8ud_1l2t_rear_panel: extdeps.boards.types.RearPanel = extdeps.boards.types.RearPanelRead {
+  left_to_right: [
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearVga] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN2" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN1" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN3" }, extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearBmcLan { label: "IPMI" }, extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearButton { label: "UID" }] },
+  ],
+  citation: "manual v1.20 section 1.6, I/O Panel figure and table, page 11",
+}
 
 fn asrock_altrad8ud_function_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch {
   match f {

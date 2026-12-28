@@ -11,22 +11,12 @@ type CoolerTemperatureWindow {
   mean_chip_tenths_celsius: std.nat.Nat
   fan_speed: std.measure.RevolutionsPerMinute
   observed_on: std.types.NonEmptyStr
-  applies_to: std.types.List<product.placement_supply.PhysicalAssetIdentity>
 }
-
-type WindowOnOtherParts { host: product.host_identity.HostIdentity, change: gunbc.fleet.reading_parts.PartsChange }
 
 type CoolerResistanceEstimate {
   assumed_inlet: std.measure.Celsius
   windows: std.types.List<CoolerTemperatureWindow>
   basis: std.types.NonEmptyStr
-}
-
-fn window_on_other_parts(e: CoolerResistanceEstimate) -> WindowOnOtherParts? {
-  flat_map(e.windows, w => match gunbc.fleet.reading_parts.parts_change(applies_to: w.applies_to, installed: gunbc.fleet.fleet_host_assembly.host_installed_components(host: w.host)) {
-    std.optional.Absent => [] as std.types.List<WindowOnOtherParts>
-    std.optional.Present { value: c } => [WindowOnOtherParts { host: w.host, change: c }]
-  }).first()
 }
 
 fn window_resistance(w: CoolerTemperatureWindow, inlet: std.measure.Celsius) -> std.measure.MillikelvinPerWatt? {
@@ -66,7 +56,7 @@ fn estimated_resistance(e: CoolerResistanceEstimate) -> std.measure.MillikelvinP
 
 type HostCoolerCandidates
   = CoolerInstalled { source: CoolerLawSource }
-  | CoolerInferredFromFanSpeed { source: CoolerLawSource, fan_readings: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr, label_may_say: std.types.List<CoolerLawSource> }
+  | CoolerInferredFromFanSpeed { source: CoolerLawSource, fan_readings: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
   | CoolerOneOf { candidates: std.types.List<CoolerLawSource>, unresolved_because: std.types.NonEmptyStr, evidence: std.types.List<std.types.NonEmptyStr> }
 
 type CoolerIdentityStanding
@@ -77,7 +67,7 @@ type CoolerIdentityStanding
 fn cooler_identity_standing(cooler: HostCoolerCandidates) -> CoolerIdentityStanding {
   match cooler {
     CoolerInstalled { source: _ } => CoolerIdentityStated
-    CoolerInferredFromFanSpeed { source: _, fan_readings: f, read_obligation: o, label_may_say: _ } => CoolerIdentityInferred { from: f, read_obligation: o }
+    CoolerInferredFromFanSpeed { source: _, fan_readings: f, read_obligation: o } => CoolerIdentityInferred { from: f, read_obligation: o }
     CoolerOneOf { candidates: _, unresolved_because: b, evidence: _ } => CoolerIdentityUndecided { because: b }
   }
 }
@@ -100,8 +90,8 @@ data noctua_windows_2026_12_27: std.types.NonEmptyStr = "120 samples over 22 min
 data nh_d9_amp_4926_resistance_estimate: CoolerResistanceEstimate = CoolerResistanceEstimate {
   assumed_inlet: std.measure.celsius(count: 20),
   windows: [
-    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, mean_package_power: std.measure.milliwatt(count: 38300), mean_chip_tenths_celsius: 434, fan_speed: std.measure.rpm(2400), observed_on: noctua_windows_2026_12_27, applies_to: gunbc.fleet.reading_parts.srv1_parts_2026_12_27 },
-    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, mean_package_power: std.measure.milliwatt(count: 35200), mean_chip_tenths_celsius: 375, fan_speed: std.measure.rpm(800), observed_on: noctua_windows_2026_12_27, applies_to: gunbc.fleet.reading_parts.srv2_parts_2026_12_27 },
+    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, mean_package_power: std.measure.milliwatt(count: 38300), mean_chip_tenths_celsius: 434, fan_speed: std.measure.rpm(2400), observed_on: noctua_windows_2026_12_27 },
+    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, mean_package_power: std.measure.milliwatt(count: 35200), mean_chip_tenths_celsius: 375, fan_speed: std.measure.rpm(800), observed_on: noctua_windows_2026_12_27 },
   ],
   basis: "an estimate, not a rating: the whole chip-over-inlet rise divided by package power, with an inlet assumed cool because none is read (a warmer inlet would make the cooler better than this), the worse of the two hosts used for both. The slope inside each window is not used: the load moved too little to give one" as std.types.NonEmptyStr,
 }
@@ -116,8 +106,6 @@ data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerResistanceEstimated {
 
 data a38_law_source: CoolerLawSource = FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a38_resistance_curve, fan_count: 1 }
 
-data a26_law_source: CoolerLawSource = FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a26_resistance_curve, fan_count: 1 }
-
 data cooler_label_obligation: std.types.NonEmptyStr = "inferred from the fan's speed, not read from a label: read the model on the cooler" as std.types.NonEmptyStr
 
 data a50_law_source: CoolerLawSource = FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a50_resistance_curve, fan_count: 1 }
@@ -126,11 +114,10 @@ data ken_a38_by_fan_speed: HostCoolerCandidates = CoolerInferredFromFanSpeed {
   source: a38_law_source,
   fan_readings: "about 11,100 rpm on 2026-12-06, which neither the A26's nor the A50's fan (8000 rpm each) reaches; 2000 rpm at 20 % duty on 2026-12-27, 13 % under the A38 fan's published 2300" as std.types.NonEmptyStr,
   read_obligation: cooler_label_obligation,
-  label_may_say: [a26_law_source],
 }
 
 fn w1_by_fan_speed(fan_readings: std.types.NonEmptyStr) -> HostCoolerCandidates {
-  CoolerInferredFromFanSpeed { source: w1_law_source, fan_readings: fan_readings, read_obligation: cooler_label_obligation, label_may_say: [] }
+  CoolerInferredFromFanSpeed { source: w1_law_source, fan_readings: fan_readings, read_obligation: cooler_label_obligation }
 }
 
 data w1_not_nh_d9_reading: std.types.NonEmptyStr = "FAN1 2600 rpm at 22 % duty, 2026-12-27, as on the hosts known to carry the W1; the NH-D9's NF-A9 HS-PWM would turn about 650 rpm there and tops out near 2500" as std.types.NonEmptyStr
@@ -153,24 +140,8 @@ data fleet_cpu_cooling_subjects: std.types.List<HostCpuCoolingSubject> = [
 fn candidate_sources(cooler: HostCoolerCandidates) -> std.types.List<CoolerLawSource> {
   match cooler {
     CoolerInstalled { source: s } => [s]
-    CoolerInferredFromFanSpeed { source: s, fan_readings: _, read_obligation: _, label_may_say: _ } => [s]
+    CoolerInferredFromFanSpeed { source: s, fan_readings: _, read_obligation: _ } => [s]
     CoolerOneOf { candidates: c, unresolved_because: _, evidence: _ } => c
-  }
-}
-
-fn other_labels(cooler: HostCoolerCandidates) -> std.types.List<CoolerLawSource> {
-  match cooler {
-    CoolerInferredFromFanSpeed { source: _, fan_readings: _, read_obligation: _, label_may_say: o } => o
-    CoolerInstalled { source: _ } => [] as std.types.List<CoolerLawSource>
-    CoolerOneOf { candidates: _, unresolved_because: _, evidence: _ } => [] as std.types.List<CoolerLawSource>
-  }
-}
-
-fn cooler_source_model(source: CoolerLawSource) -> std.types.NonEmptyStr {
-  match source {
-    FromPublishedCurve { curve: c, fan_count: _ } => c.cooler.model
-    FromRatedPowerOnly { cooler: c, fan: _, fan_count: _ } => c.model
-    CoolerResistanceEstimated { cooler_model: m, fan: _, fan_count: _, estimate: _, read_obligation: _ } => m
   }
 }
 

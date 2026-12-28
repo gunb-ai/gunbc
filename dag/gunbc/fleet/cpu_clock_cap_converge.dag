@@ -2,13 +2,13 @@ module gunbc.fleet.cpu_clock_cap_converge
 
 
 type DesiredClock
-  = ClockWanted { ceiling: std.measure.Hertz, boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr> }
+  = ClockWanted { ceiling: std.measure.Hertz, boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr> }
   | NoClockAnswer
   | NoPlanForHost { cause: String }
 
 data a_higher_clock_waits_for: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.planning.piece.fleet_operating_envelope_selection", decl_name: "fleet_operating_envelope_selection")
 
-fn clock_within_record(fits: std.measure.Hertz, boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr>, on_record: std.measure.Hertz?) -> DesiredClock {
+fn clock_within_record(fits: std.measure.Hertz, boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr>, on_record: std.measure.Hertz?) -> DesiredClock {
   match on_record {
     std.optional.Absent => NoPlanForHost { cause: join(["the plan allows ", mhz_text(h: fits), ", and no clock is on record for this host, so this may be a raise; that waits for ", std.decl_ref.declaration_ref_display_key(ref: a_higher_clock_waits_for)], "") }
     std.optional.Present { value: held } =>
@@ -22,20 +22,17 @@ fn clock_within_record(fits: std.measure.Hertz, boost: gunbc.fleet.fleet_cpu_hea
   }
 }
 
-fn desired_clock_of(pick: gunbc.fleet.circuit_power_plan.HostClockPick, on_record: std.measure.Hertz?) -> DesiredClock {
-  match pick {
-    gunbc.fleet.circuit_power_plan.ClockPicked { clock: c, boost: b, fan_duty: _, notes: ns } => match b {
-      gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn => NoPlanForHost { cause: join(["the plan picked ", mhz_text(h: c), " with boost on, and this step only sets clocks with boost off"], "") }
-      gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff => clock_within_record(fits: c, boost: b, notes: ns, on_record: on_record)
-      gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch => clock_within_record(fits: c, boost: b, notes: ns, on_record: on_record)
+fn desired_clock_of(point: gunbc.fleet.circuit_power_plan.HostPoint, on_record: std.measure.Hertz?) -> DesiredClock {
+  match point {
+    gunbc.fleet.circuit_power_plan.HostNotInThePlan => NoClockAnswer
+    gunbc.fleet.circuit_power_plan.PointRefused { cause: c } => NoPlanForHost { cause: c }
+    gunbc.fleet.circuit_power_plan.PointPlanned { machine: m } => {
+      let clock = m.processor.clock
+      let boost = m.processor.processor.boost
+      let notes = [gunbc.fleet.power_rule_figures.processor_flat_share.taken_from]
+      clock_within_record(fits: clock, boost: boost, notes: notes, on_record: on_record)
     }
-    gunbc.fleet.circuit_power_plan.NoPolicyClock => NoClockAnswer
-    gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } => NoPlanForHost { cause: c }
   }
-}
-
-fn desired_clock(host: product.host_identity.HostIdentity) -> DesiredClock {
-  desired_clock_of(pick: gunbc.fleet.circuit_power_plan.host_clock_pick(host: host), on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host))
 }
 
 data boost_off_lines: std.types.List<std.types.NonEmptyStr> = [
@@ -55,43 +52,24 @@ fn clock_cap_script(clock: std.measure.Hertz) -> String {
   ], "")
 }
 
-fn clock_cap_script_file(clock: std.measure.Hertz) -> gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
-  gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
-    subject: "the CPU clock cap script",
-    path: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_script_path as String as std.types.FilePath,
-    scope: gunbc.file_access.FileTreeScope { root_path: "/usr/local/sbin" as std.types.NonEmptyStr },
-    content: clock_cap_script(clock: clock),
-    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteExecuteWorldRead,
-    validation: gunbc.typed_remote_file_write.NoValidation,
+fn clock_cap_files(clock: std.measure.Hertz) -> gunbc.fleet.host_boot_script_step.BootScriptFiles {
+  gunbc.fleet.host_boot_script_step.BootScriptFiles {
+    script: gunbc.fleet.host_boot_script_step.root_script_file(subject: "the CPU clock cap script" as std.types.NonEmptyStr, path: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_script_path, content: clock_cap_script(clock: clock)),
+    unit: gunbc.fleet.host_boot_script_step.boot_unit_file(
+      subject: "the unit that restores the CPU clock cap at boot" as std.types.NonEmptyStr,
+      path: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_path,
+      unit: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_for(description: "Cap the CPU clock (gunbc.fleet.cpu_clock_cap_converge)" as std.types.NonEmptyStr),
+    ),
+    unit_name: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_name,
   }
 }
-
-fn clock_cap_unit_file() -> gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
-  gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
-    subject: "the unit that restores the CPU clock cap at boot",
-    path: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_path as String as std.types.FilePath,
-    scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope,
-    content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_for(description: "Cap the CPU clock (gunbc.fleet.cpu_clock_cap_converge)" as std.types.NonEmptyStr)),
-    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
-    validation: gunbc.typed_remote_file_write.NoValidation,
-  }
-}
-
-type FileStanding
-  = FileAsWanted { written: Bool }
-  | FileNotSettled { cause: String }
 
 type ClockLegs { values: gunbc.host_command_binding.HostLeg, entries: gunbc.host_command_binding.HostLeg }
 
 type ClockCapLegs {
   read_before: fn() -> ClockLegs
-  cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>
-  read_cards: fn() -> gunbc.fleet.card_limit_reading.CardLimitLegs
-  write_script: fn(std.measure.Hertz) -> FileStanding
-  write_unit: fn() -> FileStanding
-  reload_manager: fn() -> gunbc.host_command_binding.HostLeg
-  enable_unit: fn() -> gunbc.host_command_binding.HostLeg
-  run_script: fn() -> gunbc.host_command_binding.HostLeg
+  against_a_raise: fn() -> std.types.List<String>
+  boot_script: fn(std.measure.Hertz) -> gunbc.fleet.host_boot_script_step.BootScriptLegs
   read_after: fn() -> ClockLegs
 }
 
@@ -124,19 +102,17 @@ fn maxima_text(maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum
   ], "")
 }
 
-fn boost_is(boost: extdeps.linux.cpufreq.CpufreqBoost, wanted: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch) -> Bool {
+fn boost_is(boost: extdeps.linux.cpufreq.CpufreqBoost, wanted: gunbc.fleet.power_rule_parts.CpuBoostSwitch) -> Bool {
   match wanted {
-    gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff => match boost { extdeps.linux.cpufreq.BoostDisabled => true  _ => false }
-    gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn => match boost { extdeps.linux.cpufreq.BoostEnabled => true  _ => false }
-    gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch => match boost { extdeps.linux.cpufreq.BoostEnabled => false  _ => true }
+    gunbc.fleet.power_rule_parts.BoostSwitchedOff => match boost { extdeps.linux.cpufreq.BoostDisabled => true  _ => false }
+    gunbc.fleet.power_rule_parts.NoBoostSwitch => match boost { extdeps.linux.cpufreq.BoostEnabled => false  _ => true }
   }
 }
 
-fn wanted_boost_text(b: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch) -> String {
+fn wanted_boost_text(b: gunbc.fleet.power_rule_parts.CpuBoostSwitch) -> String {
   match b {
-    gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff => "boost off"
-    gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn => "boost on"
-    gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch => "boost not on"
+    gunbc.fleet.power_rule_parts.BoostSwitchedOff => "boost off"
+    gunbc.fleet.power_rule_parts.NoBoostSwitch => "boost not on"
   }
 }
 
@@ -144,7 +120,7 @@ fn raises(maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>, cl
   any(maxima, m => std.measure.hertz_count(h: m.maximum) < std.measure.hertz_count(h: clock))
 }
 
-fn holds(maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>, boost: extdeps.linux.cpufreq.CpufreqBoost, clock: std.measure.Hertz, wanted: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch) -> Bool {
+fn holds(maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>, boost: extdeps.linux.cpufreq.CpufreqBoost, clock: std.measure.Hertz, wanted: gunbc.fleet.power_rule_parts.CpuBoostSwitch) -> Bool {
   maxima.length() > 0
     && all(maxima, m => std.measure.hertz_count(h: m.maximum) == std.measure.hertz_count(h: clock))
     && boost_is(boost: boost, wanted: wanted)
@@ -226,15 +202,6 @@ fn refused(stage: String, cause: String, notes: std.types.List<String>) -> Clock
   ClockCapRun { outcome: ClockCapRefused { stage: stage as std.types.NonEmptyStr, cause: cause }, notes: notes }
 }
 
-fn step_failure(stage: String, leg: gunbc.host_command_binding.HostLeg) -> ClockCapOutcome? {
-  match leg {
-    gunbc.host_command_binding.LegNotDispatched { reason: r } => std.optional.Present { value: ClockCapRefused { stage: stage as std.types.NonEmptyStr, cause: concat("never sent: ", r) } }
-    gunbc.host_command_binding.LegUnanswered { cause: c } => std.optional.Present { value: ClockCapUnconfirmed { stage: stage as std.types.NonEmptyStr, cause: concat("sent, but no answer came back, so it may have run: ", c) } }
-    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } =>
-      if x == 0 { none } else { std.optional.Present { value: ClockCapRefused { stage: stage as std.types.NonEmptyStr, cause: join(["exited ", to_string(x), ": ", o, " ", e], "") } } }
-  }
-}
-
 fn converge_clock_cap(wanted: DesiredClock, legs: ClockCapLegs) -> ClockCapRun {
   let read_before = legs.read_before
   match read_clock(legs: read_before()) {
@@ -256,20 +223,19 @@ fn converge_clock_cap(wanted: DesiredClock, legs: ClockCapLegs) -> ClockCapRun {
   }
 }
 
-type ClockToSet { clock: std.measure.Hertz, boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch, boot: gunbc.host.host_boot_id.HostBootId }
+type ClockToSet { clock: std.measure.Hertz, boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch, boot: gunbc.host.host_boot_id.HostBootId }
 
 fn admit_clock(aim: ClockToSet, maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>, boost: extdeps.linux.cpufreq.CpufreqBoost, notes: std.types.List<String>, legs: ClockCapLegs) -> ClockCapRun {
   let against = if raises(maxima: maxima, clock: aim.clock) {
-    let read_cards = legs.read_cards
-    let cards = read_cards()
-    gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: legs.cards, nvidia: cards.nvidia, amd: cards.amd)
+    let against_a_raise = legs.against_a_raise
+    against_a_raise()
   } else {
     [] as std.types.List<String>
   }
   if against.length() > 0 {
     refused(
-      stage: "check the card limits before raising the clock",
-      cause: join([join(against, "; "), "; the plan counts every card at its approved limit, so the clock was left at ", maxima_text(maxima: maxima, boost: boost)], ""),
+      stage: "check what a higher clock depends on",
+      cause: join([join(against, "; "), "; the clock was left at ", maxima_text(maxima: maxima, boost: boost)], ""),
       notes: notes,
     )
   } else {
@@ -278,45 +244,22 @@ fn admit_clock(aim: ClockToSet, maxima: std.types.List<extdeps.linux.cpufreq.Cpu
 }
 
 fn apply_clock(aim: ClockToSet, in_place: Bool, notes: std.types.List<String>, legs: ClockCapLegs) -> ClockCapRun {
-  let write_script = legs.write_script
-  match write_script(aim.clock) {
-    FileNotSettled { cause: c } => refused(stage: "write the script", cause: c, notes: notes)
-    FileAsWanted { written: _ } => {
-      let done = apply_written_script(aim: aim, in_place: in_place, notes: notes, legs: legs)
-      if outcome_holds(o: done.outcome) { done } else { ClockCapRun { outcome: done.outcome, notes: concat(done.notes, [script_left_behind(clock: aim.clock)]) } }
+  let boot_script = legs.boot_script
+  let left_behind = concat(notes, [script_left_behind(clock: aim.clock)])
+  match gunbc.fleet.host_boot_script_step.boot_script_stop(legs: boot_script(aim.clock), in_place: in_place) {
+    std.optional.Present { value: stop } => ClockCapRun {
+      outcome: if stop.may_have_run { ClockCapUnconfirmed { stage: stop.stage as std.types.NonEmptyStr, cause: stop.cause } } else { ClockCapRefused { stage: stop.stage as std.types.NonEmptyStr, cause: stop.cause } },
+      notes: if stop.script_written { left_behind } else { notes },
+    }
+    std.optional.Absent => {
+      let done = read_back(aim: aim, applied: !in_place, notes: notes, legs: legs)
+      if outcome_holds(o: done.outcome) { done } else { ClockCapRun { outcome: done.outcome, notes: left_behind } }
     }
   }
 }
 
 fn script_left_behind(clock: std.measure.Hertz) -> String {
   join(["the script on the host now asks for ", mhz_text(h: clock), "; if its unit is already enabled, the next boot applies that clock and nothing reads it back"], "")
-}
-
-fn apply_written_script(aim: ClockToSet, in_place: Bool, notes: std.types.List<String>, legs: ClockCapLegs) -> ClockCapRun {
-  let write_unit = legs.write_unit
-  match write_unit() {
-    FileNotSettled { cause: c } => refused(stage: "write the unit", cause: c, notes: notes)
-    FileAsWanted { written: unit_written } => match unit_registered(unit_written: unit_written, legs: legs) {
-      std.optional.Present { value: failure } => ClockCapRun { outcome: failure, notes: notes }
-      std.optional.Absent => if in_place { read_back(aim: aim, applied: false, notes: notes, legs: legs) } else {
-        let run_script = legs.run_script
-        match step_failure(stage: "run the script", leg: run_script()) {
-          std.optional.Present { value: failure } => ClockCapRun { outcome: failure, notes: notes }
-          std.optional.Absent => read_back(aim: aim, applied: true, notes: notes, legs: legs)
-        }
-      }
-    }
-  }
-}
-
-fn unit_registered(unit_written: Bool, legs: ClockCapLegs) -> ClockCapOutcome? {
-  let reload_manager = legs.reload_manager
-  let enable_unit = legs.enable_unit
-  let reloaded = if unit_written { step_failure(stage: "reload systemd", leg: reload_manager()) } else { none }
-  match reloaded {
-    std.optional.Present { value: failure } => std.optional.Present { value: failure }
-    std.optional.Absent => step_failure(stage: "enable the unit at boot", leg: enable_unit())
-  }
 }
 
 fn read_back(aim: ClockToSet, applied: Bool, notes: std.types.List<String>, legs: ClockCapLegs) -> ClockCapRun {
@@ -361,74 +304,3 @@ fn outcome_text(o: ClockCapOutcome) -> String {
 }
 
 fn run_text(r: ClockCapRun) -> String { join(concat([outcome_text(o: r.outcome)], r.notes), "\n") }
-
-fn elevated(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, argv: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
-  gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.runner.runner_host_file_converge.run_fleet_host_leg(subject: subject, context: context, leg: gunbc.runner.runner_host_file_converge.LegElevated { command: argv }))
-}
-
-fn file_standing(outcome: gunbc.runner.runner_host_file_converge.FleetHostFileOutcome) -> FileStanding {
-  match outcome {
-    gunbc.runner.runner_host_file_converge.HostFileLeftInPlace => FileAsWanted { written: false }
-    gunbc.runner.runner_host_file_converge.HostFileConvergedByWrite { converged: _ } => FileAsWanted { written: true }
-    gunbc.runner.runner_host_file_converge.HostFileWriteRefused { step: s, reason: r } => FileNotSettled { cause: join([s, ": ", r], "") }
-    gunbc.runner.runner_host_file_converge.HostFileNotAttempted { reason: r } => FileNotSettled { cause: r }
-    gunbc.runner.runner_host_file_converge.HostFileNotAppliedObserveOnly => FileNotSettled { cause: "observed only, not written" }
-  }
-}
-
-fn install(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, file: gunbc.runner.runner_host_file_converge.FleetHostFileDesired) -> FileStanding {
-  file_standing(outcome: gunbc.runner.runner_host_file_converge.fleet_host_file_result(
-    subject: subject, context: context,
-    mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply,
-    privilege: gunbc.runner.runner_host_file_converge.observe_fleet_host_administrator_privilege(subject: subject, context: context),
-    file: file,
-  ).outcome)
-}
-
-fn host_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> ClockCapLegs {
-  let cards = gunbc.fleet.card_limit_reading.expected_cards(host: subject.host)
-  ClockCapLegs {
-    read_before: fn() { clock_legs(run: fn(argv) { elevated(subject: subject, context: context, argv: argv) }) },
-    cards: cards,
-    read_cards: fn() { gunbc.fleet.card_limit_reading.read_card_limits(cards: cards, run: fn(argv) { elevated(subject: subject, context: context, argv: argv) }) },
-    write_script: fn(clock) { install(subject: subject, context: context, file: clock_cap_script_file(clock: clock)) },
-    write_unit: fn() { install(subject: subject, context: context, file: clock_cap_unit_file()) },
-    reload_manager: fn() { elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()) },
-    enable_unit: fn() { elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_enable_argv(unit: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_name)) },
-    run_script: fn() { elevated(subject: subject, context: context, argv: [gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_script_path as String]) },
-    read_after: fn() { clock_legs(run: fn(argv) { elevated(subject: subject, context: context, argv: argv) }) },
-  }
-}
-
-data cpu_clock_cap_receipt_path: String = "target/cpu-clock-cap-converge-receipt.txt"
-
-data cpu_clock_cap_attempt_raw: String = "cpu-clock-cap-converge-ci"
-
-fn converge_host(host: product.host_identity.HostIdentity) -> ClockCapRun {
-  match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host) {
-    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => refused(stage: "reach the host", cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why), notes: [])
-    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
-      match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: cpu_clock_cap_attempt_raw) {
-        gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => refused(stage: "fleet ssh", cause: c, notes: [])
-        gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
-          converge_clock_cap(wanted: desired_clock(host: host), legs: host_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: host, target: t }, context: context))
-      }
-  }
-}
-
-fn cpu_clock_cap_converge_ci_wet() -> std.process.ProcessExit {
-  match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_read() {
-    gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: why } => std.process.exit_failure(reason: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_refusal_line(reason: why))
-    gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: _, subject_host: raw } => match gunbc.hostname_allocation.registered_host_handle(raw: raw) {
-      std.optional.Absent => std.process.exit_failure(reason: "cpu_clock_cap_converge: the dispatch must name a registered machine")
-      std.optional.Present { value: host } => {
-        let run = converge_host(host: host)
-        let body = join(["cpu_clock_cap_converge host=", raw, " probed_at=", gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at()) as String, "\n", run_text(r: run), "\n"], "")
-        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: cpu_clock_cap_receipt_path, content: body)
-        if !w.success { std.process.exit_failure(reason: join(["cpu_clock_cap_converge: the receipt could not be written: ", w.error, "\n", body], "")) }
-        else if outcome_holds(o: run.outcome) { std.process.ExitSuccess }
-        else { std.process.exit_failure(reason: body) }
-      }
-    }
-  }
-}

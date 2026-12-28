@@ -1,0 +1,17 @@
+module test.claim.frontend_eval_comparison_wet_witness
+
+
+test fn both_models_answer_one_task_of_each_family() -> std.process.ProcessExit {
+  match gunbc.frontend_eval.comparison_run.run_sample(model: gunbc.frontend_eval.comparison.FlashNext) {
+    std.process.ExitSuccess => gunbc.frontend_eval.comparison_run.run_sample(model: gunbc.frontend_eval.comparison.Qwen4Compact)
+    std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
+  }
+}
+
+test fn flash_next_answers_every_comparison_task() -> std.process.ProcessExit {
+  gunbc.frontend_eval.comparison_run.run_model(model: gunbc.frontend_eval.comparison.FlashNext)
+}
+
+test fn qwen4_compact_answers_every_comparison_task() -> std.process.ProcessExit {
+  gunbc.frontend_eval.comparison_run.run_model(model: gunbc.frontend_eval.comparison.Qwen4Compact)
+}

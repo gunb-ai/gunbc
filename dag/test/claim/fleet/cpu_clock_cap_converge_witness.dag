@@ -32,12 +32,12 @@ fn altra(khz: String) -> String { concat(altra_without_boot(khz: khz), boot_line
 
 fn altra_on(khz: String, boot: String) -> String { concat(altra_without_boot(khz: khz), boot_line(boot: boot)) }
 
-fn wanted_clock(megahertz: std.nat.Nat, boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch) -> gunbc.fleet.cpu_clock_cap_converge.DesiredClock {
+fn wanted_clock(megahertz: std.nat.Nat, boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch) -> gunbc.fleet.cpu_clock_cap_converge.DesiredClock {
   gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: std.measure.hertz(count: megahertz * 1000000), boost: boost, notes: ["a note of the plan" as std.types.NonEmptyStr] }
 }
 
-fn mhz(n: std.nat.Nat) -> gunbc.fleet.cpu_clock_cap_converge.DesiredClock { wanted_clock(megahertz: n, boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff) }
-fn altra_mhz(n: std.nat.Nat) -> gunbc.fleet.cpu_clock_cap_converge.DesiredClock { wanted_clock(megahertz: n, boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch) }
+fn mhz(n: std.nat.Nat) -> gunbc.fleet.cpu_clock_cap_converge.DesiredClock { wanted_clock(megahertz: n, boost: gunbc.fleet.power_rule_parts.BoostSwitchedOff) }
+fn altra_mhz(n: std.nat.Nat) -> gunbc.fleet.cpu_clock_cap_converge.DesiredClock { wanted_clock(megahertz: n, boost: gunbc.fleet.power_rule_parts.NoBoostSwitch) }
 
 data entries_with_boost: String = "/sys/devices/system/cpu/cpufreq/policy0\n/sys/devices/system/cpu/cpufreq/policy1\n/sys/devices/system/cpu/cpufreq/boost\n"
 data entries_without_boost: String = "/sys/devices/system/cpu/cpufreq/policy0\n/sys/devices/system/cpu/cpufreq/policy1\n"
@@ -50,51 +50,41 @@ fn read_of(values: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.cpu_clock_
   gunbc.fleet.cpu_clock_cap_converge.ClockLegs { values: values, entries: ok(stdout: if has_boost { entries_with_boost } else { entries_without_boost }) }
 }
 
-fn cards_as_read(milliwatt_text: String) -> gunbc.fleet.card_limit_reading.CardLimitLegs {
-  gunbc.fleet.card_limit_reading.CardLimitLegs { nvidia: ok(stdout: if milliwatt_text == "" { "" } else { join(["GPU-one, 00000000:C1:00.0, ", milliwatt_text, "\n"], "") }), amd: ok(stdout: "") }
-}
-
-fn one_card(approved: std.measure.Watt?) -> std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard> {
-  [gunbc.fleet.card_limit_reading.ExpectedCard {
-    name: "one",
-    address: gunbc.fleet.card_limit_reading.NvidiaCard { uuid: std.optional.Present { value: "GPU-one" as std.types.NonEmptyStr }, pci: "0000:c1:00.0" as extdeps.pci.identity.PciAddress },
-    approved: approved,
-  }]
-}
-
-fn legs_read(before: gunbc.fleet.cpu_clock_cap_converge.ClockLegs, after: gunbc.fleet.cpu_clock_cap_converge.ClockLegs, run: gunbc.host_command_binding.HostLeg, cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>, card_watts: String) -> gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs {
+fn legs_read(before: gunbc.fleet.cpu_clock_cap_converge.ClockLegs, after: gunbc.fleet.cpu_clock_cap_converge.ClockLegs, run: gunbc.host_command_binding.HostLeg, objections: std.types.List<String>) -> gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs {
   gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs {
     read_before: fn() { before },
-    cards: cards,
-    read_cards: fn() { cards_as_read(milliwatt_text: card_watts) },
-    write_script: fn(clock) { gunbc.fleet.cpu_clock_cap_converge.FileAsWanted { written: true } },
-    write_unit: fn() { gunbc.fleet.cpu_clock_cap_converge.FileAsWanted { written: true } },
-    reload_manager: fn() { ok(stdout: "") },
-    enable_unit: fn() { ok(stdout: "") },
-    run_script: fn() { run },
+    against_a_raise: fn() { objections },
+    boot_script: fn(clock) { gunbc.fleet.host_boot_script_step.BootScriptLegs {
+      write_script: fn() { gunbc.fleet.host_boot_script_step.FileAsWanted { written: true } },
+      write_unit: fn() { gunbc.fleet.host_boot_script_step.FileAsWanted { written: true } },
+      reload_manager: fn() { ok(stdout: "") },
+      enable_unit: fn() { ok(stdout: "") },
+      run_script: fn() { run },
+    } },
     read_after: fn() { after },
   }
 }
 
 fn legs(before: gunbc.host_command_binding.HostLeg, after: gunbc.host_command_binding.HostLeg, run: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs {
-  legs_read(before: read_of(values: before), after: read_of(values: after), run: run, cards: [], card_watts: "")
+  legs_read(before: read_of(values: before), after: read_of(values: after), run: run, objections: [])
 }
 
-fn no_writes(before: gunbc.fleet.cpu_clock_cap_converge.ClockLegs, cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>, card_watts: String) -> gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs {
+fn no_writes(before: gunbc.fleet.cpu_clock_cap_converge.ClockLegs, objections: std.types.List<String>) -> gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs {
   gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs {
     read_before: fn() { before },
-    cards: cards,
-    read_cards: fn() { cards_as_read(milliwatt_text: card_watts) },
-    write_script: fn(clock) { gunbc.fleet.cpu_clock_cap_converge.FileNotSettled { cause: "a write was attempted" } },
-    write_unit: fn() { gunbc.fleet.cpu_clock_cap_converge.FileNotSettled { cause: "a write was attempted" } },
-    reload_manager: fn() { bad() },
-    enable_unit: fn() { bad() },
-    run_script: fn() { bad() },
+    against_a_raise: fn() { objections },
+    boot_script: fn(clock) { gunbc.fleet.host_boot_script_step.BootScriptLegs {
+      write_script: fn() { gunbc.fleet.host_boot_script_step.FileNotSettled { cause: "a write was attempted" } },
+      write_unit: fn() { gunbc.fleet.host_boot_script_step.FileNotSettled { cause: "a write was attempted" } },
+      reload_manager: fn() { bad() },
+      enable_unit: fn() { bad() },
+      run_script: fn() { bad() },
+    } },
     read_after: fn() { read_of(values: bad()) },
   }
 }
 
-fn no_writes_allowed(before: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs { no_writes(before: read_of(values: before), cards: [], card_watts: "") }
+fn no_writes_allowed(before: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs { no_writes(before: read_of(values: before), objections: []) }
 
 fn said(wanted: gunbc.fleet.cpu_clock_cap_converge.DesiredClock, l: gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs) -> String {
   gunbc.fleet.cpu_clock_cap_converge.run_text(r: gunbc.fleet.cpu_clock_cap_converge.converge_clock_cap(wanted: wanted, legs: l))
@@ -209,22 +199,19 @@ fn wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.DesiredClock) -> std.nat.Nat
 
 fn at_mhz(n: std.nat.Nat) -> std.measure.Hertz? { std.optional.Present { value: std.measure.hertz(count: n * 1000000) } }
 
-fn picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch) -> gunbc.fleet.circuit_power_plan.HostClockPick {
-  gunbc.fleet.circuit_power_plan.ClockPicked { clock: std.measure.hertz(count: 1500000000), boost: boost, fan_duty: std.measure.percent(count: 20), notes: [] }
+fn planned_at_2000() -> gunbc.fleet.circuit_power_plan.HostPoint {
+  test.fixture.power_machine.point_of(parts: test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [], supply: 1000))
 }
 
-test fn the_wanted_clock_is_the_plans_pick_for_the_host() -> Bool {
-  match wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff), on_record: at_mhz(n: 1500))) {
-    std.optional.Present { value: n } => n == 1500
+test fn the_wanted_clock_is_the_plans_clock_for_the_host() -> Bool {
+  match wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(point: planned_at_2000(), on_record: at_mhz(n: 2400))) {
+    std.optional.Present { value: n } => n == 2000
     std.optional.Absent => false
-  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: gunbc.fleet.circuit_power_plan.NoPolicyClock, on_record: at_mhz(n: 1500)) {
+  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(point: gunbc.fleet.circuit_power_plan.HostNotInThePlan, on_record: at_mhz(n: 1500)) {
     gunbc.fleet.cpu_clock_cap_converge.NoClockAnswer => true
     _ => false
-  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: "no plan" }, on_record: at_mhz(n: 1500)) {
+  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(point: gunbc.fleet.circuit_power_plan.PointRefused { cause: "no plan" }, on_record: at_mhz(n: 1500)) {
     gunbc.fleet.cpu_clock_cap_converge.NoPlanForHost { cause: c } => c == "no plan"
-    _ => false
-  } && match gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOn), on_record: at_mhz(n: 1500)) {
-    gunbc.fleet.cpu_clock_cap_converge.NoPlanForHost { cause: c } => contains(c, "with boost on")
     _ => false
   }
 }
@@ -237,27 +224,9 @@ fn notes_of(d: gunbc.fleet.cpu_clock_cap_converge.DesiredClock) -> String {
 }
 
 test fn a_clock_above_the_one_on_record_is_not_written_and_waits_for_the_envelope_selection() -> Bool {
-  let ken = gunbc.fleet.fleet_host_identity.operator_host_e2d4b7
-  let wanted = gunbc.fleet.cpu_clock_cap_converge.desired_clock(host: ken)
-  let expected = gunbc.fleet.host_power_limits_check.expected_clock(host: ken)
+  let wanted = gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(point: planned_at_2000(), on_record: at_mhz(n: 1500))
   wanted_mhz(d: wanted) == std.optional.Present { value: 1500 }
     && contains(notes_of(d: wanted), "allow 2000 MHz; a clock above the 1500 MHz on record waits for gunbc.planning.piece.fleet_operating_envelope_selection")
-    && match expected {
-      gunbc.fleet.host_power_limits_check.ClockShouldBe { clock: c, boost: _, notes: _ } => std.measure.hertz_count(h: c) == 1500000000
-      _ => false
-    }
-}
-
-test fn a_clock_below_the_one_on_record_is_written_as_picked() -> Bool {
-  let wanted = gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(pick: picked_at_1500(boost: gunbc.fleet.fleet_cpu_heat_rejection.BoostSwitchedOff), on_record: at_mhz(n: 2000))
-  wanted_mhz(d: wanted) == std.optional.Present { value: 1500 } && notes_of(d: wanted) == ""
-}
-
-test fn a_real_host_takes_its_clock_from_its_circuits_plan() -> Bool {
-  match wanted_mhz(d: gunbc.fleet.cpu_clock_cap_converge.desired_clock(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)) {
-    std.optional.Present { value: n } => n == 1500
-    std.optional.Absent => false
-  }
 }
 
 fn epyc_without_a_boost_line() -> gunbc.host_command_binding.HostLeg {
@@ -270,7 +239,7 @@ fn read_with_entries(entries: gunbc.host_command_binding.HostLeg) -> gunbc.fleet
 
 fn said_when_entries_are(entries: gunbc.host_command_binding.HostLeg, wanted: gunbc.fleet.cpu_clock_cap_converge.DesiredClock) -> String {
   let read = read_with_entries(entries: entries)
-  said(wanted: wanted, l: legs_read(before: read, after: read, run: ok(stdout: ""), cards: [], card_watts: ""))
+  said(wanted: wanted, l: legs_read(before: read, after: read, run: ok(stdout: ""), objections: []))
 }
 
 test fn a_boost_setting_that_was_not_read_is_never_taken_for_no_boost_control() -> Bool {
@@ -284,33 +253,14 @@ test fn a_machine_seen_to_have_no_boost_control_passes_unless_its_point_needs_bo
     && starts_with(s: said_when_entries_are(entries: ok(stdout: entries_without_boost), wanted: mhz(n: 2000)), prefix: "REFUSED at read back: wanted every policy at 2000 MHz with boost off; read 1 policies at 2000 MHz, no boost control")
 }
 
-fn raised(approved: std.measure.Watt?, card_watts: String) -> String {
-  said(wanted: mhz(n: 2000), l: legs_read(
-    before: read_of(values: ok(stdout: epyc(first: "1500000", second: "1500000", boost: "0"))),
-    after: read_of(values: ok(stdout: epyc(first: "2000000", second: "2000000", boost: "0"))),
-    run: ok(stdout: ""), cards: one_card(approved: approved), card_watts: card_watts,
-  ))
-}
-
-fn approved_150() -> std.measure.Watt? { std.optional.Present { value: std.measure.watt(count: 150) } }
-
-data raise_refused: String = "REFUSED at check the card limits before raising the clock: "
-
-test fn a_clock_is_raised_only_when_every_card_stands_at_or_below_its_approved_limit() -> Bool {
-  starts_with(s: raised(approved: approved_150(), card_watts: "300.00"), prefix: concat(raise_refused, "card one stands at 300 W, above its approved 150 W"))
-    && starts_with(s: raised(approved: approved_150(), card_watts: "[Unknown Error]"), prefix: concat(raise_refused, "the limit of card one was not read: "))
-    && starts_with(s: raised(approved: approved_150(), card_watts: ""), prefix: concat(raise_refused, "the limit of card one was not read: "))
-    && starts_with(s: raised(approved: std.optional.Absent, card_watts: "150.00"), prefix: concat(raise_refused, "card one has no approved limit"))
-    && starts_with(s: raised(approved: approved_150(), card_watts: "150.00"), prefix: "APPLIED: ")
-    && starts_with(s: raised(approved: approved_150(), card_watts: "125.00"), prefix: "APPLIED: ")
-}
-
-test fn a_refused_raise_writes_nothing_and_a_lowered_clock_is_never_blocked_by_a_card() -> Bool {
+test fn a_raise_that_something_speaks_against_writes_nothing_and_a_lowered_clock_is_never_blocked() -> Bool {
   let at_1500 = read_of(values: ok(stdout: epyc(first: "1500000", second: "2000000", boost: "0")))
   let at_2000 = read_of(values: ok(stdout: epyc(first: "2000000", second: "2000000", boost: "0")))
   let done = read_of(values: ok(stdout: epyc(first: "1500000", second: "1500000", boost: "0")))
-  starts_with(s: said(wanted: mhz(n: 2000), l: no_writes(before: at_1500, cards: one_card(approved: approved_150()), card_watts: "300.00")), prefix: raise_refused)
-    && starts_with(s: said(wanted: mhz(n: 1500), l: legs_read(before: at_2000, after: done, run: ok(stdout: ""), cards: one_card(approved: approved_150()), card_watts: "300.00")), prefix: "APPLIED: ")
+  let objections = ["card one stands at 300 W, above the 150 W it should stand at"]
+  starts_with(s: said(wanted: mhz(n: 2000), l: no_writes(before: at_1500, objections: objections)), prefix: "REFUSED at check what a higher clock depends on: card one stands at 300 W")
+    && starts_with(s: said(wanted: mhz(n: 2000), l: legs_read(before: at_1500, after: at_2000, run: ok(stdout: ""), objections: [])), prefix: "APPLIED: ")
+    && starts_with(s: said(wanted: mhz(n: 1500), l: legs_read(before: at_2000, after: done, run: ok(stdout: ""), objections: objections)), prefix: "APPLIED: ")
 }
 
 test fn a_run_that_stops_after_the_script_is_written_says_what_the_next_boot_does() -> Bool {

@@ -1,0 +1,20 @@
+What this is: every recording of a part's watts and temperature on the machines, as means over whole ten minutes, made in the same way for every part. gunbc.fleet.part_heat_recordings reads ten-minute-means.csv and computes degrees per watt from it.
+
+ten-minute-means.csv has two kinds of line:
+  fitted,<machine>,<the parts that sat in it, by their names in gunbc.fleet>
+  mean,<machine>,<start of the ten minutes, UTC>,<part>,<mean milliwatts>,<mean temperature in tenths of a degree C>
+A reading counts only as long as the machine holds exactly the parts of its fitted line. "lionel-before-the-drive" is lionel before a drive's adapter card was put in beside its cards.
+
+Where the figures come from:
+  cards on 2026-12-27: ../card-heat-2026-12-27 (ken, srv1, srv3, srv4, lionel) and ../card-peaks-2026-12-27 (john, dan), one line every 5 s
+  cards on 2026-12-28 from 02:06Z: 20 minutes with nvidia-smi, four lines a second, on ken, srv1, srv3, srv4 and john. Only these means are kept in the repository.
+  memory: ../memory-heat-2026-12-27, one line a minute; watts of the memory's own supply lines, temperature of the hottest module
+Nothing was changed on a machine and no load was started for any of them. The temperature is the GPU's own reading; for the two Radeon cards it is the hottest spot.
+The trial of a clock limit on one Radeon card (../r9700-clock-2026-12-28) is left out: the card ran under a limit it does not have today.
+Processors are not in the file: none was read under load for ten minutes.
+
+How the curve was fitted: watts at work = rated watts x (a + (1 - a) x cube of (clock / rated clock)), cut off at the card's power limit.
+  a = 0.55 is the smallest value in steps of 0.05 at which no card's mean draw lies more than 4 % of its rated watts above the line.
+  curve-points.csv holds the 67 points (card, rated watts, rated MHz, power limit, mean MHz, mean milliwatts), read on ken, srv1, srv3, srv4, john, dan and lionel; one point is the mean draw of one card in a band of 150 MHz while it was busy, long prompts included; 51 of the points lie below 95 % of the rated clock, and only those can move a.
+  Largest distances above the line: RTX PRO 6000 Max-Q 3.4 %, R9700 3.1 %, PG500-216 3.0 % of rated watts.
+  Not covered: a clock below 11 % of the rated one, work other than language models, and single peaks, which a mean does not show.

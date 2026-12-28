@@ -2,13 +2,14 @@ module gunbc.fleet.host_power_limits_check
 
 
 type ExpectedClock
-  = ClockShouldBe { clock: std.measure.Hertz, boost: gunbc.fleet.fleet_cpu_heat_rejection.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr> }
+  = ClockShouldBe { clock: std.measure.Hertz, boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr> }
   | NoApprovedClock
   | ExpectedClockRefused { cause: String }
 
 type ExpectedLimits {
   clock: ExpectedClock
   cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>
+  plan: std.types.List<String>
   clock_unit: std.types.NonEmptyStr
   card_units: std.types.List<std.types.NonEmptyStr>
 }
@@ -30,25 +31,27 @@ type LimitsCheck
   = LimitsRead { boot: gunbc.host.host_boot_id.HostBootId, findings: std.types.List<LimitFinding>, notes: std.types.List<String> }
   | LimitsUnread { stage: std.types.NonEmptyStr, cause: String }
 
-fn expected_clock_of(pick: gunbc.fleet.circuit_power_plan.HostClockPick, on_record: std.measure.Hertz?) -> ExpectedClock {
+fn expected_clock_of(point: gunbc.fleet.circuit_power_plan.HostPoint, on_record: std.measure.Hertz?) -> ExpectedClock {
   match on_record {
     std.optional.Absent => NoApprovedClock
-    std.optional.Present { value: held } => match pick {
-      gunbc.fleet.circuit_power_plan.ClockPicked { clock: _, boost: b, fan_duty: _, notes: ns } => ClockShouldBe { clock: held, boost: b, notes: ns }
-      gunbc.fleet.circuit_power_plan.ClockPickRefused { cause: c } => ExpectedClockRefused { cause: c }
-      gunbc.fleet.circuit_power_plan.NoPolicyClock => ClockShouldBe { clock: held, boost: gunbc.fleet.fleet_cpu_heat_rejection.NoBoostSwitch, notes: [] }
+    std.optional.Present { value: held } => match point {
+      gunbc.fleet.circuit_power_plan.PointPlanned { machine: m } => ClockShouldBe { clock: held, boost: m.processor.processor.boost, notes: [gunbc.fleet.power_rule_figures.processor_flat_share.taken_from] }
+      gunbc.fleet.circuit_power_plan.PointRefused { cause: c } => ExpectedClockRefused { cause: c }
+      gunbc.fleet.circuit_power_plan.HostNotInThePlan => ClockShouldBe { clock: held, boost: gunbc.fleet.power_rule_parts.NoBoostSwitch, notes: [] }
     }
   }
 }
 
-fn expected_clock(host: product.host_identity.HostIdentity) -> ExpectedClock {
-  expected_clock_of(pick: gunbc.fleet.circuit_power_plan.host_clock_pick(host: host), on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host))
-}
-
-fn expected_limits(host: product.host_identity.HostIdentity) -> ExpectedLimits {
+fn expected_limits_of(host: product.host_identity.HostIdentity, point: gunbc.fleet.circuit_power_plan.HostPoint) -> ExpectedLimits {
+  let cards = gunbc.fleet.card_limit_reading.expected_cards(host: host)
   ExpectedLimits {
-    clock: expected_clock(host: host),
-    cards: gunbc.fleet.card_limit_reading.expected_cards(host: host),
+    clock: expected_clock_of(point: point, on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host)),
+    cards: cards,
+    plan: match point {
+      gunbc.fleet.circuit_power_plan.PointPlanned { machine: m } => [gunbc.fleet.peak_text.peaks_line(peaks: m.peaks)]
+      gunbc.fleet.circuit_power_plan.PointRefused { cause: c } => [concat("no power plan covers this machine: ", c)]
+      gunbc.fleet.circuit_power_plan.HostNotInThePlan => ["no power plan covers this machine"]
+    },
     clock_unit: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_name,
     card_units: gunbc.fleet.gpu_power_cap_boot_state.gpu_cap_units_on(host: host),
   }
@@ -160,7 +163,7 @@ fn check_limits(expected: ExpectedLimits, legs: LimitReadLegs) -> LimitsCheck {
                 map(expected.cards, c => card_finding(card: c, readings: readings, active: active_card_units)),
                 concat(unlisted_cards(cards: expected.cards, readings: readings), listing_findings(leg: cards.nvidia, limits: readings.nvidia)),
               )),
-              notes: concat(clock_notes(expected: expected.clock), concat(
+              notes: concat(concat(expected.plan, clock_notes(expected: expected.clock)), concat(
                 if readings.nvidia_problem == "" { [] as std.types.List<String> } else { [concat("nvidia-smi gave no full list, so a card that is not on record cannot be ruled out: ", readings.nvidia_problem)] },
                 if gunbc.fleet.card_limit_reading.leg_problem(leg: units) == "" { [] as std.types.List<String> } else { [concat("the state of the units is unread: ", gunbc.fleet.card_limit_reading.leg_problem(leg: units))] },
               )),
@@ -206,32 +209,28 @@ fn check_text(c: LimitsCheck) -> String {
   }
 }
 
-fn read_on_host(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, argv: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
-  gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context, argv: argv))
+fn read_on_host(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, argv: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: subject.target, context: context, argv: argv))
 }
 
-fn read_legs(expected: ExpectedLimits, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> LimitReadLegs {
+fn read_legs(expected: ExpectedLimits, subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> LimitReadLegs {
   LimitReadLegs {
-    read_clock_first: fn() { gunbc.fleet.cpu_clock_cap_converge.clock_legs(run: fn(argv) { read_on_host(target: target, context: context, argv: argv) }) },
-    read_cards: fn() { gunbc.fleet.card_limit_reading.read_card_limits(cards: expected.cards, run: fn(argv) { read_on_host(target: target, context: context, argv: argv) }) },
-    read_units: fn() { read_on_host(target: target, context: context, argv: extdeps.systemd.systemctl.systemctl_show_properties_argv(units: concat([expected.clock_unit], expected.card_units), properties: [extdeps.systemd.IdProperty, extdeps.systemd.ActiveState])) },
-    read_clock_last: fn() { gunbc.fleet.cpu_clock_cap_converge.clock_legs(run: fn(argv) { read_on_host(target: target, context: context, argv: argv) }) },
+    read_clock_first: fn() { gunbc.fleet.cpu_clock_cap_converge.clock_legs(run: fn(argv) { read_on_host(subject: subject, context: context, argv: argv) }) },
+    read_cards: fn() { gunbc.fleet.card_limit_reading.read_card_limits(cards: expected.cards, run: fn(argv) { read_on_host(subject: subject, context: context, argv: argv) }) },
+    read_units: fn() { read_on_host(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_show_properties_argv(units: concat([expected.clock_unit], expected.card_units), properties: [extdeps.systemd.IdProperty, extdeps.systemd.ActiveState])) },
+    read_clock_last: fn() { gunbc.fleet.cpu_clock_cap_converge.clock_legs(run: fn(argv) { read_on_host(subject: subject, context: context, argv: argv) }) },
   }
 }
 
 data host_power_limits_receipt_path: String = "target/host-power-limits-check-receipt.txt"
 
-fn check_host(host: product.host_identity.HostIdentity) -> LimitsCheck {
-  match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host) {
-    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => LimitsUnread { stage: "reach the host" as std.types.NonEmptyStr, cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
-    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
-      match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: "host-power-limits-check-ci") {
-        gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => LimitsUnread { stage: "fleet ssh" as std.types.NonEmptyStr, cause: c }
-        gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => {
-          let expected = expected_limits(host: host)
-          check_limits(expected: expected, legs: read_legs(expected: expected, target: t, context: context))
-        }
-      }
+fn check_host(host: product.host_identity.HostIdentity, fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> LimitsCheck {
+  match gunbc.fleet.host_boot_script_step.reach_host(host: host, attempt: "host-power-limits-check-ci") {
+    gunbc.fleet.host_boot_script_step.HostNotReached { stage: s, cause: c } => LimitsUnread { stage: s as std.types.NonEmptyStr, cause: c }
+    gunbc.fleet.host_boot_script_step.HostReached { subject: subject, context: context } => {
+      let expected = expected_limits_of(host: host, point: gunbc.fleet.circuit_power_plan.point_in(fleet: fleet, host: host))
+      check_limits(expected: expected, legs: read_legs(expected: expected, subject: subject, context: context))
+    }
   }
 }
 
@@ -247,8 +246,9 @@ fn host_power_limits_check_ci_wet() -> std.process.ProcessExit {
   match gunbc.hostname_allocation.registered_host_handle(raw: raw) {
     std.optional.Absent => std.process.exit_failure(reason: "host_power_limits_check: subject_host must name a registered machine")
     std.optional.Present { value: host } => {
-      let checked = check_host(host: host)
-      let body = join(["host_power_limits_check host=", raw, " probed_at=", gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at()) as String, "\n", check_text(c: checked), "\n"], "")
+      let fleet = gunbc.fleet.circuit_power_plan.fleet_plan()
+      let checked = check_host(host: host, fleet: fleet)
+      let body = join(["host_power_limits_check host=", raw, " probed_at=", gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at()) as String, "\n", check_text(c: checked), "\n\n", gunbc.fleet.circuit_power_table.plan_table(plan: fleet), "\n"], "")
       let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: host_power_limits_receipt_path, content: body)
       if !w.success { std.process.exit_failure(reason: join(["host_power_limits_check: the receipt could not be written: ", w.error, "\n", body], "")) }
       else if check_passes(c: checked) { std.process.ExitSuccess }

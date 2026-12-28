@@ -24,9 +24,75 @@ test fn w_every_wired_header_has_a_fan_entry_and_a_dropped_one_is_named() -> Boo
 }
 
 test fn w_no_header_is_entered_twice_and_a_repeated_one_is_named() -> Bool {
-  let ken = gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+  let ken = gunbc.fleet.fleet_host_identity.operator_host_e2d4b7
+  let twice = gunbc.fleet.fleet_fan_placement.headers_entered_twice(entries: concat(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: ken), entries_named(host: ken, header: "FAN1")))
   gunbc.fleet.fleet_fan_placement.fleet_fan_headers.all(r => gunbc.fleet.fleet_fan_placement.headers_entered_twice(entries: r.headers).length() == 0)
-    && gunbc.fleet.fleet_fan_placement.headers_entered_twice(entries: concat(ken, ken.skip(n: 2))).length() == 1
+    && map(twice, e => gunbc.fleet.fleet_fan_placement.header_name(e: e) as String) == ["FAN1"]
+}
+
+fn fan_rows(host: product.host_identity.HostIdentity, entries: std.types.List<gunbc.fleet.fleet_fan_placement.FanHeaderEntry>) -> std.types.List<gunbc.fleet.fleet_fan_placement.HostFanHeaders> {
+  map(gunbc.fleet.fleet_fan_placement.fan_header_rows_on(host: host), r => gunbc.fleet.fleet_fan_placement.HostFanHeaders { host: r.host, board: r.board, headers: entries })
+}
+
+test fn w_every_header_of_every_board_is_answered_once_and_a_missing_or_foreign_one_is_named() -> Bool {
+  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+  let short = flat_map(fan_rows(host: dan, entries: entries_without(host: dan, header: "FAN5")), r => gunbc.fleet.fleet_fan_placement.board_headers_not_answered_once(r: r))
+  let foreign = flat_map(fan_rows(host: dan, entries: concat(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: dan), [gunbc.fleet.fleet_fan_placement.unread_header(header: "FAN9" as std.types.NonEmptyStr, because: "designed" as std.types.NonEmptyStr, ask: "designed" as std.types.NonEmptyStr)])), r => gunbc.fleet.fleet_fan_placement.headers_the_board_does_not_name(r: r))
+  gunbc.fleet.fleet_fan_placement.fleet_fan_headers.length() == 12
+    && gunbc.fleet.fleet_fan_placement.fleet_fan_headers.all(r => r.board.length() >= 5 && gunbc.fleet.fleet_fan_placement.board_headers_not_answered_once(r: r).length() == 0 && gunbc.fleet.fleet_fan_placement.headers_the_board_does_not_name(r: r).length() == 0)
+    && short.length() == 1 && short.all(h => (h as String) == "FAN5")
+    && foreign.length() == 1 && foreign.all(h => (h as String) == "FAN9")
+}
+
+fn asks_about(host: product.host_identity.HostIdentity, naming: String) -> Bool {
+  gunbc.fleet.fleet_fan_placement.tach_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host)).any(a => std.algebra.string_contains(s: a as String, pattern: naming))
+}
+
+test fn w_the_h11ssl_headers_without_a_speed_are_asked_about_and_not_empty() -> Bool {
+  asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, naming: "FAN2, FAN3, FAN4 and FAN5 of ken")
+    && asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, naming: "FAN1, FAN2, FAN4, FAN5 and FANA of dan")
+    && asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, naming: "FAN1, FAN3, FAN4, FAN5 and FANB of john")
+    && !asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, naming: "")
+}
+
+fn no_case_fan_is_fitted(entries: std.types.List<gunbc.fleet.fleet_fan_placement.FanHeaderEntry>) -> Bool {
+  let case_headers = entries.filter(e => gunbc.fleet.fleet_fan_placement.is_case_fan_header(e: e))
+  case_headers.length() > 0 && case_headers.all(e => match e {
+    gunbc.fleet.fleet_fan_placement.HeaderEmpty { header: _, evidence: _ } => true
+    _ => false
+  })
+}
+
+fn the_fan_rule_has_no_case_fans(host: product.host_identity.HostIdentity) -> Bool {
+  gunbc.fleet.fleet_fan_tier_policy.fleet_fan_shapes.any(s => product.host_identity.host_identity_eq(a: s.host, b: host) && match s.chassis {
+    gunbc.fleet.fleet_fan_tier_policy.FanGroupWithoutFans { evidence: _ } => true
+    _ => false
+  })
+}
+
+test fn w_the_fan_rule_and_the_headers_name_the_same_hosts_without_case_fans_and_srv2_is_the_one() -> Bool {
+  let by_headers = map(gunbc.fleet.fleet_fan_placement.fleet_fan_headers.filter(r => no_case_fan_is_fitted(entries: r.headers)), r => r.host)
+  let by_rule = map(gunbc.fleet.fleet_fan_placement.fleet_fan_headers.filter(r => the_fan_rule_has_no_case_fans(host: r.host)), r => r.host)
+  by_headers.map(h => h as String) == [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String]
+    && by_rule.map(h => h as String) == by_headers.map(h => h as String)
+    && !no_case_fan_is_fitted(entries: concat(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), entries_named(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, header: "FAN2")))
+}
+
+fn entries_named(host: product.host_identity.HostIdentity, header: String) -> std.types.List<gunbc.fleet.fleet_fan_placement.FanHeaderEntry> {
+  gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host).filter(e => (gunbc.fleet.fleet_fan_placement.header_name(e: e) as String) == header)
+}
+
+test fn w_srv2s_one_fan_turned_at_862_and_which_way_it_blows_is_all_that_is_asked() -> Bool {
+  let srv2 = gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+  let speeds = flat_map(srv2, e => match e {
+    gunbc.fleet.fleet_fan_placement.HeaderWithFan { header: _, group: _, tach: gunbc.fleet.fleet_fan_placement.TachReads { speed: s, duty: _, read_on: _ }, place: _, air: _ } => [std.measure.rpm_count(s)]
+    _ => [] as std.types.List<std.nat.Nat>
+  })
+  let asks = gunbc.fleet.fleet_fan_placement.airflow_asks(entries: srv2)
+  speeds == [862]
+    && gunbc.fleet.fleet_fan_placement.tach_asks(entries: srv2).length() == 0
+    && asks.length() == 1
+    && asks.all(a => std.algebra.string_contains(s: a as String, pattern: "srv2's processor cooler blow"))
 }
 
 fn air_is(host: product.host_identity.HostIdentity, air: gunbc.fleet.fleet_fan_placement.ChassisAirflow) -> Bool {

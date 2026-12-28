@@ -57,7 +57,7 @@ type FleetConvergeWorkflowMode
   | HostPrimaryNetworkObserve
   | HostPrimaryNetworkConverge
   | BoardFunctionConverge
-  | CpuClockCapConverge
+  | OperatingPointConverge
   | RunnerHostWithdraw
   | RunnerHostRestore
   | SitePxeEdgeObserve
@@ -193,7 +193,7 @@ fn fleet_converge_mode_facts(mode: FleetConvergeWorkflowMode) -> FleetConvergeMo
     HostPrimaryNetworkObserve => FleetConvergeModeFacts { wire: "host_primary_network_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     HostPrimaryNetworkConverge => FleetConvergeModeFacts { wire: "host_primary_network_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     BoardFunctionConverge => FleetConvergeModeFacts { wire: "board_function_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    CpuClockCapConverge => FleetConvergeModeFacts { wire: "cpu_clock_cap_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    OperatingPointConverge => FleetConvergeModeFacts { wire: "operating_point_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     RunnerHostWithdraw => FleetConvergeModeFacts { wire: "runner_host_withdraw", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     RunnerHostRestore => FleetConvergeModeFacts { wire: "runner_host_restore", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     SitePxeEdgeObserve => FleetConvergeModeFacts { wire: "site_pxe_edge_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
@@ -273,7 +273,7 @@ fn fleet_converge_spark_target_description() -> String {
   ], "")
 }
 
-data fleet_converge_workflow_modes: std.types.List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalNtfyRetire), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, AdministratorAccessObserve, HostPowerLimitsObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, CpuClockCapConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, GunbcClientPublish, GunbcClientInstall, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, TailnetPolicyPlan, TailnetPolicyApply, TailnetDeviceTagsPlan, TailnetDeviceTagsApply, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
+data fleet_converge_workflow_modes: std.types.List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalNtfyRetire), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, AdministratorAccessObserve, HostPowerLimitsObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, OperatingPointConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, GunbcClientPublish, GunbcClientInstall, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, TailnetPolicyPlan, TailnetPolicyApply, TailnetDeviceTagsPlan, TailnetDeviceTagsApply, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
 type FleetConvergeModeReleaseProduct = SixteenBinaryPack | CompilerPairOnly
 
 fn fleet_converge_mode_release_product(mode: FleetConvergeWorkflowMode) -> FleetConvergeModeReleaseProduct {
@@ -346,6 +346,16 @@ data fleet_converge_fleet_ssh_key_step_if: String = fleet_converge_any_mode_step
 
 
 data fleet_identity_step_id: String = "wif_auth"
+
+data fleet_converge_checkout_step_id: String = "checkout"
+
+data fleet_converge_managed_host_network_install_entry_step_id: String = gunbc.host.network_install_ci_step.managed_host_network_install_step_id
+
+data fleet_converge_managed_host_network_install_preflight_step_id: String = "managed_host_network_install_preflight"
+
+data fleet_converge_managed_host_network_install_fallback_step_id: String = "managed_host_network_install_receipt_fallback"
+
+data fleet_converge_managed_host_network_install_upload_step_id: String = "managed_host_network_install_receipt_upload"
 
 data fleet_identity_output_property: String = "outputs"
 
@@ -1097,7 +1107,7 @@ data fleet_converge_host_primary_network_any_step_if: String = fleet_converge_an
 
 data fleet_converge_board_function_converge_step_if: String = fleet_converge_mode_step_if(mode: BoardFunctionConverge)
 
-data fleet_converge_cpu_clock_cap_converge_step_if: String = fleet_converge_mode_step_if(mode: CpuClockCapConverge)
+data fleet_converge_operating_point_converge_step_if: String = fleet_converge_mode_step_if(mode: OperatingPointConverge)
 
 data fleet_converge_site_pxe_edge_observe_step_if: String = fleet_converge_mode_step_if(mode: SitePxeEdgeObserve)
 
@@ -1837,7 +1847,7 @@ fn fleet_converge_administrator_access_observe_receipt_upload_step() -> extdeps.
 fn fleet_converge_host_power_limits_observe_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   fleet_converge_runner_host_file_step_within(
     id: "host_power_limits_observe",
-    name: "Host power limits: read the CPU clock and every card's limit on the subject and compare them with the clock on record and the approved card limits, all on one boot (no writes)",
+    name: "Host power limits: read the CPU clock and every card's limit on the subject and compare them with the clock on record and the approved card limits, all on one boot, and print the power plan of every machine (no writes)",
     invoke: gunbc.host.host_fleet_run_step.gunbc_ci_host_power_limits_check_invoke(),
     if_condition: fleet_converge_host_power_limits_observe_step_if,
     timeout_minutes: gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes,
@@ -2426,30 +2436,30 @@ fn fleet_converge_board_function_converge_receipt_upload_step() -> extdeps.githu
   }
 }
 
-fn fleet_converge_cpu_clock_cap_converge_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+fn fleet_converge_operating_point_converge_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   fleet_converge_host_primary_network_step(
-    id: "cpu_clock_cap_converge",
-    name: "CPU clock cap converge: write the policy's clock, never above the one on record, and boost off on the subject, then read every clock policy back; restarts nothing",
-    invoke: gunbc.fleet.cpu_clock_cap_step.gunbc_ci_cpu_clock_cap_converge_invoke(),
-    if_condition: fleet_converge_cpu_clock_cap_converge_step_if,
+    id: "operating_point_converge",
+    name: "Operating point converge: set the processor clock of the subject's power plan; it goes up only when every card's power limit is read back as planned and the short peaks are known to fit; restarts nothing",
+    invoke: gunbc.fleet.operating_point_step.gunbc_ci_operating_point_converge_invoke(),
+    if_condition: fleet_converge_operating_point_converge_step_if,
     timeout_minutes: gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes,
   )
 }
 
-fn fleet_converge_cpu_clock_cap_converge_receipt_upload_step() -> extdeps.github.actions.Step {
+fn fleet_converge_operating_point_receipt_upload_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
-    name: std.optional.Present { value: "Upload CPU clock cap converge receipt" },
-    id: std.optional.Present { value: "cpu_clock_cap_converge_receipt_upload" },
+    name: std.optional.Present { value: "Upload operating point converge receipt" },
+    id: std.optional.Present { value: "operating_point_converge_receipt_upload" },
     uses: gunbc.action_use_admission.upload_artifact_action,
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
-      name: "cpu-clock-cap-converge-receipt",
-      path: gunbc.fleet.cpu_clock_cap_converge.cpu_clock_cap_receipt_path,
+      name: "operating-point-converge-receipt",
+      path: gunbc.fleet.operating_point_converge.operating_point_receipt_path,
       retention_days: std.optional.Present { value: 30 },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
     env: none,
-    if_condition: std.optional.Present { value: concat("always() && (", concat(fleet_converge_cpu_clock_cap_converge_step_if, ")")) },
+    if_condition: std.optional.Present { value: concat("always() && (", concat(fleet_converge_operating_point_converge_step_if, ")")) },
     continue_on_error: none,
     timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_artifact_transfer_step_timeout_minutes }
   }
@@ -5005,7 +5015,7 @@ fn fleet_converge_event_sha_checkout_step() -> extdeps.github.actions.Step {
 fn fleet_converge_checkout_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
     name: std.optional.Present { value: "Checkout" },
-    id: none,
+    id: std.optional.Present { value: fleet_converge_checkout_step_id },
     uses: gunbc.action_use_admission.checkout_action,
     with: std.optional.Present {
       value: [
@@ -5325,6 +5335,7 @@ concat(
     [
     v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_workflow_steps.ci_release_bins_download_step()),
     v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_workflow_steps.ci_release_bins_unpack_verify_step_for(pair_modes: fleet_converge_compiler_pair_mode_wires())),
+    fleet_converge_managed_host_network_install_preflight_step(),
     fleet_converge_fleet_identity_auth_step(if_condition: fleet_converge_fleet_identity_auth_condition()),
   ],
     fleet_converge_post_mint_credential_steps(),
@@ -5546,8 +5557,8 @@ fn fleet_converge_job_work_steps() -> std.types.List<v2.std.diagnostic.Outcome<e
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_host_primary_network_receipt_upload_step()),
     fleet_converge_board_function_converge_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_board_function_converge_receipt_upload_step()),
-    fleet_converge_cpu_clock_cap_converge_step(),
-    v2.std.diagnostic.outcome_accepted(value: fleet_converge_cpu_clock_cap_converge_receipt_upload_step()),
+    fleet_converge_operating_point_converge_step(),
+    v2.std.diagnostic.outcome_accepted(value: fleet_converge_operating_point_receipt_upload_step()),
     fleet_converge_runner_host_withdraw_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_runner_host_withdraw_receipt_upload_step()),
     fleet_converge_runner_host_restore_step(),
@@ -5570,6 +5581,7 @@ fn fleet_converge_job_work_steps() -> std.types.List<v2.std.diagnostic.Outcome<e
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_site_pxe_edge_receipt_upload_step()),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_site_pxe_edge_live_receipt_upload_step()),
     fleet_converge_managed_host_network_install_step(),
+    fleet_converge_managed_host_network_install_receipt_fallback_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_managed_host_network_install_receipt_upload_step()),
     v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_workflow_steps.ci_fleet_key_agent_cleanup_step()),
   ]
@@ -6023,10 +6035,18 @@ fn fleet_converge_grant_wait_placement_refusal(jobs: std.types.List<extdeps.gith
   }
 }
 
+fn fleet_converge_granted_account_auth_step_id(row: gunbc.auth.branch_dispatch_federation.RunScopedMode) -> String {
+  concat("wif_auth_", fleet_converge_row_account_text(row: row).replace(from: "-", to: "_"))
+}
+
+fn fleet_converge_granted_account_auth_step_ids() -> std.types.List<String> {
+  map(gunbc.auth.branch_dispatch_federation.run_scoped_modes_with_route(route: gunbc.auth.branch_dispatch_federation.MainUsesGrantedAccount), r => fleet_converge_granted_account_auth_step_id(row: r))
+}
+
 fn fleet_converge_granted_account_auth_step(row: gunbc.auth.branch_dispatch_federation.RunScopedMode, email: String) -> extdeps.github.actions.Step {
   gunbc.fleet.fleet_workflow_steps.ci_wif_auth_step_with_condition(
     name: join(["WIF auth (OIDC -> branch-dispatch pool -> ", fleet_converge_row_account_text(row: row), " SA; only after this run's grant)"], ""),
-    id: concat("wif_auth_", fleet_converge_row_account_text(row: row).replace(from: "-", to: "_")),
+    id: fleet_converge_granted_account_auth_step_id(row: row),
     provider_resource: gunbc.auth.branch_dispatch_federation.branch_dispatch_provider_resource(),
     service_account: email,
     if_condition: std.optional.Present { value: fleet_converge_any_mode_step_if(modes: fleet_converge_modes_of_rows(rows: [row])) },
@@ -6073,7 +6093,7 @@ fn fleet_converge_fleet_identity_auth_step(if_condition: v2.std.diagnostic.Outco
     f: fn(zesty_if) {
       v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_workflow_steps.ci_wif_auth_step_with_condition(
     name: "WIF auth (OIDC -> fleet-cloud-convergence SA at main; run-scoped account after this run's grant on a branch)",
-    id: "wif_auth",
+    id: gunbc.fleet.fleet_workflow_steps.ci_fleet_wif_auth_step_id,
     provider_resource: join(["${{ ", fleet_converge_branch_fleet_step_if, " && '", gunbc.auth.branch_dispatch_federation.branch_dispatch_provider_resource(), "' || '", gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.wif_provider_resource, "' }}"], ""),
     service_account: join(["${{ ", fleet_converge_branch_fleet_step_if, " && (", fleet_converge_branch_account_expression(), "'", gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.service_account, "') || '", gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.service_account, "' }}"], ""),
     if_condition: std.optional.Present { value: zesty_if },
@@ -6775,7 +6795,7 @@ data fleet_converge_host_input: extdeps.github.actions.DispatchInput = extdeps.g
 
 data fleet_converge_subject_host_input: extdeps.github.actions.DispatchInput = extdeps.github.actions.DispatchInput {
     name: "subject_host",
-    description: std.optional.Present { value: "The host this run ACTS ON (runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, cpu_clock_cap_converge, host_power_limits_observe, qualification_attempt, service_slot_start). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Under a required_and_distinct subject_rule (the drain trio, hostname_converge) it must NOT equal host: the bracket drains every slot of its subject, and an executor slot on its own subject waits for the job's own executor forever (refused run 40085967610, srv3-13); a primary network readback from the subject never crosses the uplink it judges. Enforced as a precondition refusal before any drain, mask or netplan leg. Under may_be_executors_own (the serving pair) it MAY equal host: that mode installs onto the machine it runs from and drains nothing (runs 44656574939 srv3, 44660458690 srv4, 44658646391 srv1)." },
+    description: std.optional.Present { value: "The host this run ACTS ON (runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, operating_point_converge, host_power_limits_observe, qualification_attempt, service_slot_start). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Under a required_and_distinct subject_rule (the drain trio, hostname_converge) it must NOT equal host: the bracket drains every slot of its subject, and an executor slot on its own subject waits for the job's own executor forever (refused run 40085967610, srv3-13); a primary network readback from the subject never crosses the uplink it judges. Enforced as a precondition refusal before any drain, mask or netplan leg. Under may_be_executors_own (the serving pair) it MAY equal host: that mode installs onto the machine it runs from and drains nothing (runs 44656574939 srv3, 44660458690 srv4, 44658646391 srv1)." },
     required: false,
     default: none,
     type: extdeps.github.actions.InputChoice { options: fleet_converge_subject_host_options },
@@ -7911,23 +7931,123 @@ fn fleet_converge_hostname_converge_job() -> v2.std.diagnostic.Outcome<extdeps.g
 
 
 
+fn fleet_converge_managed_host_network_install_preflight_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_preflight_invoke(),
+    f: fn(zesty_run) {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+        name: std.optional.Present { value: "Managed host network install preflight: check the committed inputs before any secret is read" },
+        id: std.optional.Present { value: fleet_converge_managed_host_network_install_preflight_step_id },
+        run: zesty_run,
+        shell: none,
+        env: std.optional.Present { value: fleet_converge_managed_host_network_install_identity_env_rows() },
+        working_directory: none,
+        if_condition: std.optional.Present { value: fleet_converge_managed_host_network_install_step_if },
+        continue_on_error: none,
+        timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes }
+      })
+    }
+  )
+}
+
+fn fleet_converge_managed_host_network_install_receipt_fallback_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_gap_receipt_invoke(),
+    f: fn(zesty_run) {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+        name: std.optional.Present { value: "Managed host network install receipt of record: write what stopped the run when no step did" },
+        id: std.optional.Present { value: fleet_converge_managed_host_network_install_fallback_step_id },
+        run: zesty_run,
+        shell: none,
+        env: std.optional.Present {
+          value: concat(
+            fleet_converge_managed_host_network_install_identity_env_rows(),
+            [
+              extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_job_status_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ job.status }}")),
+              extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_step_outcome_block(entry_id: fleet_converge_managed_host_network_install_entry_step_id))),
+            ],
+          )
+        },
+        working_directory: none,
+        if_condition: std.optional.Present { value: fleet_converge_managed_host_network_install_fallback_if_condition() },
+        continue_on_error: none,
+        timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes }
+      })
+    }
+  )
+}
+
+fn fleet_converge_managed_host_install_reported_step_ids() -> std.types.List<String> {
+  concat(
+    concat(
+      [fleet_converge_checkout_step_id,
+        gunbc.fleet.fleet_workflow_steps.ci_release_bins_download_step_id,
+        gunbc.fleet.fleet_workflow_steps.ci_release_bins_step_id,
+        gunbc.fleet.fleet_workflow_steps.ci_fleet_wif_auth_step_id],
+      fleet_converge_granted_account_auth_step_ids()),
+    [gunbc.fleet.fleet_workflow_steps.ci_fleet_key_agent_step_id,
+      fleet_converge_managed_host_network_install_preflight_step_id],
+  )
+}
+
+fn fleet_converge_credential_minting_step_ids() -> std.types.List<String> {
+  concat(
+    [gunbc.fleet.fleet_workflow_steps.ci_fleet_wif_auth_step_id],
+    concat(fleet_converge_granted_account_auth_step_ids(), [gunbc.fleet.fleet_workflow_steps.ci_fleet_key_agent_step_id]),
+  )
+}
+
+fn fleet_converge_step_outcome_line(name: String) -> String {
+  concat(name, concat("=${{ steps.", concat(name, ".outcome }}\n")))
+}
+
+fn fleet_converge_step_outcome_block(entry_id: String) -> String {
+  concat(
+    fold(
+      fleet_converge_managed_host_install_reported_step_ids(),
+      init: "",
+      f: (acc, name) =>
+        if name == entry_id {
+          acc
+        } else {
+          concat(acc, fleet_converge_step_outcome_line(name: name))
+        },
+    ),
+    fleet_converge_step_outcome_line(name: entry_id),
+  )
+}
+
+fn fleet_converge_managed_host_network_install_host_env_row() -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}"))
+}
+
+fn fleet_converge_managed_host_network_install_arrival_subject_env_row() -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.arrival_subject }}"))
+}
+
+fn fleet_converge_managed_host_network_install_identity_env_rows() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  [fleet_converge_managed_host_network_install_host_env_row(), fleet_converge_managed_host_network_install_arrival_subject_env_row()]
+}
+
+fn fleet_converge_managed_host_network_install_fallback_if_condition() -> String {
+  concat("always() && (", concat(fleet_converge_managed_host_network_install_step_if, concat(") && steps.", concat(gunbc.fleet.fleet_workflow_steps.ci_release_bins_step_id, ".outcome == 'success'"))))
+}
+
 fn fleet_converge_managed_host_network_install_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   fleet_converge_runner_host_file_step_within(
-    id: "managed_host_network_install",
+    id: fleet_converge_managed_host_network_install_entry_step_id,
     name: "Managed host network install: stage the edge binding, boot the unit once over PXE, read the install back, withdraw the binding",
     invoke: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_invoke(),
     if_condition: fleet_converge_managed_host_network_install_step_if,
     timeout_minutes: gunbc.fleet.fleet_workflow_steps.gunbc_ci_site_pxe_edge_converge_step_timeout_minutes,
-    extra_env: [
-      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.arrival_subject }}")),
-    ],
+    extra_env: [fleet_converge_managed_host_network_install_arrival_subject_env_row()],
   )
 }
 
 fn fleet_converge_managed_host_network_install_receipt_upload_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
     name: std.optional.Present { value: "Upload managed host network install receipt" },
-    id: std.optional.Present { value: "managed_host_network_install_receipt_upload" },
+    id: std.optional.Present { value: fleet_converge_managed_host_network_install_upload_step_id },
     uses: gunbc.action_use_admission.upload_artifact_action,
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "managed-host-network-install-receipt",
